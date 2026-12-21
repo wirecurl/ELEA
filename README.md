@@ -7,6 +7,7 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 
 ## Layout
 
+- `crates/protocol`: the API types shared by the server and Rust clients, and the generated `openapi.json`
 - `crates/server`: the server and its HTTP API
 - `crates/immich`: the Immich API client with its read-only guard, for the import
 - `apps/web`: the web app
@@ -22,6 +23,7 @@ lefthook install
 mise run dev:api      # server on :8470
 mise run dev:web      # web app on :5470, proxies /api to the server
 mise run check        # format, lint, types, tests, build
+mise run openapi      # regenerate crates/protocol/openapi.json after changing the API
 mise run test:immich  # Immich client against a throwaway Immich in Docker
 ```
 

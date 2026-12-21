@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/immich", "crates/server"]
+members = ["crates/immich", "crates/protocol", "crates/server"]
 
 [workspace.package]
 edition = "2024"
@@ -8,7 +8,8 @@ rust-version = "1.88"
 publish = false
 
 [workspace.dependencies]
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
+elea-protocol = { path = "crates/protocol" }
 http = "1.4"
 http-body-util = "0.1"
 jiff = "1.1"
@@ -21,6 +22,8 @@ tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["ansi", "env-filter", "fmt"] }
 url = "2.5"
+utoipa = { version = "6.0", features = ["time", "uuid"] }
+utoipa-axum = "0.3"
 wiremock = "0.6"
 
 [workspace.lints.rust]
