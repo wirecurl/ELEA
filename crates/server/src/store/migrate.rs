@@ -1,0 +1,163 @@
+//! Schema migrations: numbered pairs of SQL files embedded in the binary. The schema version is kept in
+//! `PRAGMA user_version`; each step runs in its own transaction.
+
+use rusqlite::Connection;
+
+use super::Error;
+
+#[derive(Debug)]
+pub(super) struct Migration {
+    name: &'static str,
+    up: &'static str,
+    down: &'static str,
+}
+
+macro_rules! migration {
+    ($name:literal) => {
+        Migration {
+            name: $name,
+            up: include_str!(concat!("../../migrations/", $name, ".up.sql")),
+            down: include_str!(concat!("../../migrations/", $name, ".down.sql")),
+        }
+    };
+}
+
+/// Every migration in order; the version after applying `MIGRATIONS[i]` is `i + 1`.
+pub(super) const MIGRATIONS: &[Migration] = &[migration!("0001_accounts")];
+
+/// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
+pub(super) fn migrate_to(conn: &mut Connection, migrations: &[Migration], target: usize) -> Result<(), Error> {
+    let current = version(conn)?;
+    if current > migrations.len() {
+        return Err(Error::SchemaTooNew { found: current, latest: migrations.len() });
+    }
+    for (index, migration) in migrations.iter().enumerate().take(target).skip(current) {
+        step(conn, migration.name, migration.up, index + 1)?;
+    }
+    for (index, migration) in migrations.iter().enumerate().take(current).skip(target).rev() {
+        step(conn, migration.name, migration.down, index)?;
+    }
+    Ok(())
+}
+
+pub(super) fn version(conn: &Connection) -> Result<usize, Error> {
+    let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    usize::try_from(version).map_err(|_| Error::UnknownVersion(version))
+}
+
+fn step(conn: &mut Connection, name: &'static str, sql: &str, version: usize) -> Result<(), Error> {
+    apply(conn, sql, version).map_err(|source| Error::Migration { name, source })
+}
+
+fn apply(conn: &mut Connection, sql: &str, version: usize) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute_batch(sql)?;
+    tx.execute_batch(&format!("PRAGMA user_version = {version}"))?;
+    tx.commit()
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::Connection;
+
+    use super::{MIGRATIONS, Migration, migrate_to, version};
+    use crate::store::Error;
+
+    fn schema(conn: &Connection) -> Vec<(String, String, Option<String>)> {
+        let mut statement = conn
+            .prepare("SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name")
+            .expect("prepare");
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .expect("query")
+            .collect::<Result<_, _>>()
+            .expect("rows")
+    }
+
+    fn database_at(target: usize) -> Connection {
+        let mut conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", true).expect("foreign keys");
+        migrate_to(&mut conn, MIGRATIONS, target).expect("migrate");
+        conn
+    }
+
+    #[test]
+    fn migrations_are_numbered_in_order() {
+        for (index, migration) in MIGRATIONS.iter().enumerate() {
+            let prefix = format!("{:04}_", index + 1);
+            assert!(migration.name.starts_with(&prefix), "{} should start with {prefix}", migration.name);
+        }
+    }
+
+    #[test]
+    fn every_version_migrates_up_to_the_latest() {
+        let latest = schema(&database_at(MIGRATIONS.len()));
+        for start in 0..=MIGRATIONS.len() {
+            let mut conn = database_at(start);
+            migrate_to(&mut conn, MIGRATIONS, MIGRATIONS.len()).expect("migrate up");
+            assert_eq!(version(&conn).expect("version"), MIGRATIONS.len());
+            assert_eq!(schema(&conn), latest, "migrating up from version {start}");
+        }
+    }
+
+    #[test]
+    fn every_down_migration_restores_the_earlier_schema() {
+        for target in (0..MIGRATIONS.len()).rev() {
+            let mut conn = database_at(MIGRATIONS.len());
+            migrate_to(&mut conn, MIGRATIONS, target).expect("migrate down");
+            assert_eq!(version(&conn).expect("version"), target);
+            assert_eq!(schema(&conn), schema(&database_at(target)), "migrating down to version {target}");
+        }
+        assert_eq!(schema(&database_at(0)), []);
+    }
+
+    #[test]
+    fn refuses_a_database_from_a_newer_server() {
+        let mut conn = database_at(MIGRATIONS.len());
+        conn.execute_batch(&format!("PRAGMA user_version = {}", MIGRATIONS.len() + 1)).expect("set version");
+
+        let result = migrate_to(&mut conn, MIGRATIONS, MIGRATIONS.len());
+
+        assert!(matches!(result, Err(Error::SchemaTooNew { found, latest }) if found == latest + 1));
+    }
+
+    #[test]
+    fn the_schema_allows_one_shared_library_and_one_personal_library_per_user() {
+        let conn = database_at(MIGRATIONS.len());
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+             VALUES ('u', 'u', 'U', 'hash', 0, 0, 1)",
+        )
+        .expect("user");
+        let insert = |id: &str, kind: &str, owner: Option<&str>, name: Option<&str>| {
+            conn.execute(
+                "INSERT INTO libraries (id, kind, owner_id, name, created_at, seq) VALUES (?1, ?2, ?3, ?4, 0, 1)",
+                (id, kind, owner, name),
+            )
+        };
+
+        assert!(insert("p1", "personal", Some("u"), None).is_ok());
+        assert!(insert("p2", "personal", Some("u"), None).is_err(), "a second personal library");
+        assert!(insert("p3", "personal", None, None).is_err(), "a personal library without owner");
+        assert!(insert("p4", "personal", Some("u"), Some("Name")).is_err(), "a personal library with a name");
+        assert!(insert("s1", "shared", None, Some("Family")).is_ok());
+        assert!(insert("s2", "shared", None, Some("Other")).is_err(), "a second shared library");
+        assert!(insert("s3", "other", None, Some("Other")).is_err(), "an unknown kind");
+    }
+
+    #[test]
+    fn a_failing_migration_leaves_the_previous_version() {
+        let migrations = [
+            Migration { name: "0001_good", up: "CREATE TABLE a (x INTEGER);", down: "DROP TABLE a;" },
+            Migration { name: "0002_bad", up: "CREATE TABLE b (x INTEGER); INSERT INTO nowhere VALUES (1);", down: "" },
+        ];
+        let mut conn = Connection::open_in_memory().expect("open");
+
+        let result = migrate_to(&mut conn, &migrations, 2);
+
+        assert!(matches!(result, Err(Error::Migration { name: "0002_bad", .. })));
+        assert_eq!(version(&conn).expect("version"), 1);
+        let tables: Vec<String> = schema(&conn).into_iter().map(|(_, name, _)| name).collect();
+        assert_eq!(tables, ["a"]);
+    }
+}

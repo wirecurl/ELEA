@@ -1,0 +1,314 @@
+//! The SQLite database.
+//!
+//! SQLite allows one writer at a time, so the store keeps exactly one writing connection behind a mutex and a few
+//! read-only connections that WAL mode lets run beside it. All calls block, so async code runs them on Tokio's
+//! blocking pool through [`Store::read`] and [`Store::write`].
+
+use std::fmt;
+use std::panic::{self, AssertUnwindSafe};
+use std::path::Path;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::Duration;
+
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+
+mod migrate;
+
+const READERS: usize = 4;
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A handle to the database, cheap to clone.
+#[derive(Clone)]
+pub struct Store {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    writer: Mutex<Connection>,
+    readers: Readers,
+}
+
+impl fmt::Debug for Store {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Store").finish_non_exhaustive()
+    }
+}
+
+impl Store {
+    /// Opens or creates the database at `path` and migrates it to the latest schema. Blocks.
+    pub fn open(path: &Path) -> Result<Self, Error> {
+        let mut writer = Connection::open(path)?;
+        let mode: String = writer.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+        if !mode.eq_ignore_ascii_case("wal") {
+            return Err(Error::NoWal(mode));
+        }
+        // FULL makes a commit survive a power loss: a client may delete its copy once the server confirmed.
+        writer.pragma_update(None, "synchronous", "FULL")?;
+        configure(&writer)?;
+        migrate::migrate_to(&mut writer, migrate::MIGRATIONS, migrate::MIGRATIONS.len())?;
+
+        let readers = (0..READERS)
+            .map(|_| {
+                let reader = Connection::open_with_flags(
+                    path,
+                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                )?;
+                configure(&reader)?;
+                Ok(reader)
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+
+        Ok(Self {
+            inner: Arc::new(Inner {
+                writer: Mutex::new(writer),
+                readers: Readers { idle: Mutex::new(readers), returned: Condvar::new() },
+            }),
+        })
+    }
+
+    /// Runs `f` on a read-only connection.
+    pub async fn read<T, E, F>(&self, f: F) -> Result<T, E>
+    where
+        F: FnOnce(&Connection) -> Result<T, E> + Send + 'static,
+        T: Send + 'static,
+        E: From<Error> + Send + 'static,
+    {
+        let inner = Arc::clone(&self.inner);
+        tokio::task::spawn_blocking(move || inner.readers.with(f)).await.map_err(|_| Error::Panicked)?
+    }
+
+    /// Runs `f` in an immediate transaction on the writing connection and commits it when `f` succeeds.
+    pub async fn write<T, E, F>(&self, f: F) -> Result<T, E>
+    where
+        F: FnOnce(&Transaction<'_>) -> Result<T, E> + Send + 'static,
+        T: Send + 'static,
+        E: From<Error> + Send + 'static,
+    {
+        let inner = Arc::clone(&self.inner);
+        tokio::task::spawn_blocking(move || {
+            // A panic inside `f` drops its transaction, which rolls back, so the connection stays usable.
+            let mut writer = inner.writer.lock().unwrap_or_else(PoisonError::into_inner);
+            let tx = writer.transaction_with_behavior(TransactionBehavior::Immediate).map_err(Error::from)?;
+            let value = f(&tx)?;
+            tx.commit().map_err(Error::from)?;
+            Ok(value)
+        })
+        .await
+        .map_err(|_| Error::Panicked)?
+    }
+}
+
+fn configure(conn: &Connection) -> Result<(), Error> {
+    conn.pragma_update(None, "foreign_keys", true)?;
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    Ok(())
+}
+
+struct Readers {
+    idle: Mutex<Vec<Connection>>,
+    returned: Condvar,
+}
+
+impl Readers {
+    fn with<T>(&self, f: impl FnOnce(&Connection) -> T) -> T {
+        let conn = {
+            let mut idle = self.idle.lock().unwrap_or_else(PoisonError::into_inner);
+            loop {
+                if let Some(conn) = idle.pop() {
+                    break conn;
+                }
+                idle = self.returned.wait(idle).unwrap_or_else(PoisonError::into_inner);
+            }
+        };
+        // The connection goes back to the pool even when `f` panics, or the pool would shrink for good.
+        let result = panic::catch_unwind(AssertUnwindSafe(|| f(&conn)));
+        self.idle.lock().unwrap_or_else(PoisonError::into_inner).push(conn);
+        self.returned.notify_one();
+        result.unwrap_or_else(|payload| panic::resume_unwind(payload))
+    }
+}
+
+/// A failure of the database.
+#[derive(Debug)]
+pub enum Error {
+    Sqlite(rusqlite::Error),
+    /// The file system does not support WAL mode; the value is the journal mode SQLite fell back to.
+    NoWal(String),
+    /// A migration failed and was rolled back.
+    Migration {
+        name: &'static str,
+        source: rusqlite::Error,
+    },
+    /// The database was migrated by a newer version of the server.
+    SchemaTooNew {
+        found: usize,
+        latest: usize,
+    },
+    /// `PRAGMA user_version` holds a value no version of the server writes.
+    UnknownVersion(i64),
+    /// A database call panicked.
+    Panicked,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Sqlite(error) => write!(f, "database error: {error}"),
+            Self::Migration { name, source } => write!(f, "migration {name} failed: {source}"),
+            Self::NoWal(mode) => write!(f, "the database cannot use WAL mode (journal mode is {mode})"),
+            Self::SchemaTooNew { found, latest } => write!(
+                f,
+                "the database has schema version {found}, but this server knows only up to {latest}; \
+                 it was used by a newer server"
+            ),
+            Self::UnknownVersion(version) => write!(f, "the database has an unknown schema version {version}"),
+            Self::Panicked => f.write_str("a database call panicked"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Sqlite(source) | Self::Migration { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Sqlite(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::{Error, READERS, Store};
+
+    fn open() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let store = Store::open(&dir.path().join("elea.sqlite")).expect("open the store");
+        (dir, store)
+    }
+
+    async fn count(store: &Store) -> i64 {
+        store
+            .read(|conn| Ok::<_, Error>(conn.query_row("SELECT count(*) FROM invitations", [], |row| row.get(0))?))
+            .await
+            .expect("count")
+    }
+
+    const INSERT_INVITATION: &str = "INSERT INTO invitations (id, token_hash, is_admin, created_at, expires_at) \
+                                     VALUES (?1, CAST(?1 AS BLOB), 0, 0, 0)";
+
+    #[tokio::test]
+    async fn uses_wal_and_enforces_foreign_keys() {
+        let (_dir, store) = open();
+
+        let mode: String = store
+            .read(|conn| Ok::<_, Error>(conn.query_row("PRAGMA journal_mode", [], |row| row.get(0))?))
+            .await
+            .expect("journal mode");
+        assert_eq!(mode, "wal");
+
+        let result = store
+            .write(|tx| {
+                tx.execute(
+                    "INSERT INTO sessions (id, token_hash, user_id, created_at, last_used_at) \
+                     VALUES ('s', x'00', 'nobody', 0, 0)",
+                    [],
+                )?;
+                Ok::<_, Error>(())
+            })
+            .await;
+        assert!(matches!(result, Err(Error::Sqlite(_))));
+    }
+
+    #[tokio::test]
+    async fn commits_a_successful_write_and_rolls_back_a_failed_one() {
+        let (_dir, store) = open();
+
+        store.write(|tx| Ok::<_, Error>(tx.execute(INSERT_INVITATION, ["a"])?)).await.expect("insert");
+        let failed = store
+            .write(|tx| {
+                tx.execute(INSERT_INVITATION, ["b"])?;
+                Err::<(), _>(Error::Panicked)
+            })
+            .await;
+
+        assert!(failed.is_err());
+        assert_eq!(count(&store).await, 1);
+    }
+
+    #[tokio::test]
+    async fn readers_cannot_write() {
+        let (_dir, store) = open();
+
+        let result = store.read(|conn| Ok::<_, Error>(conn.execute(INSERT_INVITATION, ["a"])?)).await;
+
+        assert!(matches!(result, Err(Error::Sqlite(_))));
+    }
+
+    #[tokio::test]
+    async fn more_reads_than_readers_wait_for_a_free_connection() {
+        let (_dir, store) = open();
+        let running = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+
+        let reads = (0..READERS * 3).map(|_| {
+            let (store, running, most) = (store.clone(), Arc::clone(&running), Arc::clone(&most));
+            tokio::spawn(async move {
+                store
+                    .read(move |conn| {
+                        let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                        most.fetch_max(now, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                        running.fetch_sub(1, Ordering::SeqCst);
+                        Ok::<i64, Error>(conn.query_row("SELECT 1", [], |row| row.get(0))?)
+                    })
+                    .await
+            })
+        });
+        for read in reads.collect::<Vec<_>>() {
+            assert_eq!(read.await.expect("task").expect("read"), 1);
+        }
+
+        assert!(most.load(Ordering::SeqCst) <= READERS);
+    }
+
+    #[tokio::test]
+    async fn a_panicking_call_keeps_the_connections_usable() {
+        let (_dir, store) = open();
+
+        for _ in 0..=READERS {
+            let read = store.read(|_| -> Result<(), Error> { panic!("boom") }).await;
+            assert!(matches!(read, Err(Error::Panicked)));
+        }
+        let write = store
+            .write(|tx| -> Result<(), Error> {
+                tx.execute(INSERT_INVITATION, ["a"])?;
+                panic!("boom")
+            })
+            .await;
+        assert!(matches!(write, Err(Error::Panicked)));
+
+        assert_eq!(count(&store).await, 0);
+        store.write(|tx| Ok::<_, Error>(tx.execute(INSERT_INVITATION, ["a"])?)).await.expect("insert");
+        assert_eq!(count(&store).await, 1);
+    }
+
+    #[tokio::test]
+    async fn reopening_keeps_the_data() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("elea.sqlite");
+        let store = Store::open(&path).expect("open");
+        store.write(|tx| Ok::<_, Error>(tx.execute(INSERT_INVITATION, ["a"])?)).await.expect("insert");
+        drop(store);
+
+        assert_eq!(count(&Store::open(&path).expect("reopen")).await, 1);
+    }
+}
