@@ -1,0 +1,256 @@
+# Concept
+
+Elea grew out of a native desktop client for Immich. Its Rust core and Qt app move into this
+repository and become clients of Elea's own server, next to a web app and mobile apps.
+
+## Goal
+
+A photo server for one household: a few people, their phones and decades of photos, with a shared
+library that works the way iCloud Shared Photo Library does. It replaces Immich once it has proven
+itself; until then Immich keeps running and stays the safety net.
+
+The server is open source under AGPL-3.0. Anyone can run it, so it ships as a Docker image for amd64
+and arm64 and runs well on a Raspberry Pi 5 or a NAS with 4 GB of memory.
+
+Within scope: up to 10 users per server, 500,000 assets and a few terabytes, one machine.
+Not a goal: hosting for many households, federation, a plugin system.
+
+## Libraries
+
+The data model starts from ownership, because everything else (sharing, sync, deletion) follows
+from it.
+
+- Every user has a **personal library**. A server has at most one **shared library**; its members
+  are some or all of the users.
+- An asset is in exactly one library at a time. Moving it changes that library, never copies it.
+  The asset remembers its **contributor**, the user who brought it in.
+- In the shared library every member may edit, favourite, caption, add to albums and delete.
+  Favourites and captions of a shared asset are the same for every member.
+- **Contributing:** per user a set of rules applied as assets arrive: everything, or everything
+  taken from a start date, each optionally limited to camera photos. Without a rule nothing is
+  shared automatically; manual moves work in both directions at any time. Rules by person in the
+  photo follow once faces exist.
+- **Camera photos** are those the device reports as taken with its camera (not a screenshot, saved
+  image or download). Without a report from the device, an asset counts as a camera photo when its
+  metadata names a camera.
+- **Moving back:** only the contributor can move an asset from the shared library to their
+  personal library. Deleting removes it for everyone; the contributor is told and is the only one
+  who can delete it from the trash for good.
+- **Leaving:** a member who leaves chooses to keep a copy of everything or only of what they
+  contributed. Copies share the stored original; only the metadata is duplicated.
+- Clients show both libraries together by default, with a switch for one of them, as Apple Photos
+  does.
+- **Trash:** deleted assets stay in their library's trash for 30 days, configurable per server.
+- Albums belong to a user and can hold any asset the user can see. Links that show an album to
+  people without an account come with the web app; albums shared with individual users later.
+
+These rules follow Apple's Shared Library where its behaviour is documented. Where it is not, the
+choice above is ours.
+
+## Assets and resources
+
+- An **asset** is what the user sees as one item. Its **resources** are the files behind it: the
+  original photo or video, the paired video of a Live Photo, an edited rendition, the RAW of a
+  RAW+JPEG pair. This matches `PHAssetResource` on iOS and the probe's `asset#resource` keys.
+- Originals are never modified. Edits made on a device arrive as an additional resource; the
+  server's own edits, when they come, are stored as adjustments plus a rendered resource.
+- Every resource is identified by its SHA-256, computed while it streams in. The same bytes are
+  stored once, however many assets or libraries refer to them.
+- **Capture time** is stored as local wall-clock time plus the UTC offset when the file has one.
+  Without an offset, the time zone is looked up from the GPS position; without a position the
+  time stays local and is marked as such. The desktop store already sorts by local time.
+- Metadata read from the files (EXIF, QuickTime, XMP) is kept raw next to the parsed fields, so a
+  better parser later can rerun without the originals leaving the disk.
+
+### Pairs and stacks
+
+One exposure is shown once, however many files it came as. This is matched on the server, so it
+holds for every way in: phone, folder import on the desktop, the Immich import.
+
+- **Pairs** are files of the same exposure: RAW and JPEG or HEIC from a camera, a photo and its
+  Live Photo video, an original and its edited rendition. They become one asset with several
+  resources. iOS already delivers them grouped; everything else is matched on arrival.
+- Camera files are paired by camera body (serial number or model), capture time including
+  subseconds and, where present, image number or unique id, never by filename alone: the JPEG may
+  arrive from the phone over the camera's Wi-Fi and the RAW days later from the desktop.
+- A pair shows the processed image (JPEG or HEIC) by default, with a RAW badge. The user can switch
+  the asset to show the RAW and export either file.
+- **Stacks** are separate exposures that belong together: bursts and exposure brackets. Each stays
+  its own asset; the stack is shown as one with its key photo and opens to the rest. Bursts are
+  stacked automatically from the burst id the camera writes.
+- A RAW and a JPEG that are two assets in Immich become one asset on import, by the same matching.
+
+### Duplicates
+
+Duplicates are handled in three levels, each with its own certainty. Nothing is merged or deleted
+without the user unless no information can be lost.
+
+1. **Identical files** (same SHA-256 and size) are certain. The bytes are stored once. The same user
+   uploading them again gets the existing asset back instead of a new one. When two members
+   contribute the same file, the shared library keeps one asset with the first contributor.
+2. **The same asset seen again:** an asset is also known by its keys: `(device, local id)`, the
+   iCloud identifier that stays the same across a person's Apple devices, and the Immich id. A known
+   key with new bytes (an edit, a newer rendition) adds a resource to the existing asset. A phone
+   skips an upload only on proof, a known key or a known hash, never because something looks
+   similar.
+3. **The same photo in a different file** (recompressed by a messenger, exported with changed
+   metadata, HEIC and its compatible JPEG, a Google Takeout copy) is found by a perceptual hash of
+   the pixels together with capture time and aspect ratio; videos by duration and frame hashes.
+   Such matches are only suggested, in a review list.
+   - Pairs, members of one burst or bracket and edits of one asset are never suggested.
+   - Merging keeps the best file (most pixels, then the original format over a re-encoded one) and
+     combines the rest: favourite if either was, all albums, location and caption from whichever
+     has them. Conflicting captions or times are shown to the user before the merge.
+   - The other assets go to the trash, so a merge can be undone for 30 days.
+   - Suggestions never compare one user's personal library with another's. Within the shared
+     library every member sees them.
+   - Search embeddings (stage 4) add candidates such as crops; they go through the same review.
+
+In the combined view, a personal asset whose file is also in the shared library is shown once, and
+the user is offered to remove the personal copy. The matching is tested against a corpus of real
+cases, false positives first: bursts, brackets and near-identical shots must never be suggested.
+
+## Storage
+
+- **Originals** are content-addressed: `originals/<2 hex>/<2 hex>/<sha256>`. A file is written to a
+  temporary name, hashed, `fsync`ed and renamed into place; nothing ever overwrites one. No path is
+  derived from client input, so filenames are metadata only.
+- **Derived files** (thumbnails, previews, transcoded video) live in a separate directory that can
+  be deleted and rebuilt at any time and is left out of backups.
+- **Database:** SQLite in WAL mode. One process, one household and a single writer make a database
+  server unnecessary, a backup is one consistent file, and the desktop store already uses it.
+  Vector search for faces and CLIP fits as well: a brute-force scan of 500,000 embeddings takes well
+  under a second.
+- **Integrity:** a scrub job rehashes originals in the background and reports any mismatch or
+  missing file.
+- **Export:** a readable copy of a library in folders by year and month, with original filenames
+  and a metadata sidecar per asset, so the photos stay reachable without the server.
+
+## Backups
+
+- Every night the server writes a snapshot of the database with SQLite's online backup into the
+  originals volume and keeps the last 14. Snapshots are on by default; the admin turns them off and
+  on in the settings. A file backup of that one volume therefore holds
+  originals and a matching database.
+- Originals are never changed or renamed, so restic, Borg or rsync only ever transfer new files. The
+  documentation ships a tested procedure for them; the server does not copy files elsewhere itself.
+- A fresh server offers to restore from a snapshot. Before it accepts the restore, it checks that
+  every resource the snapshot knows exists with the right hash and lists what is missing.
+- Restoring a backup into an empty server is part of the test suite.
+
+## Uploads
+
+- **Protocol:** IETF Resumable Uploads for HTTP. `URLSession` speaks it natively, which the PhotoKit
+  extension uses, so a 1 GB video resumes instead of starting over. Clients without it send a plain
+  request; both paths end in the same import.
+- A resource is uploaded with its device, its local asset id and its resource type. Resources of
+  one asset arrive independently and are grouped by `(device, local id)`; the asset appears once
+  its primary resource has arrived.
+- A client asks which of its `(local id, resource)` keys the server already has before it uploads.
+  A file whose hash the server already stores is linked instead of kept twice.
+- On import the server applies the uploader's contribution rules, extracts metadata and queues
+  thumbnails. The asset is visible to the uploader as soon as it is stored, with a placeholder
+  until its thumbnail exists.
+
+## Sync
+
+Clients keep a full local store and read only from it; the server is the source of truth.
+
+- Every row that a client mirrors (asset, album, membership, person) carries the sequence number of
+  its last change, from one counter for the whole server.
+- `GET /sync?after=<cursor>` returns, in pages, every visible row changed after the cursor and a
+  new cursor. A first sync is the same request with no cursor.
+- Anything that disappears for a user leaves a **tombstone** for that user: deleted assets, and
+  assets that left the shared library or an album the user can see. Tombstones are kept for 90
+  days; a client whose cursor is older starts a full sync.
+- Changes from clients are commands with a client-generated id, so a retry is applied once. Fields
+  are last-writer-wins; a delete wins over a concurrent edit. This fits the persistent change
+  queue the desktop client already has.
+- A server-sent event stream tells connected clients that the counter moved; they then pull.
+
+## Media processing
+
+- Thumbnails and previews with libvips (HEIC, AVIF, RAW through libheif and libraw), video posters
+  and transcodes with ffmpeg, a thumbhash per asset. Sizes and formats are picked by what the
+  clients decode fastest, not fixed here.
+- Video plays from the original when the client can decode it; otherwise from a transcode made on
+  first request and kept.
+- Work runs from a persistent job table, so a restart resumes where it stopped. Uploads and
+  thumbnails for what a user just added come first, then the backlog.
+
+## Import from Immich
+
+- Uses the Immich client from the desktop app (`crates/immich`) with a read-only account, so its
+  guard makes changes to Immich impossible.
+- Copies originals (Live Photo videos included), favourites, archive state, descriptions and albums,
+  and records the Immich id of each asset. A rerun only fetches what is new or changed, so the
+  import can run every night while both servers are in use.
+- Everything lands in the personal library of the user whose Immich account it came from. What goes
+  into the shared library is decided afterwards, by the contribution rules or by hand.
+- Faces and search vectors are not imported; they are recomputed.
+
+## Accounts and access
+
+- There is no open registration. The admin creates an invitation link; the invited person sets up
+  their own sign-in with it.
+- Sign-in with a password (Argon2id), a passkey or an OIDC provider (Authentik, Authelia, Keycloak,
+  Pocket ID). Web sessions use `HttpOnly` cookies.
+- Each phone or desktop install gets its own **device token** at sign-in, stored in the Keychain,
+  Keystore or Secret Service and revocable from any client. Tokens are stored hashed.
+- Every request body is parsed into typed structs and rejected when malformed; uploads have a size
+  limit and are streamed, never buffered.
+- TLS is terminated in front of the server (Tailscale or a reverse proxy); the server itself
+  listens on localhost by default.
+
+## Running
+
+- One Docker image for `linux/amd64` and `linux/arm64` with libvips and ffmpeg inside, two volumes
+  (originals with the database, derived files) and a single configuration file or environment.
+- 4 GB of memory is the floor: images are processed in streaming mode, jobs run with a concurrency
+  that follows the available memory, and ML models are chosen to fit next to everything else.
+- A Raspberry Pi 5 has no hardware video encoder. Transcodes are made on demand, on the CPU, and
+  only for clients that cannot play the original.
+- ML runs on the CPU through ONNX Runtime everywhere. Acceleration (CUDA, OpenVINO) is an optional
+  image variant; inside Docker on a Mac the Apple GPU is not reachable.
+
+## Clients
+
+- **Desktop:** the Qt app and its local library (`crates/library`) move over and get the server as a
+  second backend next to Immich. Store, media cache and timeline stay as they are.
+- **iOS:** a native SwiftUI app, a full gallery for local and server photos, with the PhotoKit
+  background upload extension, which an upload probe on an iPhone with iCloud Photos validated.
+- **Android:** a native Kotlin and Compose app, also a full gallery, with the probe's JobScheduler
+  design from the same probe.
+- **Web:** React with shadcn/ui and Base UI, served by the server as static files.
+
+API types are defined once in Rust; clients in other languages get them from a generated OpenAPI
+document.
+
+## Layout
+
+| Path | Content |
+|---|---|
+| `crates/protocol` | `elea-protocol`: API and sync types shared by the server and the Rust clients |
+| `crates/server` | `elea-server`: HTTP, store, storage, uploads, sync, jobs, Immich import |
+| `apps/web` | Web app |
+
+`crates/server` is AGPL-3.0. `crates/protocol` stays GPL-3.0 like the clients, so linking it does
+not put them under the AGPL.
+
+## Stages
+
+1. **Core:** users with invitations and passwords, devices, libraries and contribution rules,
+   uploads, storage, metadata, thumbnails, sync, snapshots, restore and export, the nightly Immich
+   import, the Docker image, and the desktop client on the new server. The Immich mobile apps keep
+   backing up during this stage and the import carries their uploads across.
+2. **Web app:** browsing and managing the library in the browser, album links for people without an
+   account, passkeys and OIDC.
+3. **Mobile apps:** iOS and Android, gallery and background upload. From here on Immich is no
+   longer needed for backups.
+4. **Search and faces:** CLIP and face recognition through ONNX Runtime, places from an offline
+   geocoding dataset, memories.
+
+## Open questions
+
+- **Model licences.** The face models Immich uses are licensed for non-commercial research only;
+  the choice of models is made in stage 4.

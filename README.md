@@ -3,7 +3,7 @@
 A self-hosted photo library for a household, with a shared library the way Apple Photos does it, and clients for
 desktop, web and phones.
 
-Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md).
+Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the plan: [docs/concept.md](docs/concept.md).
 
 ## Layout
 
