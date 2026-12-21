@@ -4,5 +4,7 @@ import viteConfig from './vite.config.ts'
 
 export default mergeConfig(
   viteConfig,
-  defineConfig({ test: { environment: 'happy-dom', include: ['src/**/*.test.{ts,tsx}'] } }),
+  defineConfig({
+    test: { environment: 'happy-dom', include: ['src/**/*.test.{ts,tsx}'], setupFiles: ['src/test/setup.ts'] },
+  }),
 )

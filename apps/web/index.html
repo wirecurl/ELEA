@@ -7,6 +7,17 @@
     <link rel="icon" href="data:," />
     <!-- Set from the display name constant in src/lib/product.ts. -->
     <title></title>
+    <script>
+      // Applies the saved theme before the first paint, as src/lib/theme.ts does once the app runs.
+      ;(function () {
+        var theme = null
+        try {
+          theme = localStorage.getItem('elea-theme')
+        } catch (e) {}
+        var dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.classList.toggle('dark', dark)
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>
