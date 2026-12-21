@@ -1,16 +1,41 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { createRootRouteWithContext, Outlet } from '@tanstack/react-router'
+import { createRootRouteWithContext, Link, Outlet, useRouter } from '@tanstack/react-router'
 
+import { Button } from '@/components/ui/button'
+import { errorMessage } from '@/lib/api/errors'
 import { m } from '@/paraglide/messages'
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: Outlet,
-  errorComponent: ({ reset }) => (
-    <main className="grid min-h-svh place-content-center gap-3 text-center">
-      <p>{m.error_title()}</p>
-      <button type="button" className="underline" onClick={reset}>
-        {m.error_retry()}
-      </button>
-    </main>
-  ),
+  errorComponent: RootError,
+  notFoundComponent: NotFound,
 })
+
+function RootError({ error, reset }: { error: unknown; reset: () => void }) {
+  const router = useRouter()
+  return (
+    <main className="flex min-h-svh flex-col items-center justify-center gap-4 px-4 text-center">
+      <h1 className="text-headline">{m.error_title()}</h1>
+      <p className="max-w-md text-balance text-muted-foreground">{errorMessage(error)}</p>
+      <Button
+        onClick={() => {
+          reset()
+          void router.invalidate()
+        }}
+      >
+        {m.error_retry()}
+      </Button>
+    </main>
+  )
+}
+
+function NotFound() {
+  return (
+    <main className="flex min-h-svh flex-col items-center justify-center gap-4 px-4 text-center">
+      <h1 className="text-headline">{m.not_found_title()}</h1>
+      <Button render={<Link to="/" />} nativeButton={false} variant="outline">
+        {m.not_found_home()}
+      </Button>
+    </main>
+  )
+}
