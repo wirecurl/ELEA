@@ -1,7 +1,13 @@
-import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
+import { useSuspenseQuery } from '@tanstack/react-query'
+import { createFileRoute, Outlet, redirect, useMatches } from '@tanstack/react-router'
 
+import { AppSidebar } from '@/components/app-sidebar'
+import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
+import { UserMenu } from '@/components/user-menu'
+import { useDocumentTitle } from '@/hooks/use-document-title'
 import { isApiError } from '@/lib/api/client'
 import { meQuery } from '@/lib/api/endpoints'
+import { m } from '@/paraglide/messages'
 
 /** Everything behind sign-in. Without a session it sends the user to sign-in and back here after. */
 export const Route = createFileRoute('/_app')({
@@ -15,5 +21,40 @@ export const Route = createFileRoute('/_app')({
       throw error
     }
   },
-  component: Outlet,
+  component: AppShell,
 })
+
+/** The sidebar component keeps its open state in this cookie; read back so a reload keeps it. */
+function sidebarWasOpen(): boolean {
+  return !document.cookie.split('; ').includes('sidebar_state=false')
+}
+
+function AppShell() {
+  const { data: me } = useSuspenseQuery(meQuery)
+  const title = useMatches({
+    select: (matches) => matches.findLast((match) => match.staticData.title)?.staticData.title?.(),
+  })
+  useDocumentTitle(title)
+
+  return (
+    <SidebarProvider defaultOpen={sidebarWasOpen()}>
+      <a
+        href="#main"
+        className="sr-only rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50"
+      >
+        {m.skip_to_content()}
+      </a>
+      <AppSidebar isAdmin={me.isAdmin} />
+      <SidebarInset id="main" tabIndex={-1} className="outline-none">
+        <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 bg-frosted px-3 backdrop-blur-xl backdrop-saturate-150 sm:px-6 md:h-20 md:rounded-t-2xl md:px-8 lg:px-12">
+          <SidebarTrigger className="md:-ml-2" />
+          <h1 className="min-w-0 flex-1 truncate text-headline md:text-title">{title}</h1>
+          <UserMenu me={me} />
+        </header>
+        <div className="flex flex-1 flex-col px-4 pb-12 sm:px-6 md:px-8 lg:px-12">
+          <Outlet />
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
+  )
+}

@@ -17,4 +17,9 @@ declare module '@tanstack/react-router' {
   interface Register {
     router: AppRouter
   }
+
+  interface StaticDataRouteOption {
+    /** The page title in the header and the browser tab. */
+    title?: () => string
+  }
 }

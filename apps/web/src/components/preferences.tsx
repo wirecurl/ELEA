@@ -19,7 +19,7 @@ import { getLocale, isLocale, type Locale, locales, setLocale } from '@/paraglid
 /** Each language in its own words, so it can be found whatever the current language is. */
 const LANGUAGE_NAMES: Record<Locale, string> = { en: 'English', de: 'Deutsch' }
 
-export function ThemeRadioGroup() {
+function ThemeRadioGroup() {
   const { theme, setTheme } = useTheme()
   const options = [
     { value: 'system', label: m.theme_system(), icon: MonitorIcon },
@@ -43,7 +43,7 @@ export function ThemeRadioGroup() {
   )
 }
 
-export function LanguageRadioGroup() {
+function LanguageRadioGroup() {
   const current = getLocale()
   return (
     <DropdownMenuRadioGroup
@@ -62,6 +62,23 @@ export function LanguageRadioGroup() {
   )
 }
 
+/** Theme and language as menu groups, for any menu that offers them. */
+export function PreferencesGroups() {
+  return (
+    <>
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>{m.theme_label()}</DropdownMenuLabel>
+        <ThemeRadioGroup />
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>{m.language_label()}</DropdownMenuLabel>
+        <LanguageRadioGroup />
+      </DropdownMenuGroup>
+    </>
+  )
+}
+
 /** Theme and language for pages shown before sign-in. */
 export function PreferencesMenu() {
   return (
@@ -70,15 +87,7 @@ export function PreferencesMenu() {
         <Settings2Icon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>{m.theme_label()}</DropdownMenuLabel>
-          <ThemeRadioGroup />
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>{m.language_label()}</DropdownMenuLabel>
-          <LanguageRadioGroup />
-        </DropdownMenuGroup>
+        <PreferencesGroups />
       </DropdownMenuContent>
     </DropdownMenu>
   )
