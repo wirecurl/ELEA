@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 serde.workspace = true
+time.workspace = true
 utoipa.workspace = true
 uuid.workspace = true
 

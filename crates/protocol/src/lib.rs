@@ -1,11 +1,12 @@
 //! Types of the Elea HTTP API, shared by the server and its Rust clients.
 //!
-//! Bodies are JSON with camelCase fields. The server generates the OpenAPI document from these types;
+//! Bodies are JSON with camelCase fields, ids are UUIDv7 strings and times RFC 3339 in UTC. The server generates the OpenAPI document from these types;
 //! a copy is checked in as `openapi.json` beside this crate's manifest.
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -88,4 +89,66 @@ impl fmt::Debug for SessionCreate {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SessionCreate").field("username", &self.username).finish_non_exhaustive()
     }
+}
+
+/// The kind of system an app runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum DevicePlatform {
+    Ios,
+    Android,
+    Macos,
+    Windows,
+    Linux,
+}
+
+/// Signing in an app install, which gets its own device token.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeviceCreate {
+    pub username: String,
+    pub password: String,
+    /// 1 to 100 characters after trimming, such as "Anna's iPhone".
+    pub device_name: String,
+    pub platform: DevicePlatform,
+}
+
+impl fmt::Debug for DeviceCreate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeviceCreate")
+            .field("username", &self.username)
+            .field("device_name", &self.device_name)
+            .field("platform", &self.platform)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A new device token. It is shown only in this answer; apps send it as `Authorization: Bearer <token>`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceCreated {
+    pub device_id: Uuid,
+    pub token: String,
+}
+
+impl fmt::Debug for DeviceCreated {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeviceCreated").field("device_id", &self.device_id).finish_non_exhaustive()
+    }
+}
+
+/// A signed-in app install.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Device {
+    pub id: Uuid,
+    pub name: String,
+    pub platform: DevicePlatform,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// Updated at most every few minutes.
+    #[serde(with = "time::serde::rfc3339")]
+    pub last_seen_at: OffsetDateTime,
+    /// The device this request comes from.
+    pub current: bool,
 }

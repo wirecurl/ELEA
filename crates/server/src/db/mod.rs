@@ -1,11 +1,12 @@
 //! Queries, grouped by the tables they work on. Functions take a connection or a transaction and leave transaction
-//! boundaries to the caller. Ids are `UUIDv7` stored as text, times Unix seconds.
+//! boundaries to the caller. Ids are UUIDv7 stored as text, times Unix seconds.
 
 use rusqlite::types::Type;
 use rusqlite::{Connection, Row};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+pub mod devices;
 pub mod invitations;
 pub mod sessions;
 pub mod users;
@@ -23,4 +24,9 @@ pub fn next_seq(conn: &Connection) -> rusqlite::Result<i64> {
 fn uuid(row: &Row<'_>, index: usize) -> rusqlite::Result<Uuid> {
     let text: String = row.get(index)?;
     Uuid::parse_str(&text).map_err(|error| rusqlite::Error::FromSqlConversionFailure(index, Type::Text, error.into()))
+}
+
+fn time(row: &Row<'_>, index: usize) -> rusqlite::Result<OffsetDateTime> {
+    OffsetDateTime::from_unix_timestamp(row.get(index)?)
+        .map_err(|error| rusqlite::Error::FromSqlConversionFailure(index, Type::Integer, error.into()))
 }

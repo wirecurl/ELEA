@@ -20,7 +20,7 @@ pub const SESSION_COOKIE: &str = "elea_session";
 /// The cookie outlives any session; the server ends idle sessions after [`db::sessions::IDLE_LIFETIME`]. 400 days is
 /// the longest browsers keep a cookie.
 const COOKIE_MAX_AGE: i64 = 400 * 24 * 60 * 60;
-/// `last_used_at` is written at most this often, not on every request.
+/// `last_used_at` and `last_seen_at` are written at most this often, not on every request.
 const TOUCH_INTERVAL: i64 = 15 * 60;
 
 /// The authenticated user of a request. Rejects requests without a valid session or device token with 401.
@@ -35,12 +35,28 @@ pub struct Auth {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Credential {
     Session(Uuid),
+    Device(Uuid),
+}
+
+impl Auth {
+    /// The device the request comes from, when an app sent it.
+    pub fn device(&self) -> Option<Uuid> {
+        match self.credential {
+            Credential::Device(id) => Some(id),
+            Credential::Session(_) => None,
+        }
+    }
 }
 
 impl FromRequestParts<AppState> for Auth {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Error> {
+        // A bearer token is never sent by a browser on its own, so it needs no origin check.
+        if let Some(authorization) = parts.headers.get(header::AUTHORIZATION) {
+            let token = bearer(authorization).ok_or_else(Error::unauthenticated)?;
+            return device(state, &token).await;
+        }
         let token = session_cookie(&parts.headers).ok_or_else(Error::unauthenticated)?;
         // Browsers send the cookie with requests other sites start, so only the server's own pages may change state.
         if !matches!(parts.method, Method::GET | Method::HEAD)
@@ -60,6 +76,26 @@ impl FromRequestParts<AppState> for Auth {
         }
         Ok(Self { user: session.user, is_admin: session.is_admin, credential: Credential::Session(session.id) })
     }
+}
+
+async fn device(state: &AppState, token: &Token) -> Result<Auth, Error> {
+    let now = db::now();
+    let hash = token.hash();
+    let device = state
+        .store()
+        .read(move |conn| Ok::<_, Error>(db::devices::find_live(conn, hash)?))
+        .await?
+        .ok_or_else(Error::unauthenticated)?;
+    if now - device.last_seen_at >= TOUCH_INTERVAL {
+        state.store().write(move |tx| Ok::<_, Error>(db::devices::touch(tx, device.id, now)?)).await?;
+    }
+    Ok(Auth { user: device.user, is_admin: device.is_admin, credential: Credential::Device(device.id) })
+}
+
+/// The token of an `Authorization: Bearer` header.
+fn bearer(value: &HeaderValue) -> Option<Token> {
+    let (scheme, token) = value.to_str().ok()?.split_once(' ')?;
+    if scheme.eq_ignore_ascii_case("bearer") { Token::parse(token.trim()) } else { None }
 }
 
 /// The session token from the `Cookie` header, if it carries a well-formed one.

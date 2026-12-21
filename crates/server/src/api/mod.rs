@@ -5,7 +5,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::{StatusCode, header};
 use axum::middleware;
 use axum::routing::{any, get};
-use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
+use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -14,6 +14,7 @@ use crate::auth::SESSION_COOKIE;
 use crate::error::Error;
 use crate::state::AppState;
 
+mod devices;
 mod invitations;
 mod log;
 mod me;
@@ -41,6 +42,15 @@ impl Modify for Security {
                 "The web session, set by signing in or accepting an invitation",
             ))),
         );
+        components.add_security_scheme(
+            "device",
+            SecurityScheme::Http(
+                HttpBuilder::new()
+                    .scheme(HttpAuthScheme::Bearer)
+                    .description(Some("The token an app install got from `POST /api/auth/device`"))
+                    .build(),
+            ),
+        );
     }
 }
 
@@ -49,7 +59,10 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(server::health))
         .routes(routes!(server::info))
         .routes(routes!(session::create, session::delete))
+        .routes(routes!(devices::create))
         .routes(routes!(me::show))
+        .routes(routes!(devices::list))
+        .routes(routes!(devices::revoke))
         .routes(routes!(invitations::show))
         .routes(routes!(invitations::accept))
 }

@@ -11,7 +11,7 @@ use crate::state::AppState;
     get,
     path = "/api/me",
     tag = "account",
-    security(("session" = [])),
+    security(("session" = []), ("device" = [])),
     responses(
         (status = OK, description = "The signed-in user", body = Me),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
