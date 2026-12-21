@@ -2,5 +2,10 @@
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "home_empty": "Hier ist noch nichts.",
   "error_title": "Etwas ist schiefgelaufen",
-  "error_retry": "Erneut versuchen"
+  "error_retry": "Erneut versuchen",
+  "ui_close": "Schließen",
+  "ui_loading": "Wird geladen",
+  "ui_sidebar": "Seitenleiste",
+  "ui_sidebar_description": "Die Bereiche der App.",
+  "ui_sidebar_toggle": "Seitenleiste ein- oder ausblenden"
 }

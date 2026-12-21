@@ -2,5 +2,10 @@
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "home_empty": "Nothing here yet.",
   "error_title": "Something went wrong",
-  "error_retry": "Try again"
+  "error_retry": "Try again",
+  "ui_close": "Close",
+  "ui_loading": "Loading",
+  "ui_sidebar": "Sidebar",
+  "ui_sidebar_description": "The app's destinations.",
+  "ui_sidebar_toggle": "Toggle sidebar"
 }

@@ -11,6 +11,11 @@
       // Route files export `Route`.
       "files": ["src/routes/**"],
       "rules": { "react/only-export-components": "off" }
+    },
+    {
+      // shadcn components export their variants and hooks beside them.
+      "files": ["src/components/ui/**"],
+      "rules": { "react/only-export-components": "off" }
     }
   ]
 }
