@@ -1,0 +1,5 @@
+dist
+pnpm-lock.yaml
+src/paraglide
+src/routeTree.gen.ts
+project.inlang

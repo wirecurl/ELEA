@@ -1,0 +1,6 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "home_empty": "Nothing here yet.",
+  "error_title": "Something went wrong",
+  "error_retry": "Try again"
+}
