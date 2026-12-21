@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::auth::password::Passwords;
 use crate::config::Config;
 use crate::store::Store;
 
@@ -16,13 +17,14 @@ struct Inner {
     version: &'static str,
     config: Config,
     store: Store,
+    passwords: Passwords,
 }
 
 impl AppState {
     /// `version` is the server's version as reported to clients.
     #[must_use]
-    pub fn new(version: &'static str, config: Config, store: Store) -> Self {
-        Self { inner: Arc::new(Inner { version, config, store }) }
+    pub fn new(version: &'static str, config: Config, store: Store, passwords: Passwords) -> Self {
+        Self { inner: Arc::new(Inner { version, config, store, passwords }) }
     }
 
     pub(crate) fn version(&self) -> &'static str {
@@ -35,5 +37,9 @@ impl AppState {
 
     pub(crate) fn store(&self) -> &Store {
         &self.inner.store
+    }
+
+    pub(crate) fn passwords(&self) -> &Passwords {
+        &self.inner.passwords
     }
 }

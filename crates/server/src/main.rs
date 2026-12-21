@@ -4,17 +4,19 @@ use std::io::IsTerminal;
 use std::net::SocketAddr;
 use std::process::ExitCode;
 
-use elea_server::{AppState, Config, DISPLAY_NAME, Store, router};
+use elea_server::{AppState, Config, DISPLAY_NAME, Passwords, PublicUrl, Store, router};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
-const USAGE: &str = "usage: elea-server [--addr <host:port>]";
+const USAGE: &str = "usage: elea-server [--addr <host:port>]\n       elea-server invite-admin";
 
 /// What the binary was asked to do.
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
     /// Run the server; `addr` overrides `ELEA_ADDR`.
     Serve { addr: Option<SocketAddr> },
+    /// Print a link that creates an admin account, then exit.
+    InviteAdmin,
 }
 
 #[tokio::main]
@@ -38,28 +40,52 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let result = match command {
-        Command::Serve { addr } => serve(Config { addr: addr.unwrap_or(config.addr), ..config }).await,
-    };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            tracing::error!(%error, "server stopped");
-            ExitCode::FAILURE
+    match command {
+        Command::Serve { addr } => match serve(Config { addr: addr.unwrap_or(config.addr), ..config }).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                tracing::error!(%error, "server stopped");
+                ExitCode::FAILURE
+            }
+        },
+        Command::InviteAdmin => {
+            let Some(public_url) = &config.public_url else {
+                eprintln!("configuration error: ELEA_PUBLIC_URL must be set to create an invitation link");
+                return ExitCode::FAILURE;
+            };
+            match invite_admin(&config, public_url).await {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("cannot create the invitation: {error}");
+                    ExitCode::FAILURE
+                }
+            }
         }
     }
 }
 
 async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
-    let path = config.database_path();
-    let store = tokio::task::spawn_blocking(move || Store::open(&path)).await??;
+    let store = open_store(&config).await?;
+    let passwords = tokio::task::spawn_blocking(Passwords::recommended).await??;
     let listener = TcpListener::bind(config.addr).await?;
     let version = env!("CARGO_PKG_VERSION");
     tracing::info!(app = DISPLAY_NAME, addr = %config.addr, version, "listening");
-    axum::serve(listener, router(AppState::new(version, config, store)))
+    axum::serve(listener, router(AppState::new(version, config, store, passwords)))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())
+}
+
+/// Works beside a running server: WAL lets a second process write to the database.
+async fn invite_admin(config: &Config, public_url: &PublicUrl) -> Result<(), Box<dyn std::error::Error>> {
+    let store = open_store(config).await?;
+    println!("{}", elea_server::invite_admin(public_url, &store).await?);
+    Ok(())
+}
+
+async fn open_store(config: &Config) -> Result<Store, Box<dyn std::error::Error>> {
+    let path = config.database_path();
+    Ok(tokio::task::spawn_blocking(move || Store::open(&path)).await??)
 }
 
 async fn shutdown_signal() {
@@ -78,7 +104,15 @@ async fn shutdown_signal() {
     }
 }
 
-fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
+fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
+    let mut args = args.peekable();
+    if args.peek().is_some_and(|arg| arg == "invite-admin") {
+        args.next();
+        return match args.next() {
+            None => Ok(Command::InviteAdmin),
+            Some(arg) => Err(format!("unknown argument: {arg}")),
+        };
+    }
     let mut addr = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -115,6 +149,12 @@ mod tests {
             parse(&["--addr", "[::1]:9000"]),
             Ok(Command::Serve { addr: Some("[::1]:9000".parse().expect("address")) })
         );
+    }
+
+    #[test]
+    fn takes_the_invite_admin_command() {
+        assert_eq!(parse(&["invite-admin"]), Ok(Command::InviteAdmin));
+        assert_eq!(parse(&["invite-admin", "--addr", "0.0.0.0:9000"]), Err("unknown argument: --addr".to_owned()));
     }
 
     #[test]

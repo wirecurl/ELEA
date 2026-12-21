@@ -8,8 +8,11 @@ rust-version = "1.88"
 publish = false
 
 [workspace.dependencies]
+argon2 = "0.6"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
+base64ct = { version = "1.8", features = ["alloc"] }
 elea-protocol = { path = "crates/protocol" }
+getrandom = "0.4"
 http = "1.4"
 http-body-util = "0.1"
 jiff = "1.1"
@@ -17,6 +20,7 @@ reqwest = { version = "0.13", default-features = false, features = ["http2", "js
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+sha2 = "0.11"
 tempfile = "3.27"
 thiserror = "2.0"
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal"] }
@@ -24,9 +28,11 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["fs", "set-header"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["ansi", "env-filter", "fmt"] }
+time = { version = "0.3", features = ["serde-well-known"] }
 url = "2.5"
 utoipa = { version = "6.0", features = ["time", "uuid"] }
 utoipa-axum = "0.3"
+uuid = { version = "1.29", features = ["serde", "v7"] }
 wiremock = "0.6"
 
 [workspace.lints.rust]

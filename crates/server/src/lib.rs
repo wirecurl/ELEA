@@ -1,16 +1,22 @@
 //! The Elea server: the HTTP API under `/api`.
 
+mod accounts;
 mod api;
+mod auth;
 mod config;
 mod db;
 mod error;
+mod extract;
 mod state;
 mod store;
 #[cfg(test)]
 mod testing;
+mod validate;
 
+pub use accounts::invite_admin;
 pub use api::{openapi, router};
-pub use config::Config;
+pub use auth::password::Passwords;
+pub use config::{Config, PublicUrl};
 pub use state::AppState;
 pub use store::Store;
 

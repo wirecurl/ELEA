@@ -1,6 +1,9 @@
 //! The error type of the HTTP API. Every error answers with its status and an [`ErrorBody`]; internal errors are
 //! logged with their cause and reach the client only as `internal`.
 
+use std::borrow::Cow;
+use std::fmt;
+
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -11,50 +14,84 @@ use crate::store;
 /// A failed request.
 #[derive(Debug)]
 pub enum Error {
-    /// The route or the named thing does not exist; the code names what is missing.
-    NotFound(&'static str),
-    MethodNotAllowed,
+    /// The client's request cannot be served; `message` is English for logs, `code` is what clients translate.
+    Client { status: StatusCode, code: &'static str, message: Cow<'static, str> },
     /// Something failed on the server. The cause is logged, never sent.
     Internal(Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl Error {
-    fn status_and_code(&self) -> (StatusCode, &'static str) {
-        match self {
-            Self::NotFound(code) => (StatusCode::NOT_FOUND, code),
-            Self::MethodNotAllowed => (StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"),
-            Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
-        }
+    pub fn client(status: StatusCode, code: &'static str, message: impl Into<Cow<'static, str>>) -> Self {
+        Self::Client { status, code, message: message.into() }
     }
 
-    fn message(&self) -> String {
+    /// A malformed request, or a field that fails validation when `code` names it.
+    pub fn bad_request(code: &'static str, message: impl Into<Cow<'static, str>>) -> Self {
+        Self::client(StatusCode::BAD_REQUEST, code, message)
+    }
+
+    pub fn invalid_request(message: impl Into<Cow<'static, str>>) -> Self {
+        Self::bad_request("invalid_request", message)
+    }
+
+    pub fn unauthenticated() -> Self {
+        Self::client(StatusCode::UNAUTHORIZED, "unauthenticated", "sign in first")
+    }
+
+    pub fn origin_not_allowed() -> Self {
+        Self::client(StatusCode::FORBIDDEN, "origin_not_allowed", "the request does not come from this server's origin")
+    }
+
+    pub fn not_found(code: &'static str) -> Self {
+        Self::client(StatusCode::NOT_FOUND, code, "not found")
+    }
+
+    pub fn conflict(code: &'static str, message: &'static str) -> Self {
+        Self::client(StatusCode::CONFLICT, code, message)
+    }
+
+    pub fn gone(code: &'static str, message: &'static str) -> Self {
+        Self::client(StatusCode::GONE, code, message)
+    }
+
+    pub fn internal(cause: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
+        Self::Internal(cause.into())
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotFound(_) => "not found".to_owned(),
-            Self::MethodNotAllowed => "method not allowed".to_owned(),
-            Self::Internal(_) => "internal error".to_owned(),
+            Self::Client { code, message, .. } => write!(f, "{code}: {message}"),
+            Self::Internal(cause) => write!(f, "internal error: {cause}"),
         }
     }
 }
 
+impl std::error::Error for Error {}
+
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        if let Self::Internal(cause) = &self {
-            tracing::error!(error = %cause, "internal error");
-        }
-        let (status, code) = self.status_and_code();
-        (status, Json(ErrorBody { error: code.to_owned(), message: self.message() })).into_response()
+        let (status, code, message) = match self {
+            Self::Client { status, code, message } => (status, code, message.into_owned()),
+            Self::Internal(cause) => {
+                tracing::error!(error = %cause, "internal error");
+                (StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error".to_owned())
+            }
+        };
+        (status, Json(ErrorBody { error: code.to_owned(), message })).into_response()
     }
 }
 
 impl From<store::Error> for Error {
     fn from(error: store::Error) -> Self {
-        Self::Internal(Box::new(error))
+        Self::internal(error)
     }
 }
 
 impl From<rusqlite::Error> for Error {
     fn from(error: rusqlite::Error) -> Self {
-        Self::Internal(Box::new(store::Error::from(error)))
+        Self::internal(store::Error::from(error))
     }
 }
 
@@ -77,7 +114,11 @@ mod tests {
     #[tokio::test]
     async fn answers_with_status_code_and_message() {
         assert_eq!(
-            body(Error::NotFound("device_not_found")).await,
+            body(Error::invalid_request("missing field `username`")).await,
+            (StatusCode::BAD_REQUEST, json!({ "error": "invalid_request", "message": "missing field `username`" }))
+        );
+        assert_eq!(
+            body(Error::not_found("device_not_found")).await,
             (StatusCode::NOT_FOUND, json!({ "error": "device_not_found", "message": "not found" }))
         );
     }

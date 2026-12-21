@@ -4,6 +4,8 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
+use crate::auth::token::Token;
+
 const DEFAULT_ADDR: &str = "127.0.0.1:8470";
 const DATABASE_FILE: &str = "elea.sqlite";
 
@@ -91,7 +93,7 @@ pub struct PublicUrl {
 }
 
 impl PublicUrl {
-    fn parse(url: &str) -> Result<Self, &'static str> {
+    pub(crate) fn parse(url: &str) -> Result<Self, &'static str> {
         let url = url.strip_suffix('/').unwrap_or(url).to_ascii_lowercase();
         let (scheme, authority) = url.split_once("://").ok_or("must start with http:// or https://")?;
         let (secure, default_port) = match scheme {
@@ -111,6 +113,12 @@ impl PublicUrl {
     #[must_use]
     pub fn origin(&self) -> &str {
         &self.origin
+    }
+
+    /// The link that opens an invitation in the web app.
+    #[must_use]
+    pub fn invitation_url(&self, token: &Token) -> String {
+        format!("{}/invite/{}", self.origin, token.as_str())
     }
 
     /// Whether the server is reached through TLS, so cookies must be `Secure`.

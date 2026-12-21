@@ -71,6 +71,19 @@ The server reads its configuration from the environment and refuses to start whe
 
 Directories are created when missing. Log verbosity follows `RUST_LOG` (default `info`).
 
+## The first admin
+
+There is no open registration. With `ELEA_PUBLIC_URL` set, print an admin invitation link with the same environment
+as the server; it works while the server runs:
+
+```sh
+elea-server invite-admin                              # beside the binary
+docker exec <container> elea-server invite-admin      # in the Docker image
+```
+
+Open the link within seven days and choose a username and password. Further people are invited from the admin
+settings of the web app.
+
 ## Licence
 
 The server (`crates/server`) is licensed under the GNU AGPL 3.0, everything else under the GNU GPL 3.0. The texts

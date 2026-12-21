@@ -2,17 +2,21 @@
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::http::header;
+use axum::http::{StatusCode, header};
 use axum::middleware;
 use axum::routing::{any, get};
-use utoipa::OpenApi;
+use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
+use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use crate::auth::SESSION_COOKIE;
 use crate::error::Error;
 use crate::state::AppState;
 
+mod invitations;
 mod log;
+mod me;
 mod server;
 mod web;
 
@@ -20,11 +24,32 @@ mod web;
 const BODY_LIMIT: usize = 64 * 1024;
 
 #[derive(OpenApi)]
-#[openapi(info(title = "Elea", description = "The HTTP API of the Elea photo server."))]
+#[openapi(info(title = "Elea", description = "The HTTP API of the Elea photo server."), modifiers(&Security))]
 struct ApiDoc;
 
+/// The ways to authenticate that paths refer to in their `security` lists.
+struct Security;
+
+impl Modify for Security {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "session",
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::with_description(
+                SESSION_COOKIE,
+                "The web session, set by signing in or accepting an invitation",
+            ))),
+        );
+    }
+}
+
 fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::with_openapi(ApiDoc::openapi()).routes(routes!(server::health)).routes(routes!(server::info))
+    OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .routes(routes!(server::health))
+        .routes(routes!(server::info))
+        .routes(routes!(me::show))
+        .routes(routes!(invitations::show))
+        .routes(routes!(invitations::accept))
 }
 
 /// The OpenAPI document of the API.
@@ -38,7 +63,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 pub fn router(state: AppState) -> Router {
     let (router, doc) = routes().split_for_parts();
     let doc = to_json(&doc);
-    let not_found = || async { Error::NotFound("not_found") };
+    let not_found = || async { Error::not_found("not_found") };
     let router = router
         .route("/api/openapi.json", get(move || async move { ([(header::CONTENT_TYPE, "application/json")], doc) }))
         .route("/api", any(not_found))
@@ -48,7 +73,9 @@ pub fn router(state: AppState) -> Router {
         None => router.fallback(not_found),
     };
     router
-        .method_not_allowed_fallback(|| async { Error::MethodNotAllowed })
+        .method_not_allowed_fallback(|| async {
+            Error::client(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", "method not allowed")
+        })
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(middleware::from_fn(log::request))
         .with_state(state)

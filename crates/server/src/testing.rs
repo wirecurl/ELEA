@@ -2,16 +2,22 @@
 
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::http::{HeaderMap, Method, Request, StatusCode, request};
+use axum::http::{HeaderMap, Method, Request, StatusCode, header, request};
 use http_body_util::BodyExt;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
+use crate::accounts;
 use crate::api::router;
+use crate::auth::SESSION_COOKIE;
+use crate::auth::password;
 use crate::config::Config;
+use crate::error::Error;
 use crate::state::AppState;
 use crate::store::Store;
+
+pub const PASSWORD: &str = "correct horse battery";
 
 /// A server with an empty database in a temporary directory.
 pub struct TestApp {
@@ -38,7 +44,7 @@ impl TestApp {
         configure(&mut config);
         config.prepare().expect("a valid configuration");
         let store = Store::open(&config.database_path()).expect("open the store");
-        let state = AppState::new("1.2.3", config, store);
+        let state = AppState::new("1.2.3", config, store, password::cheap());
         let router = router(state.clone());
         Self { _dir: dir, state, router }
     }
@@ -54,6 +60,47 @@ impl TestApp {
         let body = response.into_body().collect().await.expect("body").to_bytes();
         TestResponse { status, headers, body }
     }
+
+    /// A new invitation's token.
+    pub async fn invite(&self, is_admin: bool) -> String {
+        let token = accounts::issue_invitation(self.store(), is_admin, None, accounts::DEFAULT_INVITATION_HOURS)
+            .await
+            .expect("issue an invitation");
+        token.as_str().to_owned()
+    }
+
+    /// Accepts a new invitation as `username` with [`PASSWORD`] and returns the user's session.
+    pub async fn sign_up(&self, username: &str, is_admin: bool) -> Session {
+        let token = self.invite(is_admin).await;
+        let response = self
+            .send(
+                request(Method::POST, &format!("/api/invitations/{token}/accept"))
+                    .json(&json!({ "username": username, "name": username, "password": PASSWORD })),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::CREATED, "{:?}", response.body);
+        let id = response.json()["id"].as_str().expect("an id").to_owned();
+        Session { id, cookie: response.session_cookie().expect("a session cookie") }
+    }
+
+    /// Runs SQL against the database, for preparing states the API cannot reach quickly.
+    pub async fn sql(&self, sql: &'static str, params: impl rusqlite::Params + Send + 'static) {
+        self.store().write(move |tx| Ok::<_, Error>(tx.execute(sql, params)?)).await.expect("SQL");
+    }
+
+    pub async fn query_i64(&self, sql: &'static str, params: impl rusqlite::Params + Send + 'static) -> i64 {
+        self.store()
+            .read(move |conn| Ok::<_, Error>(conn.query_row(sql, params, |row| row.get(0))?))
+            .await
+            .expect("SQL")
+    }
+}
+
+/// A signed-in user: their id and the `Cookie` header value of their session.
+#[derive(Debug, Clone)]
+pub struct Session {
+    pub id: String,
+    pub cookie: String,
 }
 
 pub fn request(method: Method, uri: &str) -> TestRequest {
@@ -63,8 +110,27 @@ pub fn request(method: Method, uri: &str) -> TestRequest {
 pub struct TestRequest(request::Builder);
 
 impl TestRequest {
+    pub fn header(self, name: impl AsRef<str>, value: impl AsRef<str>) -> Self {
+        Self(self.0.header(name.as_ref(), value.as_ref()))
+    }
+
+    /// Sends the session cookie, as a browser on the server's own page does.
+    pub fn session(self, session: &Session) -> Self {
+        self.header(header::COOKIE, &session.cookie)
+            .header(header::ORIGIN, "http://localhost")
+            .header(header::HOST, "localhost")
+    }
+
     pub fn empty(self) -> Request<Body> {
         self.0.body(Body::empty()).expect("valid request")
+    }
+
+    pub fn json(self, value: &Value) -> Request<Body> {
+        self.body("application/json", value.to_string())
+    }
+
+    pub fn body(self, content_type: &str, body: impl Into<Body>) -> Request<Body> {
+        self.0.header(header::CONTENT_TYPE, content_type).body(body.into()).expect("valid request")
     }
 }
 
@@ -82,5 +148,19 @@ impl TestResponse {
     /// The `error` code of an error body.
     pub fn error(&self) -> String {
         self.json()["error"].as_str().expect("an error body").to_owned()
+    }
+
+    /// The `Set-Cookie` header of the session cookie.
+    pub fn set_cookie(&self) -> Option<&str> {
+        self.headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .find(|value| value.starts_with(&format!("{SESSION_COOKIE}=")))
+    }
+
+    /// The `Cookie` header value that sends the session cookie this response set.
+    pub fn session_cookie(&self) -> Option<String> {
+        self.set_cookie().and_then(|value| value.split(';').next()).map(str::to_owned)
     }
 }
