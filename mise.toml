@@ -13,6 +13,10 @@ description = "Run the web app on :5470 (proxies /api to :8470)"
 dir = "apps/web"
 run = "pnpm dev"
 
+[tasks."test:immich"]
+description = "Run the Immich client's tests against a throwaway Immich in Docker"
+run = "scripts/test-immich.sh test"
+
 [tasks.check]
 description = "Format check, lint, types, tests and build of everything"
 run = [

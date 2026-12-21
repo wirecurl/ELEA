@@ -1,0 +1,317 @@
+use elea_immich::{Access, ApiKey, AssetChanges, AssetKind, BucketFilter, Client, Error, MediaSize, Visibility};
+use jiff::civil::date;
+use serde_json::json;
+use wiremock::matchers::{body_json, header, method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+const ASSET: &str = "0b6c9a3e-8f2d-4a71-9c55-1e2f3a4b5c6d";
+const ALBUM: &str = "1c7d0b4f-9a3e-4b82-8d66-2f3a4b5c6d7e";
+
+fn client(server: &MockServer, access: Access) -> Client {
+    let base = elea_immich::parse_server_address(&server.uri()).expect("mock address");
+    Client::new(base, ApiKey::new("test-key").expect("key"), access).expect("client")
+}
+
+fn bucket_body() -> serde_json::Value {
+    json!({
+        "id": [ASSET, "2d8e1c5a-0b4f-4c93-9e77-3a4b5c6d7e8f"],
+        "ownerId": ["o", "o"],
+        "fileCreatedAt": ["2026-11-25T23:30:00", "2026-11-24T08:00:00.5"],
+        "localOffsetHours": [1, -5.5],
+        "createdAt": ["2026-11-26T08:00:00.781825", "2026-11-24T09:00:00"],
+        "ratio": [0.75, null],
+        "thumbhash": ["AAAA", null],
+        "isImage": [true, false],
+        "duration": [null, 7189],
+        "isFavorite": [true, false],
+        "isTrashed": [false, false],
+        "visibility": ["timeline", "something-new"],
+        "livePhotoVideoId": [null, null],
+        "status": ["active", "active"],
+        "city": ["Esslingen", null],
+        "country": ["Germany", null],
+        "latitude": [48.74, null],
+        "longitude": [9.31, null]
+    })
+}
+
+#[tokio::test]
+async fn sends_the_api_key_and_parses_a_month() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/timeline/bucket"))
+        .and(header("x-api-key", "test-key"))
+        .and(query_param("timeBucket", "2026-11-01"))
+        .and(query_param("withCoordinates", "true"))
+        .and(query_param("visibility", "timeline"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(bucket_body()))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let filter = BucketFilter { visibility: Some(Visibility::Timeline), ..BucketFilter::default() };
+    let assets = client(&server, Access::ReadOnly).time_bucket(&filter, date(2026, 11, 1)).await.expect("bucket");
+
+    assert_eq!(assets.len(), 2);
+    let first = &assets[0];
+    assert_eq!(first.id, ASSET);
+    assert_eq!(first.taken_at.to_string(), "2026-11-25T23:30:00Z");
+    assert_eq!(first.utc_offset_seconds, 3600);
+    assert_eq!(first.kind, AssetKind::Image);
+    assert!(first.is_favorite);
+    assert_eq!(first.city.as_deref(), Some("Esslingen"));
+    let location = first.location.expect("location");
+    assert!((location.latitude - 48.74).abs() < 1e-9);
+
+    let second = &assets[1];
+    assert_eq!(second.utc_offset_seconds, -19800);
+    assert_eq!(second.kind, AssetKind::Video);
+    assert_eq!(second.duration_ms, Some(7189));
+    assert!((second.ratio - 1.0).abs() < f32::EPSILON);
+    assert_eq!(second.visibility, Visibility::Unknown);
+    assert!(second.location.is_none());
+}
+
+#[tokio::test]
+async fn rejects_a_month_whose_columns_do_not_line_up() {
+    let server = MockServer::start().await;
+    let mut body = bucket_body();
+    body["ratio"] = json!([0.75]);
+    Mock::given(path("/api/timeline/bucket"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .mount(&server)
+        .await;
+
+    let result = client(&server, Access::ReadOnly).time_bucket(&BucketFilter::default(), date(2026, 11, 1)).await;
+    assert!(matches!(result, Err(Error::Malformed(message)) if message.contains("ratio")));
+}
+
+#[tokio::test]
+async fn read_only_refuses_changes_before_sending_them() {
+    let server = MockServer::start().await;
+    Mock::given(wiremock::matchers::any()).respond_with(ResponseTemplate::new(204)).expect(0).mount(&server).await;
+    let client = client(&server, Access::ReadOnly);
+    let ids = vec![ASSET.to_owned()];
+
+    let changes = AssetChanges { is_favorite: Some(true), ..AssetChanges::default() };
+    assert!(matches!(client.update_assets(&ids, &changes).await, Err(Error::ReadOnly)));
+    assert!(matches!(client.trash_assets(&ids).await, Err(Error::ReadOnly)));
+    assert!(matches!(client.delete_assets_permanently(&ids).await, Err(Error::ReadOnly)));
+    assert!(matches!(client.restore_assets(&ids).await, Err(Error::ReadOnly)));
+    assert!(matches!(client.empty_trash().await, Err(Error::ReadOnly)));
+    assert!(matches!(client.create_album("Trip", &ids).await, Err(Error::ReadOnly)));
+    assert!(matches!(client.rename_album(ALBUM, "Trip").await, Err(Error::ReadOnly)));
+    assert!(matches!(client.delete_album(ALBUM).await, Err(Error::ReadOnly)));
+    assert!(matches!(client.add_to_album(ALBUM, &ids).await, Err(Error::ReadOnly)));
+    assert!(matches!(client.remove_from_album(ALBUM, &ids).await, Err(Error::ReadOnly)));
+    assert!(matches!(client.rename_person(ALBUM, "Ada").await, Err(Error::ReadOnly)));
+}
+
+#[tokio::test]
+async fn read_only_still_searches() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/search/smart"))
+        .and(header("x-api-key", "test-key"))
+        .and(body_json(json!({ "query": "Strand", "language": "de", "size": 250, "withDeleted": false })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "albums": { "items": [], "count": 0, "total": 0 },
+            "assets": { "items": [{ "id": ASSET }, { "id": ALBUM }], "count": 2, "total": 2, "nextPage": "2" }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let ids = client(&server, Access::ReadOnly).smart_search("Strand", "de").await.expect("search");
+    assert_eq!(ids, [ASSET, ALBUM]);
+}
+
+#[tokio::test]
+async fn sends_changes_when_writes_are_allowed() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/api/assets"))
+        .and(body_json(json!({ "ids": [ASSET], "isFavorite": true })))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api/assets"))
+        .and(body_json(json!({ "ids": [ASSET], "force": false })))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = client(&server, Access::ReadWrite);
+    let ids = vec![ASSET.to_owned()];
+    let changes = AssetChanges { is_favorite: Some(true), ..AssetChanges::default() };
+    client.update_assets(&ids, &changes).await.expect("update");
+    client.trash_assets(&ids).await.expect("trash");
+}
+
+#[tokio::test]
+async fn album_changes_tolerate_assets_that_are_already_there() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path(format!("/api/albums/{ALBUM}/assets")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            { "id": ASSET, "success": false, "error": "duplicate" }
+        ])))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(format!("/api/albums/{ALBUM}/assets")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            { "id": ASSET, "success": false, "error": "no_permission" }
+        ])))
+        .mount(&server)
+        .await;
+
+    let client = client(&server, Access::ReadWrite);
+    let ids = vec![ASSET.to_owned()];
+    client.add_to_album(ALBUM, &ids).await.expect("duplicates are fine");
+    assert!(client.remove_from_album(ALBUM, &ids).await.is_err());
+}
+
+#[tokio::test]
+async fn maps_error_statuses() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/users/me")).respond_with(ResponseTemplate::new(401)).mount(&server).await;
+    Mock::given(path(format!("/api/assets/{ASSET}"))).respond_with(ResponseTemplate::new(404)).mount(&server).await;
+    Mock::given(path("/api/albums"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({ "message": "database is down" })))
+        .mount(&server)
+        .await;
+
+    let client = client(&server, Access::ReadOnly);
+    assert!(matches!(client.current_user().await, Err(Error::Unauthorized)));
+    assert!(matches!(client.asset(ASSET).await, Err(Error::NotFound)));
+    match client.albums().await {
+        Err(error @ Error::Server { status: 500, .. }) => {
+            assert!(error.is_transient());
+            assert!(error.to_string().contains("database is down"));
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn refuses_servers_older_than_supported() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/server/version"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "major": 1, "minor": 140, "patch": 0 })))
+        .mount(&server)
+        .await;
+
+    let result = client(&server, Access::ReadOnly).version().await;
+    assert!(matches!(result, Err(Error::UnsupportedVersion { .. })));
+}
+
+#[tokio::test]
+async fn reads_whether_the_server_keeps_a_trash() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/server/features"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "trash": false, "search": true })))
+        .mount(&server)
+        .await;
+
+    let features = client(&server, Access::ReadOnly).features().await.expect("features");
+    assert!(!features.trash);
+}
+
+#[tokio::test]
+async fn refuses_features_without_the_trash() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/server/features"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "search": true })))
+        .mount(&server)
+        .await;
+
+    let result = client(&server, Access::ReadOnly).features().await;
+    assert!(matches!(result, Err(Error::Malformed(_))));
+}
+
+#[tokio::test]
+async fn does_not_follow_redirects_to_another_origin() {
+    let server = MockServer::start().await;
+    let elsewhere = MockServer::start().await;
+    Mock::given(path("/api/users/me"))
+        .respond_with(ResponseTemplate::new(302).insert_header("location", format!("{}/steal", elsewhere.uri())))
+        .mount(&server)
+        .await;
+    Mock::given(wiremock::matchers::any()).respond_with(ResponseTemplate::new(200)).expect(0).mount(&elsewhere).await;
+
+    let result = client(&server, Access::ReadOnly).current_user().await;
+    assert!(matches!(result, Err(Error::Server { status: 302, .. })));
+}
+
+#[tokio::test]
+async fn reads_every_page_of_people() {
+    let server = MockServer::start().await;
+    let person = |id: &str, name: &str| {
+        json!({ "id": id, "name": name, "isHidden": false, "birthDate": null, "thumbnailPath": "",
+                "otherPeople": [], "sharedBy": [], "sharedWith": [] })
+    };
+    Mock::given(path("/api/people"))
+        .and(query_param("page", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "people": [person(ASSET, "Ada")], "hasNextPage": true, "hidden": 0, "total": 2
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(path("/api/people"))
+        .and(query_param("page", "2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "people": [person(ALBUM, "Grace")], "hasNextPage": false, "hidden": 0, "total": 2
+        })))
+        .mount(&server)
+        .await;
+
+    let people = client(&server, Access::ReadOnly).people().await.expect("people");
+    let names: Vec<_> = people.iter().map(|person| person.name.as_str()).collect();
+    assert_eq!(names, ["Ada", "Grace"]);
+}
+
+#[tokio::test]
+async fn refuses_ids_that_are_not_uuids_without_sending() {
+    let server = MockServer::start().await;
+    Mock::given(wiremock::matchers::any()).respond_with(ResponseTemplate::new(200)).expect(0).mount(&server).await;
+    let result = client(&server, Access::ReadOnly).media("../server/config", MediaSize::Thumbnail).await;
+    assert!(matches!(result, Err(Error::Malformed(_))));
+}
+
+#[tokio::test]
+async fn reads_the_avatar_of_the_user() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/users/me"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": ASSET, "name": "Ada", "email": "ada@example.com", "avatarColor": "purple",
+            "profileImagePath": "/data/profile/ada.webp", "profileChangedAt": "2026-09-17T07:22:23.913Z"
+        })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/api/users/me"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": ASSET, "name": "Ada", "email": "ada@example.com", "profileImagePath": "",
+            "profileChangedAt": "2026-09-17T07:22:23.913Z"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(path(format!("/api/users/{ASSET}/profile-image")))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"picture".to_vec()))
+        .mount(&server)
+        .await;
+    let client = client(&server, Access::ReadOnly);
+
+    let user = client.current_user().await.expect("user");
+    assert_eq!(user.avatar_color, "purple");
+    assert_eq!(user.picture.as_deref(), Some("2026-09-17T07:22:23.913Z"));
+    assert_eq!(client.profile_picture(&user.id).await.expect("picture"), b"picture");
+
+    let without = client.current_user().await.expect("user");
+    assert_eq!((without.avatar_color.as_str(), without.picture), ("", None));
+    assert!(matches!(client.profile_picture("../users/me").await, Err(Error::Malformed(_))));
+}
