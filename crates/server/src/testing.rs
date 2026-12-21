@@ -9,6 +9,7 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 
 use crate::api::router;
+use crate::config::Config;
 use crate::state::AppState;
 use crate::store::Store;
 
@@ -21,9 +22,23 @@ pub struct TestApp {
 
 impl TestApp {
     pub fn new() -> Self {
+        Self::with(|_| {})
+    }
+
+    /// A server whose configuration `configure` adjusted.
+    pub fn with(configure: impl FnOnce(&mut Config)) -> Self {
         let dir = tempfile::tempdir().expect("temporary directory");
-        let store = Store::open(&dir.path().join("elea.sqlite")).expect("open the store");
-        let state = AppState::new("1.2.3", store);
+        let mut config = Config {
+            addr: ([127, 0, 0, 1], 0).into(),
+            data_dir: dir.path().join("data"),
+            derived_dir: dir.path().join("derived"),
+            web_dir: None,
+            public_url: None,
+        };
+        configure(&mut config);
+        config.prepare().expect("a valid configuration");
+        let store = Store::open(&config.database_path()).expect("open the store");
+        let state = AppState::new("1.2.3", config, store);
         let router = router(state.clone());
         Self { _dir: dir, state, router }
     }

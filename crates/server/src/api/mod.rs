@@ -4,7 +4,7 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::header;
 use axum::middleware;
-use axum::routing::get;
+use axum::routing::{any, get};
 use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -14,6 +14,7 @@ use crate::state::AppState;
 
 mod log;
 mod server;
+mod web;
 
 /// The largest JSON body the API accepts. Uploads, which stream, will set their own limit.
 const BODY_LIMIT: usize = 64 * 1024;
@@ -32,13 +33,21 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     routes().into_openapi()
 }
 
-/// The API's routes, including the OpenAPI document at `/api/openapi.json`.
+/// The server's routes: the API with its OpenAPI document at `/api/openapi.json`, and the web app for every other
+/// path when `ELEA_WEB_DIR` is set.
 pub fn router(state: AppState) -> Router {
     let (router, doc) = routes().split_for_parts();
     let doc = to_json(&doc);
-    router
+    let not_found = || async { Error::NotFound("not_found") };
+    let router = router
         .route("/api/openapi.json", get(move || async move { ([(header::CONTENT_TYPE, "application/json")], doc) }))
-        .fallback(|| async { Error::NotFound("not_found") })
+        .route("/api", any(not_found))
+        .route("/api/{*rest}", any(not_found));
+    let router = match &state.config().web_dir {
+        Some(web_dir) => router.merge(web::router(web_dir)),
+        None => router.fallback(not_found),
+    };
+    router
         .method_not_allowed_fallback(|| async { Error::MethodNotAllowed })
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(middleware::from_fn(log::request))
