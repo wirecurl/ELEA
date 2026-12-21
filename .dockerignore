@@ -1,0 +1,11 @@
+*
+!Cargo.toml
+!Cargo.lock
+!crates/
+!apps/web/
+**/node_modules
+apps/web/dist
+apps/web/src/paraglide
+apps/web/.tanstack
+apps/web/project.inlang/cache
+apps/web/*.local

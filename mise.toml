@@ -17,6 +17,14 @@ run = "pnpm dev"
 description = "Run the Immich client's tests against a throwaway Immich in Docker"
 run = "scripts/test-immich.sh test"
 
+[tasks."docker:build"]
+description = "Build the Docker image elea:dev for this machine's platform"
+run = "docker build --tag elea:dev ."
+
+[tasks."docker:build-all"]
+description = "Build the Docker image for linux/amd64 and linux/arm64"
+run = "docker buildx build --platform linux/amd64,linux/arm64 --tag elea:dev ."
+
 [tasks.check]
 description = "Format check, lint, types, tests and build of everything"
 run = [

@@ -1,0 +1,60 @@
+# syntax=docker/dockerfile:1
+# Tool versions follow mise.toml.
+
+FROM --platform=$BUILDPLATFORM node:26-trixie-slim AS web
+WORKDIR /web
+RUN npm install --global --no-fund --no-audit --ignore-scripts pnpm@12
+COPY apps/web/package.json apps/web/pnpm-lock.yaml ./
+RUN --mount=type=cache,id=elea-pnpm,target=/pnpm-store,sharing=locked \
+    pnpm install --frozen-lockfile --store-dir /pnpm-store
+COPY apps/web/ ./
+RUN pnpm build
+
+# Rust cross-compiles on the build platform; emulating the target under QEMU is many times slower.
+FROM --platform=$BUILDPLATFORM rust:1.99.1-slim-trixie AS server
+ARG TARGETARCH
+ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      amd64) triple=x86_64-unknown-linux-gnu; gcc=gcc-x86-64-linux-gnu ;; \
+      arm64) triple=aarch64-unknown-linux-gnu; gcc=gcc-aarch64-linux-gnu ;; \
+      *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    if [ "$(dpkg --print-architecture)" != "$TARGETARCH" ]; then \
+      apt-get update; \
+      apt-get install -y --no-install-recommends "$gcc" "libc6-dev-$TARGETARCH-cross"; \
+      rm -rf /var/lib/apt/lists/*; \
+    fi; \
+    rustup target add "$triple"; \
+    echo "$triple" > /rust-target
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
+RUN --mount=type=cache,id=elea-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=elea-target-$TARGETARCH,target=/src/target,sharing=locked \
+    triple=$(cat /rust-target) \
+    && cargo build --release --locked --package elea-server --target "$triple" \
+    && cp "target/$triple/release/elea-server" /elea-server
+
+FROM debian:trixie-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates ffmpeg libimage-exiftool-perl libvips-tools tzdata \
+    && rm -rf /var/lib/apt/lists/*
+RUN groupadd --gid 10001 elea \
+    && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin elea \
+    && mkdir /data /derived \
+    && chown 10001:10001 /data /derived
+COPY --from=server /elea-server /usr/local/bin/elea-server
+COPY --from=web /web/dist /app/web
+ENV ELEA_ADDR=0.0.0.0:8470 \
+    ELEA_DATA_DIR=/data \
+    ELEA_DERIVED_DIR=/derived \
+    ELEA_WEB_DIR=/app/web
+VOLUME ["/data", "/derived"]
+EXPOSE 8470
+USER 10001:10001
+# bash's /dev/tcp stands in for curl, which the image does not need otherwise.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
+    CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${ELEA_ADDR##*:} && printf 'GET /api/health HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+ENTRYPOINT ["elea-server"]
