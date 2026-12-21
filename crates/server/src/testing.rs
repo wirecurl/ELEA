@@ -90,6 +90,29 @@ impl TestApp {
         Session { id, cookie: response.session_cookie().expect("a session cookie") }
     }
 
+    /// Signs in to the web app and returns the response.
+    pub async fn sign_in(&self, username: &str, password: &str) -> TestResponse {
+        self.send(
+            request(Method::POST, "/api/auth/session").json(&json!({ "username": username, "password": password })),
+        )
+        .await
+    }
+
+    /// Signs in an app install for `username` with [`PASSWORD`] and returns its id and token.
+    pub async fn device(&self, username: &str) -> (String, String) {
+        let response = self
+            .send(request(Method::POST, "/api/auth/device").json(&json!({
+                "username": username,
+                "password": PASSWORD,
+                "deviceName": " Anna's iPhone ",
+                "platform": "ios",
+            })))
+            .await;
+        assert_eq!(response.status, StatusCode::CREATED, "{:?}", response.body);
+        let body = response.json();
+        (body["deviceId"].as_str().expect("id").to_owned(), body["token"].as_str().expect("token").to_owned())
+    }
+
     /// Runs SQL against the database, for preparing states the API cannot reach quickly.
     pub async fn sql(&self, sql: &'static str, params: impl rusqlite::Params + Send + 'static) {
         self.store().write(move |tx| Ok::<_, Error>(tx.execute(sql, params)?)).await.expect("SQL");
@@ -119,6 +142,10 @@ pub struct TestRequest(request::Builder);
 impl TestRequest {
     pub fn header(self, name: impl AsRef<str>, value: impl AsRef<str>) -> Self {
         Self(self.0.header(name.as_ref(), value.as_ref()))
+    }
+
+    pub fn bearer(self, token: &str) -> Self {
+        self.header(header::AUTHORIZATION, format!("Bearer {token}"))
     }
 
     /// Sends the session cookie, as a browser on the server's own page does.

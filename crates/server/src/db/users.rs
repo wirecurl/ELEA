@@ -61,6 +61,15 @@ pub fn credentials(conn: &Connection, username: &str) -> rusqlite::Result<Option
     .optional()
 }
 
+pub fn username(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<String>> {
+    conn.query_row("SELECT username FROM users WHERE id = ?1", [id.to_string()], |row| row.get(0)).optional()
+}
+
+pub fn set_password_hash(conn: &Connection, id: Uuid, password_hash: &str) -> rusqlite::Result<()> {
+    conn.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", (password_hash, id.to_string()))?;
+    Ok(())
+}
+
 /// The account as `/api/me` shows it.
 pub fn me(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<Me>> {
     conn.query_row(

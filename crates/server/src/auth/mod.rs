@@ -46,6 +46,14 @@ impl Auth {
             Credential::Session(_) => None,
         }
     }
+
+    /// The web session the request comes from, when a browser sent it.
+    pub fn session(&self) -> Option<Uuid> {
+        match self.credential {
+            Credential::Session(id) => Some(id),
+            Credential::Device(_) => None,
+        }
+    }
 }
 
 impl FromRequestParts<AppState> for Auth {

@@ -61,6 +61,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(session::create, session::delete))
         .routes(routes!(devices::create))
         .routes(routes!(me::show))
+        .routes(routes!(me::change_password))
         .routes(routes!(devices::list))
         .routes(routes!(devices::revoke))
         .routes(routes!(invitations::show))

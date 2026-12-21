@@ -55,3 +55,12 @@ pub fn delete(conn: &Connection, token: TokenHash) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM sessions WHERE token_hash = ?1", [token])?;
     Ok(())
 }
+
+/// Ends every session of `user` except `keep`.
+pub fn delete_others(conn: &Connection, user: Uuid, keep: Option<Uuid>) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM sessions WHERE user_id = ?1 AND (?2 IS NULL OR id != ?2)",
+        (user.to_string(), keep.map(|id| id.to_string())),
+    )?;
+    Ok(())
+}

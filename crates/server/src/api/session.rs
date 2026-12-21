@@ -108,6 +108,7 @@ mod tests {
 
     use crate::testing::{PASSWORD, Session, TestApp, TestResponse, request};
 
+    /// Signs in from the given address.
     async fn sign_in(app: &TestApp, username: &str, password: &str, from: [u8; 4]) -> TestResponse {
         app.send(
             request(Method::POST, "/api/auth/session")

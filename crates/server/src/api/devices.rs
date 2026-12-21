@@ -101,16 +101,8 @@ mod tests {
         .await
     }
 
-    /// Signs in a device for `username` and returns its id and token.
-    async fn device(app: &TestApp, username: &str) -> (String, String) {
-        let response = sign_in_device(app, username, PASSWORD).await;
-        assert_eq!(response.status, StatusCode::CREATED);
-        let body = response.json();
-        (body["deviceId"].as_str().expect("id").to_owned(), body["token"].as_str().expect("token").to_owned())
-    }
-
     async fn with_bearer(app: &TestApp, method: Method, uri: &str, token: &str) -> TestResponse {
-        app.send(request(method, uri).header("authorization", format!("Bearer {token}")).empty()).await
+        app.send(request(method, uri).bearer(token).empty()).await
     }
 
     async fn list(app: &TestApp, session: &Session) -> Value {
@@ -126,7 +118,7 @@ mod tests {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
 
-        let (id, token) = device(&app, "anna").await;
+        let (id, token) = app.device("anna").await;
 
         let me = with_bearer(&app, Method::GET, "/api/me", &token).await;
         assert_eq!((me.status, me.json()["id"].as_str()), (StatusCode::OK, Some(anna.id.as_str())));
@@ -175,7 +167,7 @@ mod tests {
     async fn rejects_malformed_and_unknown_tokens() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
-        let (_, token) = device(&app, "anna").await;
+        let (_, token) = app.device("anna").await;
 
         for authorization in [
             "Bearer garbage".to_owned(),
@@ -200,7 +192,7 @@ mod tests {
     async fn a_disabled_users_devices_stop_working() {
         let app = TestApp::new();
         app.sign_up("anna", false).await;
-        let (_, token) = device(&app, "anna").await;
+        let (_, token) = app.device("anna").await;
 
         app.sql("UPDATE users SET disabled_at = unixepoch()", []).await;
 
@@ -215,7 +207,7 @@ mod tests {
     async fn last_seen_is_written_at_most_every_fifteen_minutes() {
         let app = TestApp::new();
         app.sign_up("anna", false).await;
-        let (_, token) = device(&app, "anna").await;
+        let (_, token) = app.device("anna").await;
         let age = || app.query_i64("SELECT unixepoch() - last_seen_at FROM devices", []);
 
         app.sql("UPDATE devices SET last_seen_at = unixepoch() - 600", []).await;
@@ -231,7 +223,7 @@ mod tests {
     async fn a_user_revokes_their_own_device() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
-        let (id, token) = device(&app, "anna").await;
+        let (id, token) = app.device("anna").await;
         let uri = format!("/api/devices/{id}");
 
         let response = app.send(request(Method::DELETE, &uri).session(&anna).empty()).await;
@@ -251,7 +243,7 @@ mod tests {
     async fn a_device_revokes_itself_without_an_origin() {
         let app = TestApp::new();
         app.sign_up("anna", false).await;
-        let (id, token) = device(&app, "anna").await;
+        let (id, token) = app.device("anna").await;
 
         let response = with_bearer(&app, Method::DELETE, &format!("/api/devices/{id}"), &token).await;
 
@@ -265,7 +257,7 @@ mod tests {
         let admin = app.sign_up("admin", true).await;
         let ben = app.sign_up("ben", false).await;
         app.sign_up("anna", false).await;
-        let (id, token) = device(&app, "anna").await;
+        let (id, token) = app.device("anna").await;
         let uri = format!("/api/devices/{id}");
 
         let response = app.send(request(Method::DELETE, &uri).session(&ben).empty()).await;
@@ -281,7 +273,7 @@ mod tests {
     async fn revoking_checks_the_id_and_the_origin() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
-        let (id, token) = device(&app, "anna").await;
+        let (id, token) = app.device("anna").await;
 
         let response = app.send(request(Method::DELETE, "/api/devices/not-a-uuid").session(&anna).empty()).await;
         assert_error(&response, StatusCode::BAD_REQUEST, "invalid_request");

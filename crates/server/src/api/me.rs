@@ -1,11 +1,15 @@
-use axum::Json;
-use axum::extract::State;
-use elea_protocol::{ErrorBody, Me};
+use std::net::SocketAddr;
 
+use axum::Json;
+use axum::extract::{ConnectInfo, State};
+use axum::http::StatusCode;
+use elea_protocol::{ErrorBody, Me, PasswordChange};
+
+use super::session::check_password;
 use crate::auth::Auth;
-use crate::db;
 use crate::error::Error;
 use crate::state::AppState;
+use crate::{db, extract, validate};
 
 #[utoipa::path(
     get,
@@ -22,13 +26,64 @@ pub(super) async fn show(State(state): State<AppState>, auth: Auth) -> Result<Js
     me.map(Json).ok_or_else(Error::unauthenticated)
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/me/password",
+    tag = "account",
+    security(("session" = []), ("device" = [])),
+    request_body = PasswordChange,
+    responses(
+        (status = NO_CONTENT, description = "Changed; the user's other web sessions are signed out, devices stay"),
+        (status = BAD_REQUEST, description = "`invalid_request` or `invalid_password`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`wrong_password` or `origin_not_allowed`", body = ErrorBody),
+        (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`; `Retry-After` says when to try again", body = ErrorBody),
+    )
+)]
+pub(super) async fn change_password(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    auth: Auth,
+    extract::Json(body): extract::Json<PasswordChange>,
+) -> Result<StatusCode, Error> {
+    validate::password(&body.new_password)?;
+    let user = auth.user;
+    let username = state
+        .store()
+        .read(move |conn| Ok::<_, Error>(db::users::username(conn, user)?))
+        .await?
+        .ok_or_else(Error::unauthenticated)?;
+    // Sign-in's check, throttle included, so a stolen session cannot be used to guess the password.
+    match check_password(&state, &username, body.current_password, peer).await {
+        Ok(id) if id == user => {}
+        Ok(_) | Err(Error::Client { code: "invalid_credentials", .. }) => {
+            return Err(Error::client(StatusCode::FORBIDDEN, "wrong_password", "the current password is wrong"));
+        }
+        Err(error) => return Err(error),
+    }
+    let password_hash = state.passwords().hash(body.new_password).await?;
+    let keep = auth.session();
+    state
+        .store()
+        .write(move |tx| {
+            db::users::set_password_hash(tx, user, &password_hash)?;
+            // Web sessions cannot be listed or revoked one by one, so a new password signs out all but this one.
+            db::sessions::delete_others(tx, user, keep)?;
+            Ok::<_, Error>(())
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 mod tests {
     use axum::http::{Method, StatusCode};
 
     use crate::auth::SESSION_COOKIE;
     use crate::auth::token::Token;
-    use crate::testing::{TestApp, TestResponse, request};
+    use serde_json::json;
+
+    use crate::testing::{PASSWORD, TestApp, TestRequest, TestResponse, request};
 
     async fn me(app: &TestApp, cookie: Option<&str>) -> TestResponse {
         let request = request(Method::GET, "/api/me");
@@ -95,6 +150,80 @@ mod tests {
         app.sql("UPDATE sessions SET last_used_at = unixepoch() - 900", []).await;
         me(&app, Some(&anna.cookie)).await;
         assert!(last_used().await < 5, "written after fifteen minutes");
+    }
+
+    async fn change(app: &TestApp, request: TestRequest, current: &str, new: &str) -> TestResponse {
+        app.send(request.json(&json!({ "currentPassword": current, "newPassword": new }))).await
+    }
+
+    fn post() -> TestRequest {
+        request(Method::POST, "/api/me/password")
+    }
+
+    const NEW: &str = "a new password";
+
+    #[tokio::test]
+    async fn changing_the_password_keeps_this_session_and_devices_and_ends_other_sessions() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let other = app.sign_in("anna", PASSWORD).await.session_cookie().expect("cookie");
+        let (_, token) = app.device("anna").await;
+
+        let response = change(&app, post().session(&anna), PASSWORD, NEW).await;
+
+        assert_eq!(response.status, StatusCode::NO_CONTENT);
+        assert_eq!(me(&app, Some(&anna.cookie)).await.status, StatusCode::OK);
+        assert_unauthenticated(&me(&app, Some(&other)).await);
+        assert_eq!(app.send(request(Method::GET, "/api/me").bearer(&token).empty()).await.status, StatusCode::OK);
+        assert_eq!(app.sign_in("anna", PASSWORD).await.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(app.sign_in("anna", NEW).await.status, StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn a_device_changing_the_password_ends_all_sessions() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (_, token) = app.device("anna").await;
+
+        let response = change(&app, post().bearer(&token), PASSWORD, NEW).await;
+
+        assert_eq!(response.status, StatusCode::NO_CONTENT);
+        assert_unauthenticated(&me(&app, Some(&anna.cookie)).await);
+        assert_eq!(app.send(request(Method::GET, "/api/me").bearer(&token).empty()).await.status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn changing_the_password_needs_the_current_one_and_a_valid_new_one() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+
+        let wrong = change(&app, post().session(&anna), "wrong password", NEW).await;
+        assert_eq!((wrong.status, wrong.error()), (StatusCode::FORBIDDEN, "wrong_password".to_owned()));
+        let short = change(&app, post().session(&anna), PASSWORD, "short").await;
+        assert_eq!((short.status, short.error()), (StatusCode::BAD_REQUEST, "invalid_password".to_owned()));
+        assert_unauthenticated(&change(&app, post(), PASSWORD, NEW).await);
+        let cross_site =
+            change(&app, post().header("cookie", &anna.cookie).header("origin", "https://evil.example"), PASSWORD, NEW)
+                .await;
+        assert_eq!((cross_site.status, cross_site.error()), (StatusCode::FORBIDDEN, "origin_not_allowed".to_owned()));
+
+        assert_eq!(app.sign_in("anna", PASSWORD).await.status, StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn guessing_the_current_password_is_throttled() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        for _ in 0..6 {
+            change(&app, post().session(&anna), "wrong password", NEW).await;
+        }
+
+        let response = change(&app, post().session(&anna), PASSWORD, NEW).await;
+
+        assert_eq!(
+            (response.status, response.error()),
+            (StatusCode::TOO_MANY_REQUESTS, "too_many_attempts".to_owned())
+        );
     }
 
     #[tokio::test]
