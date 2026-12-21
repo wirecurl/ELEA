@@ -7,6 +7,7 @@ lefthook = "2"
 [tasks."dev:api"]
 description = "Run the server on :8470"
 run = "cargo run -p elea-server"
+env = { ELEA_DATA_DIR = ".dev/data", ELEA_DERIVED_DIR = ".dev/derived", ELEA_PUBLIC_URL = "http://localhost:5470" }
 
 [tasks."dev:web"]
 description = "Run the web app on :5470 (proxies /api to :8470)"

@@ -1,0 +1,360 @@
+//! The server's configuration, read from `ELEA_*` environment variables and validated at start-up.
+
+use std::fmt;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+
+const DEFAULT_ADDR: &str = "127.0.0.1:8470";
+const DATABASE_FILE: &str = "elea.sqlite";
+
+/// The validated configuration.
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// Where the server listens.
+    pub addr: SocketAddr,
+    /// Originals, the database and snapshots: everything a backup must contain.
+    pub data_dir: PathBuf,
+    /// Thumbnails, previews and transcodes, which can be deleted and rebuilt.
+    pub derived_dir: PathBuf,
+    /// The built web app, served for every path outside `/api` when set.
+    pub web_dir: Option<PathBuf>,
+    /// The address users reach the server at, used for invitation links and the origin check.
+    pub public_url: Option<PublicUrl>,
+}
+
+impl Config {
+    /// Reads the configuration from the process environment.
+    pub fn from_env() -> Result<Self, Error> {
+        Self::from_vars(|name| std::env::var_os(name).map(|value| value.into_string().map_err(|_| name)))
+    }
+
+    /// Reads the configuration through `var`, which yields a variable's value or the name of a variable that is not
+    /// valid Unicode. Empty values count as unset.
+    fn from_vars(var: impl Fn(&'static str) -> Option<Result<String, &'static str>>) -> Result<Self, Error> {
+        let get = |name: &'static str| match var(name) {
+            Some(Ok(value)) if value.is_empty() => Ok(None),
+            Some(Ok(value)) => Ok(Some(value)),
+            Some(Err(name)) => Err(Error::NotUnicode(name)),
+            None => Ok(None),
+        };
+        let addr = get("ELEA_ADDR")?.unwrap_or_else(|| DEFAULT_ADDR.to_owned());
+        let addr = addr.parse().map_err(|_| Error::Invalid { name: "ELEA_ADDR", reason: "not a host:port address" })?;
+        let data_dir = get("ELEA_DATA_DIR")?.ok_or(Error::Missing("ELEA_DATA_DIR"))?.into();
+        let derived_dir = get("ELEA_DERIVED_DIR")?.ok_or(Error::Missing("ELEA_DERIVED_DIR"))?.into();
+        let web_dir = get("ELEA_WEB_DIR")?.map(PathBuf::from);
+        let public_url = get("ELEA_PUBLIC_URL")?
+            .map(|url| PublicUrl::parse(&url).map_err(|reason| Error::Invalid { name: "ELEA_PUBLIC_URL", reason }))
+            .transpose()?;
+        Ok(Self { addr, data_dir, derived_dir, web_dir, public_url })
+    }
+
+    /// Creates the data directories if they are missing and checks the directories against each other.
+    pub fn prepare(&self) -> Result<(), Error> {
+        let data = create(&self.data_dir, "ELEA_DATA_DIR")?;
+        let derived = create(&self.derived_dir, "ELEA_DERIVED_DIR")?;
+        // Derived files may be deleted at any time, so their directory must never contain originals.
+        if data.starts_with(&derived) || derived.starts_with(&data) {
+            return Err(Error::Invalid {
+                name: "ELEA_DERIVED_DIR",
+                reason: "must be outside ELEA_DATA_DIR and must not contain it",
+            });
+        }
+        if let Some(web_dir) = &self.web_dir
+            && !web_dir.join("index.html").is_file()
+        {
+            return Err(Error::Invalid { name: "ELEA_WEB_DIR", reason: "has no index.html" });
+        }
+        Ok(())
+    }
+
+    /// The path of the database file.
+    #[must_use]
+    pub fn database_path(&self) -> PathBuf {
+        self.data_dir.join(DATABASE_FILE)
+    }
+}
+
+fn create(dir: &Path, name: &'static str) -> Result<PathBuf, Error> {
+    std::fs::create_dir_all(dir).and_then(|()| dir.canonicalize()).map_err(|error| Error::Directory {
+        name,
+        path: dir.to_owned(),
+        error,
+    })
+}
+
+/// The base URL users reach the server at: `http` or `https`, a host and an optional port, nothing else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicUrl {
+    /// The normalised origin: lowercase, without a default port and without a trailing slash.
+    origin: String,
+    secure: bool,
+}
+
+impl PublicUrl {
+    fn parse(url: &str) -> Result<Self, &'static str> {
+        let url = url.strip_suffix('/').unwrap_or(url).to_ascii_lowercase();
+        let (scheme, authority) = url.split_once("://").ok_or("must start with http:// or https://")?;
+        let (secure, default_port) = match scheme {
+            "http" => (false, "80"),
+            "https" => (true, "443"),
+            _ => return Err("must start with http:// or https://"),
+        };
+        let (host, port) = split_authority(authority)?;
+        let origin = match port {
+            Some(port) if port != default_port => format!("{scheme}://{host}:{port}"),
+            _ => format!("{scheme}://{host}"),
+        };
+        Ok(Self { origin, secure })
+    }
+
+    /// The origin as browsers send it in the `Origin` header.
+    #[must_use]
+    pub fn origin(&self) -> &str {
+        &self.origin
+    }
+
+    /// Whether the server is reached through TLS, so cookies must be `Secure`.
+    #[must_use]
+    pub fn is_secure(&self) -> bool {
+        self.secure
+    }
+}
+
+impl fmt::Display for PublicUrl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.origin)
+    }
+}
+
+/// Splits `host[:port]` or `[ipv6][:port]` and checks both parts.
+fn split_authority(authority: &str) -> Result<(&str, Option<&str>), &'static str> {
+    const NO_PATH: &str = "must be only a scheme, a host and an optional port";
+    let host_end = if let Some(rest) = authority.strip_prefix('[') {
+        let address = rest.split(']').next().filter(|_| rest.contains(']')).ok_or(NO_PATH)?;
+        if address.is_empty() || !address.chars().all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.') {
+            return Err(NO_PATH);
+        }
+        address.len() + 2
+    } else {
+        let end = authority.find(':').unwrap_or(authority.len());
+        if end == 0 || !authority[..end].chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
+            return Err(NO_PATH);
+        }
+        end
+    };
+    let (host, rest) = authority.split_at(host_end);
+    let port = match rest {
+        "" => None,
+        rest => Some(rest.strip_prefix(':').ok_or(NO_PATH)?),
+    };
+    if let Some(port) = port
+        && !(port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok_and(|port| port > 0))
+    {
+        return Err("has an invalid port");
+    }
+    Ok((host, port))
+}
+
+/// A configuration problem, reported at start-up.
+#[derive(Debug)]
+pub enum Error {
+    Missing(&'static str),
+    NotUnicode(&'static str),
+    Invalid { name: &'static str, reason: &'static str },
+    Directory { name: &'static str, path: PathBuf, error: std::io::Error },
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missing(name) => write!(f, "{name} is not set"),
+            Self::NotUnicode(name) => write!(f, "{name} is not valid Unicode"),
+            Self::Invalid { name, reason } => write!(f, "{name} {reason}"),
+            Self::Directory { name, path, error } => {
+                write!(f, "{name}: cannot create or open {}: {error}", path.display())
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    use super::{Config, Error, PublicUrl};
+
+    fn config(vars: &[(&'static str, &str)]) -> Result<Config, Error> {
+        let vars: HashMap<_, _> = vars.iter().map(|&(name, value)| (name, value.to_owned())).collect();
+        Config::from_vars(|name| vars.get(name).cloned().map(Ok))
+    }
+
+    const DIRS: [(&str, &str); 2] = [("ELEA_DATA_DIR", "/srv/data"), ("ELEA_DERIVED_DIR", "/srv/derived")];
+
+    #[test]
+    fn reads_the_minimal_configuration_with_defaults() {
+        let config = config(&DIRS).expect("valid");
+
+        assert_eq!(config.addr.to_string(), "127.0.0.1:8470");
+        assert_eq!(config.data_dir, PathBuf::from("/srv/data"));
+        assert_eq!(config.derived_dir, PathBuf::from("/srv/derived"));
+        assert_eq!(config.database_path(), PathBuf::from("/srv/data/elea.sqlite"));
+        assert_eq!(config.web_dir, None);
+        assert_eq!(config.public_url, None);
+    }
+
+    #[test]
+    fn reads_every_variable() {
+        let config = config(&[
+            DIRS[0],
+            DIRS[1],
+            ("ELEA_ADDR", "0.0.0.0:9000"),
+            ("ELEA_WEB_DIR", "/app/web"),
+            ("ELEA_PUBLIC_URL", "https://photos.example.org/"),
+        ])
+        .expect("valid");
+
+        assert_eq!(config.addr.to_string(), "0.0.0.0:9000");
+        assert_eq!(config.web_dir, Some(PathBuf::from("/app/web")));
+        assert_eq!(config.public_url.as_ref().map(PublicUrl::origin), Some("https://photos.example.org"));
+    }
+
+    #[test]
+    fn empty_values_count_as_unset() {
+        let config = config(&[DIRS[0], DIRS[1], ("ELEA_ADDR", ""), ("ELEA_WEB_DIR", ""), ("ELEA_PUBLIC_URL", "")])
+            .expect("valid");
+        assert_eq!(config.addr.to_string(), "127.0.0.1:8470");
+        assert_eq!(config.web_dir, None);
+
+        assert!(matches!(config_error(&[("ELEA_DATA_DIR", ""), DIRS[1]]), Error::Missing("ELEA_DATA_DIR")));
+    }
+
+    fn config_error(vars: &[(&'static str, &str)]) -> Error {
+        config(vars).expect_err("invalid")
+    }
+
+    #[test]
+    fn rejects_missing_and_invalid_values() {
+        assert!(matches!(config_error(&[DIRS[1]]), Error::Missing("ELEA_DATA_DIR")));
+        assert!(matches!(config_error(&[DIRS[0]]), Error::Missing("ELEA_DERIVED_DIR")));
+        assert!(matches!(
+            config_error(&[DIRS[0], DIRS[1], ("ELEA_ADDR", "localhost")]),
+            Error::Invalid { name: "ELEA_ADDR", .. }
+        ));
+        assert!(matches!(
+            config_error(&[DIRS[0], DIRS[1], ("ELEA_PUBLIC_URL", "photos.example.org")]),
+            Error::Invalid { name: "ELEA_PUBLIC_URL", .. }
+        ));
+    }
+
+    #[test]
+    fn reports_a_variable_that_is_not_unicode() {
+        let result = Config::from_vars(|name| (name == "ELEA_DATA_DIR").then_some(Err(name)));
+
+        assert!(matches!(result, Err(Error::NotUnicode("ELEA_DATA_DIR"))));
+    }
+
+    #[test]
+    fn normalises_the_public_url() {
+        let parse = |url| PublicUrl::parse(url).map(|url| (url.origin().to_owned(), url.is_secure()));
+
+        assert_eq!(parse("https://Photos.Example.org"), Ok(("https://photos.example.org".to_owned(), true)));
+        assert_eq!(parse("https://photos.example.org:443/"), Ok(("https://photos.example.org".to_owned(), true)));
+        assert_eq!(parse("http://localhost:80"), Ok(("http://localhost".to_owned(), false)));
+        assert_eq!(parse("http://localhost:5470"), Ok(("http://localhost:5470".to_owned(), false)));
+        assert_eq!(parse("https://localhost:80"), Ok(("https://localhost:80".to_owned(), true)));
+        assert_eq!(parse("http://192.168.1.2:8470"), Ok(("http://192.168.1.2:8470".to_owned(), false)));
+        assert_eq!(parse("http://[::1]:8470"), Ok(("http://[::1]:8470".to_owned(), false)));
+        assert_eq!(parse("http://[fd00::1]"), Ok(("http://[fd00::1]".to_owned(), false)));
+    }
+
+    #[test]
+    fn rejects_public_urls_with_anything_but_scheme_host_and_port() {
+        for url in [
+            "",
+            "photos.example.org",
+            "ftp://photos.example.org",
+            "https://",
+            "https://photos.example.org/elea",
+            "https://photos.example.org?x=1",
+            "https://photos.example.org#top",
+            "https://user@photos.example.org",
+            "https://photos example.org",
+            "https://photos.example.org:",
+            "https://photos.example.org:0",
+            "https://photos.example.org:65536",
+            "https://photos.example.org:+80",
+            "https://photos.example.org:80:80",
+            "http://[::1",
+            "http://[]:80",
+            "http://[::1]x",
+            "http://[::1]:x",
+        ] {
+            assert!(PublicUrl::parse(url).is_err(), "{url:?} should be rejected");
+        }
+    }
+
+    #[test]
+    fn prepare_creates_the_directories() {
+        let root = tempfile::tempdir().expect("temporary directory");
+        let data = root.path().join("a/data");
+        let derived = root.path().join("b/derived");
+        let config = config(&[
+            ("ELEA_DATA_DIR", data.to_str().expect("UTF-8 path")),
+            ("ELEA_DERIVED_DIR", derived.to_str().expect("UTF-8 path")),
+        ])
+        .expect("valid");
+
+        config.prepare().expect("prepare");
+
+        assert!(data.is_dir());
+        assert!(derived.is_dir());
+    }
+
+    #[test]
+    fn prepare_rejects_nested_or_equal_directories() {
+        let root = tempfile::tempdir().expect("temporary directory");
+        let path = |sub: &str| root.path().join(sub).to_str().expect("UTF-8 path").to_owned();
+        for (data, derived) in [("data", "data"), ("data", "data/derived"), ("derived/data", "derived")] {
+            let config =
+                config(&[("ELEA_DATA_DIR", &path(data)), ("ELEA_DERIVED_DIR", &path(derived))]).expect("valid");
+
+            let result = config.prepare();
+
+            assert!(matches!(result, Err(Error::Invalid { name: "ELEA_DERIVED_DIR", .. })), "{data} and {derived}");
+        }
+    }
+
+    #[test]
+    fn prepare_requires_an_index_in_the_web_directory() {
+        let root = tempfile::tempdir().expect("temporary directory");
+        let path = |sub: &str| root.path().join(sub).to_str().expect("UTF-8 path").to_owned();
+        std::fs::create_dir(root.path().join("web")).expect("web directory");
+        let config = config(&[
+            ("ELEA_DATA_DIR", &path("data")),
+            ("ELEA_DERIVED_DIR", &path("derived")),
+            ("ELEA_WEB_DIR", &path("web")),
+        ])
+        .expect("valid");
+
+        assert!(matches!(config.prepare(), Err(Error::Invalid { name: "ELEA_WEB_DIR", .. })));
+        std::fs::write(root.path().join("web/index.html"), "<!doctype html>").expect("index");
+        assert!(config.prepare().is_ok());
+    }
+
+    #[test]
+    fn prepare_reports_a_directory_it_cannot_create() {
+        let root = tempfile::tempdir().expect("temporary directory");
+        let file = root.path().join("file");
+        std::fs::write(&file, "").expect("file");
+        let config = config(&[
+            ("ELEA_DATA_DIR", file.join("data").to_str().expect("UTF-8 path")),
+            ("ELEA_DERIVED_DIR", root.path().join("derived").to_str().expect("UTF-8 path")),
+        ])
+        .expect("valid");
+
+        assert!(matches!(config.prepare(), Err(Error::Directory { name: "ELEA_DATA_DIR", .. })));
+    }
+}

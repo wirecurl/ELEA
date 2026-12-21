@@ -20,7 +20,7 @@ Needs [mise](https://mise.jdx.dev); it brings the toolchains and lefthook.
 mise install
 lefthook install
 (cd apps/web && pnpm install)
-mise run dev:api      # server on :8470
+mise run dev:api      # server on :8470, data in .dev/
 mise run dev:web      # web app on :5470, proxies /api to the server
 mise run check        # format, lint, types, tests, build
 mise run openapi      # regenerate crates/protocol/openapi.json after changing the API
@@ -56,6 +56,20 @@ volumes:
 - The server runs as UID and GID 10001. A host directory mounted instead of a volume must be writable for it.
 - Elea is made to run in 4 GB of memory; `mem_limit` (or `docker run --memory 4g`) holds it to that.
 - The port is published on localhost only; put TLS in front, with a reverse proxy or Tailscale.
+
+## Configuration
+
+The server reads its configuration from the environment and refuses to start when a value is invalid.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ELEA_ADDR` | `127.0.0.1:8470` | Address and port to listen on. `--addr` overrides it. |
+| `ELEA_DATA_DIR` | required | Originals, the database (`elea.sqlite`) and snapshots. Back up this directory. |
+| `ELEA_DERIVED_DIR` | required | Thumbnails, previews and transcodes. Can be deleted and rebuilt; must not overlap `ELEA_DATA_DIR`. |
+| `ELEA_WEB_DIR` | unset | The built web app. When set, the server serves it for every path outside `/api`. |
+| `ELEA_PUBLIC_URL` | unset | The URL users reach the server at, e.g. `https://photos.example.org`. Used for invitation links, `Secure` cookies (with `https`) and the origin check. |
+
+Directories are created when missing. Log verbosity follows `RUST_LOG` (default `info`).
 
 ## Licence
 

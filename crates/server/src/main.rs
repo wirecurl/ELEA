@@ -1,29 +1,47 @@
-//! Runs the Elea server.
+//! Runs the Elea server, or one of its maintenance commands.
 
+use std::io::IsTerminal;
 use std::net::SocketAddr;
 use std::process::ExitCode;
 
-use elea_server::{DISPLAY_NAME, router};
+use elea_server::{Config, DISPLAY_NAME, Store, router};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
-const DEFAULT_ADDR: &str = "127.0.0.1:8470";
 const USAGE: &str = "usage: elea-server [--addr <host:port>]";
+
+/// What the binary was asked to do.
+#[derive(Debug, PartialEq, Eq)]
+enum Command {
+    /// Run the server; `addr` overrides `ELEA_ADDR`.
+    Serve { addr: Option<SocketAddr> },
+}
 
 #[tokio::main]
 async fn main() -> ExitCode {
     tracing_subscriber::fmt()
+        .with_ansi(std::io::stdout().is_terminal())
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .init();
 
-    let addr = match parse_args(std::env::args().skip(1)) {
-        Ok(addr) => addr,
+    let command = match parse_args(std::env::args().skip(1)) {
+        Ok(command) => command,
         Err(message) => {
             eprintln!("{message}\n{USAGE}");
             return ExitCode::from(2);
         }
     };
-    match run(addr).await {
+    let config = match Config::from_env().and_then(|config| config.prepare().map(|()| config)) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("configuration error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let result = match command {
+        Command::Serve { addr } => serve(Config { addr: addr.unwrap_or(config.addr), ..config }).await,
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(%error, "server stopped");
@@ -32,11 +50,14 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run(addr: SocketAddr) -> std::io::Result<()> {
-    let listener = TcpListener::bind(addr).await?;
+async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
+    let path = config.database_path();
+    let _store = tokio::task::spawn_blocking(move || Store::open(&path)).await??;
+    let listener = TcpListener::bind(config.addr).await?;
     let version = env!("CARGO_PKG_VERSION");
-    tracing::info!(app = DISPLAY_NAME, %addr, version, "listening");
-    axum::serve(listener, router(version)).with_graceful_shutdown(shutdown_signal()).await
+    tracing::info!(app = DISPLAY_NAME, addr = %config.addr, version, "listening");
+    axum::serve(listener, router(version)).with_graceful_shutdown(shutdown_signal()).await?;
+    Ok(())
 }
 
 async fn shutdown_signal() {
@@ -55,34 +76,43 @@ async fn shutdown_signal() {
     }
 }
 
-fn parse_args(mut args: impl Iterator<Item = String>) -> Result<SocketAddr, String> {
-    let mut addr = DEFAULT_ADDR.to_owned();
+fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
+    let mut addr = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--addr" => addr = args.next().ok_or("--addr needs a value")?,
+            "--addr" => {
+                let value = args.next().ok_or("--addr needs a value")?;
+                addr = Some(value.parse().map_err(|_| format!("not a host:port address: {value}"))?);
+            }
             other => return Err(format!("unknown argument: {other}")),
         }
     }
-    addr.parse().map_err(|_| format!("not a host:port address: {addr}"))
+    Ok(Command::Serve { addr })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::parse_args;
+    use super::{Command, parse_args};
 
-    fn parse(args: &[&str]) -> Result<String, String> {
-        parse_args(args.iter().map(|&arg| arg.to_owned())).map(|addr| addr.to_string())
+    fn parse(args: &[&str]) -> Result<Command, String> {
+        parse_args(args.iter().map(|&arg| arg.to_owned()))
     }
 
     #[test]
-    fn defaults_to_localhost() {
-        assert_eq!(parse(&[]), Ok("127.0.0.1:8470".to_owned()));
+    fn serves_without_arguments() {
+        assert_eq!(parse(&[]), Ok(Command::Serve { addr: None }));
     }
 
     #[test]
     fn takes_an_address() {
-        assert_eq!(parse(&["--addr", "0.0.0.0:9000"]), Ok("0.0.0.0:9000".to_owned()));
-        assert_eq!(parse(&["--addr", "[::1]:9000"]), Ok("[::1]:9000".to_owned()));
+        assert_eq!(
+            parse(&["--addr", "0.0.0.0:9000"]),
+            Ok(Command::Serve { addr: Some("0.0.0.0:9000".parse().expect("address")) })
+        );
+        assert_eq!(
+            parse(&["--addr", "[::1]:9000"]),
+            Ok(Command::Serve { addr: Some("[::1]:9000".parse().expect("address")) })
+        );
     }
 
     #[test]
