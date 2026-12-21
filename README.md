@@ -25,6 +25,36 @@ mise run check        # format, lint, types, tests, build
 mise run test:immich  # Immich client against a throwaway Immich in Docker
 ```
 
+## Running with Docker
+
+The image holds the server, the web app and the media tools, for `linux/amd64` and `linux/arm64`. Build it with
+`mise run docker:build` (this machine's platform, tagged `elea:dev`) or `mise run docker:build-all` (both; the
+foreign platform's runtime stage needs QEMU registered with binfmt_misc).
+
+```yaml
+# compose.yml
+services:
+  elea:
+    image: elea:dev
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8470:8470"
+    volumes:
+      - data:/data
+      - derived:/derived
+    mem_limit: 4g
+
+volumes:
+  data:
+  derived:
+```
+
+- `/data` holds the originals, the database and its snapshots: back it up. `/derived` holds thumbnails and
+  transcodes and can be deleted.
+- The server runs as UID and GID 10001. A host directory mounted instead of a volume must be writable for it.
+- Elea is made to run in 4 GB of memory; `mem_limit` (or `docker run --memory 4g`) holds it to that.
+- The port is published on localhost only; put TLS in front, with a reverse proxy or Tailscale.
+
 ## Licence
 
 The server (`crates/server`) is licensed under the GNU AGPL 3.0, everything else under the GNU GPL 3.0. The texts
