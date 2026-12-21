@@ -75,3 +75,17 @@ impl fmt::Debug for InvitationAccept {
             .finish_non_exhaustive()
     }
 }
+
+/// Signing in to the web app with a password.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionCreate {
+    pub username: String,
+    pub password: String,
+}
+
+impl fmt::Debug for SessionCreate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SessionCreate").field("username", &self.username).finish_non_exhaustive()
+    }
+}

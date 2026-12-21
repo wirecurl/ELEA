@@ -49,3 +49,9 @@ pub fn touch(conn: &Connection, id: Uuid, now: i64) -> rusqlite::Result<()> {
     conn.execute("UPDATE sessions SET last_used_at = ?1 WHERE id = ?2", (now, id.to_string()))?;
     Ok(())
 }
+
+/// Ends the session a token belongs to, if any.
+pub fn delete(conn: &Connection, token: TokenHash) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM sessions WHERE token_hash = ?1", [token])?;
+    Ok(())
+}

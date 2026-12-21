@@ -12,6 +12,7 @@ use crate::state::AppState;
 use token::Token;
 
 pub mod password;
+pub mod throttle;
 pub mod token;
 
 /// The cookie that carries a web session's token.
@@ -62,7 +63,7 @@ impl FromRequestParts<AppState> for Auth {
 }
 
 /// The session token from the `Cookie` header, if it carries a well-formed one.
-fn session_cookie(headers: &HeaderMap) -> Option<Token> {
+pub fn session_cookie(headers: &HeaderMap) -> Option<Token> {
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -78,6 +79,11 @@ pub fn session_cookie_header(token: &Token, public_url: Option<&PublicUrl>) -> H
     cookie_header(token.as_str(), COOKIE_MAX_AGE, public_url)
 }
 
+/// The `Set-Cookie` value that removes the session cookie.
+pub fn cleared_session_cookie_header(public_url: Option<&PublicUrl>) -> HeaderValue {
+    cookie_header("", 0, public_url)
+}
+
 fn cookie_header(value: &str, max_age: i64, public_url: Option<&PublicUrl>) -> HeaderValue {
     let secure = if public_url.is_some_and(PublicUrl::is_secure) { "; Secure" } else { "" };
     let cookie = format!("{SESSION_COOKIE}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}");
@@ -90,7 +96,7 @@ fn cookie_header(value: &str, max_age: i64, public_url: Option<&PublicUrl>) -> H
 
 /// Whether the request comes from a page of this server: its `Origin` is the public URL's or matches the `Host`
 /// header, or, without an `Origin`, the browser marks it `Sec-Fetch-Site: same-origin`.
-fn is_same_origin(headers: &HeaderMap, public_url: Option<&PublicUrl>) -> bool {
+pub fn is_same_origin(headers: &HeaderMap, public_url: Option<&PublicUrl>) -> bool {
     let Some(origin) = headers.get(header::ORIGIN) else {
         return headers.get("sec-fetch-site").is_some_and(|site| site == "same-origin");
     };

@@ -3,9 +3,10 @@
 
 use std::borrow::Cow;
 use std::fmt;
+use std::time::Duration;
 
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use elea_protocol::ErrorBody;
 
@@ -16,6 +17,8 @@ use crate::store;
 pub enum Error {
     /// The client's request cannot be served; `message` is English for logs, `code` is what clients translate.
     Client { status: StatusCode, code: &'static str, message: Cow<'static, str> },
+    /// Too many failed sign-ins; the client may try again after the given time.
+    TooManyAttempts { retry_after: Duration },
     /// Something failed on the server. The cause is logged, never sent.
     Internal(Box<dyn std::error::Error + Send + Sync>),
 }
@@ -36,6 +39,11 @@ impl Error {
 
     pub fn unauthenticated() -> Self {
         Self::client(StatusCode::UNAUTHORIZED, "unauthenticated", "sign in first")
+    }
+
+    /// The same answer for an unknown user, a wrong password and a disabled account.
+    pub fn invalid_credentials() -> Self {
+        Self::client(StatusCode::UNAUTHORIZED, "invalid_credentials", "the username or password is wrong")
     }
 
     pub fn origin_not_allowed() -> Self {
@@ -63,6 +71,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Client { code, message, .. } => write!(f, "{code}: {message}"),
+            Self::TooManyAttempts { retry_after } => write!(f, "too many attempts, retry after {retry_after:?}"),
             Self::Internal(cause) => write!(f, "internal error: {cause}"),
         }
     }
@@ -74,6 +83,13 @@ impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let (status, code, message) = match self {
             Self::Client { status, code, message } => (status, code, message.into_owned()),
+            Self::TooManyAttempts { retry_after } => {
+                let body = ErrorBody { error: "too_many_attempts".to_owned(), message: "too many attempts".to_owned() };
+                // Whole seconds, rounded up, so a client that waits exactly this long is let through.
+                let seconds = retry_after.as_secs() + u64::from(retry_after.subsec_nanos() > 0);
+                return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, seconds.to_string())], Json(body))
+                    .into_response();
+            }
             Self::Internal(cause) => {
                 tracing::error!(error = %cause, "internal error");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error".to_owned())
@@ -97,7 +113,9 @@ impl From<rusqlite::Error> for Error {
 
 #[cfg(test)]
 mod tests {
-    use axum::http::StatusCode;
+    use std::time::Duration;
+
+    use axum::http::{StatusCode, header};
     use axum::response::IntoResponse;
     use http_body_util::BodyExt;
     use serde_json::{Value, json};
@@ -121,6 +139,17 @@ mod tests {
             body(Error::not_found("device_not_found")).await,
             (StatusCode::NOT_FOUND, json!({ "error": "device_not_found", "message": "not found" }))
         );
+    }
+
+    #[tokio::test]
+    async fn too_many_attempts_says_when_to_retry_in_whole_seconds() {
+        let response = Error::TooManyAttempts { retry_after: Duration::from_millis(1500) }.into_response();
+
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(response.headers()[header::RETRY_AFTER], "2");
+        let bytes = response.into_body().collect().await.expect("body").to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).expect("JSON");
+        assert_eq!(body["error"], "too_many_attempts");
     }
 
     #[tokio::test]

@@ -44,6 +44,23 @@ pub fn create(conn: &Connection, user: &NewUser<'_>, now: i64) -> Result<Uuid, E
     Ok(id)
 }
 
+/// What signing in checks.
+#[derive(Debug)]
+pub struct Credentials {
+    pub id: Uuid,
+    pub password_hash: String,
+    pub disabled: bool,
+}
+
+pub fn credentials(conn: &Connection, username: &str) -> rusqlite::Result<Option<Credentials>> {
+    conn.query_row(
+        "SELECT id, password_hash, disabled_at IS NOT NULL FROM users WHERE username = ?1",
+        [username],
+        |row| Ok(Credentials { id: uuid(row, 0)?, password_hash: row.get(1)?, disabled: row.get(2)? }),
+    )
+    .optional()
+}
+
 /// The account as `/api/me` shows it.
 pub fn me(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<Me>> {
     conn.query_row(

@@ -18,6 +18,7 @@ mod invitations;
 mod log;
 mod me;
 mod server;
+mod session;
 mod web;
 
 /// The largest JSON body the API accepts. Uploads, which stream, will set their own limit.
@@ -47,6 +48,7 @@ fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(server::health))
         .routes(routes!(server::info))
+        .routes(routes!(session::create, session::delete))
         .routes(routes!(me::show))
         .routes(routes!(invitations::show))
         .routes(routes!(invitations::accept))

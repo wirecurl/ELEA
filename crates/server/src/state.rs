@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::auth::password::Passwords;
+use crate::auth::throttle::Throttle;
 use crate::config::Config;
 use crate::store::Store;
 
@@ -18,13 +19,14 @@ struct Inner {
     config: Config,
     store: Store,
     passwords: Passwords,
+    throttle: Throttle,
 }
 
 impl AppState {
     /// `version` is the server's version as reported to clients.
     #[must_use]
     pub fn new(version: &'static str, config: Config, store: Store, passwords: Passwords) -> Self {
-        Self { inner: Arc::new(Inner { version, config, store, passwords }) }
+        Self { inner: Arc::new(Inner { version, config, store, passwords, throttle: Throttle::default() }) }
     }
 
     pub(crate) fn version(&self) -> &'static str {
@@ -41,5 +43,9 @@ impl AppState {
 
     pub(crate) fn passwords(&self) -> &Passwords {
         &self.inner.passwords
+    }
+
+    pub(crate) fn throttle(&self) -> &Throttle {
+        &self.inner.throttle
     }
 }

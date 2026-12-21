@@ -1,7 +1,10 @@
 //! Helpers for tests that drive the HTTP API through the router.
 
+use std::net::SocketAddr;
+
 use axum::Router;
 use axum::body::{Body, Bytes};
+use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Method, Request, StatusCode, header, request};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -53,7 +56,11 @@ impl TestApp {
         self.state.store()
     }
 
-    pub async fn send(&self, request: Request<Body>) -> TestResponse {
+    /// Sends a request; it comes from 127.0.0.1 unless it carries its own `ConnectInfo`.
+    pub async fn send(&self, mut request: Request<Body>) -> TestResponse {
+        if request.extensions().get::<ConnectInfo<SocketAddr>>().is_none() {
+            request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))));
+        }
         let response = self.router.clone().oneshot(request).await.expect("the router is infallible");
         let status = response.status();
         let headers = response.headers().clone();
@@ -119,6 +126,11 @@ impl TestRequest {
         self.header(header::COOKIE, &session.cookie)
             .header(header::ORIGIN, "http://localhost")
             .header(header::HOST, "localhost")
+    }
+
+    /// Makes the request come from `address`.
+    pub fn from(self, address: [u8; 4]) -> Self {
+        Self(self.0.extension(ConnectInfo(SocketAddr::from((address, 40000)))))
     }
 
     pub fn empty(self) -> Request<Body> {
