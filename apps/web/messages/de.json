@@ -7,5 +7,15 @@
   "ui_loading": "Wird geladen",
   "ui_sidebar": "Seitenleiste",
   "ui_sidebar_description": "Die Bereiche der App.",
-  "ui_sidebar_toggle": "Seitenleiste ein- oder ausblenden"
+  "ui_sidebar_toggle": "Seitenleiste ein- oder ausblenden",
+  "error_unexpected": "Etwas ist schiefgelaufen. Versuche es noch einmal.",
+  "error_network": "Der Server ist nicht erreichbar. Prüfe die Verbindung und versuche es noch einmal.",
+  "error_invalid_response": "Der Server hat unerwartet geantwortet. Lade die Seite neu und versuche es noch einmal.",
+  "error_unauthenticated": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
+  "error_invalid_credentials": "Benutzername oder Passwort ist falsch.",
+  "error_too_many_attempts": "Zu viele Versuche. Warte ein paar Minuten und versuche es dann noch einmal.",
+  "error_invitation_not_found": "Dieser Einladungslink ist ungültig. Prüfe den Link oder bitte um eine neue Einladung.",
+  "error_invitation_expired": "Diese Einladung ist abgelaufen. Bitte um eine neue.",
+  "error_invitation_used": "Diese Einladung wurde bereits verwendet. Melde dich an oder bitte um eine neue Einladung.",
+  "error_username_taken": "Dieser Benutzername ist schon vergeben. Wähle einen anderen."
 }

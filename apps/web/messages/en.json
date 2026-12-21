@@ -7,5 +7,15 @@
   "ui_loading": "Loading",
   "ui_sidebar": "Sidebar",
   "ui_sidebar_description": "The app's destinations.",
-  "ui_sidebar_toggle": "Toggle sidebar"
+  "ui_sidebar_toggle": "Toggle sidebar",
+  "error_unexpected": "Something went wrong. Try again.",
+  "error_network": "The server can't be reached. Check the connection and try again.",
+  "error_invalid_response": "The server sent an unexpected answer. Reload the page and try again.",
+  "error_unauthenticated": "Your session has ended. Sign in again.",
+  "error_invalid_credentials": "The username or password is wrong.",
+  "error_too_many_attempts": "Too many attempts. Wait a few minutes, then try again.",
+  "error_invitation_not_found": "This invitation link isn't valid. Check the link or ask for a new invitation.",
+  "error_invitation_expired": "This invitation has expired. Ask for a new one.",
+  "error_invitation_used": "This invitation has already been used. Sign in, or ask for a new invitation.",
+  "error_username_taken": "This username is already taken. Choose another one."
 }
