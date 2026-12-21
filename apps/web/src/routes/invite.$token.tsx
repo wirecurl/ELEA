@@ -38,7 +38,7 @@ function Invite() {
   if (invitation.isError) {
     return (
       <AuthLayout title={m.invite_invalid_title()} description={errorMessage(invitation.error)}>
-        <Link to="/sign-in" className={buttonVariants({ variant: 'outline', size: 'lg' })}>
+        <Link to="/sign-in" className={buttonVariants({ size: 'lg' })}>
           {m.invite_sign_in()}
         </Link>
       </AuthLayout>
