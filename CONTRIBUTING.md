@@ -1,0 +1,73 @@
+# Contributing
+
+Elea: a self-hosted photo library for a household, with a shared library the way Apple Photos does it, and
+clients for desktop, web and phones. These rules apply to every change.
+
+## Stack
+
+- `crates/`: Rust for everything below the user interface, a Cargo workspace. `crates/server` is the server
+  (axum, tokio).
+- `apps/web`: React, Vite, TanStack Router and Query, Tailwind, Paraglide. Further apps (desktop, mobile) go
+  beside it in `apps/`.
+- `mise run check` runs format check, lint, types, tests and the build. It must pass before every commit.
+
+## Language
+
+- English is the language of the repository: code, identifiers, routes, API fields, database names, log
+  messages, comments, commit messages, README, concept and docs.
+- The interface is translated. Every user-facing text goes through Paraglide with English and German, never
+  hard-coded. Both are complete; a key missing in one fails the tests.
+- The display name lives in one constant per codebase and in the docs.
+
+## Safety of the library
+
+- Nothing in a user's library changes unless a user asked for that exact change. Nothing is deleted permanently
+  except through an explicit, confirmed action.
+- Originals are never modified or overwritten.
+
+## Quality
+
+- No known bugs and no security shortcuts. What is not safe or not finished is said, not shipped.
+- Strict typing: Rust without `unsafe`, clippy (pedantic) warnings are errors; TypeScript strict on the web. No
+  escape hatches (`unwrap` or `expect` on fallible input, `as` casts, `any`, `!`) without the reason next to
+  it.
+- Every row belongs to a library, and every query filters by the libraries the user may see. Secrets are
+  encrypted at rest and never returned by the API or written to logs.
+- Validate all input at the boundary. Outgoing requests to user-configured addresses are guarded against SSRF.
+- New behaviour comes with tests that would catch it breaking: the edge cases and failure paths, not just the
+  happy path. Migrations run up and down.
+- No dead code, no speculative abstractions, no unused options, no compatibility layers for things that never
+  shipped.
+- Add a dependency only when it clearly earns its place.
+
+## Web UI
+
+- Colours, radii, type and motion come from the design tokens, never one-off values.
+- shadcn/ui on Base UI. Add components with the shadcn CLI; change them only to fit the density of the design
+  (heights, paddings, sizes), not their structure or behaviour.
+- Wherever shadcn/ui or Base UI has a component, use it: Select, Combobox, Date Picker, Dialog, Menu,
+  Checkbox and the rest. Never a native `<select>`, `<input type="date">` or a hand-built replacement.
+- Options are `{ value, label }`: the value is the stable key that is stored and sent (an id or enum), the
+  label the translated text. Pass them as `items`, so the trigger shows the label and never the raw value.
+- Light and dark are equal: every screen is checked in both.
+- Keyboard first, the mouse always works. Motion is short and respects `prefers-reduced-motion`.
+- `pnpm format` formats the code; lint fails on anything unformatted.
+
+## Comments
+
+- Only what the code cannot say: a reason, a constraint, a trap. One or two precise lines.
+- No comments that restate the code, narrate a change or mark sections.
+- Docstrings where a module or public function needs explaining, short.
+
+## Licences
+
+- `crates/server` is AGPL-3.0-only. Everything else, including code shared with the server, is GPL-3.0-only, so
+  clients do not fall under the AGPL. Each crate and package states its licence.
+
+## Commits
+
+- Small, focused commits: one logical change each, buildable on its own. Conventional Commits with a scope:
+  `feat(tasks): group the list by status`.
+- No mention of AI tooling anywhere: not in the message, not as author or co-author, no generated-with footers.
+  The same holds for pull requests, issues, code and docs.
+- Commit as the repository's configured git user. Commit or push only when asked.
