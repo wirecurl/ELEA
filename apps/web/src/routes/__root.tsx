@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { createRootRouteWithContext, Link, Outlet, useRouter } from '@tanstack/react-router'
 
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { errorMessage } from '@/lib/api/errors'
 import { m } from '@/paraglide/messages'
 
@@ -33,9 +33,9 @@ function NotFound() {
   return (
     <main className="flex min-h-svh flex-col items-center justify-center gap-4 px-4 text-center">
       <h1 className="text-headline">{m.not_found_title()}</h1>
-      <Button render={<Link to="/" />} nativeButton={false} variant="outline">
+      <Link to="/" className={buttonVariants({ variant: 'outline' })}>
         {m.not_found_home()}
-      </Button>
+      </Link>
     </main>
   )
 }
