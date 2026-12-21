@@ -1,0 +1,10 @@
+# Install once per clone: `lefthook install`
+pre-commit:
+  commands:
+    check:
+      run: mise run check
+
+commit-msg:
+  commands:
+    message:
+      run: scripts/check-commit-msg.sh {1}
