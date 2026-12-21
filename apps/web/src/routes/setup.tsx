@@ -15,7 +15,7 @@ const RESTORE = 'elea-server restore <snapshot>'
 export const Route = createFileRoute('/setup')({
   beforeLoad: async ({ context: { queryClient } }) => {
     // Fetched fresh, so a server set up in the meantime leads straight on.
-    const server = await queryClient.fetchQuery({ ...serverInfoQuery, staleTime: 0 })
+    const server = await queryClient.fetchQuery(serverInfoQuery)
     if (!server.needsSetup) throw redirect({ to: '/' })
   },
   component: Setup,
