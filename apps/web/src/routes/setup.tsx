@@ -23,7 +23,7 @@ export const Route = createFileRoute('/setup')({
 
 function Command({ children }: { children: string }) {
   return (
-    <pre className="overflow-x-auto rounded-xl bg-muted px-3 py-2 font-mono text-sm">
+    <pre className="rounded-xl bg-muted px-3 py-2 font-mono text-sm whitespace-pre-wrap wrap-anywhere">
       <code>{children}</code>
     </pre>
   )
