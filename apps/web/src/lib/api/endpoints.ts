@@ -19,6 +19,8 @@ export const invitationQuery = (token: string) =>
   queryOptions({
     queryKey: ['invitations', token],
     queryFn: ({ signal }) => requestJson(invitationPath(token), decodeInvitation, { signal }),
+    // Checked once; a refetch must not swap a half-filled form for an error. Accepting reports any change.
+    staleTime: Infinity,
   })
 
 export const signIn = (body: SignInRequest) => requestEmpty('/api/auth/session', { method: 'POST', body })

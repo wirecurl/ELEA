@@ -1,4 +1,5 @@
-import { screen, waitFor } from '@testing-library/react'
+import { focusManager } from '@tanstack/react-query'
+import { act, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PRODUCT_NAME } from '@/lib/product'
@@ -8,6 +9,7 @@ import { me, renderApp } from '@/test/app'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  focusManager.setFocused(undefined)
 })
 
 const TOKEN = 'k3v9-token'
@@ -33,6 +35,20 @@ describe('invitation', () => {
 
     expect(await screen.findByRole('heading', { name: m.invite_title() })).toBeTruthy()
     expect(screen.getByText(m.invite_description({ product: PRODUCT_NAME }))).toBeTruthy()
+  })
+
+  it('keeps the form when the window regains focus', async () => {
+    const calls = mockApi({ [`GET ${INVITATION}`]: () => json(200, { admin: false }) })
+    renderApp(`/invite/${TOKEN}`)
+    await screen.findByRole('heading', { name: m.invite_title() })
+
+    await act(async () => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(calls.filter((call) => call.path === INVITATION)).toHaveLength(1)
   })
 
   it('escapes the token in the request', async () => {
