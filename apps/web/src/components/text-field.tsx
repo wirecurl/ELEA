@@ -9,19 +9,22 @@ interface TextFieldProps extends Omit<ComponentProps<typeof Input>, 'id' | 'aria
   error?: string
 }
 
-/** A labelled input with an optional hint and its validation error, wired up for assistive technology. */
+/** A labelled input with an optional hint, which its validation error replaces while there is one. */
 export function TextField({ label, description, error, ...input }: TextFieldProps) {
   const id = useId()
-  const descriptionId = description === undefined ? undefined : `${id}-description`
-  const errorId = error === undefined ? undefined : `${id}-error`
-  const describedBy = [descriptionId, errorId].filter((part) => part !== undefined).join(' ')
+  const descriptionId = `${id}-description`
+  const errorId = `${id}-error`
+  const describedBy = error !== undefined ? errorId : description !== undefined ? descriptionId : undefined
 
   return (
     <Field data-invalid={error !== undefined}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input id={id} aria-invalid={error !== undefined} aria-describedby={describedBy || undefined} {...input} />
-      {description !== undefined && <FieldDescription id={descriptionId}>{description}</FieldDescription>}
-      {error !== undefined && <FieldError id={errorId}>{error}</FieldError>}
+      <Input id={id} aria-invalid={error !== undefined} aria-describedby={describedBy} {...input} />
+      {error !== undefined ? (
+        <FieldError id={errorId}>{error}</FieldError>
+      ) : (
+        description !== undefined && <FieldDescription id={descriptionId}>{description}</FieldDescription>
+      )}
     </Field>
   )
 }

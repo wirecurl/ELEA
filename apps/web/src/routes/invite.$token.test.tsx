@@ -98,6 +98,7 @@ describe('invitation', () => {
     expect(screen.getByText(m.account_name_missing())).toBeTruthy()
     expect(screen.getByText(m.account_password_too_short({ min: '10' }))).toBeTruthy()
     expect(screen.getByText(m.account_password_mismatch())).toBeTruthy()
+    expect(screen.queryByText(m.account_password_hint({ min: '10' }))).toBeNull()
     expect(calls.filter((call) => call.method === 'POST')).toEqual([])
   })
 
