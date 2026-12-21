@@ -226,16 +226,51 @@ Clients keep a full local store and read only from it; the server is the source 
 API types are defined once in Rust; clients in other languages get them from a generated OpenAPI
 document.
 
+## Implementation
+
+Choices made when building stage 1, with the reason for each.
+
+- **Store:** `rusqlite` with bundled SQLite. Blocking calls run on Tokio's blocking pool, through
+  one writer connection and a few readers. Migrations are numbered SQL pairs (up and down) embedded
+  in the binary; a test migrates a database from every earlier version and back.
+- **Ids:** UUIDv7 as text, so ids sort by creation and can be made on the client for commands.
+- **Media tools as subprocesses:** `vips` for images, `ffmpeg` and `ffprobe` for video, `exiftool`
+  (kept running with `-stay_open`) for metadata. A crashing decoder cannot take the server down, its
+  memory is returned when it exits, and no C library is linked into the server. `exiftool` is the
+  only reader that knows the Apple maker notes (Live Photo content id, burst id) and RAW formats.
+- **Derived files:** thumbnails fit 512 px, previews 2048 px, both JPEG, which every client decodes
+  fastest. Transcodes are H.264 and AAC in MP4, at most 1080p.
+- **Perceptual hash:** a 64-bit DCT hash of a 32 x 32 greyscale rendering; time zones from GPS
+  through an offline boundary dataset.
+- **Configuration:** environment variables (`ELEA_*`), listed in the README. Two directories: data
+  (originals, database, snapshots) and derived files.
+- **First admin and restore:** a fresh server prints nothing secret to its log. `elea-server
+  invite-admin` prints an admin invitation link, `elea-server restore <snapshot>` restores into an
+  empty data directory after the completeness check. Both run beside the image (`docker exec` or
+  `docker run`), and the web app on a fresh server points to them.
+- **Web sessions** are `HttpOnly`, `Secure` behind TLS, `SameSite=Lax` cookies; state-changing
+  requests authenticated by a cookie must come from the server's own origin.
+- **Secrets** such as Immich API keys are encrypted with XChaCha20-Poly1305 under a server key
+  kept outside the data directory when configured, else in `secret.key` beside the database.
+- **Shared crates:** `crates/media` (`elea-media`, GPL-3.0) wraps the media tools and parses
+  metadata, so a client can reuse it. `crates/immich` (`elea-immich`, GPL-3.0) is the read-only
+  Immich client carried over from the desktop app.
+- **OpenAPI:** generated from the Rust types with `utoipa`, served at `/api/openapi.json` and
+  checked into `crates/protocol/openapi.json`; a test fails when the copy is stale. The web app
+  generates its TypeScript types from it.
+
 ## Layout
 
 | Path | Content |
 |---|---|
 | `crates/protocol` | `elea-protocol`: API and sync types shared by the server and the Rust clients |
 | `crates/server` | `elea-server`: HTTP, store, storage, uploads, sync, jobs, Immich import |
+| `crates/media` | `elea-media`: metadata, thumbnails and video through the media tools |
+| `crates/immich` | `elea-immich`: read-only Immich API client |
 | `apps/web` | Web app |
 
-`crates/server` is AGPL-3.0. `crates/protocol` stays GPL-3.0 like the clients, so linking it does
-not put them under the AGPL.
+`crates/server` is AGPL-3.0. The other crates stay GPL-3.0 like the clients, so linking them does
+not put the clients under the AGPL.
 
 ## Stages
 
