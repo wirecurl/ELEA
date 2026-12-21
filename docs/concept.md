@@ -263,6 +263,11 @@ Choices made when building stage 1, with the reason for each.
 - **OpenAPI:** generated from the Rust types with `utoipa`, served at `/api/openapi.json` and
   checked into `crates/protocol/openapi.json`; a test fails when the copy is stale. The web app
   generates its TypeScript types from it.
+- **Web app:** shadcn/ui on Base UI with its own tokens: neutral greys that never tint a photo,
+  one blue accent, Inter bundled. Theme (system, light, dark) and language are kept per browser,
+  not per account, and can be changed before sign-in too. A route guard asks `/api/me`, sends a
+  visitor without a session to sign-in and back to the page they wanted; a request that finds the
+  session gone does the same.
 
 ## Layout
 
