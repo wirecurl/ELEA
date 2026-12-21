@@ -9,7 +9,7 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [
     // Must come before the React plugin.
-    tanstackRouter({ target: 'react', autoCodeSplitting: true }),
+    tanstackRouter({ target: 'react', autoCodeSplitting: true, routeFileIgnorePattern: '\\.test\\.tsx?$' }),
     react(),
     tailwindcss(),
     paraglideVitePlugin({
