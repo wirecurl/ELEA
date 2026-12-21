@@ -3,6 +3,7 @@ rust = { version = "1.99.1", components = "rustfmt,clippy" }
 node = "26"
 pnpm = "12"
 lefthook = "2"
+exiftool = "13.69"
 
 [tasks."dev:api"]
 description = "Run the server on :8470"
