@@ -132,7 +132,7 @@ mod tests {
         let app = TestApp::new();
         app.sign_up("anna", false).await;
 
-        let response = sign_in(&app, "Anna", PASSWORD, HOME).await;
+        let response = sign_in(&app, " Anna ", PASSWORD, HOME).await;
 
         assert_eq!(response.status, StatusCode::NO_CONTENT);
         assert!(response.set_cookie().expect("cookie").contains("; HttpOnly; SameSite=Lax; Max-Age="));

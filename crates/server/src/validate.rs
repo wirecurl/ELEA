@@ -2,9 +2,9 @@
 
 use crate::error::Error;
 
-/// 1 to 64 characters of `a-z`, `0-9`, `.`, `_` and `-` after lowering the case; returns the lowered username.
+/// 1 to 64 characters of `a-z`, `0-9`, `.`, `_` and `-` after trimming and lowering the case; returns the result.
 pub fn username(value: &str) -> Result<String, Error> {
-    let username = value.to_lowercase();
+    let username = value.trim().to_lowercase();
     let valid = (1..=64).contains(&username.len())
         && username.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-'));
     if valid {
@@ -41,9 +41,10 @@ mod tests {
     #[test]
     fn usernames_are_lowered_and_restricted() {
         assert_eq!(username("Anna.Maria_B-2").ok(), Some("anna.maria_b-2".to_owned()));
+        assert_eq!(username(" Anna\t").ok(), Some("anna".to_owned()));
         assert_eq!(username("a").ok(), Some("a".to_owned()));
         assert_eq!(username(&"a".repeat(64)).ok(), Some("a".repeat(64)));
-        for invalid in ["", " anna", "anna ", "an na", "anna@home", "änna", "ÄNNA", "anna/..", "\u{0130}"] {
+        for invalid in ["", "  ", "an na", "anna@home", "änna", "ÄNNA", "anna/..", "\u{0130}"] {
             assert!(username(invalid).is_err(), "{invalid:?}");
         }
         assert!(username(&"a".repeat(65)).is_err());

@@ -645,7 +645,7 @@
           },
           "username": {
             "type": "string",
-            "description": "1 to 64 characters of `a-z`, `0-9`, `.`, `_` and `-`; upper case is lowered."
+            "description": "1 to 64 characters of `a-z`, `0-9`, `.`, `_` and `-` after trimming; upper case is lowered."
           }
         },
         "additionalProperties": false

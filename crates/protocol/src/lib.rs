@@ -60,7 +60,7 @@ pub struct InvitationInfo {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InvitationAccept {
-    /// 1 to 64 characters of `a-z`, `0-9`, `.`, `_` and `-`; upper case is lowered.
+    /// 1 to 64 characters of `a-z`, `0-9`, `.`, `_` and `-` after trimming; upper case is lowered.
     pub username: String,
     /// 1 to 100 characters after trimming.
     pub name: String,
