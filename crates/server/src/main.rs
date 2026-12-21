@@ -4,7 +4,7 @@ use std::io::IsTerminal;
 use std::net::SocketAddr;
 use std::process::ExitCode;
 
-use elea_server::{Config, DISPLAY_NAME, Store, router};
+use elea_server::{AppState, Config, DISPLAY_NAME, Store, router};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -52,11 +52,11 @@ async fn main() -> ExitCode {
 
 async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let path = config.database_path();
-    let _store = tokio::task::spawn_blocking(move || Store::open(&path)).await??;
+    let store = tokio::task::spawn_blocking(move || Store::open(&path)).await??;
     let listener = TcpListener::bind(config.addr).await?;
     let version = env!("CARGO_PKG_VERSION");
     tracing::info!(app = DISPLAY_NAME, addr = %config.addr, version, "listening");
-    axum::serve(listener, router(version)).with_graceful_shutdown(shutdown_signal()).await?;
+    axum::serve(listener, router(AppState::new(version, store))).with_graceful_shutdown(shutdown_signal()).await?;
     Ok(())
 }
 

@@ -1,45 +1,68 @@
 use axum::Json;
 use axum::extract::State;
-use elea_protocol::Health;
+use elea_protocol::{ErrorBody, Health, ServerInfo};
+
+use crate::db;
+use crate::error::Error;
+use crate::state::AppState;
 
 #[utoipa::path(get, path = "/api/health", tag = "server", responses((status = OK, description = "The server is up", body = Health)))]
-pub(super) async fn health(State(version): State<&'static str>) -> Json<Health> {
-    Json(Health { status: "ok".to_owned(), version: version.to_owned() })
+pub(super) async fn health(State(state): State<AppState>) -> Json<Health> {
+    Json(Health { status: "ok".to_owned(), version: state.version().to_owned() })
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/server",
+    tag = "server",
+    responses(
+        (status = OK, description = "The server's version and state", body = ServerInfo),
+        (status = INTERNAL_SERVER_ERROR, description = "The database failed", body = ErrorBody),
+    )
+)]
+pub(super) async fn info(State(state): State<AppState>) -> Result<Json<ServerInfo>, Error> {
+    let any_user = state.store().read(|conn| Ok::<_, Error>(db::users::any(conn)?)).await?;
+    Ok(Json(ServerInfo { version: state.version().to_owned(), needs_setup: !any_user }))
 }
 
 #[cfg(test)]
 mod tests {
-    use axum::body::Body;
-    use axum::http::{Method, Request, StatusCode, header};
-    use http_body_util::BodyExt;
-    use serde_json::{Value, json};
-    use tower::ServiceExt;
+    use axum::http::{Method, StatusCode, header};
+    use serde_json::json;
 
-    use crate::router;
-
-    async fn send(method: Method, uri: &str) -> axum::response::Response {
-        let request = Request::builder().method(method).uri(uri).body(Body::empty()).expect("valid request");
-        router("1.2.3").oneshot(request).await.expect("the router is infallible")
-    }
+    use crate::testing::{TestApp, request};
 
     #[tokio::test]
     async fn health_answers_ok_with_the_version() {
-        let response = send(Method::GET, "/api/health").await;
+        let app = TestApp::new();
 
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
-        let body = response.into_body().collect().await.expect("body").to_bytes();
-        let body: Value = serde_json::from_slice(&body).expect("JSON body");
-        assert_eq!(body, json!({ "status": "ok", "version": "1.2.3" }));
+        let response = app.send(request(Method::GET, "/api/health").empty()).await;
+
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.headers[header::CONTENT_TYPE], "application/json");
+        assert_eq!(response.json(), json!({ "status": "ok", "version": "1.2.3" }));
     }
 
     #[tokio::test]
-    async fn health_rejects_other_methods() {
-        assert_eq!(send(Method::POST, "/api/health").await.status(), StatusCode::METHOD_NOT_ALLOWED);
-    }
+    async fn server_info_reports_whether_setup_is_needed() {
+        let app = TestApp::new();
 
-    #[tokio::test]
-    async fn unknown_route_is_not_found() {
-        assert_eq!(send(Method::GET, "/api/nothing-here").await.status(), StatusCode::NOT_FOUND);
+        let response = app.send(request(Method::GET, "/api/server").empty()).await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json(), json!({ "version": "1.2.3", "needsSetup": true }));
+
+        app.store()
+            .write(|tx| {
+                tx.execute(
+                    "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+                     VALUES ('u', 'u', 'U', 'hash', 1, 0, 1)",
+                    [],
+                )?;
+                Ok::<_, crate::error::Error>(())
+            })
+            .await
+            .expect("insert a user");
+        let response = app.send(request(Method::GET, "/api/server").empty()).await;
+        assert_eq!(response.json(), json!({ "version": "1.2.3", "needsSetup": false }));
     }
 }

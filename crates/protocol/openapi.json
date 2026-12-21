@@ -29,10 +29,58 @@
           }
         }
       }
+    },
+    "/api/server": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "operationId": "info",
+        "responses": {
+          "200": {
+            "description": "The server's version and state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The database failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "ErrorBody": {
+        "type": "object",
+        "description": "The body of every error response. Clients map `error` to translated text; `message` is for logs.",
+        "required": [
+          "error",
+          "message"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "A stable `snake_case` code."
+          },
+          "message": {
+            "type": "string",
+            "description": "An English description for logs, not shown to users."
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "description": "The answer of the health check.",
@@ -43,6 +91,23 @@
         "properties": {
           "status": {
             "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "ServerInfo": {
+        "type": "object",
+        "description": "What a client needs to know about the server before anyone signs in.",
+        "required": [
+          "version",
+          "needsSetup"
+        ],
+        "properties": {
+          "needsSetup": {
+            "type": "boolean",
+            "description": "No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`)."
           },
           "version": {
             "type": "string"

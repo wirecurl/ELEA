@@ -23,3 +23,12 @@ pub struct Health {
     pub status: String,
     pub version: String,
 }
+
+/// What a client needs to know about the server before anyone signs in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerInfo {
+    pub version: String,
+    /// No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`).
+    pub needs_setup: bool,
+}

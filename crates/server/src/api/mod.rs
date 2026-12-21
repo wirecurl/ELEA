@@ -1,20 +1,29 @@
 //! Routes of the HTTP API and the OpenAPI document generated from them.
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::http::header;
+use axum::middleware;
 use axum::routing::get;
 use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use crate::error::Error;
+use crate::state::AppState;
+
+mod log;
 mod server;
+
+/// The largest JSON body the API accepts. Uploads, which stream, will set their own limit.
+const BODY_LIMIT: usize = 64 * 1024;
 
 #[derive(OpenApi)]
 #[openapi(info(title = "Elea", description = "The HTTP API of the Elea photo server."))]
 struct ApiDoc;
 
-fn routes() -> OpenApiRouter<&'static str> {
-    OpenApiRouter::with_openapi(ApiDoc::openapi()).routes(routes!(server::health))
+fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::with_openapi(ApiDoc::openapi()).routes(routes!(server::health)).routes(routes!(server::info))
 }
 
 /// The OpenAPI document of the API.
@@ -23,14 +32,17 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     routes().into_openapi()
 }
 
-/// The API's routes, including the OpenAPI document at `/api/openapi.json`. The version is reported by the
-/// health check.
-pub fn router(version: &'static str) -> Router {
+/// The API's routes, including the OpenAPI document at `/api/openapi.json`.
+pub fn router(state: AppState) -> Router {
     let (router, doc) = routes().split_for_parts();
     let doc = to_json(&doc);
     router
         .route("/api/openapi.json", get(move || async move { ([(header::CONTENT_TYPE, "application/json")], doc) }))
-        .with_state(version)
+        .fallback(|| async { Error::NotFound("not_found") })
+        .method_not_allowed_fallback(|| async { Error::MethodNotAllowed })
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        .layer(middleware::from_fn(log::request))
+        .with_state(state)
 }
 
 /// The document as it is served and checked in: pretty-printed, ending with a newline.
@@ -46,12 +58,10 @@ fn to_json(doc: &utoipa::openapi::OpenApi) -> String {
 mod tests {
     use std::path::Path;
 
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
+    use axum::http::{Method, StatusCode};
 
-    use super::{openapi, router, to_json};
+    use super::{openapi, to_json};
+    use crate::testing::{TestApp, request};
 
     const CHECKED_IN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../protocol/openapi.json");
 
@@ -69,11 +79,25 @@ mod tests {
 
     #[tokio::test]
     async fn serves_the_openapi_document() {
-        let request = Request::get("/api/openapi.json").body(Body::empty()).expect("valid request");
-        let response = router("1.2.3").oneshot(request).await.expect("the router is infallible");
+        let app = TestApp::new();
 
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = response.into_body().collect().await.expect("body").to_bytes();
-        assert_eq!(body, to_json(&openapi()));
+        let response = app.send(request(Method::GET, "/api/openapi.json").empty()).await;
+
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.body, to_json(&openapi()));
+    }
+
+    #[tokio::test]
+    async fn unknown_routes_and_methods_answer_with_an_error_body() {
+        let app = TestApp::new();
+
+        let response = app.send(request(Method::GET, "/api/nothing-here").empty()).await;
+        assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "not_found".to_owned()));
+
+        let response = app.send(request(Method::POST, "/api/health").empty()).await;
+        assert_eq!(
+            (response.status, response.error()),
+            (StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed".to_owned())
+        );
     }
 }
