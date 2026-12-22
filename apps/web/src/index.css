@@ -33,6 +33,11 @@
   --color-frosted: var(--frosted);
   --color-scrim: var(--scrim);
   --color-scrim-foreground: var(--scrim-foreground);
+  --color-glass: var(--glass);
+  --color-glass-border: var(--glass-border);
+  --color-viewer: var(--viewer);
+  --color-viewer-veil: var(--viewer-veil);
+  --color-viewer-vignette: var(--viewer-vignette);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
@@ -81,6 +86,15 @@
   /* Labels over photos; the same in light and dark, since the photo is the ground. */
   --scrim: oklch(0 0 0 / 55%);
   --scrim-foreground: oklch(1 0 0);
+  /* Controls floating over a photo. */
+  --glass: oklch(1 0 0 / 72%);
+  --glass-border: oklch(0 0 0 / 8%);
+  /* The viewer's ground: a glow of the photo's colours, washed light here and deep in dark. */
+  --viewer: oklch(0.95 0 0);
+  --viewer-glow: blur(56px) saturate(1.5) brightness(1.15);
+  --viewer-glow-opacity: 0.75;
+  --viewer-veil: oklch(0.99 0 0 / 30%);
+  --viewer-vignette: oklch(0.97 0 0 / 75%);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.2 0 0);
   --popover: oklch(1 0 0);
@@ -115,6 +129,13 @@
   --background: oklch(0.155 0 0);
   --foreground: oklch(0.96 0 0);
   --frosted: oklch(0.155 0 0 / 72%);
+  --glass: oklch(0.24 0 0 / 62%);
+  --glass-border: oklch(1 0 0 / 10%);
+  --viewer: oklch(0.08 0 0);
+  --viewer-glow: blur(56px) saturate(1.6) brightness(0.6);
+  --viewer-glow-opacity: 1;
+  --viewer-veil: oklch(0.08 0 0 / 10%);
+  --viewer-vignette: oklch(0.05 0 0 / 80%);
   --card: oklch(0.2 0 0);
   --card-foreground: oklch(0.96 0 0);
   --popover: oklch(0.22 0 0);

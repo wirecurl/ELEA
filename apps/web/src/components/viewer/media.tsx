@@ -1,5 +1,5 @@
 import { CircleDotDashedIcon } from 'lucide-react'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 
 import { useMediaUrls } from '@/components/media-urls'
 import { Button } from '@/components/ui/button'
@@ -9,9 +9,12 @@ import type { AssetKind } from '@/lib/api/schema.gen'
 import { browserCodecs, useVideo } from '@/lib/video'
 import { m } from '@/paraglide/messages'
 
+import { GLASS } from './toolbar-button'
+import type { LivePhoto } from './use-live-photo'
+
 /**
- * What the viewer shows of an asset: a video plays, a Live Photo moves on request, anything else is `still`, the
- * photo stage, which also stands in while a video is not ready.
+ * What the viewer shows of an asset: a video plays, a Live Photo moves over its still on request, anything else is
+ * `still`, the photo stage, which also stands in while a video is not ready.
  */
 export function Media({
   assetId,
@@ -21,11 +24,11 @@ export function Media({
 }: {
   assetId: string
   kind: AssetKind | undefined
-  live: boolean
+  live?: LivePhoto
   still: ReactNode
 }) {
   if (kind === 'video') return <VideoStage assetId={assetId} still={still} />
-  if (live) return <LivePhoto assetId={assetId} still={still} />
+  if (live) return <LiveStage live={live} still={still} />
   return still
 }
 
@@ -74,76 +77,56 @@ function VideoStage({ assetId, still }: { assetId: string; still: ReactNode }) {
   )
 }
 
-type Motion = 'still' | 'hover' | 'once'
-
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/**
- * A Live Photo with its badge: hovering the badge plays the motion video for as long as the pointer stays, pressing
- * it plays the video once, muted. The video is asked for only when it is first wanted.
- */
-function LivePhoto({ assetId, still }: { assetId: string; still: ReactNode }) {
-  const [motion, setMotion] = useState<Motion>('still')
-  const [wanted, setWanted] = useState(false)
+/** The badge of a Live Photo: hovering it plays the motion for as long as the pointer stays, pressing it once. */
+export function LiveBadge({ live }: { live: LivePhoto }) {
+  const loading = live.motion !== 'still' && (live.state.status === 'checking' || live.state.status === 'preparing')
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label={m.viewer_live_play()}
+      onPointerEnter={(event) => {
+        if (event.pointerType === 'mouse' && !prefersReducedMotion()) live.play('hover')
+      }}
+      onPointerLeave={() => {
+        if (live.motion === 'hover') live.stop()
+      }}
+      onClick={() => live.play('once')}
+      className={`${GLASS} h-10 rounded-full px-3 text-xs font-semibold tracking-wide uppercase`}
+    >
+      {loading ? <Spinner aria-hidden /> : <CircleDotDashedIcon aria-hidden />}
+      {m.viewer_live()}
+    </Button>
+  )
+}
+
+/** A Live Photo's still with its motion video over it, which fades in while it plays. */
+function LiveStage({ live, still }: { live: LivePhoto; still: ReactNode }) {
   const [playing, setPlaying] = useState(false)
-  const video = useRef<HTMLVideoElement>(null)
-  const url = useMediaUrls().video(assetId, browserCodecs())
-  const { state, retry } = useVideo(wanted ? url : undefined)
-
-  useEffect(() => {
-    const element = video.current
-    if (!element) return
-    if (motion === 'still') {
-      element.pause()
-      return
-    }
-    element.currentTime = 0
-    element.play().catch(() => setMotion('still'))
-  }, [motion, state.status])
-
-  const play = (how: Motion) => {
-    if (state.status === 'failed') retry()
-    setWanted(true)
-    setMotion(how)
-  }
-  const loading = motion !== 'still' && (state.status === 'checking' || state.status === 'preparing')
-
   return (
     <div className="relative size-full">
       {still}
-      {state.status === 'ready' && (
+      {live.state.status === 'ready' && (
         <video
-          ref={video}
-          src={url}
+          ref={live.video}
+          src={live.url}
           muted
           playsInline
           preload="auto"
           aria-hidden
           onPlaying={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
-          onEnded={() => setMotion('still')}
+          onEnded={live.stop}
           data-playing={playing ? '' : undefined}
           className="pointer-events-none absolute inset-0 size-full object-contain opacity-0 transition-opacity duration-200 data-[playing]:opacity-100 motion-reduce:transition-none"
         />
       )}
-      <Button
-        variant="ghost"
-        size="xs"
-        aria-label={m.viewer_live_play()}
-        onPointerEnter={(event) => {
-          if (event.pointerType === 'mouse' && !prefersReducedMotion()) play('hover')
-        }}
-        onPointerLeave={() => setMotion((current) => (current === 'hover' ? 'still' : current))}
-        onClick={() => play('once')}
-        className="absolute top-2 left-2 z-10 rounded-sm bg-scrim px-1.5 font-semibold tracking-wide text-scrim-foreground uppercase backdrop-blur-sm hover:bg-scrim hover:text-scrim-foreground sm:top-3 sm:left-3"
-      >
-        {loading ? <Spinner aria-hidden /> : <CircleDotDashedIcon aria-hidden />}
-        {m.viewer_live()}
-      </Button>
-      {state.status === 'failed' && motion !== 'still' && (
-        <div className="absolute inset-x-0 top-12 flex justify-center p-4">
+      {live.state.status === 'failed' && live.motion !== 'still' && (
+        <div className="absolute inset-x-0 top-16 flex justify-center p-4">
           <p role="alert" className={NOTICE}>
-            {errorMessage(state.error)}
+            {errorMessage(live.state.error)}
           </p>
         </div>
       )}

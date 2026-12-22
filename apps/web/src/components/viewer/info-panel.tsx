@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query'
-import { cn } from 'cn'
 import { DownloadIcon, XIcon } from 'lucide-react'
 
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -33,19 +32,11 @@ function cameraName(make: string | null | undefined, model: string | null | unde
 }
 
 /** When, where and with what an asset was taken, which library it is in, and its files to download. */
-export function InfoPanel({
-  asset,
-  onClose,
-  className,
-}: {
-  asset: Asset | undefined
-  onClose: () => void
-  className?: string
-}) {
+export function InfoPanel({ asset, onClose }: { asset: Asset | undefined; onClose: () => void }) {
   return (
     <aside
       aria-label={m.viewer_info()}
-      className={cn('flex flex-col overflow-y-auto bg-popover/95 text-popover-foreground backdrop-blur-xl', className)}
+      className="relative flex max-h-[55%] shrink-0 animate-in flex-col overflow-y-auto overscroll-contain rounded-t-3xl border-t border-glass-border bg-popover/85 text-popover-foreground shadow-2xl backdrop-blur-2xl backdrop-saturate-150 duration-200 fade-in slide-in-from-bottom-8 md:m-3 md:ml-0 md:max-h-none md:w-80 md:rounded-3xl md:border md:slide-in-from-bottom-0 md:slide-in-from-right-8 lg:w-96"
     >
       <div className="flex items-center justify-between gap-2 px-5 pt-4 pb-2">
         <h2 className="text-headline">{m.viewer_info()}</h2>

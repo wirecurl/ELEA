@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { IDLE_MS } from '@/components/viewer/controls'
 import { formatCoordinates, formatPlace, formatWallClock } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
@@ -159,6 +160,72 @@ describe('viewer', () => {
     const viewer = await dialog()
     expect(await within(viewer).findByText(m.error_asset_not_found())).toBeTruthy()
     expect(within(viewer).getByRole('button', { name: m.viewer_next() }).hasAttribute('disabled')).toBe(true)
+  })
+})
+
+describe('the controls over the photo', () => {
+  const controls = (viewer: HTMLElement) => viewer.getAttribute('data-controls')
+
+  it('hide once the pointer rests and come back when it moves or a key is pressed', async () => {
+    viewerApi()
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    vi.useFakeTimers()
+    try {
+      fireEvent.pointerMove(viewer, { pointerType: 'mouse' })
+      expect(controls(viewer)).toBe('shown')
+      act(() => {
+        vi.advanceTimersByTime(IDLE_MS)
+      })
+      expect(controls(viewer)).toBe('hidden')
+
+      fireEvent.pointerMove(viewer, { pointerType: 'mouse' })
+      expect(controls(viewer)).toBe('shown')
+      act(() => {
+        vi.advanceTimersByTime(IDLE_MS)
+      })
+      fireEvent.keyDown(viewer, { key: 'Shift' })
+      expect(controls(viewer)).toBe('shown')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stay while the keyboard is in them', async () => {
+    viewerApi()
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    vi.useFakeTimers()
+    try {
+      act(() => screen.getByRole('button', { name: m.ui_close() }).focus())
+      act(() => {
+        vi.advanceTimersByTime(IDLE_MS * 2)
+      })
+      expect(controls(viewer)).toBe('shown')
+      act(() => viewer.focus())
+      act(() => {
+        vi.advanceTimersByTime(IDLE_MS)
+      })
+      expect(controls(viewer)).toBe('hidden')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('toggle with a tap on the photo', async () => {
+    viewerApi()
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    const photo = viewer.querySelector('img')?.closest('[data-viewer-stage]') ?? viewer
+    const tap = () => {
+      fireEvent.pointerDown(photo, { pointerType: 'touch', isPrimary: true, clientX: 300, clientY: 300 })
+      fireEvent.pointerUp(photo, { pointerType: 'touch', isPrimary: true, clientX: 302, clientY: 301 })
+    }
+
+    tap()
+    await waitFor(() => expect(controls(viewer)).toBe('hidden'))
+    tap()
+    await waitFor(() => expect(controls(viewer)).toBe('shown'))
   })
 })
 

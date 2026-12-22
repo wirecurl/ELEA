@@ -381,7 +381,6 @@ export function CompareView({
                             key={asset.id}
                             assetId={asset.id}
                             kind={asset.kind}
-                            live={false}
                             still={<Stage assetId={asset.id} />}
                           />
                         )
