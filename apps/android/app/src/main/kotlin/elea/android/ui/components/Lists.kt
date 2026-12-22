@@ -7,13 +7,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -74,36 +78,103 @@ fun GroupRow(
     summary: String? = null,
     color: Color = LocalContentColor.current,
     leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
     leadsOn: Boolean = true,
     onClick: (() -> Unit)? = null,
+) {
+    RowFrame(
+        modifier,
+        if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier,
+    ) {
+        leading?.invoke()
+        icon?.let { EleaIcon(it, null, tint = color) }
+        RowText(title, summary, color)
+        trailing?.invoke()
+        if (onClick != null && leadsOn) {
+            val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+            EleaIcon(R.drawable.lucide_chevron_right, null, size = 18.dp, tint = quiet)
+        }
+    }
+}
+
+/** A row of a [RowGroup] that turns something on and off. The whole row switches, so TalkBack reads its text with it. */
+@Composable
+fun SwitchRow(
+    title: String,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    onChange: (Boolean) -> Unit,
+) {
+    ToggleRow(title, summary = null, checked, Role.Switch, modifier, onChange) {
+        Switch(checked, onCheckedChange = null)
+    }
+}
+
+/** A row of a [RowGroup] to choose, several at a time. */
+@Composable
+fun CheckRow(
+    title: String,
+    summary: String,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    onChange: (Boolean) -> Unit,
+) {
+    ToggleRow(title, summary, checked, Role.Checkbox, modifier, onChange) {
+        Checkbox(checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    summary: String?,
+    checked: Boolean,
+    role: Role,
+    modifier: Modifier,
+    onChange: (Boolean) -> Unit,
+    control: @Composable () -> Unit,
+) {
+    RowFrame(modifier, Modifier.toggleable(checked, role = role, onValueChange = onChange)) {
+        RowText(title, summary)
+        control()
+    }
+}
+
+@Composable
+private fun RowFrame(
+    modifier: Modifier,
+    behaviour: Modifier,
+    content: @Composable RowScope.() -> Unit,
 ) {
     Row(
         modifier
             .fillMaxWidth()
             .clip(RowShape)
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(behaviour)
             .semantics(mergeDescendants = true) {}
             .heightIn(min = 60.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         Arrangement.spacedBy(16.dp),
         Alignment.CenterVertically,
-    ) {
-        leading?.invoke()
-        icon?.let { EleaIcon(it, null, tint = color) }
-        Column(Modifier.weight(1f)) {
-            Text(title, color = color, style = MaterialTheme.typography.titleMedium)
-            summary?.let {
-                Text(
-                    it,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
-        if (onClick != null && leadsOn) {
-            val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-            EleaIcon(R.drawable.lucide_chevron_right, null, size = 18.dp, tint = quiet)
+        content,
+    )
+}
+
+@Composable
+private fun RowScope.RowText(
+    title: String,
+    summary: String?,
+    color: Color = LocalContentColor.current,
+) {
+    Column(Modifier.weight(1f)) {
+        Text(title, color = color, style = MaterialTheme.typography.titleMedium)
+        summary?.let {
+            Text(
+                it,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 }
