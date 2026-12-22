@@ -19,8 +19,8 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAccess } from '@/hooks/use-access'
-import { moveAssets } from '@/lib/api/endpoints'
-import type { LibraryKind } from '@/lib/api/schema.gen'
+import { moveAssets, timelineStackQuery } from '@/lib/api/endpoints'
+import type { LibraryKind, TimelineScope, TimelineStack, TimelineView } from '@/lib/api/schema.gen'
 import { useCommand } from '@/lib/commands/use-command'
 import { formatCount } from '@/lib/format'
 import { type MoveBlock, moveBlock, type Placed } from '@/lib/permissions'
@@ -34,6 +34,8 @@ export interface ActionAsset extends Placed {
   id: string
   favourite: boolean
   archived: boolean
+  /** The stack a grid shows it for. */
+  stack?: TimelineStack | null
 }
 
 /** A change after which the assets may no longer belong where they are shown. */
@@ -54,14 +56,19 @@ const BLOCKS: Record<MoveBlock, () => string> = {
 /**
  * Favourite, add to an album, archive, move between the libraries and trash, for one asset or a selection.
  * `onDone` follows a change that may take the assets out of where they are shown.
+ *
+ * With `stacks`, an asset that stands for a stack in that timeline view is archived, moved and trashed with every
+ * asset of the stack the view shows, so the stack goes as one; favourites and albums take only the asset shown.
  */
 export function AssetActions({
   assets,
+  stacks,
   onDone,
   buttonClassName,
   ref,
 }: {
   assets: readonly ActionAsset[]
+  stacks?: { view: TimelineView; scope: TimelineScope }
   onDone: (change: AssetChange) => void
   buttonClassName?: string
   ref?: Ref<AssetActionsHandle>
@@ -73,6 +80,23 @@ export function AssetActions({
   const [trashOpen, setTrashOpen] = useState(false)
   const ids = assets.map((asset) => asset.id)
   const count = assets.length
+  const standsForStack = (asset: ActionAsset) => stacks !== undefined && asset.stack != null && asset.stack.size > 1
+  const hasStacks = assets.some(standsForStack)
+  const withStacksCount = assets.reduce((sum, asset) => sum + (standsForStack(asset) ? (asset.stack?.size ?? 1) : 1), 0)
+  /** The selection with every asset of the stacks it stands for, as the view shows them now. */
+  const withStacks = async (): Promise<string[]> => {
+    if (!stacks || !hasStacks) return ids
+    const expanded = await Promise.all(
+      assets.map(async (asset) =>
+        asset.stack && standsForStack(asset)
+          ? (await queryClient.fetchQuery(timelineStackQuery(stacks.view, stacks.scope, asset.stack.id))).assets.map(
+              (member) => member.id,
+            )
+          : [asset.id],
+      ),
+    )
+    return [...new Set(expanded.flat())]
+  }
   const allFavourites = count > 0 && assets.every((asset) => asset.favourite)
   const allArchived = count > 0 && assets.every((asset) => asset.archived)
   const inShared =
@@ -84,23 +108,33 @@ export function AssetActions({
   useImperativeHandle(ref, () => ({ toggleFavourite, askTrash: () => count > 0 && setTrashOpen(true) }))
 
   const move = useMutation({
-    mutationFn: (target: LibraryKind) => moveAssets({ assetIds: ids, target }),
-    onSuccess: (_, target) => {
+    mutationFn: async (target: LibraryKind) => {
+      const assetIds = await withStacks()
+      await moveAssets({ assetIds, target })
+      return assetIds.length
+    },
+    onSuccess: (moved, target) => {
       toast.success(
         target === 'shared'
-          ? m.move_done_shared({ count, shown: formatCount(count) })
-          : m.move_done_personal({ count, shown: formatCount(count) }),
+          ? m.move_done_shared({ count: moved, shown: formatCount(moved) })
+          : m.move_done_personal({ count: moved, shown: formatCount(moved) }),
       )
       onDone('moved')
     },
     onError: toastError,
     onSettled: () =>
       Promise.all(
-        [['timeline'], ['albums'], ...ids.map((id) => ['assets', id])].map((queryKey) =>
-          queryClient.invalidateQueries({ queryKey }),
-        ),
+        [['timeline'], ['albums'], ['assets']].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       ),
   })
+  /** Sends a command for the selection with its stacks, once their assets are known. */
+  const [expanding, setExpanding] = useState(false)
+  const forStacks = (send: (assetIds: string[]) => void) => {
+    setExpanding(true)
+    withStacks()
+      .then(send, toastError)
+      .finally(() => setExpanding(false))
+  }
 
   return (
     <>
@@ -122,9 +156,11 @@ export function AssetActions({
         icon={allArchived ? ArchiveRestoreIcon : ArchiveIcon}
         className={buttonClassName}
         onClick={() =>
-          command.mutate(
-            { type: 'setArchived', assetIds: ids, archived: !allArchived },
-            { onSuccess: () => onDone('archived') },
+          forStacks((assetIds) =>
+            command.mutate(
+              { type: 'setArchived', assetIds, archived: !allArchived },
+              { onSuccess: () => onDone('archived') },
+            ),
           )
         }
       />
@@ -178,21 +214,28 @@ export function AssetActions({
       <ConfirmDialog
         open={trashOpen}
         onOpenChange={setTrashOpen}
-        pending={command.isPending}
+        pending={command.isPending || expanding}
         onConfirm={() =>
-          command.mutate(
-            { type: 'trash', assetIds: ids },
-            {
-              onSuccess: () => {
-                setTrashOpen(false)
-                onDone('trashed')
+          forStacks((assetIds) =>
+            command.mutate(
+              { type: 'trash', assetIds },
+              {
+                onSuccess: () => {
+                  setTrashOpen(false)
+                  onDone('trashed')
+                },
               },
-            },
+            ),
           )
         }
         confirmation={{
-          title: m.trash_confirm_title({ count, shown: formatCount(count) }),
-          description: inShared ? m.trash_confirm_shared() : m.trash_confirm_personal(),
+          title: m.trash_confirm_title({ count: withStacksCount, shown: formatCount(withStacksCount) }),
+          description: [
+            hasStacks && m.trash_confirm_stacks(),
+            inShared ? m.trash_confirm_shared() : m.trash_confirm_personal(),
+          ]
+            .filter(Boolean)
+            .join(' '),
           confirm: m.action_trash(),
           destructive: true,
         }}

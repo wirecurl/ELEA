@@ -6,7 +6,7 @@ import { type KeyboardEvent, type MouseEvent, useEffect, useState } from 'react'
 import { MediaBadge } from '@/components/media-badge'
 import { useMediaUrls } from '@/components/media-urls'
 import type { TimelineView } from '@/lib/api/schema.gen'
-import { formatDuration, formatWallClock } from '@/lib/format'
+import { formatCount, formatDuration, formatWallClock } from '@/lib/format'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import type { GridAsset } from '@/lib/timeline/layout'
 import { type PhotosSearch, VIEW_ROUTES } from '@/lib/timeline/views'
@@ -25,6 +25,9 @@ function assetLabel(asset: GridAsset, selected: boolean, note: string | undefine
     asset.kind === 'video' ? m.tile_video() : m.tile_photo(),
     asset.capture && formatWallClock(asset.capture.local),
     asset.favourite && m.tile_favourite(),
+    asset.stack &&
+      asset.stack.size > 1 &&
+      m.tile_stack({ count: asset.stack.size, shown: formatCount(asset.stack.size) }),
     note,
     selected && m.tile_selected(),
   ]

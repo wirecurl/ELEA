@@ -243,7 +243,7 @@ function TimelineGrid({
 
   return (
     <div ref={containerRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
-      {selected.length > 0 && <GridSelectionBar assets={selected} onClear={clearSelection} />}
+      {selected.length > 0 && <GridSelectionBar assets={selected} stacks={{ view, scope }} onClear={clearSelection} />}
       <div
         ref={pinnedRef}
         aria-hidden

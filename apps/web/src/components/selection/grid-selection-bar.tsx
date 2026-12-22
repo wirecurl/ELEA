@@ -1,15 +1,20 @@
 import { type ReactNode, useCallback, useRef } from 'react'
 
+import type { TimelineScope, TimelineView } from '@/lib/api/schema.gen'
+
 import { type ActionAsset, AssetActions, type AssetActionsHandle } from './asset-actions'
 import { SelectionBar } from './selection-bar'
 
 /** The selection bar of a grid, with the shortcuts F to favourite and Delete to trash. */
 export function GridSelectionBar({
   assets,
+  stacks,
   onClear,
   children,
 }: {
   assets: readonly ActionAsset[]
+  /** The timeline view whose stacks the assets stand for. */
+  stacks?: { view: TimelineView; scope: TimelineScope }
   onClear: () => void
   children?: ReactNode
 }) {
@@ -23,7 +28,7 @@ export function GridSelectionBar({
   return (
     <SelectionBar count={assets.length} onClear={onClear} onKey={onKey}>
       {children}
-      <AssetActions ref={actions} assets={assets} onDone={onClear} />
+      <AssetActions ref={actions} assets={assets} stacks={stacks} onDone={onClear} />
     </SelectionBar>
   )
 }

@@ -759,5 +759,16 @@
   "viewer_stack_position": "{position} von {count}",
   "viewer_stack_key": "Schlüsselfoto",
   "action_make_key_photo": "Als Schlüsselfoto festlegen",
-  "viewer_key_photo_set": "Der Stapel zeigt jetzt dieses Foto."
+  "viewer_key_photo_set": "Der Stapel zeigt jetzt dieses Foto.",
+  "tile_stack": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Stapel mit {shown} Foto",
+        "category=*": "Stapel mit {shown} Fotos"
+      }
+    }
+  ],
+  "trash_confirm_stacks": "Stapel kommen mit allen ihren Fotos in den Papierkorb."
 }

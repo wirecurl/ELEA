@@ -201,6 +201,45 @@ describe('selection', () => {
     await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'trash', assetIds: ['c'] }]))
   })
 
+  it('archives, moves and trashes a stack with all its assets, and favourites only the one shown', async () => {
+    const burst = { id: 'stack-1', size: 3 }
+    const stacked = [entry('a', '2024-06', 20, { stack: burst }), ...june.slice(1)]
+    const calls = gridApi({
+      'GET /api/timeline?scope=all&month=2024-06': () => json(200, stacked),
+      'GET /api/timeline/stacks/stack-1?scope=all': () =>
+        json(200, {
+          id: 'stack-1',
+          keyAssetId: 'a',
+          assets: [
+            entry('a0', '2024-06', 20, { stack: burst }),
+            stacked[0],
+            entry('a2', '2024-06', 20, { stack: burst }),
+          ],
+        }),
+      'POST /api/assets/move': () => empty(),
+    })
+    const { user } = renderApp('/')
+    await ready()
+    expect(tile('a').getAttribute('aria-label')).toContain(m.tile_stack({ count: 3, shown: '3' }))
+    await user.click(circle('a'))
+    await user.click(tile('b'))
+
+    await user.click(within(await bar()).getByRole('button', { name: m.action_favourite() }))
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
+    await user.click(within(await bar()).getByRole('button', { name: m.action_trash() }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText(m.trash_confirm_title({ count: 4, shown: '4' }))).toBeTruthy()
+    expect(within(dialog).getByText(m.trash_confirm_stacks(), { exact: false })).toBeTruthy()
+    await user.click(within(dialog).getByRole('button', { name: m.action_trash() }))
+
+    await waitFor(() =>
+      expect(commandsIn(calls)).toEqual([
+        { type: 'setFavourite', assetIds: ['a', 'b'], favourite: true },
+        { type: 'trash', assetIds: ['a0', 'a', 'a2', 'b'] },
+      ]),
+    )
+  })
+
   it('adds to an album, or to a new one under an id it made', async () => {
     const calls = gridApi({
       'GET /api/albums': () =>

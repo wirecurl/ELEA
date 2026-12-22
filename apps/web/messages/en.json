@@ -759,5 +759,16 @@
   "viewer_stack_position": "{position} of {count}",
   "viewer_stack_key": "key photo",
   "action_make_key_photo": "Make key photo",
-  "viewer_key_photo_set": "The stack now shows this photo."
+  "viewer_key_photo_set": "The stack now shows this photo.",
+  "tile_stack": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "stack of {shown} photo",
+        "category=*": "stack of {shown} photos"
+      }
+    }
+  ],
+  "trash_confirm_stacks": "Stacks go to the trash with all their photos."
 }
