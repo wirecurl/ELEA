@@ -163,4 +163,13 @@ class ViewerStateTest {
         val saved = with(ViewerState.Saver) { SaverScope { true }.save(state) }
         return ViewerState.Saver.restore(checkNotNull(saved))
     }
+
+    @Test
+    fun `goes on to the next result when one leaves the search`() =
+        animated {
+            val found = timelineOf(*daily(listOf(4L, 2L, 7L)), ranks = intArrayOf(0, 1, 2))
+            state.open(found, 1)
+            val left = timelineOf(*daily(listOf(4L, 7L)), ranks = intArrayOf(0, 2))
+            assertEquals(1, state.indexIn(left))
+        }
 }

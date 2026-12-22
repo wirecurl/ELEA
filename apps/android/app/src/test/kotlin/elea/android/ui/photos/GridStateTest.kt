@@ -53,6 +53,34 @@ class GridStateTest {
     }
 
     @Test
+    fun `results of a search lie in their order, without months`() {
+        val ranked = timelineOf(*photos, ranks = IntArray(photos.size) { it })
+        val state =
+            GridState().apply {
+                resize(phone)
+                place(ranked)
+            }
+        val stage = checkNotNull(state.stage())
+        assertEquals(50f, stage.rectOf(0).top)
+        assertTrue(stage.headings().isEmpty())
+        assertNull(state.headingAt(Offset(10f, 60f)))
+        assertNull(state.monthsInView)
+        state.reveal(999)
+        assertNull(state.monthsInView)
+        assertEquals(999, checkNotNull(state.stage()).tiles().last)
+    }
+
+    @Test
+    fun `finds the place of a result that is gone by its rank`() {
+        // Their dates say nothing of the order.
+        val left = arrayOf(5L, 1L, 9L).map { it to LocalDate.of(2020, 1, it.toInt()) }.toTypedArray()
+        val ranked = timelineOf(*left, ranks = intArrayOf(0, 3, 4))
+        assertEquals(1, ranked.indexNear(7L, order = -2L))
+        assertEquals(1, ranked.indexNear(1L, order = -2L))
+        assertEquals(2, ranked.indexNear(7L, order = -8L))
+    }
+
+    @Test
     fun `fewer photos than fit do not scroll`() {
         val state = GridState()
         state.resize(phone)

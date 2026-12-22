@@ -27,7 +27,7 @@ import elea.store.Timeline
 @Stable
 internal class ViewerState(
     key: Long? = null,
-    private var takenAt: Long = 0,
+    private var order: Long = 0,
     controls: Boolean = true,
 ) {
     /** The asset shown; null while the viewer is closed. */
@@ -84,7 +84,7 @@ internal class ViewerState(
         index: Int,
     ) {
         key = timeline.key(index)
-        takenAt = timeline.takenAt(index)
+        order = timeline.order(index)
         controls = true
         zoom = Zoom()
         pull = Pull()
@@ -105,7 +105,7 @@ internal class ViewerState(
     }
 
     /** Finds the asset in [timeline], or the one now in its place; null when there is none. */
-    fun indexIn(timeline: Timeline): Int? = key?.let { timeline.indexNear(it, takenAt) }
+    fun indexIn(timeline: Timeline): Int? = key?.let { timeline.indexNear(it, order) }
 
     /** Shows the asset at [index]. */
     fun turnTo(
@@ -114,7 +114,7 @@ internal class ViewerState(
     ) {
         if (key == null || timeline.key(index) == key) return
         key = timeline.key(index)
-        takenAt = timeline.takenAt(index)
+        order = timeline.order(index)
         zoom = Zoom()
     }
 
@@ -172,9 +172,9 @@ internal class ViewerState(
     companion object {
         val Saver: Saver<ViewerState, Any> =
             listSaver(
-                save = { state -> listOf(state.key.takeUnless { state.closing }, state.takenAt, state.controls) },
-                restore = { (key, takenAt, controls) ->
-                    ViewerState(key as Long?, takenAt as Long, controls as Boolean)
+                save = { state -> listOf(state.key.takeUnless { state.closing }, state.order, state.controls) },
+                restore = { (key, order, controls) ->
+                    ViewerState(key as Long?, order as Long, controls as Boolean)
                 },
             )
     }

@@ -78,27 +78,31 @@ internal data class GridMetrics(
     val monthGap: Float,
 )
 
-/** The sizes for a grid [width] pixels wide on a screen of [density]; headings have room for larger text. */
+/**
+ * The sizes for a grid [width] pixels wide on a screen of [density]; headings have room for larger text. Without
+ * [months] nothing divides the photos.
+ */
 internal fun gridMetrics(
     width: Int,
     density: Float,
     level: Int,
     fontScale: Float = 1f,
+    months: Boolean = true,
 ): GridMetrics {
     val dp = width / density
     val columns = LEVELS[level]
     val roomy = isRoomy(dp, columns)
     val gap = ((if (roomy) ROOMY_GAP else DENSE_GAP) * density).roundToInt().coerceAtLeast(1)
-    val sections = columns <= SECTIONS_UP_TO
+    val spacious = columns <= SECTIONS_UP_TO
     val narrow = dp < NARROW
     return GridMetrics(
         width = width.toFloat(),
         columns = columns,
         cell = max(1f, cellOf(width.toFloat(), columns, gap.toFloat())),
         gap = gap,
-        justified = sections && roomy,
-        sections = sections,
-        headingHeight = (if (narrow) 52f else 68f) * density * max(1f, fontScale),
+        justified = spacious && roomy,
+        sections = spacious && months,
+        headingHeight = if (months) (if (narrow) 52f else 68f) * density * max(1f, fontScale) else 0f,
         monthGap = (if (narrow) 16f else 24f) * density,
     )
 }
@@ -229,8 +233,9 @@ private class GridBuilder(
         val months = ArrayList<GridMonth>(counts.size)
         var bottom = 0.0
         var first = 0
+        val sectioned = metrics.sections || metrics.justified
         for (count in counts) {
-            val month = if (metrics.sections) section(months.lastOrNull(), first, count) else run(first, count)
+            val month = if (sectioned) section(months.lastOrNull(), first, count) else run(first, count)
             months += month
             bottom = month.bottom
             first += count

@@ -53,8 +53,8 @@ internal data class Viewport(
 internal data class Position(
     /** The asset at the top, or null at the very top, where new assets push the others down. */
     val key: Long? = null,
-    /** When it was taken, to find its place once it is gone. */
-    val takenAt: Long = 0,
+    /** What the timeline sorts it by, to find its place once it is gone. */
+    val order: Long = 0,
     /** How far the top is down the tile, as a share of its height. */
     val shift: Float = 0f,
     /** How many levels denser the grid is than it opens. */
@@ -220,9 +220,9 @@ internal class GridState(
         viewport: Viewport,
         level: Int,
     ) = gridLayout(
-        timeline.months.map { it.count },
+        if (timeline.isRanked) listOf(timeline.size) else timeline.months.map { it.count },
         timeline::ratio,
-        gridMetrics(viewport.gridWidth, viewport.density, level, viewport.fontScale),
+        gridMetrics(viewport.gridWidth, viewport.density, level, viewport.fontScale, months = !timeline.isRanked),
     )
 
     /** What to draw; null until there is something. */
@@ -306,7 +306,7 @@ internal class GridState(
         val index = grid.tilesIn(scroll, scroll + viewport.height).firstOrNull { grid.y(it) + grid.height(it) > scroll }
         if (index == null) return Position(zoom = zoom)
         val shift = (scroll - grid.y(index)) / grid.height(index)
-        return Position(timeline.key(index), timeline.takenAt(index), shift.toFloat(), zoom)
+        return Position(timeline.key(index), timeline.order(index), shift.toFloat(), zoom)
     }
 
     private fun restore(position: Position) {
@@ -316,7 +316,7 @@ internal class GridState(
         morph = null
         zoom = (defaultLevel(widthDp) + position.zoom).coerceIn(0, levels - 1).toFloat()
         val grid = gridAt(level) ?: return
-        val index = position.key?.let { timeline.indexNear(it, position.takenAt) }
+        val index = position.key?.let { timeline.indexNear(it, position.order) }
         scroll =
             if (index ==
                 null
@@ -400,10 +400,11 @@ internal class GridState(
 
     /**
      * The indices of the months in view, beginning with the one right below the bar; only that one where headings name
-     * the others. Null without photos.
+     * the others. Null without photos, and where they are in another order than that of time.
      */
     val monthsInView: IntRange?
         get() {
+            if (timeline?.isRanked == true) return null
             val grid = gridAt(level) ?: return null
             if (grid.months.isEmpty()) return null
             val y = scrollOf(grid) - viewport.top
@@ -413,7 +414,7 @@ internal class GridState(
             return first..max(first, grid.monthAt(y + viewport.height - viewport.bottom))
         }
 
-    /** The index of the month right below the bar; null without photos. */
+    /** The index of the month right below the bar; null like [monthsInView]. */
     val month: Int? get() = monthsInView?.first
 
     suspend fun scrollToTop() {
@@ -527,9 +528,9 @@ internal class GridState(
     companion object {
         val Saver: Saver<GridState, Any> =
             listSaver(
-                save = { state -> state.position().run { listOf(key, takenAt, shift, zoom) } },
-                restore = { (key, takenAt, shift, zoom) ->
-                    GridState(Position(key as Long?, takenAt as Long, shift as Float, zoom as Int))
+                save = { state -> state.position().run { listOf(key, order, shift, zoom) } },
+                restore = { (key, order, shift, zoom) ->
+                    GridState(Position(key as Long?, order as Long, shift as Float, zoom as Int))
                 },
             )
 
@@ -544,10 +545,10 @@ internal class GridState(
     }
 }
 
-/** The asset with this key, or what is at its place in time once it is gone; null without any assets. */
+/** The asset with this key, or what is in its place once it is gone; null without any assets. */
 internal fun Timeline.indexNear(
     key: Long,
-    takenAt: Long,
+    order: Long,
 ): Int? {
     val index = indexOf(key)
     if (index >= 0) return index
@@ -555,7 +556,7 @@ internal fun Timeline.indexNear(
     var high = size
     while (low < high) {
         val middle = (low + high) ushr 1
-        val comesBefore = if (oldestFirst) takenAt(middle) < takenAt else takenAt(middle) > takenAt
+        val comesBefore = if (oldestFirst) order(middle) < order else order(middle) > order
         if (comesBefore) low = middle + 1 else high = middle
     }
     return if (size == 0) null else low.coerceAtMost(size - 1)
