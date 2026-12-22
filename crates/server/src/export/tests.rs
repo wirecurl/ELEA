@@ -77,6 +77,28 @@ impl Household {
         std::fs::read(self.app.state().storage().original_path(sha.parse().expect("hash"))).expect("original")
     }
 
+    /// An album of `user` holding `assets`.
+    async fn album(&self, user: &Session, name: &'static str, assets: &[Uuid]) {
+        let (album, user, assets) = (Uuid::now_v7(), user.id.clone(), assets.to_vec());
+        self.app
+            .store()
+            .write(move |tx| {
+                tx.execute(
+                    "INSERT INTO albums (id, user_id, name, created_at, seq) VALUES (?1, ?2, ?3, 0, 0)",
+                    (album.to_string(), &user, name),
+                )?;
+                for asset in assets {
+                    tx.execute(
+                        "INSERT INTO album_assets (album_id, asset_id, added_at, seq) VALUES (?1, ?2, 0, 0)",
+                        (album.to_string(), asset.to_string()),
+                    )?;
+                }
+                Ok::<_, Error>(())
+            })
+            .await
+            .expect("album");
+    }
+
     /// Adds a file to an asset as another resource.
     async fn add_resource(&self, asset: Uuid, bytes: &'static [u8], role: ResourceRole, name: &str) {
         let staged = self.app.state().storage().stage(bytes, u64::MAX).await.expect("stage");
@@ -147,6 +169,10 @@ async fn writes_months_with_original_names_and_a_sidecar_per_asset() {
     let undated = house.photo(&house.anna, 3, "IMG_0003.JPG", None).await;
     house.app.sql("UPDATE assets SET favourite = 1, caption = 'Am See' WHERE id = ?1", [first.to_string()]).await;
     house.photo(&house.bob, 4, "BOB.JPG", Some("2024:06:10 09:00:00")).await;
+    house.album(&house.anna, "Zoo", &[first]).await;
+    house.album(&house.anna, "Am See 2024", &[first, second]).await;
+    house.album(&house.anna, "Empty", &[]).await;
+    house.album(&house.bob, "Bob's", &[first]).await;
 
     let summary = house.export("personal:anna").await.expect("export");
 
@@ -180,6 +206,7 @@ async fn writes_months_with_original_names_and_a_sidecar_per_asset() {
             "caption": "Am See",
             "favourite": true,
             "archived": false,
+            "albums": ["Am See 2024", "Zoo"],
             "location": null,
             "camera": { "make": "Apple", "model": "iPhone 16", "lens": "Main Camera" },
             "contributor": { "username": "anna", "name": "anna" },
@@ -193,7 +220,9 @@ async fn writes_months_with_original_names_and_a_sidecar_per_asset() {
             }],
         })
     );
+    assert_eq!(house.sidecar("2024/06/img_0001 (2).jpg.json")["albums"], json!(["Am See 2024"]));
     let undated = house.sidecar("undated/IMG_0003.JPG.json");
+    assert_eq!(undated["albums"], json!([]));
     assert_eq!(
         (&undated["capture"], &undated["location"], &undated["camera"]),
         (&Value::Null, &Value::Null, &Value::Null)
@@ -429,10 +458,12 @@ async fn exports_the_shared_library() {
         )
         .await;
     assert_eq!(moved.status, StatusCode::NO_CONTENT, "{:?}", moved.body);
+    house.album(&house.anna, "Private", &[shared]).await;
 
     house.export("shared").await.expect("export");
 
     assert_eq!(files(house.target.path()), ["2024/06/SHARED.JPG", "2024/06/SHARED.JPG.json"]);
+    assert_eq!(house.sidecar("2024/06/SHARED.JPG.json")["albums"], json!([]), "albums are private to their user");
 }
 
 #[tokio::test]

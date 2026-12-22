@@ -361,16 +361,17 @@ Choices made when building stage 1, with the reason for each.
   and the copy deleted; only a complete restore replaces the database. A restored database is also checked against the
   secret key: API keys of Immich sources it cannot open are listed as a warning, since an admin can enter them again.
   `elea-server verify` runs both checks on the live database, beside a running server.
-- **Export:** `elea-server export --library <personal:username|shared> [--link] <target>` reads the database a page
-  at a time beside a running server. Folders are `YYYY/MM` by local capture time, `undated` without one. Each file
-  keeps its original name, made safe for every common file system (no path, control or reserved characters, no
-  leading dot, no device names, at most 200 bytes); a second file of an asset with the same name gets its role after
-  the stem, and an asset whose names are taken gets ` (n)` on all of them, so its files stay together. The sidecar
-  `<file>.json` holds capture time with offset and source, caption, favourite, archive state, location, camera,
-  contributor and each file's role and SHA-256; albums follow once they exist. A manifest in the target makes reruns
-  copy only what is new and move what changed month; the export never overwrites or deletes a file it did not write,
-  and leaves the files of assets that left the library or went to the trash. `--link` hard-links instead of copying
-  when the target is on the same file system and makes the originals read-only, since a linked file is the original.
+- **Export:** `elea-server export --library <personal:username|shared> [--link] <target>` reads the database a page at
+  a time beside a running server. Folders are `YYYY/MM` by local capture time, `undated` without one. Each file keeps
+  its original name, made safe for every common file system (no path, control or reserved characters, no leading dot,
+  no device names, at most 200 bytes); a second file of an asset with the same name gets its role after the stem, and
+  an asset whose names are taken gets ` (n)` on all of them, so its files stay together. The sidecar `<file>.json`
+  holds capture time with offset and source, caption, favourite, archive state, location, camera, contributor and each
+  file's role and SHA-256; the export of a personal library also names the owner's albums that hold the asset; albums
+  are private, so the shared library's export names none. A manifest in the target makes reruns copy only what is new
+  and move what changed month; the export never overwrites or deletes a file it did not write, and leaves the files of
+  assets that left the library or went to the trash. `--link` hard-links instead of copying when the target is on the
+  same file system and makes the originals read-only, since a linked file is the original.
 - **Scrub:** a nightly job reads the originals read longest ago, never read ones first, up to a thirtieth of all
   bytes and at least 1 GiB, so each original is read about once a month. Per original it records when it was read,
   when its bytes last matched, and what is wrong: missing, wrong size, wrong hash or unreadable. Admins see the

@@ -145,7 +145,7 @@ pub async fn export(
     target: &Path,
     link: bool,
 ) -> Result<Summary, ExportError> {
-    let library_id = store
+    let (library_id, owner) = store
         .read({
             let library = library.clone();
             move |conn| Ok::<_, ExportError>(library_id(conn, &library)?)
@@ -157,7 +157,7 @@ pub async fn export(
     let mut after = String::new();
     loop {
         let from = after.clone();
-        let page = store.read(move |conn| Ok::<_, ExportError>(page(conn, library_id, &from)?)).await?;
+        let page = store.read(move |conn| Ok::<_, ExportError>(page(conn, library_id, owner, &from)?)).await?;
         let Some(last) = page.last() else { break };
         after = last.id.to_string();
         let (returned, written) = blocking(move || {
@@ -179,15 +179,19 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
     tokio::task::spawn_blocking(f).await.map_err(|_| ExportError::Database(store::Error::Panicked))
 }
 
-fn library_id(conn: &Connection, library: &Library) -> rusqlite::Result<Option<Uuid>> {
+/// The library's id, and for a personal library its owner, whose albums the sidecars list. Albums are private to
+/// their user, so an export of the shared library lists none.
+fn library_id(conn: &Connection, library: &Library) -> rusqlite::Result<Option<(Uuid, Option<Uuid>)>> {
     let found = match library {
         Library::Personal(username) => conn.query_row(
-            "SELECT l.id FROM libraries l JOIN users u ON u.id = l.owner_id \
+            "SELECT l.id, l.owner_id FROM libraries l JOIN users u ON u.id = l.owner_id \
              WHERE l.kind = 'personal' AND u.username = ?1",
             [username],
-            |row| db::uuid(row, 0),
+            |row| Ok((db::uuid(row, 0)?, Some(db::uuid(row, 1)?))),
         ),
-        Library::Shared => conn.query_row("SELECT id FROM libraries WHERE kind = 'shared'", [], |row| db::uuid(row, 0)),
+        Library::Shared => {
+            conn.query_row("SELECT id FROM libraries WHERE kind = 'shared'", [], |row| Ok((db::uuid(row, 0)?, None)))
+        }
     };
     found.optional()
 }
@@ -205,6 +209,8 @@ struct Asset {
     contributor_name: String,
     camera: Option<Camera>,
     location: Option<Coordinates>,
+    /// The names of the owner's albums that hold it.
+    albums: Vec<String>,
     /// The primary resource first.
     resources: Vec<Resource>,
 }
@@ -226,8 +232,9 @@ struct Resource {
     mime_type: Option<String>,
 }
 
-/// The visible assets of the library after the id `after`, without those in the trash.
-fn page(conn: &Connection, library: Uuid, after: &str) -> rusqlite::Result<Vec<Asset>> {
+/// The visible assets of the library after the id `after`, without those in the trash, with the albums of
+/// `album_owner` they are in.
+fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, after: &str) -> rusqlite::Result<Vec<Asset>> {
     let mut statement = conn.prepare(
         "SELECT a.id, a.kind, a.captured_local, a.captured_nanos, a.captured_offset, a.capture_source, a.caption, \
            a.favourite, a.archived, u.username, u.name, p.metadata, p.id \
@@ -257,6 +264,7 @@ fn page(conn: &Connection, library: Uuid, after: &str) -> rusqlite::Result<Vec<A
             contributor_name: row.get(10)?,
             camera,
             location,
+            albums: Vec::new(),
             resources: Vec::new(),
         };
         Ok((asset, row.get::<_, String>(12)?))
@@ -266,9 +274,18 @@ fn page(conn: &Connection, library: Uuid, after: &str) -> rusqlite::Result<Vec<A
          FROM resources r JOIN blobs b ON b.sha256 = r.blob_sha256 WHERE r.asset_id = ?1 \
          ORDER BY r.id = ?2 DESC, r.id",
     )?;
+    let mut albums = conn.prepare(
+        "SELECT al.name FROM album_assets aa JOIN albums al ON al.id = aa.album_id \
+         WHERE aa.asset_id = ?1 AND al.user_id = ?2 ORDER BY al.name, al.id",
+    )?;
     let mut assets = Vec::new();
     for row in rows {
         let (mut asset, primary) = row?;
+        if let Some(owner) = album_owner {
+            asset.albums = albums
+                .query_map((asset.id.to_string(), owner.to_string()), |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+        }
         asset.resources = resources
             .query_map((asset.id.to_string(), primary), |row| {
                 Ok(Resource {
@@ -676,6 +693,7 @@ struct Sidecar<'a> {
     caption: Option<&'a str>,
     favourite: bool,
     archived: bool,
+    albums: &'a [String],
     location: Option<&'a Coordinates>,
     camera: Option<&'a Camera>,
     contributor: Contributor<'a>,
@@ -727,6 +745,7 @@ fn sidecar<'a>(asset: &'a Asset, files: &'a [String]) -> Sidecar<'a> {
         caption: asset.caption.as_deref(),
         favourite: asset.favourite,
         archived: asset.archived,
+        albums: &asset.albums,
         location: asset.location.as_ref(),
         camera: asset.camera.as_ref(),
         contributor: Contributor { username: &asset.contributor_username, name: &asset.contributor_name },
