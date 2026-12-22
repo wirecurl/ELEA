@@ -7,6 +7,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use elea_media::{AudioCodec, Playback, VideoCodec};
 use elea_protocol::ErrorBody;
+use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::assets::{media_type, serve};
@@ -47,12 +48,21 @@ pub(super) async fn video(
     Path(asset): Path<Uuid>,
     request: Request,
 ) -> Result<Response, Error> {
+    play(&state, asset, request, move |conn| db::assets::is_visible(conn, auth.user, asset)).await
+}
+
+/// Plays the video of an asset the requester may see by `visible`.
+pub(super) async fn play(
+    state: &AppState,
+    asset: Uuid,
+    request: Request,
+    visible: impl FnOnce(&Connection) -> rusqlite::Result<bool> + Send + 'static,
+) -> Result<Response, Error> {
     let playback = playback(request.uri().query())?;
-    let user = auth.user;
     let source = state
         .store()
         .read(move |conn| {
-            if !db::assets::is_visible(conn, user, asset)? {
+            if !visible(conn)? {
                 return Err(Error::not_found("asset_not_found"));
             }
             db::assets::video_source(conn, asset)?.ok_or_else(|| Error::not_found("video_not_found"))

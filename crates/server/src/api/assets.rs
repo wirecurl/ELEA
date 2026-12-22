@@ -6,6 +6,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use elea_protocol::{Asset, AssetMove, ErrorBody, LibraryKind};
+use rusqlite::Connection;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use uuid::Uuid;
@@ -61,7 +62,7 @@ pub(super) async fn thumbnail(
     Path(id): Path<Uuid>,
     request: Request,
 ) -> Result<Response, Error> {
-    rendition(&state, auth, id, Rendition::Thumbnail, request).await
+    rendition(&state, id, Rendition::Thumbnail, request, move |conn| db::assets::is_visible(conn, auth.user, id)).await
 }
 
 #[utoipa::path(
@@ -83,24 +84,24 @@ pub(super) async fn preview(
     Path(id): Path<Uuid>,
     request: Request,
 ) -> Result<Response, Error> {
-    rendition(&state, auth, id, Rendition::Preview, request).await
+    rendition(&state, id, Rendition::Preview, request, move |conn| db::assets::is_visible(conn, auth.user, id)).await
 }
 
-/// Serves a derived image. A missing one is queued, so deleted derived files come back as clients ask for them.
-async fn rendition(
+/// Serves a derived image of an asset the requester may see by `visible`. A missing one is queued, so deleted derived
+/// files come back as clients ask for them.
+pub(super) async fn rendition(
     state: &AppState,
-    auth: Auth,
     asset: Uuid,
     rendition: Rendition,
     request: Request,
+    visible: impl FnOnce(&Connection) -> rusqlite::Result<bool> + Send + 'static,
 ) -> Result<Response, Error> {
-    let user = auth.user;
     let job = Job::Derive(Derive { asset });
     let checked = job.clone();
     let status = state
         .store()
         .read(move |conn| {
-            if !db::assets::is_visible(conn, user, asset)? {
+            if !visible(conn)? {
                 return Err(Error::not_found("asset_not_found"));
             }
             jobs::status(conn, &checked)
