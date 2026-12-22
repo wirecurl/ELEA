@@ -193,6 +193,30 @@ mod tests {
     }
 
     #[test]
+    fn the_oidc_down_migration_refuses_while_an_account_has_no_password_and_says_why() {
+        let after = MIGRATIONS.iter().position(|migration| migration.name.ends_with("_oidc")).expect("listed") + 1;
+        let mut conn = database_at(after);
+        conn.execute(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+             VALUES ('u1', 'anna', 'Anna', NULL, 0, 0, 1)",
+            [],
+        )
+        .expect("an account without a password");
+
+        let refused = migrate_to(&mut conn, MIGRATIONS, after - 1).expect_err("refused");
+
+        assert!(
+            refused.to_string().contains("some accounts have no password; each must set one before this downgrade"),
+            "{refused}"
+        );
+        assert_eq!(version(&conn).expect("version"), after);
+        conn.execute("UPDATE users SET password_hash = 'hash'", []).expect("a password");
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("downgraded once every account has a password");
+        let kept: String = conn.query_row("SELECT username FROM users", [], |row| row.get(0)).expect("the account");
+        assert_eq!(kept, "anna");
+    }
+
+    #[test]
     fn a_failing_migration_leaves_the_previous_version() {
         let migrations = [
             Migration { name: "0001_good", up: "CREATE TABLE a (x INTEGER);", down: "DROP TABLE a;" },

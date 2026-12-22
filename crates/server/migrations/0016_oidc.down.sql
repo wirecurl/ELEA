@@ -1,4 +1,12 @@
--- Fails while an account has no password, rather than leaving it without a way to sign in; set one first.
+-- Refuses while an account has no password, rather than leaving it without a way to sign in or losing it: each such
+-- account sets a password first. SQLite names a failed CHECK constraint in its error, so the name says why.
+CREATE TEMP TABLE accounts_without_a_password (
+    count INTEGER NOT NULL
+        CONSTRAINT "some accounts have no password; each must set one before this downgrade" CHECK (count = 0)
+) STRICT;
+INSERT INTO accounts_without_a_password SELECT count(*) FROM users WHERE password_hash IS NULL;
+DROP TABLE accounts_without_a_password;
+
 DROP TABLE oidc_identities;
 DROP TABLE oidc_providers;
 
