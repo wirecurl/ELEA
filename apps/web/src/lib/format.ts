@@ -9,24 +9,41 @@ export const formatDateTime = (iso: string) =>
 export const formatDate = (iso: string) =>
   new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium' }).format(new Date(iso))
 
+/** Makes a formatter once per interface language; a grid labels hundreds of tiles a frame, and making one is slow. */
+function perLocale<F>(make: (locale: string) => F): () => F {
+  const made = new Map<string, F>()
+  return () => {
+    const locale = getLocale()
+    let formatter = made.get(locale)
+    if (!formatter) {
+      formatter = make(locale)
+      made.set(locale, formatter)
+    }
+    return formatter
+  }
+}
+
+const dayFormat = perLocale((locale) => new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }))
+const monthFormat = perLocale(
+  (locale) => new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+)
+const wallClockFormat = perLocale(
+  (locale) => new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeStyle: 'short', timeZone: 'UTC' }),
+)
+const countFormat = perLocale((locale) => new Intl.NumberFormat(locale))
+const listFormat = perLocale((locale) => new Intl.ListFormat(locale, { type: 'conjunction' }))
+
 /** A wall-clock time from the API (`2024-05-01T12:34:56.500000000`) as it read where it was taken. */
 const wallClock = (local: string) => new Date(`${local.slice(0, 19)}Z`)
 
 /** A day such as `2024-05-01` as "May 1, 2024" in the interface language. */
-export const formatDay = (day: string) =>
-  new Intl.DateTimeFormat(getLocale(), { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`))
+export const formatDay = (day: string) => dayFormat().format(new Date(`${day}T00:00:00Z`))
 
 /** A month such as `2024-05` as "May 2024" in the interface language. */
-export const formatMonth = (month: string) =>
-  new Intl.DateTimeFormat(getLocale(), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
-    new Date(`${month}-01T00:00:00Z`),
-  )
+export const formatMonth = (month: string) => monthFormat().format(new Date(`${month}-01T00:00:00Z`))
 
 /** A capture time's date and time of day, as the clock read where it was taken. */
-export const formatWallClock = (local: string) =>
-  new Intl.DateTimeFormat(getLocale(), { dateStyle: 'long', timeStyle: 'short', timeZone: 'UTC' }).format(
-    wallClock(local),
-  )
+export const formatWallClock = (local: string) => wallClockFormat().format(wallClock(local))
 
 /** An offset from UTC in seconds, such as "UTC+02:00" or "UTC−05:30". */
 export function formatOffset(seconds: number): string {
@@ -81,8 +98,7 @@ export const formatPlaceArea = (place: PlaceName) =>
 export const formatPlace = (place: PlaceName) => `${place.city}, ${formatPlaceArea(place)}`
 
 /** A count in the interface language, such as "1,234". */
-export const formatCount = (count: number) => new Intl.NumberFormat(getLocale()).format(count)
+export const formatCount = (count: number) => countFormat().format(count)
 
 /** Names such as "Ben, Cleo and Dora" in the interface language. */
-export const formatList = (names: readonly string[]) =>
-  new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(names)
+export const formatList = (names: readonly string[]) => listFormat().format(names)
