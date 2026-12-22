@@ -37,6 +37,7 @@ pub struct Parsed {
     pub model: Option<String>,
     pub serial_number: Option<String>,
     pub lens: Option<String>,
+    pub exposure: Exposure,
     /// The camera's running number for the image, where it writes one.
     pub image_number: Option<String>,
     pub image_unique_id: Option<String>,
@@ -63,6 +64,17 @@ pub struct Gps {
     pub longitude: f64,
     /// Metres above sea level.
     pub altitude: Option<f64>,
+}
+
+/// How a photo was exposed, each setting when the camera wrote a positive value.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Exposure {
+    pub iso: Option<u32>,
+    pub f_number: Option<f64>,
+    /// The shutter speed in seconds.
+    pub exposure_time: Option<f64>,
+    /// The real focal length in millimetres, not the 35 mm equivalent.
+    pub focal_length: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -205,6 +217,7 @@ pub fn parse(raw: &Map<String, Value>) -> Result<Parsed, Error> {
         model: tags.string(&["IFD0:Model", "*:Model"]),
         serial_number: tags.string(&["ExifIFD:SerialNumber", "*:SerialNumber", "*:InternalSerialNumber"]),
         lens: tags.text(&["ExifIFD:LensModel", "*:LensModel", "*:LensID"]),
+        exposure: exposure(&tags),
         image_number: tags.string(&["*:ImageNumber", "*:FileNumber", "*:ShutterCount"]),
         image_unique_id: tags.string(&["ExifIFD:ImageUniqueID", "*:ImageUniqueID"]),
         live_photo_id: tags.string(&["*:ContentIdentifier"]),
@@ -213,6 +226,16 @@ pub fn parse(raw: &Map<String, Value>) -> Result<Parsed, Error> {
         video,
         mime_type,
     })
+}
+
+fn exposure(tags: &Tags) -> Exposure {
+    let positive = |keys: &[&str]| tags.number(keys).filter(|value| value.is_finite() && *value > 0.0);
+    Exposure {
+        iso: tags.integer(&["ExifIFD:ISO", "*:ISO"]).filter(|iso| *iso > 0),
+        f_number: positive(&["ExifIFD:FNumber", "*:FNumber", "Composite:Aperture"]),
+        exposure_time: positive(&["ExifIFD:ExposureTime", "*:ExposureTime", "Composite:ShutterSpeed"]),
+        focal_length: positive(&["ExifIFD:FocalLength", "*:FocalLength"]),
+    }
 }
 
 pub(crate) fn gps(tags: &Tags) -> Option<Gps> {
@@ -343,6 +366,11 @@ mod tests {
             "ExifIFD:OffsetTimeOriginal": "+02:00",
             "ExifIFD:SubSecTimeOriginal": "512",
             "ExifIFD:LensModel": "iPhone 15 Pro back triple camera 6.765mm f/1.78",
+            "ExifIFD:ISO": 64,
+            "ExifIFD:FNumber": 1.78,
+            "ExifIFD:ExposureTime": 0.008_333,
+            "ExifIFD:FocalLength": 6.765,
+            "ExifIFD:FocalLengthIn35mmFormat": 24,
             "Apple:ContentIdentifier": "0A1B2C3D-4E5F-4071-8293-A4B5C6D7E8F9",
             "Apple:BurstUUID": null,
             "GPS:GPSLatitudeRef": "N",
@@ -396,6 +424,10 @@ mod tests {
         assert_eq!((still.width, still.height, still.orientation), (Some(3024), Some(4032), Orientation::Rotate90));
         assert_eq!(still.make.as_deref(), Some("Apple"));
         assert_eq!(still.lens.as_deref(), Some("iPhone 15 Pro back triple camera 6.765mm f/1.78"));
+        assert_eq!(
+            still.exposure,
+            Exposure { iso: Some(64), f_number: Some(1.78), exposure_time: Some(0.008_333), focal_length: Some(6.765) }
+        );
         assert_eq!(still.gps, Some(Gps { latitude: 47.5596, longitude: 7.5886, altitude: Some(260.5) }));
         assert_eq!(still.burst_id, None);
         assert!(!still.camera_raw);
@@ -421,6 +453,7 @@ mod tests {
             })
         );
         assert_eq!(video.model.as_deref(), Some("iPhone 15 Pro"));
+        assert_eq!(video.exposure, Exposure::default());
     }
 
     #[test]
@@ -497,12 +530,22 @@ mod tests {
             "ExifIFD:DateTimeOriginal": "0000:00:00 00:00:00",
             "Composite:GPSLatitude": 0,
             "Composite:GPSLongitude": 0,
-            "ExifIFD:LensModel": ["not", "text"]
+            "ExifIFD:LensModel": ["not", "text"],
+            "ExifIFD:ISO": 0,
+            "ExifIFD:FNumber": -2.8,
+            "ExifIFD:ExposureTime": "fast",
+            "Composite:ShutterSpeed": "0.004",
+            "ExifIFD:FocalLength": null
         }));
         assert_eq!((odd.width, odd.height, odd.orientation), (Some(640), Some(480), Orientation::Normal));
         assert!(odd.names_camera());
         assert_eq!((odd.make, odd.model.as_deref()), (None, Some("5")));
         assert_eq!((odd.capture_time, odd.gps, odd.lens), (None, None, None));
+        assert_eq!(
+            odd.exposure,
+            Exposure { iso: None, f_number: None, exposure_time: Some(0.004), focal_length: None },
+            "a nonsensical value counts as missing, and the next tag stands in"
+        );
     }
 
     #[test]

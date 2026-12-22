@@ -24,7 +24,7 @@ use std::time::Duration;
 pub use capture_time::{CaptureTime, CaptureTimeSource};
 pub use error::{Error, Tool};
 pub use limits::Limits;
-pub use metadata::{Gps, MediaKind, Metadata, Orientation, Parsed, VideoFields, parse};
+pub use metadata::{Exposure, Gps, MediaKind, Metadata, Orientation, Parsed, VideoFields, parse};
 pub use phash::PerceptualHash;
 pub use render::{Rendered, Renditions};
 pub use video::{AudioCodec, Container, Hdr, Playback, Probe, VideoCodec, needs_transcode};
