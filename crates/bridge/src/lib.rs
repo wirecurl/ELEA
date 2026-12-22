@@ -106,6 +106,8 @@ mod ffi {
         city: String,
         /// Empty when unknown.
         country: String,
+        /// The country as its ISO 3166 code, which an Elea server sends instead of the name; empty from Immich.
+        country_code: String,
         count: u32,
         cover: i64,
         has_location: bool,
@@ -224,6 +226,8 @@ mod ffi {
         city: String,
         state: String,
         country: String,
+        /// As in `PlaceSummary`.
+        country_code: String,
         has_location: bool,
         latitude: f64,
         longitude: f64,
@@ -524,6 +528,7 @@ impl Library {
             .map(|place| ffi::PlaceSummary {
                 city: place.city,
                 country: place.country.unwrap_or_default(),
+                country_code: place.country_code.unwrap_or_default(),
                 count: place.count,
                 cover: place.cover,
                 has_location: place.location.is_some(),
@@ -771,6 +776,7 @@ fn details(details: elea_library::AssetDetails) -> ffi::Details {
         city: details.city.unwrap_or_default(),
         state: details.state.unwrap_or_default(),
         country: details.country.unwrap_or_default(),
+        country_code: details.country_code.unwrap_or_default(),
         has_location: details.location.is_some(),
         latitude: details.location.map_or(0.0, |location| location.latitude),
         longitude: details.location.map_or(0.0, |location| location.longitude),

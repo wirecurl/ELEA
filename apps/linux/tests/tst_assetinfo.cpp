@@ -104,6 +104,22 @@ private slots:
         QCOMPARE(info.coordinates(), u"48,7400° N, 9,3075° W"_s);
     }
 
+    void namesTheCountryOfAnEleaPlaceInTheUsersLanguage()
+    {
+        AssetInfo info;
+        auto details = photo();
+        details.city = text("Zürich");
+        details.state = text("Zurich");
+        details.country = text("");
+        details.country_code = text("CH");
+        info.setResult(found(details));
+        QCOMPARE(info.location(), u"Zürich, Zurich, Switzerland"_s);
+
+        QLocale::setDefault(QLocale(QLocale::German, QLocale::Germany));
+        info.setResult(found(details));
+        QCOMPARE(info.location(), u"Zürich, Zurich, Schweiz"_s);
+    }
+
     void namesTheCameraOnce()
     {
         AssetInfo info;

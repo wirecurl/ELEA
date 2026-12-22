@@ -1,5 +1,7 @@
 #include "assetinfo.h"
 
+#include "countries.h"
+
 #include <QFileInfo>
 #include <QLocale>
 #include <QThreadPool>
@@ -262,8 +264,9 @@ QString AssetInfo::focalLength() const
 QString AssetInfo::location() const
 {
     QStringList parts;
-    for (const rust::String *part : {&m_details.city, &m_details.state, &m_details.country}) {
-        const QString text = toQString(*part);
+    const QString code = toQString(m_details.country_code);
+    const QString country = code.isEmpty() ? toQString(m_details.country) : countryName(code);
+    for (const QString &text : {toQString(m_details.city), toQString(m_details.state), country}) {
         if (!text.isEmpty() && !parts.contains(text))
             parts.append(text);
     }

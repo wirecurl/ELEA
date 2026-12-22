@@ -1,6 +1,7 @@
 #include "photolibrary.h"
 
 #include "bridge/events.h"
+#include "countries.h"
 
 #include <QDateTime>
 #include <QDesktopServices>
@@ -423,7 +424,8 @@ QVariantList PhotoLibrary::places() const
     try {
         for (const auto &place : m_bridge->places()) {
             QVariantMap fields{{u"city"_s, toQString(place.city)},
-                               {u"country"_s, toQString(place.country)},
+                               {u"country"_s, place.country_code.empty() ? toQString(place.country)
+                                                                         : countryName(toQString(place.country_code))},
                                {u"count"_s, place.count},
                                {u"cover"_s, qint64(place.cover)}};
             if (place.has_location) {
