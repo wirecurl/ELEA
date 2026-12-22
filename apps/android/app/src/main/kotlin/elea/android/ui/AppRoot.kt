@@ -52,6 +52,8 @@ import elea.android.ui.photos.CollectionPage
 import elea.android.ui.photos.PhotosTab
 import elea.android.ui.photos.StoreTrouble
 import elea.android.ui.photos.rememberPhotos
+import elea.android.ui.search.SearchTab
+import elea.android.ui.search.rememberSearch
 import elea.android.ui.settings.LicencePage
 import elea.android.ui.settings.LicencesPage
 import elea.android.ui.settings.SettingsPage
@@ -152,6 +154,7 @@ private fun SignedInApp(
     // Here, so that they stay in memory while another tab is open.
     val photos = rememberPhotos(library, TimelineView.LIBRARY)
     val albums = rememberAlbums(library)
+    val search = rememberSearch(library)
     var covered by remember { mutableStateOf(false) }
 
     // The bar floats over the pages and takes no room from them, so nothing moves when it comes or goes.
@@ -167,7 +170,7 @@ private fun SignedInApp(
                 composable<NewAlbumLinkRoute> {
                     NewAlbumLinkPage(library, it.toRoute<NewAlbumLinkRoute>().album, nav)
                 }
-                composable<SearchRoute> { ComingPage(R.string.search, R.drawable.lucide_search) }
+                composable<SearchRoute> { SearchTab(search, nav, onCover = { covered = it }) }
                 composable<LibraryRoute> { LibraryPage(account, nav) }
                 composable<FavouritesRoute> {
                     CollectionPage(library, TimelineView.FAVOURITES, stringResource(R.string.favourites), nav::back)

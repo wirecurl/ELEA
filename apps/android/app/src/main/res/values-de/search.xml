@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_label">Fotos und Videos durchsuchen</string>
+    <string name="search_clear_text">Text löschen</string>
+    <string name="search_recent">Letzte Suchen</string>
+    <string name="search_forget">„%1$s“ entfernen</string>
+    <string name="search_start_title">Suche nach dem, was zu sehen ist</string>
+    <string name="search_start_text">Beschreibe, was ein Foto zeigt, etwa „Hund am Strand“ oder „Geburtstagstorte“.</string>
+    <string name="search_loading_title">Suche läuft</string>
+    <string name="search_loading_text">Der Server sieht deine Fotos und Videos durch.</string>
+    <string name="search_loading_more">Weitere werden geladen</string>
+    <string name="search_empty_title">Nichts gefunden</string>
+    <string name="search_empty_text">Versuch es mit anderen Worten oder weniger Filtern.</string>
+    <string name="search_unknown_title">Noch nicht auf diesem Telefon</string>
+    <string name="search_unknown_text">Der Server hat etwas gefunden, das noch auf dem Weg zu diesem Telefon ist. Es erscheint hier, sobald es angekommen ist.</string>
+    <string name="search_offline_text">Zum Suchen braucht es den Server, und der ist nicht erreichbar. Prüfe die Verbindung.</string>
+    <string name="search_disabled_title">Die intelligente Suche ist ausgeschaltet</string>
+    <string name="search_disabled_text">Ein Admin kann sie in der Verwaltung einschalten.</string>
+    <string name="search_not_ready_title">Die intelligente Suche wird vorbereitet</string>
+    <string name="search_not_ready_text">Der Server richtet sein Modell noch ein. Versuch es in ein paar Minuten noch einmal.</string>
+    <string name="search_unavailable_title">Die intelligente Suche ist gerade nicht verfügbar</string>
+    <string name="search_unavailable_text">Der Teil des Servers, der die Fotos ansieht, antwortet nicht. Versuch es später noch einmal.</string>
+    <plurals name="search_unknown">
+        <item quantity="one">%1$s noch nicht auf diesem Telefon</item>
+        <item quantity="other">%1$s noch nicht auf diesem Telefon</item>
+    </plurals>
+
+    <string name="scope_personal">Persönlich</string>
+    <string name="scope_shared">Geteilt</string>
+    <string name="search_kind_image">Fotos</string>
+    <string name="search_kind_video">Videos</string>
+    <string name="search_favourites">Nur Favoriten</string>
+    <string name="search_archived">Im Archiv</string>
+    <string name="search_place">Ort</string>
+    <string name="search_place_any">Jeder Ort</string>
+    <string name="search_place_filter">Ort suchen</string>
+    <string name="search_place_empty">Kein Ort gefunden</string>
+    <string name="search_dates">Aufgenommen</string>
+    <string name="search_dates_range">%1$s – %2$s</string>
+    <string name="search_dates_from">Ab %1$s</string>
+    <string name="search_dates_to">Bis %1$s</string>
+    <string name="search_dates_any">Jederzeit</string>
+    <string name="search_dates_apply">Übernehmen</string>
+    <string name="search_clear_filters">Filter zurücksetzen</string>
+</resources>

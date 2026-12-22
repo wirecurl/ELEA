@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_label">Search photos and videos</string>
+    <string name="search_clear_text">Clear text</string>
+    <string name="search_recent">Recent searches</string>
+    <string name="search_forget">Remove “%1$s”</string>
+    <string name="search_start_title">Search by what you see</string>
+    <string name="search_start_text">Describe what a photo shows, such as “dog on the beach” or “birthday cake”.</string>
+    <string name="search_loading_title">Searching</string>
+    <string name="search_loading_text">The server looks through your photos and videos.</string>
+    <string name="search_loading_more">Loading more</string>
+    <string name="search_empty_title">Nothing found</string>
+    <string name="search_empty_text">Try other words or fewer filters.</string>
+    <string name="search_unknown_title">Not on this phone yet</string>
+    <string name="search_unknown_text">The server found something that is still on its way to this phone. It appears here once it has arrived.</string>
+    <string name="search_offline_text">Searching needs the server, which cannot be reached. Check your connection.</string>
+    <string name="search_disabled_title">Smart search is off</string>
+    <string name="search_disabled_text">An admin can turn it on in the administration.</string>
+    <string name="search_not_ready_title">Smart search is getting ready</string>
+    <string name="search_not_ready_text">The server is still setting up its model. Try again in a few minutes.</string>
+    <string name="search_unavailable_title">Smart search is not available right now</string>
+    <string name="search_unavailable_text">The part of the server that looks at photos does not answer. Try again later.</string>
+    <plurals name="search_unknown">
+        <item quantity="one">%1$s not on this phone yet</item>
+        <item quantity="other">%1$s not on this phone yet</item>
+    </plurals>
+
+    <string name="scope_personal">Personal</string>
+    <string name="scope_shared">Shared</string>
+    <string name="search_kind_image">Photos</string>
+    <string name="search_kind_video">Videos</string>
+    <string name="search_favourites">Only favourites</string>
+    <string name="search_archived">In the archive</string>
+    <string name="search_place">Place</string>
+    <string name="search_place_any">Any place</string>
+    <string name="search_place_filter">Find a place</string>
+    <string name="search_place_empty">No place found</string>
+    <string name="search_dates">Taken</string>
+    <string name="search_dates_range">%1$s – %2$s</string>
+    <string name="search_dates_from">From %1$s</string>
+    <string name="search_dates_to">Until %1$s</string>
+    <string name="search_dates_any">Any time</string>
+    <string name="search_dates_apply">Apply</string>
+    <string name="search_clear_filters">Clear filters</string>
+</resources>

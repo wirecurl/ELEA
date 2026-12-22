@@ -19,6 +19,7 @@ import elea.store.Month
 import elea.store.Place
 import elea.store.Timeline
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -38,6 +39,7 @@ internal class Labels(
     private val moments = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.SHORT).withLocale(locale)
 
     private val days = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)
+    private val shortDays = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
     private val times = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
     private val degrees = NumberFormat.getInstance(locale).apply { maximumFractionDigits = 5 }
 
@@ -68,6 +70,9 @@ internal class Labels(
                 .build()
                 .getDisplayCountry(locale),
         ).joinToString()
+
+    /** A day in a few characters, such as "31 May 2024". */
+    fun shortDay(day: LocalDate): String = shortDays.format(day)
 
     fun number(value: Int): String = numbers.format(value)
 
