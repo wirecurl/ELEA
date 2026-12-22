@@ -10,6 +10,7 @@ import { personal } from '@/test/timeline'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   localStorage.clear()
   document.cookie = 'sidebar_state=; path=/; max-age=0'
 })
@@ -80,6 +81,19 @@ describe('the albums in the sidebar', () => {
     renderApp(`/albums/${summer.id}`)
 
     await waitFor(async () => expect(await current()).toEqual([summer.name]))
+  })
+
+  it('scrolls to the open album, and to another one opened elsewhere', async () => {
+    const scrolled: (string | null)[] = []
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this.textContent)
+    })
+    signedIn()
+    const { router } = renderApp(`/albums/${empty.id}`)
+    await waitFor(() => expect(scrolled).toEqual([empty.name]))
+
+    await act(() => router.navigate({ to: '/albums/$albumId', params: { albumId: summer.id } }))
+    await waitFor(() => expect(scrolled).toEqual([empty.name, summer.name]))
   })
 
   it('lists nothing without albums', async () => {

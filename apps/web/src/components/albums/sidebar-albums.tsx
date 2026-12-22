@@ -2,12 +2,13 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useMatchRoute, useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { ChevronRightIcon, RotateCwIcon, SquareLibraryIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { AlbumContextMenu } from '@/components/albums/album-context-menu'
 import { useAlbumActions } from '@/components/albums/use-album-actions'
 import { useAlbumDrop } from '@/components/albums/use-album-drop'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -24,8 +25,8 @@ import { loadAlbumsShown, saveAlbumsShown } from '@/lib/sidebar-albums'
 import { m } from '@/paraglide/messages'
 
 /**
- * The user's albums in the order of the albums page. The list folds away; the sidebar collapsed to icons leaves it
- * out, as the library's albums entry leads to them.
+ * The user's albums in the order of the albums page. The list scrolls by itself in the room the rest of the sidebar
+ * leaves, and folds away; the sidebar collapsed to icons leaves it out, as the library's albums entry leads to them.
  */
 export function SidebarAlbums() {
   const { isMobile, setOpenMobile } = useSidebar()
@@ -39,18 +40,25 @@ export function SidebarAlbums() {
         setShown(open)
         saveAlbumsShown(open)
       }}
+      // A window too low for some albums below the navigation scrolls both instead.
+      className={cn('flex flex-col group-data-[collapsible=icon]:hidden', shown && 'min-h-48 flex-1')}
     >
-      <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+      <SidebarGroup className="min-h-0 flex-1">
         <SidebarGroupLabel
           render={<CollapsibleTrigger />}
-          className="w-full text-left hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          className="w-full shrink-0 text-left hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
         >
           {m.nav_albums()}
           <ChevronRightIcon className="ms-auto transition-transform in-data-panel-open:rotate-90" />
         </SidebarGroupLabel>
-        <SidebarGroupContent>
-          <CollapsibleContent>
-            <AlbumList onNavigate={onNavigate} />
+        <SidebarGroupContent className="flex min-h-0 flex-1 flex-col">
+          <CollapsibleContent className="flex min-h-0 flex-1 flex-col">
+            {/* As wide as the sidebar, so that nothing cuts off the rings around an album. */}
+            <ScrollArea className="-mx-2 min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]]:overscroll-contain">
+              <div className="px-2 pb-0.5">
+                <AlbumList onNavigate={onNavigate} />
+              </div>
+            </ScrollArea>
           </CollapsibleContent>
         </SidebarGroupContent>
       </SidebarGroup>
@@ -103,13 +111,17 @@ function AlbumItem({ album, onNavigate }: { album: Album; onNavigate: () => void
     if (open) void navigate({ to: '/albums' })
   })
   const drop = useAlbumDrop(album)
+  const link = useRef<HTMLAnchorElement>(null)
+  useEffect(() => {
+    if (open) link.current?.scrollIntoView({ block: 'nearest' })
+  }, [open])
   return (
     <>
       <AlbumContextMenu album={album} actions={actions} render={<SidebarMenuItem {...drop.handlers} />}>
         <SidebarMenuButton
           isActive={open}
           className={cn('px-2', drop.over && 'bg-sidebar-accent ring-2 ring-sidebar-ring')}
-          render={<Link to="/albums/$albumId" params={{ albumId: album.id }} onClick={onNavigate} />}
+          render={<Link ref={link} to="/albums/$albumId" params={{ albumId: album.id }} onClick={onNavigate} />}
         >
           {album.coverAssetId ? (
             <img
