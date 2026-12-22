@@ -82,12 +82,17 @@ internal fun stack(
     keyAsset: Int,
 ) = """{"id":"${id(number)}","libraryId":"$PERSONAL","kind":"burst","keyAssetId":"${id(keyAsset)}"}"""
 
-internal fun album(number: Int) = """{"id":"${id(number)}","name":"Trip","createdAt":"2024-06-01T00:00:00Z"}"""
+internal fun album(
+    number: Int,
+    name: String = "Trip",
+    createdAt: String = "2024-06-01T00:00:00Z",
+) = """{"id":"${id(number)}","name":"$name","createdAt":"$createdAt"}"""
 
 internal fun entry(
     album: Int,
     asset: Int,
-) = """{"albumId":"${id(album)}","assetId":"${id(asset)}","addedAt":"2024-06-01T00:00:00Z"}"""
+    addedAt: String = "2024-06-01T00:00:00Z",
+) = """{"albumId":"${id(album)}","assetId":"${id(asset)}","addedAt":"$addedAt"}"""
 
 internal fun gone(
     kind: String,

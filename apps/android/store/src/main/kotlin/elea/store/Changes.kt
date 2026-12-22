@@ -11,50 +11,89 @@ import kotlinx.serialization.json.putJsonArray
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
+/** What a change sets: something of assets, of an album, or whether assets are in an album. */
+internal enum class Field(
+    val text: String,
+) {
+    FAVOURITE("favourite"),
+    ARCHIVED("archived"),
+    TRASHED("trashed"),
+
+    /** Whether there is an album at all. */
+    ALBUM("album"),
+    ALBUM_NAME("album_name"),
+    ALBUM_ENTRY("album_entry"),
+}
+
 /** What a user does to assets: [field] of each becomes [value]. */
 public enum class Change(
-    internal val field: String,
+    internal val field: Field,
     internal val value: Boolean,
 ) {
-    FAVOURITE("favourite", true),
-    UNFAVOURITE("favourite", false),
-    ARCHIVE("archived", true),
-    UNARCHIVE("archived", false),
-    TRASH("trashed", true),
-    RESTORE("trashed", false),
-    ;
-
-    /** The change as the command `POST /api/commands` takes. */
-    internal fun command(assetIds: List<String>): JsonObject =
-        buildJsonObject {
-            when (this@Change) {
-                FAVOURITE, UNFAVOURITE -> {
-                    put("type", "setFavourite")
-                    put("favourite", value)
-                }
-
-                ARCHIVE, UNARCHIVE -> {
-                    put("type", "setArchived")
-                    put("archived", value)
-                }
-
-                TRASH -> {
-                    put("type", "trash")
-                }
-
-                RESTORE -> {
-                    put("type", "restore")
-                }
-            }
-            putJsonArray("assetIds") { assetIds.forEach { add(it) } }
-        }
+    FAVOURITE(Field.FAVOURITE, true),
+    UNFAVOURITE(Field.FAVOURITE, false),
+    ARCHIVE(Field.ARCHIVED, true),
+    UNARCHIVE(Field.ARCHIVED, false),
+    TRASH(Field.TRASHED, true),
+    RESTORE(Field.TRASHED, false),
 }
+
+/** What a user does to the one of their albums with the id [album]. Names have 1 to 100 characters. */
+public sealed class AlbumChange(
+    internal val field: Field,
+    internal val value: Boolean,
+) {
+    public abstract val album: String
+
+    /** Makes an album, whose id comes from here, so that it can be filled before the server knows it. */
+    public class Create(
+        public val name: String,
+    ) : AlbumChange(Field.ALBUM, true) {
+        override val album: String = newId()
+    }
+
+    public class Rename(
+        override val album: String,
+        public val name: String,
+    ) : AlbumChange(Field.ALBUM_NAME, true)
+
+    /** Deletes the album; what is in it stays in the library. */
+    public class Delete(
+        override val album: String,
+    ) : AlbumChange(Field.ALBUM, false)
+
+    /** Changes whether the assets with these [keys] are in the album. */
+    public sealed class Entries(
+        override val album: String,
+        public val keys: LongArray,
+        value: Boolean,
+    ) : AlbumChange(Field.ALBUM_ENTRY, value)
+
+    public class Add(
+        album: String,
+        keys: LongArray,
+    ) : Entries(album, keys, value = true)
+
+    public class Remove(
+        album: String,
+        keys: LongArray,
+    ) : Entries(album, keys, value = false)
+}
+
+@OptIn(ExperimentalUuidApi::class)
+private fun newId() = Uuid.generateV7().toString()
 
 /** A change the server refused for good, or the phone could not keep. Its effect is undone. */
 public class RefusedChange(
-    public val change: Change,
     /** The server's code for the reason; null when the phone could not keep the change. */
     public val code: String?,
+    /** The photos an album was not given while it got the others of the same change. */
+    public val leftOut: LeftOut? = null,
+)
+
+public data class LeftOut(
+    val album: String,
+    val count: Int,
 )
 
 /** A change that waits for the server. */
@@ -62,9 +101,33 @@ internal class QueuedChange(
     val id: Long,
     /** Made with the change, so that every retry, also after a crash, carries the same and is applied once. */
     val commandId: String,
-    val change: Change,
+    val field: Field,
+    val value: Boolean,
+    val album: String?,
+    val name: String?,
     val assetIds: List<String>,
-)
+) {
+    /** The change as the command `POST /api/commands` takes. */
+    fun command(): JsonObject =
+        buildJsonObject {
+            put("type", type)
+            if (field == Field.FAVOURITE || field == Field.ARCHIVED) put(field.text, value)
+            album?.let { put("albumId", it) }
+            name?.let { put("name", it) }
+            if (assetIds.isNotEmpty()) putJsonArray("assetIds") { assetIds.forEach { add(it) } }
+        }
+
+    private val type: String
+        get() =
+            when (this.field) {
+                Field.FAVOURITE -> "setFavourite"
+                Field.ARCHIVED -> "setArchived"
+                Field.TRASHED -> if (value) "trash" else "restore"
+                Field.ALBUM -> if (value) "createAlbum" else "deleteAlbum"
+                Field.ALBUM_NAME -> "renameAlbum"
+                Field.ALBUM_ENTRY -> if (value) "addToAlbum" else "removeFromAlbum"
+            }
+}
 
 /** The most assets the server takes in one command. */
 private const val MAX_COMMAND_ASSETS = 1000
@@ -95,31 +158,95 @@ internal class Changes(
     ): Boolean =
         database.write { connection ->
             val ids =
-                connection.prepare("SELECT id FROM assets WHERE key = ? AND ${change.field} <> ?").use { find ->
+                connection.prepare("SELECT id FROM assets WHERE key = ? AND ${change.field.text} <> ?").use { find ->
                     keys.distinct().mapNotNull { key ->
                         find.reset()
                         if (find.bind(key, change.value).step()) find.getText(0) else null
                     }
                 }
-            ids.chunked(MAX_COMMAND_ASSETS).forEach { insert(connection, change, it) }
+            ids.chunked(MAX_COMMAND_ASSETS).forEach { insert(connection, change.field, change.value, assetIds = it) }
             apply(connection, ids)
             ids.isNotEmpty()
         }
 
+    /**
+     * Shows [changes] to albums and queues them for the server, all or none. What changes nothing is left out: an album
+     * that is gone, the name it has already, assets that are in it already or in the trash. Says whether anything
+     * changed.
+     */
+    fun enqueue(changes: List<AlbumChange>): Boolean =
+        database.write { connection -> changes.map { enqueue(connection, it) }.any { it } }
+
+    private fun enqueue(
+        connection: SQLiteConnection,
+        change: AlbumChange,
+    ): Boolean {
+        val name = readAlbumName(connection, change.album)
+        if (name == null && change !is AlbumChange.Create) return false
+
+        fun insert(
+            name: String? = null,
+            ids: List<String> = emptyList(),
+        ) = insert(connection, change.field, change.value, change.album, name, ids)
+
+        when (change) {
+            is AlbumChange.Create -> {
+                insert(change.name)
+            }
+
+            is AlbumChange.Rename -> {
+                if (change.name == name) return false
+                insert(change.name)
+            }
+
+            is AlbumChange.Delete -> {
+                insert()
+            }
+
+            is AlbumChange.Entries -> {
+                val ids = affected(connection, change)
+                ids.chunked(MAX_COMMAND_ASSETS).forEach { insert(ids = it) }
+                return ids.isNotEmpty()
+            }
+        }
+        return true
+    }
+
+    /** The assets that [change] puts into its album or takes out of it. */
+    private fun affected(
+        connection: SQLiteConnection,
+        change: AlbumChange.Entries,
+    ): List<String> {
+        val within = connection.query(entryIds("?1"), change.album) { it.getText(0) }.toHashSet()
+        val condition = if (change.value) "AND trashed = 0" else ""
+        return connection.prepare("SELECT id FROM assets WHERE key = ? $condition").use { find ->
+            change.keys.distinct().mapNotNull { key ->
+                find.reset()
+                if (find.bind(key).step()) find.getText(0).takeIf { (it in within) != change.value } else null
+            }
+        }
+    }
+
     private fun insert(
         connection: SQLiteConnection,
-        change: Change,
-        ids: List<String>,
+        field: Field,
+        value: Boolean,
+        album: String? = null,
+        name: String? = null,
+        assetIds: List<String>,
     ) {
         connection.run(
-            "INSERT INTO changes (command_id, field, value) VALUES (?, ?, ?)",
-            @OptIn(ExperimentalUuidApi::class) Uuid.generateV7().toString(),
-            change.field,
-            change.value,
+            "INSERT INTO changes (command_id, field, value, album_id, name, made_at) VALUES (?, ?, ?, ?, ?, ?)",
+            newId(),
+            field.text,
+            value,
+            album,
+            name,
+            System.currentTimeMillis(),
         )
         val queued = connection.query("SELECT last_insert_rowid()") { it.getLong(0) }.single()
         connection.prepare("INSERT INTO change_assets (asset_id, change_id) VALUES (?, ?)").use { insert ->
-            ids.forEach { insert.again(it, queued) }
+            assetIds.forEach { insert.again(it, queued) }
         }
     }
 
@@ -128,16 +255,21 @@ internal class Changes(
         database.look { connection ->
             connection
                 .query(
-                    "SELECT id, command_id, field, value FROM changes WHERE sent_before_sync IS NULL ORDER BY id LIMIT 1",
+                    """
+                    SELECT id, command_id, field, value, album_id, name FROM changes
+                    WHERE sent_before_sync IS NULL ORDER BY id LIMIT 1
+                    """,
                 ) { row ->
                     val id = row.getLong(0)
                     val field = row.getText(2)
-                    val value = row.getLong(3) == 1L
                     QueuedChange(
-                        id,
-                        row.getText(1),
-                        Change.entries.first { it.field == field && it.value == value },
-                        assetsOf(connection, id),
+                        id = id,
+                        commandId = row.getText(1),
+                        field = Field.entries.first { it.text == field },
+                        value = row.getLong(3) == 1L,
+                        album = row.textOrNull(4),
+                        name = row.textOrNull(5),
+                        assetIds = assetsOf(connection, id),
                     )
                 }.firstOrNull()
         }
@@ -158,9 +290,72 @@ internal class Changes(
     fun sent(id: Long) =
         database.write { it.run("UPDATE changes SET sent_before_sync = ? WHERE id = ?", syncs + 1, id) }
 
-    /** Undoes a change the server refused. The changes after it keep their effect. */
-    fun refused(id: Long) = database.write { drop(it, listOf(id)) }
+    /**
+     * Undoes a [change] the server refused with [code], and says what to tell the user, if anything. The changes after
+     * it keep their effect, except those to an album that is gone. Of assets on their way into an album only the
+     * [refused] ones are left out, and the change goes again without them.
+     */
+    fun refused(
+        change: QueuedChange,
+        code: String,
+        refused: List<String> = emptyList(),
+    ): RefusedChange? {
+        if (change.isDoneAccordingTo(code)) {
+            sent(change.id)
+            return null
+        }
+        return database.write { connection ->
+            val left = change.assetIds - refused.toSet()
+            val leavesOut = change.field == Field.ALBUM_ENTRY && left.isNotEmpty() && left.size < change.assetIds.size
+            // What became of an album the user deleted since no longer matters.
+            val told = change.album == null || !isDeletedAfter(connection, change)
+            val name = change.album?.let { readAlbumName(connection, it) }
+            when {
+                change.album != null && change.takesAllWith(code) -> {
+                    drop(
+                        connection,
+                        connection.query("SELECT id FROM changes WHERE album_id = ?", change.album) { it.getLong(0) },
+                    )
+                }
+
+                leavesOut -> {
+                    connection.prepare("DELETE FROM change_assets WHERE change_id = ? AND asset_id = ?").use { leave ->
+                        refused.forEach { leave.again(change.id, it) }
+                    }
+                }
+
+                else -> {
+                    drop(connection, listOf(change.id))
+                }
+            }
+            val leftOut = if (leavesOut && name != null) LeftOut(name, change.assetIds.size - left.size) else null
+            if (told) RefusedChange(code, leftOut) else null
+        }
+    }
+
+    private fun isDeletedAfter(
+        connection: SQLiteConnection,
+        change: QueuedChange,
+    ): Boolean =
+        connection
+            .query(
+                "SELECT 1 FROM changes WHERE album_id = ? AND field = ? AND value = 0 AND id > ?",
+                change.album,
+                Field.ALBUM.text,
+                change.id,
+            ) { }
+            .isNotEmpty()
 }
+
+/** Whether no change to the album can succeed any more: there is none, or it could not be made. */
+private fun QueuedChange.takesAllWith(code: String) = code == "album_not_found" || (field == Field.ALBUM && value)
+
+/**
+ * Whether the server refuses because it is so already: someone else deleted the album too, or it made the album when the
+ * command first arrived and has forgotten that since.
+ */
+private fun QueuedChange.isDoneAccordingTo(code: String) =
+    field == Field.ALBUM && code == if (value) "album_exists" else "album_not_found"
 
 private fun assetsOf(
     connection: SQLiteConnection,
@@ -198,7 +393,7 @@ internal class Overlay(
     private val statement =
         connection.prepare(
             "UPDATE assets SET " +
-                listOf("favourite", "archived", "trashed").joinToString {
+                listOf(Field.FAVOURITE, Field.ARCHIVED, Field.TRASHED).map { it.text }.joinToString {
                     """
                     $it = coalesce(
                         (SELECT c.value FROM change_assets a JOIN changes c ON c.id = a.change_id

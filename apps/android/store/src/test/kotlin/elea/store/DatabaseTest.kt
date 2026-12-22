@@ -32,6 +32,37 @@ class DatabaseTest {
     }
 
     @Test
+    fun `a store from before albums could be changed keeps its rows and its queue`() {
+        Database(file, MIGRATIONS.take(1)).use { old ->
+            Mirror(old).apply(
+                parsed(page(assets = listOf(asset(1)), albums = listOf(album(9)), albumAssets = listOf(entry(9, 1)))),
+                sync = 1,
+            )
+            old.write {
+                it.execSQL("INSERT INTO changes (command_id, field, value) VALUES ('c1', 'favourite', 1)")
+                it.run("INSERT INTO change_assets VALUES (?, 1)", id(1))
+                it.execSQL("UPDATE assets SET favourite = 1")
+            }
+        }
+
+        Database(file).use { database ->
+            val album = database.look(::readAlbums).single()
+            assertEquals(Triple(id(9), "Trip", 1), Triple(album.id, album.name, album.count))
+            val changes = Changes(database)
+            val waiting = checkNotNull(changes.next())
+            assertEquals("c1", waiting.commandId)
+            assertEquals(
+                """{"type":"setFavourite","favourite":true,"assetIds":["${id(1)}"]}""",
+                waiting.command().toString(),
+            )
+
+            changes.enqueue(listOf(AlbumChange.Rename(id(9), "Lisbon")))
+            changes.sent(waiting.id)
+            assertEquals("Lisbon", checkNotNull(changes.next()).name)
+        }
+    }
+
+    @Test
     fun `runs only the migrations it has not had`() {
         val first = "CREATE TABLE numbers (n INTEGER); INSERT INTO numbers VALUES (1)"
         Database(file, listOf(first)).close()

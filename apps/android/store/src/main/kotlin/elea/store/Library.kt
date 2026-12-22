@@ -7,6 +7,7 @@ import elea.core.ApiException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -100,11 +101,17 @@ public class Library private constructor(
     }
 
     /** What [view] shows, and again whenever that may have changed. */
-    public fun timeline(view: TimelineView): Flow<Timeline> =
+    public fun timeline(view: TimelineView): Flow<Timeline> = following { readTimeline(it, view) }
+
+    /** The user's albums, the newest first, and again whenever something about them changed. */
+    public fun albums(): Flow<List<Album>> = following(::readAlbums).distinctUntilChanged()
+
+    /** What [read] finds, and again whenever that may have changed. */
+    private fun <T> following(read: (SQLiteConnection) -> T): Flow<T> =
         revision
             .transform {
                 val started = TimeSource.Monotonic.markNow()
-                emit(database.scan { connection -> readTimeline(connection, view) })
+                emit(database.scan(read))
                 // A first sync changes the store many times a second, and a large timeline takes a while to read.
                 delay(maxOf(LEAST_PAUSE, started.elapsedNow() * 2))
             }.flowOn(Dispatchers.IO)
@@ -237,17 +244,27 @@ public class Library private constructor(
         change: Change,
         keys: LongArray,
     ) {
-        withContext(Dispatchers.IO) {
-            try {
-                if (!changes.enqueue(change, keys)) return@withContext
-            } catch (_: SQLiteException) {
-                refusals.send(RefusedChange(change, code = null))
-                return@withContext
-            }
-            changed()
-            outbox.trySend(Unit)
-        }
+        enqueue { changes.enqueue(change, keys) }
     }
+
+    /** Changes albums, all or none, as [change] does assets. Says whether the phone could keep it, else [refused] does. */
+    public suspend fun change(albumChanges: List<AlbumChange>): Boolean = enqueue { changes.enqueue(albumChanges) }
+
+    /** Runs [change], which says whether it changed anything, to its end, also when whoever asked for it is gone. */
+    private suspend fun enqueue(change: () -> Boolean): Boolean =
+        scope
+            .async {
+                try {
+                    if (change()) {
+                        changed()
+                        outbox.trySend(Unit)
+                    }
+                    true
+                } catch (_: SQLiteException) {
+                    refusals.send(RefusedChange(code = null))
+                    false
+                }
+            }.await()
 
     private fun changed() {
         mutableStatus.update { it.copy(waiting = changes.waiting()) }
@@ -278,17 +295,17 @@ public class Library private constructor(
         val request =
             buildJsonObject {
                 put("id", next.commandId)
-                put("command", next.change.command(next.assetIds))
+                put("command", next.command())
             }
         try {
             api.send<JsonObject, JsonObject>("POST", "api/commands", request)
             changes.sent(next.id)
             mutableStatus.update { it.copy(waiting = changes.waiting()) }
         } catch (e: ApiException) {
-            if (e.passes()) throw e
-            changes.refused(next.id)
+            if (e !is ApiException.Refused || e.passes()) throw e
+            val refused = changes.refused(next, e.code, e.assetIds)
             changed()
-            refusals.send(RefusedChange(next.change, (e as? ApiException.Refused)?.code))
+            refused?.let { refusals.send(it) }
         }
         // Brings what the server made of it, after which the change is no longer needed.
         if (status.value.waiting == 0) scope.launch { refresh() }

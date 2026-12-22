@@ -2,8 +2,11 @@ package elea.store
 
 import elea.core.ApiClient
 import elea.core.ApiException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -77,6 +80,8 @@ class ChangesTest {
 
     private fun next() = checkNotNull(changes.next())
 
+    private fun refuse() = checkNotNull(changes.refused(next(), "assets_not_found")).code
+
     @Test
     fun `a change shows at once and waits for the server`() {
         sync(asset(1), asset(2, favourite = true), asset(3))
@@ -105,14 +110,14 @@ class ChangesTest {
         assertEquals(emptyList<Int>(), shown("trashed"))
 
         val first = next()
-        assertEquals(Change.TRASH, first.change)
+        assertEquals(Field.TRASHED to true, first.field to first.value)
         assertEquals(7, UUID.fromString(first.commandId).version())
 
         changes = Changes(database)
         assertEquals("the same after a restart", first.commandId, next().commandId)
         changes.sent(first.id)
         val second = next()
-        assertEquals(Change.RESTORE, second.change)
+        assertEquals(Field.TRASHED to false, second.field to second.value)
         assertNotEquals(first.commandId, second.commandId)
     }
 
@@ -133,11 +138,11 @@ class ChangesTest {
         changes.enqueue(Change.FAVOURITE, keys(1, 2))
         changes.enqueue(Change.ARCHIVE, keys(1))
 
-        changes.refused(next().id)
+        refuse()
 
         assertEquals(emptyList<Int>(), shown("favourite"))
         assertEquals(listOf(1, 2), shown("archived"))
-        assertEquals(Change.ARCHIVE, next().change)
+        assertEquals(Field.ARCHIVED, next().field)
     }
 
     @Test
@@ -146,7 +151,7 @@ class ChangesTest {
         changes.enqueue(Change.FAVOURITE, keys(1))
         sync(asset(1, favourite = true))
 
-        changes.refused(next().id)
+        refuse()
 
         assertEquals(listOf(1), shown("favourite"))
     }
@@ -157,9 +162,9 @@ class ChangesTest {
         changes.enqueue(Change.FAVOURITE, keys(1))
         changes.enqueue(Change.UNFAVOURITE, keys(1))
         assertEquals(emptyList<Int>(), shown("favourite"))
-        changes.refused(next().id)
+        refuse()
         assertEquals(emptyList<Int>(), shown("favourite"))
-        changes.refused(next().id)
+        refuse()
         assertEquals(emptyList<Int>(), shown("favourite"))
     }
 
@@ -254,7 +259,7 @@ class SendingTest {
     @After
     fun stop() = server.close()
 
-    private fun test(block: suspend (Library) -> Unit) =
+    private fun test(block: suspend CoroutineScope.(Library) -> Unit) =
         runBlocking {
             Library.open(folder.root, cache, ME, ApiClient(OkHttpClient(), server.url("/"), "secret")).use {
                 withTimeout(20.seconds) { block(it) }
@@ -354,12 +359,51 @@ class SendingTest {
             answer = refusal(409, "asset_trashed")
             library.change(Change.FAVOURITE, library.all())
 
-            val refused = library.refused.first()
-            assertEquals(Change.FAVOURITE, refused.change)
-            assertEquals("asset_trashed", refused.code)
+            assertEquals("asset_trashed", library.refused.first().code)
             assertEquals(0, library.favourites())
             assertEquals(0, library.status.value.waiting)
             assertEquals(1, received.size)
+        }
+
+    @Test
+    fun `an album made offline reaches the server in order, and what it refuses is left out`() {
+        val made = AlbumChange.Create("Summer")
+        test { library ->
+            library.refresh()
+            answer = { MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build() }
+            assertTrue(library.change(listOf(made, AlbumChange.Add(made.album, library.all()))))
+            library.status.first { it.problem == Problem.OFFLINE }
+            assertEquals(listOf("Summer" to 2), library.albums().first().map { it.name to it.count })
+            library.change(listOf(AlbumChange.Rename(made.album, "Lisbon")))
+        }
+        received.clear()
+        val trashed = refusal(409, "asset_trashed")
+        answer = { if (received.size == 2) trashed() else MockResponse.Builder().body("{}").build() }
+        test { library ->
+            assertEquals(LeftOut("Lisbon", 1), library.refused.first().leftOut)
+            library.sent()
+            assertEquals(listOf("Lisbon" to 1), library.albums().first().map { it.name to it.count })
+        }
+        assertEquals(
+            listOf("createAlbum", "addToAlbum", "addToAlbum", "renameAlbum"),
+            received.map {
+                it
+                    .getValue("command")
+                    .jsonObject
+                    .getValue("type")
+                    .jsonPrimitive.content
+            },
+        )
+        assertEquals("the same change, without what was refused", received[1]["id"], received[2]["id"])
+    }
+
+    @Test
+    fun `a page that closes does not take its change along`() =
+        test { library ->
+            library.refresh()
+            val page = launch(start = CoroutineStart.UNDISPATCHED) { library.change(listOf(AlbumChange.Create("A"))) }
+            page.cancel()
+            library.albums().first { it.isNotEmpty() }
         }
 
     @Test
