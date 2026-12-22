@@ -179,11 +179,34 @@ public class Library private constructor(
     /** What [ask] gets for something the user opened; null when the server says there is no such thing. */
     private suspend fun <T : Any> unlessMissing(ask: suspend () -> T): T? =
         try {
+            answered(ask)
+        } catch (e: ApiException.Refused) {
+            if (e.status == 404) null else throw e
+        }
+
+    /** What [ask] gets for something the user opened, which may also show that the device was signed out. */
+    private suspend fun <T> answered(ask: suspend () -> T): T =
+        try {
             ask()
         } catch (e: ApiException.Refused) {
             if (e.code == "unauthenticated") report(e)
-            if (e.status == 404) null else throw e
+            throw e
         }
+
+    /** The links to an album, the newest first. The phone keeps none, so all about them needs the server. */
+    public suspend fun albumLinks(album: String): List<AlbumLink> = answered { api.albumLinks(album) }
+
+    /** Makes a link to an album and answers with its address, which nobody can look up later. */
+    public suspend fun createAlbumLink(
+        album: String,
+        link: NewAlbumLink,
+    ): String = answered { api.createAlbumLink(album, link) }
+
+    /** Ends a link for good, also for those who opened it before. */
+    public suspend fun revokeAlbumLink(
+        album: String,
+        link: String,
+    ): Unit = answered { api.revokeAlbumLink(album, link) }
 
     /** Asks the server for what the files of an asset say beyond what is synced; null when it has no such asset. */
     public suspend fun metadata(key: Long): Metadata? {
