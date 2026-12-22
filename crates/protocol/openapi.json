@@ -4091,6 +4091,47 @@
           }
         ]
       }
+    },
+    "/api/users": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "list_user_names",
+        "responses": {
+          "200": {
+            "description": "Every enabled user by name, such as for inviting them into the shared library; ordered by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LibraryMember"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
     }
   },
   "components": {

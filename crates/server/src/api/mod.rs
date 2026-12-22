@@ -36,6 +36,7 @@ mod sync;
 mod timeline;
 mod trash;
 mod uploads;
+mod users;
 mod video;
 mod web;
 
@@ -92,6 +93,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(devices::create))
         .routes(routes!(me::show))
         .routes(routes!(me::change_password))
+        .routes(routes!(users::list))
         .routes(routes!(contribution_rules::show, contribution_rules::replace))
         .routes(routes!(devices::list))
         .routes(routes!(devices::revoke))

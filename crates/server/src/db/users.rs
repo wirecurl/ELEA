@@ -1,4 +1,4 @@
-use elea_protocol::{Me, User};
+use elea_protocol::{LibraryMember, Me, User};
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
@@ -100,6 +100,13 @@ fn user(row: &Row<'_>) -> rusqlite::Result<User> {
         disabled: row.get(4)?,
         created_at: time(row, 5)?,
     })
+}
+
+/// Every enabled account by name, ordered by name.
+pub fn names(conn: &Connection) -> rusqlite::Result<Vec<LibraryMember>> {
+    let mut statement =
+        conn.prepare("SELECT id, name FROM users WHERE disabled_at IS NULL ORDER BY name COLLATE NOCASE, id")?;
+    statement.query_map([], |row| Ok(LibraryMember { id: uuid(row, 0)?, name: row.get(1)? }))?.collect()
 }
 
 /// Every account, oldest first.
