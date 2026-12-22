@@ -1,7 +1,7 @@
 # Desktop app
 
-The desktop app (`apps/linux`) came over from Elea's predecessor, a native desktop client for Immich. It reads an
-Immich account today; Elea's server becomes its second backend. Linux comes first.
+The desktop app (`apps/linux`) came over from Elea's predecessor, a native desktop client for Immich. It signs in
+to an Elea server or to Immich; one account at a time. Linux comes first.
 
 Goal: a library of 100,000 assets and more that opens instantly, scrolls and zooms without a dropped frame, works
 offline from a local copy and never loses a change.
@@ -9,12 +9,13 @@ offline from a local copy and never loses a change.
 ## Architecture
 
 ```
-                 Immich server (HTTPS, API key)
-                               │
-  ┌────────────────────────────▼─────────────────────────────┐
+      Elea server (device token)    Immich server (API key)
+                    │                         │
+  ┌─────────────────▼─────────────────────────▼──────────────┐
   │ crates/library (Rust)                                    │
-  │  sync · store (SQLite, WAL) · media cache · changes ·    │
-  │  search                                                  │
+  │  backend (Elea or Immich) · sync · store (SQLite, WAL) · │
+  │  media cache · changes · search                          │
+  │ crates/protocol: Elea API types                          │
   │ crates/immich: typed API client, read-only guard         │
   └──────────────┬───────────────────────────────────────────┘
                  │ crates/bridge (cxx)
@@ -35,17 +36,45 @@ offline from a local copy and never loses a change.
 
 ## Server access
 
-- The API key is stored in the Secret Service under `application=elea`, never in a file or a log.
-- Requests carry the key in `x-api-key`. User-configured addresses are validated: `https` unless the host is
-  local, no redirects to other hosts.
+- **Elea.** Signing in sends the username and password once to `POST /api/auth/device`, with the host name as the
+  device name and platform `linux`. The device token that comes back is kept; the password is not. Requests carry
+  the token as `Authorization: Bearer`. Signing out revokes the device (`DELETE /api/devices/{id}`) before anything
+  local is removed, so it needs the server; a device the server signed out already needs nothing.
+- **Signed out by the server.** A `401` at any time (the device was revoked from another client, or the user
+  disabled) marks the account as signed out: syncing and sending stop, and the app asks to sign in again with the
+  server and username filled in. The local copy and the queued changes stay; signing in again as the same user
+  continues with them, signing in as someone else replaces them.
+- **Immich.** Requests carry the API key in `x-api-key`.
+- The token or key is stored in the Secret Service under `application=elea`, never in a file or a log.
+- User-configured addresses are validated: `https` unless the host is local, no redirects to other hosts. A
+  certificate that is not trusted, or plain HTTP at an `https` address, is reported as such.
 - **Read-only accounts.** An account can be marked read-only. The client then refuses every request that is not
   a `GET` or a search before it is sent, and every action that would change the server is disabled in the UI
   with an explanation.
 
 ## Sync
 
-The store mirrors what the account can see: assets with their metadata, albums and their assets, people,
-memories and map positions.
+The store mirrors what the account can see.
+
+### Elea
+
+The store holds the users, the user's libraries with their members, stacks, assets with their resources, albums
+and album entries, as `GET /api/sync` delivers them (see [Concept](concept.md#sync)).
+
+- Pages of 500 rows. Each page is applied in one transaction: its tombstones, then its rows, then its cursor, so a
+  sync that stops goes on from the last page applied. A page may hold no rows and only move the cursor.
+- **Resync.** `410 resync_required` starts over without a cursor. The local rows stay until the last page, which
+  removes what the pages did not bring again, so the timeline never empties in between.
+- **Events.** `GET /api/events` is followed while the account is signed in; each `change` event starts a sync, and
+  one asked for while a sync runs runs after it. The stream is opened again whenever it ends, after 2, 4, 8 … up to
+  300 seconds while it keeps failing. A `401` ends it and signs the account out.
+- Albums count only what the store shows, so their counts, covers and dates are computed locally.
+- Stacks are stored; the timeline shows every asset of a stack for now.
+- Search, people, faces, places and memories are Immich features; on an Elea account they stay empty.
+
+### Immich
+
+The store holds assets with their metadata, albums and their assets, people, memories and map positions.
 
 - **Refresh by time bucket.** `GET /timeline/buckets` returns the number of assets per month;
   `GET /timeline/bucket` returns one month as compact columns. A refresh refetches months whose count or content
@@ -55,11 +84,17 @@ memories and map positions.
 
 ## Changes
 
-- Every change (favourite, archive, trash, restore, album edits, description) is written to a persistent queue
+- Every change (favourite, archive, trash, restore, delete for good, album edits, description) is written to a persistent queue
   and applied to the store optimistically in the same transaction. The queue is sent in order with retries; a
   permanent failure reverts the local change and shows an error. A refresh applies the changes the server did
   not have when it began again on top, so the store never jumps back.
-- "Empty Trash" deletes the assets the user saw in the trash, not what lands there before the change is sent.
+- **Elea commands.** A change goes to `POST /api/commands` under a UUIDv7 that is stored with the queued change
+  before it is first sent, so a retry after a crash or a lost answer is applied once. A change of more than 1,000
+  assets is queued as several commands. The server applies a command to all its assets or none: a refusal
+  (`409 asset_trashed`, `403 delete_forbidden`, `409 command_conflict` and the like) undoes the change locally and
+  says why; it is not sent again. Offline, `5xx` and `429` keep it waiting.
+- "Empty Trash" deletes the assets the user saw in the trash, not what lands there before the change is sent. On
+  Elea that is what the user may delete: their own, and in the shared library what they added.
 - Nothing is deleted permanently except through "Empty Trash" or "Delete Permanently", confirmed by the user. A
   server without a trash deletes trashed assets at its next cleanup; there "Delete" asks first.
 
@@ -69,9 +104,22 @@ memories and map positions.
 - Thumbnails and previews are cached on disk by asset id with a size limit and least-recently-used eviction, and
   decoded off the UI thread in Rust.
 - Requests are prioritised by visibility; requests for cells that left the viewport are dropped.
-- Originals are downloaded on demand for export.
-- Video plays through Qt Multimedia, which cannot send the API key: a server on the loopback interface adds it
-  and forwards byte ranges, guarded by a random token.
+- Originals are downloaded on demand for export; on Elea the asset's primary resource.
+- Video plays through Qt Multimedia, which cannot send the key or token: a server on the loopback interface adds it
+  and forwards byte ranges, guarded by a random token. On Elea it asks for `/api/assets/{id}/video` with the codecs
+  Qt Multimedia decodes on this computer, and waits while the server answers `202` for a transcode, as long as
+  `Retry-After` says, for at most 10 minutes.
+- A thumbnail the server has not made yet is asked for again when the library next changes.
+
+## Libraries
+
+On an Elea server the user has a personal library and may be a member of the shared library.
+
+- Timelines show both by default. With a shared library the header offers **Both Libraries**, **Personal Library**
+  and **Shared Library**; the choice holds for the session. Albums, people and memories show what they hold.
+- Both together show a personal asset once: it is left out while an asset of the shared library that is not
+  archived or in the trash holds a file with the same SHA-256 as the personal asset's primary resource.
+- The info panel names the library and, in the shared library, who added the asset.
 
 ## Design
 

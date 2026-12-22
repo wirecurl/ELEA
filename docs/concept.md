@@ -299,9 +299,10 @@ Clients keep a full local store and read only from it; the server is the source 
 
 ## Clients
 
-- **Desktop:** the Qt app (`apps/linux`) and its local library (`crates/library`) moved over and get the
-  server as a second backend next to Immich. Store, media cache and timeline stay as they are; their design,
-  the timeline and the performance targets are in [Desktop app](desktop.md).
+- **Desktop:** the Qt app (`apps/linux`) and its local library (`crates/library`) moved over and have the
+  server as a second backend next to Immich, signed in with a device token. Store, media cache and timeline stay
+  as they are; how the app syncs, sends commands and shows both libraries, its design and the performance targets
+  are in [Desktop app](desktop.md).
 - **iOS:** a native SwiftUI app, a full gallery for local and server photos, with the PhotoKit
   background upload extension, which an upload probe on an iPhone with iCloud Photos validated.
 - **Android:** a native Kotlin and Compose app, also a full gallery, with the probe's JobScheduler
