@@ -1,0 +1,26 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import Elea
+
+// What the shell needs to know about the page on top of its stack.
+FocusScope {
+    required property string title
+    // A photo fills the window; the shell's chrome steps aside.
+    property bool viewing: false
+    // Photos are being picked for an action; the dock steps aside for the page's actions.
+    property bool picking: false
+    property color ground: Theme.plainGround
+    // The timeline the dock zooms, if the page has one.
+    property Timeline timeline: null
+    // Only the page on top takes keys; one below keeps its state, such as an open photo, and the
+    // same shortcut in two pages would fire in neither.
+    readonly property bool current: StackView.status === StackView.Active
+
+    // Opens a part of the library as a timeline.
+    signal opened(int scope, string id, string title)
+
+    // Steps back within the page, such as out of a photo; false if there is nothing to step out of.
+    function stepBack(): bool {
+        return false
+    }
+}

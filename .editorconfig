@@ -10,3 +10,6 @@ indent_size = 2
 
 [*.rs]
 indent_size = 4
+
+[{apps/linux/**,crates/bridge/include/**}]
+indent_size = 4

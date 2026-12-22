@@ -1,0 +1,43 @@
+import QtQuick
+import QtQuick.Controls.Basic
+
+// A round tool button with an icon and an optional label.
+ToolButton {
+    id: control
+
+    property string iconName
+    property color color: Theme.text
+    property color fill: "transparent"
+    property color hoverFill: Theme.controlHover
+    property string tip
+    readonly property color shownColor: enabled ? color : Qt.rgba(color.r, color.g, color.b, 0.35)
+
+    implicitHeight: 40
+    leftPadding: text !== "" ? 14 : 10
+    rightPadding: text !== "" ? 16 : 10
+    hoverEnabled: true
+    focusPolicy: Qt.TabFocus
+    display: text !== "" ? AbstractButton.TextBesideIcon : AbstractButton.IconOnly
+    icon.source: iconName !== "" ? Theme.icon(iconName) : ""
+    icon.color: shownColor
+    icon.width: 19
+    icon.height: 19
+    spacing: 8
+    font.pixelSize: 14
+    font.weight: Font.Medium
+    palette.buttonText: shownColor
+    Accessible.name: tip !== "" ? tip : text
+
+    ToolTip.text: tip
+    ToolTip.visible: tip !== "" && hovered
+    ToolTip.delay: 700
+
+    background: Rectangle {
+        implicitWidth: control.implicitHeight
+        radius: height / 2
+        color: control.down ? Qt.lighter(control.hoverFill, 1.4) : control.hovered ? control.hoverFill : control.fill
+        border.width: control.visualFocus ? 2 : 0
+        border.color: Theme.accent
+        Behavior on color { ColorAnimation { duration: 120 } }
+    }
+}

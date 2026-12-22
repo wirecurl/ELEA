@@ -1,0 +1,1054 @@
+pragma ComponentBehavior: Bound
+import QtCore
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Dialogs
+import QtMultimedia
+import Elea
+
+// A part of the library as one timeline on a ground that takes on the colours of whatever is in
+// view. Months are separated by room and a heading, and the header names the month at the top;
+// close up, months become mosaics.
+LibraryPage {
+    id: root
+
+    property alias scope: libraryAssets.scope
+    property alias scopeId: libraryAssets.scopeId
+    // Shown on the back button; empty for the first page of a section.
+    property string backTitle
+    // The blurred scene behind the frosted buttons, and what it was captured from.
+    required property Item blurSource
+    required property Item backdrop
+    readonly property color frostTint: Qt.rgba(ground.r, ground.g, ground.b, 0.62)
+    // Height of the title at the bottom of a month heading; the room above it separates months.
+    readonly property real headingTitleHeight: 70
+    // The month at the top edge, named in the header once its own heading has scrolled beneath it.
+    readonly property int topMonth: libraryAssets.count > 0 && timelineView.sections !== Timeline.None
+                                    && timelineView.columns <= timelineView.sectionsUpTo
+                                    ? libraryAssets.sectionStart(timelineView.topIndex, Assets.Month) : -1
+    readonly property bool monthInHeader: {
+        if (topMonth < 0 || period !== TimelinePage.AllPhotos)
+            return false
+        for (const heading of timelineView.headers) {
+            if (heading.index === topMonth)
+                return heading.y + timelineView.headerHeight - 16 < Theme.headerHeight + 8
+        }
+        return true
+    }
+    // In the viewer the chrome steps aside while the pointer rests.
+    property bool chromeVisible: true
+    // The info panel beside the photo; it stays open from one photo to the next.
+    property bool infoShown: false
+
+    // Like Apple Photos, the whole library can be browsed by year and by month as well.
+    enum Period { Years, Months, AllPhotos }
+    property int period: TimelinePage.AllPhotos
+    readonly property bool periodsAvailable: root.scope === Assets.Library && root.backTitle === ""
+    // The photo whose year or month the cards show, and where all photos open again.
+    property int periodFocus: 0
+
+    readonly property bool canChange: !Library.readOnly
+    readonly property bool inTrash: root.scope === Assets.Trash
+    readonly property bool inArchive: root.scope === Assets.Archive
+    readonly property bool inAlbum: root.scope === Assets.Album
+    // A reload is when favourites change, so reading the count ties this to it.
+    readonly property bool viewedFavorite: libraryAssets.count > 0 && viewer.index >= 0 && libraryAssets.isFavorite(viewer.index)
+
+    signal back()
+
+    function stepBack(): bool {
+        if (viewer.active) {
+            viewer.close()
+            return true
+        }
+        if (picked.active) {
+            picked.active = false
+            return true
+        }
+        return false
+    }
+
+    // What an action applies to, as {keys, picked}: the photo in the viewer, or else what is picked.
+    // Untyped: QML has no type for the 64-bit keys, and list<real> drops them.
+    function target() {
+        return viewer.active ? { keys: [libraryAssets.assetKey(viewer.index)], picked: false }
+                             : { keys: picked.keys(), picked: true }
+    }
+
+    // Picking ends once something is done with the picked photos.
+    function finish(target) {
+        if (target.picked)
+            picked.active = false
+    }
+
+    function allFavorite(keys): bool {
+        if (keys.length === 0)
+            return false
+        for (let i = 0; i < keys.length; ++i) {
+            if (!libraryAssets.isFavorite(libraryAssets.indexOfKey(keys[i])))
+                return false
+        }
+        return true
+    }
+
+    function toggleFavorite(target = root.target()) {
+        Library.setFavorite(target.keys, !root.allFavorite(target.keys))
+    }
+
+    // To the trash; out of it, or where the server keeps none, for good once confirmed.
+    function remove(target = root.target()) {
+        if (target.keys.length === 0)
+            return
+        if (root.inTrash || !Library.keepsTrash) {
+            deleteDialog.target = target
+            deleteDialog.open()
+            return
+        }
+        Library.trash(target.keys)
+        root.finish(target)
+    }
+
+    function restore(target = root.target()) {
+        Library.restore(target.keys)
+        root.finish(target)
+    }
+
+    function toggleArchived(target = root.target()) {
+        Library.setArchived(target.keys, !root.inArchive)
+        root.finish(target)
+    }
+
+    function addToAlbum(id: string, target = root.target()) {
+        Library.addToAlbum(id, target.keys)
+        root.finish(target)
+    }
+
+    function removeFromAlbum(target = root.target()) {
+        Library.removeFromAlbum(root.scopeId, target.keys)
+        root.finish(target)
+    }
+
+    function exportOriginal(index = viewer.index) {
+        exportDialog.key = libraryAssets.assetKey(index)
+        exportDialog.open()
+    }
+
+    function showPeriod(period, index) {
+        if (period === root.period)
+            return
+        root.periodFocus = index
+        root.period = period
+        if (period === TimelinePage.AllPhotos)
+            // The month starts at the top with its title and without the room above it.
+            timelineView.scrollToIndex(index, root.headingTitleHeight)
+    }
+
+    timeline: root.period === TimelinePage.AllPhotos ? timelineView : null
+    viewing: viewer.active
+    picking: picked.active
+    onPeriodChanged: picked.active = false
+    ground: Theme.ground(timelineView.ambientColor)
+
+    Assets {
+        id: libraryAssets
+        library: Library
+    }
+
+    Selection {
+        id: picked
+        assets: libraryAssets
+    }
+
+    ConfirmDialog {
+        id: deleteDialog
+        // Untyped for the same reason as target().
+        property var target: ({ keys: [], picked: false })
+        title: qsTr("Delete %Ln item(s) permanently?", "", target.keys.length)
+        text: root.inTrash
+              ? qsTr("The item(s) will be removed from the server and from every album. This can’t be undone.", "", target.keys.length)
+              : qsTr("This server keeps no trash, so the item(s) will be removed from the server and from every album for good. This can’t be undone.", "", target.keys.length)
+        acceptText: qsTr("Delete")
+        destructive: true
+        onAccepted: {
+            Library.deletePermanently(target.keys)
+            root.finish(target)
+        }
+    }
+
+    ConfirmDialog {
+        id: emptyTrashDialog
+        title: qsTr("Empty the Trash?")
+        text: qsTr("%Ln item(s) will be removed from the server for good. This can’t be undone.", "", libraryAssets.count)
+        acceptText: qsTr("Empty Trash")
+        destructive: true
+        onAccepted: Library.emptyTrash()
+    }
+
+    Exporter {
+        id: exporter
+        library: Library
+        onStatusChanged: if (status === Exporter.Done || status === Exporter.Failed) exportNoticeTimer.restart()
+    }
+
+    AppSettings {
+        id: exportSettings
+        category: "export"
+        property url folder: StandardPaths.writableLocation(StandardPaths.PicturesLocation)
+    }
+
+    FolderDialog {
+        id: exportDialog
+        property real key: -1
+        title: qsTr("Export Original")
+        acceptLabel: qsTr("Export")
+        currentFolder: exportSettings.folder
+        onAccepted: {
+            exportSettings.folder = selectedFolder
+            exporter.exportOriginal(key, selectedFolder)
+        }
+    }
+
+    Timer {
+        id: exportNoticeTimer
+        interval: 6000
+    }
+
+    ContentSearch {
+        id: contentSearch
+        library: Library
+        query: root.scope === Assets.Search ? root.scopeId : ""
+        onFound: libraryAssets.reload()
+    }
+
+    Item {
+        anchors.fill: parent
+
+        Rectangle {
+            anchors.fill: parent
+            color: root.ground
+        }
+
+        Timeline {
+            id: timelineView
+            objectName: "timeline"
+            anchors.fill: parent
+            assets: libraryAssets
+            spacing: 2
+            zoomLevel: 3
+            sections: libraryAssets.chronological ? Timeline.Month : Timeline.None
+            sectionsUpTo: 18
+            headerHeight: 116
+            mosaicUpTo: 8
+            markDays: libraryAssets.chronological
+            leftInset: Theme.margin
+            rightInset: Theme.margin
+            topInset: Theme.headerHeight
+            bottomInset: 220
+            selectionColor: Theme.text
+            selection: picked
+            checkColor: Theme.accent
+            // Takes the keys back from the years and months when they close.
+            focus: root.period === TimelinePage.AllPhotos
+            activeFocusOnTab: true
+            enabled: !viewer.active
+            // Rendered once into a texture that both the screen and the frosted panels reuse.
+            layer.enabled: true
+            layer.smooth: true
+            onActivated: index => viewer.show(index)
+            onMenuRequested: (index, position) => photoMenu.show(index, position)
+        }
+
+        Viewer {
+            id: viewer
+            objectName: "viewer"
+            anchors.fill: parent
+            timeline: timelineView
+            rightInset: root.infoShown && viewer.active ? infoPanel.width + 2 * infoPanel.anchors.rightMargin : 0
+            onActiveChanged: {
+                root.chromeVisible = true
+                idle.stop()
+            }
+            Behavior on rightInset { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutCubic } }
+        }
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        enabled: viewer.active
+        hoverEnabled: true
+        acceptedButtons: Qt.NoButton
+        onPositionChanged: {
+            root.chromeVisible = true
+            idle.restart()
+        }
+        Timer {
+            id: idle
+            interval: 2200
+            onTriggered: root.chromeVisible = false
+        }
+    }
+
+    // Month headings in the flow of the timeline.
+    Repeater {
+        model: timelineView.headers
+
+        MonthHeading {
+            id: heading
+            required property var modelData
+            x: Theme.margin
+            y: heading.modelData.y
+            width: root.width - 2 * Theme.margin
+            height: timelineView.headerHeight
+            visible: !viewer.active
+            assets: libraryAssets
+            assetIndex: heading.modelData.index
+        }
+    }
+
+    // Above the cards of years and months, which come later.
+    HeaderGlass {
+        z: 1
+        width: parent.width
+        height: Theme.headerHeight
+        content: root.period === TimelinePage.AllPhotos ? timelineView : periodsPane
+        ground: root.ground
+        opacity: viewer.active ? 0 : 1
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+    }
+
+    Column {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: timelineView.contentBottom + 40
+        spacing: 4
+        visible: !viewer.active && libraryAssets.count > 0 && root.scope === Assets.Library && y < root.height
+
+        Label {
+            anchors.horizontalCenter: parent.horizontalCenter
+            readonly property int videos: libraryAssets.videoCount
+            readonly property int photos: libraryAssets.count - videos
+            text: qsTr("%Ln photo(s)", "", photos) + ", " + qsTr("%Ln video(s)", "", videos)
+            color: Theme.text
+            font.pixelSize: 15
+            font.weight: Font.Bold
+        }
+        Label {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: qsTr("Synced with %1").arg(Library.server.replace(/^https?:\/\//, "").replace(/\/api\/?$/, "").replace(/\/$/, ""))
+            color: Theme.secondaryText
+            font.pixelSize: 13
+        }
+    }
+
+    Column {
+        anchors.centerIn: parent
+        spacing: 10
+        visible: libraryAssets.count === 0 && !viewer.active && root.scope !== Assets.Search
+        width: Math.min(420, parent.width - 2 * Theme.margin)
+
+        BusyIndicator {
+            anchors.horizontalCenter: parent.horizontalCenter
+            running: Library.refreshing
+            visible: running
+        }
+        Label {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            text: Library.refreshing ? qsTr("Loading your library…") : root.scope === Assets.Library ? qsTr("No photos yet") : qsTr("Nothing here")
+            color: Theme.text
+            font.pixelSize: 20
+            font.weight: Font.Bold
+        }
+        Label {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            visible: !Library.refreshing
+            text: Library.problem !== Library.Problem.None
+                  ? Library.describe(Library.problem)
+                  : root.scope === Assets.Library ? qsTr("Photos and videos uploaded to Immich appear here.") : ""
+            color: Theme.secondaryText
+            font.pixelSize: 14
+        }
+    }
+
+    Column {
+        readonly property bool answered: contentSearch.status === ContentSearch.Ready
+                                         || contentSearch.status === ContentSearch.Failed
+
+        anchors.centerIn: parent
+        spacing: 10
+        visible: libraryAssets.count === 0 && !viewer.active && root.scope === Assets.Search
+        width: Math.min(420, parent.width - 2 * Theme.margin)
+
+        BusyIndicator {
+            anchors.horizontalCenter: parent.horizontalCenter
+            running: contentSearch.status === ContentSearch.Searching
+            visible: running
+        }
+        Label {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            visible: parent.answered
+            text: contentSearch.status === ContentSearch.Failed ? qsTr("Search is not available") : qsTr("No results")
+            color: Theme.text
+            font.pixelSize: 20
+            font.weight: Font.Bold
+        }
+        Label {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            visible: parent.answered
+            text: contentSearch.status === ContentSearch.Failed
+                  ? Library.describe(contentSearch.problem)
+                  : qsTr("Nothing in your library matches “%1”.").arg(root.scopeId)
+            color: Theme.secondaryText
+            font.pixelSize: 14
+        }
+    }
+
+    // The date on the first photo of each day.
+    Repeater {
+        id: days
+        // Converted once per change instead of once per label.
+        readonly property var entries: timelineView.dayMarks
+        model: 24
+
+        Item {
+            id: day
+            required property int index
+            readonly property var entry: days.entries[day.index]
+
+            visible: day.entry !== undefined && !viewer.active && day.entry.width >= 140
+                     && day.entry.y + 40 > timelineView.topInset
+            x: day.entry ? day.entry.x : 0
+            y: day.entry ? day.entry.y : 0
+            width: day.entry ? day.entry.width : 0
+            height: 88
+
+            // Keeps the label readable on bright or busy photos.
+            Rectangle {
+                anchors.fill: parent
+                gradient: Gradient {
+                    GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.55) }
+                    GradientStop { position: 1; color: "transparent" }
+                }
+            }
+
+            Column {
+                x: 12
+                y: 10
+                width: parent.width - 24
+                spacing: 1
+
+                Label {
+                    width: parent.width
+                    text: day.entry ? libraryAssets.dayText(day.entry.index) : ""
+                    elide: Text.ElideRight
+                    color: Theme.text
+                    style: Text.Raised
+                    styleColor: Qt.rgba(0, 0, 0, 0.35)
+                    font.pixelSize: 17
+                    font.weight: Font.Bold
+                }
+                Label {
+                    width: parent.width
+                    text: day.entry ? [libraryAssets.weekdayText(day.entry.index), libraryAssets.placesText(day.entry.index, Assets.Day)].filter(part => part !== "").join("  ·  ") : ""
+                    elide: Text.ElideRight
+                    color: Qt.rgba(1, 1, 1, 0.85)
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                }
+            }
+        }
+    }
+
+    Scrubber {
+        anchors.right: parent.right
+        y: timelineView.topInset
+        width: 94
+        reach: timelineView.rightInset
+        height: parent.height - y - timelineView.bottomInset
+        timeline: timelineView
+        autoHide: true
+        mutedColor: Qt.rgba(1, 1, 1, 0.72)
+        thumbColor: Theme.text
+        thumbTextColor: "#111111"
+        visible: !viewer.active && libraryAssets.count > 0
+    }
+
+    Rectangle {
+        id: periodsPane
+        anchors.fill: parent
+        visible: root.period !== TimelinePage.AllPhotos
+        color: root.ground
+
+        Loader {
+            anchors.fill: parent
+            active: root.period === TimelinePage.Years
+            focus: active
+            sourceComponent: PeriodsView {
+                assets: libraryAssets
+                span: Assets.Year
+                focus: true
+                Component.onCompleted: showPeriodOf(root.periodFocus)
+                onChosen: index => root.showPeriod(TimelinePage.Months, index)
+            }
+        }
+
+        Loader {
+            anchors.fill: parent
+            active: root.period === TimelinePage.Months
+            focus: active
+            sourceComponent: PeriodsView {
+                assets: libraryAssets
+                span: Assets.Month
+                focus: true
+                Component.onCompleted: showPeriodOf(root.periodFocus)
+                onChosen: index => root.showPeriod(TimelinePage.AllPhotos, index)
+            }
+        }
+    }
+
+    Item {
+        id: header
+        z: 2
+        width: parent.width
+        height: Theme.headerHeight
+        // Only the viewer hides its chrome; a timer left over from it must not hide the header.
+        opacity: !viewer.active || root.chromeVisible ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.slow } }
+
+        // Keeps the viewer's controls readable on bright photos.
+        Rectangle {
+            width: parent.width
+            height: 140
+            opacity: viewer.active ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.5) }
+                GradientStop { position: 1; color: "transparent" }
+            }
+        }
+
+        IconButton {
+            id: backButton
+            x: 16
+            anchors.verticalCenter: parent.verticalCenter
+            height: 44
+            visible: root.backTitle !== "" && !viewer.active
+            iconName: "back"
+            text: root.backTitle
+            onClicked: root.back()
+        }
+
+        PageTitle {
+            readonly property bool failed: Library.problem !== Library.Problem.None && !Library.refreshing
+
+            x: backButton.visible ? backButton.x + backButton.width + 12 : Theme.margin
+            anchors.verticalCenter: parent.verticalCenter
+            opacity: viewer.active ? 0 : 1
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+            title: root.title
+            detail: {
+                if (picked.active)
+                    return picked.count > 0 ? qsTr("%L1 selected").arg(picked.count) : qsTr("Select items")
+                if (Library.refreshing)
+                    return qsTr("Syncing…")
+                if (Library.problem === Library.Problem.Offline)
+                    return qsTr("Offline")
+                if (libraryAssets.count === 0)
+                    return ""
+                // Out of date order, no month stands for what is in view.
+                if (!libraryAssets.chronological)
+                    return qsTr("%Ln item(s)", "", libraryAssets.count)
+                return root.monthInHeader ? libraryAssets.dateText(root.topMonth, Assets.Month) : ""
+            }
+            detailColor: failed ? Theme.danger : Theme.secondaryText
+        }
+
+        Row {
+            x: 16
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 10
+            opacity: viewer.active ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
+                height: 44
+                iconName: "back"
+                text: root.title
+                onClicked: viewer.close()
+            }
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                Label {
+                    text: libraryAssets.longDateText(viewer.index)
+                    color: Theme.text
+                    font.pixelSize: 15
+                    font.weight: Font.Bold
+                }
+                Label {
+                    text: [libraryAssets.timeText(viewer.index), libraryAssets.place(viewer.index)].filter(part => part !== "").join("  ·  ")
+                    color: Qt.rgba(1, 1, 1, 0.7)
+                    font.pixelSize: 12
+                }
+            }
+        }
+
+        Row {
+            anchors.right: infoButton.left
+            anchors.rightMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4
+            opacity: viewer.active ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: Library.readOnly
+                rightPadding: 8
+                text: qsTr("Read-only")
+                color: Qt.rgba(1, 1, 1, 0.7)
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+            }
+            IconButton {
+                height: 44
+                visible: !root.inTrash
+                enabled: root.canChange
+                iconName: "heart"
+                color: root.viewedFavorite ? Theme.favorite : Theme.text
+                tip: root.viewedFavorite ? qsTr("Unfavorite") : qsTr("Favorite")
+                Accessible.checked: root.viewedFavorite
+                onClicked: root.toggleFavorite()
+            }
+            IconButton {
+                height: 44
+                visible: root.inTrash
+                enabled: root.canChange
+                text: qsTr("Restore")
+                onClicked: root.restore()
+            }
+            IconButton {
+                height: 44
+                enabled: root.canChange
+                iconName: "trash"
+                tip: root.inTrash ? qsTr("Delete Permanently…") : Library.keepsTrash ? qsTr("Delete") : qsTr("Delete…")
+                onClicked: root.remove()
+            }
+            IconButton {
+                height: 44
+                iconName: "export"
+                tip: qsTr("Export Original…")
+                enabled: exporter.status !== Exporter.Exporting
+                onClicked: root.exportOriginal()
+            }
+        }
+
+        Row {
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.margin + Theme.accountSpace
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 8
+            opacity: viewer.active ? 0 : 1
+            visible: opacity > 0 && root.period === TimelinePage.AllPhotos && libraryAssets.count > 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.inTrash && Library.readOnly && !picked.active
+                text: qsTr("Read-only")
+                color: Theme.secondaryText
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+            }
+            IconButton {
+                height: 36
+                visible: root.inTrash && !picked.active
+                enabled: root.canChange
+                text: qsTr("Empty Trash…")
+                fill: Theme.control
+                onClicked: emptyTrashDialog.open()
+            }
+            IconButton {
+                height: 36
+                text: picked.active ? qsTr("Done") : qsTr("Select")
+                fill: picked.active ? Theme.accent : Theme.control
+                hoverFill: picked.active ? Qt.lighter(Theme.accent, 1.15) : Theme.controlHover
+                onClicked: picked.active = !picked.active
+            }
+        }
+
+        IconButton {
+            id: infoButton
+            anchors.right: parent.right
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            height: 44
+            opacity: viewer.active ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+            iconName: "info"
+            tip: root.infoShown ? qsTr("Hide Info") : qsTr("Show Info")
+            fill: root.infoShown ? Qt.rgba(1, 1, 1, 0.16) : "transparent"
+            onClicked: root.infoShown = !root.infoShown
+        }
+
+        SegmentedControl {
+            anchors.centerIn: parent
+            visible: root.periodsAvailable && !viewer.active && libraryAssets.count > 0
+            options: [
+                { value: TimelinePage.Years, label: qsTr("Years") },
+                { value: TimelinePage.Months, label: qsTr("Months") },
+                { value: TimelinePage.AllPhotos, label: qsTr("All Photos") }
+            ]
+            current: root.period
+            // From all photos, the cards open where the timeline is.
+            onChosen: value => root.showPeriod(value, root.period === TimelinePage.AllPhotos ? timelineView.topIndex : root.periodFocus)
+        }
+    }
+
+    VideoControls {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: -viewer.rightInset / 2
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 28
+        width: Math.min(560, parent.width - viewer.rightInset - 120)
+        source: root.blurSource
+        backdrop: root.backdrop
+        tint: root.frostTint
+        player: viewer.player
+        opacity: viewer.active && viewer.video && (root.chromeVisible || player.playbackState !== MediaPlayer.PlayingState) ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.slow } }
+    }
+
+    Frost {
+        id: exportNotice
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: -viewer.rightInset / 2
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: viewer.active && viewer.video ? 92 : 28
+        width: noticeRow.implicitWidth + 24
+        height: 48
+        source: root.blurSource
+        backdrop: root.backdrop
+        tint: root.frostTint
+        opacity: exporter.status === Exporter.Exporting || exportNoticeTimer.running ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.slow } }
+
+        Row {
+            id: noticeRow
+            anchors.centerIn: parent
+            spacing: 10
+
+            BusyIndicator {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 24
+                height: 24
+                running: exporter.status === Exporter.Exporting
+                visible: running
+            }
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
+                text: {
+                    switch (exporter.status) {
+                    case Exporter.Exporting:
+                        return qsTr("Exporting the original…")
+                    case Exporter.Done:
+                        return qsTr("Saved as %1").arg(exporter.fileName)
+                    case Exporter.Failed:
+                        return qsTr("The original could not be exported. %1").arg(Library.describe(exporter.problem))
+                    }
+                    return ""
+                }
+                color: Theme.text
+                font.pixelSize: 14
+                font.weight: Font.Medium
+            }
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
+                height: 36
+                visible: exporter.status === Exporter.Done
+                text: qsTr("Show in Folder")
+                fill: Theme.control
+                onClicked: Qt.openUrlExternally(exporter.folder)
+            }
+        }
+    }
+
+    // What can be done with the picked photos, where the dock is otherwise.
+    Frost {
+        id: actionBar
+        // Below this width the actions show only their icons.
+        readonly property bool compact: root.width < 1000
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 26
+        width: actionRow.implicitWidth + 16
+        height: 60
+        source: root.blurSource
+        backdrop: root.backdrop
+        tint: root.frostTint
+        opacity: picked.active && !viewer.active ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 220 } }
+
+        component Action: IconButton {
+            property string label
+            height: 44
+            enabled: root.canChange && picked.count > 0
+            text: actionBar.compact ? "" : label
+            tip: actionBar.compact ? label : ""
+        }
+
+        Row {
+            id: actionRow
+            anchors.centerIn: parent
+            spacing: 4
+
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: Library.readOnly
+                leftPadding: 12
+                rightPadding: 8
+                text: qsTr("This account is read-only.")
+                color: Theme.secondaryText
+                font.pixelSize: 14
+                font.weight: Font.Medium
+            }
+            Action {
+                visible: !root.inTrash
+                iconName: "heart"
+                color: picked.allFavorite ? Theme.favorite : Theme.text
+                label: picked.allFavorite ? qsTr("Unfavorite") : qsTr("Favorite")
+                onClicked: root.toggleFavorite()
+            }
+            Action {
+                id: albumAction
+                visible: !root.inTrash
+                iconName: "album"
+                label: qsTr("Add to Album")
+                onClicked: albumMenu.open()
+
+                AlbumMenu {
+                    id: albumMenu
+                    y: -height - 12
+                    transformOrigin: Item.Bottom
+                    excluded: root.inAlbum ? root.scopeId : ""
+                    onChosen: id => root.addToAlbum(id)
+                }
+            }
+            Action {
+                visible: root.inAlbum
+                iconName: "minus"
+                label: qsTr("Remove from Album")
+                onClicked: root.removeFromAlbum()
+            }
+            Action {
+                visible: !root.inTrash
+                iconName: "archive"
+                label: root.inArchive ? qsTr("Unarchive") : qsTr("Archive")
+                onClicked: root.toggleArchived()
+            }
+            Action {
+                visible: root.inTrash
+                iconName: "back"
+                label: qsTr("Restore")
+                onClicked: root.restore()
+            }
+            Action {
+                iconName: "trash"
+                label: root.inTrash ? qsTr("Delete Permanently…") : Library.keepsTrash ? qsTr("Delete") : qsTr("Delete…")
+                onClicked: root.remove()
+            }
+        }
+    }
+
+    // What a right click or the menu key offers for a photo, or for every picked one if it is one
+    // of them.
+    AppMenu {
+        id: photoMenu
+        // Untyped for the same reason as target().
+        property var target: ({ keys: [], picked: false })
+        property int index: -1
+        readonly property bool single: !target.picked
+        readonly property bool favorite: root.allFavorite(target.keys)
+
+        function show(index: int, position: point) {
+            const key = libraryAssets.assetKey(index)
+            photoMenu.index = index
+            photoMenu.target = picked.contains(key) ? { keys: picked.keys(), picked: true } : { keys: [key], picked: false }
+            photoMenu.popup(timelineView, position)
+        }
+
+        transformOrigin: Item.TopLeft
+
+        AppMenuItem {
+            enabled: false
+            visible: Library.readOnly
+            text: qsTr("This account is read-only.")
+        }
+        AppMenuItem {
+            enabled: false
+            visible: !photoMenu.single
+            text: qsTr("%Ln item(s) selected", "", photoMenu.target.keys.length)
+        }
+        AppMenuItem {
+            visible: photoMenu.single
+            text: qsTr("Open")
+            hint: openKey.nativeText
+            onTriggered: viewer.show(photoMenu.index)
+        }
+        AppMenuSeparator {}
+        AppMenuItem {
+            visible: !root.inTrash
+            enabled: root.canChange
+            text: photoMenu.favorite ? qsTr("Unfavorite") : qsTr("Favorite")
+            hint: favoriteKey.nativeText
+            onTriggered: root.toggleFavorite(photoMenu.target)
+        }
+        AlbumMenu {
+            id: photoAlbumMenu
+            enabled: root.canChange && !root.inTrash
+            excluded: root.inAlbum ? root.scopeId : ""
+            onChosen: id => root.addToAlbum(id, photoMenu.target)
+        }
+        AppMenuItem {
+            visible: root.inAlbum
+            enabled: root.canChange
+            text: qsTr("Remove from Album")
+            onTriggered: root.removeFromAlbum(photoMenu.target)
+        }
+        AppMenuItem {
+            visible: !root.inTrash
+            enabled: root.canChange
+            text: root.inArchive ? qsTr("Unarchive") : qsTr("Archive")
+            onTriggered: root.toggleArchived(photoMenu.target)
+        }
+        AppMenuItem {
+            visible: photoMenu.single
+            enabled: exporter.status !== Exporter.Exporting
+            text: qsTr("Export Original…")
+            onTriggered: root.exportOriginal(photoMenu.index)
+        }
+        AppMenuSeparator {}
+        AppMenuItem {
+            visible: root.inTrash
+            enabled: root.canChange
+            text: qsTr("Restore")
+            onTriggered: root.restore(photoMenu.target)
+        }
+        AppMenuItem {
+            enabled: root.canChange
+            text: root.inTrash ? qsTr("Delete Permanently…") : Library.keepsTrash ? qsTr("Delete") : qsTr("Delete…")
+            hint: deleteKey.nativeText
+            onTriggered: root.remove(photoMenu.target)
+        }
+        AppMenuSeparator {}
+        AppMenuItem {
+            visible: photoMenu.single
+            text: qsTr("Select")
+            onTriggered: picked.toggle(photoMenu.index)
+        }
+        AppMenuItem {
+            text: qsTr("Select All")
+            hint: selectAllKey.nativeText
+            onTriggered: picked.selectAll()
+        }
+        AppMenuItem {
+            visible: picked.count > 0
+            text: qsTr("Deselect All")
+            hint: deselectAllKey.nativeText
+            onTriggered: picked.clear()
+        }
+    }
+
+    InfoPanel {
+        id: infoPanel
+        anchors.right: parent.right
+        anchors.rightMargin: 12
+        y: Theme.headerHeight
+        width: 340
+        height: Math.min(contentHeight, parent.height - y - anchors.rightMargin)
+        source: root.blurSource
+        backdrop: root.backdrop
+        tint: root.frostTint
+        assets: libraryAssets
+        index: viewer.index
+        opacity: root.infoShown && viewer.active ? 1 : 0
+        visible: opacity > 0
+        transform: Translate { x: (1 - infoPanel.opacity) * 40 }
+        Behavior on opacity { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutCubic } }
+        onOpened: (scope, id, title) => root.opened(scope, id, title)
+    }
+
+    Frost {
+        x: 20
+        anchors.verticalCenter: parent.verticalCenter
+        width: 48
+        height: 48
+        source: root.blurSource
+        backdrop: root.backdrop
+        tint: root.frostTint
+        opacity: viewer.active && root.chromeVisible && viewer.index > 0 ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.slow } }
+        IconButton { anchors.fill: parent; iconName: "previous"; tip: qsTr("Previous"); onClicked: viewer.step(-1) }
+    }
+
+    Frost {
+        anchors.right: parent.right
+        anchors.rightMargin: 20 + viewer.rightInset
+        anchors.verticalCenter: parent.verticalCenter
+        width: 48
+        height: 48
+        source: root.blurSource
+        backdrop: root.backdrop
+        tint: root.frostTint
+        opacity: viewer.active && root.chromeVisible && viewer.index < libraryAssets.count - 1 ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.slow } }
+        IconButton { anchors.fill: parent; iconName: "next"; tip: qsTr("Next"); onClicked: viewer.step(1) }
+    }
+
+    Shortcut { sequences: [StandardKey.Cancel]; enabled: root.current && viewer.active; onActivated: viewer.close() }
+    Shortcut { sequences: [StandardKey.Cancel]; enabled: root.current && !viewer.active && picked.active; onActivated: picked.active = false }
+    Shortcut { sequences: [StandardKey.Cancel]; enabled: root.current && !viewer.active && !picked.active && root.backTitle !== ""; onActivated: root.back() }
+    Shortcut { id: selectAllKey; sequences: [StandardKey.SelectAll]; enabled: root.current && !viewer.active && root.period === TimelinePage.AllPhotos && libraryAssets.count > 0; onActivated: picked.selectAll() }
+    Shortcut { id: deleteKey; sequences: [StandardKey.Delete, "Backspace"]; enabled: root.current && root.canChange && (viewer.active || picked.count > 0); onActivated: root.remove() }
+    // As in Apple Photos.
+    Shortcut { id: favoriteKey; sequence: "."; enabled: root.current && root.canChange && !root.inTrash && (viewer.active || picked.count > 0); onActivated: root.toggleFavorite() }
+    // As in the grid, the space bar opens and closes a photo; a video it plays and pauses.
+    Shortcut { sequence: "Space"; enabled: root.current && viewer.active; onActivated: viewer.video ? viewer.togglePlayback() : viewer.close() }
+    Shortcut { sequences: ["I", "Ctrl+I"]; enabled: root.current && viewer.active; onActivated: root.infoShown = !root.infoShown }
+    Shortcut { sequence: "Ctrl+Shift+E"; enabled: root.current && viewer.active && exporter.status !== Exporter.Exporting; onActivated: root.exportOriginal() }
+    Shortcut { sequence: "Left"; enabled: root.current && viewer.active; onActivated: viewer.step(-1) }
+    Shortcut { sequence: "Right"; enabled: root.current && viewer.active; onActivated: viewer.step(1) }
+    Shortcut { id: openKey; sequences: ["Return", "Enter"]; enabled: root.current && !viewer.active && root.period === TimelinePage.AllPhotos && timelineView.selectedIndex >= 0; onActivated: viewer.show(timelineView.selectedIndex) }
+    // While picking, the space bar picks the photo under the keyboard cursor instead of opening it.
+    Shortcut {
+        sequence: "Space"
+        enabled: root.current && !viewer.active && root.period === TimelinePage.AllPhotos && timelineView.selectedIndex >= 0
+        onActivated: picked.active ? picked.toggle(timelineView.selectedIndex) : viewer.show(timelineView.selectedIndex)
+    }
+    Shortcut { id: deselectAllKey; sequences: [StandardKey.Deselect]; enabled: root.current && !viewer.active && picked.count > 0; onActivated: picked.clear() }
+    // The menu of the photo under the keyboard cursor.
+    Shortcut {
+        sequences: ["Menu", "Shift+F10"]
+        enabled: root.current && !viewer.active && root.period === TimelinePage.AllPhotos && timelineView.selectedIndex >= 0
+        onActivated: {
+            const tile = timelineView.tileRect(timelineView.selectedIndex)
+            photoMenu.show(timelineView.selectedIndex, Qt.point(tile.x + tile.width / 2, tile.y + tile.height / 2))
+        }
+    }
+}

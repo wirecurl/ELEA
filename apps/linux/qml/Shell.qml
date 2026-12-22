@@ -1,0 +1,410 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Effects
+import Elea
+
+// The signed-in app: one section at a time, each a stack of pages, with a frosted dock at the
+// bottom for the sections and the zoom.
+FocusScope {
+    id: root
+
+    readonly property var destinations: [
+        { icon: "photos", label: qsTr("Photos"), page: photosPage },
+        { icon: "album", label: qsTr("Albums"), page: albumsPage },
+        { icon: "people", label: qsTr("People"), page: peoplePage },
+        { icon: "map", label: qsTr("Places"), page: placesPage },
+        { icon: "sparkle", label: qsTr("Memories"), page: memoriesPage },
+        { icon: "search", label: qsTr("Search"), page: searchPage }
+    ]
+    property int section: 0
+    readonly property LibraryPage page: pages.currentItem as LibraryPage
+    readonly property bool viewing: page !== null && page.viewing
+    readonly property bool picking: page !== null && page.picking
+    readonly property Timeline timeline: page !== null ? page.timeline : null
+    readonly property color ground: page !== null ? page.ground : Theme.plainGround
+    readonly property color frostTint: Qt.rgba(ground.r, ground.g, ground.b, 0.62)
+    // The zoom as the last timeline left it, so the dock's zoom folds away whole when a page has none.
+    property int zoomLevel: 0
+    property int zoomLevelCount: 0
+    readonly property real unfoldedWidth: {
+        let widest = 0
+        for (let i = 0; i < unfolded.children.length; ++i)
+            widest = Math.max(widest, unfolded.children[i].implicitWidth)
+        return widest
+    }
+
+    onTimelineChanged: {
+        if (timeline === null)
+            return
+        zoomLevel = timeline.zoomLevel
+        zoomLevelCount = timeline.zoomLevelCount
+    }
+
+    Connections {
+        target: root.timeline
+        function onZoomLevelChanged() {
+            root.zoomLevel = root.timeline.zoomLevel
+        }
+    }
+
+    function show(section) {
+        if (section === root.section && pages.depth === 1)
+            return
+        root.section = section
+        pages.replace(null, destinations[section].page, {}, StackView.Immediate)
+    }
+
+    // Out of a photo first, then back to the page before.
+    function goBack() {
+        if (page !== null && page.stepBack())
+            return
+        if (pages.depth > 1)
+            pages.pop()
+    }
+
+    // Opens a part of the library as its own timeline on top of the current page.
+    function open(scope, id, title) {
+        pages.push(timelinePage, { scope: scope, scopeId: id, title: title, backTitle: page.title })
+    }
+
+    MouseBackButton {
+        onPressed: root.goBack()
+    }
+
+    Item {
+        id: scene
+        anchors.fill: parent
+
+        Rectangle {
+            anchors.fill: parent
+            color: root.ground
+        }
+
+        StackView {
+            id: pages
+            anchors.fill: parent
+            focus: true
+            initialItem: photosPage
+
+            pushEnter: Transition {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.fast }
+                NumberAnimation { property: "x"; from: 40; to: 0; duration: Theme.slow; easing.type: Easing.OutCubic }
+            }
+            pushExit: Transition {
+                NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.fast }
+            }
+            popEnter: Transition {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.fast }
+            }
+            popExit: Transition {
+                NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.fast }
+                NumberAnimation { property: "x"; from: 0; to: 40; duration: Theme.slow; easing.type: Easing.OutCubic }
+            }
+        }
+    }
+
+    ShaderEffectSource {
+        id: sceneCapture
+        visible: false
+        sourceItem: scene
+        textureSize: Qt.size(Math.ceil(scene.width / 2), Math.ceil(scene.height / 2))
+    }
+
+    MultiEffect {
+        id: sceneBlur
+        anchors.fill: scene
+        visible: false
+        source: sceneCapture
+        autoPaddingEnabled: false
+        blurEnabled: true
+        blur: 1.0
+        blurMax: 56
+    }
+
+    ShaderEffectSource {
+        id: blurredScene
+        visible: false
+        sourceItem: sceneBlur
+        textureSize: Qt.size(Math.ceil(scene.width / 2), Math.ceil(scene.height / 2))
+    }
+
+    AccountButton {
+        anchors.right: parent.right
+        anchors.rightMargin: Theme.margin
+        y: (Theme.headerHeight - height) / 2
+        opacity: root.viewing ? 0 : 1
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+    }
+
+    Frost {
+        id: dock
+        // Only the sections are centred; on pages with a timeline the zoom joins at the right end.
+        readonly property real sectionsWidth: sectionRow.implicitWidth + 16
+        property real zoomReach: root.timeline !== null ? zoomRow.implicitWidth + 4 : 0
+        Behavior on zoomReach { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutCubic } }
+        source: blurredScene
+        backdrop: scene
+        width: sectionsWidth + zoomReach
+        height: 60
+        x: (parent.width - sectionsWidth) / 2
+        y: parent.height - height - 26
+        tint: root.frostTint
+        opacity: root.viewing || root.picking ? 0 : 1
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 220 } }
+
+        // The widest unfolded section, which every unfolded section takes, so the dock stays put.
+        Row {
+            id: unfolded
+            visible: false
+
+            Repeater {
+                model: root.destinations
+
+                IconButton {
+                    required property var modelData
+                    height: 44
+                    iconName: modelData.icon
+                    text: modelData.label
+                }
+            }
+        }
+
+        Row {
+            id: sectionRow
+            x: 8
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4
+
+            Repeater {
+                model: root.destinations
+
+                IconButton {
+                    id: destination
+                    required property var modelData
+                    required property int index
+                    readonly property bool current: destination.index === root.section
+                    width: destination.current ? root.unfoldedWidth : implicitWidth
+                    height: 44
+                    // The label of the current section unfolds instead of appearing at once.
+                    clip: true
+                    iconName: destination.modelData.icon
+                    text: destination.current ? destination.modelData.label : ""
+                    // Through the count, so the tip follows once the shortcuts exist.
+                    tip: sectionKeys.count > destination.index
+                         ? qsTr("%1 (%2)").arg(destination.modelData.label).arg((sectionKeys.objectAt(destination.index) as Shortcut).nativeText)
+                         : destination.modelData.label
+                    fill: destination.current ? Qt.rgba(1, 1, 1, 0.16) : "transparent"
+                    hoverFill: Qt.rgba(1, 1, 1, destination.current ? 0.2 : 0.1)
+                    onClicked: root.show(destination.index)
+                    Behavior on width { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutCubic } }
+                    Behavior on fill { ColorAnimation { duration: Theme.slow } }
+                }
+            }
+        }
+
+        Item {
+            x: dock.sectionsWidth - 8
+            width: dock.zoomReach
+            height: parent.height
+            clip: true
+            opacity: root.timeline !== null ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+
+            Row {
+                id: zoomRow
+                x: 4
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
+
+                Rectangle {
+                    width: 1
+                    height: 26
+                    color: Qt.rgba(1, 1, 1, 0.16)
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+
+                IconButton {
+                    height: 44
+                    iconName: "minus"
+                    tip: qsTr("Zoom out (%1)").arg(zoomOutKey.nativeText)
+                    enabled: root.timeline !== null && root.zoomLevel < root.zoomLevelCount - 1
+                    onClicked: root.timeline.zoom(1)
+                }
+
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+
+                    Repeater {
+                        model: root.zoomLevelCount
+
+                        Rectangle {
+                            id: dot
+                            required property int index
+                            readonly property int level: root.zoomLevelCount - 1 - dot.index
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: dot.level === root.zoomLevel ? 16 : 6
+                            height: 6
+                            radius: 3
+                            color: dot.level === root.zoomLevel ? Theme.text : Qt.rgba(1, 1, 1, 0.32)
+                            Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                        }
+                    }
+                }
+
+                IconButton {
+                    height: 44
+                    iconName: "plus"
+                    tip: qsTr("Zoom in (%1)").arg(zoomInKey.nativeText)
+                    enabled: root.timeline !== null && root.zoomLevel > 0
+                    onClicked: root.timeline.zoom(-1)
+                }
+            }
+        }
+    }
+
+    // A change the server refused is undone, and one this account may not make is not made; this
+    // says so.
+    Frost {
+        id: failure
+        property string message
+        property string details
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Theme.headerHeight + 12
+        width: Math.min(Math.max(failureText.implicitWidth, failureDetails.implicitWidth) + 48, parent.width - 2 * Theme.margin)
+        height: failureColumn.implicitHeight + 28
+        radius: 22
+        source: blurredScene
+        backdrop: scene
+        tint: root.frostTint
+        opacity: failureTimer.running ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.slow } }
+
+        Column {
+            id: failureColumn
+            anchors.centerIn: parent
+            width: parent.width - 48
+            spacing: 2
+
+            Label {
+                id: failureText
+                width: parent.width
+                text: failure.message
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignHCenter
+                color: Theme.text
+                font.pixelSize: 14
+                font.weight: Font.Medium
+            }
+            Label {
+                id: failureDetails
+                width: parent.width
+                visible: text !== ""
+                text: failure.details
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignHCenter
+                color: Theme.secondaryText
+                font.pixelSize: 12
+            }
+        }
+
+        Timer {
+            id: failureTimer
+            interval: 8000
+        }
+
+        Connections {
+            target: Library
+            function onChangeFailed(problem, details) {
+                failure.message = qsTr("The change was not saved.") + " " + Library.describe(problem)
+                // What the server said, when nothing more specific explains it.
+                failure.details = problem === Library.Problem.Other ? details : ""
+                failureTimer.restart()
+            }
+        }
+    }
+
+    Component {
+        id: photosPage
+        TimelinePage {
+            title: qsTr("Photos")
+            blurSource: blurredScene
+            backdrop: scene
+            onOpened: (scope, id, title) => root.open(scope, id, title)
+        }
+    }
+
+    Component {
+        id: timelinePage
+        TimelinePage {
+            blurSource: blurredScene
+            backdrop: scene
+            onBack: pages.pop()
+            onOpened: (scope, id, title) => root.open(scope, id, title)
+        }
+    }
+
+    Component {
+        id: albumsPage
+        AlbumsPage {
+            onOpened: (scope, id, title) => root.open(scope, id, title)
+        }
+    }
+
+    Component {
+        id: peoplePage
+        PeoplePage {
+            onOpened: (scope, id, title) => root.open(scope, id, title)
+        }
+    }
+
+    Component {
+        id: placesPage
+        PlacesPage {
+            onOpened: (scope, id, title) => root.open(scope, id, title)
+        }
+    }
+
+    Component {
+        id: memoriesPage
+        MemoriesPage {
+            onOpened: (scope, id, title) => root.open(scope, id, title)
+        }
+    }
+
+    Component {
+        id: searchPage
+        SearchPage {
+            onOpened: (scope, id, title) => root.open(scope, id, title)
+        }
+    }
+
+    Shortcut { sequences: [StandardKey.Back]; onActivated: root.goBack() }
+    Shortcut { sequences: [StandardKey.Refresh]; onActivated: Library.refresh() }
+    Instantiator {
+        id: sectionKeys
+        model: root.destinations.length
+        delegate: Shortcut {
+            required property int index
+            sequence: "Ctrl+" + (index + 1)
+            onActivated: root.show(index)
+        }
+    }
+    Shortcut {
+        id: zoomInKey
+        sequences: [StandardKey.ZoomIn, "Ctrl+="]
+        enabled: root.timeline !== null && !root.viewing
+        onActivated: root.timeline.zoom(-1)
+    }
+    Shortcut {
+        id: zoomOutKey
+        sequences: [StandardKey.ZoomOut]
+        enabled: root.timeline !== null && !root.viewing
+        onActivated: root.timeline.zoom(1)
+    }
+    Shortcut { sequences: [StandardKey.Find]; enabled: !root.viewing; onActivated: root.show(5) }
+}

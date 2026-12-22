@@ -14,11 +14,13 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 - `crates/library`: the desktop app's local library: store, sync, media cache, changes and search
 - `crates/bridge`: the C++ bindings of that library for the desktop app
 - `apps/web`: the web app
+- `apps/linux`: the desktop app, in Qt Quick and C++
 
 ## Development
 
 Needs [mise](https://mise.jdx.dev); it brings the toolchains, lefthook and exiftool. The media tests also need vips
-(with HEIC and AVIF support) and ffmpeg from the system's packages.
+(with HEIC and AVIF support) and ffmpeg from the system's packages, the desktop app Qt 6.9 or later with Qt Quick,
+Qt Multimedia, Qt Shader Tools, Qt Location, Qt Positioning and Qt Linguist, CMake, Ninja and a C++20 compiler.
 
 ```sh
 mise install
@@ -26,10 +28,14 @@ lefthook install
 (cd apps/web && pnpm install)
 mise run dev:api      # server on :8470, data in .dev/
 mise run dev:web      # web app on :5470, proxies /api to the server
-mise run check        # format, lint, types, tests, build
+mise run dev:desktop  # desktop app, built in build/
+mise run check        # format, lint, types, tests, translations, build
 mise run openapi      # regenerate openapi.json and the web app's API types after changing the API
 mise run test:immich  # Immich client, desktop library and import against a throwaway Immich in Docker
+mise run test:desktop # tests of the desktop app and its library
 ```
+
+`scripts/test-immich.sh up` starts a throwaway Immich to try the desktop app against.
 
 ## Running with Docker
 

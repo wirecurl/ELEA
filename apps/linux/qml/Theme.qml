@@ -1,0 +1,40 @@
+pragma Singleton
+import QtQuick
+
+// Colours and measures shared by every view.
+QtObject {
+    readonly property color text: "#ffffff"
+    readonly property color secondaryText: Qt.rgba(1, 1, 1, 0.55)
+    readonly property color tertiaryText: Qt.rgba(1, 1, 1, 0.38)
+    readonly property color hairline: Qt.rgba(1, 1, 1, 0.08)
+    readonly property color control: Qt.rgba(1, 1, 1, 0.09)
+    readonly property color controlHover: Qt.rgba(1, 1, 1, 0.14)
+    // Menus and dialogs, raised above the page.
+    readonly property color surface: "#1c1c20"
+    readonly property color surfaceBorder: Qt.rgba(1, 1, 1, 0.1)
+    readonly property color accent: "#4c8dff"
+    readonly property color favorite: "#ff5a6e"
+    readonly property color danger: "#ff6159"
+    readonly property color viewerBackground: "#050506"
+    readonly property real margin: 32
+    readonly property real headerHeight: 76
+    // Corners of the pictures on cards; the timeline's tiles stay square.
+    readonly property real pictureRadius: 12
+    // Room the account button takes at the right end of every page header.
+    readonly property real accountSpace: 58
+    readonly property int fast: 180
+    readonly property int slow: 260
+
+    // The ground of pages without photos to shade it, as a library of everyday photos shades it, so
+    // every page sits on about the same ground.
+    readonly property color plainGround: ground(Qt.rgba(0.45, 0.45, 0.45, 1))
+
+    // The ground behind the photos takes on a dark shade of what is in view.
+    function ground(ambient) {
+        return Qt.rgba(0.025 + ambient.r * 0.2, 0.025 + ambient.g * 0.2, 0.03 + ambient.b * 0.2, 1)
+    }
+
+    function icon(name) {
+        return "qrc:/qt/qml/Elea/icons/" + name + ".svg"
+    }
+}

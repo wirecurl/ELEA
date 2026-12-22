@@ -1,0 +1,94 @@
+#pragma once
+
+#include "photolibrary.h"
+
+#include <QObject>
+#include <QPointer>
+#include <QTimer>
+#include <QUrl>
+#include <QVariantList>
+#include <QtQml/qqmlregistration.h>
+
+// What the server knows about one asset beyond the timeline, formatted for the info panel.
+// Fetched in the background whenever the asset or the library changes; texts are empty where
+// unknown.
+class AssetInfo : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(PhotoLibrary *library READ library WRITE setLibrary NOTIFY libraryChanged)
+    // -1 for none.
+    Q_PROPERTY(qint64 key READ key WRITE setKey NOTIFY keyChanged)
+    Q_PROPERTY(Status status READ status NOTIFY changed)
+    // Why the details could not be fetched; meaningful when the status is Failed.
+    Q_PROPERTY(PhotoLibrary::Problem problem READ problem NOTIFY changed)
+    Q_PROPERTY(QString fileName READ fileName NOTIFY changed)
+    // The file type as its extension names it, such as HEIC.
+    Q_PROPERTY(QString format READ format NOTIFY changed)
+    Q_PROPERTY(QString dimensions READ dimensions NOTIFY changed)
+    Q_PROPERTY(QString megapixels READ megapixels NOTIFY changed)
+    Q_PROPERTY(QString fileSize READ fileSize NOTIFY changed)
+    Q_PROPERTY(QString caption READ caption NOTIFY changed)
+    Q_PROPERTY(QString camera READ camera NOTIFY changed)
+    Q_PROPERTY(QString lens READ lens NOTIFY changed)
+    Q_PROPERTY(QString aperture READ aperture NOTIFY changed)
+    Q_PROPERTY(QString exposure READ exposure NOTIFY changed)
+    Q_PROPERTY(QString iso READ iso NOTIFY changed)
+    Q_PROPERTY(QString focalLength READ focalLength NOTIFY changed)
+    Q_PROPERTY(QString location READ location NOTIFY changed)
+    Q_PROPERTY(QString coordinates READ coordinates NOTIFY changed)
+    // The place on OpenStreetMap; empty without coordinates.
+    Q_PROPERTY(QUrl mapUrl READ mapUrl NOTIFY changed)
+    // [{id, name}] of the named people in the photo.
+    Q_PROPERTY(QVariantList people READ people NOTIFY changed)
+
+public:
+    enum class Status { None, Loading, Ready, Failed };
+    Q_ENUM(Status)
+
+    explicit AssetInfo(QObject *parent = nullptr);
+
+    PhotoLibrary *library() const;
+    void setLibrary(PhotoLibrary *library);
+    qint64 key() const;
+    void setKey(qint64 key);
+    Status status() const;
+    PhotoLibrary::Problem problem() const;
+    QString fileName() const;
+    QString format() const;
+    QString dimensions() const;
+    QString megapixels() const;
+    QString fileSize() const;
+    QString caption() const;
+    QString camera() const;
+    QString lens() const;
+    QString aperture() const;
+    QString exposure() const;
+    QString iso() const;
+    QString focalLength() const;
+    QString location() const;
+    QString coordinates() const;
+    QUrl mapUrl() const;
+    QVariantList people() const;
+
+    // Shows what the library returned; fetching ends here.
+    void setResult(const elea::bridge::DetailsResult &result);
+
+signals:
+    void libraryChanged();
+    void keyChanged();
+    void changed();
+
+private:
+    void fetch();
+    void clear(Status status);
+
+    QPointer<PhotoLibrary> m_library;
+    qint64 m_key = -1;
+    // Skips answers to requests that were overtaken while they ran.
+    quint64 m_generation = 0;
+    QTimer m_delay;
+    Status m_status = Status::None;
+    PhotoLibrary::Problem m_problem = PhotoLibrary::Problem::None;
+    elea::bridge::Details m_details;
+};

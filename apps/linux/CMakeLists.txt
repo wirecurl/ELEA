@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: GPL-3.0-only
+cmake_minimum_required(VERSION 3.24)
+project(elea VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(Qt6 6.9 REQUIRED COMPONENTS Location Multimedia Positioning Quick QuickControls2 ShaderTools Test)
+find_package(Qt6 6.9 QUIET COMPONENTS LinguistTools)
+qt_standard_project_setup(REQUIRES 6.9 I18N_SOURCE_LANGUAGE en I18N_TRANSLATED_LANGUAGES de)
+
+include(FetchContent)
+FetchContent_Declare(Corrosion
+    GIT_REPOSITORY https://github.com/corrosion-rs/corrosion.git
+    GIT_TAG v0.6.1
+)
+FetchContent_MakeAvailable(Corrosion)
+
+set(WORKSPACE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+corrosion_import_crate(MANIFEST_PATH ${WORKSPACE_DIR}/Cargo.toml CRATES elea-bridge)
+set(CXXBRIDGE_DIR ${CMAKE_BINARY_DIR}/cxxbridge)
+# AWS_LC_SYS_USE_SYSTEM: aws-lc-sys would link an AWS-LC it finds installed, which only cargo knows
+# to link; built from source, it ends up inside the bridge library.
+corrosion_set_env_vars(elea_bridge ELEA_CXXBRIDGE_DIR=${CXXBRIDGE_DIR} AWS_LC_SYS_USE_SYSTEM=0)
+target_include_directories(elea_bridge INTERFACE ${CXXBRIDGE_DIR} ${WORKSPACE_DIR}/crates/bridge/include)
+
+# Everything but main(), so the tests can link it. Its sources include headers that cargo generates.
+qt_add_library(eleaui STATIC)
+set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+qt_add_qml_module(eleaui
+    URI Elea
+    OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Elea
+    DEPENDENCIES QtPositioning
+    SOURCES
+        src/assetinfo.cpp src/assetinfo.h
+        src/assets.cpp src/assets.h
+        src/contentsearch.cpp src/contentsearch.h
+        src/exporter.cpp src/exporter.h
+        src/imageprovider.cpp src/imageprovider.h
+        src/mapflight.cpp src/mapflight.h
+        src/mousebackbutton.cpp src/mousebackbutton.h
+        src/photolibrary.cpp src/photolibrary.h
+        src/placeclusters.cpp src/placeclusters.h
+        src/scrollmotion.cpp src/scrollmotion.h
+        src/selection.cpp src/selection.h
+        src/smoothscroll.cpp src/smoothscroll.h
+        src/suggestions.cpp src/suggestions.h
+        src/thumbnailloader.cpp src/thumbnailloader.h
+        src/timelineitem.cpp src/timelineitem.h
+    QML_FILES
+        qml/Main.qml
+        qml/Shell.qml
+        qml/LibraryPage.qml
+        qml/TimelinePage.qml
+        qml/CollectionPage.qml
+        qml/Card.qml
+        qml/AlbumsPage.qml
+        qml/PeoplePage.qml
+        qml/PlacesPage.qml
+        qml/PlacesMap.qml
+        qml/RoundedImage.qml
+        qml/MemoriesPage.qml
+        qml/PeriodsView.qml
+        qml/SearchPage.qml
+        qml/Viewer.qml
+        qml/InfoPanel.qml
+        qml/Face.qml
+        qml/VideoControls.qml
+        qml/Scrubber.qml
+        qml/Frost.qml
+        qml/HeaderGlass.qml
+        qml/PageTitle.qml
+        qml/PageScrollBar.qml
+        qml/IconButton.qml
+        qml/AlbumMenu.qml
+        qml/AppMenu.qml
+        qml/AppMenuItem.qml
+        qml/AppMenuSeparator.qml
+        qml/AppSettings.qml
+        qml/Avatar.qml
+        qml/SignInView.qml
+        qml/Theme.qml
+        qml/MonthHeading.qml
+        qml/AccountButton.qml
+        qml/ConfirmDialog.qml
+        qml/SegmentedControl.qml
+    RESOURCES
+        icons/album.svg icons/archive.svg icons/back.svg icons/clock.svg icons/heart.svg icons/info.svg icons/map.svg
+        icons/minus.svg icons/next.svg icons/pause.svg icons/people.svg icons/photos.svg icons/play.svg icons/plus.svg icons/previous.svg
+        icons/sound.svg icons/sparkle.svg icons/trash.svg icons/video.svg
+        icons/muted.svg icons/search.svg icons/export.svg icons/live.svg
+)
+qt_add_shaders(eleaui "shaders"
+    PREFIX "/"
+    FILES shaders/frost.frag shaders/ambient.frag shaders/rounded.frag
+)
+
+set(ELEA_WARNINGS -Wall -Wextra -Wpedantic -Werror)
+target_compile_options(eleaui PRIVATE ${ELEA_WARNINGS})
+target_compile_definitions(eleaui PUBLIC QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
+target_include_directories(eleaui PUBLIC src)
+target_link_libraries(eleaui PUBLIC Qt6::Location Qt6::Multimedia Qt6::Positioning Qt6::Quick Qt6::QuickControls2 elea_bridge)
+add_dependencies(eleaui cargo-build_elea_bridge)
+
+# qmllint reports warnings but succeeds; the check treats every warning as an error.
+add_custom_target(lint-qml
+    COMMAND $<TARGET_FILE:Qt6::qmllint> --max-warnings 0 @${CMAKE_BINARY_DIR}/.rcc/qmllint/eleaui.rsp
+    DEPENDS eleaui
+    VERBATIM
+)
+
+qt_add_executable(elea src/main.cpp)
+target_compile_options(elea PRIVATE ${ELEA_WARNINGS})
+target_compile_definitions(elea PRIVATE ELEA_VERSION="${PROJECT_VERSION}")
+target_link_libraries(elea PRIVATE eleaui eleauiplugin)
+
+if(Qt6LinguistTools_FOUND)
+    qt_add_translations(elea
+        TS_FILE_DIR i18n
+        TS_FILE_BASE elea
+        SOURCE_TARGETS elea eleaui
+        LUPDATE_OPTIONS -no-obsolete -locations none
+    )
+else()
+    message(WARNING "Qt Linguist tools not found: the app is built without translations.")
+endif()
+
+enable_testing()
+add_subdirectory(tests)
+
+install(TARGETS elea RUNTIME DESTINATION bin)

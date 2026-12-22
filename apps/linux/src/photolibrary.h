@@ -1,0 +1,159 @@
+#pragma once
+
+#include "elea-bridge/src/lib.rs.h"
+
+#include <QImage>
+#include <QObject>
+#include <QUrl>
+#include <QVariantList>
+#include <QThreadPool>
+#include <QtQml/qqmlregistration.h>
+
+#include <memory>
+
+class QJSEngine;
+class QQmlEngine;
+
+QString toQString(rust::Str text);
+QString toQString(const rust::String &text);
+// Copies the pixels; a null image when the bridge returned none.
+QImage toQImage(const elea::bridge::Image &image);
+
+// The signed-in account and its local library. The only owner of the Rust library; everything
+// else reaches it through bridge().
+class PhotoLibrary : public QObject
+{
+    Q_OBJECT
+    QML_NAMED_ELEMENT(Library)
+    QML_SINGLETON
+    // Problem and MemoryKind share value names, so QML names them in full: Library.Problem.Offline.
+    Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
+    Q_PROPERTY(bool signedIn READ signedIn NOTIFY accountChanged)
+    Q_PROPERTY(QString server READ server NOTIFY accountChanged)
+    Q_PROPERTY(QString userName READ userName NOTIFY accountChanged)
+    Q_PROPERTY(QString email READ email NOTIFY accountChanged)
+    Q_PROPERTY(bool readOnly READ readOnly NOTIFY accountChanged)
+    // Without a trash the server deletes what is moved there for good, so that asks first.
+    Q_PROPERTY(bool keepsTrash READ keepsTrash NOTIFY accountChanged)
+    // Immich's name for the colour of the user's initials, such as "purple"; may be empty.
+    Q_PROPERTY(QString avatarColor READ avatarColor NOTIFY accountChanged)
+    // Changes with the profile picture, shown as "image://asset/picture/<picture>"; empty without one.
+    Q_PROPERTY(QString picture READ picture NOTIFY accountChanged)
+    Q_PROPERTY(bool signingIn READ signingIn NOTIFY signingInChanged)
+    Q_PROPERTY(bool refreshing READ refreshing NOTIFY refreshingChanged)
+    // Why the last refresh failed; None once one succeeds.
+    Q_PROPERTY(Problem problem READ problem NOTIFY problemChanged)
+    Q_PROPERTY(QString problemDetails READ problemDetails NOTIFY problemChanged)
+    // [{id, name, count, cover, start, end, shared}], the most recent first; cover is -1
+    // without one, start and end are dates or undefined.
+    Q_PROPERTY(QVariantList albums READ albums NOTIFY changed)
+    // [{id, name, favorite}]; name is empty for people nobody named yet.
+    Q_PROPERTY(QVariantList people READ people NOTIFY changed)
+    // [{city, country, count, cover}], the most photographed first.
+    Q_PROPERTY(QVariantList places READ places NOTIFY changed)
+    // [{id, kind, year, date, personName, count, cover}] of the memories due, the newest first;
+    // date is the day the photos were taken.
+    Q_PROPERTY(QVariantList memories READ memories NOTIFY changed)
+    // Changes that have not reached the server yet.
+    Q_PROPERTY(int pendingChanges READ pendingChanges NOTIFY queueChanged)
+    // What holds them up; None while nothing does.
+    Q_PROPERTY(Problem queueProblem READ queueProblem NOTIFY queueChanged)
+
+public:
+    enum class Problem { None, Offline, InvalidAddress, Unauthorized, UnsupportedServer, ReadOnly, Keyring, Other };
+    Q_ENUM(Problem)
+
+    enum class MemoryKind { OnThisDay, Birthday, Other };
+    Q_ENUM(MemoryKind)
+
+    // Throws rust::Error when the store cannot be opened.
+    PhotoLibrary(const QString &dataDirectory, const QString &cacheDirectory);
+    ~PhotoLibrary() override;
+
+    static void setInstance(PhotoLibrary *library);
+    static PhotoLibrary *create(QQmlEngine *, QJSEngine *);
+
+    const elea::bridge::Library &bridge() const;
+    // Runs blocking calls into the bridge; ends before the bridge does.
+    QThreadPool &workers();
+
+    bool signedIn() const;
+    QString server() const;
+    QString userName() const;
+    QString email() const;
+    bool readOnly() const;
+    bool keepsTrash() const;
+    QString avatarColor() const;
+    QString picture() const;
+    bool signingIn() const;
+    bool refreshing() const;
+    Problem problem() const;
+    QString problemDetails() const;
+    QVariantList albums() const;
+    QVariantList people() const;
+    QVariantList places() const;
+    QVariantList memories() const;
+    int pendingChanges() const;
+    Problem queueProblem() const;
+
+    // Checks the server and the key in the background; ends in signedInChanged or signInFailed.
+    Q_INVOKABLE void signIn(const QString &server, const QString &apiKey, bool readOnly);
+    Q_INVOKABLE void signOut();
+    Q_INVOKABLE void refresh();
+    // Where a media player streams the video of an asset from; empty when it cannot.
+    Q_INVOKABLE QUrl videoUrl(qint64 key) const;
+    // Empty unless the asset is a Live Photo.
+    Q_INVOKABLE QUrl liveVideoUrl(qint64 key) const;
+    // A sentence for the user explaining the problem.
+    Q_INVOKABLE static QString describe(Problem problem);
+
+    // Each change shows at once and reaches the server in the background. One that cannot be made
+    // ends in changeFailed, at once or once the server refused it.
+    Q_INVOKABLE void setFavorite(const QList<qint64> &keys, bool favorite);
+    Q_INVOKABLE void setArchived(const QList<qint64> &keys, bool archived);
+    Q_INVOKABLE void trash(const QList<qint64> &keys);
+    Q_INVOKABLE void restore(const QList<qint64> &keys);
+    // Only once the user confirmed it.
+    Q_INVOKABLE void deletePermanently(const QList<qint64> &keys);
+    // Only once the user confirmed it.
+    Q_INVOKABLE void emptyTrash();
+    Q_INVOKABLE void addToAlbum(const QString &albumId, const QList<qint64> &keys);
+    Q_INVOKABLE void removeFromAlbum(const QString &albumId, const QList<qint64> &keys);
+    Q_INVOKABLE void setDescription(qint64 key, const QString &description);
+
+signals:
+    // The local library changed; timelines and lists read it again.
+    void changed();
+    void accountChanged();
+    void signingInChanged();
+    void signInFailed(PhotoLibrary::Problem problem, const QString &details);
+    void refreshingChanged();
+    void problemChanged();
+    void queueChanged();
+    // A change was refused, or undone because the server rejected it: why, and the details.
+    void changeFailed(PhotoLibrary::Problem problem, const QString &details);
+
+private:
+    class Events;
+    friend class Events;
+
+    void deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, const QString &message);
+    void setAccount(const elea::bridge::Account &account);
+    void setProblem(Problem problem, const QString &details);
+    void readQueue();
+    void report(const elea::bridge::Outcome &outcome);
+
+    rust::Box<elea::bridge::Library> m_bridge;
+    elea::bridge::Account m_account;
+    bool m_signingIn = false;
+    bool m_refreshing = false;
+    Problem m_problem = Problem::None;
+    QString m_problemDetails;
+    int m_pendingChanges = 0;
+    Problem m_queueProblem = Problem::None;
+    // Destroyed before the bridge, so no work outlives it.
+    QThreadPool m_pool;
+};
+
+// The problem the user is told about for an error from the library.
+PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind);

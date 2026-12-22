@@ -1,0 +1,60 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import Elea
+
+// The albums, below shortcuts to the parts of the library every account has.
+CollectionPage {
+    id: root
+
+    readonly property var utilities: [
+        { scope: Assets.Favorites, icon: "heart", label: qsTr("Favorites") },
+        { scope: Assets.Videos, icon: "video", label: qsTr("Videos") },
+        { scope: Assets.RecentlyAdded, icon: "clock", label: qsTr("Recently Added") },
+        { scope: Assets.Archive, icon: "archive", label: qsTr("Archive") },
+        { scope: Assets.Trash, icon: "trash", label: qsTr("Trash") }
+    ]
+
+    title: qsTr("Albums")
+    subtitle: qsTr("%Ln album(s)", "", Library.albums.length)
+    model: Library.albums
+    emptyText: ""
+
+    header: Flow {
+        width: GridView.view.width
+        leftPadding: 8
+        rightPadding: 8
+        bottomPadding: 24
+        spacing: 8
+
+        Repeater {
+            model: root.utilities
+
+            IconButton {
+                id: utility
+                required property var modelData
+                height: 40
+                iconName: utility.modelData.icon
+                text: utility.modelData.label
+                fill: Theme.control
+                onClicked: root.opened(utility.modelData.scope, "", utility.modelData.label)
+            }
+        }
+    }
+
+    delegate: Card {
+        id: album
+        required property var modelData
+        width: GridView.view.cellWidth
+        source: album.modelData.cover >= 0 ? "image://asset/" + album.modelData.cover + "/large" : ""
+        caption: album.modelData.name
+        detail: {
+            const parts = [qsTr("%Ln item(s)", "", album.modelData.count)]
+            if (album.modelData.end !== undefined)
+                parts.push(album.modelData.end.toLocaleDateString(Qt.locale(), "MMMM yyyy"))
+            if (album.modelData.shared)
+                parts.push(qsTr("Shared"))
+            return parts.join("  ·  ")
+        }
+        onClicked: root.opened(Assets.Album, album.modelData.id, album.modelData.name)
+    }
+}

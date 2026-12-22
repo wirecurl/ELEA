@@ -1,0 +1,779 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="de" sourcelanguage="en">
+<context>
+    <name>AccountButton</name>
+    <message>
+        <source>Account</source>
+        <translation>Konto</translation>
+    </message>
+    <message>
+        <source>Read-only</source>
+        <translation>Nur lesend</translation>
+    </message>
+    <message numerus="yes">
+        <source>Saving %Ln change(s)…</source>
+        <translation>
+            <numerusform>%Ln Änderung wird gespeichert …</numerusform>
+            <numerusform>%Ln Änderungen werden gespeichert …</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln change(s) waiting to be saved</source>
+        <translation>
+            <numerusform>%Ln Änderung wartet aufs Speichern</numerusform>
+            <numerusform>%Ln Änderungen warten aufs Speichern</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Sync now</source>
+        <translation>Jetzt synchronisieren</translation>
+    </message>
+    <message>
+        <source>Sign out…</source>
+        <translation>Abmelden …</translation>
+    </message>
+    <message>
+        <source>Sign out?</source>
+        <translation>Abmelden?</translation>
+    </message>
+    <message>
+        <source>The copy of the library on this computer is removed. Nothing changes on the server.</source>
+        <translation>Die Kopie der Mediathek auf diesem Computer wird entfernt. Auf dem Server ändert sich nichts.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln change(s) not yet sent to the server will be lost.</source>
+        <translation>
+            <numerusform>%Ln Änderung, die noch nicht beim Server ist, geht verloren.</numerusform>
+            <numerusform>%Ln Änderungen, die noch nicht beim Server sind, gehen verloren.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Sign Out</source>
+        <translation>Abmelden</translation>
+    </message>
+</context>
+<context>
+    <name>AlbumMenu</name>
+    <message>
+        <source>Add to Album</source>
+        <translation>Zu Album hinzufügen</translation>
+    </message>
+    <message>
+        <source>No albums yet</source>
+        <translation>Noch keine Alben</translation>
+    </message>
+</context>
+<context>
+    <name>AlbumsPage</name>
+    <message>
+        <source>Favorites</source>
+        <translation>Favoriten</translation>
+    </message>
+    <message>
+        <source>Videos</source>
+        <translation>Videos</translation>
+    </message>
+    <message>
+        <source>Recently Added</source>
+        <translation>Zuletzt hinzugefügt</translation>
+    </message>
+    <message>
+        <source>Archive</source>
+        <translation>Archiv</translation>
+    </message>
+    <message>
+        <source>Trash</source>
+        <translation>Papierkorb</translation>
+    </message>
+    <message>
+        <source>Albums</source>
+        <translation>Alben</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln album(s)</source>
+        <translation>
+            <numerusform>%Ln Album</numerusform>
+            <numerusform>%Ln Alben</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln Objekt</numerusform>
+            <numerusform>%Ln Objekte</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Shared</source>
+        <translation>Geteilt</translation>
+    </message>
+</context>
+<context>
+    <name>AssetInfo</name>
+    <message>
+        <source>N</source>
+        <comment>north</comment>
+        <translation>N</translation>
+    </message>
+    <message>
+        <source>S</source>
+        <comment>south</comment>
+        <translation>S</translation>
+    </message>
+    <message>
+        <source>E</source>
+        <comment>east</comment>
+        <translation>O</translation>
+    </message>
+    <message>
+        <source>W</source>
+        <comment>west</comment>
+        <translation>W</translation>
+    </message>
+</context>
+<context>
+    <name>Assets</name>
+    <message>
+        <source>%1 and %2</source>
+        <translation>%1 und %2</translation>
+    </message>
+    <message numerus="yes">
+        <source>%1, %2 and %n more</source>
+        <translation>
+            <numerusform>%1, %2 und %n weiterer Ort</numerusform>
+            <numerusform>%1, %2 und %n weitere Orte</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>ConfirmDialog</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+</context>
+<context>
+    <name>InfoPanel</name>
+    <message>
+        <source>Add a description</source>
+        <translation>Beschreibung hinzufügen</translation>
+    </message>
+    <message>
+        <source>Details are not available.</source>
+        <translation>Details sind nicht verfügbar.</translation>
+    </message>
+    <message>
+        <source>Unknown camera</source>
+        <translation>Unbekannte Kamera</translation>
+    </message>
+    <message>
+        <source>People</source>
+        <translation>Personen</translation>
+    </message>
+    <message>
+        <source>Place</source>
+        <translation>Ort</translation>
+    </message>
+    <message>
+        <source>Show on Map</source>
+        <translation>Auf Karte zeigen</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>Datei</translation>
+    </message>
+</context>
+<context>
+    <name>MemoriesPage</name>
+    <message numerus="yes">
+        <source>%Ln year(s) ago</source>
+        <translation>
+            <numerusform>Vor %Ln Jahr</numerusform>
+            <numerusform>Vor %Ln Jahren</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Birthday of %1</source>
+        <translation>Geburtstag von %1</translation>
+    </message>
+    <message>
+        <source>Memories</source>
+        <translation>Rückblicke</translation>
+    </message>
+    <message>
+        <source>Memories appear here when Immich creates them.</source>
+        <translation>Rückblicke erscheinen hier, sobald Immich sie erstellt.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln Objekt</numerusform>
+            <numerusform>%Ln Objekte</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>MonthHeading</name>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln Objekt</numerusform>
+            <numerusform>%Ln Objekte</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>PeoplePage</name>
+    <message>
+        <source>People</source>
+        <translation>Personen</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln person(s)</source>
+        <translation>
+            <numerusform>%Ln Person</numerusform>
+            <numerusform>%Ln Personen</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Name people in Immich to find them here.</source>
+        <translation>Benenne Personen in Immich, um sie hier zu finden.</translation>
+    </message>
+    <message>
+        <source>Unnamed</source>
+        <translation>Ohne Namen</translation>
+    </message>
+    <message>
+        <source>Hide unnamed people</source>
+        <translation>Personen ohne Namen ausblenden</translation>
+    </message>
+    <message numerus="yes">
+        <source>Show %Ln unnamed people</source>
+        <translation>
+            <numerusform>%Ln Person ohne Namen zeigen</numerusform>
+            <numerusform>%Ln Personen ohne Namen zeigen</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>PeriodsView</name>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln Objekt</numerusform>
+            <numerusform>%Ln Objekte</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>PhotoLibrary</name>
+    <message>
+        <source>The server can’t be reached right now. The library shows what was saved last time.</source>
+        <translation>Der Server ist gerade nicht erreichbar. Die Mediathek zeigt den zuletzt gesicherten Stand.</translation>
+    </message>
+    <message>
+        <source>This isn’t a server address. Enter it like https://photos.example.com.</source>
+        <translation>Das ist keine Serveradresse. Gib sie so ein: https://photos.example.com.</translation>
+    </message>
+    <message>
+        <source>The server rejected the API key. Create a new key in the Immich account settings.</source>
+        <translation>Der Server hat den API-Schlüssel abgelehnt. Erstelle einen neuen Schlüssel in den Kontoeinstellungen von Immich.</translation>
+    </message>
+    <message>
+        <source>This Immich server is too old. %1 needs Immich 3.0 or later.</source>
+        <translation>Dieser Immich-Server ist zu alt. %1 braucht Immich 3.0 oder neuer.</translation>
+    </message>
+    <message>
+        <source>The account is read-only, so nothing was changed on the server.</source>
+        <translation>Das Konto ist nur lesend, deshalb wurde auf dem Server nichts geändert.</translation>
+    </message>
+    <message>
+        <source>The system keyring is locked or unavailable, so the API key can’t be stored.</source>
+        <translation>Der Schlüsselbund des Systems ist gesperrt oder nicht verfügbar, deshalb kann der API-Schlüssel nicht gespeichert werden.</translation>
+    </message>
+    <message>
+        <source>Something went wrong.</source>
+        <translation>Etwas ist schiefgelaufen.</translation>
+    </message>
+</context>
+<context>
+    <name>PlacesMap</name>
+    <message numerus="yes">
+        <source>%1 and %Ln more</source>
+        <translation>
+            <numerusform>%1 und %Ln weiterer</numerusform>
+            <numerusform>%1 und %Ln weitere</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>© OpenStreetMap contributors</source>
+        <translation>© OpenStreetMap-Mitwirkende</translation>
+    </message>
+</context>
+<context>
+    <name>PlacesPage</name>
+    <message>
+        <source>Places</source>
+        <translation>Orte</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln place(s)</source>
+        <translation>
+            <numerusform>%Ln Ort</numerusform>
+            <numerusform>%Ln Orte</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Photos with a location appear here by city.</source>
+        <translation>Fotos mit Ortsangabe erscheinen hier, nach Städten geordnet.</translation>
+    </message>
+    <message>
+        <source>Map</source>
+        <translation>Karte</translation>
+    </message>
+    <message>
+        <source>Grid</source>
+        <translation>Raster</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln Objekt</numerusform>
+            <numerusform>%Ln Objekte</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SearchPage</name>
+    <message>
+        <source>Search</source>
+        <translation>Suchen</translation>
+    </message>
+    <message>
+        <source>“%1”</source>
+        <translation>„%1“</translation>
+    </message>
+    <message>
+        <source>Search for what is in your photos, like “beach” or “birthday cake”, or for a person, place or album.</source>
+        <translation>Suche nach dem, was auf deinen Fotos zu sehen ist, etwa „Strand“ oder „Geburtstagskuchen“, oder nach einer Person, einem Ort oder einem Album.</translation>
+    </message>
+    <message>
+        <source>Photos matching “%1”</source>
+        <translation>Fotos zu „%1“</translation>
+    </message>
+    <message>
+        <source>People</source>
+        <translation>Personen</translation>
+    </message>
+    <message>
+        <source>Places</source>
+        <translation>Orte</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln Objekt</numerusform>
+            <numerusform>%Ln Objekte</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Albums</source>
+        <translation>Alben</translation>
+    </message>
+    <message>
+        <source>Photos, people, places, albums</source>
+        <translation>Fotos, Personen, Orte, Alben</translation>
+    </message>
+</context>
+<context>
+    <name>Shell</name>
+    <message>
+        <source>Photos</source>
+        <translation>Fotos</translation>
+    </message>
+    <message>
+        <source>Albums</source>
+        <translation>Alben</translation>
+    </message>
+    <message>
+        <source>People</source>
+        <translation>Personen</translation>
+    </message>
+    <message>
+        <source>Places</source>
+        <translation>Orte</translation>
+    </message>
+    <message>
+        <source>Memories</source>
+        <translation>Rückblicke</translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation>Suchen</translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>Zoom out (%1)</source>
+        <translation>Verkleinern (%1)</translation>
+    </message>
+    <message>
+        <source>Zoom in (%1)</source>
+        <translation>Vergrößern (%1)</translation>
+    </message>
+    <message>
+        <source>The change was not saved.</source>
+        <translation>Die Änderung wurde nicht gespeichert.</translation>
+    </message>
+</context>
+<context>
+    <name>SignInView</name>
+    <message>
+        <source>Connect to Immich</source>
+        <translation>Mit Immich verbinden</translation>
+    </message>
+    <message>
+        <source>Your photos stay on your server. %1 keeps a copy of the library on this computer, so it opens instantly and works offline.</source>
+        <translation>Deine Fotos bleiben auf deinem Server. %1 hält eine Kopie der Mediathek auf diesem Computer, damit sie sofort öffnet und auch offline funktioniert.</translation>
+    </message>
+    <message>
+        <source>Server address</source>
+        <translation>Serveradresse</translation>
+    </message>
+    <message>
+        <source>https://photos.example.com</source>
+        <translation>https://fotos.example.com</translation>
+    </message>
+    <message>
+        <source>API key</source>
+        <translation>API-Schlüssel</translation>
+    </message>
+    <message>
+        <source>Created under Account settings → API keys</source>
+        <translation>Erstellt unter Kontoeinstellungen → API-Schlüssel</translation>
+    </message>
+    <message>
+        <source>Allow changes on the server</source>
+        <translation>Änderungen auf dem Server erlauben</translation>
+    </message>
+    <message>
+        <source>Favorites, albums, archive and trash change on the server too.</source>
+        <translation>Favoriten, Alben, Archiv und Papierkorb ändern sich auch auf dem Server.</translation>
+    </message>
+    <message>
+        <source>Read-only: nothing on the server is ever changed or deleted.</source>
+        <translation>Nur lesend: Auf dem Server wird nie etwas geändert oder gelöscht.</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>Verbinden</translation>
+    </message>
+</context>
+<context>
+    <name>TimelinePage</name>
+    <message numerus="yes">
+        <source>Delete %Ln item(s) permanently?</source>
+        <translation>
+            <numerusform>%Ln Objekt endgültig löschen?</numerusform>
+            <numerusform>%Ln Objekte endgültig löschen?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Löschen</translation>
+    </message>
+    <message>
+        <source>Empty the Trash?</source>
+        <translation>Papierkorb leeren?</translation>
+    </message>
+    <message numerus="yes">
+        <source>The item(s) will be removed from the server and from every album. This can’t be undone.</source>
+        <translation>
+            <numerusform>Das Objekt wird vom Server und aus allen Alben entfernt. Das lässt sich nicht rückgängig machen.</numerusform>
+            <numerusform>Die Objekte werden vom Server und aus allen Alben entfernt. Das lässt sich nicht rückgängig machen.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>This server keeps no trash, so the item(s) will be removed from the server and from every album for good. This can’t be undone.</source>
+        <translation>
+            <numerusform>Dieser Server hat keinen Papierkorb, deshalb wird das Objekt endgültig vom Server und aus allen Alben entfernt. Das lässt sich nicht rückgängig machen.</numerusform>
+            <numerusform>Dieser Server hat keinen Papierkorb, deshalb werden die Objekte endgültig vom Server und aus allen Alben entfernt. Das lässt sich nicht rückgängig machen.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) will be removed from the server for good. This can’t be undone.</source>
+        <translation>
+            <numerusform>%Ln Objekt wird endgültig vom Server entfernt. Das lässt sich nicht rückgängig machen.</numerusform>
+            <numerusform>%Ln Objekte werden endgültig vom Server entfernt. Das lässt sich nicht rückgängig machen.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Empty Trash</source>
+        <translation>Papierkorb leeren</translation>
+    </message>
+    <message>
+        <source>Export Original</source>
+        <translation>Original exportieren</translation>
+    </message>
+    <message>
+        <source>Export</source>
+        <translation>Exportieren</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s)</source>
+        <translation>
+            <numerusform>%Ln Foto</numerusform>
+            <numerusform>%Ln Fotos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln video(s)</source>
+        <translation>
+            <numerusform>%Ln Video</numerusform>
+            <numerusform>%Ln Videos</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Synced with %1</source>
+        <translation>Synchronisiert mit %1</translation>
+    </message>
+    <message>
+        <source>Loading your library…</source>
+        <translation>Deine Mediathek wird geladen …</translation>
+    </message>
+    <message>
+        <source>No photos yet</source>
+        <translation>Noch keine Fotos</translation>
+    </message>
+    <message>
+        <source>Nothing here</source>
+        <translation>Hier ist nichts</translation>
+    </message>
+    <message>
+        <source>Photos and videos uploaded to Immich appear here.</source>
+        <translation>Fotos und Videos, die du in Immich hochlädst, erscheinen hier.</translation>
+    </message>
+    <message>
+        <source>Search is not available</source>
+        <translation>Suche nicht verfügbar</translation>
+    </message>
+    <message>
+        <source>No results</source>
+        <translation>Keine Treffer</translation>
+    </message>
+    <message>
+        <source>Nothing in your library matches “%1”.</source>
+        <translation>Nichts in deiner Mediathek passt zu „%1“.</translation>
+    </message>
+    <message>
+        <source>Select items</source>
+        <translation>Objekte auswählen</translation>
+    </message>
+    <message>
+        <source>%L1 selected</source>
+        <translation>%L1 ausgewählt</translation>
+    </message>
+    <message>
+        <source>Syncing…</source>
+        <translation>Wird synchronisiert …</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Offline</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln Objekt</numerusform>
+            <numerusform>%Ln Objekte</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Read-only</source>
+        <translation>Nur lesend</translation>
+    </message>
+    <message>
+        <source>Unfavorite</source>
+        <translation>Kein Favorit mehr</translation>
+    </message>
+    <message>
+        <source>Favorite</source>
+        <translation>Favorisieren</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Wiederherstellen</translation>
+    </message>
+    <message>
+        <source>Delete Permanently…</source>
+        <translation>Endgültig löschen …</translation>
+    </message>
+    <message>
+        <source>Delete…</source>
+        <translation>Löschen …</translation>
+    </message>
+    <message>
+        <source>Export Original…</source>
+        <translation>Original exportieren …</translation>
+    </message>
+    <message>
+        <source>Empty Trash…</source>
+        <translation>Papierkorb leeren …</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Fertig</translation>
+    </message>
+    <message>
+        <source>Select</source>
+        <translation>Auswählen</translation>
+    </message>
+    <message>
+        <source>Hide Info</source>
+        <translation>Infos ausblenden</translation>
+    </message>
+    <message>
+        <source>Show Info</source>
+        <translation>Infos einblenden</translation>
+    </message>
+    <message>
+        <source>Years</source>
+        <translation>Jahre</translation>
+    </message>
+    <message>
+        <source>Months</source>
+        <translation>Monate</translation>
+    </message>
+    <message>
+        <source>All Photos</source>
+        <translation>Alle Fotos</translation>
+    </message>
+    <message>
+        <source>Exporting the original…</source>
+        <translation>Original wird exportiert …</translation>
+    </message>
+    <message>
+        <source>Saved as %1</source>
+        <translation>Gespeichert als %1</translation>
+    </message>
+    <message>
+        <source>The original could not be exported. %1</source>
+        <translation>Das Original konnte nicht exportiert werden. %1</translation>
+    </message>
+    <message>
+        <source>Show in Folder</source>
+        <translation>Im Ordner zeigen</translation>
+    </message>
+    <message>
+        <source>This account is read-only.</source>
+        <translation>Dieses Konto ist nur lesend.</translation>
+    </message>
+    <message>
+        <source>Add to Album</source>
+        <translation>Zu Album hinzufügen</translation>
+    </message>
+    <message>
+        <source>Remove from Album</source>
+        <translation>Aus Album entfernen</translation>
+    </message>
+    <message>
+        <source>Unarchive</source>
+        <translation>Aus dem Archiv holen</translation>
+    </message>
+    <message>
+        <source>Archive</source>
+        <translation>Archivieren</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) selected</source>
+        <translation>
+            <numerusform>%Ln Objekt ausgewählt</numerusform>
+            <numerusform>%Ln Objekte ausgewählt</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Öffnen</translation>
+    </message>
+    <message>
+        <source>Select All</source>
+        <translation>Alle auswählen</translation>
+    </message>
+    <message>
+        <source>Deselect All</source>
+        <translation>Alle abwählen</translation>
+    </message>
+    <message>
+        <source>Previous</source>
+        <translation>Zurück</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <translation>Weiter</translation>
+    </message>
+</context>
+<context>
+    <name>VideoControls</name>
+    <message>
+        <source>Pause</source>
+        <translation>Pause</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Abspielen</translation>
+    </message>
+    <message>
+        <source>Position</source>
+        <translation>Position</translation>
+    </message>
+    <message>
+        <source>Unmute</source>
+        <translation>Ton an</translation>
+    </message>
+    <message>
+        <source>Mute</source>
+        <translation>Ton aus</translation>
+    </message>
+</context>
+<context>
+    <name>Viewer</name>
+    <message>
+        <source>Play Live Photo</source>
+        <translation>Live Photo abspielen</translation>
+    </message>
+    <message>
+        <source>LIVE</source>
+        <translation>LIVE</translation>
+    </message>
+    <message>
+        <source>This video can’t be played.</source>
+        <translation>Dieses Video kann nicht abgespielt werden.</translation>
+    </message>
+</context>
+<context>
+    <name>main</name>
+    <message>
+        <source>A desktop client for Immich.</source>
+        <translation>Ein Desktop-Programm für Immich.</translation>
+    </message>
+    <message>
+        <source>Sign in to &lt;server&gt;, reading the API key from standard input.</source>
+        <translation>Bei &lt;server&gt; anmelden; der API-Schlüssel wird von der Standardeingabe gelesen.</translation>
+    </message>
+    <message>
+        <source>With --sign-in: allow changes on the server. Without it the account is read-only.</source>
+        <translation>Mit --sign-in: Änderungen auf dem Server erlauben. Ohne diese Option ist das Konto nur lesend.</translation>
+    </message>
+    <message>
+        <source>Fling through the library at several zoom levels, print frame times and quit.</source>
+        <translation>Die Mediathek in mehreren Zoomstufen durchlaufen, Bildzeiten ausgeben und beenden.</translation>
+    </message>
+    <message>
+        <source>Save a screenshot of the window to &lt;file&gt; once the library has loaded, and quit.</source>
+        <translation>Nach dem Laden der Mediathek ein Bildschirmfoto des Fensters in &lt;file&gt; speichern und beenden.</translation>
+    </message>
+</context>
+</TS>

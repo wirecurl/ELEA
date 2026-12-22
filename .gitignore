@@ -1,4 +1,5 @@
 /target/
+/build/
 /.dev/
 
 node_modules/

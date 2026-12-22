@@ -1,0 +1,51 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import Elea
+
+ApplicationWindow {
+    id: window
+
+    width: 1440
+    height: 920
+    minimumWidth: 720
+    minimumHeight: 520
+    visible: true
+    color: "#000000"
+    title: Application.displayName
+
+    palette.window: "#141417"
+    palette.windowText: Theme.text
+    palette.base: Qt.rgba(1, 1, 1, 0.07)
+    palette.text: Theme.text
+    palette.button: Theme.control
+    palette.buttonText: Theme.text
+    palette.highlight: Theme.accent
+    palette.highlightedText: "#ffffff"
+    palette.placeholderText: Theme.tertiaryText
+    palette.mid: Qt.rgba(1, 1, 1, 0.18)
+    palette.dark: Qt.rgba(1, 1, 1, 0.3)
+    palette.light: "#26262b"
+    palette.midlight: "#1f1f24"
+    palette.toolTipBase: "#2a2a30"
+    palette.toolTipText: Theme.text
+
+    Loader {
+        anchors.fill: parent
+        focus: true
+        sourceComponent: Library.signedIn ? shell : signInView
+    }
+
+    Component {
+        id: shell
+        Shell {
+            focus: true
+        }
+    }
+
+    Component {
+        id: signInView
+        SignInView {
+            focus: true
+        }
+    }
+}

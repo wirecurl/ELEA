@@ -1,0 +1,81 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls.Basic
+import Elea
+
+// A titled grid of cards, such as albums or people, below a header that stays put.
+LibraryPage {
+    id: root
+
+    property string subtitle
+    property alias model: grid.model
+    property alias delegate: grid.delegate
+    property alias header: grid.header
+    property alias footer: grid.footer
+    // Cards are at least this wide; the grid fills the width with as many as fit.
+    property real minimumCardWidth: 200
+    // Height of a card's picture relative to its width.
+    property real pictureRatio: 1
+    property string emptyText
+    property alias gridVisible: grid.visible
+    // What scrolls beneath the header, if not the grid.
+    property Item underHeader: null
+    // Controls at the right end of the header.
+    property alias tools: tools.data
+    readonly property int columns: Math.max(2, Math.floor(grid.width / root.minimumCardWidth))
+
+    GridView {
+        id: grid
+        anchors.fill: parent
+        anchors.leftMargin: Theme.margin - 8
+        anchors.rightMargin: Theme.margin - 8
+        topMargin: Theme.headerHeight + 8
+        bottomMargin: 130
+        cellWidth: Math.floor(width / root.columns)
+        cellHeight: cellWidth * root.pictureRatio + 66
+        focus: true
+        keyNavigationEnabled: true
+        boundsBehavior: Flickable.StopAtBounds
+        cacheBuffer: 600
+        ScrollBar.vertical: PageScrollBar {}
+
+        SmoothScroll { flickable: grid }
+    }
+
+    Label {
+        anchors.centerIn: parent
+        visible: grid.count === 0 && root.emptyText !== ""
+        width: Math.min(420, parent.width - 2 * Theme.margin)
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        text: root.emptyText
+        color: Theme.secondaryText
+        font.pixelSize: 15
+    }
+
+    Item {
+        width: parent.width
+        height: Theme.headerHeight
+
+        HeaderGlass {
+            anchors.fill: parent
+            content: root.underHeader !== null ? root.underHeader : grid
+            ground: root.ground
+        }
+
+        Row {
+            id: tools
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.margin + Theme.accountSpace
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 8
+        }
+
+        PageTitle {
+            x: Theme.margin
+            anchors.verticalCenter: parent.verticalCenter
+            title: root.title
+            detail: root.subtitle
+        }
+    }
+}

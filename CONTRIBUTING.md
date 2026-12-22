@@ -7,16 +7,20 @@ clients for desktop, web and phones. These rules apply to every change.
 
 - `crates/`: Rust for everything below the user interface, a Cargo workspace. `crates/server` is the server
   (axum, tokio).
-- `apps/web`: React, Vite, TanStack Router and Query, Tailwind, Paraglide. Further apps (desktop, mobile) go
-  beside it in `apps/`.
+- `apps/web`: React, Vite, TanStack Router and Query, Tailwind, Paraglide. Further apps (mobile) go beside it in
+  `apps/`.
+- `apps/linux`: the desktop app, C++20 and Qt 6 Quick on the local library `crates/library`, bound through
+  `crates/bridge` (`cxx`) and built with CMake and Corrosion. The timeline is a custom `QQuickItem`; everything
+  else is QML on models in C++.
 - `mise run check` runs format check, lint, types, tests and the build. It must pass before every commit.
 
 ## Language
 
 - English is the language of the repository: code, identifiers, routes, API fields, database names, log
   messages, comments, commit messages, README, concept and docs.
-- The interface is translated. Every user-facing text goes through Paraglide with English and German, never
-  hard-coded. Both are complete; a key missing in one fails the tests.
+- The interface is translated. Every user-facing text goes through Paraglide on the web and `qsTr()`/`tr()` on
+  the desktop, with English and German, never hard-coded. Both are complete; a key missing in one fails the tests,
+  an unfinished desktop translation the check.
 - The display name lives in one constant per codebase and in the docs.
 
 ## Safety of the library
@@ -30,7 +34,8 @@ clients for desktop, web and phones. These rules apply to every change.
 - No known bugs and no security shortcuts. What is not safe or not finished is said, not shipped.
 - Strict typing: Rust without `unsafe` outside the `cxx` glue of `crates/bridge`, clippy (pedantic) warnings are
   errors; TypeScript strict on the web. No escape hatches (`unwrap` or `expect` on fallible input, `as` casts,
-  `any`, `!`) without the reason next to it.
+  `any`, `!`) without the reason next to it. C++ builds with `-Wall -Wextra -Wpedantic -Werror` and no C-style
+  casts; QML passes `qmllint` without warnings.
 - Every row belongs to a library, and every query filters by the libraries the user may see. Secrets are
   encrypted at rest and never returned by the API or written to logs.
 - Validate all input at the boundary. Outgoing requests to user-configured addresses are guarded against SSRF.
@@ -52,6 +57,13 @@ clients for desktop, web and phones. These rules apply to every change.
 - Light and dark are equal: every screen is checked in both.
 - Keyboard first, the mouse always works. Motion is short and respects `prefers-reduced-motion`.
 - `pnpm format` formats the code; lint fails on anything unformatted.
+
+## Desktop UI
+
+- Wherever Qt Quick Controls has a component, use it: menus, dialogs, text fields, switches, combo boxes.
+- Options carry a value and a label, as on the web; a control never shows the raw value.
+- Rendering stays within the frame budget of a 240 Hz display. `elea --bench` measures the timeline; a change
+  that makes it slower says so in its commit message.
 
 ## Comments
 

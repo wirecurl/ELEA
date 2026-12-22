@@ -1,0 +1,127 @@
+#pragma once
+
+#include "photolibrary.h"
+#include "thumbnailloader.h"
+
+#include <QColor>
+#include <QHash>
+#include <QImage>
+#include <QObject>
+#include <QPointer>
+#include <QtQml/qqmlregistration.h>
+
+#include <memory>
+#include <vector>
+
+// The assets of one part of the library in display order, read from the local store and read
+// again whenever it changes.
+class Assets : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(PhotoLibrary *library READ library WRITE setLibrary NOTIFY libraryChanged)
+    Q_PROPERTY(Scope scope READ scope WRITE setScope NOTIFY scopeChanged)
+    // The album, person, city or memory of the scope, or the query of a search.
+    Q_PROPERTY(QString scopeId READ scopeId WRITE setScopeId NOTIFY scopeChanged)
+    Q_PROPERTY(int count READ count NOTIFY reset)
+    Q_PROPERTY(int videoCount READ videoCount NOTIFY reset)
+    // Whether assets are ordered by when they were taken; sections need that.
+    Q_PROPERTY(bool chronological READ chronological NOTIFY scopeChanged)
+
+public:
+    enum class Scope { Library, Favorites, Videos, RecentlyAdded, Archive, Trash, Album, Person, Place, Memory, Search };
+    Q_ENUM(Scope)
+
+    // Granularity of dates and sections.
+    enum class Span { Day, Month, Year };
+    Q_ENUM(Span)
+
+    explicit Assets(QObject *parent = nullptr);
+    ~Assets() override;
+
+    PhotoLibrary *library() const;
+    void setLibrary(PhotoLibrary *library);
+    Scope scope() const;
+    void setScope(Scope scope);
+    QString scopeId() const;
+    void setScopeId(const QString &id);
+    int count() const;
+    int videoCount() const;
+    bool chronological() const;
+
+    // Replaces the assets; reload() calls it with what the store holds.
+    void setRows(const rust::Vec<elea::bridge::AssetRow> &rows);
+
+    Q_INVOKABLE qint64 assetKey(int index) const;
+    // Days and months since 1970 in the local time where the asset was taken.
+    int dayKey(int index) const;
+    int monthKey(int index) const;
+    // Width divided by height.
+    Q_INVOKABLE qreal aspectRatio(int index) const;
+    QColor averageColor(int index) const;
+    Q_INVOKABLE bool isFavorite(int index) const;
+    // A blurred stand-in, decoded on demand; null when the asset has none.
+    QImage placeholder(int index) const;
+    // Null without a library.
+    ThumbnailLoader *loader() const;
+
+    Q_INVOKABLE int indexOfKey(qint64 key) const;
+    Q_INVOKABLE bool isVideo(int index) const;
+    Q_INVOKABLE bool isLivePhoto(int index) const;
+    Q_INVOKABLE QString durationText(int index) const;
+    Q_INVOKABLE QString dateText(int index, Assets::Span span) const;
+    // The date with the weekday, "Saturday, 19 December 2026".
+    Q_INVOKABLE QString longDateText(int index) const;
+    // "19 December", or "19 December 2025" outside the current year.
+    Q_INVOKABLE QString dayText(int index) const;
+    Q_INVOKABLE QString weekdayText(int index) const;
+    Q_INVOKABLE QString timeText(int index) const;
+    Q_INVOKABLE QString place(int index) const;
+    // The places of the day, month or year of the asset, the most frequent first:
+    // "Stuttgart, Esslingen and 3 more".
+    Q_INVOKABLE QString placesText(int index, Assets::Span span) const;
+    // Index of the first asset in the span of the asset, and how many share it.
+    Q_INVOKABLE int sectionStart(int index, Assets::Span span) const;
+    Q_INVOKABLE int sectionSize(int index, Assets::Span span) const;
+    // The asset that stands for the span of the asset: a favourite if there is one, else the photo
+    // in the middle; videos only when there is nothing else.
+    Q_INVOKABLE int coverIndex(int index, Assets::Span span) const;
+    // First asset of each month or year: [{index, count}], newest first.
+    Q_INVOKABLE QVariantList sections(Assets::Span span) const;
+    Q_INVOKABLE void reload();
+
+signals:
+    void libraryChanged();
+    void scopeChanged();
+    // The assets were replaced; indices from before no longer apply.
+    void reset();
+
+private:
+    struct Asset
+    {
+        qint64 key;
+        qint64 localTime; // seconds since 1970, the local wall clock read as UTC
+        float ratio;
+        QRgb color;
+        quint32 flags;
+        quint32 durationMs;
+        int day;
+        int month;
+    };
+
+    void changeScope();
+    // Shows what is stored and, for an album or a person, fetches its members.
+    void load();
+    bool valid(int index) const;
+    int spanKey(size_t index, Span span) const;
+    elea::bridge::Scope bridgeScope() const;
+
+    QPointer<PhotoLibrary> m_library;
+    Scope m_scope = Scope::Library;
+    QString m_scopeId;
+    std::vector<Asset> m_assets;
+    int m_videoCount = 0;
+    mutable QHash<qint64, QString> m_places;
+    QHash<qint64, int> m_indexOfKey;
+    std::unique_ptr<ThumbnailLoader> m_loader;
+};

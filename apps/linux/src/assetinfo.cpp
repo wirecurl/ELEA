@@ -1,0 +1,268 @@
+#include "assetinfo.h"
+
+#include <QFileInfo>
+#include <QLocale>
+#include <QThreadPool>
+#include <QUrlQuery>
+
+#include <cmath>
+#include <memory>
+#include <utility>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+// Waits for the photo to settle while stepping through them, so not every one is fetched.
+constexpr int kDelayMs = 150;
+
+// Up to two decimals and none that are zero: 1.8, 26, 6.86.
+QString number(double value)
+{
+    return QLocale().toString(std::round(value * 100) / 100, 'g', QLocale::FloatingPointShortest);
+}
+
+// The model alone when it already names the maker, as in "Canon EOS R6".
+QString cameraName(const QString &make, const QString &model)
+{
+    if (model.isEmpty())
+        return make;
+    const QString brand = make.section(u' ', 0, 0);
+    if (brand.isEmpty() || model.startsWith(brand, Qt::CaseInsensitive))
+        return model;
+    return make + u' ' + model;
+}
+
+// Immich gives exposure times as fractions below a second and as numbers above.
+QString exposureTime(const QString &text)
+{
+    if (text.isEmpty())
+        return {};
+    if (text.contains(u'/'))
+        return text + u" s"_s;
+    bool ok = false;
+    const double seconds = text.toDouble(&ok);
+    return (ok ? number(seconds) : text) + u" s"_s;
+}
+
+QString coordinate(double value, const QString &positive, const QString &negative)
+{
+    return QLocale().toString(std::abs(value), 'f', 4) + u"° "_s + (value < 0 ? negative : positive);
+}
+
+} // namespace
+
+AssetInfo::AssetInfo(QObject *parent)
+    : QObject(parent)
+{
+    m_delay.setSingleShot(true);
+    m_delay.setInterval(kDelayMs);
+    connect(&m_delay, &QTimer::timeout, this, &AssetInfo::fetch);
+}
+
+PhotoLibrary *AssetInfo::library() const
+{
+    return m_library;
+}
+
+void AssetInfo::setLibrary(PhotoLibrary *library)
+{
+    if (m_library == library)
+        return;
+    if (m_library)
+        disconnect(m_library, nullptr, this, nullptr);
+    m_library = library;
+    // Fetched again without clearing first, so a change, or one that is undone, shows in place.
+    if (m_library) {
+        connect(m_library, &PhotoLibrary::changed, this, [this] {
+            if (m_key >= 0) {
+                ++m_generation;
+                m_delay.start();
+            }
+        });
+    }
+    emit libraryChanged();
+    // Fetches the same asset again, from the new library.
+    setKey(std::exchange(m_key, -1));
+}
+
+qint64 AssetInfo::key() const
+{
+    return m_key;
+}
+
+void AssetInfo::setKey(qint64 key)
+{
+    if (m_key == key)
+        return;
+    m_key = key;
+    emit keyChanged();
+    ++m_generation;
+    if (m_key < 0 || !m_library) {
+        m_delay.stop();
+        clear(Status::None);
+        return;
+    }
+    clear(Status::Loading);
+    m_delay.start();
+}
+
+void AssetInfo::fetch()
+{
+    if (!m_library || m_key < 0)
+        return;
+    const elea::bridge::Library *bridge = &m_library->bridge();
+    PhotoLibrary *library = m_library;
+    QPointer<AssetInfo> self(this);
+    const qint64 key = m_key;
+    const quint64 generation = m_generation;
+    library->workers().start([bridge, library, self, key, generation] {
+        auto result = std::make_shared<elea::bridge::DetailsResult>(bridge->details(key));
+        // The library outlives its workers; this object may not.
+        QMetaObject::invokeMethod(
+            library, [self, result, generation] {
+                if (self && self->m_generation == generation)
+                    self->setResult(*result);
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void AssetInfo::setResult(const elea::bridge::DetailsResult &result)
+{
+    m_problem = toProblem(result.error);
+    m_details = result.details;
+    m_status = m_problem == PhotoLibrary::Problem::None ? Status::Ready : Status::Failed;
+    emit changed();
+}
+
+void AssetInfo::clear(Status status)
+{
+    m_details = {};
+    m_problem = PhotoLibrary::Problem::None;
+    m_status = status;
+    emit changed();
+}
+
+AssetInfo::Status AssetInfo::status() const
+{
+    return m_status;
+}
+
+PhotoLibrary::Problem AssetInfo::problem() const
+{
+    return m_problem;
+}
+
+QString AssetInfo::fileName() const
+{
+    return toQString(m_details.file_name);
+}
+
+QString AssetInfo::format() const
+{
+    return QFileInfo(fileName()).suffix().toUpper();
+}
+
+QString AssetInfo::dimensions() const
+{
+    if (m_details.width == 0 || m_details.height == 0)
+        return {};
+    return u"%1 × %2"_s.arg(m_details.width).arg(m_details.height);
+}
+
+QString AssetInfo::megapixels() const
+{
+    const double pixels = double(m_details.width) * m_details.height / 1e6;
+    if (pixels <= 0)
+        return {};
+    const double rounded = pixels >= 10 ? std::round(pixels) : std::round(pixels * 10) / 10;
+    return QLocale().toString(rounded, 'g', QLocale::FloatingPointShortest) + u" MP"_s;
+}
+
+QString AssetInfo::fileSize() const
+{
+    if (m_details.file_size == 0)
+        return {};
+    return QLocale().formattedDataSize(qint64(m_details.file_size), 1, QLocale::DataSizeSIFormat);
+}
+
+QString AssetInfo::caption() const
+{
+    return toQString(m_details.description);
+}
+
+QString AssetInfo::camera() const
+{
+    return cameraName(toQString(m_details.camera_make), toQString(m_details.camera_model));
+}
+
+QString AssetInfo::lens() const
+{
+    return toQString(m_details.lens_model);
+}
+
+QString AssetInfo::aperture() const
+{
+    return m_details.f_number > 0 ? u"ƒ/"_s + number(m_details.f_number) : QString();
+}
+
+QString AssetInfo::exposure() const
+{
+    return exposureTime(toQString(m_details.exposure_time));
+}
+
+QString AssetInfo::iso() const
+{
+    return m_details.iso > 0 ? u"ISO %1"_s.arg(m_details.iso) : QString();
+}
+
+QString AssetInfo::focalLength() const
+{
+    return m_details.focal_length > 0 ? number(m_details.focal_length) + u" mm"_s : QString();
+}
+
+QString AssetInfo::location() const
+{
+    QStringList parts;
+    for (const rust::String *part : {&m_details.city, &m_details.state, &m_details.country}) {
+        const QString text = toQString(*part);
+        if (!text.isEmpty() && !parts.contains(text))
+            parts.append(text);
+    }
+    return parts.join(u", "_s);
+}
+
+QString AssetInfo::coordinates() const
+{
+    if (!m_details.has_location)
+        return {};
+    return coordinate(m_details.latitude, tr("N", "north"), tr("S", "south")) + u", "_s
+           + coordinate(m_details.longitude, tr("E", "east"), tr("W", "west"));
+}
+
+QUrl AssetInfo::mapUrl() const
+{
+    if (!m_details.has_location)
+        return {};
+    const QString latitude = QString::number(m_details.latitude, 'f', 6);
+    const QString longitude = QString::number(m_details.longitude, 'f', 6);
+    QUrl url(u"https://www.openstreetmap.org/"_s);
+    QUrlQuery query;
+    query.addQueryItem(u"mlat"_s, latitude);
+    query.addQueryItem(u"mlon"_s, longitude);
+    url.setQuery(query);
+    url.setFragment(u"map=15/%1/%2"_s.arg(latitude, longitude));
+    return url;
+}
+
+QVariantList AssetInfo::people() const
+{
+    QVariantList people;
+    for (const elea::bridge::PersonRef &person : m_details.people) {
+        const QString name = toQString(person.name);
+        if (!name.isEmpty())
+            people.append(QVariantMap{{u"id"_s, toQString(person.id)}, {u"name"_s, name}});
+    }
+    return people;
+}

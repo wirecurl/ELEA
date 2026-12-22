@@ -1,0 +1,501 @@
+#include "photolibrary.h"
+
+#include "bridge/events.h"
+
+#include <QDateTime>
+#include <QGuiApplication>
+#include <QJSEngine>
+#include <QPointer>
+#include <QTimeZone>
+#include <QVariantMap>
+
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+PhotoLibrary *s_instance = nullptr;
+
+rust::Str toRust(const QByteArray &utf8)
+{
+    return {utf8.constData(), size_t(utf8.size())};
+}
+
+// qint64 and std::int64_t are distinct types of the same size, so the keys are copied.
+std::vector<std::int64_t> toKeys(const QList<qint64> &keys)
+{
+    return {keys.begin(), keys.end()};
+}
+
+rust::Slice<const std::int64_t> toRust(const std::vector<std::int64_t> &keys)
+{
+    return {keys.data(), keys.size()};
+}
+
+// The day the photos of a memory were taken: the day it is shown, in the memory's year.
+QDate photosDay(qint64 shownAt, int year)
+{
+    const QDate shown = QDateTime::fromSecsSinceEpoch(shownAt, QTimeZone::UTC).date();
+    const QDate day(year, shown.month(), shown.day());
+    // 29 February only exists in leap years.
+    return day.isValid() ? day : QDate(year, shown.month(), shown.day() - 1);
+}
+
+} // namespace
+
+PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
+{
+    using elea::bridge::ErrorKind;
+    switch (kind) {
+    case ErrorKind::None:
+        return PhotoLibrary::Problem::None;
+    case ErrorKind::Offline:
+        return PhotoLibrary::Problem::Offline;
+    case ErrorKind::InvalidAddress:
+        return PhotoLibrary::Problem::InvalidAddress;
+    case ErrorKind::Unauthorized:
+        return PhotoLibrary::Problem::Unauthorized;
+    case ErrorKind::UnsupportedServer:
+        return PhotoLibrary::Problem::UnsupportedServer;
+    case ErrorKind::ReadOnly:
+        return PhotoLibrary::Problem::ReadOnly;
+    case ErrorKind::Keyring:
+        return PhotoLibrary::Problem::Keyring;
+    case ErrorKind::Other:
+        break;
+    }
+    return PhotoLibrary::Problem::Other;
+}
+
+QString toQString(rust::Str text)
+{
+    return QString::fromUtf8(text.data(), qsizetype(text.size()));
+}
+
+QString toQString(const rust::String &text)
+{
+    return QString::fromUtf8(text.data(), qsizetype(text.size()));
+}
+
+QImage toQImage(const elea::bridge::Image &image)
+{
+    if (image.pixels.empty() || image.pixels.size() != size_t(image.width) * image.height * 4)
+        return {};
+    QImage result(int(image.width), int(image.height), QImage::Format_RGBA8888);
+    // Four bytes per pixel keep every row aligned, so QImage adds no padding.
+    std::memcpy(result.bits(), image.pixels.data(), image.pixels.size());
+    return result;
+}
+
+// Hands events from the library's threads to the GUI thread.
+class PhotoLibrary::Events final : public elea::bridge::EventSink
+{
+public:
+    explicit Events(PhotoLibrary *library)
+        : m_library(library)
+    {
+    }
+
+    void deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, rust::Str message) const override
+    {
+        QMetaObject::invokeMethod(
+            m_library, [library = m_library, kind, error, text = toQString(message)] {
+                library->deliver(kind, error, text);
+            },
+            Qt::QueuedConnection);
+    }
+
+private:
+    PhotoLibrary *const m_library;
+};
+
+PhotoLibrary::PhotoLibrary(const QString &dataDirectory, const QString &cacheDirectory)
+    : m_bridge(elea::bridge::open_library(toRust(dataDirectory.toUtf8()), toRust(cacheDirectory.toUtf8()),
+                                            std::make_unique<Events>(this)))
+    , m_account(m_bridge->account())
+{
+    m_pool.setMaxThreadCount(1);
+    readQueue();
+}
+
+PhotoLibrary::~PhotoLibrary()
+{
+    m_pool.waitForDone();
+    if (s_instance == this)
+        s_instance = nullptr;
+}
+
+void PhotoLibrary::setInstance(PhotoLibrary *library)
+{
+    s_instance = library;
+}
+
+PhotoLibrary *PhotoLibrary::create(QQmlEngine *, QJSEngine *)
+{
+    Q_ASSERT(s_instance);
+    QJSEngine::setObjectOwnership(s_instance, QJSEngine::CppOwnership);
+    return s_instance;
+}
+
+const elea::bridge::Library &PhotoLibrary::bridge() const
+{
+    return *m_bridge;
+}
+
+QUrl PhotoLibrary::videoUrl(qint64 key) const
+{
+    try {
+        return QUrl(toQString(m_bridge->video_url(key)));
+    } catch (const rust::Error &error) {
+        qWarning("No video for asset %lld: %s", key, error.what());
+        return {};
+    }
+}
+
+QUrl PhotoLibrary::liveVideoUrl(qint64 key) const
+{
+    try {
+        return QUrl(toQString(m_bridge->live_video_url(key)));
+    } catch (const rust::Error &error) {
+        qWarning("No motion for asset %lld: %s", key, error.what());
+        return {};
+    }
+}
+
+QThreadPool &PhotoLibrary::workers()
+{
+    return m_pool;
+}
+
+bool PhotoLibrary::signedIn() const
+{
+    return m_account.signed_in;
+}
+
+QString PhotoLibrary::server() const
+{
+    return toQString(m_account.server);
+}
+
+QString PhotoLibrary::userName() const
+{
+    return toQString(m_account.user_name);
+}
+
+QString PhotoLibrary::email() const
+{
+    return toQString(m_account.email);
+}
+
+bool PhotoLibrary::readOnly() const
+{
+    return m_account.read_only;
+}
+
+bool PhotoLibrary::keepsTrash() const
+{
+    return m_account.keeps_trash;
+}
+
+QString PhotoLibrary::avatarColor() const
+{
+    return toQString(m_account.avatar_color);
+}
+
+QString PhotoLibrary::picture() const
+{
+    return toQString(m_account.picture);
+}
+
+bool PhotoLibrary::signingIn() const
+{
+    return m_signingIn;
+}
+
+bool PhotoLibrary::refreshing() const
+{
+    return m_refreshing;
+}
+
+PhotoLibrary::Problem PhotoLibrary::problem() const
+{
+    return m_problem;
+}
+
+QString PhotoLibrary::problemDetails() const
+{
+    return m_problemDetails;
+}
+
+QVariantList PhotoLibrary::albums() const
+{
+    QVariantList result;
+    try {
+        for (const auto &album : m_bridge->albums()) {
+            const auto date = [](qint64 seconds) {
+                return QDateTime::fromSecsSinceEpoch(seconds, QTimeZone::UTC).date();
+            };
+            result.append(QVariantMap{{u"id"_s, toQString(album.id)},
+                                      {u"name"_s, toQString(album.name)},
+                                      {u"count"_s, album.count},
+                                      {u"cover"_s, qint64(album.cover)},
+                                      {u"start"_s, album.dated ? QVariant(date(album.start)) : QVariant()},
+                                      {u"end"_s, album.dated ? QVariant(date(album.end)) : QVariant()},
+                                      {u"shared"_s, album.shared}});
+        }
+    } catch (const rust::Error &) {
+        // The store is unreadable; the list stays empty until the next change.
+    }
+    return result;
+}
+
+QVariantList PhotoLibrary::people() const
+{
+    QVariantList result;
+    try {
+        for (const auto &person : m_bridge->people()) {
+            result.append(QVariantMap{
+                {u"id"_s, toQString(person.id)}, {u"name"_s, toQString(person.name)}, {u"favorite"_s, person.favorite}});
+        }
+    } catch (const rust::Error &) {
+        // As in albums().
+    }
+    return result;
+}
+
+QVariantList PhotoLibrary::places() const
+{
+    QVariantList result;
+    try {
+        for (const auto &place : m_bridge->places()) {
+            QVariantMap fields{{u"city"_s, toQString(place.city)},
+                               {u"country"_s, toQString(place.country)},
+                               {u"count"_s, place.count},
+                               {u"cover"_s, qint64(place.cover)}};
+            if (place.has_location) {
+                fields.insert(u"latitude"_s, place.latitude);
+                fields.insert(u"longitude"_s, place.longitude);
+            }
+            result.append(fields);
+        }
+    } catch (const rust::Error &) {
+        // As in albums().
+    }
+    return result;
+}
+
+QVariantList PhotoLibrary::memories() const
+{
+    QVariantList result;
+    try {
+        for (const auto &memory : m_bridge->memories()) {
+            const MemoryKind kind = memory.kind == elea::bridge::MemoryKind::OnThisDay ? MemoryKind::OnThisDay
+                : memory.kind == elea::bridge::MemoryKind::Birthday                    ? MemoryKind::Birthday
+                                                                                         : MemoryKind::Other;
+            result.append(QVariantMap{{u"id"_s, toQString(memory.id)},
+                                      {u"kind"_s, QVariant::fromValue(kind)},
+                                      {u"year"_s, memory.year},
+                                      {u"date"_s, photosDay(memory.shown_at, memory.year)},
+                                      {u"personName"_s, toQString(memory.person_name)},
+                                      {u"count"_s, memory.count},
+                                      {u"cover"_s, qint64(memory.cover)}});
+        }
+    } catch (const rust::Error &) {
+        // As in albums().
+    }
+    return result;
+}
+
+int PhotoLibrary::pendingChanges() const
+{
+    return m_pendingChanges;
+}
+
+PhotoLibrary::Problem PhotoLibrary::queueProblem() const
+{
+    return m_queueProblem;
+}
+
+void PhotoLibrary::setFavorite(const QList<qint64> &keys, bool favorite)
+{
+    report(m_bridge->set_favorite(toRust(toKeys(keys)), favorite));
+}
+
+void PhotoLibrary::setArchived(const QList<qint64> &keys, bool archived)
+{
+    report(m_bridge->set_archived(toRust(toKeys(keys)), archived));
+}
+
+void PhotoLibrary::trash(const QList<qint64> &keys)
+{
+    report(m_bridge->trash(toRust(toKeys(keys))));
+}
+
+void PhotoLibrary::restore(const QList<qint64> &keys)
+{
+    report(m_bridge->restore(toRust(toKeys(keys))));
+}
+
+void PhotoLibrary::deletePermanently(const QList<qint64> &keys)
+{
+    report(m_bridge->delete_permanently(toRust(toKeys(keys))));
+}
+
+void PhotoLibrary::emptyTrash()
+{
+    report(m_bridge->empty_trash());
+}
+
+void PhotoLibrary::addToAlbum(const QString &albumId, const QList<qint64> &keys)
+{
+    report(m_bridge->add_to_album(toRust(albumId.toUtf8()), toRust(toKeys(keys))));
+}
+
+void PhotoLibrary::removeFromAlbum(const QString &albumId, const QList<qint64> &keys)
+{
+    report(m_bridge->remove_from_album(toRust(albumId.toUtf8()), toRust(toKeys(keys))));
+}
+
+void PhotoLibrary::setDescription(qint64 key, const QString &description)
+{
+    report(m_bridge->set_description(key, toRust(description.toUtf8())));
+}
+
+void PhotoLibrary::report(const elea::bridge::Outcome &outcome)
+{
+    if (outcome.error != elea::bridge::ErrorKind::None)
+        emit changeFailed(toProblem(outcome.error), toQString(outcome.message));
+}
+
+void PhotoLibrary::readQueue()
+{
+    int pending = 0;
+    Problem problem = Problem::None;
+    try {
+        const auto queue = m_bridge->queue();
+        pending = int(queue.pending);
+        problem = toProblem(queue.held_up);
+    } catch (const rust::Error &) {
+        // The store is unreadable; the queue counts as empty until the next change.
+    }
+    if (pending == m_pendingChanges && problem == m_queueProblem)
+        return;
+    m_pendingChanges = pending;
+    m_queueProblem = problem;
+    emit queueChanged();
+}
+
+void PhotoLibrary::signIn(const QString &server, const QString &apiKey, bool readOnly)
+{
+    if (m_signingIn)
+        return;
+    m_signingIn = true;
+    emit signingInChanged();
+    m_pool.start([this, server = server.trimmed().toUtf8(), key = apiKey.trimmed().toUtf8(), readOnly] {
+        auto result = m_bridge->sign_in(toRust(server), toRust(key), readOnly);
+        QMetaObject::invokeMethod(this, [this, result = std::move(result)] {
+            m_signingIn = false;
+            emit signingInChanged();
+            if (result.error == elea::bridge::ErrorKind::None) {
+                setProblem(Problem::None, {});
+                setAccount(result.account);
+            } else {
+                emit signInFailed(toProblem(result.error), toQString(result.message));
+            }
+        }, Qt::QueuedConnection);
+    });
+}
+
+void PhotoLibrary::signOut()
+{
+    try {
+        m_bridge->sign_out();
+    } catch (const rust::Error &error) {
+        setProblem(Problem::Other, QString::fromUtf8(error.what()));
+    }
+    setAccount(m_bridge->account());
+}
+
+void PhotoLibrary::refresh()
+{
+    m_bridge->refresh();
+}
+
+QString PhotoLibrary::describe(Problem problem)
+{
+    switch (problem) {
+    case Problem::None:
+        return {};
+    case Problem::Offline:
+        return tr("The server can’t be reached right now. The library shows what was saved last time.");
+    case Problem::InvalidAddress:
+        return tr("This isn’t a server address. Enter it like https://photos.example.com.");
+    case Problem::Unauthorized:
+        return tr("The server rejected the API key. Create a new key in the Immich account settings.");
+    case Problem::UnsupportedServer:
+        return tr("This Immich server is too old. %1 needs Immich 3.0 or later.").arg(QGuiApplication::applicationDisplayName());
+    case Problem::ReadOnly:
+        return tr("The account is read-only, so nothing was changed on the server.");
+    case Problem::Keyring:
+        return tr("The system keyring is locked or unavailable, so the API key can’t be stored.");
+    case Problem::Other:
+        break;
+    }
+    return tr("Something went wrong.");
+}
+
+void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, const QString &message)
+{
+    using elea::bridge::EventKind;
+    switch (kind) {
+    case EventKind::Changed:
+        emit changed();
+        break;
+    case EventKind::RefreshStarted:
+        m_refreshing = true;
+        emit refreshingChanged();
+        break;
+    case EventKind::RefreshFinished:
+        m_refreshing = false;
+        emit refreshingChanged();
+        setProblem(Problem::None, {});
+        break;
+    case EventKind::RefreshFailed:
+        m_refreshing = false;
+        emit refreshingChanged();
+        setProblem(toProblem(error), message);
+        break;
+    case EventKind::AccountChanged:
+        setAccount(m_bridge->account());
+        break;
+    case EventKind::QueueChanged:
+        readQueue();
+        break;
+    case EventKind::ChangeFailed:
+        emit changeFailed(toProblem(error), message);
+        break;
+    }
+}
+
+void PhotoLibrary::setAccount(const elea::bridge::Account &account)
+{
+    const bool same = account.signed_in == m_account.signed_in && account.server == m_account.server
+        && account.user_name == m_account.user_name && account.email == m_account.email
+        && account.read_only == m_account.read_only && account.avatar_color == m_account.avatar_color
+        && account.picture == m_account.picture && account.keeps_trash == m_account.keeps_trash;
+    m_account = account;
+    if (!same)
+        emit accountChanged();
+}
+
+void PhotoLibrary::setProblem(Problem problem, const QString &details)
+{
+    if (problem == m_problem && details == m_problemDetails)
+        return;
+    m_problem = problem;
+    m_problemDetails = details;
+    emit problemChanged();
+}

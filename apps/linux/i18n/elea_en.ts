@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="en" sourcelanguage="en">
+<context>
+    <name>AccountButton</name>
+    <message numerus="yes">
+        <source>Saving %Ln change(s)…</source>
+        <translation>
+            <numerusform>Saving %Ln change…</numerusform>
+            <numerusform>Saving %Ln changes…</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln change(s) waiting to be saved</source>
+        <translation>
+            <numerusform>%Ln change waiting to be saved</numerusform>
+            <numerusform>%Ln changes waiting to be saved</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln change(s) not yet sent to the server will be lost.</source>
+        <translation>
+            <numerusform>%Ln change not yet sent to the server will be lost.</numerusform>
+            <numerusform>%Ln changes not yet sent to the server will be lost.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>AlbumsPage</name>
+    <message numerus="yes">
+        <source>%Ln album(s)</source>
+        <translation>
+            <numerusform>%Ln album</numerusform>
+            <numerusform>%Ln albums</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln item</numerusform>
+            <numerusform>%Ln items</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>Assets</name>
+    <message numerus="yes">
+        <source>%1, %2 and %n more</source>
+        <translation>
+            <numerusform>%1, %2 and %n more place</numerusform>
+            <numerusform>%1, %2 and %n more places</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>MemoriesPage</name>
+    <message numerus="yes">
+        <source>%Ln year(s) ago</source>
+        <translation>
+            <numerusform>%Ln year ago</numerusform>
+            <numerusform>%Ln years ago</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln item</numerusform>
+            <numerusform>%Ln items</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>MonthHeading</name>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln item</numerusform>
+            <numerusform>%Ln items</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>PeoplePage</name>
+    <message numerus="yes">
+        <source>%Ln person(s)</source>
+        <translation>
+            <numerusform>%Ln person</numerusform>
+            <numerusform>%Ln people</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Show %Ln unnamed people</source>
+        <translation>
+            <numerusform>Show %Ln unnamed person</numerusform>
+            <numerusform>Show %Ln unnamed people</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>PeriodsView</name>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln item</numerusform>
+            <numerusform>%Ln items</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>PlacesMap</name>
+    <message numerus="yes">
+        <source>%1 and %Ln more</source>
+        <translation>
+            <numerusform>%1 and %Ln more</numerusform>
+            <numerusform>%1 and %Ln more</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>PlacesPage</name>
+    <message numerus="yes">
+        <source>%Ln place(s)</source>
+        <translation>
+            <numerusform>%Ln place</numerusform>
+            <numerusform>%Ln places</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln item</numerusform>
+            <numerusform>%Ln items</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SearchPage</name>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln item</numerusform>
+            <numerusform>%Ln items</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>TimelinePage</name>
+    <message numerus="yes">
+        <source>Delete %Ln item(s) permanently?</source>
+        <translation>
+            <numerusform>Delete %Ln item permanently?</numerusform>
+            <numerusform>Delete %Ln items permanently?</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>The item(s) will be removed from the server and from every album. This can’t be undone.</source>
+        <translation>
+            <numerusform>The item will be removed from the server and from every album. This can’t be undone.</numerusform>
+            <numerusform>The items will be removed from the server and from every album. This can’t be undone.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>This server keeps no trash, so the item(s) will be removed from the server and from every album for good. This can’t be undone.</source>
+        <translation>
+            <numerusform>This server keeps no trash, so the item will be removed from the server and from every album for good. This can’t be undone.</numerusform>
+            <numerusform>This server keeps no trash, so the items will be removed from the server and from every album for good. This can’t be undone.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) will be removed from the server for good. This can’t be undone.</source>
+        <translation>
+            <numerusform>%Ln item will be removed from the server for good. This can’t be undone.</numerusform>
+            <numerusform>%Ln items will be removed from the server for good. This can’t be undone.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s)</source>
+        <translation>
+            <numerusform>%Ln photo</numerusform>
+            <numerusform>%Ln photos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln video(s)</source>
+        <translation>
+            <numerusform>%Ln video</numerusform>
+            <numerusform>%Ln videos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln item</numerusform>
+            <numerusform>%Ln items</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) selected</source>
+        <translation>
+            <numerusform>%Ln item selected</numerusform>
+            <numerusform>%Ln items selected</numerusform>
+        </translation>
+    </message>
+</context>
+</TS>

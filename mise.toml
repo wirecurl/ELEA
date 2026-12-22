@@ -15,6 +15,28 @@ description = "Run the web app on :5470 (proxies /api to :8470)"
 dir = "apps/web"
 run = "pnpm dev"
 
+[tasks."dev:desktop"]
+description = "Build and start the desktop app"
+depends = ["desktop:build"]
+run = "./build/elea"
+
+[tasks."desktop:configure"]
+description = "Configure the desktop app in build/"
+run = "cmake -S apps/linux -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo"
+
+[tasks."desktop:build"]
+description = "Build the desktop app with its Rust library"
+depends = ["desktop:configure"]
+run = "cmake --build build"
+
+[tasks."test:desktop"]
+description = "Run the tests of the desktop app and its Rust library"
+depends = ["desktop:build"]
+run = [
+  "cargo test --package elea-library --package elea-bridge --locked",
+  "ctest --test-dir build --output-on-failure",
+]
+
 [tasks."test:immich"]
 description = "Run the tests of the Immich client, the desktop library and the import against a throwaway Immich in Docker"
 run = "scripts/test-immich.sh test"
@@ -36,10 +58,15 @@ run = [
 env = { ELEA_UPDATE_OPENAPI = "1" }
 
 [tasks.check]
-description = "Format check, lint, types, tests and build of everything"
+description = "Format check, lint, types, tests, translations and build of everything"
+depends = ["desktop:configure"]
 run = [
   "cargo fmt --all --check",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
   "cargo test --workspace --locked",
   "cd apps/web && pnpm lint && pnpm test && pnpm build",
+  "cmake --build build",
+  "cmake --build build --target lint-qml",
+  "ctest --test-dir build --output-on-failure",
+  "scripts/check-translations.sh",
 ]
