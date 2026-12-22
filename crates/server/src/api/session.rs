@@ -6,7 +6,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use elea_protocol::{ErrorBody, SessionCreate};
 use uuid::Uuid;
 
-use super::invitations::user_agent;
+use super::user_agent;
 use crate::auth::throttle::Key;
 use crate::auth::token::Token;
 use crate::auth::{self, cleared_session_cookie_header, session_cookie_header};

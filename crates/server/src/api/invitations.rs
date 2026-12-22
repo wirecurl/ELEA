@@ -3,6 +3,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use elea_protocol::{ErrorBody, InvitationAccept, InvitationInfo, Me};
 use uuid::Uuid;
 
+use super::user_agent;
 use crate::auth::token::{Token, TokenHash};
 use crate::auth::{self, session_cookie_header};
 use crate::db::invitations::State as Invitation;
@@ -10,9 +11,6 @@ use crate::error::Error;
 use crate::extract::{Json, Path};
 use crate::state::AppState;
 use crate::{db, validate};
-
-/// User agents longer than this are cut; the value is only a hint for the user.
-const USER_AGENT_LIMIT: usize = 256;
 
 #[utoipa::path(
     get,
@@ -99,11 +97,6 @@ fn open(found: Option<Invitation>) -> Result<(Uuid, bool), Error> {
         Some(Invitation::Used) => Err(Error::gone("invitation_used", "the invitation has been used")),
         None => Err(Error::not_found("invitation_not_found")),
     }
-}
-
-pub(super) fn user_agent(headers: &HeaderMap) -> Option<String> {
-    let value = headers.get(header::USER_AGENT)?.to_str().ok()?;
-    Some(value.chars().take(USER_AGENT_LIMIT).collect())
 }
 
 #[cfg(test)]
