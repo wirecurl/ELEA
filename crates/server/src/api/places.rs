@@ -144,7 +144,10 @@ mod tests {
         let basel = format!("place={BASEL}");
         assert_eq!(
             get(&app, &anna, &format!("/api/timeline/buckets?scope=all&{basel}")).await,
-            json!([{ "month": "2024-06", "count": 1 }, { "month": "2024-05", "count": 1 }])
+            json!([
+                { "month": "2024-06", "count": 1, "shapes": "s", "places": ["Basel"], "morePlaces": 0 },
+                { "month": "2024-05", "count": 1, "shapes": "s", "places": ["Basel"], "morePlaces": 0 },
+            ])
         );
         // The stack's key is elsewhere, so the place shows the stack as its asset taken there.
         assert_eq!(ids_in(&app, &anna, &format!("/api/timeline?scope=all&month=2024-05&{basel}")).await, [other]);

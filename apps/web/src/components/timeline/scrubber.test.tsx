@@ -3,13 +3,11 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { formatMonth } from '@/lib/format'
 import { m } from '@/paraglide/messages'
+import { bucket } from '@/test/timeline'
 
 import { TimelineScrubber } from './scrubber'
 
-const buckets = ['2024-06', '2024-05', '2024-03', '2023-12', '2023-11', '2022-07'].map((month) => ({
-  month,
-  count: 1,
-}))
+const buckets = ['2024-06', '2024-05', '2024-03', '2023-12', '2023-11', '2022-07'].map((month) => bucket(month, 1))
 
 function scrubber(current: number) {
   const onJump = vi.fn<(bucket: number) => void>()

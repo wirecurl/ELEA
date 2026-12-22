@@ -5,7 +5,7 @@ import { formatCoordinates, formatPlace, formatWallClock } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
-import { detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
+import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
 
@@ -51,11 +51,7 @@ function viewerApi(overrides: Parameters<typeof mockApi>[0] = {}) {
     ...shellApi(),
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal, shared]),
-    'GET /api/timeline/buckets?scope=all': () =>
-      json(200, [
-        { month: '2024-06', count: 2 },
-        { month: '2024-05', count: 1 },
-      ]),
+    'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 2), bucket('2024-05', 1)]),
     'GET /api/timeline?scope=all&month=2024-06': () => json(200, june),
     'GET /api/timeline?scope=all&month=2024-05': () => json(200, may),
     'GET /api/assets/a': () => json(200, detail(june[0] ?? entry('a', '2024-06'))),

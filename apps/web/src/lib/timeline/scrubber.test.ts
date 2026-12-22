@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { TimelineBucket } from '@/lib/api/schema.gen'
+import { bucket } from '@/test/timeline'
 
 import { layout, metricsFor, type MonthState } from './layout'
 import { yearMarks } from './scrubber'
@@ -11,20 +12,19 @@ function generated(newest: number, oldest: number, assets: number): TimelineBuck
   for (let year = newest; year >= oldest; year -= 1) {
     for (let month = 12; month >= 1; month -= 1) months.push(`${year}-${String(month).padStart(2, '0')}`)
   }
-  return months.map((month, index) => ({
-    month,
-    count: Math.floor(assets / months.length) + (index < assets % months.length ? 1 : 0),
-  }))
+  return months.map((month, index) =>
+    bucket(month, Math.floor(assets / months.length) + (index < assets % months.length ? 1 : 0)),
+  )
 }
 
 describe('year marks', () => {
   it('labels each year at its newest month, from the top', () => {
     const buckets = [
-      { month: '2024-06', count: 3 },
-      { month: '2024-01', count: 1 },
-      { month: '2023-12', count: 2 },
-      { month: '2021-05', count: 1 },
-      { month: '2021-02', count: 1 },
+      bucket('2024-06', 3),
+      bucket('2024-01', 1),
+      bucket('2023-12', 2),
+      bucket('2021-05', 1),
+      bucket('2021-02', 1),
     ]
     expect(yearMarks(buckets, 400, 10)).toEqual([
       { year: '2024', bucket: 0, offset: 0 },
@@ -45,7 +45,7 @@ describe('year marks', () => {
   })
 
   it('places a single month at the top and nothing without months', () => {
-    expect(yearMarks([{ month: '2024-06', count: 1 }], 300, 10)).toEqual([{ year: '2024', bucket: 0, offset: 0 }])
+    expect(yearMarks([bucket('2024-06', 1)], 300, 10)).toEqual([{ year: '2024', bucket: 0, offset: 0 }])
     expect(yearMarks([], 300, 10)).toEqual([])
   })
 })

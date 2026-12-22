@@ -12191,7 +12191,10 @@
         "description": "A month of the timeline.",
         "required": [
           "month",
-          "count"
+          "count",
+          "shapes",
+          "places",
+          "morePlaces"
         ],
         "properties": {
           "count": {
@@ -12203,6 +12206,23 @@
           "month": {
             "type": "string",
             "description": "`YYYY-MM`, by local capture date."
+          },
+          "morePlaces": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many further cities they were taken in.",
+            "minimum": 0
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The cities the month's assets were taken in, the one with the most first; at most two."
+          },
+          "shapes": {
+            "type": "string",
+            "description": "The shape of each of these assets, in the order the month lists them, so a client can lay the month out before\nits assets load: `l` for wider than 5:4, `p` for narrower than 4:5, `s` for the rest; upper case for a\nfavourite."
           }
         }
       },

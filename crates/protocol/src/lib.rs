@@ -1239,6 +1239,14 @@ pub struct TimelineBucket {
     pub month: String,
     /// The assets the month shows; a stack counts once.
     pub count: u32,
+    /// The shape of each of these assets, in the order the month lists them, so a client can lay the month out before
+    /// its assets load: `l` for wider than 5:4, `p` for narrower than 4:5, `s` for the rest; upper case for a
+    /// favourite.
+    pub shapes: String,
+    /// The cities the month's assets were taken in, the one with the most first; at most two.
+    pub places: Vec<String>,
+    /// How many further cities they were taken in.
+    pub more_places: u32,
 }
 
 /// A stack shown as one of its assets.

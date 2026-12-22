@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { TimelineAsset } from '@/lib/api/schema.gen'
+import { bucket } from '@/test/timeline'
 
 import {
   estimateHeight,
@@ -102,12 +103,7 @@ const months: Record<string, MonthState> = {
   '2024-03': { status: 'loaded', assets: [asset('x'), asset('y')] },
 }
 const state = (month: string): MonthState => months[month] ?? { status: 'pending' }
-const buckets = [
-  { month: '2024-06', count: 6 },
-  { month: '2024-05', count: 20 },
-  { month: '2024-04', count: 3 },
-  { month: '2024-03', count: 2 },
-]
+const buckets = [bucket('2024-06', 6), bucket('2024-05', 20), bucket('2024-04', 3), bucket('2024-03', 2)]
 
 describe('layout', () => {
   it('heads each month and shows rows, a placeholder sized like its assets or an error by its state', () => {
@@ -163,10 +159,7 @@ describe('flatLayout', () => {
 
 describe('neighbour', () => {
   const twoMonths = layout(
-    [
-      { month: '2024-06', count: 6 },
-      { month: '2024-05', count: 3 },
-    ],
+    [bucket('2024-06', 6), bucket('2024-05', 3)],
     (month) =>
       month === '2024-06'
         ? { status: 'loaded', assets: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => asset(id)) }

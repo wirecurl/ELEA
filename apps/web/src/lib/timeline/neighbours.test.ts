@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { TimelineAsset } from '@/lib/api/schema.gen'
+import { bucket } from '@/test/timeline'
 
 import { monthOf, neighbours } from './neighbours'
 
@@ -14,11 +15,7 @@ const asset = (id: string): TimelineAsset => ({
   raw: false,
 })
 
-const buckets = [
-  { month: '2024-06', count: 2 },
-  { month: '2024-05', count: 1 },
-  { month: '2024-04', count: 2 },
-]
+const buckets = [bucket('2024-06', 2), bucket('2024-05', 1), bucket('2024-04', 2)]
 const loaded: Record<string, TimelineAsset[]> = {
   '2024-06': [asset('a'), asset('b')],
   '2024-05': [asset('c')],

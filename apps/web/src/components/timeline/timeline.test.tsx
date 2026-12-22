@@ -5,7 +5,7 @@ import { formatMonth } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
-import { detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
+import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
 
@@ -26,11 +26,7 @@ function timelineApi(overrides: Record<string, () => Response> = {}) {
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
     ...shellApi(),
-    'GET /api/timeline/buckets?scope=all': () =>
-      json(200, [
-        { month: '2024-06', count: 3 },
-        { month: '2024-05', count: 2 },
-      ]),
+    'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 3), bucket('2024-05', 2)]),
     'GET /api/timeline?scope=all&month=2024-06': () => json(200, june),
     'GET /api/timeline?scope=all&month=2024-05': () => json(200, may),
     ...overrides,
@@ -85,7 +81,7 @@ describe('timeline', () => {
     let fail = true
     timelineApi({
       'GET /api/timeline/buckets?scope=all': () =>
-        fail ? apiError(400, 'invalid_request') : json(200, [{ month: '2024-06', count: 3 }]),
+        fail ? apiError(400, 'invalid_request') : json(200, [bucket('2024-06', 3)]),
     })
     const { user } = renderApp('/')
 
@@ -137,7 +133,7 @@ describe('timeline', () => {
       ...shellApi(),
       'GET /api/me': () => json(200, me),
       'GET /api/libraries': () => json(200, [personal, shared]),
-      'GET /api/timeline/buckets?scope=all&view=favourites': () => json(200, [{ month: '2024-06', count: 1 }]),
+      'GET /api/timeline/buckets?scope=all&view=favourites': () => json(200, [bucket('2024-06', 1)]),
       'GET /api/timeline?scope=all&view=favourites&month=2024-06': () => json(200, june.slice(0, 1)),
       'GET /api/timeline/buckets?scope=shared&view=favourites': () => json(200, []),
       'GET /api/assets/a': () => json(200, detail(june[0] ?? entry('a', '2024-06'))),
@@ -164,7 +160,7 @@ describe('timeline', () => {
       'GET /api/me': () => json(200, me),
       'GET /api/libraries': () => json(200, [personal]),
       ...shellApi(),
-      'GET /api/timeline/buckets?scope=all&view=archive': () => json(200, [{ month: '2024-05', count: 2 }]),
+      'GET /api/timeline/buckets?scope=all&view=archive': () => json(200, [bucket('2024-05', 2)]),
       'GET /api/timeline?scope=all&view=archive&month=2024-05': () => json(200, restored ? may.slice(1) : may),
       'POST /api/commands': (call) => {
         restored = true

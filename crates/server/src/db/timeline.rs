@@ -5,6 +5,8 @@
 //! or as its earliest asset the timeline would show when the key is left out. In the view of both libraries a
 //! personal asset is left out when its primary file is in an asset the shared library shows.
 
+use std::collections::HashMap;
+
 use base64ct::{Base64, Encoding};
 use elea_media::MediaKind;
 use elea_protocol::{
@@ -126,17 +128,81 @@ fn shown(filter: Filter) -> String {
 /// The months with assets, newest first.
 pub fn buckets(conn: &Connection, libraries: Libraries, filter: Filter) -> rusqlite::Result<Vec<TimelineBucket>> {
     let sql = format!(
-        "SELECT strftime('%Y-%m', {PLACED}, 'unixepoch') AS month, count(*) FROM assets a WHERE {shown} \
-         GROUP BY month ORDER BY month DESC",
+        "SELECT strftime('%Y-%m', {PLACED}, 'unixepoch'), a.width, a.height, a.favourite, pl.city FROM assets a \
+         LEFT JOIN places pl ON pl.id = a.place_id WHERE {shown} ORDER BY {MONTH_ORDER}",
         shown = shown(filter),
     );
     let mut statement = conn.prepare(&sql)?;
-    statement
-        .query_map(
-            named_params! { ":personal": libraries.personal(), ":shared": libraries.shared(), ":place": filter.place },
-            |row| Ok(TimelineBucket { month: row.get(0)?, count: row.get(1)? }),
-        )?
-        .collect()
+    let mut rows = statement.query(
+        named_params! { ":personal": libraries.personal(), ":shared": libraries.shared(), ":place": filter.place },
+    )?;
+    let mut buckets = Vec::new();
+    let mut month: Option<MonthBucket> = None;
+    while let Some(row) = rows.next()? {
+        let key: String = row.get(0)?;
+        if month.as_ref().is_none_or(|current| current.bucket.month != key) {
+            buckets.extend(month.take().map(MonthBucket::finish));
+            month = Some(MonthBucket::new(key));
+        }
+        if let Some(current) = month.as_mut() {
+            current.add(aspect_ratio(row.get(1)?, row.get(2)?), row.get(3)?, row.get(4)?);
+        }
+    }
+    buckets.extend(month.map(MonthBucket::finish));
+    Ok(buckets)
+}
+
+/// The order of a month's assets: newest first.
+const MONTH_ORDER: &str =
+    "coalesce(a.captured_local, a.created_at) DESC, coalesce(a.captured_nanos, 0) DESC, a.id DESC";
+
+/// A month of [`buckets`] while its assets are read.
+struct MonthBucket {
+    bucket: TimelineBucket,
+    cities: HashMap<String, u32>,
+}
+
+impl MonthBucket {
+    fn new(month: String) -> Self {
+        let bucket = TimelineBucket { month, count: 0, shapes: String::new(), places: Vec::new(), more_places: 0 };
+        Self { bucket, cities: HashMap::new() }
+    }
+
+    fn add(&mut self, aspect_ratio: f64, favourite: bool, city: Option<String>) {
+        self.bucket.count += 1;
+        self.bucket.shapes.push(shape(aspect_ratio, favourite));
+        if let Some(city) = city {
+            *self.cities.entry(city).or_default() += 1;
+        }
+    }
+
+    fn finish(mut self) -> TimelineBucket {
+        let mut cities: Vec<(String, u32)> = self.cities.into_iter().collect();
+        cities.sort_by(|(a, a_count), (b, b_count)| b_count.cmp(a_count).then_with(|| a.cmp(b)));
+        self.bucket.more_places = u32::try_from(cities.len().saturating_sub(2)).unwrap_or(u32::MAX);
+        self.bucket.places = cities.into_iter().take(2).map(|(city, _)| city).collect();
+        self.bucket
+    }
+}
+
+/// Width over height as displayed; 1 when the size is unknown.
+fn aspect_ratio(width: Option<u32>, height: Option<u32>) -> f64 {
+    match (width, height) {
+        (Some(width), Some(height)) => f64::from(width) / f64::from(height),
+        _ => 1.0,
+    }
+}
+
+/// The letter of an asset in [`TimelineBucket::shapes`].
+fn shape(aspect_ratio: f64, favourite: bool) -> char {
+    let shape = if aspect_ratio > 1.25 {
+        'l'
+    } else if aspect_ratio < 0.8 {
+        'p'
+    } else {
+        's'
+    };
+    if favourite { shape.to_ascii_uppercase() } else { shape }
 }
 
 /// The places of the assets the library view shows, the one with the most first, each with the newest of them.
@@ -186,7 +252,7 @@ pub fn month(
     let to = from + i64::from(month.length(year)) * 86_400;
     let sql = format!(
         "SELECT {columns} FROM assets a WHERE {PLACED} >= :from AND {PLACED} < :to AND {shown} \
-         ORDER BY {PLACED} DESC, coalesce(a.captured_nanos, 0) DESC, a.id DESC",
+         ORDER BY {MONTH_ORDER}",
         columns = columns(filter),
         shown = shown(filter),
     );
@@ -306,10 +372,7 @@ fn timeline_asset(row: &Row<'_>) -> rusqlite::Result<TimelineAsset> {
             elea_media::MediaKind::Image => AssetKind::Image,
             elea_media::MediaKind::Video => AssetKind::Video,
         },
-        aspect_ratio: match (width, height) {
-            (Some(width), Some(height)) => f64::from(width) / f64::from(height),
-            _ => 1.0,
-        },
+        aspect_ratio: aspect_ratio(width, height),
         thumbhash: thumbhash.map(|bytes| Base64::encode_string(&bytes)),
         capture: super::assets::capture(row, 7)?,
         duration_ms: row.get::<_, Option<i64>>(11)?.map(|value| unsigned(11, value)).transpose()?,

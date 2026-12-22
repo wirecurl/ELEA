@@ -6,7 +6,7 @@ import { formatCoordinates, formatMonth, formatPlace, formatPlaceArea } from '@/
 import { m } from '@/paraglide/messages'
 import { json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
-import { detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
+import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
 let restoreHeight: () => void
@@ -54,7 +54,7 @@ function placesApi(overrides: Parameters<typeof mockApi>[0] = {}) {
     'GET /api/libraries': () => json(200, [personal]),
     ...shellApi(),
     'GET /api/places?scope=all': () => json(200, [basel, munich, zurich]),
-    [`GET /api/timeline/buckets?scope=all&place=${basel.place.id}`]: () => json(200, [{ month: '2024-06', count: 2 }]),
+    [`GET /api/timeline/buckets?scope=all&place=${basel.place.id}`]: () => json(200, [bucket('2024-06', 2)]),
     [`GET /api/timeline?scope=all&place=${basel.place.id}&month=2024-06`]: () => json(200, here),
     'GET /api/assets/a': () => json(200, detail(here[0] ?? entry('a', '2024-06'))),
     'GET /api/assets/b': () => json(200, detail(here[1] ?? entry('b', '2024-06'))),

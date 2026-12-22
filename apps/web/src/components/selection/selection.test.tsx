@@ -5,7 +5,7 @@ import { formatMonth } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandOf, commandsIn, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
-import { ben, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
+import { ben, bucket, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
 
@@ -31,7 +31,7 @@ function gridApi(overrides: Record<string, Parameters<typeof mockApi>[0][string]
     ...shellApi(),
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal, shared]),
-    'GET /api/timeline/buckets?scope=all': () => json(200, [{ month: '2024-06', count: 4 }]),
+    'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 4)]),
     'GET /api/timeline?scope=all&month=2024-06': () => json(200, june),
     'POST /api/commands': applied,
     ...overrides,

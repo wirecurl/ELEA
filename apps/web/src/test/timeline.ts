@@ -1,4 +1,4 @@
-import type { Asset, AssetSummary, Library, TimelineAsset } from '@/lib/api/schema.gen'
+import type { Asset, AssetSummary, Library, TimelineAsset, TimelineBucket } from '@/lib/api/schema.gen'
 
 import { me } from './app'
 
@@ -17,6 +17,11 @@ export const shared: Library = {
   kind: 'shared',
   name: 'Family',
   members: [{ id: me.id, name: me.name }, ben],
+}
+
+/** A month of `count` assets of about square shape, without places. */
+export function bucket(month: string, count: number, extra: Partial<TimelineBucket> = {}): TimelineBucket {
+  return { month, count, shapes: 's'.repeat(count), places: [], morePlaces: 0, ...extra }
 }
 
 /** A timeline entry taken on `day` of `month` (`YYYY-MM`) at noon. */

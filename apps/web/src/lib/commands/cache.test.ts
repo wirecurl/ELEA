@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 
 import type { Asset, TimelineAsset } from '@/lib/api/schema.gen'
-import { detail, entry } from '@/test/timeline'
+import { bucket, detail, entry } from '@/test/timeline'
 
 import { applyOptimistic, invalidateAfter } from './cache'
 
@@ -15,7 +15,7 @@ function seeded() {
   queryClient.setQueryData(month('favourites'), [entry('a', '2024-06', 3, { favourite: true })])
   queryClient.setQueryData(month('archive'), [entry('c', '2024-06', 1)])
   queryClient.setQueryData(month('library', 7), [entry('a', '2024-06', 3)])
-  queryClient.setQueryData(['timeline', 'library', 'all', null, 'buckets'], [{ month: '2024-06', count: 2 }])
+  queryClient.setQueryData(['timeline', 'library', 'all', null, 'buckets'], [bucket('2024-06', 2)])
   queryClient.setQueryData(['assets', 'a'], detail(entry('a', '2024-06', 3, { favourite: true })))
   return queryClient
 }
