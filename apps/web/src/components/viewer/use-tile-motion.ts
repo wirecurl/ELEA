@@ -2,7 +2,7 @@ import { type RefObject, useContext, useEffect, useLayoutEffect, useRef } from '
 
 import { RevealContext } from '@/components/timeline/reveal'
 
-import { CLOSE_MS, easeOutQuart, easeOutQuint, FADE_MS, morphFrames, OPEN_MS, type Rect, transitionFor } from './motion'
+import { easeOutQuart, easeOutQuint, morphFrames, type Rect, transitionFor, viewerMotion } from './motion'
 
 /** The parts of the viewer that move as it comes and goes. */
 export interface MovingParts {
@@ -86,17 +86,18 @@ export function useTileMotion(
     morph?: { from: Rect; to: Rect; photo: Rect; tile: HTMLElement },
   ): Promise<boolean> => {
     const { frame, photo, ground, controls, panel } = parts
-    const duration = morph ? (opening ? OPEN_MS : CLOSE_MS) : FADE_MS
+    const motion = viewerMotion()
+    const duration = morph ? (opening ? motion.open : motion.close) : motion.fade
     const fill = opening ? 'backwards' : 'forwards'
     // Going, they leave from wherever a swipe down left them.
     const appearing = opening ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0 }]
     const started: (Animation | undefined)[] = [
-      ground.current?.animate(appearing, { duration: opening ? 260 : 280, easing: 'ease-out', fill }),
-      panel.current?.animate(appearing, { duration: opening ? 260 : 280, easing: 'ease-out', fill }),
+      ground.current?.animate(appearing, { duration: motion.ground, easing: motion.standard, fill }),
+      panel.current?.animate(appearing, { duration: motion.ground, easing: motion.standard, fill }),
       controls.current?.animate(appearing, {
-        duration: opening ? 200 : 120,
+        duration: opening ? motion.fade : motion.leave,
         delay: opening ? duration / 2 : 0,
-        easing: 'ease-out',
+        easing: motion.standard,
         fill,
       }),
     ]
@@ -115,7 +116,7 @@ export function useTileMotion(
       started.push(
         frame.current?.animate(opening ? [away, shown] : [away], {
           duration,
-          easing: 'cubic-bezier(0.2, 0, 0, 1)',
+          easing: motion.standard,
           fill,
         }),
       )

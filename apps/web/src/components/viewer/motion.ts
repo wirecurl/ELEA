@@ -1,3 +1,5 @@
+import { durationToken, easingToken } from '@/lib/tokens'
+
 /** A box on screen in CSS pixels. */
 export interface Rect {
   x: number
@@ -6,17 +8,19 @@ export interface Rect {
   height: number
 }
 
-/** Growing out of a tile, like the desktop app, a little quicker. */
-export const OPEN_MS = 380
-/** Shrinking back into it. */
-export const CLOSE_MS = 340
-/** Fading in or out where there is no tile. */
-export const FADE_MS = 200
-
-/** Sliding to a neighbour, and springing back from a swipe that did not go far enough. */
-export const STEP_MS = 300
-export const SPRING_MS = 240
-export const SLIDE_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)'
+/** The viewer's durations in milliseconds and its easings, from the design tokens as a motion starts. */
+export const viewerMotion = () => ({
+  open: durationToken('--duration-open'),
+  close: durationToken('--duration-close'),
+  fade: durationToken('--duration-fade'),
+  ground: durationToken('--duration-ground'),
+  /** The controls leave as quickly as anything changes. */
+  leave: durationToken('--default-transition-duration'),
+  slide: durationToken('--duration-slide'),
+  spring: durationToken('--duration-spring'),
+  standard: easingToken('--ease-standard'),
+  sliding: easingToken('--ease-slide'),
+})
 /** The space between a photo and its neighbours as they slide. */
 export const SLIDE_GAP = 32
 

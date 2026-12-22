@@ -21,7 +21,7 @@ import { m } from '@/paraglide/messages'
 import { type ControlsEvent, HELD_CONTROL, hidesWhenIdle, IDLE_MS, initialControls, nextControls } from './controls'
 import { DOUBLE_TAP_MS, isDoubleTap, type Sample } from './gestures'
 import { Ground } from './ground'
-import { type Rect, SLIDE_EASING, SLIDE_GAP, slideStart, STEP_MS } from './motion'
+import { type Rect, SLIDE_GAP, slideStart, viewerMotion } from './motion'
 import { GLASS, ToolbarButton } from './toolbar-button'
 import { useSwipe } from './use-swipe'
 import { useTileMotion } from './use-tile-motion'
@@ -153,10 +153,11 @@ export function ViewerSurface({
     sliding.removeAttribute('data-sliding')
     if (from === undefined || reducedMotion()) return
     sliding.setAttribute('data-sliding', '')
+    const motion = viewerMotion()
     void moving
       .animate([{ transform: `translateX(${from}px)` }, { transform: 'none' }], {
-        duration: STEP_MS,
-        easing: SLIDE_EASING,
+        duration: motion.slide,
+        easing: motion.sliding,
       })
       .finished.then(
         () => sliding.removeAttribute('data-sliding'),

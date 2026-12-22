@@ -7,15 +7,19 @@ import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
+import { withMotionTokens } from '@/test/tokens'
 
 let restoreWidth: () => void
+let restoreTokens: () => void
 
 beforeEach(() => {
   restoreWidth = withLayoutWidth(1000)
+  restoreTokens = withMotionTokens()
 })
 
 afterEach(() => {
   restoreWidth()
+  restoreTokens()
   vi.unstubAllGlobals()
 })
 
@@ -215,6 +219,18 @@ describe('opening and closing', () => {
     await waitFor(() => expect(tile.style.visibility).toBe('hidden'))
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
     expect(tile.style.visibility).toBe('')
+  })
+
+  it('takes its timing from the design tokens', async () => {
+    document.documentElement.style.setProperty('--duration-open', '.5s')
+    viewerApi()
+    const { user } = renderApp('/')
+    await waitFor(() => expect(document.querySelector('[data-asset-id="b"]')).toBeTruthy())
+    withScreen()
+
+    await user.click(document.querySelector<HTMLElement>('[data-asset-id="b"]') ?? document.body)
+    const viewer = await dialog()
+    expect(frameOf(viewer)?.getAnimations()[0]?.effect?.getTiming().duration).toBeCloseTo(500)
   })
 
   it('fades in without a tile to grow out of', async () => {

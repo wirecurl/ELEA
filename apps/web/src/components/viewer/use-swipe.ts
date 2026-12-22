@@ -10,7 +10,7 @@ import {
   swipeOutcome,
   velocity,
 } from './gestures'
-import { SLIDE_EASING, SPRING_MS } from './motion'
+import { viewerMotion } from './motion'
 
 /** The parts of the viewer a swipe moves. */
 export interface SwipeParts {
@@ -50,8 +50,10 @@ function springBack(element: HTMLElement | null) {
     to[property] = property === 'opacity' ? '1' : 'none'
     element.style.removeProperty(property)
   }
-  if (Object.keys(from).length > 0 && !reducedMotion())
-    element.animate([from, to], { duration: SPRING_MS, easing: SLIDE_EASING })
+  if (Object.keys(from).length > 0 && !reducedMotion()) {
+    const motion = viewerMotion()
+    element.animate([from, to], { duration: motion.spring, easing: motion.sliding })
+  }
 }
 
 /**

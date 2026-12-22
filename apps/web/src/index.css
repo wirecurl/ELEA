@@ -79,6 +79,16 @@
   --radius: 0.625rem;
   /* How long the tiles of a timeline glide to their places after a zoom. */
   --duration-morph: 360ms;
+  /* How the viewer grows out of a tile and back into it, a little quicker than the desktop app, or fades where
+     there is none, with its ground and panel. */
+  --duration-open: 380ms;
+  --duration-close: 340ms;
+  --duration-fade: 200ms;
+  --duration-ground: 280ms;
+  /* How the viewer slides to a neighbour, and springs back from a swipe that did not go far enough. */
+  --duration-slide: 300ms;
+  --duration-spring: 240ms;
+  --ease-slide: cubic-bezier(0.22, 1, 0.36, 1);
 
   --background: oklch(0.975 0 0);
   --foreground: oklch(0.2 0 0);
