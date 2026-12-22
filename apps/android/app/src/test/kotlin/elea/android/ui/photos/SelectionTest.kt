@@ -1,6 +1,5 @@
 package elea.android.ui.photos
 
-import elea.store.Change
 import elea.store.Timeline
 import elea.store.TimelineView
 import org.junit.Assert.assertEquals
@@ -86,24 +85,43 @@ class SelectionTest {
                         1L to Timeline.FAVOURITE,
                         2L to Timeline.FAVOURITE + Timeline.SHARED,
                         3L to Timeline.VIDEO,
+                        4L to Timeline.ARCHIVED,
                     ),
             )
-        assertEquals(Picked(2, allFavourites = true, anyShared = true), pickedOf(timeline) { it < 2 })
-        assertEquals(Picked(2, allFavourites = false, anyShared = true), pickedOf(timeline) { it in 1..2 })
-        assertEquals(Picked(1, allFavourites = false, anyShared = false), pickedOf(timeline) { it == 3 })
+        assertEquals(picked(2, favourites = true, shared = true), pickedOf(timeline) { it < 2 })
+        assertEquals(picked(2, shared = true), pickedOf(timeline) { it in 1..2 })
+        assertEquals(picked(1, archived = true), pickedOf(timeline) { it == 3 })
+        assertEquals(picked(2), pickedOf(timeline) { it >= 2 })
         assertNull(pickedOf(timeline) { false })
     }
+
+    private fun picked(
+        count: Int,
+        favourites: Boolean = false,
+        archived: Boolean = false,
+        shared: Boolean = false,
+    ) = Picked(count, favourites, archived, shared)
 
     @Test
     fun `offers what each view allows`() {
         assertEquals(
-            listOf(Change.FAVOURITE, Change.ARCHIVE, Change.TRASH),
-            changesFor(TimelineView.LIBRARY, allFavourites = false),
+            listOf(Action.FAVOURITE, Action.ADD_TO_ALBUM, Action.ARCHIVE, Action.TRASH),
+            actionsFor(TimelineView.LIBRARY, picked(1)),
         )
         assertEquals(
-            listOf(Change.UNFAVOURITE, Change.UNARCHIVE, Change.TRASH),
-            changesFor(TimelineView.ARCHIVE, allFavourites = true),
+            listOf(Action.UNFAVOURITE, Action.ADD_TO_ALBUM, Action.UNARCHIVE, Action.TRASH),
+            actionsFor(TimelineView.ARCHIVE, picked(1, favourites = true, archived = true)),
         )
-        assertEquals(listOf(Change.RESTORE), changesFor(TimelineView.TRASH, allFavourites = true))
+        assertEquals(listOf(Action.RESTORE), actionsFor(TimelineView.TRASH, picked(1, favourites = true)))
+    }
+
+    @Test
+    fun `an album also lets its photos go, and has archived ones`() {
+        val album = TimelineView.Album("a")
+        assertEquals(
+            listOf(Action.FAVOURITE, Action.ADD_TO_ALBUM, Action.REMOVE_FROM_ALBUM, Action.ARCHIVE, Action.TRASH),
+            actionsFor(album, picked(2)),
+        )
+        assertEquals(Action.UNARCHIVE, actionsFor(album, picked(1, archived = true))[3])
     }
 }

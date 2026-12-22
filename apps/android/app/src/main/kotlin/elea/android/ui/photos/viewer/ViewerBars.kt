@@ -41,16 +41,16 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import elea.android.R
+import elea.android.ui.photos.Action
+import elea.android.ui.photos.ActionButton
 import elea.android.ui.photos.BarButton
-import elea.android.ui.photos.ChangeButton
 import elea.android.ui.photos.FloatingBar
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.Picked
 import elea.android.ui.photos.TrashDialog
-import elea.android.ui.photos.changesFor
+import elea.android.ui.photos.actionsFor
 import elea.android.ui.photos.formatDuration
 import elea.store.Asset
-import elea.store.Change
 import elea.store.Library
 import elea.store.Timeline
 import elea.store.TimelineView
@@ -67,9 +67,10 @@ internal fun BoxScope.ViewerBars(
     library: Library,
     labels: Labels,
     playback: Playback?,
-    onChange: (Change, Long) -> Unit,
+    onAction: (Action, Long) -> Unit,
 ) {
     val key = timeline.key(index)
+    val shown = Picked(1, timeline.isFavourite(index), timeline.isArchived(index), timeline.isShared(index))
     val asset by remember(library, key) { library.asset(key) }.collectAsState(null)
     val scope = rememberCoroutineScope()
     var informs by rememberSaveable { mutableStateOf(false) }
@@ -106,8 +107,8 @@ internal fun BoxScope.ViewerBars(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (playback?.phase == Playback.Phase.READY) PlaybackBar(playback)
             FloatingBar {
-                changesFor(view, timeline.isFavourite(index)).forEach { change ->
-                    ChangeButton(change) { if (change == Change.TRASH) trashes = true else onChange(change, key) }
+                actionsFor(view, shown).forEach { action ->
+                    ActionButton(action) { if (action == Action.TRASH) trashes = true else onAction(action, key) }
                 }
                 BarButton(R.drawable.lucide_info, stringResource(R.string.viewer_info)) { informs = true }
             }
@@ -115,11 +116,11 @@ internal fun BoxScope.ViewerBars(
     }
     if (trashes) {
         TrashDialog(
-            Picked(1, timeline.isFavourite(index), timeline.isShared(index)),
+            shown,
             labels,
             onConfirm = {
                 trashes = false
-                onChange(Change.TRASH, key)
+                onAction(Action.TRASH, key)
             },
             onDismiss = { trashes = false },
         )

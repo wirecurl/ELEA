@@ -1,5 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="album_new">Neues Album</string>
     <string name="album_empty_title">Dieses Album ist leer</string>
     <string name="album_empty_text">Wähle Fotos in der Mediathek aus und füge sie diesem Album hinzu.</string>
+    <string name="album_add_title">Zu Album hinzufügen</string>
+    <string name="album_add">Hinzufügen</string>
+    <string name="album_added">Zu %1$s hinzugefügt.</string>
+    <string name="album_create_and_add">Erstellen und hinzufügen</string>
+    <string name="album_search">Alben durchsuchen</string>
+    <string name="album_search_empty">Kein Album mit diesem Namen.</string>
+    <string name="album_remove">Aus dem Album entfernen</string>
+    <string name="more_actions">Weitere Aktionen</string>
+    <string name="refused_album_gone">Nicht geändert: Das Album gibt es nicht mehr.</string>
+    <string name="name">Name</string>
+    <string name="name_missing">Gib einen Namen ein.</string>
+    <string name="name_too_long">Höchstens 100 Zeichen.</string>
+    <plurals name="album_added_several">
+        <item quantity="one">Zu %1$d Album hinzugefügt.</item>
+        <item quantity="other">Zu %1$d Alben hinzugefügt.</item>
+    </plurals>
+    <plurals name="album_left_out_trashed">
+        <item quantity="one">%1$s Objekt liegt im Papierkorb und wurde nicht zu %2$s hinzugefügt.</item>
+        <item quantity="other">%1$s Objekte liegen im Papierkorb und wurden nicht zu %2$s hinzugefügt.</item>
+    </plurals>
+    <plurals name="album_left_out_gone">
+        <item quantity="one">%1$s Objekt gibt es nicht mehr, es wurde nicht zu %2$s hinzugefügt.</item>
+        <item quantity="other">%1$s Objekte gibt es nicht mehr, sie wurden nicht zu %2$s hinzugefügt.</item>
+    </plurals>
 </resources>

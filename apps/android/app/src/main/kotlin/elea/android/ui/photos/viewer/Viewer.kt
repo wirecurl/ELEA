@@ -33,11 +33,11 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import elea.android.ui.components.glassSource
+import elea.android.ui.photos.Action
 import elea.android.ui.photos.GridState
 import elea.android.ui.photos.ImageLoader
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.Placeholders
-import elea.store.Change
 import elea.store.Library
 import elea.store.Timeline
 import elea.store.TimelineView
@@ -60,7 +60,7 @@ internal fun Viewer(
     thumbnails: ImageLoader<Bitmap>,
     labels: Labels,
     online: Boolean,
-    onChange: (Change, Long) -> Unit,
+    onAction: (Action, Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val index = state.indexIn(timeline)
@@ -136,7 +136,7 @@ internal fun Viewer(
                 )
             }
         }
-        ViewerBars(state, timeline, index, view, library, labels, playback, onChange)
+        ViewerBars(state, timeline, index, view, library, labels, playback, onAction)
     }
 }
 

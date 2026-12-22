@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -45,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -53,15 +51,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.Nav
 import elea.android.ui.PhotosRoute
+import elea.android.ui.albums.AddToAlbum
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
 import elea.android.ui.components.pageBarBottom
 import elea.android.ui.photos.viewer.Viewer
 import elea.android.ui.photos.viewer.ViewerState
 import elea.android.ui.theme.Motion
-import elea.store.Change
+import elea.store.AlbumChange
 import elea.store.Library
-import elea.store.RefusedChange
 import elea.store.SyncStatus
 import elea.store.Timeline
 import elea.store.TimelineView
@@ -174,6 +172,8 @@ private fun PhotosPage(
     val status by library.status.collectAsStateWithLifecycle()
     val labels = rememberLabels()
     val scope = rememberCoroutineScope()
+    val messages = remember { SnackbarHostState() }
+    var adds by rememberSaveable { mutableStateOf(false) }
 
     // The timeline that outlasted a rotation is there in the first frame.
     if (grid.timeline == null) photos.timeline?.let { grid.place(it) }
@@ -201,7 +201,15 @@ private fun PhotosPage(
                 if (timeline != null && index >= 0) scope.launch { state.viewer.open(timeline, index) }
             }
         }
-        Selected(state, view, labels) { change, keys -> scope.launch { library.change(change, keys) } }
+        val act = { action: Action, keys: LongArray ->
+            val change = action.change
+            when {
+                change != null -> scope.launch { library.change(change, keys) }
+                action == Action.ADD_TO_ALBUM -> adds = true
+                view is TimelineView.Album -> scope.launch { library.change(listOf(AlbumChange.Remove(view.id, keys))) }
+            }
+        }
+        Selected(state, view, labels, act)
         val timeline = grid.timeline
         if (timeline != null && state.views) {
             Viewer(
@@ -213,10 +221,29 @@ private fun PhotosPage(
                 photos.images,
                 labels,
                 online = status.problem == null,
-                onChange = { change, key -> scope.launch { library.change(change, longArrayOf(key)) } },
+                onAction = { action, key -> act(action, longArrayOf(key)) },
             )
         }
-        Refusals(library, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = BarRoom))
+        if (adds) {
+            AddToAlbum(
+                library,
+                keys = state.viewer.key?.let(::longArrayOf) ?: state.selection.keys.toLongArray(),
+                onAdd = { changes, message ->
+                    adds = false
+                    scope.launch {
+                        if (!library.change(changes)) return@launch
+                        state.selection.clear()
+                        messages.showSnackbar(message)
+                    }
+                },
+                onDismiss = { adds = false },
+            )
+        }
+        Messages(
+            library,
+            messages,
+            Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = BarRoom),
+        )
     }
 }
 
@@ -333,16 +360,17 @@ private fun BoxScope.Selected(
     state: PhotosState,
     view: TimelineView,
     labels: Labels,
-    onChange: (Change, LongArray) -> Unit,
+    onAction: (Action, LongArray) -> Unit,
 ) {
     val selection = state.selection
     val timeline = state.grid.timeline
     val keys = selection.keys
     val picked = remember(timeline, keys) { timeline?.let { all -> pickedOf(all) { all.key(it) in keys } } }
     var trashing by remember { mutableStateOf(false) }
-    val change = { change: Change ->
-        onChange(change, keys.toLongArray())
-        selection.clear()
+    val act = { action: Action ->
+        onAction(action, keys.toLongArray())
+        // Which albums they go to is still to be chosen.
+        if (action != Action.ADD_TO_ALBUM) selection.clear()
     }
 
     BackHandler(enabled = picked != null) { selection.clear() }
@@ -361,8 +389,8 @@ private fun BoxScope.Selected(
         exit = fadeOut(Motion.control()) + slideOutVertically(Motion.control()) { it / 2 },
     ) {
         last?.let { shown ->
-            SelectionBar(shown, view, labels, onClear = selection::clear, onChange = {
-                if (it == Change.TRASH) trashing = true else change(it)
+            SelectionBar(shown, view, labels, onClear = selection::clear, onAction = {
+                if (it == Action.TRASH) trashing = true else act(it)
             })
         }
     }
@@ -372,32 +400,9 @@ private fun BoxScope.Selected(
             labels,
             onConfirm = {
                 trashing = false
-                change(Change.TRASH)
+                act(Action.TRASH)
             },
             onDismiss = { trashing = false },
         )
     }
 }
-
-/** Says when the server refused a change, which was undone. */
-@Composable
-private fun Refusals(
-    library: Library,
-    modifier: Modifier = Modifier,
-) {
-    val host = remember { SnackbarHostState() }
-    val resources = LocalResources.current
-    LaunchedEffect(library, resources) {
-        library.refused.collect { host.showSnackbar(resources.getString(it.text)) }
-    }
-    SnackbarHost(host, modifier)
-}
-
-private val RefusedChange.text: Int
-    get() =
-        when (code) {
-            null -> R.string.refused_storage
-            "asset_trashed" -> R.string.refused_trashed
-            "assets_not_found", "asset_not_found" -> R.string.refused_gone
-            else -> R.string.refused_other
-        }

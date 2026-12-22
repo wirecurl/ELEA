@@ -1,5 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="album_new">New album</string>
     <string name="album_empty_title">This album is empty</string>
     <string name="album_empty_text">Select photos in the library and add them to this album.</string>
+    <string name="album_add_title">Add to album</string>
+    <string name="album_add">Add</string>
+    <string name="album_added">Added to %1$s.</string>
+    <string name="album_create_and_add">Create and add</string>
+    <string name="album_search">Search albums</string>
+    <string name="album_search_empty">No album by that name.</string>
+    <string name="album_remove">Remove from album</string>
+    <string name="more_actions">More actions</string>
+    <string name="refused_album_gone">Not changed: the album no longer exists.</string>
+    <string name="name">Name</string>
+    <string name="name_missing">Enter a name.</string>
+    <string name="name_too_long">Use at most 100 characters.</string>
+    <plurals name="album_added_several">
+        <item quantity="one">Added to %1$d album.</item>
+        <item quantity="other">Added to %1$d albums.</item>
+    </plurals>
+    <plurals name="album_left_out_trashed">
+        <item quantity="one">%1$s item is in the trash and was not added to %2$s.</item>
+        <item quantity="other">%1$s items are in the trash and were not added to %2$s.</item>
+    </plurals>
+    <plurals name="album_left_out_gone">
+        <item quantity="one">%1$s item no longer exists and was not added to %2$s.</item>
+        <item quantity="other">%1$s items no longer exist and were not added to %2$s.</item>
+    </plurals>
 </resources>
