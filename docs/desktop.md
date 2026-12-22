@@ -130,6 +130,25 @@ On an Elea server the user has a personal library and may be a member of the sha
   archived or in the trash holds a file with the same SHA-256 as the personal asset's primary resource.
 - The info panel names the library and, in the shared library, who added the asset.
 
+## Notices
+
+On an Elea account the app shows the user's notices (see [Concept](concept.md#libraries)); Immich has none.
+
+- **In memory, not in the store.** Notices are account data outside the sync, so the library fetches every page of
+  `GET /api/me/notices` and the setting with each refresh and keeps them until the next one, sign-out or a change
+  of account. An app that starts offline has none until it reaches the server.
+- **Fetched before the sync, kept after it.** A notice then never names an asset the store does not show in the
+  trash yet. A fetch that began before the user marked a notice seen or changed the setting is dropped, so the
+  notice does not come back unseen.
+- **Bell.** Members of the shared library get a bell beside the account button that counts unseen notices. It
+  opens a list: who put how many of the user's assets in the trash, when, how many are still there and how many
+  were deleted for good. A notice restores what is still in the trash, shows it in the trash view, or is marked
+  seen with `POST /api/me/notices/seen`.
+- **Trash view of a notice.** It shows what the notice names that is still in the trash, whatever the library
+  filter says, and offers the whole trash.
+- **Setting.** The account menu turns trash notices off and on (`PUT /api/me/notice-settings`) for every client of
+  the user.
+
 ## Design
 
 Direction "Canvas", structured the way Apple Photos structures a library, without copying its look.
