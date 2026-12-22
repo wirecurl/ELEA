@@ -1,0 +1,522 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CalendarIcon, CheckIcon, CircleAlertIcon, CopyIcon, InfoIcon, LinkIcon, PlusIcon } from 'lucide-react'
+import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react'
+import { de, enUS } from 'react-day-picker/locale'
+import { toast } from 'sonner'
+
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { LoadError } from '@/components/load-error'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Calendar } from '@/components/ui/calendar'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
+import { Switch } from '@/components/ui/switch'
+import {
+  createRequest,
+  dateOfDay,
+  draftOf,
+  type LinkDraft,
+  type LinkErrors,
+  linkUrl,
+  localDay,
+  updateRequest,
+} from '@/lib/album-links'
+import { isApiError } from '@/lib/api/client'
+import { albumLinksQuery, createAlbumLink, revokeAlbumLink, updateAlbumLink } from '@/lib/api/endpoints'
+import { errorMessage } from '@/lib/api/errors'
+import type { Album, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumLinkUpdate } from '@/lib/api/schema.gen'
+import { formatDate, formatDay } from '@/lib/format'
+import { toastError } from '@/lib/toast-error'
+import { m } from '@/paraglide/messages'
+import { getLocale } from '@/paraglide/runtime'
+
+type View = { name: 'list' } | { name: 'form'; link?: AlbumLink } | { name: 'created'; created: AlbumLinkCreated }
+
+/** The links that show an album to people without an account: listing, creating, changing and revoking them. */
+export function AlbumLinksDialog({
+  album,
+  open,
+  onOpenChange,
+}: {
+  album: Album
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const queryClient = useQueryClient()
+  const [view, setView] = useState<View>({ name: 'list' })
+  const refresh = () => queryClient.invalidateQueries({ queryKey: albumLinksQuery(album.id).queryKey })
+
+  const create = useMutation({
+    mutationFn: (body: AlbumLinkCreate) => createAlbumLink(album.id, body),
+    onSuccess: async (created) => {
+      setView({ name: 'created', created })
+      await refresh()
+    },
+  })
+  const update = useMutation({
+    mutationFn: ({ link, body }: { link: AlbumLink; body: AlbumLinkUpdate }) =>
+      updateAlbumLink(album.id, link.id, body),
+    onSuccess: () => {
+      toast.success(m.link_saved())
+      setView({ name: 'list' })
+    },
+    onError: (error) => {
+      if (!isApiError(error, 'link_not_found')) return
+      toast.info(m.link_gone())
+      setView({ name: 'list' })
+    },
+    onSettled: refresh,
+  })
+  const pending = create.isPending || update.isPending
+  const formError = create.error ?? (isApiError(update.error, 'link_not_found') ? null : update.error)
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => pending || onOpenChange(next)}
+      onOpenChangeComplete={(isOpen) => {
+        if (isOpen) return
+        setView({ name: 'list' })
+        create.reset()
+        update.reset()
+      }}
+    >
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+        {view.name === 'list' && (
+          <LinkList
+            album={album}
+            onCreate={() => {
+              create.reset()
+              setView({ name: 'form' })
+            }}
+            onEdit={(link) => {
+              update.reset()
+              setView({ name: 'form', link })
+            }}
+          />
+        )}
+        {view.name === 'form' && (
+          <LinkForm
+            key={view.link?.id ?? 'new'}
+            link={view.link}
+            pending={pending}
+            error={formError ? errorMessage(formError) : undefined}
+            onBack={() => setView({ name: 'list' })}
+            onCreate={(body) => create.mutate(body)}
+            onUpdate={(link, body) => {
+              if (Object.keys(body).length === 0) setView({ name: 'list' })
+              else update.mutate({ link, body })
+            }}
+          />
+        )}
+        {view.name === 'created' && <CreatedLink created={view.created} onDone={() => setView({ name: 'list' })} />}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function LinkList({
+  album,
+  onCreate,
+  onEdit,
+}: {
+  album: Album
+  onCreate: () => void
+  onEdit: (link: AlbumLink) => void
+}) {
+  const queryClient = useQueryClient()
+  const links = useQuery(albumLinksQuery(album.id))
+  const [target, setTarget] = useState<AlbumLink>()
+  const [confirming, setConfirming] = useState(false)
+  const [now] = useState(() => new Date())
+
+  const revoke = useMutation({
+    mutationFn: (link: AlbumLink) => revokeAlbumLink(album.id, link.id),
+    onSuccess: () => toast.success(m.link_revoked()),
+    onError: (error) => {
+      if (isApiError(error, 'link_not_found')) toast.info(m.link_gone())
+      else toastError(error)
+    },
+    onSettled: async () => {
+      setConfirming(false)
+      await queryClient.invalidateQueries({ queryKey: albumLinksQuery(album.id).queryKey })
+    },
+  })
+
+  let content
+  if (links.isPending) {
+    content = <Skeleton role="status" aria-label={m.ui_loading()} className="h-18" />
+  } else if (links.isError) {
+    content = <LoadError error={links.error} onRetry={() => void links.refetch()} />
+  } else if (links.data.length === 0) {
+    content = (
+      <Empty className="border border-dashed p-6">
+        <EmptyHeader>
+          <EmptyTitle className="text-sm font-normal text-muted-foreground">{m.links_empty()}</EmptyTitle>
+        </EmptyHeader>
+      </Empty>
+    )
+  } else {
+    content = (
+      <ItemGroup className="max-h-[50vh] overflow-y-auto">
+        {links.data.map((link) => {
+          const name = link.label ?? m.link_unnamed({ date: formatDate(link.createdAt) })
+          return (
+            <Item key={link.id} role="listitem" variant="outline" size="sm" className="flex-wrap">
+              <ItemMedia variant="icon">
+                <LinkIcon />
+              </ItemMedia>
+              <ItemContent className="min-w-48">
+                <ItemTitle className="w-full truncate">{name}</ItemTitle>
+                <ItemDescription className="line-clamp-none">
+                  {m.link_created({ date: formatDate(link.createdAt) })} · {expiry(link, now)}
+                </ItemDescription>
+                {(link.hasPassword || link.allowDownloads) && (
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {link.hasPassword && <Badge variant="secondary">{m.link_has_password()}</Badge>}
+                    {link.allowDownloads && <Badge variant="secondary">{m.link_has_downloads()}</Badge>}
+                  </div>
+                )}
+              </ItemContent>
+              <ItemActions>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={m.link_edit_label({ link: name })}
+                  onClick={() => onEdit(link)}
+                >
+                  {m.link_edit()}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={m.link_revoke_label({ link: name })}
+                  onClick={() => {
+                    setTarget(link)
+                    setConfirming(true)
+                  }}
+                >
+                  {m.link_revoke()}
+                </Button>
+              </ItemActions>
+            </Item>
+          )
+        })}
+      </ItemGroup>
+    )
+  }
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{m.links_title({ album: album.name })}</DialogTitle>
+        <DialogDescription>{m.links_description()}</DialogDescription>
+      </DialogHeader>
+      {content}
+      <DialogFooter>
+        <DialogClose render={<Button variant="outline" />}>{m.ui_close()}</DialogClose>
+        <Button onClick={onCreate}>
+          <PlusIcon data-icon="inline-start" />
+          {m.link_new()}
+        </Button>
+      </DialogFooter>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        pending={revoke.isPending}
+        onConfirm={() => target && revoke.mutate(target)}
+        confirmation={{
+          title: m.link_revoke_title(),
+          description: m.link_revoke_description(),
+          confirm: m.link_revoke(),
+          destructive: true,
+        }}
+      />
+    </>
+  )
+}
+
+function expiry(link: AlbumLink, now: Date): string {
+  if (!link.expiresAt) return m.link_never_expires()
+  const date = formatDate(link.expiresAt)
+  return new Date(link.expiresAt) <= now ? m.link_expired({ date }) : m.link_expires({ date })
+}
+
+function LinkForm({
+  link,
+  pending,
+  error,
+  onBack,
+  onCreate,
+  onUpdate,
+}: {
+  /** Absent for a new link. */
+  link: AlbumLink | undefined
+  pending: boolean
+  error: string | undefined
+  onBack: () => void
+  onCreate: (body: AlbumLinkCreate) => void
+  onUpdate: (link: AlbumLink, body: AlbumLinkUpdate) => void
+}) {
+  const id = useId()
+  const [draft, setDraft] = useState<LinkDraft>(() => draftOf(link))
+  const [errors, setErrors] = useState<LinkErrors>({})
+  const change = (next: Partial<LinkDraft>) => setDraft((current) => ({ ...current, ...next }))
+  const keepsPassword = link?.hasPassword === true
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const today = localDay(new Date())
+    if (link) {
+      const result = updateRequest(draft, link, today)
+      setErrors(result.errors ?? {})
+      if (result.request) onUpdate(link, result.request)
+    } else {
+      const result = createRequest(draft, today)
+      setErrors(result.errors ?? {})
+      if (result.request) onCreate(result.request)
+    }
+  }
+
+  return (
+    <form noValidate onSubmit={submit} className="flex flex-col gap-6">
+      <DialogHeader>
+        <DialogTitle>{link ? m.link_edit_title() : m.link_new_title()}</DialogTitle>
+      </DialogHeader>
+      {error !== undefined && (
+        <Alert variant="destructive">
+          <CircleAlertIcon />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <FieldGroup>
+        <Field data-invalid={errors.label !== undefined}>
+          <FieldLabel htmlFor={`${id}-label`}>{m.link_label()}</FieldLabel>
+          <Input
+            id={`${id}-label`}
+            value={draft.label}
+            autoComplete="off"
+            aria-invalid={errors.label !== undefined}
+            onChange={(event) => change({ label: event.target.value })}
+          />
+          {errors.label === undefined ? (
+            <FieldDescription>{m.link_label_description()}</FieldDescription>
+          ) : (
+            <FieldError>{errors.label}</FieldError>
+          )}
+        </Field>
+        <Toggle
+          id={`${id}-expires`}
+          label={m.link_expires_toggle()}
+          checked={draft.expires}
+          onChange={(expires) => change({ expires })}
+        >
+          {draft.expires && (
+            <ExpiryPicker
+              id={`${id}-expiry`}
+              day={draft.expiryDay}
+              error={errors.expiryDay}
+              onChange={(expiryDay) => change({ expiryDay })}
+            />
+          )}
+        </Toggle>
+        <Toggle
+          id={`${id}-protect`}
+          label={m.link_password_toggle()}
+          checked={draft.protect}
+          onChange={(protect) => change({ protect, password: '' })}
+        >
+          {draft.protect && (
+            <Field data-invalid={errors.password !== undefined}>
+              <FieldLabel htmlFor={`${id}-password`} className="sr-only">
+                {m.link_password()}
+              </FieldLabel>
+              <Input
+                id={`${id}-password`}
+                type="password"
+                autoComplete="new-password"
+                value={draft.password}
+                placeholder={keepsPassword ? m.link_password_keep() : undefined}
+                aria-invalid={errors.password !== undefined}
+                onChange={(event) => change({ password: event.target.value })}
+              />
+              {errors.password === undefined ? (
+                <FieldDescription>
+                  {keepsPassword ? m.link_password_keep_description() : m.link_password_description()}
+                </FieldDescription>
+              ) : (
+                <FieldError>{errors.password}</FieldError>
+              )}
+            </Field>
+          )}
+        </Toggle>
+        <Toggle
+          id={`${id}-downloads`}
+          label={m.link_downloads_toggle()}
+          description={m.link_downloads_description()}
+          checked={draft.allowDownloads}
+          onChange={(allowDownloads) => change({ allowDownloads })}
+        />
+      </FieldGroup>
+      <DialogFooter>
+        <Button variant="outline" disabled={pending} onClick={onBack}>
+          {m.link_back()}
+        </Button>
+        <Button type="submit" disabled={pending}>
+          {pending && <Spinner data-icon="inline-start" />}
+          {link ? m.ui_save() : m.link_create()}
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}
+
+function Toggle({
+  id,
+  label,
+  description,
+  checked,
+  onChange,
+  children,
+}: {
+  id: string
+  label: string
+  description?: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+  children?: ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      <Field orientation="horizontal">
+        <Switch id={id} checked={checked} onCheckedChange={onChange} />
+        <FieldContent>
+          <FieldLabel htmlFor={id}>{label}</FieldLabel>
+          {description !== undefined && <FieldDescription>{description}</FieldDescription>}
+        </FieldContent>
+      </Field>
+      {children}
+    </div>
+  )
+}
+
+function ExpiryPicker({
+  id,
+  day,
+  error,
+  onChange,
+}: {
+  id: string
+  day: string | undefined
+  error: string | undefined
+  onChange: (day: string) => void
+}) {
+  const [picking, setPicking] = useState(false)
+  const [today] = useState(() => new Date())
+  const calendar = useRef<HTMLDivElement>(null)
+  return (
+    <Field data-invalid={error !== undefined}>
+      <FieldLabel htmlFor={id} className="sr-only">
+        {m.link_expiry()}
+      </FieldLabel>
+      <Popover open={picking} onOpenChange={setPicking}>
+        <PopoverTrigger
+          render={
+            <Button
+              id={id}
+              variant="outline"
+              aria-invalid={error !== undefined}
+              aria-describedby={`${id}-hint`}
+              className="w-60 justify-start font-normal"
+            />
+          }
+        >
+          <CalendarIcon data-icon="inline-start" />
+          {day ? formatDay(day) : <span className="text-muted-foreground">{m.rules_pick_date()}</span>}
+        </PopoverTrigger>
+        <PopoverContent
+          ref={calendar}
+          className="w-auto p-0"
+          align="start"
+          // The chosen day, else today, so the arrow keys start where the user expects.
+          initialFocus={() =>
+            calendar.current?.querySelector<HTMLElement>('[data-selected=true] button') ??
+            calendar.current?.querySelector<HTMLElement>('[data-today=true] button') ??
+            true
+          }
+        >
+          <Calendar
+            mode="single"
+            locale={getLocale() === 'de' ? de : enUS}
+            selected={day ? dateOfDay(day) : undefined}
+            defaultMonth={day ? dateOfDay(day) : undefined}
+            disabled={{ before: today }}
+            onSelect={(date) => {
+              if (!date) return
+              onChange(localDay(date))
+              setPicking(false)
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+      {error === undefined ? (
+        <FieldDescription id={`${id}-hint`}>{m.link_expiry_description()}</FieldDescription>
+      ) : (
+        <FieldError id={`${id}-hint`}>{error}</FieldError>
+      )}
+    </Field>
+  )
+}
+
+function CreatedLink({ created, onDone }: { created: AlbumLinkCreated; onDone: () => void }) {
+  const id = useId()
+  const [copied, setCopied] = useState(false)
+  const url = linkUrl(created.token, created.url)
+
+  const copy = () =>
+    navigator.clipboard.writeText(url).then(
+      () => setCopied(true),
+      () => toast.error(m.invitation_copy_failed()),
+    )
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{m.link_created_title()}</DialogTitle>
+      </DialogHeader>
+      <Alert>
+        <InfoIcon />
+        <AlertDescription>{m.link_created_once()}</AlertDescription>
+      </Alert>
+      <Field>
+        <FieldLabel htmlFor={id}>{m.link_url()}</FieldLabel>
+        <div className="flex gap-2">
+          <Input id={id} value={url} readOnly onFocus={(event) => event.target.select()} />
+          <Button variant="secondary" onClick={() => void copy()}>
+            {copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
+            {copied ? m.invitation_copied() : m.invitation_copy()}
+          </Button>
+        </div>
+      </Field>
+      <DialogFooter>
+        <Button onClick={onDone}>{m.invitation_done()}</Button>
+      </DialogFooter>
+    </>
+  )
+}

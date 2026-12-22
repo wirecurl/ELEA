@@ -1,0 +1,100 @@
+import { NAME_MAX_LENGTH, passwordError } from '@/lib/account'
+import type { AlbumLink, AlbumLinkCreate, AlbumLinkUpdate } from '@/lib/api/schema.gen'
+import { m } from '@/paraglide/messages'
+
+/** What the owner fills in for a link. Days are `YYYY-MM-DD` in the browser's time zone. */
+export interface LinkDraft {
+  label: string
+  expires: boolean
+  expiryDay: string | undefined
+  protect: boolean
+  /** Empty while editing a link that keeps its password. */
+  password: string
+  allowDownloads: boolean
+}
+
+export type LinkErrors = Partial<Record<'label' | 'expiryDay' | 'password', string>>
+
+export type Validation<R> = { errors: LinkErrors; request?: never } | { request: R; errors?: never }
+
+/** A date's day in the browser's time zone. */
+export const localDay = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+
+export function dateOfDay(day: string): Date {
+  const [year = 1970, month = 1, date = 1] = day.split('-').map(Number)
+  return new Date(year, month - 1, date)
+}
+
+/** A link chosen to expire on a day works until that day ends where the owner is. */
+export function expiryOf(day: string): string {
+  const end = dateOfDay(day)
+  end.setHours(23, 59, 59)
+  return end.toISOString()
+}
+
+export const draftOf = (link?: AlbumLink): LinkDraft => ({
+  label: link?.label ?? '',
+  expires: Boolean(link?.expiresAt),
+  expiryDay: link?.expiresAt ? localDay(new Date(link.expiresAt)) : undefined,
+  protect: link?.hasPassword ?? false,
+  password: '',
+  allowDownloads: link?.allowDownloads ?? false,
+})
+
+/** Mirrors the server's rule for names: 1 to 100 characters after trimming, no control characters. */
+function labelError(label: string): string | undefined {
+  if ([...label].length > NAME_MAX_LENGTH || /\p{Cc}/u.test(label)) return m.link_label_invalid()
+  return undefined
+}
+
+function expiryError(draft: LinkDraft, today: string, unchanged: boolean): string | undefined {
+  if (!draft.expires || unchanged) return undefined
+  if (draft.expiryDay === undefined) return m.link_expiry_missing()
+  return draft.expiryDay < today ? m.link_expiry_past() : undefined
+}
+
+const hasErrors = (errors: LinkErrors) => Object.values(errors).some((error) => error !== undefined)
+
+export function createRequest(draft: LinkDraft, today: string): Validation<AlbumLinkCreate> {
+  const label = draft.label.trim()
+  const errors: LinkErrors = {
+    label: labelError(label),
+    expiryDay: expiryError(draft, today, false),
+    password: draft.protect ? passwordError(draft.password) : undefined,
+  }
+  if (hasErrors(errors)) return { errors }
+  return {
+    request: {
+      label: label === '' ? null : label,
+      expiresAt: draft.expires && draft.expiryDay ? expiryOf(draft.expiryDay) : null,
+      password: draft.protect ? draft.password : null,
+      allowDownloads: draft.allowDownloads,
+    },
+  }
+}
+
+/** Only what changed: a field left out stays as it is, `null` removes it. */
+export function updateRequest(draft: LinkDraft, link: AlbumLink, today: string): Validation<AlbumLinkUpdate> {
+  const label = draft.label.trim()
+  const savedDay = link.expiresAt ? localDay(new Date(link.expiresAt)) : undefined
+  const keepsExpiry = draft.expires ? draft.expiryDay === savedDay : savedDay === undefined
+  const keepsPassword = draft.protect && link.hasPassword && draft.password === ''
+  const errors: LinkErrors = {
+    label: labelError(label),
+    expiryDay: expiryError(draft, today, keepsExpiry),
+    password: draft.protect && !keepsPassword ? passwordError(draft.password) : undefined,
+  }
+  if (hasErrors(errors)) return { errors }
+
+  const request: AlbumLinkUpdate = {}
+  if (label !== (link.label ?? '')) request.label = label === '' ? null : label
+  if (!keepsExpiry) request.expiresAt = draft.expires && draft.expiryDay ? expiryOf(draft.expiryDay) : null
+  if (!draft.protect && link.hasPassword) request.password = null
+  else if (draft.protect && !keepsPassword) request.password = draft.password
+  if (draft.allowDownloads !== link.allowDownloads) request.allowDownloads = draft.allowDownloads
+  return { request }
+}
+
+/** Where visitors open a link: the server's public address when it knows one, else this app's. */
+export const linkUrl = (token: string, url: string | null | undefined) => url ?? `${window.location.origin}/s/${token}`

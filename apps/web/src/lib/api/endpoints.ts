@@ -2,6 +2,8 @@ import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 
 import { request } from './client'
 import type {
+  AlbumLinkCreate,
+  AlbumLinkUpdate,
   AssetMove,
   ContributionRules,
   ImmichSourceCreate,
@@ -232,6 +234,23 @@ export const albumsQuery = queryOptions({
   queryKey: ['albums'],
   queryFn: ({ signal }) => request('get', '/api/albums', { signal }),
 })
+
+/** The links that show an album to people without an account, newest first; only its owner sees them. */
+export const albumLinksQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['albums', id, 'links'],
+    queryFn: ({ signal }) => request('get', '/api/albums/{id}/links', { params: { id }, signal }),
+  })
+
+/** Answers with the link's token, the only time it is shown. */
+export const createAlbumLink = (id: string, body: AlbumLinkCreate) =>
+  request('post', '/api/albums/{id}/links', { params: { id }, body })
+
+export const updateAlbumLink = (id: string, linkId: string, body: AlbumLinkUpdate) =>
+  request('patch', '/api/albums/{id}/links/{linkId}', { params: { id, linkId }, body })
+
+export const revokeAlbumLink = (id: string, linkId: string) =>
+  request('delete', '/api/albums/{id}/links/{linkId}', { params: { id, linkId } })
 
 /** How many assets a page of a list holds. */
 export const PAGE_SIZE = 200

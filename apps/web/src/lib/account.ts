@@ -69,7 +69,7 @@ export function validatePasswordChange({
 }
 
 /** The server counts a password's length in bytes. */
-function passwordError(password: string): string | undefined {
+export function passwordError(password: string): string | undefined {
   const bytes = new TextEncoder().encode(password).length
   if (bytes < PASSWORD_MIN_BYTES) return m.account_password_too_short({ min: PASSWORD_MIN_BYTES.toString() })
   if (bytes > PASSWORD_MAX_BYTES) return m.account_password_too_long()

@@ -1,0 +1,204 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { dateOfDay, expiryOf, localDay } from '@/lib/album-links'
+import type { Album, AlbumLink } from '@/lib/api/schema.gen'
+import { formatDate } from '@/lib/format'
+import { m } from '@/paraglide/messages'
+import { type ApiCall, apiError, empty, json, mockApi } from '@/test/api'
+import { me, renderApp } from '@/test/app'
+import { personal, withLayoutWidth } from '@/test/timeline'
+
+let restoreWidth: () => void
+
+beforeEach(() => {
+  restoreWidth = withLayoutWidth(1000)
+})
+
+afterEach(() => {
+  restoreWidth()
+  vi.unstubAllGlobals()
+})
+
+const album: Album = {
+  id: '01890a5d-ac96-774b-bcce-b302099a8100',
+  name: 'Summer',
+  assetCount: 0,
+  coverAssetId: null,
+  createdAt: '2026-01-01T00:00:00Z',
+}
+const grandma: AlbumLink = {
+  id: '01890a5d-ac96-774b-bcce-b302099a8300',
+  label: 'Grandma',
+  createdAt: '2026-12-01T10:00:00Z',
+  expiresAt: '2099-01-31T22:59:59Z',
+  hasPassword: true,
+  allowDownloads: false,
+}
+const open: AlbumLink = {
+  id: '01890a5d-ac96-774b-bcce-b302099a8301',
+  label: null,
+  createdAt: '2026-11-01T10:00:00Z',
+  expiresAt: null,
+  hasPassword: false,
+  allowDownloads: true,
+}
+const TOKEN = 'k3J9q0bW6yLx2Pz5Rt8Uv1Hs4Dg7Fj0Ac3Eb6Ni9Ml2'
+const LINKS = `/api/albums/${album.id}/links`
+
+function linksApi(links: () => AlbumLink[], overrides: Record<string, Parameters<typeof mockApi>[0][string]> = {}) {
+  return mockApi({
+    'GET /api/me': () => json(200, me),
+    'GET /api/libraries': () => json(200, [personal]),
+    'GET /api/libraries/shared/invitations': () => json(200, []),
+    'GET /api/albums': () => json(200, [album]),
+    [`GET /api/albums/${album.id}/assets?offset=0&limit=200`]: () => json(200, { assets: [], hasMore: false }),
+    [`GET ${LINKS}`]: () => json(200, links()),
+    ...overrides,
+  })
+}
+
+const callsTo = (calls: ApiCall[], method: string) =>
+  calls
+    .filter((call) => call.method === method && call.path.startsWith(LINKS))
+    .map(({ path, body }) => ({ path, body }))
+
+async function openLinks() {
+  const rendered = renderApp(`/albums/${album.id}`)
+  await rendered.user.click(await screen.findByRole('button', { name: m.album_share() }))
+  return { ...rendered, dialog: await screen.findByRole('dialog') }
+}
+
+describe('album links', () => {
+  it('lists the links with what they allow', async () => {
+    linksApi(() => [grandma, open])
+    const { dialog } = await openLinks()
+
+    const [first, second] = await within(dialog).findAllByRole('listitem')
+    if (!first || !second) throw new Error('two links expected')
+    expect(within(first).getByText('Grandma')).toBeTruthy()
+    expect(within(first).getByText(m.link_has_password())).toBeTruthy()
+    expect(within(first).queryByText(m.link_has_downloads())).toBeNull()
+    expect(
+      within(first).getByText(new RegExp(m.link_expires({ date: formatDate(grandma.expiresAt ?? '') }))),
+    ).toBeTruthy()
+    expect(within(second).getByText(m.link_unnamed({ date: formatDate(open.createdAt) }))).toBeTruthy()
+    expect(within(second).getByText(new RegExp(m.link_never_expires()))).toBeTruthy()
+    expect(within(second).getByText(m.link_has_downloads())).toBeTruthy()
+  })
+
+  it('creates a link with a password and shows its address once', async () => {
+    let links: AlbumLink[] = []
+    const created = { ...grandma, label: null, expiresAt: null }
+    const calls = linksApi(() => links, {
+      [`POST ${LINKS}`]: () => {
+        links = [created]
+        return json(201, { link: created, token: TOKEN, url: null })
+      },
+    })
+    const { user, dialog } = await openLinks()
+    expect(await within(dialog).findByText(m.links_empty())).toBeTruthy()
+
+    await user.click(within(dialog).getByRole('button', { name: m.link_new() }))
+    await user.click(within(dialog).getByRole('switch', { name: m.link_password_toggle() }))
+    await user.type(within(dialog).getByLabelText(m.link_password()), 'short')
+    await user.click(within(dialog).getByRole('button', { name: m.link_create() }))
+    expect(await within(dialog).findByText(m.account_password_too_short({ min: '10' }))).toBeTruthy()
+    expect(callsTo(calls, 'POST')).toEqual([])
+
+    await user.type(within(dialog).getByLabelText(m.link_password()), ' but longer')
+    await user.click(within(dialog).getByRole('button', { name: m.link_create() }))
+
+    const address = await within(dialog).findByLabelText(m.link_url())
+    expect(address).toHaveProperty('value', `${window.location.origin}/s/${TOKEN}`)
+    expect(callsTo(calls, 'POST')).toEqual([
+      { path: LINKS, body: { label: null, expiresAt: null, password: 'short but longer', allowDownloads: false } },
+    ])
+    await user.click(within(dialog).getByRole('button', { name: m.invitation_copy() }))
+    expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/s/${TOKEN}`)
+
+    await user.click(within(dialog).getByRole('button', { name: m.invitation_done() }))
+    expect(await within(dialog).findByText(m.link_unnamed({ date: formatDate(created.createdAt) }))).toBeTruthy()
+    expect(within(dialog).queryByText(TOKEN)).toBeNull()
+  })
+
+  it('shows the address the server knows people reach it at', async () => {
+    linksApi(() => [], {
+      [`POST ${LINKS}`]: () => json(201, { link: open, token: TOKEN, url: `https://photos.example/s/${TOKEN}` }),
+    })
+    const { user, dialog } = await openLinks()
+    await user.click(await within(dialog).findByRole('button', { name: m.link_new() }))
+    await user.click(within(dialog).getByRole('button', { name: m.link_create() }))
+    expect(await within(dialog).findByLabelText(m.link_url())).toHaveProperty(
+      'value',
+      `https://photos.example/s/${TOKEN}`,
+    )
+  })
+
+  it('keeps the form with the reason when the server refuses it', async () => {
+    linksApi(() => [], { [`POST ${LINKS}`]: () => apiError(400, 'invalid_link_expiry') })
+    const { user, dialog } = await openLinks()
+    await user.click(await within(dialog).findByRole('button', { name: m.link_new() }))
+    await user.click(within(dialog).getByRole('button', { name: m.link_create() }))
+    expect(await within(dialog).findByText(m.error_invalid_link_expiry())).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: m.link_create() })).toBeTruthy()
+  })
+
+  it('changes only what was changed, and a day picked in the calendar', async () => {
+    const calls = linksApi(() => [grandma], {
+      [`PATCH ${LINKS}/${grandma.id}`]: () => json(200, grandma),
+    })
+    const { user, dialog } = await openLinks()
+
+    await user.click(await within(dialog).findByRole('button', { name: m.link_edit_label({ link: 'Grandma' }) }))
+    expect(within(dialog).getByLabelText(m.link_password())).toHaveProperty('value', '')
+    await user.click(within(dialog).getByRole('switch', { name: m.link_downloads_toggle() }))
+    await user.click(within(dialog).getByRole('button', { name: m.ui_save() }))
+    expect(await screen.findByText(m.link_saved())).toBeTruthy()
+
+    await user.click(await within(dialog).findByRole('button', { name: m.link_edit_label({ link: 'Grandma' }) }))
+    await user.click(within(dialog).getByLabelText(m.link_expiry()))
+    const shown = (await screen.findByRole('grid')).getAttribute('aria-label')
+    const saved = dateOfDay(localDay(new Date(grandma.expiresAt ?? '')))
+    const day = new Date(saved.getFullYear(), saved.getMonth() + 1, 15)
+    await user.click(await screen.findByRole('button', { name: /next month/i }))
+    await waitFor(() => expect(screen.getByRole('grid').getAttribute('aria-label')).not.toBe(shown))
+    const fifteenth = within(screen.getByRole('grid'))
+      .getAllByRole('button')
+      .find((button) => button.textContent === '15' && !button.closest('[data-outside=true]'))
+    if (!fifteenth) throw new Error('no 15th in the calendar')
+    await user.click(fifteenth)
+    await user.click(within(dialog).getByRole('switch', { name: m.link_password_toggle() }))
+    await user.click(within(dialog).getByRole('button', { name: m.ui_save() }))
+
+    await waitFor(() => expect(callsTo(calls, 'PATCH')).toHaveLength(2))
+    expect(callsTo(calls, 'PATCH').map((call) => call.body)).toEqual([
+      { allowDownloads: true },
+      { expiresAt: expiryOf(localDay(day)), password: null },
+    ])
+  })
+
+  it('revokes a link once confirmed, and says so when it was gone already', async () => {
+    let links = [grandma, open]
+    const calls = linksApi(() => links, {
+      [`DELETE ${LINKS}/${grandma.id}`]: () => {
+        links = [open]
+        return empty()
+      },
+      [`DELETE ${LINKS}/${open.id}`]: () => apiError(404, 'link_not_found'),
+    })
+    const { user, dialog } = await openLinks()
+
+    await user.click(await within(dialog).findByRole('button', { name: m.link_revoke_label({ link: 'Grandma' }) }))
+    const confirm = await screen.findByRole('alertdialog')
+    await user.click(within(confirm).getByRole('button', { name: m.link_revoke() }))
+    expect(await screen.findByText(m.link_revoked())).toBeTruthy()
+    await waitFor(() => expect(within(dialog).queryByText('Grandma')).toBeNull())
+
+    const unnamed = m.link_unnamed({ date: formatDate(open.createdAt) })
+    await user.click(within(dialog).getByRole('button', { name: m.link_revoke_label({ link: unnamed }) }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.link_revoke() }))
+    expect(await screen.findByText(m.link_gone())).toBeTruthy()
+    expect(callsTo(calls, 'DELETE').map((call) => call.path)).toEqual([`${LINKS}/${grandma.id}`, `${LINKS}/${open.id}`])
+  })
+})

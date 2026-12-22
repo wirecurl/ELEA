@@ -1,9 +1,10 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, Outlet, useNavigate } from '@tanstack/react-router'
-import { ChevronLeftIcon, ImageMinusIcon, ImagesIcon, SquareLibraryIcon } from 'lucide-react'
+import { ChevronLeftIcon, ImageMinusIcon, ImagesIcon, Link2Icon, SquareLibraryIcon } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
+import { AlbumLinksDialog } from '@/components/albums/album-links-dialog'
 import { AlbumMenu } from '@/components/albums/album-menu'
 import { AssetGrid } from '@/components/grid/asset-grid'
 import { LoadError } from '@/components/load-error'
@@ -34,6 +35,7 @@ function AlbumPage() {
   const albums = useQuery(albumsQuery)
   const assets = useInfiniteQuery(albumAssetsQuery(albumId))
   const [reveal, setReveal] = useState<RevealRequest>()
+  const [sharing, setSharing] = useState(false)
   const album = albums.data?.find((entry) => entry.id === albumId)
   const gone = (albums.isSuccess && !album) || isApiError(assets.error, 'album_not_found')
 
@@ -96,7 +98,12 @@ function AlbumPage() {
                   {m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) })}
                 </p>
               </div>
+              <Button variant="outline" onClick={() => setSharing(true)}>
+                <Link2Icon data-icon="inline-start" />
+                <span className="max-sm:sr-only">{m.album_share()}</span>
+              </Button>
               <AlbumMenu album={album} onDeleted={() => void navigate({ to: '/albums' })} />
+              <AlbumLinksDialog album={album} open={sharing} onOpenChange={setSharing} />
             </>
           )}
         </div>
