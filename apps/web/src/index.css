@@ -47,6 +47,7 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-border: var(--border);
+  --color-scrollbar: var(--scrollbar);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
@@ -94,6 +95,7 @@
   --accent-foreground: oklch(0.2 0 0);
   --destructive: oklch(0.56 0.2 27);
   --border: oklch(0.9 0 0);
+  --scrollbar: oklch(0.78 0 0);
   --input: oklch(0.89 0 0);
   --ring: oklch(0.53 0.14 252);
 
@@ -127,6 +129,7 @@
   --accent-foreground: oklch(0.96 0 0);
   --destructive: oklch(0.7 0.18 22);
   --border: oklch(1 0 0 / 10%);
+  --scrollbar: oklch(1 0 0 / 22%);
   --input: oklch(1 0 0 / 14%);
   --ring: oklch(0.72 0.12 252);
 
@@ -143,9 +146,11 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    scrollbar-width: thin;
   }
   html {
     @apply font-sans antialiased;
+    scrollbar-color: var(--color-scrollbar) transparent;
   }
   body {
     @apply bg-background text-foreground;
