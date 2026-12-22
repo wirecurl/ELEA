@@ -113,7 +113,7 @@ export function ViewerSurface({
   const shape = aspect ?? loaded
   const photoBox = shape ? boxOf(placement(FIT, { ...box, aspect: shape })) : undefined
   const zoomFrame = zoomable && shape ? { ...box, aspect: shape } : undefined
-  const zoom = useZoom(stage, assetId, zoomFrame)
+  const zoom = useZoom(stage, present, assetId, zoomFrame)
   const zoomed = zoomTransform(zoom.view, zoomFrame ?? { ...box, aspect: 1 })
   const detailed = Boolean(
     original && zoomFrame && needsOriginal(zoom.view, zoomFrame, original, window.devicePixelRatio || 1),

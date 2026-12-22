@@ -28,6 +28,7 @@ describe('the viewer controls', () => {
 
   it('stay the same object when nothing changes, so nothing renders again', () => {
     expect(nextControls(pointer, 'key', false)).toBe(pointer)
+    expect(nextControls(pointer, 'move', false)).toBe(pointer)
     expect(nextControls(hidden, 'idle', false)).toBe(hidden)
   })
 

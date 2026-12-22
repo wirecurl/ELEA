@@ -19,7 +19,7 @@ export const initialControls = (touch: boolean): Controls => ({ shown: true, mod
 export function nextControls(controls: Controls, event: ControlsEvent, held: boolean): Controls {
   switch (event) {
     case 'move':
-      return { shown: true, mode: 'pointer' }
+      return controls.shown && controls.mode === 'pointer' ? controls : { shown: true, mode: 'pointer' }
     case 'key':
     case 'focus':
       return controls.shown ? controls : { ...controls, shown: true }

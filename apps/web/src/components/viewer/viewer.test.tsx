@@ -594,6 +594,22 @@ describe('zooming', () => {
     expect(zoomOf(viewer)).toBeUndefined()
   })
 
+  it('listens to the wheel once, however often the viewer renders', async () => {
+    const listen = vi.spyOn(HTMLElement.prototype, 'addEventListener')
+    viewerApi()
+    const { user } = renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready(viewer)
+    const wheels = () =>
+      listen.mock.calls.filter(([type], call) => type === 'wheel' && listen.mock.contexts[call] === stageOf(viewer))
+        .length
+    expect(wheels()).toBe(1)
+
+    await user.keyboard('++-')
+    fireEvent.wheel(stageOf(viewer), { deltaY: -100, clientX: 500, clientY: 400 })
+    expect(wheels()).toBe(1)
+  })
+
   it('pans a zoomed photo by dragging, within its edges, and does not swipe', async () => {
     viewerApi()
     const { router, user } = renderApp('/photos/b')

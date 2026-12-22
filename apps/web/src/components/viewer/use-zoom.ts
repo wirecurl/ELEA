@@ -3,6 +3,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type RefObject,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -21,9 +22,14 @@ interface Zoom {
  * The zoom of a photo in the stage: the wheel zooms at the pointer, a pinch with two fingers or on a trackpad too, a
  * double click or tap goes close up and back, a drag pans while zoomed, and `+`, `-` and `0` zoom at the centre and
  * back to fitting. Each asset starts fitting; `frame` is the stage and the photo's proportions, `undefined` while
- * they are unknown or the asset cannot zoom.
+ * they are unknown or the asset cannot zoom. The stage is there once `present`.
  */
-export function useZoom(stage: RefObject<HTMLElement | null>, assetId: string, frame: Frame | undefined) {
+export function useZoom(
+  stage: RefObject<HTMLElement | null>,
+  present: boolean,
+  assetId: string,
+  frame: Frame | undefined,
+) {
   const [zoom, setZoom] = useState<Zoom>({ assetId, view: FIT, eased: false })
   const view = zoom.assetId === assetId && frame ? zoom.view : FIT
   const latest = useRef({ assetId, frame })
@@ -33,7 +39,7 @@ export function useZoom(stage: RefObject<HTMLElement | null>, assetId: string, f
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const lastPointer = useRef('')
 
-  const change = (next: (view: View, frame: Frame) => View, eased: boolean) => {
+  const change = useCallback((next: (view: View, frame: Frame) => View, eased: boolean) => {
     const { assetId: shown, frame: current } = latest.current
     if (!current) return
     setZoom((zoomed) => ({
@@ -41,12 +47,15 @@ export function useZoom(stage: RefObject<HTMLElement | null>, assetId: string, f
       view: next(zoomed.assetId === shown ? zoomed.view : FIT, current),
       eased,
     }))
-  }
+  }, [])
 
-  const at = (event: { clientX: number; clientY: number }) => {
-    const rect = stage.current?.getBoundingClientRect()
-    return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) }
-  }
+  const at = useCallback(
+    (event: { clientX: number; clientY: number }) => {
+      const rect = stage.current?.getBoundingClientRect()
+      return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) }
+    },
+    [stage],
+  )
 
   // Only an active listener keeps the wheel from scrolling the page, and React's is passive.
   useEffect(() => {
@@ -63,7 +72,7 @@ export function useZoom(stage: RefObject<HTMLElement | null>, assetId: string, f
     }
     element.addEventListener('wheel', onWheel, { passive: false })
     return () => element.removeEventListener('wheel', onWheel)
-  })
+  }, [stage, present, at, change])
 
   const toggle = (client: { clientX: number; clientY: number }) => {
     const point = at(client)
