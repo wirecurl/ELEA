@@ -13,6 +13,7 @@ import {
   isDoubleTap,
   isTap,
   lockAxis,
+  onVideoControls,
   resist,
   RESISTANCE,
   STEP_SHARE,
@@ -20,6 +21,7 @@ import {
   TAP_MS,
   TAP_SLOP,
   velocity,
+  VIDEO_CONTROLS,
 } from './gestures'
 
 const at = (x: number, y: number, time = 0) => ({ x, y, time })
@@ -46,6 +48,20 @@ describe('a double tap', () => {
   it('is no double tap once too late or too far', () => {
     expect(isDoubleTap(at(100, 100, 0), at(100, 100, DOUBLE_TAP_MS))).toBe(false)
     expect(isDoubleTap(at(100, 100, 0), at(100 + DOUBLE_TAP_SLOP, 100, 100))).toBe(false)
+  })
+})
+
+describe('the control bar of a video', () => {
+  const video = { top: 100, height: 600 }
+
+  it('is its foot', () => {
+    expect(onVideoControls(700 - VIDEO_CONTROLS, video)).toBe(true)
+    expect(onVideoControls(699, video)).toBe(true)
+  })
+
+  it('leaves the rest of it to swipes', () => {
+    expect(onVideoControls(700 - VIDEO_CONTROLS - 1, video)).toBe(false)
+    expect(onVideoControls(100, video)).toBe(false)
   })
 })
 

@@ -22,6 +22,13 @@ export const DOUBLE_TAP_SLOP = 32
 export const isDoubleTap = (first: Sample, tap: Sample) =>
   tap.time - first.time < DOUBLE_TAP_MS && Math.hypot(tap.x - first.x, tap.y - first.y) < DOUBLE_TAP_SLOP
 
+/** The foot of a video this tall holds its own controls. */
+export const VIDEO_CONTROLS = 64
+
+/** Whether a touch at `y` falls on the controls at the foot of a video laid out at `rect`. */
+export const onVideoControls = (y: number, rect: { top: number; height: number }) =>
+  y >= rect.top + rect.height - VIDEO_CONTROLS
+
 /** A drag decides its direction once it has moved this far. */
 export const AXIS_SLOP = 10
 /** A swipe across this share of the width moves on to the neighbour. */

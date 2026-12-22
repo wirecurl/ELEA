@@ -1,6 +1,15 @@
 import { type PointerEvent, type RefObject, useRef } from 'react'
 
-import { dismissPlacement, lockAxis, resist, type Sample, swipeOutcome, isTap, velocity } from './gestures'
+import {
+  dismissPlacement,
+  isTap,
+  lockAxis,
+  onVideoControls,
+  resist,
+  type Sample,
+  swipeOutcome,
+  velocity,
+} from './gestures'
 import { SLIDE_EASING, SPRING_MS } from './motion'
 
 /** The parts of the viewer a swipe moves. */
@@ -48,8 +57,8 @@ function springBack(element: HTMLElement | null) {
 /**
  * Swipes with a finger on the photo: across, the photo follows and moves on to a neighbour once it went far enough;
  * down, it shrinks as it follows and closes the viewer; a tap is a tap. A second finger ends the swipe, and while
- * `swipes` is off, as it is for a zoomed photo, only taps count. Gestures that start on a video's controls are the
- * video's.
+ * `swipes` is off, as it is for a zoomed photo, only taps count. Gestures that start on the control bar at the foot
+ * of a video are the video's.
  */
 export function useSwipe(
   parts: SwipeParts,
@@ -145,7 +154,8 @@ export function useSwipe(
         return
       }
       if (event.pointerType !== 'touch' || !event.isPrimary) return
-      if (event.target instanceof Element && event.target.closest('video[controls]')) return
+      const video = event.target instanceof Element ? event.target.closest('video[controls]') : null
+      if (video && onVideoControls(event.clientY, video.getBoundingClientRect())) return
       drag.current = { pointerId: event.pointerId, samples: [sample(event)] }
     },
     onPointerMove: (event: PointerEvent) => {

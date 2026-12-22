@@ -388,17 +388,20 @@ describe('swiping', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
   })
 
-  it('leaves a swipe that starts on a video to the video', async () => {
+  it('swipes over a video, but leaves its control bar to it', async () => {
     viewerApi()
     const { router } = renderApp('/photos/b')
     const viewer = await dialog()
     await ready()
     const video = document.createElement('video')
     video.controls = true
+    video.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 1000, height: 800 })
     stageOf(viewer).append(video)
 
-    swipe(video, [700, 400], [300, 400])
+    swipe(video, [700, 780], [300, 780])
     expect(router.state.location.pathname).toBe('/photos/b')
+    swipe(video, [700, 400], [300, 400])
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/c'))
   })
 
   it('slides the neighbour in when stepping with a key', async () => {
