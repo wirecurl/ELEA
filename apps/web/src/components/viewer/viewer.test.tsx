@@ -250,6 +250,22 @@ describe('opening and closing', () => {
     expect(firstFrame(frame)?.transform).toMatch(/^translate\(/)
   })
 
+  it('shows the tile it grew out of again, also when stepping on while it grows', async () => {
+    viewerApi()
+    const { router, user } = renderApp('/')
+    await waitFor(() => expect(document.querySelector('[data-asset-id="b"]')).toBeTruthy())
+    withScreen()
+    const tile = document.querySelector<HTMLElement>('[data-asset-id="b"]') ?? document.body
+
+    await user.click(tile)
+    const viewer = await dialog()
+    expect(tile.style.visibility).toBe('hidden')
+    await user.keyboard('{ArrowLeft}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/a'))
+    await waitFor(() => expect(tile.style.visibility).toBe(''))
+    expect(frameOf(viewer)?.hasAttribute('data-morphing')).toBe(false)
+  })
+
   it('takes its timing from the design tokens', async () => {
     document.documentElement.style.setProperty('--duration-open', '.5s')
     viewerApi()
@@ -353,22 +369,88 @@ describe('the controls over the photo', () => {
     }
   })
 
-  it('stay while the keyboard is in them', async () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  /**
+   * Lets the test say which control the pointer is over and which has the focus from the keyboard, as the
+   * attributes `data-hovered` and `data-keyboard` do; happy-dom tells neither apart.
+   */
+  const withPointerAndKeyboard = () => {
+    const pseudo = (selector: string) =>
+      selector.replaceAll(':hover', '[data-hovered]').replaceAll(':focus-visible', ':focus[data-keyboard]')
+    const { matches, querySelector } = Element.prototype
+    vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+      return matches.call(this, pseudo(selector))
+    })
+    vi.spyOn(Element.prototype, 'querySelector').mockImplementation(function (this: Element, selector: string) {
+      return querySelector.call(this, pseudo(selector))
+    })
+  }
+  const rest = () =>
+    act(() => {
+      vi.advanceTimersByTime(IDLE_MS)
+    })
+
+  it('stay while the keyboard is in them, but not for a button the pointer pressed', async () => {
+    withPointerAndKeyboard()
     viewerApi()
     renderApp('/photos/b')
     const viewer = await dialog()
+    const close = screen.getByRole('button', { name: m.ui_close() })
+    const info = screen.getByRole('button', { name: m.viewer_info() })
     vi.useFakeTimers()
     try {
-      act(() => screen.getByRole('button', { name: m.ui_close() }).focus())
-      act(() => {
-        vi.advanceTimersByTime(IDLE_MS * 2)
-      })
+      close.setAttribute('data-keyboard', '')
+      act(() => close.focus())
+      rest()
+      rest()
       expect(controls(viewer)).toBe('shown')
       act(() => viewer.focus())
-      act(() => {
-        vi.advanceTimersByTime(IDLE_MS)
-      })
+      rest()
       expect(controls(viewer)).toBe('hidden')
+
+      act(() => info.focus())
+      expect(controls(viewer)).toBe('hidden')
+      fireEvent.pointerMove(viewer, { pointerType: 'mouse' })
+      rest()
+      expect(controls(viewer)).toBe('hidden')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stay while the pointer is over them', async () => {
+    withPointerAndKeyboard()
+    viewerApi()
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    const control = screen.getByRole('button', { name: m.ui_close() }).closest('[data-viewer-control]')
+    vi.useFakeTimers()
+    try {
+      control?.setAttribute('data-hovered', '')
+      fireEvent.pointerMove(viewer, { pointerType: 'mouse' })
+      rest()
+      expect(controls(viewer)).toBe('shown')
+      control?.removeAttribute('data-hovered')
+      rest()
+      expect(controls(viewer)).toBe('hidden')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stay while a menu of theirs is open', async () => {
+    viewerApi()
+    const { user } = renderApp('/photos/b')
+    const viewer = await dialog()
+    const move = await screen.findByRole('button', { name: m.action_move() })
+    await user.click(move)
+    await waitFor(() => expect(move.getAttribute('aria-expanded')).toBe('true'))
+    vi.useFakeTimers()
+    try {
+      fireEvent.pointerMove(viewer, { pointerType: 'mouse' })
+      rest()
+      expect(controls(viewer)).toBe('shown')
     } finally {
       vi.useRealTimers()
     }
@@ -435,6 +517,9 @@ describe('swiping', () => {
 
     swipe(stageOf(viewer), [500, 400], [480, 400])
     expect(trackOf(viewer).style.transform).toBe('')
+    const effect = trackOf(viewer).getAnimations()[0]?.effect
+    const frames = effect instanceof KeyframeEffect ? effect.getKeyframes() : []
+    expect(frames.map((frame) => frame.transform)).toEqual(['translateX(-20px)', 'none'])
     await waitFor(() => expect(stageOf(viewer).hasAttribute('data-sliding')).toBe(false))
     expect(router.state.location.pathname).toBe('/photos/b')
   })
