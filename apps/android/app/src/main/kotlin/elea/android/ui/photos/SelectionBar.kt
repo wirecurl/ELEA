@@ -70,9 +70,9 @@ internal fun changesFor(
 ): List<Change> {
     val favourite = if (allFavourites) Change.UNFAVOURITE else Change.FAVOURITE
     return when (view) {
-        TimelineView.LIBRARY, TimelineView.FAVOURITES -> listOf(favourite, Change.ARCHIVE, Change.TRASH)
         TimelineView.ARCHIVE -> listOf(favourite, Change.UNARCHIVE, Change.TRASH)
         TimelineView.TRASH -> listOf(Change.RESTORE)
+        else -> listOf(favourite, Change.ARCHIVE, Change.TRASH)
     }
 }
 

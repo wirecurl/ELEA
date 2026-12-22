@@ -6,15 +6,23 @@ import java.time.YearMonth
 import java.time.ZoneOffset
 
 /** What a timeline shows of the libraries the user sees. */
-public enum class TimelineView(
+public sealed class TimelineView(
     internal val shown: String,
     /** Whether a photo that is in both libraries is shown once. */
-    internal val once: Boolean,
+    internal val once: Boolean = false,
 ) {
-    LIBRARY("a.archived = 0 AND a.trashed = 0", once = true),
-    FAVOURITES("a.favourite = 1 AND a.archived = 0 AND a.trashed = 0", once = true),
-    ARCHIVE("a.archived = 1 AND a.trashed = 0", once = false),
-    TRASH("a.trashed = 1", once = false),
+    public data object LIBRARY : TimelineView("a.archived = 0 AND a.trashed = 0", once = true)
+
+    public data object FAVOURITES : TimelineView("a.favourite = 1 AND a.archived = 0 AND a.trashed = 0", once = true)
+
+    public data object ARCHIVE : TimelineView("a.archived = 1 AND a.trashed = 0")
+
+    public data object TRASH : TimelineView("a.trashed = 1")
+
+    /** The album with this id, the oldest first. */
+    public data class Album(
+        val id: String,
+    ) : TimelineView("a.trashed = 0 AND a.id IN (${entryIds("?2")})")
 }
 
 /** A month of a timeline: [count] assets from index [first] on, with the places most of them were taken at. */
@@ -27,14 +35,14 @@ public data class Month(
 )
 
 /**
- * Everything a timeline draws of its assets, the newest first, as the store held it at one moment. Packed in arrays,
- * since a library has a hundred thousand of them and more.
+ * Everything a timeline draws of its assets, the newest first unless it is [oldestFirst], as the store held it at one
+ * moment. Packed in arrays, since a library has a hundred thousand of them and more.
  */
 public class Timeline(
     private val keys: LongArray,
     private val takenAt: LongArray,
     private val ratios: FloatArray,
-    /** [VIDEO], [FAVOURITE] and [SHARED], added up. */
+    /** [VIDEO], [FAVOURITE], [SHARED] and [ARCHIVED], added up. */
     private val flags: ByteArray,
     /** Milliseconds; less than none where unknown. */
     private val durations: IntArray,
@@ -42,6 +50,7 @@ public class Timeline(
     private val thumbhashes: ByteArray,
     private val thumbhashEnds: IntArray,
     public val months: List<Month>,
+    public val oldestFirst: Boolean = false,
 ) {
     public val size: Int get() = keys.size
 
@@ -63,6 +72,8 @@ public class Timeline(
     /** Whether it is in the shared library, where every member sees it. */
     public fun isShared(index: Int): Boolean = flags[index].toInt() and SHARED != 0
 
+    public fun isArchived(index: Int): Boolean = flags[index].toInt() and ARCHIVED != 0
+
     /** How long a video plays, when the server knows. */
     public fun durationMs(index: Int): Int? = durations[index].takeIf { it >= 0 }
 
@@ -83,6 +94,7 @@ public class Timeline(
         public const val VIDEO: Int = 1
         public const val FAVOURITE: Int = 2
         public const val SHARED: Int = 4
+        public const val ARCHIVED: Int = 8
     }
 }
 
@@ -113,18 +125,21 @@ internal fun readTimeline(
             WHERE p.id = a.primary_resource_id AND s.library_id = ?1 AND s.archived = 0 AND s.trashed = 0))
         """
     val dedupes = view.once && shared != null
+    val album = view as? TimelineView.Album
+    val order = if (album == null) "DESC" else "ASC"
     val sql =
         """
         SELECT a.key, a.taken_at, a.width, a.height,
-            a.is_video * ${Timeline.VIDEO} + a.favourite * ${Timeline.FAVOURITE} + (a.library_id IS ?1) * ${Timeline.SHARED},
+            a.is_video * ${Timeline.VIDEO} + a.favourite * ${Timeline.FAVOURITE}
+                + (a.library_id IS ?1) * ${Timeline.SHARED} + a.archived * ${Timeline.ARCHIVED},
             ifnull(a.duration_ms, -1), a.thumbhash, ifnull(a.place_id, -1)
         FROM assets a WHERE ${view.shown} ${if (dedupes) once else ""}
-        ORDER BY a.taken_at DESC, a.id DESC
+        ORDER BY a.taken_at $order, a.id $order
         """
     val capacity = connection.query("SELECT count(*) FROM assets") { it.getLong(0).toInt() }.single()
     val rows = TimelineRows(capacity)
     connection.prepare(sql).use { row ->
-        row.bind(shared)
+        if (album == null) row.bind(shared) else row.bind(shared, album.id)
         while (row.step()) {
             val width = row.getLong(2)
             val height = row.getLong(3)
@@ -143,10 +158,10 @@ internal fun readTimeline(
     connection.query("SELECT DISTINCT place_id, city FROM assets WHERE place_id IS NOT NULL") {
         cities[it.getLong(0)] = it.getText(1)
     }
-    return rows.timeline(cities)
+    return rows.timeline(cities, oldestFirst = album != null)
 }
 
-/** Gathers the rows of a timeline, the newest first, and the months they fall into. */
+/** Gathers the rows of a timeline, in order of time, and the months they fall into. */
 private class TimelineRows(
     capacity: Int,
 ) {
@@ -166,7 +181,7 @@ private class TimelineRows(
     )
 
     private val months = ArrayList<Gathered>()
-    private var monthStart = Long.MAX_VALUE
+    private var lastMonth = LongRange.EMPTY
 
     fun add(
         key: Long,
@@ -177,14 +192,9 @@ private class TimelineRows(
         thumbhash: ByteArray?,
         place: Long,
     ) {
-        if (takenAt < monthStart || months.isEmpty()) {
+        if (takenAt !in lastMonth) {
             val month = YearMonth.from(Instant.ofEpochMilli(takenAt).atOffset(ZoneOffset.UTC))
-            monthStart =
-                month
-                    .atDay(1)
-                    .atStartOfDay()
-                    .toInstant(ZoneOffset.UTC)
-                    .toEpochMilli()
+            lastMonth = startOf(month) until startOf(month.plusMonths(1))
             months += Gathered(month, size, HashMap())
         }
         if (place >= 0) months.last().places.merge(place, 1, Int::plus)
@@ -201,17 +211,27 @@ private class TimelineRows(
         size += 1
     }
 
-    fun timeline(cities: Map<Long, String>) =
-        Timeline(
-            keys.copyOf(size),
-            takenAt.copyOf(size),
-            ratios.copyOf(size),
-            flags.copyOf(size),
-            durations.copyOf(size),
-            thumbhashes.copyOf(if (size == 0) 0 else thumbhashEnds[size - 1]),
-            thumbhashEnds.copyOf(size),
-            months.mapIndexed { index, month -> finished(month, months.getOrNull(index + 1)?.first ?: size, cities) },
-        )
+    private fun startOf(month: YearMonth) =
+        month
+            .atDay(1)
+            .atStartOfDay()
+            .toInstant(ZoneOffset.UTC)
+            .toEpochMilli()
+
+    fun timeline(
+        cities: Map<Long, String>,
+        oldestFirst: Boolean,
+    ) = Timeline(
+        keys.copyOf(size),
+        takenAt.copyOf(size),
+        ratios.copyOf(size),
+        flags.copyOf(size),
+        durations.copyOf(size),
+        thumbhashes.copyOf(if (size == 0) 0 else thumbhashEnds[size - 1]),
+        thumbhashEnds.copyOf(size),
+        months.mapIndexed { index, month -> finished(month, months.getOrNull(index + 1)?.first ?: size, cities) },
+        oldestFirst,
+    )
 
     private fun finished(
         month: Gathered,

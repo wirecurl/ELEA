@@ -106,6 +106,20 @@ class GridStateTest {
         }
 
     @Test
+    fun `finds the place in time of a photo that is gone, in either order`() {
+        val days = daily(1L..5L)
+        val gone = days[2]
+        val left = days.filter { it != gone }
+        val at = gone.second.toEpochMillis()
+        assertEquals(2, timelineOf(*left.toTypedArray()).indexNear(gone.first, at))
+        val album = timelineOf(*left.reversed().toTypedArray(), oldestFirst = true)
+        assertEquals(2, album.indexNear(gone.first, at))
+        assertEquals("the oldest", 0, album.indexNear(99, at - 10L * 86_400_000))
+        assertEquals("the newest", 3, album.indexNear(99, at + 10L * 86_400_000))
+        assertNull(timelineOf(oldestFirst = true).indexNear(99, at))
+    }
+
+    @Test
     fun `the photo at the top stays when the phone is turned and turned back`() {
         val state = state()
         state.scrollBy(5000f)

@@ -61,14 +61,14 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** A year's label along the scrubber, [offset] pixels down, beside the newest of its months. */
+/** A year's label along the scrubber, [offset] pixels down, beside the first of its months. */
 internal data class YearMark(
     val year: Int,
     val offset: Float,
 )
 
 /**
- * The years to label along a scrubber [height] pixels tall, each where its newest month is according to [progressOf].
+ * The years to label along a scrubber [height] pixels tall, each where its first month is according to [progressOf].
  * A year whose label would come closer than [gap] to the one above it is left out.
  */
 internal fun yearMarks(

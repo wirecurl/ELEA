@@ -267,7 +267,7 @@ private fun Timeline(
     Box(Modifier.fillMaxSize()) {
         Refreshing(library, contentPadding) {
             if (state.isEmpty) {
-                EmptyTimeline(photos.view, status, state.empty, contentPadding) { scope.launch { library.refresh() } }
+                Empty(photos.view.absence, status, state.empty, contentPadding) { scope.launch { library.refresh() } }
             } else {
                 PhotoGrid(
                     grid,

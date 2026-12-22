@@ -5,6 +5,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -73,6 +74,45 @@ class TimelineTest {
         assertEquals(listOf(id(2)), shown(TimelineView.FAVOURITES))
         assertEquals(listOf(id(3)), shown(TimelineView.ARCHIVE))
         assertEquals(listOf(id(5), id(4)), shown(TimelineView.TRASH))
+    }
+
+    @Test
+    fun `an album shows its photos the oldest first, archived ones too, in both libraries`() {
+        val file = "ab".repeat(32)
+        apply(
+            asset(1, taken = "2024-05-31T12:00:00"),
+            asset(2, taken = "2023-12-24T18:00:00", archived = true),
+            asset(3, taken = "2024-05-01T12:00:00", sha256 = file),
+            asset(4, taken = "2024-05-01T12:00:00", sha256 = file, library = SHARED),
+            asset(5, taken = "2024-05-02T12:00:00", trashedAt = "2024-06-02T00:00:00Z"),
+            asset(6),
+        )
+        Mirror(database).apply(
+            parsed(page(albums = listOf(album(9), album(8)), albumAssets = (1..5).map { entry(9, it) })),
+            sync = 2,
+        )
+        val album = TimelineView.Album(id(9))
+
+        assertEquals(listOf(id(2), id(3), id(4), id(1)), shown(album))
+        val timeline = timeline(album)
+        assertTrue(timeline.oldestFirst)
+        assertEquals(listOf(true, false, false, false), (0..3).map(timeline::isArchived))
+        assertEquals(listOf(false, false, true, false), (0..3).map(timeline::isShared))
+        assertEquals(
+            listOf(YearMonth.of(2023, 12) to 1, YearMonth.of(2024, 5) to 3),
+            timeline.months.map { it.month to it.count },
+        )
+        assertEquals("another album", 0, timeline(TimelineView.Album(id(8))).size)
+        assertEquals("no such album", 0, timeline(TimelineView.Album(id(7))).size)
+    }
+
+    @Test
+    fun `an album made on the phone shows its photos before the server knows it`() {
+        apply(asset(1), asset(2))
+        val made = AlbumChange.Create("Summer")
+        val key = timeline().key(0)
+        Changes(database).enqueue(listOf(made, AlbumChange.Add(made.album, longArrayOf(key))))
+        assertEquals(listOf(id(2)), shown(TimelineView.Album(made.album)))
     }
 
     @Test

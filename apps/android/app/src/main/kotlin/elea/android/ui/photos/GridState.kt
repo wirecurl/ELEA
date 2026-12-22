@@ -204,7 +204,7 @@ internal class GridState(
     var fast by mutableStateOf(false)
         private set
 
-    /** Whether the user last went towards older photos. */
+    /** Whether the user last went down the timeline. */
     var onwards = true
         private set
     private var movedAt = 0L
@@ -555,7 +555,8 @@ internal fun Timeline.indexNear(
     var high = size
     while (low < high) {
         val middle = (low + high) ushr 1
-        if (takenAt(middle) > takenAt) low = middle + 1 else high = middle
+        val comesBefore = if (oldestFirst) takenAt(middle) < takenAt else takenAt(middle) > takenAt
+        if (comesBefore) low = middle + 1 else high = middle
     }
     return if (size == 0) null else low.coerceAtMost(size - 1)
 }

@@ -6,11 +6,12 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneOffset
 
-/** A timeline of photos by key and day, the newest first, all [ratio] times as wide as high. */
+/** A timeline of photos by key and day in the given order, all [ratio] times as wide as high. */
 internal fun timelineOf(
     vararg photos: Pair<Long, LocalDate>,
     ratio: Float = 1f,
     flags: Map<Long, Int> = emptyMap(),
+    oldestFirst: Boolean = false,
 ): Timeline {
     val months =
         photos.withIndex().groupBy { YearMonth.from(it.value.second) }.map { (month, all) ->
@@ -25,6 +26,7 @@ internal fun timelineOf(
         thumbhashes = ByteArray(0),
         thumbhashEnds = IntArray(photos.size),
         months = months,
+        oldestFirst = oldestFirst,
     )
 }
 

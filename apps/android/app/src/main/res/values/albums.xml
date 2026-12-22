@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="album_empty_title">This album is empty</string>
+    <string name="album_empty_text">Select photos in the library and add them to this album.</string>
+</resources>

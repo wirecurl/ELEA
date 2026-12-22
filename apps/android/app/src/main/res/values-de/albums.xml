@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="album_empty_title">Dieses Album ist leer</string>
+    <string name="album_empty_text">Wähle Fotos in der Mediathek aus und füge sie diesem Album hinzu.</string>
+</resources>

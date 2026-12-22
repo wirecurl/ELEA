@@ -104,48 +104,55 @@ internal fun StatusPill(
     }
 }
 
-/** What stands in place of photos where there are none, or none yet. */
+/** What a page says that has nothing to show. */
+internal data class Absence(
+    @DrawableRes val icon: Int,
+    @StringRes val title: Int,
+    @StringRes val text: Int,
+)
+
+internal val TimelineView.absence: Absence
+    get() =
+        when (this) {
+            TimelineView.LIBRARY -> {
+                Absence(R.drawable.lucide_images, R.string.photos_empty_title, R.string.photos_empty_text)
+            }
+
+            TimelineView.FAVOURITES -> {
+                Absence(R.drawable.lucide_heart, R.string.favourites_empty_title, R.string.favourites_empty_text)
+            }
+
+            TimelineView.ARCHIVE -> {
+                Absence(R.drawable.lucide_archive, R.string.archive_empty_title, R.string.archive_empty_text)
+            }
+
+            TimelineView.TRASH -> {
+                Absence(R.drawable.lucide_trash, R.string.trash_empty_title, R.string.trash_empty_text)
+            }
+
+            is TimelineView.Album -> {
+                Absence(R.drawable.lucide_images, R.string.album_empty_title, R.string.album_empty_text)
+            }
+        }
+
+/** What stands in place of content where there is none, for which [absence] has the words, or none yet. */
 @Composable
-internal fun EmptyTimeline(
-    view: TimelineView,
+internal fun Empty(
+    absence: Absence,
     status: SyncStatus,
     scroll: ScrollState,
     contentPadding: PaddingValues,
     onRetry: () -> Unit,
 ) {
     val trouble = status.trouble.takeIf { !status.complete }
-    val (icon, title, text) =
-        when {
-            trouble != null -> {
-                Triple(R.drawable.lucide_cloud_off, trouble.title, trouble.text)
-            }
-
-            !status.complete -> {
-                Triple(null, R.string.sync_first, R.string.sync_first_text)
-            }
-
-            else -> {
-                when (view) {
-                    TimelineView.LIBRARY -> {
-                        Triple(R.drawable.lucide_images, R.string.photos_empty_title, R.string.photos_empty_text)
-                    }
-
-                    TimelineView.FAVOURITES -> {
-                        Triple(R.drawable.lucide_heart, R.string.favourites_empty_title, R.string.favourites_empty_text)
-                    }
-
-                    TimelineView.ARCHIVE -> {
-                        Triple(R.drawable.lucide_archive, R.string.archive_empty_title, R.string.archive_empty_text)
-                    }
-
-                    TimelineView.TRASH -> {
-                        Triple(R.drawable.lucide_trash, R.string.trash_empty_title, R.string.trash_empty_text)
-                    }
-                }
-            }
+    if (trouble != null) {
+        Statement(R.drawable.lucide_cloud_off, trouble.title, trouble.text, scroll, contentPadding) {
+            OutlinedButton(onRetry) { Text(stringResource(R.string.try_again)) }
         }
-    Statement(icon, title, text, scroll, contentPadding) {
-        if (trouble != null) OutlinedButton(onRetry) { Text(stringResource(R.string.try_again)) }
+    } else if (!status.complete) {
+        Statement(null, R.string.sync_first, R.string.sync_first_text, scroll, contentPadding)
+    } else {
+        Statement(absence.icon, absence.title, absence.text, scroll, contentPadding)
     }
 }
 
