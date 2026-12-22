@@ -245,7 +245,7 @@ function AssetChoice({
             </span>
           )}
           {asset.albumCount > 0 && <span>{m.duplicates_albums({ count: asset.albumCount })}</span>}
-          {asset.hasLocation && (
+          {asset.location && (
             <span className="flex items-center gap-1">
               <MapPinIcon aria-hidden className="size-3.5" />
               {m.duplicates_location()}

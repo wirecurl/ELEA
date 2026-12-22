@@ -1849,19 +1849,31 @@ export interface components {
             /** @description 1 to 1000 assets; repeated ids count once. */
             assetIds: string[];
         };
-        /** @description An asset of a group of suggested duplicates, with what tells it from the others. */
+        /**
+         * @description An asset of a group of suggested duplicates, with what tells it from the others. File facts are those of its
+         *     primary file, which the suggestion compares.
+         */
         DuplicateAsset: {
             /**
              * Format: int32
              * @description How many of the user's albums hold it.
              */
             albumCount: number;
+            camera?: components["schemas"]["Camera"] | null;
             caption?: string | null;
             capture?: components["schemas"]["Capture"] | null;
+            /** @description Of a video, the codec as its container names it, such as `avc1` or `hvc1`. */
+            codec?: string | null;
+            /** @description Who brought it into the library. */
+            contributor: components["schemas"]["LibraryMember"];
+            /** Format: date-time */
+            createdAt: string;
             /** Format: int64 */
             durationMs?: number | null;
+            exposure?: components["schemas"]["Exposure"] | null;
             favourite: boolean;
-            hasLocation: boolean;
+            /** @description The name its primary file arrived with. */
+            filename?: string | null;
             /** Format: int32 */
             height?: number | null;
             /** Format: uuid */
@@ -1869,15 +1881,29 @@ export interface components {
             kind: components["schemas"]["AssetKind"];
             /** Format: uuid */
             libraryId: string;
+            /** @description It is a Live Photo, with a motion video. */
+            livePhoto: boolean;
+            location?: components["schemas"]["Coordinates"] | null;
+            /**
+             * Format: int32
+             * @description How many metadata tags its primary file kept.
+             */
+            metadataTags: number;
             /** @description The media type of its primary file. */
             mimeType?: string | null;
             /** @description It has a camera RAW. */
             raw: boolean;
+            shown: components["schemas"]["ShownFile"];
             /**
              * Format: int64
              * @description The size of its primary file in bytes.
              */
             size: number;
+            /**
+             * Format: uuid
+             * @description The stack it is part of, such as a burst.
+             */
+            stackId?: string | null;
             /** @description A tiny placeholder of the thumbnail, base64. */
             thumbhash?: string | null;
             /** Format: int32 */
@@ -1944,6 +1970,23 @@ export interface components {
             error: string;
             /** @description An English description for logs, not shown to users. */
             message: string;
+        };
+        /** @description How a photo was exposed, as its camera wrote it; settings it did not write are empty. */
+        Exposure: {
+            /**
+             * Format: double
+             * @description The shutter speed in seconds.
+             */
+            exposureTime?: number | null;
+            /** Format: double */
+            fNumber?: number | null;
+            /**
+             * Format: double
+             * @description The real focal length in millimetres, not the 35 mm equivalent.
+             */
+            focalLength?: number | null;
+            /** Format: int32 */
+            iso?: number | null;
         };
         FavouriteChange: {
             assetIds: string[];
@@ -2592,6 +2635,19 @@ export interface components {
             /** @description 1 to 100 characters after trimming. */
             name: string;
         };
+        /** @description The file an asset shows: its RAW when chosen, else its newest edit, else its newest processed original. */
+        ShownFile: {
+            /** Format: int32 */
+            height?: number | null;
+            mimeType?: string | null;
+            /**
+             * Format: uuid
+             * @description Its original is served at `/api/assets/{id}/resources/{resourceId}/original`.
+             */
+            resourceId: string;
+            /** Format: int32 */
+            width?: number | null;
+        };
         /** @description How the signed-in user can sign in. */
         SignInMethods: {
             identities: components["schemas"]["OidcIdentity"][];
@@ -2943,6 +2999,7 @@ export type DuplicateKind = components['schemas']['DuplicateKind'];
 export type DuplicateMerge = components['schemas']['DuplicateMerge'];
 export type DuplicatePage = components['schemas']['DuplicatePage'];
 export type ErrorBody = components['schemas']['ErrorBody'];
+export type Exposure = components['schemas']['Exposure'];
 export type FavouriteChange = components['schemas']['FavouriteChange'];
 export type Gone = components['schemas']['Gone'];
 export type Health = components['schemas']['Health'];
@@ -3017,6 +3074,7 @@ export type SharedLibraryInvitation = components['schemas']['SharedLibraryInvita
 export type SharedLibraryInvitationCreate = components['schemas']['SharedLibraryInvitationCreate'];
 export type SharedLibraryLeave = components['schemas']['SharedLibraryLeave'];
 export type SharedLibraryName = components['schemas']['SharedLibraryName'];
+export type ShownFile = components['schemas']['ShownFile'];
 export type SignInMethods = components['schemas']['SignInMethods'];
 export type Snapshot = components['schemas']['Snapshot'];
 export type Stack = components['schemas']['Stack'];

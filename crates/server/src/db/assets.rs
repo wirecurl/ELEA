@@ -359,7 +359,7 @@ pub fn display_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option
 }
 
 /// Orders the resources `r` of asset `a` as [`display_source`] chooses among them.
-const SHOWN_FIRST: &str = "CASE \
+pub(super) const SHOWN_FIRST: &str = "CASE \
       WHEN a.display = 'raw' AND r.camera_raw = 1 AND r.role IN ('photo', 'alternate_photo') THEN 0 \
       WHEN r.camera_raw = 0 AND r.kind = a.kind AND r.role IN ('full_size_photo', 'full_size_video') THEN 1 \
       WHEN r.camera_raw = 0 AND r.kind = a.kind AND r.role IN ('photo', 'video') THEN 2 \

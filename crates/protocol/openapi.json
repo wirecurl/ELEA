@@ -9299,16 +9299,20 @@
       },
       "DuplicateAsset": {
         "type": "object",
-        "description": "An asset of a group of suggested duplicates, with what tells it from the others.",
+        "description": "An asset of a group of suggested duplicates, with what tells it from the others. File facts are those of its\nprimary file, which the suggestion compares.",
         "required": [
           "id",
           "libraryId",
+          "contributor",
+          "createdAt",
           "kind",
           "raw",
           "size",
+          "metadataTags",
           "favourite",
           "albumCount",
-          "hasLocation"
+          "livePhoto",
+          "shown"
         ],
         "properties": {
           "albumCount": {
@@ -9316,6 +9320,16 @@
             "format": "int32",
             "description": "How many of the user's albums hold it.",
             "minimum": 0
+          },
+          "camera": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Camera"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "caption": {
             "type": [
@@ -9333,6 +9347,21 @@
               }
             ]
           },
+          "codec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Of a video, the codec as its container names it, such as `avc1` or `hvc1`."
+          },
+          "contributor": {
+            "$ref": "#/components/schemas/LibraryMember",
+            "description": "Who brought it into the library."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "durationMs": {
             "type": [
               "integer",
@@ -9341,11 +9370,26 @@
             "format": "int64",
             "minimum": 0
           },
+          "exposure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Exposure",
+                "description": "Empty when the camera wrote none of the settings."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "favourite": {
             "type": "boolean"
           },
-          "hasLocation": {
-            "type": "boolean"
+          "filename": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name its primary file arrived with."
           },
           "height": {
             "type": [
@@ -9366,6 +9410,27 @@
             "type": "string",
             "format": "uuid"
           },
+          "livePhoto": {
+            "type": "boolean",
+            "description": "It is a Live Photo, with a motion video."
+          },
+          "location": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Coordinates",
+                "description": "Where it was taken: a location stored with the asset, else the GPS in its metadata."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadataTags": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many metadata tags its primary file kept.",
+            "minimum": 0
+          },
           "mimeType": {
             "type": [
               "string",
@@ -9377,11 +9442,22 @@
             "type": "boolean",
             "description": "It has a camera RAW."
           },
+          "shown": {
+            "$ref": "#/components/schemas/ShownFile"
+          },
           "size": {
             "type": "integer",
             "format": "int64",
             "description": "The size of its primary file in bytes.",
             "minimum": 0
+          },
+          "stackId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The stack it is part of, such as a burst."
           },
           "thumbhash": {
             "type": [
@@ -9551,6 +9627,43 @@
           "message": {
             "type": "string",
             "description": "An English description for logs, not shown to users."
+          }
+        }
+      },
+      "Exposure": {
+        "type": "object",
+        "description": "How a photo was exposed, as its camera wrote it; settings it did not write are empty.",
+        "properties": {
+          "exposureTime": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The shutter speed in seconds."
+          },
+          "fNumber": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "focalLength": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The real focal length in millimetres, not the 35 mm equivalent."
+          },
+          "iso": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -11199,6 +11312,42 @@
           }
         },
         "additionalProperties": false
+      },
+      "ShownFile": {
+        "type": "object",
+        "description": "The file an asset shows: its RAW when chosen, else its newest edit, else its newest processed original.",
+        "required": [
+          "resourceId"
+        ],
+        "properties": {
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "mimeType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resourceId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its original is served at `/api/assets/{id}/resources/{resourceId}/original`."
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
       },
       "SignInMethods": {
         "type": "object",

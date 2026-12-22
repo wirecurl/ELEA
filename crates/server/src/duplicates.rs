@@ -171,7 +171,7 @@ pub struct Quality {
     pub raw: bool,
     pub mime_type: Option<String>,
     /// How many metadata tags its primary file kept.
-    pub metadata_tags: usize,
+    pub metadata_tags: u32,
     /// The size of its primary file in bytes.
     pub size: u64,
     pub created_at: i64,

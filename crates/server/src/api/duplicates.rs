@@ -127,15 +127,34 @@ pub(crate) mod tests {
         file(&app, large, 2_000_000, "image/heic", (4032, 3024)).await;
         app.sql(
             "UPDATE assets SET caption = 'Lake', favourite = 1, captured_local = 1714564800, captured_nanos = 0, \
-               captured_offset = 7200, capture_source = 'offset', thumbhash = x'0102', latitude = 47.5, longitude = 7.5 \
+               captured_offset = 7200, capture_source = 'offset', thumbhash = x'0102', latitude = 47.5, longitude = 7.5, \
+               created_at = 1714600000 \
              WHERE id = ?1",
             [small.to_string()],
+        )
+        .await;
+        app.sql(
+            "UPDATE resources SET original_filename = 'IMG_0001.JPG', metadata = ?1 WHERE asset_id = ?2",
+            (
+                json!({
+                    "File:MIMEType": "image/jpeg",
+                    "IFD0:Make": "Apple",
+                    "IFD0:Model": "iPhone 15 Pro",
+                    "ExifIFD:LensModel": "back camera",
+                    "ExifIFD:ISO": 64,
+                    "ExifIFD:FNumber": 1.78,
+                    "ExifIFD:ExposureTime": 0.01,
+                })
+                .to_string(),
+                small.to_string(),
+            ),
         )
         .await;
         let album = Uuid::now_v7();
         command(&app, &anna, &json!({ "type": "createAlbum", "albumId": album, "name": "Trip" })).await;
         command(&app, &anna, &json!({ "type": "addToAlbum", "albumId": album, "assetIds": [small] })).await;
         let id = group(&app, "similar", &[small, large]).await;
+        let resource = shown(&app, &anna, small).await["primaryResourceId"].clone();
 
         let page = duplicates(&app, &anna).await;
 
@@ -151,22 +170,141 @@ pub(crate) mod tests {
             json!({
                 "id": small,
                 "libraryId": library,
+                "contributor": { "id": anna.id, "name": "anna" },
+                "createdAt": "2024-05-01T21:46:40Z",
                 "kind": "image",
+                "filename": "IMG_0001.JPG",
                 "width": 1600,
                 "height": 1200,
                 "durationMs": null,
                 "mimeType": "image/jpeg",
+                "codec": null,
                 "raw": false,
                 "size": 300_000,
+                "metadataTags": 7,
                 "capture": { "local": "2024-05-01T12:00:00.000000000", "offsetSeconds": 7200, "source": "offset" },
+                "camera": { "make": "Apple", "model": "iPhone 15 Pro", "lens": "back camera" },
+                "exposure": { "iso": 64, "fNumber": 1.78, "exposureTime": 0.01, "focalLength": null },
+                "location": { "latitude": 47.5, "longitude": 7.5, "altitude": null },
                 "caption": "Lake",
                 "favourite": true,
                 "albumCount": 1,
-                "hasLocation": true,
+                "livePhoto": false,
+                "stackId": null,
+                "shown": { "resourceId": resource, "mimeType": "image/jpeg", "width": 1600, "height": 1200 },
                 "thumbhash": "AQI=",
             })
         );
-        assert_eq!(group["assets"][0]["hasLocation"], false);
+        let large = &group["assets"][0];
+        assert_eq!(
+            (&large["camera"], &large["exposure"], &large["location"], &large["metadataTags"], &large["filename"]),
+            (&json!(null), &json!(null), &json!(null), &json!(0), &json!(null)),
+            "an empty metadata object tells nothing"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_member_tells_the_file_it_shows_and_whether_it_is_a_live_photo_in_a_stack() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (edited, plain) = (asset(&app, &anna).await, asset(&app, &anna).await);
+        file(&app, edited, 300_000, "image/jpeg", (1600, 1200)).await;
+        file(&app, plain, 300_000, "image/jpeg", (1600, 1200)).await;
+        let (edit, motion) = (Uuid::now_v7(), Uuid::now_v7());
+        app.sql(
+            "INSERT INTO blobs (sha256, size, created_at) VALUES (?1, 9, 0), (?2, 9, 0)",
+            ["e".repeat(64), "f".repeat(64)],
+        )
+        .await;
+        app.sql(
+            "INSERT INTO resources (id, asset_id, blob_sha256, role, metadata, metadata_version, kind, mime_type, \
+               width, height, created_at) \
+             VALUES (?1, ?3, ?4, 'full_size_photo', '{}', 1, 'image', 'image/png', 1200, 900, 0), \
+               (?2, ?3, ?5, 'paired_video', '{}', 1, 'video', 'video/quicktime', 1200, 900, 0)",
+            (edit.to_string(), motion.to_string(), edited.to_string(), "e".repeat(64), "f".repeat(64)),
+        )
+        .await;
+        let stack = Uuid::now_v7();
+        app.sql(
+            "INSERT INTO stacks (id, library_id, kind, burst_id, key_asset_id, created_at, seq) \
+             SELECT ?1, library_id, 'burst', 'b', id, 0, 1 FROM assets WHERE id = ?2",
+            (stack.to_string(), edited.to_string()),
+        )
+        .await;
+        app.sql("UPDATE assets SET stack_id = ?1 WHERE id = ?2", (stack.to_string(), edited.to_string())).await;
+        app.sql(
+            "UPDATE resources SET metadata = ?1 WHERE asset_id = ?2",
+            (
+                json!({ "File:MIMEType": "image/jpeg", "Composite:GPSLatitude": 47.5, "Composite:GPSLongitude": 7.5 })
+                    .to_string(),
+                plain.to_string(),
+            ),
+        )
+        .await;
+        group(&app, "similar", &[edited, plain]).await;
+
+        let page = duplicates(&app, &anna).await;
+        let assets = page["groups"][0]["assets"].as_array().expect("assets");
+        let member = |id: Uuid| assets.iter().find(|asset| asset["id"] == json!(id)).expect("member");
+
+        let edited = member(edited);
+        assert_eq!(
+            edited["shown"],
+            json!({ "resourceId": edit, "mimeType": "image/png", "width": 1200, "height": 900 })
+        );
+        assert_eq!((&edited["livePhoto"], &edited["stackId"]), (&json!(true), &json!(stack)));
+        assert_eq!((&edited["width"], &edited["mimeType"]), (&json!(1600), &json!("image/jpeg")), "the primary file's");
+        let plain = member(plain);
+        assert_eq!((&plain["livePhoto"], &plain["stackId"]), (&json!(false), &json!(null)));
+        assert_eq!(plain["location"], json!({ "latitude": 47.5, "longitude": 7.5, "altitude": null }), "from the GPS");
+
+        app.sql(
+            "UPDATE assets SET latitude = 10.0, longitude = 20.0 WHERE id = ?1",
+            [plain["id"].as_str().expect("id").to_owned()],
+        )
+        .await;
+        let page = duplicates(&app, &anna).await;
+        let stored = page["groups"][0]["assets"]
+            .as_array()
+            .expect("assets")
+            .iter()
+            .find(|asset| asset["id"] == plain["id"])
+            .expect("member")
+            .clone();
+        assert_eq!(
+            stored["location"],
+            json!({ "latitude": 10.0, "longitude": 20.0, "altitude": null }),
+            "a stored one wins"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_member_counts_only_the_viewers_own_albums() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let pair = [asset(&app, &anna).await, asset(&app, &anna).await];
+        move_to(&app, &anna, &pair, "shared").await;
+        let album = Uuid::now_v7();
+        command(&app, &ben, &json!({ "type": "createAlbum", "albumId": album, "name": "Ben's" })).await;
+        command(&app, &ben, &json!({ "type": "addToAlbum", "albumId": album, "assetIds": [pair[0]] })).await;
+        group(&app, "similar", &pair).await;
+
+        let counts = |page: Value| -> Vec<(Value, Value)> {
+            page["groups"][0]["assets"]
+                .as_array()
+                .expect("assets")
+                .iter()
+                .map(|asset| (asset["albumCount"].clone(), asset["contributor"]["name"].clone()))
+                .collect()
+        };
+
+        let annas = counts(duplicates(&app, &anna).await);
+        let bens = counts(duplicates(&app, &ben).await);
+        assert!(annas.iter().all(|(albums, contributor)| albums == &json!(0) && contributor == "anna"), "{annas:?}");
+        assert_eq!(bens.iter().filter(|(albums, _)| albums == &json!(1)).count(), 1, "{bens:?}");
+        assert!(bens.iter().all(|(_, contributor)| contributor == "anna"));
     }
 
     #[tokio::test]

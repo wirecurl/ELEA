@@ -1492,34 +1492,77 @@ pub enum KeepReason {
     ArrivedFirst,
 }
 
-/// An asset of a group of suggested duplicates, with what tells it from the others.
+/// How a photo was exposed, as its camera wrote it; settings it did not write are empty.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Exposure {
+    pub iso: Option<u32>,
+    pub f_number: Option<f64>,
+    /// The shutter speed in seconds.
+    pub exposure_time: Option<f64>,
+    /// The real focal length in millimetres, not the 35 mm equivalent.
+    pub focal_length: Option<f64>,
+}
+
+/// The file an asset shows: its RAW when chosen, else its newest edit, else its newest processed original.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ShownFile {
+    /// Its original is served at `/api/assets/{id}/resources/{resourceId}/original`.
+    pub resource_id: Uuid,
+    pub mime_type: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+/// An asset of a group of suggested duplicates, with what tells it from the others. File facts are those of its
+/// primary file, which the suggestion compares.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DuplicateAsset {
     pub id: Uuid,
     pub library_id: Uuid,
+    /// Who brought it into the library.
+    pub contributor: LibraryMember,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
     pub kind: AssetKind,
+    /// The name its primary file arrived with.
+    pub filename: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
     /// The media type of its primary file.
     pub mime_type: Option<String>,
+    /// Of a video, the codec as its container names it, such as `avc1` or `hvc1`.
+    pub codec: Option<String>,
     /// It has a camera RAW.
     pub raw: bool,
     /// The size of its primary file in bytes.
     pub size: u64,
+    /// How many metadata tags its primary file kept.
+    pub metadata_tags: u32,
     pub capture: Option<Capture>,
+    pub camera: Option<Camera>,
+    /// Empty when the camera wrote none of the settings.
+    pub exposure: Option<Exposure>,
+    /// Where it was taken: a location stored with the asset, else the GPS in its metadata.
+    pub location: Option<Coordinates>,
     pub caption: Option<String>,
     pub favourite: bool,
     /// How many of the user's albums hold it.
     pub album_count: u32,
-    pub has_location: bool,
+    /// It is a Live Photo, with a motion video.
+    pub live_photo: bool,
+    /// The stack it is part of, such as a burst.
+    pub stack_id: Option<Uuid>,
+    pub shown: ShownFile,
     /// A tiny placeholder of the thumbnail, base64.
     pub thumbhash: Option<String>,
 }
 
 /// Assets that look like the same photo or video. Merging keeps one and moves the others to the trash.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DuplicateGroup {
     pub id: Uuid,
@@ -1534,7 +1577,7 @@ pub struct DuplicateGroup {
 }
 
 /// The suggested duplicates the user can resolve, newest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DuplicatePage {
     pub groups: Vec<DuplicateGroup>,

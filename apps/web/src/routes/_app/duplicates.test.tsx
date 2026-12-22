@@ -14,24 +14,39 @@ afterEach(() => {
 const asset = (id: string, change: Partial<DuplicateAsset> = {}): DuplicateAsset => ({
   id: `01890a5d-ac96-774b-bcce-b3020990000${id}`,
   libraryId: personal.id,
+  contributor: { id: me.id, name: me.name },
+  createdAt: '2024-05-02T08:00:00Z',
   kind: 'image',
+  filename: `IMG_000${id}.JPG`,
   width: 1600,
   height: 1200,
   durationMs: null,
   mimeType: 'image/jpeg',
+  codec: null,
   raw: false,
   size: 300_000,
+  metadataTags: 40,
   capture: { local: '2024-05-01T12:00:00.000000000', offsetSeconds: 7200, source: 'offset' },
+  camera: null,
+  exposure: null,
+  location: null,
   caption: null,
   favourite: false,
   albumCount: 0,
-  hasLocation: false,
+  livePhoto: false,
+  stackId: null,
+  shown: { resourceId: `01890a5d-ac96-774b-bcce-b3020990100${id}`, mimeType: 'image/jpeg', width: 1600, height: 1200 },
   thumbhash: null,
   ...change,
 })
 
 const heic = asset('1', { width: 4032, height: 3024, mimeType: 'image/heic', size: 2_000_000 })
-const jpeg = asset('2', { caption: 'Lake', favourite: true, albumCount: 2, hasLocation: true })
+const jpeg = asset('2', {
+  caption: 'Lake',
+  favourite: true,
+  albumCount: 2,
+  location: { latitude: 47.5, longitude: 7.5 },
+})
 const similar: DuplicateGroup = {
   id: '01890a5d-ac96-774b-bcce-b30209900101',
   kind: 'similar',

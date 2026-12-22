@@ -8,7 +8,10 @@ use base64ct::{Base64, Encoding};
 use elea_media::{MediaKind, PerceptualHash};
 use std::collections::BTreeSet;
 
-use elea_protocol::{Coordinates, DuplicateAsset, DuplicateGroup, DuplicateKind, DuplicateMerge, KeepReason};
+use elea_protocol::{
+    Camera, Coordinates, DuplicateAsset, DuplicateGroup, DuplicateKind, DuplicateMerge, Exposure, KeepReason,
+    LibraryMember, ShownFile,
+};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde_json::{Map, Value};
@@ -427,10 +430,7 @@ pub fn recheck_personal(conn: &Connection, user: Uuid) -> rusqlite::Result<()> {
 pub struct Member {
     pub asset: DuplicateAsset,
     pub shared: bool,
-    pub created_at: i64,
-    pub metadata_tags: usize,
     pub moment: Option<Moment>,
-    pub location: Option<Coordinates>,
 }
 
 impl Member {
@@ -441,9 +441,9 @@ impl Member {
             pixels,
             raw: self.asset.raw,
             mime_type: self.asset.mime_type.clone(),
-            metadata_tags: self.metadata_tags,
+            metadata_tags: self.asset.metadata_tags,
             size: self.asset.size,
-            created_at: self.created_at,
+            created_at: self.asset.created_at.unix_timestamp(),
             shared: self.shared,
         }
     }
@@ -457,19 +457,65 @@ impl Member {
     }
 }
 
+/// What the metadata of a primary file tells about the camera, the exposure, the place and a video's codec.
+#[derive(Debug, Default)]
+struct Read {
+    tags: u32,
+    camera: Option<Camera>,
+    exposure: Option<Exposure>,
+    gps: Option<Coordinates>,
+    codec: Option<String>,
+}
+
+impl Read {
+    fn of(metadata: Option<&str>) -> Self {
+        let Some(raw) = metadata.and_then(|metadata| serde_json::from_str::<Map<String, Value>>(metadata).ok()) else {
+            return Self::default();
+        };
+        // A map with more than 4 billion tags cannot come from exiftool; saturating keeps the order.
+        let tags = u32::try_from(raw.len()).unwrap_or(u32::MAX);
+        let Ok(parsed) = elea_media::parse(&raw) else {
+            return Self { tags, ..Self::default() };
+        };
+        let camera = Camera { make: parsed.make, model: parsed.model, lens: parsed.lens };
+        let elea_media::Exposure { iso, f_number, exposure_time, focal_length } = parsed.exposure;
+        let exposure = Exposure { iso, f_number, exposure_time, focal_length };
+        Self {
+            tags,
+            camera: (camera.make.is_some() || camera.model.is_some() || camera.lens.is_some()).then_some(camera),
+            exposure: (iso.is_some() || f_number.is_some() || exposure_time.is_some() || focal_length.is_some())
+                .then_some(exposure),
+            gps: parsed.gps.map(|gps| Coordinates {
+                latitude: gps.latitude,
+                longitude: gps.longitude,
+                altitude: gps.altitude,
+            }),
+            codec: parsed.video.and_then(|video| video.codec),
+        }
+    }
+}
+
 /// The members of a group that `user` is shown, best first, with why the first is kept.
 pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(Vec<Member>, KeepReason)> {
+    let shown_first = super::assets::SHOWN_FIRST;
     let mut statement = conn.prepare(&format!(
         "SELECT a.id, a.library_id, l.kind = 'shared', a.kind, a.width, a.height, a.duration_ms, a.captured_local, \
            a.captured_nanos, a.captured_offset, a.capture_source, a.caption, a.favourite, a.thumbhash, a.latitude, \
            a.longitude, a.altitude, a.created_at, p.mime_type, p.metadata, b.size, \
            EXISTS (SELECT 1 FROM resources r WHERE r.asset_id = a.id AND r.camera_raw = 1 AND r.metadata IS NOT NULL), \
            (SELECT count(*) FROM album_assets e JOIN albums al ON al.id = e.album_id \
-             WHERE e.asset_id = a.id AND al.user_id = ?1) \
+             WHERE e.asset_id = a.id AND al.user_id = ?1), \
+           u.id, u.name, p.original_filename, a.stack_id, \
+           a.kind = 'image' AND EXISTS (SELECT 1 FROM resources r WHERE r.asset_id = a.id \
+             AND r.role IN ('paired_video', 'full_size_paired_video')), \
+           s.id, s.mime_type, s.width, s.height \
          FROM duplicate_members d JOIN duplicate_groups g ON g.id = d.group_id \
          JOIN assets a ON a.id = d.asset_id JOIN libraries l ON l.id = a.library_id \
          JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
+         JOIN users u ON u.id = a.contributor_id \
          JOIN resources p ON p.id = a.primary_resource_id JOIN blobs b ON b.sha256 = p.blob_sha256 \
+         JOIN resources s ON s.id = (SELECT r.id FROM resources r WHERE r.asset_id = a.id \
+           ORDER BY r.metadata IS NULL, {shown_first} LIMIT 1) \
          WHERE d.group_id = ?2 AND {SHOWN}"
     ))?;
     let mut members = statement
@@ -484,35 +530,42 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
                 }),
                 _ => None,
             };
-            let raw: Option<Map<String, Value>> =
-                row.get::<_, Option<String>>(19)?.and_then(|metadata| serde_json::from_str(&metadata).ok());
-            let gps = raw.as_ref().and_then(|raw| elea_media::parse(raw).ok()).and_then(|parsed| parsed.gps);
-            let location = super::assets::stored_location(row, 14)?.or_else(|| {
-                gps.map(|gps| Coordinates { latitude: gps.latitude, longitude: gps.longitude, altitude: gps.altitude })
-            });
+            let read = Read::of(row.get::<_, Option<String>>(19)?.as_deref());
             Ok(Member {
                 asset: DuplicateAsset {
                     id: uuid(row, 0)?,
                     library_id: uuid(row, 1)?,
+                    contributor: LibraryMember { id: uuid(row, 23)?, name: row.get(24)? },
+                    created_at: super::time(row, 17)?,
                     kind: super::assets::asset_kind(row, 3)?,
+                    filename: row.get(25)?,
                     width: row.get(4)?,
                     height: row.get(5)?,
                     duration_ms: super::assets::optional_unsigned(row, 6)?,
                     mime_type: row.get(18)?,
+                    codec: read.codec,
                     raw: row.get(21)?,
                     size: super::unsigned(20, row.get(20)?)?,
+                    metadata_tags: read.tags,
                     capture,
+                    camera: read.camera,
+                    exposure: read.exposure,
+                    location: super::assets::stored_location(row, 14)?.or(read.gps),
                     caption: row.get(11)?,
                     favourite: row.get(12)?,
                     album_count: row.get(22)?,
-                    has_location: location.is_some(),
+                    live_photo: row.get(27)?,
+                    stack_id: super::assets::optional_uuid(row, 26)?,
+                    shown: ShownFile {
+                        resource_id: uuid(row, 28)?,
+                        mime_type: row.get(29)?,
+                        width: row.get(30)?,
+                        height: row.get(31)?,
+                    },
                     thumbhash: row.get::<_, Option<Vec<u8>>>(13)?.map(|bytes| Base64::encode_string(&bytes)),
                 },
                 shared: row.get(2)?,
-                created_at: row.get(17)?,
-                metadata_tags: raw.as_ref().map_or(0, Map::len),
                 moment,
-                location,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -651,8 +704,8 @@ pub fn merge(conn: &Connection, user: Uuid, merge: &DuplicateMerge, now: i64) ->
     if members.iter().any(|m| m.asset.favourite) {
         super::assets::set_favourite(conn, &[kept], true)?;
     }
-    if keep.location.is_none()
-        && let Some(location) = members.iter().find_map(|m| m.location)
+    if keep.asset.location.is_none()
+        && let Some(location) = members.iter().find_map(|m| m.asset.location)
     {
         conn.execute(
             "UPDATE assets SET latitude = ?1, longitude = ?2, altitude = ?3, place_checked = 0, seq = ?4 WHERE id = ?5",
