@@ -1,0 +1,1310 @@
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicI64, Ordering};
+
+use base64ct::{Base64, Encoding};
+use elea_immich::{Album, AssetKind, Location, Memory, Person, TimelineAsset, Visibility};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+
+use crate::changes::{Change, Undo};
+use crate::error::Result;
+use crate::model::{AlbumSummary, AssetRow, MemoryKind, MemorySummary, PersonSummary, PlaceSummary, Scope, flags};
+
+/// Schema changes in order; the index of each entry plus one is the version it produces.
+const MIGRATIONS: &[&str] = &[
+    r"
+    CREATE TABLE assets (
+        key INTEGER PRIMARY KEY,
+        id TEXT NOT NULL UNIQUE,
+        owner_id TEXT NOT NULL,
+        taken_at INTEGER NOT NULL,
+        utc_offset INTEGER NOT NULL,
+        uploaded_at INTEGER NOT NULL,
+        ratio REAL NOT NULL,
+        thumbhash TEXT,
+        color INTEGER NOT NULL,
+        is_video INTEGER NOT NULL,
+        duration_ms INTEGER,
+        is_favorite INTEGER NOT NULL,
+        visibility TEXT NOT NULL,
+        is_trashed INTEGER NOT NULL,
+        live_video_id TEXT,
+        city TEXT,
+        country TEXT,
+        latitude REAL,
+        longitude REAL
+    ) STRICT;
+    CREATE INDEX assets_by_local_time ON assets (taken_at + utc_offset DESC, key DESC);
+    CREATE INDEX assets_by_upload ON assets (uploaded_at DESC);
+    CREATE INDEX assets_by_city ON assets (city);
+
+    CREATE TABLE albums (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        cover_id TEXT,
+        asset_count INTEGER NOT NULL,
+        start_at INTEGER,
+        end_at INTEGER,
+        updated_at INTEGER NOT NULL,
+        shared INTEGER NOT NULL,
+        members_updated_at INTEGER
+    ) STRICT;
+
+    CREATE TABLE people (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        is_hidden INTEGER NOT NULL,
+        is_favorite INTEGER NOT NULL,
+        birth_date TEXT,
+        members_updated_at INTEGER
+    ) STRICT;
+
+    CREATE TABLE members (
+        collection TEXT NOT NULL,
+        asset_id TEXT NOT NULL,
+        PRIMARY KEY (collection, asset_id)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE memories (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        memory_at INTEGER NOT NULL,
+        year INTEGER NOT NULL,
+        person_name TEXT
+    ) STRICT;
+
+    CREATE TABLE memory_assets (
+        memory_id TEXT NOT NULL REFERENCES memories (id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        asset_id TEXT NOT NULL,
+        PRIMARY KEY (memory_id, position)
+    ) STRICT, WITHOUT ROWID;
+",
+    r"
+    -- The order the server lists people in, most photographed first.
+    ALTER TABLE people ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+",
+    r"
+    -- What the server found for the last few queries, best match first.
+    CREATE TABLE search_results (
+        query TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        asset_id TEXT NOT NULL,
+        searched_at INTEGER NOT NULL,
+        PRIMARY KEY (query, position)
+    ) STRICT, WITHOUT ROWID;
+",
+    r"
+    -- Changes the user made, oldest first, as JSON; sent_epoch is set once the server has one.
+    CREATE TABLE changes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        change TEXT NOT NULL,
+        undo TEXT NOT NULL,
+        sent_epoch INTEGER
+    ) STRICT;
+",
+];
+
+/// Queries whose results are kept, so going back to an earlier search needs no new one.
+const KEPT_SEARCHES: u32 = 10;
+
+/// Everything one refresh read from the server, applied as a whole.
+#[derive(Debug, Default)]
+pub(crate) struct Snapshot {
+    pub assets: Vec<TimelineAsset>,
+    pub albums: Vec<Album>,
+    pub people: Vec<Person>,
+    pub memories: Vec<Memory>,
+}
+
+/// Collections whose members are fetched separately from the rest of the library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Collection<'a> {
+    Album(&'a str),
+    Person(&'a str),
+}
+
+impl Collection<'_> {
+    pub fn key(self) -> String {
+        match self {
+            Self::Album(id) => format!("album:{id}"),
+            Self::Person(id) => format!("person:{id}"),
+        }
+    }
+}
+
+/// The SQLite database holding the local copy of the library. Writes and reads use separate
+/// connections, so the UI can read while a refresh is being applied.
+#[derive(Debug)]
+pub(crate) struct Store {
+    writer: Mutex<Connection>,
+    reader: Mutex<Connection>,
+    /// Counts refreshes, so a refresh knows which sent changes it already reflects.
+    epoch: AtomicI64,
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        let mut writer = Connection::open(path)?;
+        configure(&writer)?;
+        migrate(&mut writer)?;
+        // Epochs restart with the process; the next refresh reflects whatever was sent before.
+        writer.execute("DELETE FROM changes WHERE sent_epoch IS NOT NULL", [])?;
+        let reader = Connection::open(path)?;
+        configure(&reader)?;
+        Ok(Self { writer: Mutex::new(writer), reader: Mutex::new(reader), epoch: AtomicI64::new(0) })
+    }
+
+    /// Marks the start of a refresh; pass the result to [`Store::apply`].
+    pub fn begin_refresh(&self) -> i64 {
+        self.epoch.fetch_add(1, Ordering::SeqCst)
+    }
+
+    /// Replaces the library with what the server sent, keeping the local keys of assets that
+    /// stayed. Members of albums and people that still exist are kept. Changes the server did not
+    /// have when the refresh began are applied again on top.
+    pub fn apply(&self, snapshot: &Snapshot, epoch: i64) -> Result<()> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        apply_assets(&transaction, &snapshot.assets)?;
+        apply_albums(&transaction, &snapshot.albums)?;
+        apply_people(&transaction, &snapshot.people)?;
+        apply_memories(&transaction, &snapshot.memories)?;
+        transaction.execute("DELETE FROM changes WHERE sent_epoch <= ?1", [epoch])?;
+        replay(&transaction)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Adds a change to the queue and applies it to the store.
+    pub fn enqueue(&self, change: &Change) -> Result<()> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let undo = change.apply(&transaction)?;
+        transaction.execute("INSERT INTO changes (change, undo) VALUES (?1, ?2)", params![change, undo])?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// The oldest change the server does not have yet, with its place in the queue.
+    pub fn next_change(&self) -> Result<Option<(i64, Change)>> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached("SELECT id, change FROM changes WHERE sent_epoch IS NULL ORDER BY id LIMIT 1")?
+            .query_row([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?)
+    }
+
+    /// Records that the server has the change. It stays in the queue until a refresh that began
+    /// after this reflects it.
+    pub fn complete(&self, id: i64) -> Result<()> {
+        let connection = lock(&self.writer);
+        connection.execute(
+            "UPDATE changes SET sent_epoch = ?2 WHERE id = ?1",
+            params![id, self.epoch.load(Ordering::SeqCst)],
+        )?;
+        Ok(())
+    }
+
+    /// Undoes a change the server rejected and removes it from the queue; the changes after it
+    /// keep their effect.
+    pub fn reject(&self, id: i64) -> Result<()> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let rejected: Option<(Change, Undo)> = transaction
+            .query_row("SELECT change, undo FROM changes WHERE id = ?1", [id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        if let Some((change, undo)) = rejected {
+            change.undo(&transaction, &undo)?;
+            transaction.execute("DELETE FROM changes WHERE id = ?1", [id])?;
+            replay(&transaction)?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// How many changes have not reached the server yet.
+    pub fn pending_changes(&self) -> Result<u32> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached("SELECT COUNT(*) FROM changes WHERE sent_epoch IS NULL")?
+            .query_row([], |row| row.get(0))?)
+    }
+
+    /// The description the user gave an asset that has not reached the server yet.
+    pub fn pending_description(&self, asset_id: &str) -> Result<Option<String>> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached(
+                "SELECT change ->> '$.description' FROM changes
+                 WHERE sent_epoch IS NULL AND change ->> '$.kind' = 'describe' AND change ->> '$.id' = ?1
+                 ORDER BY id DESC LIMIT 1",
+            )?
+            .query_row([asset_id], |row| row.get(0))
+            .optional()?)
+    }
+
+    /// The server ids of the assets with the given keys; keys not in the library are left out.
+    pub fn asset_ids(&self, keys: &[i64]) -> Result<Vec<String>> {
+        let connection = lock(&self.reader);
+        let mut statement = connection.prepare_cached("SELECT id FROM assets WHERE key = ?1")?;
+        let mut ids = Vec::with_capacity(keys.len());
+        for &key in keys {
+            if let Some(id) = statement.query_row([key], |row| row.get(0)).optional()? {
+                ids.push(id);
+            }
+        }
+        Ok(ids)
+    }
+
+    /// The server ids of every asset in the trash.
+    pub fn trashed_ids(&self) -> Result<Vec<String>> {
+        let connection = lock(&self.reader);
+        let mut statement = connection.prepare_cached("SELECT id FROM assets WHERE is_trashed = 1")?;
+        let ids = statement.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
+    }
+
+    pub fn set_members(&self, collection: Collection<'_>, asset_ids: &[String], now: i64) -> Result<()> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let key = collection.key();
+        transaction.execute("DELETE FROM members WHERE collection = ?1", [&key])?;
+        {
+            let mut insert =
+                transaction.prepare("INSERT OR IGNORE INTO members (collection, asset_id) VALUES (?1, ?2)")?;
+            for id in asset_ids {
+                insert.execute(params![key, id])?;
+            }
+        }
+        let table = match collection {
+            Collection::Album(_) => "albums",
+            Collection::Person(_) => "people",
+        };
+        let id = match collection {
+            Collection::Album(id) | Collection::Person(id) => id,
+        };
+        transaction.execute(&format!("UPDATE {table} SET members_updated_at = ?1 WHERE id = ?2"), params![now, id])?;
+        replay(&transaction)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Keeps what the server found for `query`, dropping the results of the oldest queries.
+    pub fn set_search_results(&self, query: &str, asset_ids: &[String], now: i64) -> Result<()> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        transaction.execute("DELETE FROM search_results WHERE query = ?1", [query])?;
+        {
+            let mut insert = transaction.prepare(
+                "INSERT INTO search_results (query, position, asset_id, searched_at) VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for (position, id) in (0_i64..).zip(asset_ids) {
+                insert.execute(params![query, position, id, now])?;
+            }
+        }
+        transaction.execute(
+            "DELETE FROM search_results WHERE query NOT IN (
+                SELECT query FROM search_results GROUP BY query ORDER BY MAX(searched_at) DESC LIMIT ?1)",
+            [KEPT_SEARCHES],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn clear(&self) -> Result<()> {
+        let connection = lock(&self.writer);
+        connection.execute_batch(
+            "DELETE FROM changes; DELETE FROM search_results; DELETE FROM memory_assets; DELETE FROM memories;
+             DELETE FROM members; DELETE FROM people; DELETE FROM albums; DELETE FROM assets;",
+        )?;
+        Ok(())
+    }
+
+    /// The assets of a scope in display order, newest first.
+    pub fn timeline(&self, scope: &Scope, now: i64) -> Result<Vec<AssetRow>> {
+        const COLUMNS: &str = "a.key, a.taken_at + a.utc_offset, a.ratio, a.color, a.is_favorite, a.is_video,
+            a.live_video_id IS NOT NULL, a.visibility = 'archive', a.is_trashed, a.duration_ms";
+        const VISIBLE: &str = "a.visibility = 'timeline' AND a.is_trashed = 0";
+        const BY_TIME: &str = "ORDER BY a.taken_at + a.utc_offset DESC, a.key DESC";
+        let recent_since = now - 30 * 24 * 3600;
+        let (sql, parameter): (String, Option<String>) = match scope {
+            Scope::Library => (format!("SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} {BY_TIME}"), None),
+            Scope::Favorites => (
+                format!(
+                    "SELECT {COLUMNS} FROM assets a WHERE a.is_favorite = 1 AND a.is_trashed = 0
+                     AND a.visibility IN ('timeline', 'archive') {BY_TIME}"
+                ),
+                None,
+            ),
+            Scope::Videos => {
+                (format!("SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} AND a.is_video = 1 {BY_TIME}"), None)
+            }
+            Scope::RecentlyAdded => (
+                format!(
+                    "SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} AND a.uploaded_at >= {recent_since}
+                     ORDER BY a.uploaded_at DESC, a.key DESC"
+                ),
+                None,
+            ),
+            Scope::Archive => (
+                format!("SELECT {COLUMNS} FROM assets a WHERE a.visibility = 'archive' AND a.is_trashed = 0 {BY_TIME}"),
+                None,
+            ),
+            Scope::Trash => (format!("SELECT {COLUMNS} FROM assets a WHERE a.is_trashed = 1 {BY_TIME}"), None),
+            Scope::Album(id) | Scope::Person(id) => {
+                let collection = match scope {
+                    Scope::Album(_) => Collection::Album(id),
+                    _ => Collection::Person(id),
+                };
+                (
+                    format!(
+                        "SELECT {COLUMNS} FROM assets a JOIN members m ON m.asset_id = a.id
+                         WHERE m.collection = ?1 AND a.is_trashed = 0 {BY_TIME}"
+                    ),
+                    Some(collection.key()),
+                )
+            }
+            Scope::Place(city) => (
+                format!("SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} AND a.city = ?1 {BY_TIME}"),
+                Some(city.clone()),
+            ),
+            Scope::Memory(id) => (
+                format!(
+                    "SELECT {COLUMNS} FROM assets a JOIN memory_assets m ON m.asset_id = a.id
+                     WHERE m.memory_id = ?1 AND a.is_trashed = 0 ORDER BY m.position"
+                ),
+                Some(id.clone()),
+            ),
+            Scope::Search(query) => (
+                format!(
+                    "SELECT {COLUMNS} FROM assets a JOIN search_results s ON s.asset_id = a.id
+                     WHERE s.query = ?1 AND a.is_trashed = 0 AND a.visibility IN ('timeline', 'archive')
+                     ORDER BY s.position"
+                ),
+                Some(query.clone()),
+            ),
+        };
+        let connection = lock(&self.reader);
+        let mut statement = connection.prepare_cached(&sql)?;
+        let map = |row: &rusqlite::Row<'_>| -> rusqlite::Result<AssetRow> {
+            let flag = |index: usize, bit: u32| -> rusqlite::Result<u32> {
+                Ok(if row.get::<_, bool>(index)? { bit } else { 0 })
+            };
+            Ok(AssetRow {
+                key: row.get(0)?,
+                local_time: row.get(1)?,
+                ratio: row.get(2)?,
+                color: row.get(3)?,
+                flags: flag(4, flags::FAVORITE)?
+                    | flag(5, flags::VIDEO)?
+                    | flag(6, flags::LIVE_PHOTO)?
+                    | flag(7, flags::ARCHIVED)?
+                    | flag(8, flags::TRASHED)?,
+                duration_ms: row.get::<_, Option<u32>>(9)?.unwrap_or(0),
+            })
+        };
+        let rows = match parameter {
+            Some(parameter) => statement.query_map([parameter], map)?.collect::<rusqlite::Result<Vec<_>>>()?,
+            None => statement.query_map([], map)?.collect::<rusqlite::Result<Vec<_>>>()?,
+        };
+        Ok(rows)
+    }
+
+    pub fn asset_id(&self, key: i64) -> Result<Option<String>> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached("SELECT id FROM assets WHERE key = ?1")?
+            .query_row([key], |row| row.get(0))
+            .optional()?)
+    }
+
+    /// The video of the asset when it is a Live Photo.
+    pub fn live_video_id(&self, key: i64) -> Result<Option<String>> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached("SELECT live_video_id FROM assets WHERE key = ?1")?
+            .query_row([key], |row| row.get(0))
+            .optional()?
+            .flatten())
+    }
+
+    pub fn thumbhash(&self, key: i64) -> Result<Option<String>> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached("SELECT thumbhash FROM assets WHERE key = ?1")?
+            .query_row([key], |row| row.get(0))
+            .optional()?
+            .flatten())
+    }
+
+    /// Albums, the most recent first.
+    pub fn albums(&self) -> Result<Vec<AlbumSummary>> {
+        let connection = lock(&self.reader);
+        let mut statement = connection.prepare_cached(
+            "SELECT al.id, al.name, al.asset_count, a.key, al.start_at, al.end_at, al.shared
+             FROM albums al LEFT JOIN assets a ON a.id = al.cover_id
+             ORDER BY al.end_at IS NULL, al.end_at DESC, al.name COLLATE NOCASE",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(AlbumSummary {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                count: row.get(2)?,
+                cover: row.get(3)?,
+                start: row.get(4)?,
+                end: row.get(5)?,
+                shared: row.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// People who are not hidden: favourites first, then named ones, each in the server's order.
+    pub fn people(&self) -> Result<Vec<PersonSummary>> {
+        let connection = lock(&self.reader);
+        let mut statement = connection.prepare_cached(
+            "SELECT id, name, is_favorite FROM people WHERE is_hidden = 0
+             ORDER BY is_favorite DESC, name = '', position",
+        )?;
+        let rows = statement
+            .query_map([], |row| Ok(PersonSummary { id: row.get(0)?, name: row.get(1)?, favorite: row.get(2)? }))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Cities of the visible assets, the one with the most first.
+    pub fn places(&self) -> Result<Vec<PlaceSummary>> {
+        let connection = lock(&self.reader);
+        // With MAX(), SQLite takes the other bare columns from the row holding the maximum.
+        let mut statement = connection.prepare_cached(
+            "SELECT city, country, COUNT(*), key, latitude, longitude, MAX(taken_at + utc_offset) FROM assets
+             WHERE visibility = 'timeline' AND is_trashed = 0 AND city IS NOT NULL AND city != ''
+             GROUP BY city ORDER BY COUNT(*) DESC, city",
+        )?;
+        let rows = statement.query_map([], |row| {
+            let location = match (row.get(4)?, row.get(5)?) {
+                (Some(latitude), Some(longitude)) => Some(Location { latitude, longitude }),
+                _ => None,
+            };
+            Ok(PlaceSummary {
+                city: row.get(0)?,
+                country: row.get(1)?,
+                count: row.get(2)?,
+                cover: row.get(3)?,
+                location,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Memories due by `now` with assets in the library, the newest first.
+    pub fn memories(&self, now: i64) -> Result<Vec<MemorySummary>> {
+        let connection = lock(&self.reader);
+        let mut statement = connection.prepare_cached(
+            "SELECT m.id, m.kind, m.year, m.person_name, m.memory_at, COUNT(a.key),
+                (SELECT a2.key FROM memory_assets ma2 JOIN assets a2 ON a2.id = ma2.asset_id
+                 WHERE ma2.memory_id = m.id AND a2.is_trashed = 0 ORDER BY ma2.position LIMIT 1)
+             FROM memories m
+             JOIN memory_assets ma ON ma.memory_id = m.id
+             JOIN assets a ON a.id = ma.asset_id AND a.is_trashed = 0
+             WHERE m.memory_at <= ?1
+             GROUP BY m.id ORDER BY m.memory_at DESC, m.year DESC",
+        )?;
+        let rows = statement.query_map([now], |row| {
+            let kind = match row.get_ref(1)?.as_str()? {
+                "on_this_day" => MemoryKind::OnThisDay,
+                "birthday" => MemoryKind::Birthday,
+                _ => MemoryKind::Other,
+            };
+            Ok(MemorySummary {
+                id: row.get(0)?,
+                kind,
+                year: row.get(2)?,
+                person_name: row.get(3)?,
+                shown_at: row.get(4)?,
+                count: row.get(5)?,
+                cover: row.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn place(&self, key: i64) -> Result<Option<String>> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached("SELECT city FROM assets WHERE key = ?1")?
+            .query_row([key], |row| row.get(0))
+            .optional()?
+            .flatten())
+    }
+}
+
+fn lock(connection: &Mutex<Connection>) -> std::sync::MutexGuard<'_, Connection> {
+    // A panic while holding the lock leaves SQLite consistent (transactions roll back on drop),
+    // so the connection stays usable.
+    connection.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn configure(connection: &Connection) -> Result<()> {
+    connection.execute_batch(
+        "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
+    )?;
+    Ok(())
+}
+
+fn migrate(connection: &mut Connection) -> Result<()> {
+    let current: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    for (version, migration) in (1_i64..).zip(MIGRATIONS).skip_while(|(version, _)| *version <= current) {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(migration)?;
+        transaction.pragma_update(None, "user_version", version)?;
+        transaction.commit()?;
+    }
+    Ok(())
+}
+
+/// Applies every change in the queue again, oldest first, over what the server sent.
+fn replay(transaction: &Transaction<'_>) -> Result<()> {
+    let changes: Vec<Change> = transaction
+        .prepare_cached("SELECT change FROM changes ORDER BY id")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for change in changes {
+        change.apply(transaction)?;
+    }
+    Ok(())
+}
+
+fn apply_assets(transaction: &Transaction<'_>, assets: &[TimelineAsset]) -> Result<()> {
+    transaction.execute_batch("CREATE TEMP TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY); DELETE FROM seen;")?;
+    {
+        let mut seen = transaction.prepare("INSERT OR IGNORE INTO seen (id) VALUES (?1)")?;
+        let mut upsert = transaction.prepare(
+            "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
+                duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+             ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
+                utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
+                thumbhash = excluded.thumbhash, color = excluded.color, is_video = excluded.is_video,
+                duration_ms = excluded.duration_ms, is_favorite = excluded.is_favorite,
+                visibility = excluded.visibility, is_trashed = excluded.is_trashed,
+                live_video_id = excluded.live_video_id, city = excluded.city, country = excluded.country,
+                latitude = excluded.latitude, longitude = excluded.longitude",
+        )?;
+        for asset in assets {
+            seen.execute([&asset.id])?;
+            upsert.execute(params![
+                asset.id,
+                asset.owner_id,
+                asset.taken_at.as_second(),
+                asset.utc_offset_seconds,
+                asset.uploaded_at.as_second(),
+                asset.ratio,
+                asset.thumbhash,
+                average_color(asset.thumbhash.as_deref()),
+                asset.kind == AssetKind::Video,
+                asset.duration_ms.and_then(|duration| i64::try_from(duration).ok()),
+                asset.is_favorite,
+                visibility_name(asset.visibility),
+                asset.is_trashed,
+                asset.live_video_id,
+                asset.city,
+                asset.country,
+                asset.location.map(|location| location.latitude),
+                asset.location.map(|location| location.longitude),
+            ])?;
+        }
+    }
+    transaction.execute("DELETE FROM assets WHERE id NOT IN (SELECT id FROM seen)", [])?;
+    transaction.execute("DELETE FROM seen", [])?;
+    Ok(())
+}
+
+fn apply_albums(transaction: &Transaction<'_>, albums: &[Album]) -> Result<()> {
+    let mut upsert = transaction.prepare(
+        "INSERT INTO albums (id, name, description, cover_id, asset_count, start_at, end_at, updated_at, shared)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description,
+            cover_id = excluded.cover_id, asset_count = excluded.asset_count, start_at = excluded.start_at,
+            end_at = excluded.end_at, shared = excluded.shared,
+            members_updated_at = CASE WHEN albums.updated_at = excluded.updated_at THEN albums.members_updated_at END,
+            updated_at = excluded.updated_at",
+    )?;
+    for album in albums {
+        upsert.execute(params![
+            album.id,
+            album.name,
+            album.description,
+            album.cover_asset_id,
+            album.asset_count,
+            album.start.map(jiff::Timestamp::as_second),
+            album.end.map(jiff::Timestamp::as_second),
+            album.updated_at.as_second(),
+            album.shared,
+        ])?;
+    }
+    let ids: HashSet<&str> = albums.iter().map(|album| album.id.as_str()).collect();
+    remove_missing(transaction, "albums", "album", &ids)
+}
+
+fn apply_people(transaction: &Transaction<'_>, people: &[Person]) -> Result<()> {
+    let mut upsert = transaction.prepare(
+        "INSERT INTO people (id, name, is_hidden, is_favorite, birth_date, position) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, is_hidden = excluded.is_hidden,
+            is_favorite = excluded.is_favorite, birth_date = excluded.birth_date, position = excluded.position",
+    )?;
+    for (position, person) in (0_i64..).zip(people) {
+        upsert.execute(params![
+            person.id,
+            person.name,
+            person.is_hidden,
+            person.is_favorite,
+            person.birth_date.map(|date| date.to_string()),
+            position,
+        ])?;
+    }
+    let ids: HashSet<&str> = people.iter().map(|person| person.id.as_str()).collect();
+    remove_missing(transaction, "people", "person", &ids)
+}
+
+fn remove_missing(transaction: &Transaction<'_>, table: &str, collection: &str, keep: &HashSet<&str>) -> Result<()> {
+    let existing: Vec<String> = transaction
+        .prepare(&format!("SELECT id FROM {table}"))?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in existing.iter().filter(|id| !keep.contains(id.as_str())) {
+        transaction.execute(&format!("DELETE FROM {table} WHERE id = ?1"), [id])?;
+        transaction.execute("DELETE FROM members WHERE collection = ?1", [format!("{collection}:{id}")])?;
+    }
+    Ok(())
+}
+
+fn apply_memories(transaction: &Transaction<'_>, memories: &[Memory]) -> Result<()> {
+    transaction.execute("DELETE FROM memories", [])?;
+    let mut insert = transaction
+        .prepare("INSERT INTO memories (id, kind, memory_at, year, person_name) VALUES (?1, ?2, ?3, ?4, ?5)")?;
+    let mut insert_asset =
+        transaction.prepare("INSERT INTO memory_assets (memory_id, position, asset_id) VALUES (?1, ?2, ?3)")?;
+    for memory in memories {
+        let kind = match memory.kind {
+            elea_immich::MemoryKind::OnThisDay => "on_this_day",
+            elea_immich::MemoryKind::Birthday => "birthday",
+            elea_immich::MemoryKind::Other => "other",
+        };
+        insert.execute(params![memory.id, kind, memory.memory_at.as_second(), memory.year, memory.person_name])?;
+        for (position, asset_id) in (0_i64..).zip(&memory.asset_ids) {
+            insert_asset.execute(params![memory.id, position, asset_id])?;
+        }
+    }
+    Ok(())
+}
+
+fn visibility_name(visibility: Visibility) -> &'static str {
+    match visibility {
+        Visibility::Timeline => "timeline",
+        Visibility::Archive => "archive",
+        Visibility::Hidden => "hidden",
+        Visibility::Locked => "locked",
+        Visibility::Unknown => "unknown",
+    }
+}
+
+/// The average colour a thumbhash encodes, or a neutral grey without one.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "channels are clamped to 0..=255")]
+pub(crate) fn average_color(thumbhash: Option<&str>) -> u32 {
+    const GREY: u32 = 0x00_28_28_28;
+    let Some(bytes) = thumbhash.and_then(|hash| Base64::decode_vec(hash).ok()) else {
+        return GREY;
+    };
+    let Ok((r, g, b, _)) = thumbhash::thumb_hash_to_average_rgba(&bytes) else {
+        return GREY;
+    };
+    let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u32;
+    (channel(r) << 16) | (channel(g) << 8) | channel(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr;
+
+    use elea_immich::{AssetKind, MemoryKind};
+    use jiff::Timestamp;
+
+    use super::*;
+    use crate::changes::Change;
+
+    fn asset(id: &str, taken: &str) -> TimelineAsset {
+        TimelineAsset {
+            id: id.to_owned(),
+            owner_id: "owner".to_owned(),
+            taken_at: Timestamp::from_str(taken).expect("timestamp"),
+            utc_offset_seconds: 3600,
+            uploaded_at: Timestamp::from_str(taken).expect("timestamp"),
+            ratio: 1.5,
+            thumbhash: None,
+            kind: AssetKind::Image,
+            duration_ms: None,
+            is_favorite: false,
+            is_trashed: false,
+            visibility: Visibility::Timeline,
+            live_video_id: None,
+            city: Some("Esslingen".to_owned()),
+            country: Some("Germany".to_owned()),
+            location: Some(Location { latitude: 48.7, longitude: 9.3 }),
+        }
+    }
+
+    fn store() -> (tempfile::TempDir, Store) {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let store = Store::open(&directory.path().join("library.sqlite3")).expect("store");
+        (directory, store)
+    }
+
+    fn keys(rows: &[AssetRow]) -> Vec<i64> {
+        rows.iter().map(|row| row.key).collect()
+    }
+
+    #[test]
+    fn orders_by_local_time_and_keeps_keys_across_refreshes() {
+        let (_directory, store) = store();
+        let older = asset("a", "2026-01-01T10:00:00Z");
+        let mut newer = asset("b", "2026-01-01T12:00:00Z");
+        newer.utc_offset_seconds = -5 * 3600;
+        store.apply(&Snapshot { assets: vec![older.clone(), newer.clone()], ..Snapshot::default() }, 0).expect("apply");
+
+        let rows = store.timeline(&Scope::Library, 0).expect("timeline");
+        assert_eq!(rows.len(), 2);
+        // 10:00 UTC at +1 is 11:00 local, later than 12:00 UTC at -5, which is 07:00 local.
+        assert_eq!(store.asset_id(rows[0].key).expect("id").as_deref(), Some("a"));
+        assert_eq!(rows[0].local_time, Timestamp::from_str("2026-01-01T11:00:00Z").expect("t").as_second());
+
+        let before = keys(&rows);
+        newer.is_favorite = true;
+        store.apply(&Snapshot { assets: vec![newer, older], ..Snapshot::default() }, 0).expect("apply again");
+        let after = store.timeline(&Scope::Library, 0).expect("timeline");
+        assert_eq!(keys(&after), before);
+        assert_eq!(after[1].flags & flags::FAVORITE, flags::FAVORITE);
+    }
+
+    #[test]
+    fn removes_what_the_server_no_longer_has() {
+        let (_directory, store) = store();
+        let snapshot = Snapshot {
+            assets: vec![asset("a", "2026-01-01T10:00:00Z"), asset("b", "2026-01-02T10:00:00Z")],
+            ..Snapshot::default()
+        };
+        store.apply(&snapshot, 0).expect("apply");
+        store
+            .apply(&Snapshot { assets: vec![asset("a", "2026-01-01T10:00:00Z")], ..Snapshot::default() }, 0)
+            .expect("apply");
+        let rows = store.timeline(&Scope::Library, 0).expect("timeline");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(store.asset_id(rows[0].key).expect("id").as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn scopes_select_the_right_assets() {
+        let (_directory, store) = store();
+        let plain = asset("plain", "2026-01-01T10:00:00Z");
+        let mut favorite = asset("favorite", "2026-01-02T10:00:00Z");
+        favorite.is_favorite = true;
+        let mut video = asset("video", "2026-01-03T10:00:00Z");
+        video.kind = AssetKind::Video;
+        video.duration_ms = Some(7189);
+        let mut archived = asset("archived", "2026-01-04T10:00:00Z");
+        archived.visibility = Visibility::Archive;
+        archived.is_favorite = true;
+        let mut trashed = asset("trashed", "2026-01-05T10:00:00Z");
+        trashed.is_trashed = true;
+        let mut hidden = asset("hidden", "2026-01-06T10:00:00Z");
+        hidden.visibility = Visibility::Locked;
+        let mut elsewhere = asset("elsewhere", "2026-01-07T10:00:00Z");
+        elsewhere.city = Some("Lisbon".to_owned());
+        let assets = vec![plain, favorite, video, archived, trashed, hidden, elsewhere];
+        store.apply(&Snapshot { assets, ..Snapshot::default() }, 0).expect("apply");
+
+        let ids = |scope: Scope| -> Vec<String> {
+            let rows = store.timeline(&scope, 0).expect("timeline");
+            rows.iter().map(|row| store.asset_id(row.key).expect("id").expect("known")).collect()
+        };
+        assert_eq!(ids(Scope::Library), ["elsewhere", "video", "favorite", "plain"]);
+        assert_eq!(ids(Scope::Favorites), ["archived", "favorite"]);
+        assert_eq!(ids(Scope::Videos), ["video"]);
+        assert_eq!(ids(Scope::Archive), ["archived"]);
+        assert_eq!(ids(Scope::Trash), ["trashed"]);
+        assert_eq!(ids(Scope::Place("Lisbon".to_owned())), ["elsewhere"]);
+
+        let video = store.timeline(&Scope::Videos, 0).expect("videos")[0];
+        assert_eq!(video.flags & flags::VIDEO, flags::VIDEO);
+        assert_eq!(video.duration_ms, 7189);
+        let archived = store.timeline(&Scope::Archive, 0).expect("archive")[0];
+        assert_eq!(archived.flags & flags::ARCHIVED, flags::ARCHIVED);
+    }
+
+    #[test]
+    fn recently_added_covers_thirty_days_by_upload_time() {
+        let (_directory, store) = store();
+        let now = Timestamp::from_str("2026-03-01T00:00:00Z").expect("now");
+        let mut fresh = asset("fresh", "2020-01-01T00:00:00Z");
+        fresh.uploaded_at = Timestamp::from_str("2026-02-20T00:00:00Z").expect("t");
+        let mut stale = asset("stale", "2026-02-25T00:00:00Z");
+        stale.uploaded_at = Timestamp::from_str("2026-01-01T00:00:00Z").expect("t");
+        store.apply(&Snapshot { assets: vec![fresh, stale], ..Snapshot::default() }, 0).expect("apply");
+        let rows = store.timeline(&Scope::RecentlyAdded, now.as_second()).expect("recent");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(store.asset_id(rows[0].key).expect("id").as_deref(), Some("fresh"));
+    }
+
+    #[test]
+    fn members_survive_refreshes_until_their_album_changes_or_goes() {
+        let (_directory, store) = store();
+        let album = |updated: &str| Album {
+            id: "album".to_owned(),
+            name: "Trip".to_owned(),
+            description: String::new(),
+            cover_asset_id: None,
+            asset_count: 1,
+            start: None,
+            end: None,
+            updated_at: Timestamp::from_str(updated).expect("t"),
+            shared: false,
+            owner_id: None,
+        };
+        let assets = vec![asset("a", "2026-01-01T10:00:00Z"), asset("b", "2026-01-02T10:00:00Z")];
+        store
+            .apply(
+                &Snapshot {
+                    assets: assets.clone(),
+                    albums: vec![album("2026-01-01T00:00:00Z")],
+                    ..Snapshot::default()
+                },
+                0,
+            )
+            .expect("apply");
+        store.set_members(Collection::Album("album"), &["a".to_owned()], 1).expect("members");
+        let scope = Scope::Album("album".to_owned());
+        assert_eq!(store.timeline(&scope, 0).expect("album").len(), 1);
+
+        store
+            .apply(
+                &Snapshot {
+                    assets: assets.clone(),
+                    albums: vec![album("2026-01-01T00:00:00Z")],
+                    ..Snapshot::default()
+                },
+                0,
+            )
+            .expect("unchanged album");
+        assert_eq!(store.timeline(&scope, 0).expect("album").len(), 1);
+
+        store.apply(&Snapshot { assets, ..Snapshot::default() }, 0).expect("album deleted");
+        assert_eq!(store.timeline(&scope, 0).expect("album").len(), 0);
+    }
+
+    #[test]
+    fn replaces_memories_and_clears_everything() {
+        let (_directory, store) = store();
+        let memory = Memory {
+            id: "m".to_owned(),
+            kind: MemoryKind::OnThisDay,
+            memory_at: Timestamp::from_str("2026-01-01T00:00:00Z").expect("t"),
+            year: 2020,
+            person_name: None,
+            asset_ids: vec!["a".to_owned(), "b".to_owned()],
+        };
+        let snapshot = Snapshot { memories: vec![memory.clone()], ..Snapshot::default() };
+        store.apply(&snapshot, 0).expect("apply");
+        store.apply(&snapshot, 0).expect("apply twice");
+        store.clear().expect("clear");
+        assert_eq!(store.timeline(&Scope::Library, 0).expect("timeline").len(), 0);
+    }
+
+    fn album(id: &str, name: &str, cover: Option<&str>, end: Option<&str>) -> Album {
+        Album {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            description: String::new(),
+            cover_asset_id: cover.map(str::to_owned),
+            asset_count: 7,
+            start: None,
+            end: end.map(|end| Timestamp::from_str(end).expect("t")),
+            updated_at: Timestamp::from_str("2026-01-01T00:00:00Z").expect("t"),
+            shared: false,
+            owner_id: None,
+        }
+    }
+
+    fn person(id: &str, name: &str, is_hidden: bool, is_favorite: bool) -> Person {
+        Person { id: id.to_owned(), name: name.to_owned(), is_hidden, is_favorite, birth_date: None }
+    }
+
+    #[test]
+    fn lists_albums_people_and_places() {
+        let (_directory, store) = store();
+        let mut archived = asset("archived", "2026-03-01T10:00:00Z");
+        archived.visibility = Visibility::Archive;
+        let mut elsewhere = asset("elsewhere", "2026-02-01T10:00:00Z");
+        elsewhere.city = Some("Stuttgart".to_owned());
+        elsewhere.location = None;
+        let mut nowhere = asset("nowhere", "2026-02-02T10:00:00Z");
+        nowhere.city = None;
+        let mut new = asset("new", "2026-01-05T10:00:00Z");
+        new.location = Some(Location { latitude: 48.74, longitude: 9.31 });
+        let snapshot = Snapshot {
+            assets: vec![asset("old", "2026-01-01T10:00:00Z"), new, archived, elsewhere, nowhere],
+            albums: vec![
+                album("undated", "Undated", None, None),
+                album("older", "Older", Some("old"), Some("2025-06-01T00:00:00Z")),
+                album("newer", "Newer", Some("missing"), Some("2026-06-01T00:00:00Z")),
+            ],
+            people: vec![
+                person("unnamed", "", false, false),
+                person("bea", "Bea", false, false),
+                person("hidden", "Hidden", true, false),
+                person("anna", "Anna", false, true),
+                person("carl", "Carl", false, false),
+            ],
+            memories: Vec::new(),
+        };
+        store.apply(&snapshot, 0).expect("apply");
+
+        let albums = store.albums().expect("albums");
+        let names: Vec<&str> = albums.iter().map(|album| album.name.as_str()).collect();
+        assert_eq!(names, ["Newer", "Older", "Undated"]);
+        assert_eq!(albums[0].cover, None, "the cover is not in the library");
+        assert_eq!(albums[1].cover, store.timeline(&Scope::Library, 0).expect("timeline").last().map(|row| row.key));
+        assert_eq!(albums[1].count, 7);
+
+        let people: Vec<String> = store.people().expect("people").into_iter().map(|person| person.id).collect();
+        assert_eq!(people, ["anna", "bea", "carl", "unnamed"]);
+
+        let places = store.places().expect("places");
+        assert_eq!(places.len(), 2);
+        assert_eq!((places[0].city.as_str(), places[0].count), ("Esslingen", 2));
+        assert_eq!(places[0].country.as_deref(), Some("Germany"));
+        assert_eq!(store.asset_id(places[0].cover).expect("id").as_deref(), Some("new"));
+        assert_eq!(
+            places[0].location,
+            Some(Location { latitude: 48.74, longitude: 9.31 }),
+            "where the cover was taken"
+        );
+        assert_eq!((places[1].city.as_str(), places[1].count), ("Stuttgart", 1));
+        assert_eq!(places[1].location, None);
+    }
+
+    #[test]
+    fn lists_memories_with_the_assets_in_the_library() {
+        let (_directory, store) = store();
+        let memory = |id: &str, at: &str, year: i32, assets: &[&str]| Memory {
+            id: id.to_owned(),
+            kind: MemoryKind::OnThisDay,
+            memory_at: Timestamp::from_str(at).expect("t"),
+            year,
+            person_name: None,
+            asset_ids: assets.iter().map(|&id| id.to_owned()).collect(),
+        };
+        let mut trashed = asset("trashed", "2020-01-03T10:00:00Z");
+        trashed.is_trashed = true;
+        let snapshot = Snapshot {
+            assets: vec![asset("a", "2020-01-01T10:00:00Z"), asset("b", "2020-01-02T10:00:00Z"), trashed],
+            memories: vec![
+                memory("older", "2026-01-01T00:00:00Z", 2020, &["a"]),
+                memory("newer", "2026-01-02T00:00:00Z", 2020, &["trashed", "missing", "a", "b"]),
+                memory("gone", "2026-01-03T00:00:00Z", 2019, &["missing"]),
+                memory("upcoming", "2026-02-01T00:00:00Z", 2020, &["a"]),
+            ],
+            ..Snapshot::default()
+        };
+        store.apply(&snapshot, 0).expect("apply");
+
+        let now = Timestamp::from_str("2026-01-10T00:00:00Z").expect("t").as_second();
+        let memories = store.memories(now).expect("memories");
+        let ids: Vec<&str> = memories.iter().map(|memory| memory.id.as_str()).collect();
+        assert_eq!(ids, ["newer", "older"]);
+        assert_eq!(memories[0].count, 2);
+        assert_eq!(memories[0].shown_at, Timestamp::from_str("2026-01-02T00:00:00Z").expect("t").as_second());
+        assert_eq!(memories[0].kind, crate::model::MemoryKind::OnThisDay);
+        let rows = store.timeline(&Scope::Memory("newer".to_owned()), 0).expect("memory");
+        let order: Vec<Option<String>> = rows.iter().map(|row| store.asset_id(row.key).expect("id")).collect();
+        assert_eq!(order, [Some("a".to_owned()), Some("b".to_owned())], "in the memory's order");
+        assert_eq!(memories[0].cover, Some(rows[0].key));
+    }
+
+    #[test]
+    fn knows_the_video_of_a_live_photo() {
+        let (_directory, store) = store();
+        let mut live = asset("live", "2020-01-02T10:00:00Z");
+        live.live_video_id = Some("motion".to_owned());
+        store
+            .apply(&Snapshot { assets: vec![asset("still", "2020-01-01T10:00:00Z"), live], ..Snapshot::default() }, 0)
+            .expect("apply");
+        let rows = store.timeline(&Scope::Library, 0).expect("timeline");
+        assert_eq!(store.live_video_id(rows[0].key).expect("live").as_deref(), Some("motion"));
+        assert_eq!(rows[0].flags & flags::LIVE_PHOTO, flags::LIVE_PHOTO);
+        assert_eq!(store.live_video_id(rows[1].key).expect("still"), None);
+        assert_eq!(store.live_video_id(-1).expect("unknown"), None);
+    }
+
+    #[test]
+    fn search_results_keep_the_server_order_and_only_the_last_queries() {
+        let (_directory, store) = store();
+        let mut trashed = asset("trashed", "2020-01-03T10:00:00Z");
+        trashed.is_trashed = true;
+        let mut hidden = asset("hidden", "2020-01-04T10:00:00Z");
+        hidden.visibility = Visibility::Hidden;
+        let mut archived = asset("archived", "2020-01-05T10:00:00Z");
+        archived.visibility = Visibility::Archive;
+        let assets =
+            vec![asset("a", "2020-01-01T10:00:00Z"), asset("b", "2020-01-02T10:00:00Z"), trashed, hidden, archived];
+        store.apply(&Snapshot { assets, ..Snapshot::default() }, 0).expect("apply");
+        let ids = |scope: Scope| -> Vec<String> {
+            let rows = store.timeline(&scope, 0).expect("timeline");
+            rows.iter().map(|row| store.asset_id(row.key).expect("id").expect("known")).collect()
+        };
+        let found = |ids: &[&str]| -> Vec<String> { ids.iter().map(|&id| id.to_owned()).collect() };
+
+        store
+            .set_search_results("beach", &found(&["b", "trashed", "missing", "hidden", "archived", "a"]), 1)
+            .expect("save");
+        assert_eq!(ids(Scope::Search("beach".to_owned())), ["b", "archived", "a"]);
+        assert_eq!(ids(Scope::Search("Beach".to_owned())), Vec::<String>::new());
+
+        store.set_search_results("beach", &found(&["a"]), 2).expect("search again");
+        assert_eq!(ids(Scope::Search("beach".to_owned())), ["a"]);
+
+        for later in 0..KEPT_SEARCHES {
+            store.set_search_results(&format!("query {later}"), &found(&["b"]), 3 + i64::from(later)).expect("save");
+        }
+        assert_eq!(ids(Scope::Search("beach".to_owned())), Vec::<String>::new(), "the oldest query is dropped");
+        assert_eq!(ids(Scope::Search("query 0".to_owned())), ["b"]);
+
+        store.clear().expect("clear");
+        assert_eq!(ids(Scope::Search("query 0".to_owned())), Vec::<String>::new());
+    }
+
+    #[test]
+    fn migrates_a_store_of_every_earlier_version() {
+        for earlier in 1..MIGRATIONS.len() {
+            let directory = tempfile::tempdir().expect("temp dir");
+            let path = directory.path().join("library.sqlite3");
+            {
+                let connection = Connection::open(&path).expect("open");
+                for migration in &MIGRATIONS[..earlier] {
+                    connection.execute_batch(migration).expect("earlier version");
+                }
+                let version = i64::try_from(earlier).expect("small");
+                connection.pragma_update(None, "user_version", version).expect("version");
+                connection
+                    .execute("INSERT INTO people (id, name, is_hidden, is_favorite) VALUES ('p', 'Pat', 0, 0)", [])
+                    .expect("person");
+            }
+            let store = Store::open(&path).expect("migrate");
+            assert_eq!(store.people().expect("people").len(), 1, "from version {earlier}");
+            assert_eq!(store.pending_changes().expect("queue"), 0);
+            let version: i64 =
+                lock(&store.reader).query_row("PRAGMA user_version", [], |row| row.get(0)).expect("version");
+            assert_eq!(version, i64::try_from(MIGRATIONS.len()).expect("small"));
+        }
+    }
+
+    /// Everything a change can touch, to compare before and after.
+    fn state(store: &Store) -> Vec<Vec<AssetRow>> {
+        [Scope::Library, Scope::Favorites, Scope::Archive, Scope::Trash, Scope::Album("album".to_owned())]
+            .iter()
+            .map(|scope| store.timeline(scope, 0).expect("timeline"))
+            .collect()
+    }
+
+    fn ids(store: &Store, scope: &Scope) -> Vec<String> {
+        let rows = store.timeline(scope, 0).expect("timeline");
+        rows.iter().map(|row| store.asset_id(row.key).expect("id").expect("known")).collect()
+    }
+
+    fn owned(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|&id| id.to_owned()).collect()
+    }
+
+    /// Three assets, b a favourite, c archived, and an album holding a.
+    fn library() -> (tempfile::TempDir, Store, Snapshot) {
+        let (directory, store) = store();
+        let mut favorite = asset("b", "2026-01-02T10:00:00Z");
+        favorite.is_favorite = true;
+        let mut archived = asset("c", "2026-01-03T10:00:00Z");
+        archived.visibility = Visibility::Archive;
+        let snapshot = Snapshot {
+            assets: vec![asset("a", "2026-01-01T10:00:00Z"), favorite, archived],
+            albums: vec![album("album", "Trip", None, None)],
+            ..Snapshot::default()
+        };
+        store.apply(&snapshot, store.begin_refresh()).expect("apply");
+        store.set_members(Collection::Album("album"), &owned(&["a"]), 1).expect("members");
+        (directory, store, snapshot)
+    }
+
+    fn all_changes(store: &Store) -> u32 {
+        lock(&store.reader).query_row("SELECT COUNT(*) FROM changes", [], |row| row.get(0)).expect("count")
+    }
+
+    #[test]
+    fn changes_apply_at_once_and_a_rejected_one_undoes_exactly_what_it_did() {
+        let (_directory, store, _) = library();
+        let cases = [
+            (Change::Favorite { ids: owned(&["a", "b", "missing"]), favorite: true }, Scope::Favorites, vec!["b", "a"]),
+            (Change::Favorite { ids: owned(&["b"]), favorite: false }, Scope::Favorites, vec![]),
+            (Change::Archive { ids: owned(&["a", "c"]), archived: true }, Scope::Archive, vec!["c", "a"]),
+            (Change::Archive { ids: owned(&["a", "c"]), archived: false }, Scope::Archive, vec![]),
+            (Change::Trash { ids: owned(&["a"]) }, Scope::Trash, vec!["a"]),
+            (Change::Delete { ids: owned(&["a", "b"]) }, Scope::Library, vec![]),
+            (
+                Change::AddToAlbum { album: "album".to_owned(), ids: owned(&["a", "b"]) },
+                Scope::Album("album".to_owned()),
+                vec!["b", "a"],
+            ),
+            (
+                Change::RemoveFromAlbum { album: "album".to_owned(), ids: owned(&["a"]) },
+                Scope::Album("album".to_owned()),
+                vec![],
+            ),
+        ];
+        for (change, scope, expected) in cases {
+            let before = state(&store);
+            store.enqueue(&change).expect("enqueue");
+            assert_eq!(ids(&store, &scope), owned(&expected), "{change:?}");
+            assert_eq!(store.pending_changes().expect("pending"), 1);
+            let (id, next) = store.next_change().expect("next").expect("queued");
+            assert_eq!(next, change);
+            store.reject(id).expect("reject");
+            assert_eq!(state(&store), before, "{change:?} is undone");
+            assert_eq!(store.pending_changes().expect("pending"), 0);
+        }
+    }
+
+    #[test]
+    fn restoring_and_its_undo_move_assets_out_of_the_trash_and_back() {
+        let (_directory, store, mut snapshot) = library();
+        snapshot.assets[0].is_trashed = true;
+        store.apply(&snapshot, store.begin_refresh()).expect("apply");
+        let before = state(&store);
+        store.enqueue(&Change::Restore { ids: owned(&["a"]) }).expect("enqueue");
+        assert_eq!(ids(&store, &Scope::Trash), Vec::<String>::new());
+        assert_eq!(ids(&store, &Scope::Library), ["b", "a"]);
+        store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");
+        assert_eq!(state(&store), before);
+    }
+
+    #[test]
+    fn an_undone_deletion_keeps_the_local_key() {
+        let (_directory, store, _) = library();
+        let key = store.timeline(&Scope::Library, 0).expect("timeline")[1].key;
+        store.enqueue(&Change::Delete { ids: owned(&["a"]) }).expect("enqueue");
+        assert_eq!(store.asset_id(key).expect("id"), None);
+        store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");
+        assert_eq!(store.asset_id(key).expect("id").as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn rejecting_a_change_keeps_the_ones_after_it() {
+        let (_directory, store, _) = library();
+        store.enqueue(&Change::Favorite { ids: owned(&["a"]), favorite: true }).expect("first");
+        store.enqueue(&Change::Favorite { ids: owned(&["a"]), favorite: false }).expect("second");
+        store.enqueue(&Change::Trash { ids: owned(&["b"]) }).expect("third");
+        let (first, _) = store.next_change().expect("next").expect("queued");
+        store.reject(first).expect("reject");
+        assert_eq!(ids(&store, &Scope::Favorites), Vec::<String>::new(), "the second change still holds");
+        assert_eq!(ids(&store, &Scope::Trash), ["b"]);
+        assert_eq!(store.pending_changes().expect("pending"), 2);
+        store.reject(first).expect("rejecting twice changes nothing");
+        assert_eq!(store.pending_changes().expect("pending"), 2);
+    }
+
+    #[test]
+    fn a_refresh_keeps_what_the_server_did_not_have_when_it_began() {
+        let (_directory, store, snapshot) = library();
+        store.enqueue(&Change::Favorite { ids: owned(&["a"]), favorite: true }).expect("enqueue");
+        store.enqueue(&Change::Trash { ids: owned(&["c"]) }).expect("enqueue");
+
+        // Begun while both were queued: neither is in what the server sends.
+        let epoch = store.begin_refresh();
+        let (first, _) = store.next_change().expect("next").expect("queued");
+        store.complete(first).expect("sent");
+        store.apply(&snapshot, epoch).expect("apply");
+        assert_eq!(ids(&store, &Scope::Favorites), ["b", "a"]);
+        assert_eq!(ids(&store, &Scope::Trash), ["c"]);
+        assert_eq!((store.pending_changes().expect("pending"), all_changes(&store)), (1, 2));
+
+        // Begun after the favourite arrived: the server's answer counts, the sent change goes.
+        let epoch = store.begin_refresh();
+        store.apply(&snapshot, epoch).expect("apply");
+        assert_eq!(ids(&store, &Scope::Favorites), ["b"]);
+        assert_eq!(ids(&store, &Scope::Trash), ["c"], "still queued");
+        assert_eq!(all_changes(&store), 1);
+    }
+
+    #[test]
+    fn fetched_album_members_keep_queued_changes() {
+        let (_directory, store, _) = library();
+        store.enqueue(&Change::AddToAlbum { album: "album".to_owned(), ids: owned(&["b"]) }).expect("add");
+        store.enqueue(&Change::RemoveFromAlbum { album: "album".to_owned(), ids: owned(&["a"]) }).expect("remove");
+        store.set_members(Collection::Album("album"), &owned(&["a", "c"]), 2).expect("members");
+        assert_eq!(ids(&store, &Scope::Album("album".to_owned())), ["c", "b"]);
+    }
+
+    #[test]
+    fn descriptions_wait_in_the_queue() {
+        let (_directory, store, _) = library();
+        assert_eq!(store.pending_description("a").expect("none"), None);
+        let describe = |text: &str| Change::Describe { id: "a".to_owned(), description: text.to_owned() };
+        store.enqueue(&describe("Snow")).expect("enqueue");
+        store.enqueue(&describe("Snow on the hills")).expect("enqueue");
+        assert_eq!(store.pending_description("a").expect("pending").as_deref(), Some("Snow on the hills"));
+        assert_eq!(store.pending_description("b").expect("other asset"), None);
+        while let Some((id, _)) = store.next_change().expect("next") {
+            store.complete(id).expect("sent");
+        }
+        assert_eq!(store.pending_description("a").expect("sent"), None, "the server has it");
+    }
+
+    #[test]
+    fn the_queue_survives_reopening_until_sent_and_clearing_empties_it() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("library.sqlite3");
+        {
+            let store = Store::open(&path).expect("store");
+            store.enqueue(&Change::Trash { ids: owned(&["a"]) }).expect("first");
+            store.enqueue(&Change::Trash { ids: owned(&["b"]) }).expect("second");
+            store.complete(store.next_change().expect("next").expect("queued").0).expect("sent");
+        }
+        let store = Store::open(&path).expect("reopen");
+        assert_eq!((store.pending_changes().expect("pending"), all_changes(&store)), (1, 1));
+        assert_eq!(
+            store.next_change().expect("next").map(|(_, change)| change),
+            Some(Change::Trash { ids: owned(&["b"]) })
+        );
+        store.clear().expect("clear");
+        assert_eq!(store.next_change().expect("next"), None);
+    }
+
+    #[test]
+    fn reopening_an_existing_store_keeps_its_data() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("library.sqlite3");
+        Store::open(&path)
+            .expect("store")
+            .apply(&Snapshot { assets: vec![asset("a", "2026-01-01T10:00:00Z")], ..Snapshot::default() }, 0)
+            .expect("apply");
+        let reopened = Store::open(&path).expect("reopen");
+        assert_eq!(reopened.timeline(&Scope::Library, 0).expect("timeline").len(), 1);
+    }
+
+    #[test]
+    fn average_colour_falls_back_to_grey() {
+        assert_eq!(average_color(None), 0x28_28_28);
+        assert_eq!(average_color(Some("not base64!")), 0x28_28_28);
+        let red = [[255_u8, 0, 0, 255]; 16].concat();
+        let hash = Base64::encode_string(&thumbhash::rgba_to_thumb_hash(4, 4, &red));
+        let color = average_color(Some(&hash));
+        assert!(color >> 16 > 0xc0, "{color:06x}");
+    }
+}

@@ -16,7 +16,7 @@ dir = "apps/web"
 run = "pnpm dev"
 
 [tasks."test:immich"]
-description = "Run the tests of the Immich client and the import against a throwaway Immich in Docker"
+description = "Run the tests of the Immich client, the desktop library and the import against a throwaway Immich in Docker"
 run = "scripts/test-immich.sh test"
 
 [tasks."docker:build"]

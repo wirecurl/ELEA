@@ -1,0 +1,320 @@
+//! Changes the user makes. Each one is applied to the store at once and waits in a queue until the
+//! server has it; when the server rejects it, its effect on the store is undone.
+
+use elea_immich::{AssetChanges, Client, Visibility};
+use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
+use rusqlite::{CachedStatement, OptionalExtension, ToSql, Transaction, params};
+use serde::{Deserialize, Serialize};
+
+use crate::store::Collection;
+
+/// One change to the library, naming assets by their server id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum Change {
+    Favorite {
+        ids: Vec<String>,
+        favorite: bool,
+    },
+    Archive {
+        ids: Vec<String>,
+        archived: bool,
+    },
+    Trash {
+        ids: Vec<String>,
+    },
+    Restore {
+        ids: Vec<String>,
+    },
+    /// Deletes for good, trashed or not; only for an action the user confirmed.
+    Delete {
+        ids: Vec<String>,
+    },
+    AddToAlbum {
+        album: String,
+        ids: Vec<String>,
+    },
+    RemoveFromAlbum {
+        album: String,
+        ids: Vec<String>,
+    },
+    Describe {
+        id: String,
+        description: String,
+    },
+}
+
+/// What applying a change replaced in the store, so it can be undone.
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Undo {
+    /// Assets or album members the change actually changed; the others were already as asked.
+    changed: Vec<String>,
+    /// Assets the change removed, as they were.
+    removed: Vec<StoredAsset>,
+}
+
+/// A row of the assets table.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct StoredAsset {
+    key: i64,
+    id: String,
+    owner_id: String,
+    taken_at: i64,
+    utc_offset: i64,
+    uploaded_at: i64,
+    ratio: f64,
+    thumbhash: Option<String>,
+    color: i64,
+    is_video: bool,
+    duration_ms: Option<i64>,
+    is_favorite: bool,
+    visibility: String,
+    is_trashed: bool,
+    live_video_id: Option<String>,
+    city: Option<String>,
+    country: Option<String>,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+}
+
+const ASSET_COLUMNS: &str = "key, id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
+    duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude";
+
+impl Change {
+    /// Whether the change names no asset, so there is nothing to do.
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Self::Favorite { ids, .. }
+            | Self::Archive { ids, .. }
+            | Self::Trash { ids }
+            | Self::Restore { ids }
+            | Self::Delete { ids }
+            | Self::AddToAlbum { ids, .. }
+            | Self::RemoveFromAlbum { ids, .. } => ids.is_empty(),
+            Self::Describe { .. } => false,
+        }
+    }
+
+    /// Sends the change to the server.
+    pub async fn send(&self, client: &Client) -> Result<(), elea_immich::Error> {
+        match self {
+            Self::Favorite { ids, favorite } => {
+                client
+                    .update_assets(ids, &AssetChanges { is_favorite: Some(*favorite), ..AssetChanges::default() })
+                    .await
+            }
+            Self::Archive { ids, archived } => {
+                let visibility = if *archived { Visibility::Archive } else { Visibility::Timeline };
+                client
+                    .update_assets(ids, &AssetChanges { visibility: Some(visibility), ..AssetChanges::default() })
+                    .await
+            }
+            Self::Trash { ids } => client.trash_assets(ids).await,
+            Self::Restore { ids } => client.restore_assets(ids).await,
+            Self::Delete { ids } => client.delete_assets_permanently(ids).await,
+            Self::AddToAlbum { album, ids } => client.add_to_album(album, ids).await,
+            Self::RemoveFromAlbum { album, ids } => client.remove_from_album(album, ids).await,
+            Self::Describe { id, description } => {
+                let changes = AssetChanges { description: Some(description.clone()), ..AssetChanges::default() };
+                client.update_assets(std::slice::from_ref(id), &changes).await
+            }
+        }
+    }
+
+    /// Applies the change to the store and returns what it replaced. Applying it again changes
+    /// nothing more.
+    pub fn apply(&self, transaction: &Transaction<'_>) -> rusqlite::Result<Undo> {
+        let mut undo = Undo::default();
+        match self {
+            Self::Favorite { ids, favorite } => {
+                let sql = "UPDATE assets SET is_favorite = ?2 WHERE id = ?1 AND is_favorite != ?2";
+                undo.changed = changed(transaction, sql, ids, |run, id| run.execute(params![id, favorite]))?;
+            }
+            Self::Archive { ids, archived } => {
+                let (from, to) = visibilities(*archived);
+                let sql = "UPDATE assets SET visibility = ?3 WHERE id = ?1 AND visibility = ?2";
+                undo.changed = changed(transaction, sql, ids, |run, id| run.execute(params![id, from, to]))?;
+            }
+            Self::Trash { ids } => {
+                let sql = "UPDATE assets SET is_trashed = 1 WHERE id = ?1 AND is_trashed = 0";
+                undo.changed = changed(transaction, sql, ids, |run, id| run.execute([id]))?;
+            }
+            Self::Restore { ids } => {
+                let sql = "UPDATE assets SET is_trashed = 0 WHERE id = ?1 AND is_trashed = 1";
+                undo.changed = changed(transaction, sql, ids, |run, id| run.execute([id]))?;
+            }
+            Self::Delete { ids } => {
+                let mut select =
+                    transaction.prepare_cached(&format!("SELECT {ASSET_COLUMNS} FROM assets WHERE id = ?1"))?;
+                let mut delete = transaction.prepare_cached("DELETE FROM assets WHERE id = ?1")?;
+                for id in ids {
+                    if let Some(row) = select.query_row([id], read_asset).optional()? {
+                        delete.execute([id])?;
+                        undo.removed.push(row);
+                    }
+                }
+            }
+            Self::AddToAlbum { album, ids } => {
+                let collection = Collection::Album(album).key();
+                let sql = "INSERT OR IGNORE INTO members (asset_id, collection) VALUES (?1, ?2)";
+                undo.changed = changed(transaction, sql, ids, |run, id| run.execute([id, &collection]))?;
+            }
+            Self::RemoveFromAlbum { album, ids } => {
+                let collection = Collection::Album(album).key();
+                let sql = "DELETE FROM members WHERE asset_id = ?1 AND collection = ?2";
+                undo.changed = changed(transaction, sql, ids, |run, id| run.execute([id, &collection]))?;
+            }
+            // The description lives on the server; details show the pending one meanwhile.
+            Self::Describe { .. } => {}
+        }
+        Ok(undo)
+    }
+
+    /// Puts back what `apply` replaced.
+    pub fn undo(&self, transaction: &Transaction<'_>, undo: &Undo) -> rusqlite::Result<()> {
+        let ids = &undo.changed;
+        match self {
+            Self::Favorite { favorite, .. } => {
+                let sql = "UPDATE assets SET is_favorite = ?2 WHERE id = ?1";
+                changed(transaction, sql, ids, |run, id| run.execute(params![id, !favorite]))?;
+            }
+            Self::Archive { archived, .. } => {
+                let (to, from) = visibilities(*archived);
+                let sql = "UPDATE assets SET visibility = ?3 WHERE id = ?1 AND visibility = ?2";
+                changed(transaction, sql, ids, |run, id| run.execute(params![id, from, to]))?;
+            }
+            Self::Trash { .. } => {
+                changed(transaction, "UPDATE assets SET is_trashed = 0 WHERE id = ?1", ids, |run, id| {
+                    run.execute([id])
+                })?;
+            }
+            Self::Restore { .. } => {
+                changed(transaction, "UPDATE assets SET is_trashed = 1 WHERE id = ?1", ids, |run, id| {
+                    run.execute([id])
+                })?;
+            }
+            Self::Delete { .. } => {
+                let mut insert = transaction.prepare_cached(&format!(
+                    "INSERT OR IGNORE INTO assets ({ASSET_COLUMNS})
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)"
+                ))?;
+                for row in &undo.removed {
+                    insert.execute(params![
+                        row.key,
+                        row.id,
+                        row.owner_id,
+                        row.taken_at,
+                        row.utc_offset,
+                        row.uploaded_at,
+                        row.ratio,
+                        row.thumbhash,
+                        row.color,
+                        row.is_video,
+                        row.duration_ms,
+                        row.is_favorite,
+                        row.visibility,
+                        row.is_trashed,
+                        row.live_video_id,
+                        row.city,
+                        row.country,
+                        row.latitude,
+                        row.longitude,
+                    ])?;
+                }
+            }
+            Self::AddToAlbum { album, .. } => {
+                let collection = Collection::Album(album).key();
+                let sql = "DELETE FROM members WHERE asset_id = ?1 AND collection = ?2";
+                changed(transaction, sql, ids, |run, id| run.execute([id, &collection]))?;
+            }
+            Self::RemoveFromAlbum { album, .. } => {
+                let collection = Collection::Album(album).key();
+                let sql = "INSERT OR IGNORE INTO members (asset_id, collection) VALUES (?1, ?2)";
+                changed(transaction, sql, ids, |run, id| run.execute([id, &collection]))?;
+            }
+            Self::Describe { .. } => {}
+        }
+        Ok(())
+    }
+}
+
+/// The visibility an archive change moves assets from and to.
+fn visibilities(archived: bool) -> (&'static str, &'static str) {
+    if archived { ("timeline", "archive") } else { ("archive", "timeline") }
+}
+
+/// Prepares `sql` once, runs it for each id and returns the ids whose run changed a row.
+fn changed(
+    transaction: &Transaction<'_>,
+    sql: &str,
+    ids: &[String],
+    run: impl Fn(&mut CachedStatement<'_>, &str) -> rusqlite::Result<usize>,
+) -> rusqlite::Result<Vec<String>> {
+    let mut statement = transaction.prepare_cached(sql)?;
+    let mut changed = Vec::new();
+    for id in ids {
+        if run(&mut statement, id)? > 0 {
+            changed.push(id.clone());
+        }
+    }
+    Ok(changed)
+}
+
+fn read_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredAsset> {
+    Ok(StoredAsset {
+        key: row.get(0)?,
+        id: row.get(1)?,
+        owner_id: row.get(2)?,
+        taken_at: row.get(3)?,
+        utc_offset: row.get(4)?,
+        uploaded_at: row.get(5)?,
+        ratio: row.get(6)?,
+        thumbhash: row.get(7)?,
+        color: row.get(8)?,
+        is_video: row.get(9)?,
+        duration_ms: row.get(10)?,
+        is_favorite: row.get(11)?,
+        visibility: row.get(12)?,
+        is_trashed: row.get(13)?,
+        live_video_id: row.get(14)?,
+        city: row.get(15)?,
+        country: row.get(16)?,
+        latitude: row.get(17)?,
+        longitude: row.get(18)?,
+    })
+}
+
+/// Changes and their undo data are kept as JSON.
+fn to_json(value: &impl Serialize, out: Assign<'_>) -> rusqlite::Result<()> {
+    let json =
+        serde_json::to_string(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+    out.assign_transient_text(json)
+}
+
+fn from_json<T: for<'de> Deserialize<'de>>(value: ValueRef<'_>) -> FromSqlResult<T> {
+    serde_json::from_str(value.as_str()?).map_err(|error| FromSqlError::Other(Box::new(error)))
+}
+
+impl ToSql for Change {
+    fn to_sql(&self, out: Assign<'_>) -> rusqlite::Result<()> {
+        to_json(self, out)
+    }
+}
+
+impl FromSql for Change {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        from_json(value)
+    }
+}
+
+impl ToSql for Undo {
+    fn to_sql(&self, out: Assign<'_>) -> rusqlite::Result<()> {
+        to_json(self, out)
+    }
+}
+
+impl FromSql for Undo {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        from_json(value)
+    }
+}

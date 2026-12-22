@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/immich", "crates/media", "crates/protocol", "crates/server"]
+members = ["crates/immich", "crates/library", "crates/media", "crates/protocol", "crates/server"]
 
 [workspace.package]
 edition = "2024"
@@ -13,6 +13,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 base64ct = { version = "1.8", features = ["alloc"] }
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 elea-immich = { path = "crates/immich" }
+elea-library = { path = "crates/library" }
 elea-media = { path = "crates/media" }
 elea-protocol = { path = "crates/protocol" }
 futures-util = { version = "0.3", default-features = false }
@@ -20,7 +21,11 @@ getrandom = "0.4"
 http = "1.4"
 http-body = "1.1"
 http-body-util = "0.1"
+hyper = { version = "1.9", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "webp"] }
 jiff = "1.1"
+oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
 reqwest = { version = "0.13", default-features = false, features = ["http2", "json", "query", "rustls", "stream"] }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }

@@ -1,0 +1,339 @@
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
+
+use base64ct::{Base64, Encoding};
+use image::{DynamicImage, ImageReader};
+
+use crate::error::{Error, Result};
+use crate::model::Image;
+
+/// What a cached file holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MediaKind {
+    Thumbnail,
+    Preview,
+    Face,
+    /// A user's profile picture.
+    Picture,
+}
+
+impl MediaKind {
+    fn directory(self) -> &'static str {
+        match self {
+            Self::Thumbnail => "thumbnails",
+            Self::Preview => "previews",
+            Self::Face => "faces",
+            Self::Picture => "pictures",
+        }
+    }
+}
+
+/// Files the server rendered, kept on disk up to a size limit. The least recently used files are
+/// removed first; a file's modification time records its last use.
+#[derive(Debug)]
+pub(crate) struct MediaCache {
+    root: PathBuf,
+    limit: u64,
+    used: AtomicU64,
+    evicting: AtomicBool,
+    /// Numbers the temporary files of writes, which may run at once for the same file.
+    writes: AtomicU64,
+}
+
+/// Reading a file refreshes its time only when it is older than this, to keep reads cheap.
+const TOUCH_AFTER: Duration = Duration::from_secs(24 * 3600);
+
+/// A temporary file this old was left behind by a write that never finished.
+const ABANDONED_AFTER: Duration = Duration::from_secs(3600);
+
+impl MediaCache {
+    pub fn open(root: PathBuf, limit: u64) -> Result<Self> {
+        fs::create_dir_all(&root)?;
+        let used = files(&root)?.iter().map(|file| file.size).sum();
+        Ok(Self {
+            root,
+            limit,
+            used: AtomicU64::new(used),
+            evicting: AtomicBool::new(false),
+            writes: AtomicU64::new(0),
+        })
+    }
+
+    pub fn read(&self, kind: MediaKind, id: &str) -> Result<Option<Vec<u8>>> {
+        let path = self.path(kind, id)?;
+        match fs::read(&path) {
+            Ok(bytes) => {
+                touch(&path);
+                Ok(Some(bytes))
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub fn write(&self, kind: MediaKind, id: &str, bytes: &[u8]) -> Result<()> {
+        let path = self.path(kind, id)?;
+        let directory = path.parent().unwrap_or(&self.root);
+        fs::create_dir_all(directory)?;
+        // Written under a temporary name and renamed, so a reader never sees half a file.
+        let write = self.writes.fetch_add(1, Ordering::Relaxed);
+        let temporary = directory.join(format!(".{id}.{}.{write}", std::process::id()));
+        let mut file = fs::File::create(&temporary)?;
+        file.write_all(bytes)?;
+        drop(file);
+        fs::rename(&temporary, &path)?;
+        let used = self.used.fetch_add(bytes.len() as u64, Ordering::Relaxed) + bytes.len() as u64;
+        if used > self.limit {
+            self.evict()?;
+        }
+        Ok(())
+    }
+
+    pub fn remove(&self, kind: MediaKind, id: &str) -> Result<()> {
+        let path = self.path(kind, id)?;
+        let size = match fs::metadata(&path) {
+            Ok(metadata) => metadata.len(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        fs::remove_file(&path)?;
+        self.used.fetch_sub(size.min(self.used.load(Ordering::Relaxed)), Ordering::Relaxed);
+        Ok(())
+    }
+
+    pub fn clear(&self) -> Result<()> {
+        for kind in [MediaKind::Thumbnail, MediaKind::Preview, MediaKind::Face, MediaKind::Picture] {
+            match fs::remove_dir_all(self.root.join(kind.directory())) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+                _ => {}
+            }
+        }
+        self.used.store(0, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Ids come from the server and name files, so anything but a well-formed id is refused.
+    fn path(&self, kind: MediaKind, id: &str) -> Result<PathBuf> {
+        if !elea_immich::is_id(id) {
+            return Err(Error::Server(elea_immich::Error::Malformed(format!("{id:?} is not an id"))));
+        }
+        Ok(self.root.join(kind.directory()).join(&id[..2]).join(id))
+    }
+
+    fn evict(&self) -> Result<()> {
+        if self.evicting.swap(true, Ordering::Acquire) {
+            return Ok(());
+        }
+        let result = (|| {
+            let mut files = files(&self.root)?;
+            files.sort_by_key(|file| file.modified);
+            let mut used: u64 = files.iter().map(|file| file.size).sum();
+            let target = self.limit / 10 * 9;
+            for file in files {
+                if used <= target {
+                    break;
+                }
+                match fs::remove_file(&file.path) {
+                    Ok(()) => used -= file.size,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => used -= file.size,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            self.used.store(used, Ordering::Relaxed);
+            Ok(())
+        })();
+        self.evicting.store(false, Ordering::Release);
+        result
+    }
+}
+
+struct CachedFile {
+    path: PathBuf,
+    size: u64,
+    modified: SystemTime,
+}
+
+fn files(root: &Path) -> Result<Vec<CachedFile>> {
+    let mut found = Vec::new();
+    let mut pending = vec![root.to_owned()];
+    while let Some(directory) = pending.pop() {
+        let entries = match fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        for entry in entries {
+            let entry = entry?;
+            let metadata = match entry.metadata() {
+                Ok(metadata) => metadata,
+                // Evicted or renamed by another thread since the directory was read.
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            };
+            if metadata.is_dir() {
+                pending.push(entry.path());
+                continue;
+            }
+            let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+            let writing = entry.file_name().to_string_lossy().starts_with('.')
+                && modified.elapsed().is_ok_and(|age| age < ABANDONED_AFTER);
+            if !writing {
+                found.push(CachedFile { path: entry.path(), size: metadata.len(), modified });
+            }
+        }
+    }
+    Ok(found)
+}
+
+fn touch(path: &Path) {
+    let stale = fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > TOUCH_AFTER));
+    if stale {
+        // Only the eviction order depends on this, so a failure is harmless.
+        let _ = fs::File::options().append(true).open(path).and_then(|file| file.set_modified(SystemTime::now()));
+    }
+}
+
+/// Decodes an encoded image, scaled down so that neither side exceeds `bound`.
+pub(crate) fn decode(bytes: &[u8], bound: Option<u32>) -> Result<Image> {
+    let decoded = ImageReader::new(io::Cursor::new(bytes))
+        .with_guessed_format()?
+        .decode()
+        .map_err(|error| Error::Decode(error.to_string()))?;
+    let scaled = match bound {
+        Some(bound) if decoded.width() > bound || decoded.height() > bound => decoded.thumbnail(bound, bound),
+        _ => decoded,
+    };
+    Ok(into_image(scaled))
+}
+
+fn into_image(image: DynamicImage) -> Image {
+    let rgba = image.into_rgba8();
+    Image { width: rgba.width(), height: rgba.height(), pixels: rgba.into_raw() }
+}
+
+/// The tiny blurred preview a thumbhash encodes, about 32 pixels on the long side.
+pub(crate) fn placeholder(thumbhash: &str) -> Option<Image> {
+    let bytes = Base64::decode_vec(thumbhash).ok()?;
+    let (width, height, pixels) = thumbhash::thumb_hash_to_rgba(&bytes).ok()?;
+    Some(Image { width: u32::try_from(width).ok()?, height: u32::try_from(height).ok()?, pixels })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn encoded_jpeg(width: u32, height: u32) -> Vec<u8> {
+        let image = DynamicImage::new_rgb8(width, height);
+        let mut bytes = Vec::new();
+        image.write_to(&mut io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg).expect("encode");
+        bytes
+    }
+
+    #[test]
+    fn writes_reads_and_clears_files() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let cache = MediaCache::open(directory.path().join("media"), 1 << 20).expect("cache");
+        let id = "0b6c9a3e-8f2d-4a71-9c55-1e2f3a4b5c6d";
+        assert_eq!(cache.read(MediaKind::Thumbnail, id).expect("read"), None);
+        cache.write(MediaKind::Thumbnail, id, b"bytes").expect("write");
+        assert_eq!(cache.read(MediaKind::Thumbnail, id).expect("read").as_deref(), Some(&b"bytes"[..]));
+        assert_eq!(cache.read(MediaKind::Preview, id).expect("read"), None);
+        cache.clear().expect("clear");
+        assert_eq!(cache.read(MediaKind::Thumbnail, id).expect("read"), None);
+    }
+
+    #[test]
+    fn refuses_ids_that_could_escape_the_cache() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let cache = MediaCache::open(directory.path().join("media"), 1 << 20).expect("cache");
+        for id in ["../../../escape", "", "ä", "0b6c9a3e-8f2d-4a71-9c55-1e2f3a4b5c6d/.."] {
+            assert!(cache.read(MediaKind::Face, id).is_err(), "{id:?}");
+            assert!(cache.write(MediaKind::Face, id, b"bytes").is_err(), "{id:?}");
+        }
+        assert!(!directory.path().join("escape").exists());
+    }
+
+    #[test]
+    fn evicts_the_oldest_files_beyond_the_limit() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let cache = MediaCache::open(directory.path().to_owned(), 1000).expect("cache");
+        let old = "aa000000-0000-0000-0000-000000000000";
+        cache.write(MediaKind::Thumbnail, old, &[0; 600]).expect("write");
+        let path = cache.path(MediaKind::Thumbnail, old).expect("path");
+        fs::File::options()
+            .append(true)
+            .open(&path)
+            .and_then(|file| file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1)))
+            .expect("age the file");
+
+        let new = "bb000000-0000-0000-0000-000000000000";
+        cache.write(MediaKind::Thumbnail, new, &[0; 600]).expect("write");
+
+        assert_eq!(cache.read(MediaKind::Thumbnail, old).expect("read"), None);
+        assert!(cache.read(MediaKind::Thumbnail, new).expect("read").is_some());
+        assert_eq!(cache.used.load(Ordering::Relaxed), 600);
+    }
+
+    #[test]
+    fn writes_of_the_same_file_at_once_all_succeed() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let cache = MediaCache::open(directory.path().to_owned(), 1 << 20).expect("cache");
+        let id = "aa000000-0000-0000-0000-000000000000";
+        std::thread::scope(|scope| {
+            let writers: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| (0..50).try_for_each(|_| cache.write(MediaKind::Thumbnail, id, &[7; 4096]))))
+                .collect();
+            for writer in writers {
+                writer.join().expect("writer").expect("write");
+            }
+        });
+        assert_eq!(cache.read(MediaKind::Thumbnail, id).expect("read"), Some(vec![7; 4096]));
+    }
+
+    #[test]
+    fn eviction_spares_writes_in_progress_but_not_abandoned_ones() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let thumbnails = directory.path().join(MediaKind::Thumbnail.directory());
+        fs::create_dir_all(&thumbnails).expect("directory");
+        let writing = thumbnails.join(".aa000000-0000-0000-0000-000000000000.1.0");
+        let abandoned = thumbnails.join(".bb000000-0000-0000-0000-000000000000.1.0");
+        fs::write(&writing, [0; 600]).expect("write");
+        fs::write(&abandoned, [0; 600]).expect("write");
+        fs::File::options()
+            .append(true)
+            .open(&abandoned)
+            .and_then(|file| file.set_modified(SystemTime::now() - ABANDONED_AFTER * 2))
+            .expect("age the file");
+        let cache = MediaCache::open(directory.path().to_owned(), 1000).expect("cache");
+
+        cache.write(MediaKind::Thumbnail, "cc000000-0000-0000-0000-000000000000", &[0; 600]).expect("write");
+
+        assert!(writing.exists());
+        assert!(!abandoned.exists());
+    }
+
+    #[test]
+    fn decodes_and_bounds_images() {
+        let image = decode(&encoded_jpeg(400, 200), Some(64)).expect("decode");
+        assert_eq!((image.width, image.height), (64, 32));
+        assert_eq!(image.pixels.len(), 64 * 32 * 4);
+        let image = decode(&encoded_jpeg(40, 20), Some(64)).expect("decode");
+        assert_eq!((image.width, image.height), (40, 20));
+        assert!(matches!(decode(b"not an image", None), Err(Error::Decode(_) | Error::Io(_))));
+    }
+
+    #[test]
+    fn renders_placeholders_from_thumbhashes() {
+        let pixels = vec![200_u8; 8 * 6 * 4];
+        let hash = Base64::encode_string(&thumbhash::rgba_to_thumb_hash(8, 6, &pixels));
+        let image = placeholder(&hash).expect("placeholder");
+        assert!(image.width > image.height);
+        assert_eq!(image.pixels.len(), (image.width * image.height * 4) as usize);
+        assert!(placeholder("not base64!").is_none());
+    }
+}

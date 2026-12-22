@@ -10,7 +10,8 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 - `crates/protocol`: the API types shared by the server and Rust clients, and the generated `openapi.json`
 - `crates/server`: the server and its HTTP API
 - `crates/media`: metadata, thumbnails and video through exiftool, vips and ffmpeg
-- `crates/immich`: the Immich API client with its read-only guard, for the import
+- `crates/immich`: the Immich API client with its read-only guard, for the import and the desktop app
+- `crates/library`: the desktop app's local library: store, sync, media cache, changes and search
 - `apps/web`: the web app
 
 ## Development
@@ -26,7 +27,7 @@ mise run dev:api      # server on :8470, data in .dev/
 mise run dev:web      # web app on :5470, proxies /api to the server
 mise run check        # format, lint, types, tests, build
 mise run openapi      # regenerate openapi.json and the web app's API types after changing the API
-mise run test:immich  # Immich client against a throwaway Immich in Docker
+mise run test:immich  # Immich client, desktop library and import against a throwaway Immich in Docker
 ```
 
 ## Running with Docker

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A throwaway Immich server for the write paths and the import, never a real library.
+# A throwaway Immich server for the write paths, the desktop library and the import, never a real library.
 #
 #   test-immich.sh test   start a fresh server, run the tests that need it, remove it again
 #   test-immich.sh up     start a fresh server and print its address and two API keys
@@ -122,7 +122,7 @@ case ${1:-} in
     trap down EXIT
     keys=$(up)
     ELEA_TEST_IMMICH_SERVER=$address ELEA_TEST_IMMICH_KEY=${keys%%$'\n'*} \
-      cargo test --package elea-immich --locked -- --ignored --test-threads 1
+      cargo test --package elea-immich --package elea-library --locked -- --ignored --test-threads 1
     ELEA_TEST_IMMICH_SERVER=$address ELEA_TEST_IMMICH_IMPORT_KEY=${keys##*$'\n'} \
       cargo test --package elea-server --locked -- --ignored
     ;;

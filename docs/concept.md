@@ -474,6 +474,7 @@ Choices made when building stage 1, with the reason for each.
 | `crates/server` | `elea-server`: HTTP, store, storage, uploads, sync, jobs, Immich import |
 | `crates/media` | `elea-media`: metadata, thumbnails and video through the media tools |
 | `crates/immich` | `elea-immich`: read-only Immich API client |
+| `crates/library` | `elea-library`: the desktop app's local library (store, sync, media cache, changes, search) |
 | `apps/web` | Web app |
 
 `crates/server` is AGPL-3.0. The other crates stay GPL-3.0 like the clients, so linking them does
