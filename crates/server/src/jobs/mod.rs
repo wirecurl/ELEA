@@ -17,8 +17,8 @@ use uuid::Uuid;
 use crate::db;
 use crate::db::jobs::Claimed;
 use crate::error::Error;
-use crate::snapshots;
 use crate::state::AppState;
+use crate::{scrub, snapshots};
 
 mod derive;
 mod expire_upload;
@@ -59,6 +59,8 @@ pub enum Job {
     RemoveFiles,
     /// Write a snapshot of the database when snapshots are on.
     Snapshot,
+    /// Read the next slice of originals and record what is missing or damaged.
+    Scrub,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +106,7 @@ impl Job {
             Self::PurgeTrash => "purge_trash",
             Self::RemoveFiles => "remove_files",
             Self::Snapshot => "snapshot",
+            Self::Scrub => "scrub",
         }
     }
 
@@ -113,7 +116,9 @@ impl Job {
             Self::ImmichImport(payload) => serde_json::to_string(payload),
             Self::ExpireUpload(payload) => serde_json::to_string(payload),
             Self::Transcode(payload) => serde_json::to_string(payload),
-            Self::Prune | Self::PurgeTrash | Self::RemoveFiles | Self::Snapshot => serde_json::to_string(&Empty {}),
+            Self::Prune | Self::PurgeTrash | Self::RemoveFiles | Self::Snapshot | Self::Scrub => {
+                serde_json::to_string(&Empty {})
+            }
         }
     }
 
@@ -128,6 +133,7 @@ impl Job {
             "purge_trash" => unit(Self::PurgeTrash),
             "remove_files" => unit(Self::RemoveFiles),
             "snapshot" => unit(Self::Snapshot),
+            "scrub" => unit(Self::Scrub),
             _ => Err(format!("unknown job kind {kind}").into()),
         }
     }
@@ -209,6 +215,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::PurgeTrash => trash::purge(&state).await,
         Job::RemoveFiles => trash::remove_files(&state).await,
         Job::Snapshot => snapshot(&state).await,
+        Job::Scrub => Ok(scrub::run(&state).await?),
     }
 }
 
@@ -431,7 +438,8 @@ mod tests {
             | Job::Prune
             | Job::PurgeTrash
             | Job::RemoveFiles
-            | Job::Snapshot => {
+            | Job::Snapshot
+            | Job::Scrub => {
                 panic!("only derive jobs are queued here")
             }
         }
@@ -651,7 +659,7 @@ mod tests {
 
     #[test]
     fn payloads_round_trip_and_unknown_fields_are_refused() {
-        for job in [derive(Uuid::now_v7()), Job::Snapshot] {
+        for job in [derive(Uuid::now_v7()), Job::Snapshot, Job::Scrub] {
             let payload = job.payload().expect("JSON");
             assert_eq!(Job::parse(job.kind(), &payload).expect("parsed"), job);
         }

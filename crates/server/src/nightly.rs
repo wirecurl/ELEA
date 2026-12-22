@@ -17,7 +17,7 @@ use crate::jobs::{self, Job, Priority};
 use crate::state::AppState;
 
 /// Every job that runs once a night.
-const JOBS: &[Job] = &[Job::Snapshot];
+const JOBS: &[Job] = &[Job::Snapshot, Job::Scrub];
 
 /// The scheduler looks again at least this often, so a changed clock or a suspended machine is noticed.
 const RECHECK: Duration = Duration::from_secs(10 * 60);
@@ -181,8 +181,12 @@ mod tests {
         assert_eq!(until(&next, &before), Duration::ZERO);
     }
 
+    /// How many nights were queued, checking that each queued every nightly job at backlog priority.
     async fn queued(app: &TestApp) -> i64 {
-        app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'snapshot' AND priority = 10", []).await
+        let snapshots = app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'snapshot' AND priority = 10", []).await;
+        let scrubs = app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'scrub' AND priority = 10", []).await;
+        assert_eq!(snapshots, scrubs);
+        snapshots
     }
 
     #[tokio::test]

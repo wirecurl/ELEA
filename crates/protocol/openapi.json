@@ -496,6 +496,54 @@
         ]
       }
     },
+    "/api/admin/integrity": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "show_integrity",
+        "responses": {
+          "200": {
+            "description": "What the scrub found when it last read each original",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Integrity"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/admin/invitations": {
       "get": {
         "tags": [
@@ -5291,6 +5339,80 @@
         },
         "additionalProperties": false
       },
+      "Integrity": {
+        "type": "object",
+        "description": "How the stored originals stand, as the scrub last read them.",
+        "required": [
+          "originals",
+          "checked",
+          "problems"
+        ],
+        "properties": {
+          "checked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, how many the scrub has read at least once. It reads about a thirtieth of them each night.",
+            "minimum": 0
+          },
+          "lastCheckedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the scrub last read an original."
+          },
+          "originals": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Originals the server stores.",
+            "minimum": 0
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntegrityProblem"
+            },
+            "description": "Missing or damaged originals; empty when everything read was intact."
+          }
+        }
+      },
+      "IntegrityProblem": {
+        "type": "object",
+        "description": "An original the scrub found missing or damaged. Restore it from a backup to\n`originals/<first 2 hex>/<next 2 hex>/<sha256>` in the data directory; the scrub clears it once it reads it intact.",
+        "required": [
+          "sha256",
+          "size",
+          "problem",
+          "checkedAt"
+        ],
+        "properties": {
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/OriginalProblem"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The size it was stored with, in bytes.",
+            "minimum": 0
+          },
+          "verifiedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When its bytes last matched; empty when the scrub never found them intact."
+          }
+        }
+      },
       "Invitation": {
         "type": "object",
         "description": "An invitation that is neither used nor expired.",
@@ -5502,6 +5624,16 @@
             "type": "string"
           }
         }
+      },
+      "OriginalProblem": {
+        "type": "string",
+        "description": "What the scrub found wrong with a stored original.",
+        "enum": [
+          "missing",
+          "wrongSize",
+          "wrongHash",
+          "unreadable"
+        ]
       },
       "PasswordChange": {
         "type": "object",

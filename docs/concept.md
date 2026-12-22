@@ -343,7 +343,7 @@ Choices made when building stage 1, with the reason for each.
   client waits for moves up. A failed job is retried after 30 seconds, four times as long each
   time, and fails for good after five attempts. Jobs running at a crash or shutdown run again; a
   shutdown gives running jobs five seconds.
-- **Nightly jobs** are queued at backlog priority at `ELEA_NIGHTLY_AT` (03:00 by default) in the server's time
+- **Nightly jobs** (snapshot, scrub) are queued at backlog priority at `ELEA_NIGHTLY_AT` (03:00 by default) in the server's time
   zone. The database keeps the date of the last night queued: a server that was down at that time queues them once
   when it is back, not once per missed night, and a new server waits for its first night. A time a DST change skips
   runs at the same wall-clock time after the change; one that occurs twice runs at the first.
@@ -369,6 +369,10 @@ Choices made when building stage 1, with the reason for each.
   copy only what is new and move what changed month; the export never overwrites or deletes a file it did not write,
   and leaves the files of assets that left the library or went to the trash. `--link` hard-links instead of copying
   when the target is on the same file system and makes the originals read-only, since a linked file is the original.
+- **Scrub:** a nightly job reads the originals read longest ago, never read ones first, up to a thirtieth of all
+  bytes and at least 1 GiB, so each original is read about once a month. Per original it records when it was read,
+  when its bytes last matched, and what is wrong: missing, wrong size, wrong hash or unreadable. Admins see the
+  problems; the scrub never repairs, and a problem clears once the original reads intact again.
 - **Commands** are one tagged union on one endpoint. Each is validated, applied and recorded with a
   hash of its parsed content in one write transaction, which takes one sequence number for every row
   it changes; only rows whose value changes get it.

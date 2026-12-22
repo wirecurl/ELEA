@@ -52,6 +52,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/integrity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_integrity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/invitations": {
         parameters: {
             query?: never;
@@ -1144,6 +1160,46 @@ export interface components {
             apiKey?: string | null;
             baseUrl?: string | null;
         };
+        /** @description How the stored originals stand, as the scrub last read them. */
+        Integrity: {
+            /**
+             * Format: int64
+             * @description Of those, how many the scrub has read at least once. It reads about a thirtieth of them each night.
+             */
+            checked: number;
+            /**
+             * Format: date-time
+             * @description When the scrub last read an original.
+             */
+            lastCheckedAt?: string | null;
+            /**
+             * Format: int64
+             * @description Originals the server stores.
+             */
+            originals: number;
+            /** @description Missing or damaged originals; empty when everything read was intact. */
+            problems: components["schemas"]["IntegrityProblem"][];
+        };
+        /**
+         * @description An original the scrub found missing or damaged. Restore it from a backup to
+         *     `originals/<first 2 hex>/<next 2 hex>/<sha256>` in the data directory; the scrub clears it once it reads it intact.
+         */
+        IntegrityProblem: {
+            /** Format: date-time */
+            checkedAt: string;
+            problem: components["schemas"]["OriginalProblem"];
+            sha256: string;
+            /**
+             * Format: int64
+             * @description The size it was stored with, in bytes.
+             */
+            size: number;
+            /**
+             * Format: date-time
+             * @description When its bytes last matched; empty when the scrub never found them intact.
+             */
+            verifiedAt?: string | null;
+        };
         /** @description An invitation that is neither used nor expired. */
         Invitation: {
             admin: boolean;
@@ -1225,6 +1281,11 @@ export interface components {
             personalLibraryId: string;
             username: string;
         };
+        /**
+         * @description What the scrub found wrong with a stored original.
+         * @enum {string}
+         */
+        OriginalProblem: "missing" | "wrongSize" | "wrongHash" | "unreadable";
         /** @description Changing the signed-in user's password. */
         PasswordChange: {
             currentPassword: string;
@@ -1566,6 +1627,8 @@ export type ImmichImportState = components['schemas']['ImmichImportState'];
 export type ImmichSource = components['schemas']['ImmichSource'];
 export type ImmichSourceCreate = components['schemas']['ImmichSourceCreate'];
 export type ImmichSourceUpdate = components['schemas']['ImmichSourceUpdate'];
+export type Integrity = components['schemas']['Integrity'];
+export type IntegrityProblem = components['schemas']['IntegrityProblem'];
 export type Invitation = components['schemas']['Invitation'];
 export type InvitationAccept = components['schemas']['InvitationAccept'];
 export type InvitationCreate = components['schemas']['InvitationCreate'];
@@ -1576,6 +1639,7 @@ export type Library = components['schemas']['Library'];
 export type LibraryKind = components['schemas']['LibraryKind'];
 export type LibraryMember = components['schemas']['LibraryMember'];
 export type Me = components['schemas']['Me'];
+export type OriginalProblem = components['schemas']['OriginalProblem'];
 export type PasswordChange = components['schemas']['PasswordChange'];
 export type ResourceRole = components['schemas']['ResourceRole'];
 export type ServerInfo = components['schemas']['ServerInfo'];
@@ -1973,6 +2037,44 @@ export interface operations {
             };
             /** @description `immich_source_not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_integrity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the scrub found when it last read each original */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Integrity"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

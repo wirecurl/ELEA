@@ -265,6 +265,51 @@ pub struct Snapshot {
     pub size: u64,
 }
 
+/// What the scrub found wrong with a stored original.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum OriginalProblem {
+    /// There is no file.
+    Missing,
+    /// The file has another size than when it was stored.
+    WrongSize,
+    /// The file has the right size but other bytes.
+    WrongHash,
+    /// The file cannot be read, for example for lack of permission.
+    Unreadable,
+}
+
+/// An original the scrub found missing or damaged. Restore it from a backup to
+/// `originals/<first 2 hex>/<next 2 hex>/<sha256>` in the data directory; the scrub clears it once it reads it intact.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct IntegrityProblem {
+    pub sha256: String,
+    /// The size it was stored with, in bytes.
+    pub size: u64,
+    pub problem: OriginalProblem,
+    #[serde(with = "time::serde::rfc3339")]
+    pub checked_at: OffsetDateTime,
+    /// When its bytes last matched; empty when the scrub never found them intact.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub verified_at: Option<OffsetDateTime>,
+}
+
+/// How the stored originals stand, as the scrub last read them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Integrity {
+    /// Originals the server stores.
+    pub originals: u64,
+    /// Of those, how many the scrub has read at least once. It reads about a thirtieth of them each night.
+    pub checked: u64,
+    /// When the scrub last read an original.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_checked_at: Option<OffsetDateTime>,
+    /// Missing or damaged originals; empty when everything read was intact.
+    pub problems: Vec<IntegrityProblem>,
+}
+
 /// What a file is to its asset. The values follow `PHAssetResourceType` on iOS; files from cameras, the desktop and
 /// Immich are `photo` or `video`, the Live Photo video of an Immich asset `pairedVideo`, metadata files `sidecar`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]

@@ -234,14 +234,10 @@ async fn migrates_a_snapshot_of_an_older_server() {
     let (root, data) = target(&source);
     let older = root.path().join("older.sqlite");
     std::fs::copy(&source.snapshot, &older).expect("copy");
-    let conn = Connection::open(&older).expect("open");
+    let mut conn = Connection::open(&older).expect("open");
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).expect("version");
-    conn.execute_batch(&format!(
-        "{} PRAGMA user_version = {}",
-        include_str!("../../migrations/0009_nightly.down.sql"),
-        version - 1
-    ))
-    .expect("as before the latest migration");
+    let earlier = usize::try_from(version - 1).expect("a version");
+    crate::store::migrate_to(&mut conn, earlier).expect("as before the latest migration");
     drop(conn);
 
     run(&older, &data).expect("restore");

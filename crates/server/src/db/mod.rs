@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 pub mod albums;
 pub mod assets;
+pub mod blob_checks;
 pub mod commands;
 pub mod devices;
 pub mod immich;

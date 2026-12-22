@@ -124,6 +124,12 @@ pub fn migrate(conn: &mut Connection) -> Result<(), Error> {
     migrate::migrate_to(conn, migrate::MIGRATIONS, migrate::MIGRATIONS.len())
 }
 
+/// Brings the database of `conn` to schema version `target`, up or down.
+#[cfg(test)]
+pub fn migrate_to(conn: &mut Connection, target: usize) -> Result<(), Error> {
+    migrate::migrate_to(conn, migrate::MIGRATIONS, target)
+}
+
 /// The schema version of the database of `conn`; 0 for a database the server never migrated.
 pub fn schema_version(conn: &Connection) -> Result<usize, Error> {
     migrate::version(conn)

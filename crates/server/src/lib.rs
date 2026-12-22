@@ -15,6 +15,7 @@ mod jobs;
 mod lock;
 mod nightly;
 mod restore;
+mod scrub;
 mod secrets;
 mod snapshots;
 mod state;
