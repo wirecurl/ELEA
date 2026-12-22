@@ -1,4 +1,4 @@
-//! The H.264 transcode of a video asset, for clients that cannot play the original.
+//! The H.264 transcode of the video an asset plays, for clients that cannot play the original.
 
 use uuid::Uuid;
 
@@ -8,13 +8,10 @@ use crate::error::Error;
 use crate::state::AppState;
 
 pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
-    let Some(source) = state.store().read(move |conn| Ok::<_, Error>(db::assets::display_source(conn, asset)?)).await?
+    let Some(source) = state.store().read(move |conn| Ok::<_, Error>(db::assets::video_source(conn, asset)?)).await?
     else {
         return Ok(());
     };
-    if source.kind != elea_media::MediaKind::Video {
-        return Ok(());
-    }
     let destination = state.derived().transcode_path(asset, source.sha256);
     // The same work queued again while it ran, or a transcode kept from before, finds the file made.
     if tokio::fs::try_exists(&destination).await? {
@@ -81,6 +78,24 @@ mod tests {
         run(app.state(), asset).await.expect("transcode");
 
         assert_eq!(std::fs::read(&path).expect("transcode"), b"made before");
+    }
+
+    #[tokio::test]
+    async fn transcodes_the_motion_video_of_a_live_photo() {
+        let app = TestApp::new();
+        app.sign_up("anna", false).await;
+        let (_, token) = app.device("anna").await;
+        let asset = app.live_photo(&token).await;
+
+        run(app.state(), asset).await.expect("transcode");
+
+        let sha256: Sha256 = app
+            .query_text("SELECT blob_sha256 FROM resources WHERE role = 'paired_video'")
+            .await
+            .parse()
+            .expect("hash");
+        let probe = app.state().media().probe(&app.state().derived().transcode_path(asset, sha256)).await;
+        assert_eq!(probe.expect("transcode").video_codec, elea_media::VideoCodec::H264);
     }
 
     #[tokio::test]

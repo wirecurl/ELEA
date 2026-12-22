@@ -1,10 +1,11 @@
-//! Video playback: the original when the client decodes it, else a transcode made on first request.
+//! Video playback: the original when the client decodes it, else a transcode made on first request. An asset plays
+//! the video it shows, or the motion video of a Live Photo.
 
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use elea_media::{AudioCodec, MediaKind, Playback, VideoCodec};
+use elea_media::{AudioCodec, Playback, VideoCodec};
 use elea_protocol::ErrorBody;
 use uuid::Uuid;
 
@@ -31,12 +32,12 @@ const RETRY_AFTER_SECONDS: &str = "5";
         ("codecs" = String, Query, description = "The codecs the client decodes, comma-separated, from `h264`, `hevc`, `vp9`, `av1`, `aac`, `mp3` and `opus`; may be empty"),
     ),
     responses(
-        (status = OK, description = "The original, when it is MP4 or QuickTime and the client decodes its codecs, else an H.264 and AAC transcode in MP4. `Range` and conditional requests are supported", content_type = "video/mp4"),
+        (status = OK, description = "The video the asset shows, or the motion video of a Live Photo: the original, when it is MP4 or QuickTime and the client decodes its codecs, else an H.264 and AAC transcode in MP4. `Range` and conditional requests are supported", content_type = "video/mp4"),
         (status = PARTIAL_CONTENT, description = "The requested range"),
         (status = ACCEPTED, description = "The transcode is being made; ask again after `Retry-After` seconds. The body is empty"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = NOT_FOUND, description = "`asset_not_found`; `video_not_found` when the asset shows no video; `rendition_unavailable` when the video cannot be read or transcoded", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`; `video_not_found` when the asset shows a photo that is no Live Photo; `rendition_unavailable` when the video cannot be read or transcoded", body = ErrorBody),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
     )
 )]
@@ -54,12 +55,9 @@ pub(super) async fn video(
             if !db::assets::is_visible(conn, user, asset)? {
                 return Err(Error::not_found("asset_not_found"));
             }
-            db::assets::display_source(conn, asset)?.ok_or_else(|| Error::not_found("asset_not_found"))
+            db::assets::video_source(conn, asset)?.ok_or_else(|| Error::not_found("video_not_found"))
         })
         .await?;
-    if source.kind != MediaKind::Video {
-        return Err(Error::not_found("video_not_found"));
-    }
     let original = state.storage().original_path(source.sha256);
     let probe = state.probes().get(state.media(), source.sha256, &original).await.map_err(unreadable)?;
     if !elea_media::needs_transcode(&probe, &playback) {
@@ -167,6 +165,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::playback;
+    use crate::storage::Sha256;
     use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
     /// Uploads the test video, 2 s of H.264 in MP4 without sound, and returns its asset.
@@ -222,6 +221,47 @@ mod tests {
         assert_eq!(whole.headers[header::CONTENT_SECURITY_POLICY], "default-src 'none'; sandbox");
         assert_eq!((part.status, &part.body[..]), (StatusCode::PARTIAL_CONTENT, &original[..10]));
         assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'transcode'", []).await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_live_photo_plays_its_motion_video() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (_, token) = app.device("anna").await;
+        let asset = app.live_photo(&token).await;
+        let sha256: Sha256 = app
+            .query_text("SELECT blob_sha256 FROM resources WHERE role = 'paired_video'")
+            .await
+            .parse()
+            .expect("hash");
+        let motion = std::fs::read(app.state().storage().original_path(sha256)).expect("motion video");
+
+        let original = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=h264")).await;
+        let queued = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=vp9")).await;
+        let path = app.state().derived().transcode_path(asset, sha256);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+        std::fs::write(&path, b"transcoded").expect("transcode");
+        let transcode = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=vp9")).await;
+
+        assert_eq!((original.status, &original.body[..]), (StatusCode::OK, &motion[..]));
+        assert_eq!(queued.status, StatusCode::ACCEPTED);
+        assert_eq!((transcode.status, &transcode.body[..]), (StatusCode::OK, &b"transcoded"[..]));
+    }
+
+    #[tokio::test]
+    async fn a_live_photo_plays_the_edit_of_its_motion_video() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (_, token) = app.device("anna").await;
+        let asset = app.live_photo(&token).await;
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = fixtures::video(dir.path(), "edit.mp4");
+        fixtures::tag(&path, &["-Comment=edited"]);
+        app.upload_from_app(&token, "fullSizePairedVideo", "L1/001", &path).await;
+
+        let played = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=h264")).await;
+
+        assert_eq!((played.status, &played.body[..]), (StatusCode::OK, &std::fs::read(&path).expect("edit")[..]));
     }
 
     #[tokio::test]

@@ -339,16 +339,33 @@ pub fn display_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option
            ELSE 4 END, r.id DESC \
          LIMIT 1",
         [asset.to_string()],
-        |row| {
-            Ok(DisplaySource {
-                sha256: sha256(row, 0)?,
-                kind: kind(row, 1)?,
-                metadata: row.get(2)?,
-                mime_type: row.get(3)?,
-            })
-        },
+        display_row,
     )
     .optional()
+}
+
+/// The video a visible asset plays: the one it shows, else the motion video of a Live Photo, its newest edited
+/// rendition before its newest original.
+pub fn video_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<DisplaySource>> {
+    match display_source(conn, asset)? {
+        Some(source) if source.kind == MediaKind::Video => return Ok(Some(source)),
+        Some(_) => {}
+        None => return Ok(None),
+    }
+    conn.query_row(
+        "SELECT blob_sha256, kind, metadata, mime_type FROM resources \
+         WHERE asset_id = ?1 AND metadata IS NOT NULL AND kind = 'video' \
+           AND role IN ('full_size_paired_video', 'paired_video') \
+         ORDER BY role = 'paired_video', id DESC \
+         LIMIT 1",
+        [asset.to_string()],
+        display_row,
+    )
+    .optional()
+}
+
+fn display_row(row: &Row<'_>) -> rusqlite::Result<DisplaySource> {
+    Ok(DisplaySource { sha256: sha256(row, 0)?, kind: kind(row, 1)?, metadata: row.get(2)?, mime_type: row.get(3)? })
 }
 
 /// The asset with its resources and the keys of `user`, when `user` may see it.

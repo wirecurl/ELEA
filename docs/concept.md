@@ -327,7 +327,8 @@ Choices made when building stage 1, with the reason for each.
 - **Video playback:** a client names the codecs it decodes in the URL, since `<video src>` sends
   no headers. It gets the original when it can play it, otherwise the transcode, or `202` with
   `Retry-After` while the transcode is made: on a Raspberry Pi that takes minutes, longer than a
-  request should wait. Probes are kept in memory by hash, so range requests do not rerun ffprobe.
+  request should wait. Probes are kept in memory by hash, so range requests do not rerun ffprobe. An asset
+  that shows a photo plays the motion video of its Live Photo, an edited one before the original.
 - **Storage:** an incoming file is staged in `tmp/` beside the originals, hashed while it streams
   and `fsync`ed; `tmp/` is emptied at start-up. Moving into place never replaces a file, and every
   decision of an import runs in the one write transaction, so two uploads of the same file at

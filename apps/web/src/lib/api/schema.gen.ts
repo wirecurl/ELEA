@@ -2869,7 +2869,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The original, when it is MP4 or QuickTime and the client decodes its codecs, else an H.264 and AAC transcode in MP4. `Range` and conditional requests are supported */
+            /** @description The video the asset shows, or the motion video of a Live Photo: the original, when it is MP4 or QuickTime and the client decodes its codecs, else an H.264 and AAC transcode in MP4. `Range` and conditional requests are supported */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2910,7 +2910,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `asset_not_found`; `video_not_found` when the asset shows no video; `rendition_unavailable` when the video cannot be read or transcoded */
+            /** @description `asset_not_found`; `video_not_found` when the asset shows a photo that is no Live Photo; `rendition_unavailable` when the video cannot be read or transcoded */
             404: {
                 headers: {
                     [name: string]: unknown;

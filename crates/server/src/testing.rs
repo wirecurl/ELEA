@@ -154,6 +154,34 @@ impl TestApp {
         response.json()["assetId"].as_str().expect("asset id").parse().expect("id")
     }
 
+    /// Uploads the file at `path` in `role` from the app with `token`, as the asset with `local_id` on the device,
+    /// and returns its asset.
+    pub async fn upload_from_app(&self, token: &str, role: &str, local_id: &str, path: &Path) -> Uuid {
+        let bytes = std::fs::read(path).expect("file to upload");
+        let length = bytes.len().to_string();
+        let response = self
+            .send(
+                request(Method::POST, "/api/uploads")
+                    .bearer(token)
+                    .header("Elea-Resource-Role", role)
+                    .header("Elea-Local-Id", local_id)
+                    .header(header::CONTENT_LENGTH, length)
+                    .body("application/octet-stream", bytes),
+            )
+            .await;
+        assert!(response.status.is_success(), "{:?}", response.body);
+        response.json()["assetId"].as_str().expect("asset id").parse().expect("id")
+    }
+
+    /// Uploads a Live Photo from the app with `token`, a photo and its motion video, and returns its asset.
+    pub async fn live_photo(&self, token: &str) -> Uuid {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let photo = self.upload_from_app(token, "photo", "L1/001", &fixtures::picture(dir.path(), "a.jpg", 0)).await;
+        let video = self.upload_from_app(token, "pairedVideo", "L1/001", &fixtures::video(dir.path(), "a.mov")).await;
+        assert_eq!(photo, video);
+        photo
+    }
+
     /// Runs SQL against the database, for preparing states the API cannot reach quickly.
     pub async fn sql(&self, sql: &'static str, params: impl rusqlite::Params + Send + 'static) {
         self.store().write(move |tx| Ok::<_, Error>(tx.execute(sql, params)?)).await.expect("SQL");

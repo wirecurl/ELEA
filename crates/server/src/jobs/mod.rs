@@ -49,7 +49,7 @@ pub enum Job {
     ImmichImport(ImmichImport),
     /// Remove a resumable upload once it expired, or look again when it was used meanwhile.
     ExpireUpload(ExpireUpload),
-    /// Transcode the video an asset shows to H.264 and AAC, unless that transcode exists.
+    /// Transcode the video an asset plays to H.264 and AAC, unless that transcode exists.
     Transcode(Transcode),
     /// Forget old applied commands.
     Prune,
