@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { placesQuery } from '@/lib/api/endpoints'
 import { formatCount, formatPlaceArea } from '@/lib/format'
-import { placeIdOf, searchOf, validatePhotosSearch } from '@/lib/timeline/views'
+import { backToPlaces } from '@/lib/places-map'
+import { placeIdOf, validatePhotosSearch } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 /** The photos and videos taken at a place, which stay in place under the viewer. */
@@ -36,7 +37,7 @@ function PlacePage() {
                 size="icon"
                 aria-label={m.place_back()}
                 nativeButton={false}
-                render={<Link to="/places" search={searchOf(scope)} />}
+                render={<Link to="/places" search={backToPlaces(scope)} />}
               />
             }
           >

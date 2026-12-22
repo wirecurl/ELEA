@@ -948,6 +948,23 @@
   "places_empty_title": "No places yet",
   "places_empty_description": "Photos and videos that know where they were taken appear here by place.",
   "places_attribution": "Place names from",
+  "places_layout_label": "Show places as",
+  "places_layout_map": "Map",
+  "places_layout_grid": "Grid",
+  "places_map_label": "Map of the places. The arrow keys move it, plus and minus zoom; the grid lists every place.",
+  "places_map_zoom_in": "Zoom in",
+  "places_map_zoom_out": "Zoom out",
+  "places_map_osm": "© OpenStreetMap contributors",
+  "places_map_more": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{places} and {shown} more",
+        "category=*": "{places} and {shown} more"
+      }
+    }
+  ],
   "place_back": "All places",
   "place_empty_title": "Nothing from this place",
   "place_empty_description": "There are no photos or videos from here in this library.",

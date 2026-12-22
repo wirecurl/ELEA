@@ -957,6 +957,23 @@
   "places_empty_title": "Noch keine Orte",
   "places_empty_description": "Fotos und Videos, die wissen, wo sie aufgenommen wurden, erscheinen hier nach Ort.",
   "places_attribution": "Ortsnamen von",
+  "places_layout_label": "Orte anzeigen als",
+  "places_layout_map": "Karte",
+  "places_layout_grid": "Raster",
+  "places_map_label": "Karte der Orte. Mit den Pfeiltasten verschiebst du sie, mit Plus und Minus zoomst du; das Raster listet jeden Ort.",
+  "places_map_zoom_in": "Vergrößern",
+  "places_map_zoom_out": "Verkleinern",
+  "places_map_osm": "© OpenStreetMap-Mitwirkende",
+  "places_map_more": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{places} und {shown} weiterer",
+        "category=*": "{places} und {shown} weitere"
+      }
+    }
+  ],
   "place_back": "Alle Orte",
   "place_empty_title": "Nichts von diesem Ort",
   "place_empty_description": "In dieser Mediathek gibt es keine Fotos oder Videos von hier.",

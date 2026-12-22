@@ -9,26 +9,43 @@ import { me, renderApp, shellApi } from '@/test/app'
 import { detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
+let restoreHeight: () => void
 
 beforeEach(() => {
   restoreWidth = withLayoutWidth(1000)
+  // The map measures its height as well; happy-dom lays nothing out.
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 600 })
+  restoreHeight = () => {
+    if (original) Object.defineProperty(HTMLElement.prototype, 'clientHeight', original)
+  }
 })
 
 afterEach(() => {
   restoreWidth()
+  restoreHeight()
   vi.unstubAllGlobals()
+  localStorage.clear()
 })
 
-const at = (id: number, city: string, region: string | null, countryCode: string, assetCount: number, cover: string) =>
+const at = (
+  id: number,
+  city: string,
+  region: string | null,
+  countryCode: string,
+  assetCount: number,
+  cover: string,
+  [latitude, longitude]: [number, number],
+) =>
   ({
-    place: { id, city, region, countryCode, latitude: 47.5, longitude: 7.5 },
+    place: { id, city, region, countryCode, latitude, longitude },
     assetCount,
     coverAssetId: cover,
   }) satisfies PlaceSummary
 
-const basel = at(2_661_604, 'Basel', 'Basel-City', 'CH', 3, 'a')
-const munich = at(2_867_714, 'Munich', 'Bavaria', 'DE', 2, 'm')
-const zurich = at(2_657_896, 'Zürich', 'Zurich', 'CH', 1, 'z')
+const basel = at(2_661_604, 'Basel', 'Basel-City', 'CH', 3, 'a', [47.5596, 7.5886])
+const munich = at(2_867_714, 'Munich', 'Bavaria', 'DE', 2, 'm', [48.1351, 11.582])
+const zurich = at(2_657_896, 'Zürich', 'Zurich', 'CH', 1, 'z', [47.3769, 8.5417])
 const here = [entry('a', '2024-06', 20), entry('b', '2024-06', 10)]
 
 function placesApi(overrides: Parameters<typeof mockApi>[0] = {}) {
@@ -48,7 +65,9 @@ function placesApi(overrides: Parameters<typeof mockApi>[0] = {}) {
 const card = async (city: string) => (await screen.findByText(city)).closest('li') ?? document.body
 const tile = (id: string) => document.querySelector<HTMLElement>(`[data-asset-id="${id}"]`)
 
-describe('places', () => {
+describe('places as a grid', () => {
+  beforeEach(() => localStorage.setItem('elea-places-layout', 'grid'))
+
   it('shows the places by country with their cover and count, and where their names come from', async () => {
     placesApi()
     renderApp('/places')
@@ -154,5 +173,78 @@ describe('places', () => {
     await user.keyboard('{ArrowRight}')
     await waitFor(() => expect(within(info).queryByText(formatPlace(basel.place))).toBeNull())
     expect(within(info).getByText(formatCoordinates(47.5596, 7.5886))).toBeTruthy()
+  })
+})
+
+describe('places on a map', () => {
+  const map = async () => screen.findByRole('region', { name: m.places_map_label() })
+  const markers = async () =>
+    within(await map())
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label'))
+  const layouts = () => screen.getByRole('group', { name: m.places_layout_label() })
+
+  it('opens on a map of the places, credited, and remembers the grid once chosen', async () => {
+    placesApi()
+    const { user } = renderApp('/places')
+
+    await waitFor(async () => expect((await markers()).join(' ')).toMatch(/Basel.*Munich|Munich.*Basel/))
+    expect((await markers()).join(' ')).toContain('Zürich')
+    expect(screen.getByRole('link', { name: m.places_map_osm() }).getAttribute('href')).toBe(
+      'https://www.openstreetmap.org/copyright',
+    )
+    expect(screen.getByRole('link', { name: 'GeoNames' }).getAttribute('href')).toBe('https://www.geonames.org/')
+    expect(within(layouts()).getByRole('button', { name: m.places_layout_map() }).getAttribute('aria-pressed')).toBe(
+      'true',
+    )
+
+    await user.click(within(layouts()).getByRole('button', { name: m.places_layout_grid() }))
+    expect(await screen.findByRole('region', { name: 'Switzerland' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: m.places_map_label() })).toBeNull()
+    cleanup()
+
+    renderApp('/places')
+    expect(await screen.findByRole('region', { name: 'Switzerland' })).toBeTruthy()
+    await user.click(within(layouts()).getByRole('button', { name: m.places_layout_map() }))
+    expect(await map()).toBeTruthy()
+    expect(localStorage.getItem('elea-places-layout')).toBeNull()
+  })
+
+  it('opens a place from its marker and comes back to the map as it was', async () => {
+    placesApi()
+    const { router, user } = renderApp('/places?lat=47.5&lng=9&zoom=9')
+    const label = `Basel · ${m.timeline_count({ count: 3, shown: '3' })}`
+
+    await user.click(await within(await map()).findByRole('button', { name: label }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/places/${basel.place.id}`))
+    expect(await screen.findByRole('heading', { level: 2, name: 'Basel' })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: m.place_back() }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/places'))
+    expect(router.state.location.search).toEqual({ lat: 47.5, lng: 9, zoom: 9 })
+    expect(await within(await map()).findByRole('button', { name: label })).toBeTruthy()
+  })
+
+  it('zooms into places that share a marker until they part, and writes the view into the address', async () => {
+    placesApi()
+    const { router, user } = renderApp('/places?lat=47.5&lng=9&zoom=4')
+
+    const shared = await within(await map()).findByRole('button', { name: /^Basel, Munich, and Zürich · / })
+    await user.click(shared)
+
+    await waitFor(() => expect(router.state.location.search.zoom).toBeGreaterThan(4))
+    expect(router.state.location.pathname).toBe('/places')
+    await waitFor(async () =>
+      expect(await markers()).toContain(`Munich · ${m.timeline_count({ count: 2, shown: '2' })}`),
+    )
+  })
+
+  it('shows neither map nor switch while no photo knows where it was taken', async () => {
+    placesApi({ 'GET /api/places?scope=all': () => json(200, []) })
+    renderApp('/places')
+
+    expect(await screen.findByText(m.places_empty_title())).toBeTruthy()
+    expect(screen.queryByRole('group', { name: m.places_layout_label() })).toBeNull()
+    expect(screen.queryByRole('region', { name: m.places_map_label() })).toBeNull()
   })
 })
