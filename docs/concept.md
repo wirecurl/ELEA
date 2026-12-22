@@ -232,8 +232,13 @@ Choices made when building stage 1, with the reason for each.
 
 - **Store:** `rusqlite` with bundled SQLite. Blocking calls run on Tokio's blocking pool, through
   one writer connection and a few readers. Migrations are numbered SQL pairs (up and down) embedded
-  in the binary; a test migrates a database from every earlier version and back.
+  in the binary; a test migrates a database from every earlier version and back. Commits use
+  `synchronous = FULL`: a phone may delete its copy once the server confirmed, so a confirmed write
+  must survive a power loss.
 - **Ids:** UUIDv7 as text, so ids sort by creation and can be made on the client for commands.
+  Times are stored as Unix seconds and sent as RFC 3339 in UTC.
+- **Library access:** every library lists its members, and a personal library has its owner as its
+  only member, so the libraries a user may see are one lookup for every query.
 - **Media tools as subprocesses:** `vips` for images, `ffmpeg` and `ffprobe` for video, `exiftool`
   (kept running with `-stay_open`) for metadata. A crashing decoder cannot take the server down, its
   memory is returned when it exits, and no C library is linked into the server. `exiftool` is the
@@ -254,7 +259,15 @@ Choices made when building stage 1, with the reason for each.
   empty data directory after the completeness check. Both run beside the image (`docker exec` or
   `docker run`), and the web app on a fresh server points to them.
 - **Web sessions** are `HttpOnly`, `Secure` behind TLS, `SameSite=Lax` cookies; state-changing
-  requests authenticated by a cookie must come from the server's own origin.
+  requests authenticated by a cookie must come from the server's own origin. A session ends after
+  30 days without a request. Changing the password signs out the user's other web sessions, which
+  cannot be listed one by one; devices stay signed in and are revoked individually. Disabling a user
+  ends all their sessions and revokes their devices.
+- **Sign-in throttle:** failed attempts are counted in memory per username and per client address
+  (IPv6 per /64). After five attempts for a username, or twenty from an address, each further one
+  waits twice as long as the last, up to 15 minutes. Behind a reverse proxy every client shares the
+  proxy's address.
+- **Invitations** are valid for 7 days unless the admin picks 1 hour to 30 days, and work once.
 - **Secrets** such as Immich API keys are encrypted with XChaCha20-Poly1305 under a server key
   kept outside the data directory when configured, else in `secret.key` beside the database.
 - **Shared crates:** `crates/media` (`elea-media`, GPL-3.0) wraps the media tools and parses
