@@ -1,16 +1,18 @@
 use std::collections::BTreeSet;
 
+use axum::http::StatusCode;
 use elea_media::MediaKind;
 use elea_protocol::{
     Asset, AssetDisplay, AssetKind, AssetResource, Camera, Capture, CaptureSource, Coordinates, LibraryMember,
 };
-use rusqlite::types::Type;
+use rusqlite::types::{ToSql, Type};
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use time::{OffsetDateTime, PrimitiveDateTime};
 
 use super::{next_seq, time, unsigned, uuid};
+use crate::error::Error;
 use crate::storage::Sha256;
 
 /// Creates an empty asset; [`refresh`] fills it from its resources.
@@ -154,6 +156,86 @@ pub fn location(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<
         |row| Ok(Location { library: uuid(row, 0)?, contributor: uuid(row, 1)?, trashed: row.get(2)? }),
     )
     .optional()
+}
+
+/// Refuses with `assets_not_found` unless `user` sees every asset, then with `asset_trashed` when some are in the
+/// trash; the error lists the assets in question.
+pub fn check_editable(conn: &Connection, user: Uuid, assets: &[Uuid]) -> Result<(), Error> {
+    let (mut missing, mut trashed) = (Vec::new(), Vec::new());
+    for &asset in assets {
+        match location(conn, user, asset)? {
+            None => missing.push(asset),
+            Some(location) if location.trashed => trashed.push(asset),
+            Some(_) => {}
+        }
+    }
+    if !missing.is_empty() {
+        return Err(Error::Assets {
+            status: StatusCode::NOT_FOUND,
+            code: "assets_not_found",
+            message: "some assets do not exist or are not visible",
+            asset_ids: missing,
+        });
+    }
+    if !trashed.is_empty() {
+        return Err(Error::Assets {
+            status: StatusCode::CONFLICT,
+            code: "asset_trashed",
+            message: "some assets are in the trash",
+            asset_ids: trashed,
+        });
+    }
+    Ok(())
+}
+
+pub fn set_favourite(conn: &Connection, assets: &[Uuid], favourite: bool, seq: i64) -> rusqlite::Result<()> {
+    set(conn, assets, "favourite", favourite, seq).map(drop)
+}
+
+pub fn set_archived(conn: &Connection, assets: &[Uuid], archived: bool, seq: i64) -> rusqlite::Result<()> {
+    set(conn, assets, "archived", archived, seq).map(drop)
+}
+
+pub fn set_caption(conn: &Connection, asset: Uuid, caption: Option<&str>, seq: i64) -> rusqlite::Result<()> {
+    set(conn, &[asset], "caption", caption, seq).map(drop)
+}
+
+/// Sets which file the assets show and returns those whose choice changed.
+pub fn set_display(conn: &Connection, assets: &[Uuid], display: AssetDisplay, seq: i64) -> rusqlite::Result<Vec<Uuid>> {
+    let name = match display {
+        AssetDisplay::Processed => "processed",
+        AssetDisplay::Raw => "raw",
+    };
+    set(conn, assets, "display", name, seq)
+}
+
+/// Sets `column` of the assets where it differs, marking them changed at `seq`, and returns those it changed.
+fn set(
+    conn: &Connection,
+    assets: &[Uuid],
+    column: &'static str,
+    value: impl ToSql,
+    seq: i64,
+) -> rusqlite::Result<Vec<Uuid>> {
+    let mut statement =
+        conn.prepare(&format!("UPDATE assets SET {column} = ?1, seq = ?2 WHERE id = ?3 AND {column} IS NOT ?1"))?;
+    let mut changed = Vec::new();
+    for &asset in assets {
+        if statement.execute((&value, seq, asset.to_string()))? > 0 {
+            changed.push(asset);
+        }
+    }
+    Ok(changed)
+}
+
+/// Whether the asset has a RAW it can show.
+pub fn has_raw(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM resources WHERE asset_id = ?1 AND camera_raw = 1 AND metadata IS NOT NULL \
+         AND role IN ('photo', 'alternate_photo'))",
+        [asset.to_string()],
+        |row| row.get(0),
+    )
 }
 
 /// Moves the assets into `library`, records where they left for sync and restacks their bursts on both sides.

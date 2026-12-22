@@ -21,6 +21,7 @@ use crate::state::AppState;
 
 mod derive;
 mod expire_upload;
+mod prune;
 mod transcode;
 
 /// The error a handler fails with; its text is kept with the job.
@@ -34,6 +35,8 @@ const RETRY_DELAY: i64 = 30;
 const GRACE: Duration = Duration::from_secs(5);
 /// How long the runner waits after the database failed before it tries again.
 const STORE_RETRY: Duration = Duration::from_secs(1);
+/// How often the maintenance jobs are queued.
+const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 /// A unit of background work.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +49,8 @@ pub enum Job {
     ExpireUpload(ExpireUpload),
     /// Transcode the video an asset shows to H.264 and AAC, unless that transcode exists.
     Transcode(Transcode),
+    /// Forget old applied commands.
+    Prune,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +64,14 @@ pub struct Derive {
 pub struct ImmichImport {
     pub source: Uuid,
 }
+
+/// The payload of jobs without parameters.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+
+/// Maintenance that runs regularly, at backlog priority.
+const MAINTENANCE: [Job; 1] = [Job::Prune];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -79,6 +92,7 @@ impl Job {
             Self::ImmichImport(_) => "immich_import",
             Self::ExpireUpload(_) => "expire_upload",
             Self::Transcode(_) => "transcode",
+            Self::Prune => "prune",
         }
     }
 
@@ -88,6 +102,7 @@ impl Job {
             Self::ImmichImport(payload) => serde_json::to_string(payload),
             Self::ExpireUpload(payload) => serde_json::to_string(payload),
             Self::Transcode(payload) => serde_json::to_string(payload),
+            Self::Prune => serde_json::to_string(&Empty {}),
         }
     }
 
@@ -97,6 +112,7 @@ impl Job {
             "immich_import" => Ok(Self::ImmichImport(serde_json::from_str(payload)?)),
             "expire_upload" => Ok(Self::ExpireUpload(serde_json::from_str(payload)?)),
             "transcode" => Ok(Self::Transcode(serde_json::from_str(payload)?)),
+            "prune" => serde_json::from_str::<Empty>(payload).map(|Empty {}| Self::Prune).map_err(Into::into),
             _ => Err(format!("unknown job kind {kind}").into()),
         }
     }
@@ -159,10 +175,13 @@ pub fn waits_behind(status: db::jobs::Status, priority: Priority) -> bool {
     matches!(status, db::jobs::Status::Queued { priority: queued } if queued > priority.value())
 }
 
-/// Runs jobs until `shutdown` completes, as many at once as the media tools allow.
+/// Runs jobs until `shutdown` completes, as many at once as the media tools allow, and queues the maintenance jobs at
+/// start and every hour.
 pub async fn run(state: AppState, shutdown: impl Future<Output = ()>) {
     let runner = Runner { concurrency: state.media().limits().jobs, grace: GRACE };
+    let maintenance = tokio::spawn(schedule_maintenance(state.clone()));
     runner.run(state, handle, shutdown).await;
+    maintenance.abort();
 }
 
 async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
@@ -171,6 +190,20 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::ImmichImport(ImmichImport { source }) => crate::immich::import::run(&state, source).await,
         Job::ExpireUpload(ExpireUpload { upload }) => expire_upload::run(&state, upload).await,
         Job::Transcode(Transcode { asset }) => transcode::run(&state, asset).await,
+        Job::Prune => prune::run(&state).await,
+    }
+}
+
+async fn schedule_maintenance(state: AppState) {
+    let mut interval = tokio::time::interval(MAINTENANCE_INTERVAL);
+    loop {
+        interval.tick().await;
+        let queued =
+            state.store().write(|tx| MAINTENANCE.iter().try_for_each(|job| enqueue(tx, job, Priority::Backlog))).await;
+        match queued {
+            Ok(()) => state.jobs_queued(),
+            Err(error) => tracing::error!(%error, "cannot queue the maintenance jobs"),
+        }
     }
 }
 
@@ -367,7 +400,7 @@ mod tests {
     fn asset_of(job: &Job) -> Uuid {
         match job {
             Job::Derive(Derive { asset }) => *asset,
-            Job::ImmichImport(_) | Job::ExpireUpload(_) | Job::Transcode(_) => {
+            Job::ImmichImport(_) | Job::ExpireUpload(_) | Job::Transcode(_) | Job::Prune => {
                 panic!("only derive jobs are queued here")
             }
         }

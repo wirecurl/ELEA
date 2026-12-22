@@ -25,7 +25,6 @@ const CHUNK: usize = 256 * 1024;
 pub struct Sha256([u8; 32]);
 
 impl Sha256 {
-    #[cfg(test)]
     #[must_use]
     pub fn of(bytes: &[u8]) -> Self {
         Self(Hasher::digest(bytes).into())

@@ -260,6 +260,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["apply_command"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/devices": {
         parameters: {
             query?: never;
@@ -584,6 +600,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ArchiveChange: {
+            archived: boolean;
+            assetIds: string[];
+        };
         /** @description An asset with its files. */
         Asset: {
             archived: boolean;
@@ -681,6 +701,12 @@ export interface components {
             make?: string | null;
             model?: string | null;
         };
+        CaptionChange: {
+            /** Format: uuid */
+            assetId: string;
+            /** @description At most 2000 characters after trimming, line breaks allowed; empty or left out removes the caption. */
+            caption?: string | null;
+        };
         /** @description When an asset was taken. */
         Capture: {
             /** @description The wall-clock time where it was taken, without offset, such as `2024-05-01T12:34:56.500000000`. */
@@ -697,6 +723,41 @@ export interface components {
          * @enum {string}
          */
         CaptureSource: "offset" | "gps" | "local" | "client";
+        /**
+         * @description What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all
+         *     of them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:
+         *     a deletion wins over an edit made at the same time.
+         */
+        Command: (components["schemas"]["FavouriteChange"] & {
+            /** @enum {string} */
+            type: "setFavourite";
+        }) | (components["schemas"]["ArchiveChange"] & {
+            /** @enum {string} */
+            type: "setArchived";
+        }) | (components["schemas"]["CaptionChange"] & {
+            /** @enum {string} */
+            type: "setCaption";
+        }) | (components["schemas"]["DisplayChange"] & {
+            /** @enum {string} */
+            type: "setDisplay";
+        });
+        /**
+         * @description A change a client asks for, under an id the client made (a UUIDv7) so that a retry is safe. Sent again with the
+         *     same id and content, an applied command is not applied again and answers with its first result; the same id with
+         *     other content is refused with `command_conflict`. A command that was refused changed nothing and may be sent again.
+         */
+        CommandRequest: {
+            command: components["schemas"]["Command"];
+            /** Format: uuid */
+            id: string;
+        };
+        /** @description An applied command. A retry of the command gets the same answer. */
+        CommandResult: {
+            /** Format: date-time */
+            appliedAt: string;
+            /** Format: uuid */
+            id: string;
+        };
         /** @description New assets that match a rule go into the shared library while the user is a member. */
         ContributionRule: {
             /** @description Only camera photos: those the device reports as taken with its camera, else those whose metadata names one. */
@@ -759,6 +820,11 @@ export interface components {
          * @enum {string}
          */
         DevicePlatform: "ios" | "android" | "macos" | "windows" | "linux";
+        DisplayChange: {
+            /** @description To show the RAW, every asset must have one. */
+            assetIds: string[];
+            display: components["schemas"]["AssetDisplay"];
+        };
         /** @description The body of every error response. Clients map `error` to translated text; `message` is for logs. */
         ErrorBody: {
             /** @description For errors about some of the assets a request names: those assets. */
@@ -767,6 +833,10 @@ export interface components {
             error: string;
             /** @description An English description for logs, not shown to users. */
             message: string;
+        };
+        FavouriteChange: {
+            assetIds: string[];
+            favourite: boolean;
         };
         /** @description The answer of the health check. */
         Health: {
@@ -1126,6 +1196,7 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type ArchiveChange = components['schemas']['ArchiveChange'];
 export type Asset = components['schemas']['Asset'];
 export type AssetDisplay = components['schemas']['AssetDisplay'];
 export type AssetKey = components['schemas']['AssetKey'];
@@ -1134,8 +1205,12 @@ export type AssetKind = components['schemas']['AssetKind'];
 export type AssetMove = components['schemas']['AssetMove'];
 export type AssetResource = components['schemas']['AssetResource'];
 export type Camera = components['schemas']['Camera'];
+export type CaptionChange = components['schemas']['CaptionChange'];
 export type Capture = components['schemas']['Capture'];
 export type CaptureSource = components['schemas']['CaptureSource'];
+export type Command = components['schemas']['Command'];
+export type CommandRequest = components['schemas']['CommandRequest'];
+export type CommandResult = components['schemas']['CommandResult'];
 export type ContributionRule = components['schemas']['ContributionRule'];
 export type ContributionRules = components['schemas']['ContributionRules'];
 export type Coordinates = components['schemas']['Coordinates'];
@@ -1143,7 +1218,9 @@ export type Device = components['schemas']['Device'];
 export type DeviceCreate = components['schemas']['DeviceCreate'];
 export type DeviceCreated = components['schemas']['DeviceCreated'];
 export type DevicePlatform = components['schemas']['DevicePlatform'];
+export type DisplayChange = components['schemas']['DisplayChange'];
 export type ErrorBody = components['schemas']['ErrorBody'];
+export type FavouriteChange = components['schemas']['FavouriteChange'];
 export type Health = components['schemas']['Health'];
 export type ImmichImport = components['schemas']['ImmichImport'];
 export type ImmichImportState = components['schemas']['ImmichImportState'];
@@ -2369,6 +2446,75 @@ export interface operations {
             };
             /** @description `origin_not_allowed` */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    apply_command: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommandRequest"];
+            };
+        };
+        responses: {
+            /** @description The command is applied, by this request or an earlier one with the same id */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandResult"];
+                };
+            };
+            /** @description `invalid_request` or `invalid_caption`; nothing changed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; nothing changed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `no_raw` those without a RAW to show; nothing changed */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

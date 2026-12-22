@@ -1,0 +1,455 @@
+//! Changes from clients, as commands with an id the client made, so that a retry is applied once.
+
+use std::collections::HashSet;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use elea_protocol::{
+    ArchiveChange, AssetDisplay, CaptionChange, Command, CommandRequest, CommandResult, DisplayChange, ErrorBody,
+    FavouriteChange,
+};
+use rusqlite::Transaction;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::auth::Auth;
+use crate::db;
+use crate::error::Error;
+use crate::extract::Json;
+use crate::jobs::{self, Derive, Job, Priority};
+use crate::state::AppState;
+use crate::storage::Sha256;
+
+/// The most assets one command names.
+const MAX_ASSETS: usize = 1000;
+/// The longest caption, in characters.
+const MAX_CAPTION: usize = 2000;
+
+#[utoipa::path(
+    post,
+    operation_id = "apply_command",
+    path = "/api/commands",
+    tag = "commands",
+    security(("session" = []), ("device" = [])),
+    request_body = CommandRequest,
+    responses(
+        (status = OK, description = "The command is applied, by this request or an earlier one with the same id", body = CommandResult),
+        (status = BAD_REQUEST, description = "`invalid_request` or `invalid_caption`; nothing changed", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; nothing changed", body = ErrorBody),
+        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `no_raw` those without a RAW to show; nothing changed", body = ErrorBody),
+    )
+)]
+pub(super) async fn apply(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(request): Json<CommandRequest>,
+) -> Result<axum::Json<CommandResult>, Error> {
+    let CommandRequest { id, command } = request;
+    if id.get_version_num() != 7 {
+        return Err(Error::invalid_request("a command id is a UUIDv7"));
+    }
+    let payload = serde_json::to_string(&command).map_err(Error::internal)?;
+    let digest = Sha256::of(payload.as_bytes()).to_string();
+    let kind = kind(&command);
+    let command = normalize(command)?;
+    let user = auth.user;
+    let applied_at = OffsetDateTime::now_utc().replace_nanosecond(0).map_err(Error::internal)?;
+    let (result, derive_queued) = state
+        .change(move |tx| {
+            if let Some(applied) = db::commands::find(tx, id)? {
+                if applied.user != user || applied.payload_sha256 != digest {
+                    return Err(Error::conflict("command_conflict", "another command has this id"));
+                }
+                let result = serde_json::from_str(&applied.result).map_err(Error::internal)?;
+                return Ok((result, false));
+            }
+            let derive_queued = execute(tx, user, &command)?;
+            let result = CommandResult { id, applied_at };
+            let stored = serde_json::to_string(&result).map_err(Error::internal)?;
+            db::commands::record(tx, id, user, kind, &digest, &stored, applied_at.unix_timestamp())?;
+            Ok((result, derive_queued))
+        })
+        .await?;
+    if derive_queued {
+        state.jobs_queued();
+    }
+    Ok(axum::Json(result))
+}
+
+fn kind(command: &Command) -> &'static str {
+    match command {
+        Command::SetFavourite(_) => "setFavourite",
+        Command::SetArchived(_) => "setArchived",
+        Command::SetCaption(_) => "setCaption",
+        Command::SetDisplay(_) => "setDisplay",
+    }
+}
+
+/// Checks the command's fields and brings them into the form that is applied: repeated ids once, a caption trimmed.
+fn normalize(command: Command) -> Result<Command, Error> {
+    Ok(match command {
+        Command::SetFavourite(FavouriteChange { asset_ids, favourite }) => {
+            Command::SetFavourite(FavouriteChange { asset_ids: asset_ids_of(asset_ids)?, favourite })
+        }
+        Command::SetArchived(ArchiveChange { asset_ids, archived }) => {
+            Command::SetArchived(ArchiveChange { asset_ids: asset_ids_of(asset_ids)?, archived })
+        }
+        Command::SetCaption(CaptionChange { asset_id, caption }) => {
+            Command::SetCaption(CaptionChange { asset_id, caption: caption_of(caption.as_deref())? })
+        }
+        Command::SetDisplay(DisplayChange { asset_ids, display }) => {
+            Command::SetDisplay(DisplayChange { asset_ids: asset_ids_of(asset_ids)?, display })
+        }
+    })
+}
+
+/// 1 to [`MAX_ASSETS`] ids, each once, in the order first given.
+fn asset_ids_of(mut ids: Vec<Uuid>) -> Result<Vec<Uuid>, Error> {
+    let mut seen = HashSet::new();
+    ids.retain(|id| seen.insert(*id));
+    if ids.is_empty() || ids.len() > MAX_ASSETS {
+        return Err(Error::invalid_request("assetIds holds 1 to 1000 assets"));
+    }
+    Ok(ids)
+}
+
+/// Trimmed, without control characters but line breaks and tabs; empty is no caption.
+fn caption_of(caption: Option<&str>) -> Result<Option<String>, Error> {
+    let caption = caption.map(str::trim).filter(|caption| !caption.is_empty());
+    let Some(caption) = caption else {
+        return Ok(None);
+    };
+    if caption.chars().count() > MAX_CAPTION || caption.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+        return Err(Error::bad_request(
+            "invalid_caption",
+            "a caption has at most 2000 characters and no control characters but line breaks and tabs",
+        ));
+    }
+    Ok(Some(caption.to_owned()))
+}
+
+/// Applies a normalized command for `user`; returns whether it queued jobs.
+fn execute(tx: &Transaction<'_>, user: Uuid, command: &Command) -> Result<bool, Error> {
+    let seq = db::next_seq(tx)?;
+    match command {
+        Command::SetFavourite(FavouriteChange { asset_ids, favourite }) => {
+            db::assets::check_editable(tx, user, asset_ids)?;
+            db::assets::set_favourite(tx, asset_ids, *favourite, seq)?;
+        }
+        Command::SetArchived(ArchiveChange { asset_ids, archived }) => {
+            db::assets::check_editable(tx, user, asset_ids)?;
+            db::assets::set_archived(tx, asset_ids, *archived, seq)?;
+        }
+        Command::SetCaption(CaptionChange { asset_id, caption }) => {
+            db::assets::check_editable(tx, user, &[*asset_id])?;
+            db::assets::set_caption(tx, *asset_id, caption.as_deref(), seq)?;
+        }
+        Command::SetDisplay(DisplayChange { asset_ids, display }) => {
+            db::assets::check_editable(tx, user, asset_ids)?;
+            if *display == AssetDisplay::Raw {
+                let mut without = Vec::new();
+                for &asset in asset_ids {
+                    if !db::assets::has_raw(tx, asset)? {
+                        without.push(asset);
+                    }
+                }
+                if !without.is_empty() {
+                    return Err(Error::Assets {
+                        status: StatusCode::CONFLICT,
+                        code: "no_raw",
+                        message: "some assets have no RAW to show",
+                        asset_ids: without,
+                    });
+                }
+            }
+            let changed = db::assets::set_display(tx, asset_ids, *display, seq)?;
+            for &asset in &changed {
+                jobs::enqueue(tx, &Job::Derive(Derive { asset }), Priority::Upload)?;
+            }
+            return Ok(!changed.is_empty());
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use axum::http::{Method, StatusCode};
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    use crate::api::assets::tests::{asset, move_to};
+    use crate::api::libraries::tests::shared_with;
+    use crate::testing::{Session, TestApp, TestResponse, request};
+
+    pub(crate) async fn command_with(app: &TestApp, session: &Session, id: Uuid, command: &Value) -> TestResponse {
+        let body = json!({ "id": id, "command": command });
+        app.send(request(Method::POST, "/api/commands").session(session).json(&body)).await
+    }
+
+    /// Sends `command` under a new id and expects it to be applied.
+    pub(crate) async fn command(app: &TestApp, session: &Session, command: &Value) -> TestResponse {
+        command_with(app, session, Uuid::now_v7(), command).await
+    }
+
+    pub(crate) async fn shown(app: &TestApp, session: &Session, asset: Uuid) -> Value {
+        let response = app.send(request(Method::GET, &format!("/api/assets/{asset}")).session(session).empty()).await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+        response.json()
+    }
+
+    fn refused(response: &TestResponse) -> (StatusCode, String, Value) {
+        (response.status, response.error(), response.json()["assetIds"].clone())
+    }
+
+    #[tokio::test]
+    async fn favourites_and_captions_of_a_shared_asset_are_the_same_for_every_member() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let (first, second) = (asset(&app, &anna).await, asset(&app, &anna).await);
+        move_to(&app, &anna, &[first, second], "shared").await;
+        let changes = app.state().changes();
+        let before = *changes.borrow();
+
+        let favoured = command(
+            &app,
+            &ben,
+            &json!({ "type": "setFavourite", "assetIds": [first, second, first], "favourite": true }),
+        )
+        .await;
+        let seqs = "SELECT count(DISTINCT seq) FROM assets WHERE favourite = 1";
+        assert_eq!(app.query_i64(seqs, []).await, 1, "one command changes its assets at one sequence number");
+        let archived =
+            command(&app, &ben, &json!({ "type": "setArchived", "assetIds": [second], "archived": true })).await;
+        let captioned =
+            command(&app, &ben, &json!({ "type": "setCaption", "assetId": first, "caption": "  At the lake\n " }))
+                .await;
+
+        for response in [&favoured, &archived, &captioned] {
+            assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+        }
+        let first_shown = shown(&app, &anna, first).await;
+        let second_shown = shown(&app, &anna, second).await;
+        assert_eq!((&first_shown["favourite"], &first_shown["archived"]), (&json!(true), &json!(false)));
+        assert_eq!((&second_shown["favourite"], &second_shown["archived"]), (&json!(true), &json!(true)));
+        assert_eq!(first_shown["caption"], "At the lake");
+        assert!(*changes.borrow() > before, "the change is announced");
+    }
+
+    #[tokio::test]
+    async fn the_last_writer_wins_and_an_empty_caption_removes_it() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let id = asset(&app, &anna).await;
+
+        command(&app, &anna, &json!({ "type": "setCaption", "assetId": id, "caption": "First" })).await;
+        command(&app, &anna, &json!({ "type": "setCaption", "assetId": id, "caption": "Second" })).await;
+        assert_eq!(shown(&app, &anna, id).await["caption"], "Second");
+
+        let seq = app.query_i64("SELECT seq FROM assets", []).await;
+        command(&app, &anna, &json!({ "type": "setCaption", "assetId": id, "caption": "Second" })).await;
+        assert_eq!(
+            app.query_i64("SELECT seq FROM assets", []).await,
+            seq,
+            "an unchanged field leaves the asset as it is"
+        );
+
+        command(&app, &anna, &json!({ "type": "setCaption", "assetId": id, "caption": " \n " })).await;
+        assert_eq!(shown(&app, &anna, id).await["caption"], Value::Null);
+        command(&app, &anna, &json!({ "type": "setCaption", "assetId": id, "caption": "Third" })).await;
+        command(&app, &anna, &json!({ "type": "setCaption", "assetId": id })).await;
+        assert_eq!(shown(&app, &anna, id).await["caption"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn a_retried_command_is_applied_once_and_answers_as_before() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let asset = asset(&app, &anna).await;
+        let id = Uuid::now_v7();
+        let favour = json!({ "type": "setFavourite", "assetIds": [asset], "favourite": true });
+
+        let first = command_with(&app, &anna, id, &favour).await;
+        command(&app, &anna, &json!({ "type": "setFavourite", "assetIds": [asset], "favourite": false })).await;
+        let seq = app.query_i64("SELECT value FROM sequence", []).await;
+        let retried = command_with(&app, &anna, id, &favour).await;
+
+        assert_eq!(first.status, StatusCode::OK);
+        assert_eq!((retried.status, retried.json()), (StatusCode::OK, first.json()));
+        assert_eq!(first.json()["id"], json!(id));
+        assert_eq!(shown(&app, &anna, asset).await["favourite"], false, "the retry changed nothing");
+        assert_eq!(app.query_i64("SELECT value FROM sequence", []).await, seq);
+        assert_eq!(app.query_i64("SELECT count(*) FROM commands", []).await, 2);
+    }
+
+    #[tokio::test]
+    async fn the_same_id_with_another_command_or_from_another_user_conflicts() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let asset = asset(&app, &anna).await;
+        move_to(&app, &anna, &[asset], "shared").await;
+        let id = Uuid::now_v7();
+        let favour = json!({ "type": "setFavourite", "assetIds": [asset], "favourite": true });
+        command_with(&app, &anna, id, &favour).await;
+
+        let other =
+            command_with(&app, &anna, id, &json!({ "type": "setFavourite", "assetIds": [asset], "favourite": false }))
+                .await;
+        let reordered =
+            command_with(&app, &anna, id, &json!({ "type": "setArchived", "assetIds": [asset], "archived": true }))
+                .await;
+        let stranger = command_with(&app, &ben, id, &favour).await;
+
+        for response in [other, reordered, stranger] {
+            assert_eq!((response.status, response.error()), (StatusCode::CONFLICT, "command_conflict".to_owned()));
+        }
+        let shown = shown(&app, &anna, asset).await;
+        assert_eq!((&shown["favourite"], &shown["archived"]), (&json!(true), &json!(false)));
+    }
+
+    #[tokio::test]
+    async fn edits_of_assets_the_user_cannot_see_change_nothing() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let annas = asset(&app, &anna).await;
+        let bens = asset(&app, &ben).await;
+        let hidden = asset(&app, &anna).await;
+        app.sql("UPDATE assets SET primary_resource_id = NULL WHERE id = ?1", [hidden.to_string()]).await;
+        let unknown = Uuid::now_v7();
+        let id = Uuid::now_v7();
+        let favour = json!({ "type": "setFavourite", "assetIds": [annas, bens, hidden, unknown], "favourite": true });
+
+        let response = command_with(&app, &anna, id, &favour).await;
+        let caption = command(&app, &anna, &json!({ "type": "setCaption", "assetId": bens, "caption": "Mine" })).await;
+
+        let missing = |ids: &[Uuid]| (StatusCode::NOT_FOUND, "assets_not_found".to_owned(), json!(ids));
+        assert_eq!(refused(&response), missing(&[bens, hidden, unknown]));
+        assert_eq!(refused(&caption), missing(&[bens]));
+        assert_eq!(
+            app.query_i64("SELECT count(*) FROM assets WHERE favourite = 1 OR caption IS NOT NULL", []).await,
+            0
+        );
+        assert_eq!(app.query_i64("SELECT count(*) FROM commands", []).await, 0, "a refused command is not recorded");
+
+        let retried =
+            command_with(&app, &anna, id, &json!({ "type": "setFavourite", "assetIds": [annas], "favourite": true }))
+                .await;
+        assert_eq!(retried.status, StatusCode::OK, "a refused id may be used again");
+    }
+
+    #[tokio::test]
+    async fn a_deletion_wins_over_an_edit() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let kept = asset(&app, &anna).await;
+        let trashed = asset(&app, &anna).await;
+        app.sql(
+            "UPDATE assets SET trashed_at = 1, trashed_by = ?1 WHERE id = ?2",
+            [anna.id.clone(), trashed.to_string()],
+        )
+        .await;
+        let id = Uuid::now_v7();
+        let favour = json!({ "type": "setFavourite", "assetIds": [kept, trashed], "favourite": true });
+
+        let response = command_with(&app, &anna, id, &favour).await;
+        let caption =
+            command(&app, &anna, &json!({ "type": "setCaption", "assetId": trashed, "caption": "Late" })).await;
+        let archive =
+            command(&app, &anna, &json!({ "type": "setArchived", "assetIds": [trashed], "archived": true })).await;
+
+        let in_trash = (StatusCode::CONFLICT, "asset_trashed".to_owned(), json!([trashed]));
+        assert_eq!(refused(&response), in_trash);
+        assert_eq!(refused(&caption), in_trash);
+        assert_eq!(refused(&archive), in_trash);
+        assert_eq!(app.query_i64("SELECT count(*) FROM assets WHERE favourite = 1 OR archived = 1", []).await, 0);
+
+        app.sql("UPDATE assets SET trashed_at = NULL, trashed_by = NULL", []).await;
+        assert_eq!(command_with(&app, &anna, id, &favour).await.status, StatusCode::OK, "applied once restored");
+    }
+
+    #[tokio::test]
+    async fn the_display_switches_to_the_raw_only_where_there_is_one() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let pair = asset(&app, &anna).await;
+        let single = asset(&app, &anna).await;
+        app.sql("INSERT INTO blobs (sha256, size, created_at) VALUES (?1, 3, 0)", ["b".repeat(64)]).await;
+        app.sql(
+            "INSERT INTO resources (id, asset_id, blob_sha256, role, metadata, metadata_version, kind, camera_raw, created_at) \
+             VALUES (?1, ?2, ?3, 'alternate_photo', '{}', 1, 'image', 1, 0)",
+            [Uuid::now_v7().to_string(), pair.to_string(), "b".repeat(64)],
+        )
+        .await;
+
+        let refused_raw =
+            command(&app, &anna, &json!({ "type": "setDisplay", "assetIds": [pair, single], "display": "raw" })).await;
+        assert_eq!(refused(&refused_raw), (StatusCode::CONFLICT, "no_raw".to_owned(), json!([single])));
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs", []).await, 0);
+
+        let raw = command(&app, &anna, &json!({ "type": "setDisplay", "assetIds": [pair], "display": "raw" })).await;
+        assert_eq!(raw.status, StatusCode::OK);
+        assert_eq!(shown(&app, &anna, pair).await["display"], "raw");
+        let queued = "SELECT count(*) FROM jobs WHERE kind = 'derive' AND priority = 0 AND payload = ?1";
+        assert_eq!(
+            app.query_i64(queued, [format!(r#"{{"asset":"{pair}"}}"#)]).await,
+            1,
+            "the renditions are made again"
+        );
+
+        let processed =
+            command(&app, &anna, &json!({ "type": "setDisplay", "assetIds": [pair, single], "display": "processed" }))
+                .await;
+        assert_eq!(processed.status, StatusCode::OK);
+        assert_eq!(shown(&app, &anna, pair).await["display"], "processed");
+    }
+
+    #[tokio::test]
+    async fn rejects_malformed_commands() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let id = asset(&app, &anna).await;
+        let too_many: Vec<Uuid> = (0..1001).map(|_| Uuid::now_v7()).collect();
+        let bodies = [
+            json!({ "id": "6ba7b810-9dad-41d1-80b4-00c04fd430c8", "command": { "type": "setFavourite", "assetIds": [id], "favourite": true } }),
+            json!({ "id": "nope", "command": { "type": "setFavourite", "assetIds": [id], "favourite": true } }),
+            json!({ "command": { "type": "setFavourite", "assetIds": [id], "favourite": true } }),
+            json!({ "id": Uuid::now_v7(), "command": { "type": "setFavourite", "assetIds": [], "favourite": true } }),
+            json!({ "id": Uuid::now_v7(), "command": { "type": "setFavourite", "assetIds": too_many, "favourite": true } }),
+            json!({ "id": Uuid::now_v7(), "command": { "type": "setFavourite", "assetIds": [id] } }),
+            json!({ "id": Uuid::now_v7(), "command": { "type": "explode", "assetIds": [id] } }),
+            json!({ "id": Uuid::now_v7(), "command": { "type": "setDisplay", "assetIds": [id], "display": "jpeg" } }),
+            json!({ "id": Uuid::now_v7(), "command": { "type": "setArchived", "assetIds": [id], "archived": true }, "at": 1 }),
+        ];
+        for body in bodies {
+            let response = app.send(request(Method::POST, "/api/commands").session(&anna).json(&body)).await;
+            assert_eq!(
+                (response.status, response.error()),
+                (StatusCode::BAD_REQUEST, "invalid_request".to_owned()),
+                "{body}"
+            );
+        }
+        for caption in ["a".repeat(2001), "bell\u{7}".to_owned()] {
+            let response =
+                command(&app, &anna, &json!({ "type": "setCaption", "assetId": id, "caption": caption })).await;
+            assert_eq!((response.status, response.error()), (StatusCode::BAD_REQUEST, "invalid_caption".to_owned()));
+        }
+        let longest =
+            command(&app, &anna, &json!({ "type": "setCaption", "assetId": id, "caption": "ü".repeat(2000) })).await;
+        assert_eq!(longest.status, StatusCode::OK);
+        let repeated: Vec<Uuid> = std::iter::repeat_n(id, 1001).collect();
+        let response =
+            command(&app, &anna, &json!({ "type": "setFavourite", "assetIds": repeated, "favourite": true })).await;
+        assert_eq!(response.status, StatusCode::OK);
+        let anonymous = app
+            .send(request(Method::POST, "/api/commands").json(&json!({ "id": Uuid::now_v7(), "command": { "type": "setArchived", "assetIds": [id], "archived": true } })))
+            .await;
+        assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+    }
+}

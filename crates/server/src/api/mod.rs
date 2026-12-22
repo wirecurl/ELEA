@@ -17,6 +17,7 @@ use crate::state::AppState;
 
 mod admin;
 mod assets;
+mod commands;
 mod contribution_rules;
 mod devices;
 mod invitations;
@@ -106,6 +107,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(uploads::upload, uploads::resumable::options))
         .routes(routes!(uploads::resumable::offset, uploads::resumable::append_to, uploads::resumable::cancel))
         .routes(routes!(uploads::check::check))
+        .routes(routes!(commands::apply))
 }
 
 /// The OpenAPI document of the API.

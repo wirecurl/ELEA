@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 pub mod assets;
+pub mod commands;
 pub mod devices;
 pub mod immich;
 pub mod invitations;

@@ -742,6 +742,71 @@ pub struct UploadChecked {
     pub items: Vec<UploadCheckResult>,
 }
 
+/// A change a client asks for, under an id the client made (a UUIDv7) so that a retry is safe. Sent again with the
+/// same id and content, an applied command is not applied again and answers with its first result; the same id with
+/// other content is refused with `command_conflict`. A command that was refused changed nothing and may be sent again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CommandRequest {
+    pub id: Uuid,
+    pub command: Command,
+}
+
+/// What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all
+/// of them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:
+/// a deletion wins over an edit made at the same time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Command {
+    /// Favourites of an asset in the shared library are the same for every member.
+    SetFavourite(FavouriteChange),
+    SetArchived(ArchiveChange),
+    /// The caption of an asset in the shared library is the same for every member.
+    SetCaption(CaptionChange),
+    /// Which file of a RAW pair the assets show.
+    SetDisplay(DisplayChange),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FavouriteChange {
+    pub asset_ids: Vec<Uuid>,
+    pub favourite: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchiveChange {
+    pub asset_ids: Vec<Uuid>,
+    pub archived: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CaptionChange {
+    pub asset_id: Uuid,
+    /// At most 2000 characters after trimming, line breaks allowed; empty or left out removes the caption.
+    #[serde(default)]
+    pub caption: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DisplayChange {
+    /// To show the RAW, every asset must have one.
+    pub asset_ids: Vec<Uuid>,
+    pub display: AssetDisplay,
+}
+
+/// An applied command. A retry of the command gets the same answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandResult {
+    pub id: Uuid,
+    #[serde(with = "time::serde::rfc3339")]
+    pub applied_at: OffsetDateTime,
+}
+
 /// A wall-clock time without offset in ISO 8601 with nanoseconds, strictly: an offset is an error, not ignored.
 mod local_date_time {
     use serde::de::Error as _;
@@ -772,7 +837,9 @@ mod tests {
     use serde_json::json;
     use time::{Date, Month, PrimitiveDateTime, Time};
 
-    use super::{Capture, CaptureSource, ImmichSourceCreate, ImmichSourceUpdate};
+    use super::{
+        Capture, CaptureSource, Command, CommandRequest, FavouriteChange, ImmichSourceCreate, ImmichSourceUpdate,
+    };
 
     #[test]
     fn a_capture_time_has_no_offset_in_its_local_time() {
@@ -811,5 +878,22 @@ mod tests {
             assert!(!debug.contains("secret-value"), "{debug}");
         }
         assert!(format!("{create:?}").contains("nas:2283"));
+    }
+
+    #[test]
+    fn a_command_is_tagged_by_its_type_and_rejects_unknown_fields() {
+        let id = uuid::Uuid::now_v7();
+        let value = json!({ "id": id, "command": { "type": "setFavourite", "assetIds": [id], "favourite": true } });
+        let request: CommandRequest = serde_json::from_value(value.clone()).expect("parsed");
+
+        assert_eq!(request.command, Command::SetFavourite(FavouriteChange { asset_ids: vec![id], favourite: true }));
+        assert_eq!(serde_json::to_value(&request).expect("serialized"), value);
+        for command in [
+            json!({ "type": "setFavourite", "assetIds": [id], "favourite": true, "extra": 1 }),
+            json!({ "type": "favourite", "assetIds": [id], "favourite": true }),
+            json!({ "assetIds": [id], "favourite": true }),
+        ] {
+            assert!(serde_json::from_value::<CommandRequest>(json!({ "id": id, "command": command })).is_err());
+        }
     }
 }

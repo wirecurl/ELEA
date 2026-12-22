@@ -1524,6 +1524,94 @@
         }
       }
     },
+    "/api/commands": {
+      "post": {
+        "tags": [
+          "commands"
+        ],
+        "operationId": "apply_command",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The command is applied, by this request or an earlier one with the same id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` or `invalid_caption`; nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `no_raw` those without a RAW to show; nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/devices": {
       "get": {
         "tags": [
@@ -3366,6 +3454,26 @@
   },
   "components": {
     "schemas": {
+      "ArchiveChange": {
+        "type": "object",
+        "required": [
+          "assetIds",
+          "archived"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "Asset": {
         "type": "object",
         "description": "An asset with its files.",
@@ -3681,6 +3789,26 @@
           }
         }
       },
+      "CaptionChange": {
+        "type": "object",
+        "required": [
+          "assetId"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "caption": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "At most 2000 characters after trimming, line breaks allowed; empty or left out removes the caption."
+          }
+        },
+        "additionalProperties": false
+      },
       "Capture": {
         "type": "object",
         "description": "When an asset was taken.",
@@ -3715,6 +3843,137 @@
           "local",
           "client"
         ]
+      },
+      "Command": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FavouriteChange",
+                "description": "Favourites of an asset in the shared library are the same for every member."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setFavourite"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Favourites of an asset in the shared library are the same for every member."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ArchiveChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setArchived"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaptionChange",
+                "description": "The caption of an asset in the shared library is the same for every member."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setCaption"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "The caption of an asset in the shared library is the same for every member."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DisplayChange",
+                "description": "Which file of a RAW pair the assets show."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setDisplay"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Which file of a RAW pair the assets show."
+          }
+        ],
+        "description": "What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all\nof them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:\na deletion wins over an edit made at the same time."
+      },
+      "CommandRequest": {
+        "type": "object",
+        "description": "A change a client asks for, under an id the client made (a UUIDv7) so that a retry is safe. Sent again with the\nsame id and content, an applied command is not applied again and answers with its first result; the same id with\nother content is refused with `command_conflict`. A command that was refused changed nothing and may be sent again.",
+        "required": [
+          "id",
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "$ref": "#/components/schemas/Command"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CommandResult": {
+        "type": "object",
+        "description": "An applied command. A retry of the command gets the same answer.",
+        "required": [
+          "id",
+          "appliedAt"
+        ],
+        "properties": {
+          "appliedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       },
       "ContributionRule": {
         "type": "object",
@@ -3872,6 +4131,27 @@
           "linux"
         ]
       },
+      "DisplayChange": {
+        "type": "object",
+        "required": [
+          "assetIds",
+          "display"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "To show the RAW, every asset must have one."
+          },
+          "display": {
+            "$ref": "#/components/schemas/AssetDisplay"
+          }
+        },
+        "additionalProperties": false
+      },
       "ErrorBody": {
         "type": "object",
         "description": "The body of every error response. Clients map `error` to translated text; `message` is for logs.",
@@ -3897,6 +4177,26 @@
             "description": "An English description for logs, not shown to users."
           }
         }
+      },
+      "FavouriteChange": {
+        "type": "object",
+        "required": [
+          "assetIds",
+          "favourite"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "favourite": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "Health": {
         "type": "object",
