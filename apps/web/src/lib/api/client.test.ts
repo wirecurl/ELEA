@@ -53,6 +53,13 @@ describe('request', () => {
     expect(calls.map((call) => call.path)).toEqual(['/api/devices/a%2Fb%3Fc'])
   })
 
+  it('appends escaped query parameters', async () => {
+    const calls = mockApi({ 'GET /api/timeline?scope=shared&month=2024-05': () => json(200, []) })
+    await request('get', '/api/timeline', { query: { scope: 'shared', month: '2024-05' } })
+
+    expect(calls.map((call) => call.path)).toEqual(['/api/timeline?scope=shared&month=2024-05'])
+  })
+
   it('answers 204 with undefined', async () => {
     mockApi({ 'DELETE /api/auth/session': () => empty() })
     await expect(request('delete', '/api/auth/session')).resolves.toBeUndefined()
@@ -126,5 +133,11 @@ describe('request types', () => {
     await caught(request('get', '/api/me', { body: {} }))
     // @ts-expect-error -- the body has the wrong type
     await caught(request('patch', '/api/admin/settings', { body: { trashDays: '30' } }))
+    // @ts-expect-error -- the query parameters are missing
+    await caught(request('get', '/api/timeline/buckets'))
+    // @ts-expect-error -- the scope is not one the server knows
+    await caught(request('get', '/api/timeline/buckets', { query: { scope: 'everything' } }))
+    // @ts-expect-error -- the path takes no query parameters
+    await caught(request('get', '/api/me', { query: {} }))
   })
 })

@@ -37,24 +37,31 @@ type PathParams<O> = O extends { parameters: { path: infer Params extends Record
   ? Params
   : undefined
 
+type QueryParams<O> = O extends { parameters: { query: infer Params extends Record<string, string> } }
+  ? Params
+  : undefined
+
 /** The body of the success answer, `undefined` for 204. */
 type ResponseBody<O> = O extends { responses: infer R } ? JsonContent<R[keyof R & (200 | 201 | 204)]> : never
 
 /** A key that must be given when the operation has it, and must be left out when it has not. */
 type Field<K extends string, T> = [T] extends [undefined] ? { [_ in K]?: never } : { [_ in K]: T }
 
-type Options<O> = { signal?: AbortSignal } & Field<'params', PathParams<O>> & Field<'body', RequestBody<O>>
+type Options<O> = { signal?: AbortSignal } & Field<'params', PathParams<O>> &
+  Field<'query', QueryParams<O>> &
+  Field<'body', RequestBody<O>>
 
 interface UntypedOptions {
   params?: Record<string, string>
+  query?: Record<string, string>
   body?: unknown
   signal?: AbortSignal
 }
 
 /**
- * Calls the API at the path as the OpenAPI document spells it (`/api/devices/{id}`), filling in `params`. The body
- * and the answer have the generated types; the answer is not checked at run time, because the server serves this
- * app and both are built from the same document.
+ * Calls the API at the path as the OpenAPI document spells it (`/api/devices/{id}`), filling in `params` and
+ * appending `query`. The body and the answer have the generated types; the answer is not checked at run time,
+ * because the server serves this app and both are built from the same document.
  */
 export function request<P extends Path, M extends MethodOf<P>>(
   method: M,
@@ -64,11 +71,12 @@ export function request<P extends Path, M extends MethodOf<P>>(
     : [options: Options<Operation<P, M>>]
 ): Promise<ResponseBody<Operation<P, M>>>
 export async function request(method: Method, path: string, options: UntypedOptions = {}): Promise<unknown> {
-  const url = path.replace(/\{(\w+)\}/g, (_, name: string) => {
+  const filled = path.replace(/\{(\w+)\}/g, (_, name: string) => {
     const value = options.params?.[name]
     if (value === undefined) throw new Error(`${path}: no value for {${name}}`)
     return encodeURIComponent(value)
   })
+  const url = options.query ? `${filled}?${new URLSearchParams(options.query).toString()}` : filled
   const response = await send(method, url, options)
   if (response.status === 204) return undefined
   try {
