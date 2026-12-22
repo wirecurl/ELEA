@@ -571,16 +571,23 @@ export function TimelineGrid({
       ? focusIndex
       : firstLoaded
 
-  const current = useSyncExternalStore(subscribeScroll, () => {
-    // The oldest months cannot scroll up to the header; the end of the page stands for the oldest.
-    if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1) return buckets.length - 1
-    return Math.max(0, monthAt(grid, window.scrollY - placement.top + placement.toolbar + 1))
-  })
-  const jump = (bucket: number) => {
-    const month = grid.months[bucket]
-    if (!month) return
-    window.scrollTo({ top: bucket === 0 ? 0 : placement.top + month.rowsTop - placement.toolbar })
-  }
+  const monthAtScroll = useCallback(
+    (scroll: number) => {
+      // The oldest months cannot scroll up to the header; the end of the page stands for the oldest.
+      if (scroll + window.innerHeight >= document.documentElement.scrollHeight - 1) return buckets.length - 1
+      return Math.max(0, monthAt(grid, scroll - placement.top + placement.toolbar + 1))
+    },
+    [grid, buckets.length, placement.top, placement.toolbar],
+  )
+  const current = useSyncExternalStore(subscribeScroll, () => monthAtScroll(window.scrollY))
+  const scrollOf = useCallback(
+    (bucket: number) => {
+      const month = grid.months[bucket]
+      return month && bucket > 0 ? placement.top + month.rowsTop - placement.toolbar : 0
+    },
+    [grid, placement.top, placement.toolbar],
+  )
+  const jump = (bucket: number) => window.scrollTo({ top: scrollOf(bucket) })
   const scrubbable = buckets.length > 1 && grid.height > 2 * window.innerHeight
 
   const [headingFrom, headingTo] = metrics.sections ? [rangeFrom, rangeTo] : [0, 0]
@@ -655,9 +662,16 @@ export function TimelineGrid({
     >
       {scrubbable && (
         // In the gutter right of the grid, the page's padding and the grid's margin; on phones it reaches a little over it.
+        // It begins 12 pixels below the header, as the desktop app's does below its title bar.
         <div className="pointer-events-none absolute inset-y-0 -right-4 z-[6] w-6 md:-right-10 md:w-10">
-          <div className="pointer-events-auto sticky top-16 h-[calc(100svh-4rem)] pt-2 pb-6">
-            <TimelineScrubber buckets={buckets} current={current} onJump={jump} />
+          <div className="pointer-events-auto sticky top-16 h-[calc(100svh-4rem)] pt-3 pb-6">
+            <TimelineScrubber
+              buckets={buckets}
+              current={current}
+              onJump={jump}
+              scrollOf={scrollOf}
+              monthAt={monthAtScroll}
+            />
           </div>
         </div>
       )}

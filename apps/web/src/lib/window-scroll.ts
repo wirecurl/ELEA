@@ -10,9 +10,13 @@ const listeners = new Set<Listener>()
 const FAST_VIEWPORTS_PER_SECOND = 3
 /** Scrolling counts as stopped when no scroll event came for this long. */
 const STOP_MS = 60
+/** The page counts as moving until this long after its last scroll, as the desktop app's timeline does. */
+const LINGER_MS = 250
 
 let frame = 0
 let stopTimer: ReturnType<typeof setTimeout> | undefined
+let lingerTimer: ReturnType<typeof setTimeout> | undefined
+let moving = false
 let lastY = 0
 let lastTime = 0
 let fast = false
@@ -38,6 +42,12 @@ function tick(time: number) {
 
 function onScroll() {
   if (!frame) frame = requestAnimationFrame(tick)
+  moving = true
+  clearTimeout(lingerTimer)
+  lingerTimer = setTimeout(() => {
+    moving = false
+    notify()
+  }, LINGER_MS)
   clearTimeout(stopTimer)
   stopTimer = setTimeout(() => {
     lastTime = 0
@@ -47,7 +57,7 @@ function onScroll() {
   }, STOP_MS)
 }
 
-/** Calls `listener` at most once a frame while the page scrolls, and once when fast scrolling stops. */
+/** Calls `listener` at most once a frame while the page scrolls, and once each when fast scrolling and moving stop. */
 export function subscribeScroll(listener: Listener): () => void {
   if (listeners.size === 0) {
     lastY = window.scrollY
@@ -61,7 +71,9 @@ export function subscribeScroll(listener: Listener): () => void {
     cancelAnimationFrame(frame)
     frame = 0
     clearTimeout(stopTimer)
+    clearTimeout(lingerTimer)
     fast = false
+    moving = false
     lastTime = 0
   }
 }
@@ -71,3 +83,6 @@ export const scrollsFast = () => fast
 
 /** Down (1) or up (-1), as the page last moved. */
 export const scrollDirection = () => direction
+
+/** Whether the page has scrolled within the last quarter of a second. */
+export const scrollMoves = () => moving
