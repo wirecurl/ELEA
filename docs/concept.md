@@ -127,20 +127,28 @@ without the user unless no information can be lost.
    user's asset, and a client is shown only its user's own keys.
 3. **The same photo in a different file** (recompressed by a messenger, exported with changed
    metadata, HEIC and its compatible JPEG, a Google Takeout copy) is found by a perceptual hash of
-   the pixels together with capture time and aspect ratio; videos by duration and frame hashes.
-   Such matches are only suggested, in a review list.
-   - Pairs, members of one burst or bracket and edits of one asset are never suggested.
-   - Merging keeps the best file (most pixels, then the original format over a re-encoded one) and
-     combines the rest: favourite if either was, all albums, location and caption from whichever
-     has them. Conflicting captions or times are shown to the user before the merge.
-   - The other assets go to the trash, so a merge can be undone for 30 days.
-   - Suggestions never compare one user's personal library with another's. Within the shared
-     library every member sees them.
+   the pixels together with capture time, aspect ratio and colour; videos by duration and the hash
+   of their poster frame. Such matches are only suggested, in a review list.
+   - Pairs, members of one stack or burst, shots the camera numbered apart, edits of one asset and
+     assets a user already merged or dismissed together are never suggested.
+   - Merging keeps the best file: the shared library's over a personal copy, then most pixels, then
+     the original format (RAW, HEIC, AVIF, PNG, TIFF, MOV) over JPEG or MP4 over the rest, then more
+     metadata, the larger file, the earlier arrival. The user may pick another. The kept asset takes
+     over what the others add: favourite if any was, every album entry whose owner sees it, a
+     location and a caption or capture time it lacks. Differing captions or capture times must be
+     picked in the review; the server refuses the merge otherwise.
+   - The other assets go to the trash. Restoring them undoes the trashing, not the takeover: the
+     kept asset keeps the caption, time, location and album entries it took over.
+   - A merge names the assets the user reviewed and is refused when the group shows others by then.
+   - Suggestions compare assets within one library only, so one user's personal library is never
+     compared with another's, and within the shared library every member sees them and may merge or
+     dismiss them.
    - Search embeddings (stage 4) add candidates such as crops; they go through the same review.
 
 In the combined view, a personal asset whose file is also in the shared library is shown once, and
-the user is offered to remove the personal copy. The matching is tested against a corpus of real
-cases, false positives first: bursts, brackets and near-identical shots must never be suggested.
+the user is offered to remove the personal copy: a suggestion of its own, which only the owner sees
+and which always keeps the shared asset. The matching is tested against a generated corpus, false
+positives first: bursts, brackets, near-identical shots and edits must never be suggested.
 
 ## Storage
 
@@ -403,8 +411,19 @@ Choices made when building stage 1, with the reason for each.
   removal again, so files finished after a purge do not stay. An original goes a day after its
   last asset, so a file backup taken within a day of a database snapshot holds every original the
   snapshot refers to.
+- **Duplicate finder:** a job after each derive, and hourly for the backlog, checks assets whose
+  hash or library changed since their last check, 200 at a time. Two photos match within 4 of 64
+  hash bits when both capture times from metadata agree (UTC when both know their offset, else the
+  wall clock; to the millisecond when both have it), within 3 bits when either lacks one, never
+  when the times differ. Aspect ratios must agree within 2 %, the thumbhash colours on an 8 x 8 grid
+  within 6 of 255 on average, which keeps exposure brackets and colour edits apart; videos also by
+  duration within 200 ms. A group takes only assets that match every member, closest first, at most
+  12; an asset is in one open group. Groups are kept after a merge or dismissal, so those assets are
+  not suggested together again. A merge that changes the capture time marks it fixed, so reading
+  the files again does not undo it; a location it takes over is stored on the asset and wins over
+  the GPS in the metadata, also in an export.
 - **Maintenance** is queued hourly at backlog priority: forgetting old commands and tombstones,
-  purging the trash and removing files.
+  purging the trash, removing files and looking for duplicates.
 - **Timeline:** months by local capture date, an asset without one by when it arrived. It leaves out the trash,
   the archive and assets still missing their primary resource. A stack shows as its key photo, or its earliest shown
   asset when the key is left out. In the combined view a personal asset is left out while the shared library shows
