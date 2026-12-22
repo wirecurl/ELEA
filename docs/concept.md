@@ -253,8 +253,12 @@ Clients keep a full local store and read only from it; the server is the source 
   the import last set, or already has Immich's; a change made in Elea is never overwritten. For a
   RAW and a JPEG that became one asset, it is a favourite if either is, archived if both are, and
   takes the first description.
-- An asset that fails is recorded and tried again in the next run; the run goes on. Admins see the
-  last run's counts and error and can start a run; one source never runs twice at once.
+- The albums the account owns become albums of the user; albums others share with it stay out.
+  The import only adds to an album, each asset once, so one the user took out stays out. Its name
+  follows Immich by the same rule as the fields, and an album the user deleted is not made again.
+  An Immich album whose name Elea does not take (empty, over 100 characters) waits until it has one.
+- An asset or album that fails is recorded and tried again in the next run; the run goes on. Admins
+  see the last run's counts and error and can start a run; one source never runs twice at once.
 
 ## Accounts and access
 
