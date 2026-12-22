@@ -160,10 +160,12 @@ without the user unless no information can be lost.
    - The review compares two assets of a group on the whole screen, side by side or in one place to
      flip between, zoomed and panned together at the same spot. It loads the original once the
      screen shows more pixels than the preview and the browser decodes the format. Their fields line
-     up below: those that differ stand out, the one the keep rule decided by marks the value it
-     prefers. All of it comes from what the server already stored (metadata, resources, albums the
-     viewer sees); nothing is read from the files for it. Keys choose, merge, dismiss and step to the
-     next group.
+     up below, the place by name with its coordinates: those that differ stand out, the one the keep
+     rule decided by marks the value it prefers. The fields share the height with the photos through
+     a splitter and can be hidden; the split is kept. All of it comes from what the server already
+     stored (metadata, resources, albums the viewer sees); nothing is read from the files for it.
+     Keys choose, merge, dismiss and step to the next group, past the loaded page into the next. The
+     list and the review share what was chosen for a group.
    - Suggestions compare assets within one library only, so one user's personal library is never
      compared with another's, and within the shared library every member sees them and may merge or
      dismiss them.
