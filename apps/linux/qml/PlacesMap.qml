@@ -14,6 +14,8 @@ Item {
     // As PhotoLibrary lists them.
     property alias places: clusters.places
     readonly property bool located: clusters.region.isValid
+    // Whether the names of the places come from GeoNames, which is credited beside the map's tiles.
+    property bool fromGeoNames: false
     property bool fitted: false
 
     signal placeChosen(string city)
@@ -285,25 +287,42 @@ Item {
         }
     }
 
-    AbstractButton {
-        id: attribution
+    Row {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: 8
-        padding: 6
-        leftPadding: 10
-        rightPadding: 10
-        hoverEnabled: true
-        onClicked: Qt.openUrlExternally("https://www.openstreetmap.org/copyright")
-        contentItem: Label {
-            text: qsTr("© OpenStreetMap contributors")
+        spacing: 6
+
+        PlaceNamesCredit {
+            visible: root.fromGeoNames
+            padding: 6
+            leftPadding: 10
+            rightPadding: 10
             color: "#202020"
-            font.pixelSize: 11
-            font.underline: attribution.hovered
+            pixelSize: 11
+            background: Rectangle {
+                radius: height / 2
+                color: Qt.rgba(1, 1, 1, 0.8)
+            }
         }
-        background: Rectangle {
-            radius: height / 2
-            color: Qt.rgba(1, 1, 1, 0.8)
+
+        AbstractButton {
+            id: attribution
+            padding: 6
+            leftPadding: 10
+            rightPadding: 10
+            hoverEnabled: true
+            onClicked: Qt.openUrlExternally("https://www.openstreetmap.org/copyright")
+            contentItem: Label {
+                text: qsTr("© OpenStreetMap contributors")
+                color: "#202020"
+                font.pixelSize: 11
+                font.underline: attribution.hovered
+            }
+            background: Rectangle {
+                radius: height / 2
+                color: Qt.rgba(1, 1, 1, 0.8)
+            }
         }
     }
 }

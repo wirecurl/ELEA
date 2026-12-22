@@ -60,6 +60,7 @@ qt_add_qml_module(eleaui
         qml/AlbumsPage.qml
         qml/PeoplePage.qml
         qml/PlacesPage.qml
+        qml/PlaceNamesCredit.qml
         qml/PlacesMap.qml
         qml/RoundedImage.qml
         qml/MemoriesPage.qml

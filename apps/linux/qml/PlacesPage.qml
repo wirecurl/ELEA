@@ -7,14 +7,15 @@ CollectionPage {
     id: root
 
     readonly property bool showsMap: settings.map && map.located
+    // An Elea server names places from GeoNames, whose licence asks for credit.
+    readonly property bool fromGeoNames: Library.backend === Library.Backend.Elea
 
     title: qsTr("Places")
     subtitle: qsTr("%Ln place(s)", "", Library.places.length)
     model: Library.places
     gridVisible: !root.showsMap
     underHeader: root.showsMap ? map : null
-    emptyText: Library.backend === Library.Backend.Elea ? qsTr("%1 does not sort photos by place yet.").arg(Application.displayName)
-                                                        : qsTr("Photos with a location appear here by city.")
+    emptyText: qsTr("Photos with a location appear here by city.")
 
     tools: SegmentedControl {
         visible: map.located
@@ -39,6 +40,7 @@ CollectionPage {
         z: -1
         visible: root.showsMap
         places: Library.places
+        fromGeoNames: root.fromGeoNames
         onPlaceChosen: city => root.opened(Assets.Place, city, city)
     }
 
@@ -50,5 +52,17 @@ CollectionPage {
         caption: place.modelData.city
         detail: [place.modelData.country, qsTr("%Ln item(s)", "", place.modelData.count)].filter(part => part !== "").join("  ·  ")
         onClicked: root.opened(Assets.Place, place.modelData.city, place.modelData.city)
+    }
+
+    footer: Item {
+        width: GridView.view.width
+        height: root.fromGeoNames ? 48 : 0
+        visible: root.fromGeoNames
+
+        PlaceNamesCredit {
+            anchors.left: parent.left
+            anchors.leftMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+        }
     }
 }

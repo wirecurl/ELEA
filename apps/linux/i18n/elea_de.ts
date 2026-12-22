@@ -448,6 +448,13 @@
     </message>
 </context>
 <context>
+    <name>PlaceNamesCredit</name>
+    <message>
+        <source>Place names: GeoNames, CC BY 4.0</source>
+        <translation>Ortsnamen: GeoNames, CC BY 4.0</translation>
+    </message>
+</context>
+<context>
     <name>PlacesMap</name>
     <message numerus="yes">
         <source>%1 and %Ln more</source>
@@ -473,10 +480,6 @@
             <numerusform>%Ln Ort</numerusform>
             <numerusform>%Ln Orte</numerusform>
         </translation>
-    </message>
-    <message>
-        <source>%1 does not sort photos by place yet.</source>
-        <translation>Nach Orten ordnet %1 Fotos noch nicht.</translation>
     </message>
     <message>
         <source>Photos with a location appear here by city.</source>
