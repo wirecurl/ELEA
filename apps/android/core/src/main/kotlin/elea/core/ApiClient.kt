@@ -92,16 +92,22 @@ public class ApiClient(
         silence: Duration? = null,
         read: (Response) -> T,
     ): T {
+        val client = silence?.let { http.newBuilder().readTimeout(it).build() } ?: http
+        return client.newCall(signed(request)).answer { response ->
+            if (!response.isSuccessful) throw refusal(response).also(::notice)
+            read(response)
+        }
+    }
+
+    /** Sends requests to the server with the token, for what does its own loading, such as a video player. */
+    public val calls: Call.Factory = Call.Factory { this.http.newCall(signed(it)) }
+
+    private fun signed(request: Request): Request {
         val url = request.url
         require(url.scheme == server.scheme && url.host == server.host && url.port == server.port) {
             "the token is only for the server it was made by"
         }
-        val signed = request.newBuilder().apply { token?.let { header("Authorization", "Bearer $it") } }.build()
-        val client = silence?.let { http.newBuilder().readTimeout(it).build() } ?: http
-        return client.newCall(signed).answer { response ->
-            if (!response.isSuccessful) throw refusal(response).also(::notice)
-            read(response)
-        }
+        return request.newBuilder().apply { token?.let { header("Authorization", "Bearer $it") } }.build()
     }
 
     private fun notice(refusal: ApiException) {

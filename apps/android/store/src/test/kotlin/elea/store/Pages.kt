@@ -52,17 +52,29 @@ internal fun asset(
     durationMs: Long? = null,
     stack: Int? = null,
     createdAt: String = "2024-06-01T00:00:00Z",
+    display: String = "processed",
+    resources: List<String> = listOf(resource(number + 0x1000, sha256 = sha256)),
 ) = """
     {"id":"${id(number)}","libraryId":"$library","contributorId":"$ME","kind":"$kind","cameraPhoto":true,
-     "favourite":$favourite,"archived":$archived,"display":"processed","primaryResourceId":"${id(number + 0x1000)}",
+     "favourite":$favourite,"archived":$archived,"display":"$display","primaryResourceId":"${id(number + 0x1000)}",
      "createdAt":"$createdAt","trashedAt":${quoted(trashedAt)},"thumbhash":${quoted(thumbhash)},
      "width":${size?.first},"height":${size?.second},"durationMs":$durationMs,"stackId":${quoted(stack?.let(::id))},
      "capture":${taken?.let { """{"local":"$it","offsetSeconds":7200,"source":"offset"}""" }},
      "place":${city?.let {
     """{"id":${it.hashCode() and 0xffff},"city":"$it","countryCode":"DE","latitude":1,"longitude":2}"""
 }},
-     "resources":[{"id":"${id(number + 0x1000)}","role":"photo","sha256":"$sha256","size":10,"cameraRaw":false,
-        "createdAt":"$createdAt"}]}
+     "resources":$resources}
+    """
+
+internal fun resource(
+    number: Int,
+    role: String = "photo",
+    sha256: String = "%064x".format(number),
+    raw: Boolean = false,
+    name: String? = null,
+) = """
+    {"id":"${id(number)}","role":"$role","sha256":"$sha256","size":10,"cameraRaw":$raw,
+     "originalFilename":${quoted(name)},"mimeType":"image/jpeg","createdAt":"2024-06-01T00:00:00Z"}
     """
 
 internal fun stack(

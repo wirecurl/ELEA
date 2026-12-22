@@ -15,6 +15,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -346,4 +347,93 @@ class LibraryTest {
             assertThrows(user, IllegalArgumentException::class.java) { test(user) {} }
         }
     }
+
+    /** Syncs one asset and says its key. */
+    private suspend fun Library.with(asset: String): Long {
+        sync = { answer(page(assets = listOf(asset), users = listOf(user()), libraries = listOf(library()))) }
+        refresh()
+        return timeline(TimelineView.LIBRARY).first().key(0)
+    }
+
+    @Test
+    fun `an original is that of the file the asset shows, and is fetched once`() =
+        test { library ->
+            val files = listOf(resource(1), resource(2, "fullSizePhoto"), resource(3, "adjustmentData"))
+            val key = library.with(asset(7, resources = files))
+            val paths = CopyOnWriteArrayList<String>()
+            media = { path -> image("original").also { paths += path } }
+
+            repeat(2) { assertEquals("original", library.image(key, Rendition.ORIGINAL)?.readText()) }
+
+            assertEquals(listOf("/api/assets/${id(7)}/resources/${id(2)}/original"), paths)
+        }
+
+    @Test
+    fun `an asset tells of its changes and that it is gone`() =
+        test { library ->
+            val key = library.with(asset(1, city = "Köln"))
+            val first = library.asset(key).first()
+            assertEquals("Köln", first?.place?.city)
+            assertEquals("Anna", first?.contributor)
+            assertNull(library.asset(4711).first())
+
+            sync = { answer(page(tombstones = listOf(gone("asset", id(1))), cursor = "2")) }
+            library.refresh()
+
+            assertNull(library.asset(key).first { it == null })
+        }
+
+    @Test
+    fun `metadata comes from the server alone`() =
+        test { library ->
+            val key = library.with(asset(1))
+            media = { answer("""{"id":"x","camera":{"make":"Canon"},"location":{"latitude":1.5,"longitude":-2}}""") }
+            assertEquals(Metadata(Camera(make = "Canon"), Coordinates(1.5, -2.0)), library.metadata(key))
+
+            media = { refusal(404, "asset_not_found") }
+            assertNull(library.metadata(key))
+            media = { refusal(500, "internal") }
+            assertThrows(ApiException.Refused::class.java) { runBlocking { library.metadata(key) } }
+        }
+
+    @Test
+    fun `a video is waited for while the server makes it`() =
+        test { library ->
+            val key = library.with(asset(1, kind = "video"))
+            var asked = 0
+            var waited = 0
+            media = {
+                asked += 1
+                if (asked < 2) {
+                    MockResponse
+                        .Builder()
+                        .code(202)
+                        .addHeader("Retry-After", "1")
+                        .build()
+                } else {
+                    answer("v")
+                }
+            }
+
+            val address = library.video(key, setOf(VideoCodec.H264, VideoCodec.AAC)) { waited += 1 }
+
+            assertEquals("/api/assets/${id(1)}/video", address?.encodedPath)
+            assertEquals("h264,aac", address?.queryParameter("codecs"))
+            assertEquals(2 to 1, asked to waited)
+            library.calls.newCall(Request.Builder().url(checkNotNull(address)).build()).execute().use {
+                assertEquals("v", it.body.string())
+            }
+        }
+
+    @Test
+    fun `a video that cannot be had is no error, a server that cannot be asked is`() =
+        test { library ->
+            val key = library.with(asset(1, kind = "video"))
+            media = { refusal(404, "rendition_unavailable") }
+            assertNull(library.video(key, emptySet()))
+            assertNull(library.video(4711, emptySet()))
+
+            server.close()
+            assertThrows(ApiException.Unreachable::class.java) { runBlocking { library.video(key, emptySet()) } }
+        }
 }

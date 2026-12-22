@@ -77,6 +77,19 @@ class ApiClientTest {
         }
 
     @Test
+    fun `a player's requests carry the token, but only to the server`() {
+        answer(200, "video")
+
+        client().calls.newCall(Request.Builder().url(server.url("/api/x")).build()).execute().use {
+            assertEquals("video", it.body.string())
+        }
+
+        assertEquals("Bearer secret", server.takeRequest().headers["Authorization"])
+        val elsewhere = Request.Builder().url("http://elsewhere.test/").build()
+        assertThrows(IllegalArgumentException::class.java) { client().calls.newCall(elsewhere) }
+    }
+
+    @Test
     fun `sends no token before the sign-in`() =
         runBlocking {
             answer(200, "[]")

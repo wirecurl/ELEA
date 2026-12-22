@@ -1,0 +1,95 @@
+package elea.store
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class AssetTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private lateinit var database: Database
+
+    @Before
+    fun open() {
+        database = Database(folder.root.resolve("library.sqlite"))
+    }
+
+    @After
+    fun close() = database.close()
+
+    private fun stored(
+        asset: String,
+        libraries: List<String> = listOf(library()),
+    ): Asset? {
+        Mirror(database).apply(parsed(page(listOf(asset), libraries, listOf(user()))), sync = 1)
+        val key = database.look { it.query("SELECT key FROM assets") { row -> row.getLong(0) } }.single()
+        return database.look { readAsset(it, key) }
+    }
+
+    private fun shown(
+        display: String,
+        kind: String,
+        vararg files: String,
+    ) = stored(asset(0x1, kind = kind, display = display, resources = files.asList()))?.shown?.id
+
+    @Test
+    fun `tells when, where and by whom`() {
+        val asset = checkNotNull(stored(asset(1, city = "Köln", size = 40 to 30)))
+
+        assertEquals(CaptureSource.OFFSET to 7200, asset.source to asset.offsetSeconds)
+        assertEquals(Place("Köln", null, "DE"), asset.place)
+        assertEquals("Anna", asset.contributor)
+        assertEquals(40 to 30, asset.width to asset.height)
+        assertEquals(false, asset.isShared)
+    }
+
+    @Test
+    fun `without a time it says so`() {
+        val asset = checkNotNull(stored(asset(1, taken = null)))
+
+        assertNull(asset.source)
+        assertNull(asset.offsetSeconds)
+    }
+
+    @Test
+    fun `an asset of the shared library is, also before its library has arrived`() {
+        assertEquals(true, stored(asset(1, library = SHARED), listOf(library(SHARED, "shared")))?.isShared)
+        val early = checkNotNull(stored(asset(1, library = PERSONAL), emptyList()))
+        assertNull(early.libraryName)
+        assertEquals(false, early.isShared)
+    }
+
+    @Test
+    fun `shows an edit before the original`() {
+        assertEquals(id(2), shown("processed", "image", resource(1), resource(2, "fullSizePhoto")))
+        assertEquals(id(1), shown("processed", "video", resource(1, "video"), resource(2, "fullSizePhoto")))
+    }
+
+    @Test
+    fun `shows a RAW only when asked to`() {
+        val files = arrayOf(resource(1), resource(2, "alternatePhoto", raw = true), resource(3, "fullSizePhoto"))
+
+        assertEquals(id(3), shown("processed", "image", *files))
+        assertEquals(id(2), shown("raw", "image", *files))
+    }
+
+    @Test
+    fun `of two alike it shows the newer, and without any it knows the primary`() {
+        assertEquals(id(2), shown("processed", "image", resource(1), resource(2)))
+        assertEquals(id(0x1001), shown("processed", "image", resource(0x1001, "photoProxy"), resource(0x1002, "audio")))
+    }
+
+    @Test
+    fun `a file of a kind that only a newer app knows is told of without one`() {
+        val asset =
+            checkNotNull(stored(asset(1, resources = listOf(resource(1), resource(2, "hologram", name = "a.x")))))
+
+        assertEquals(listOf(Role.PHOTO, null), asset.resources.map { it.role })
+        assertEquals("a.x", asset.resources[1].name)
+    }
+}

@@ -8,7 +8,7 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-/** What the server makes of an asset to look at. */
+/** What there is of an asset to look at. */
 public enum class Rendition(
     internal val path: String,
 ) {
@@ -17,10 +17,13 @@ public enum class Rendition(
 
     /** A JPEG that fits 2048 pixels. */
     PREVIEW("preview"),
+
+    /** The file the asset shows, as it arrived. The phone may not be able to decode it. */
+    ORIGINAL("original"),
 }
 
 /**
- * Files the server rendered, kept in [root] up to [limit] bytes. The least recently used go first; a file's time of
+ * Files from the server, kept in [root] up to [limit] bytes. The least recently used go first; a file's time of
  * modification tells when it was last used. Android may delete them, too.
  */
 internal class MediaCache(
@@ -31,7 +34,7 @@ internal class MediaCache(
     /** What the files take, known once one was written. */
     private var used: Long? = null
 
-    /** The file of an asset's rendition in one version, if it is there. */
+    /** The file of a rendition in one version, if it is there. [id] is the asset's, for an original the file's own. */
     fun find(
         rendition: Rendition,
         id: String,

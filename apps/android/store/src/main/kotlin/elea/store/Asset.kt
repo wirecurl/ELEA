@@ -1,0 +1,190 @@
+package elea.store
+
+import androidx.sqlite.SQLiteConnection
+import kotlinx.serialization.Serializable
+
+/** Where the time a photo was taken at comes from. */
+public enum class CaptureSource(
+    internal val text: String,
+) {
+    OFFSET("offset"),
+    GPS("gps"),
+    LOCAL("local"),
+    CLIENT("client"),
+}
+
+/** What a file is to its asset. */
+public enum class Role(
+    internal val text: String,
+) {
+    PHOTO("photo"),
+    VIDEO("video"),
+    AUDIO("audio"),
+    ALTERNATE_PHOTO("alternatePhoto"),
+    FULL_SIZE_PHOTO("fullSizePhoto"),
+    FULL_SIZE_VIDEO("fullSizeVideo"),
+    PAIRED_VIDEO("pairedVideo"),
+    FULL_SIZE_PAIRED_VIDEO("fullSizePairedVideo"),
+    ADJUSTMENT_DATA("adjustmentData"),
+    ADJUSTMENT_BASE_PHOTO("adjustmentBasePhoto"),
+    ADJUSTMENT_BASE_VIDEO("adjustmentBaseVideo"),
+    ADJUSTMENT_BASE_PAIRED_VIDEO("adjustmentBasePairedVideo"),
+    PHOTO_PROXY("photoProxy"),
+    SIDECAR("sidecar"),
+}
+
+/** The nearest place to where a photo was taken. */
+public data class Place(
+    val city: String,
+    val region: String?,
+    /** ISO 3166. */
+    val countryCode: String,
+)
+
+/** A file of an asset. */
+public data class Resource(
+    val id: String,
+    /** Null for one that only a newer app knows. */
+    val role: Role?,
+    val name: String?,
+    val mimeType: String?,
+    val size: Long,
+    val isRaw: Boolean,
+    val width: Int?,
+    val height: Int?,
+)
+
+/** All there is to tell about one asset. */
+public data class Asset(
+    val key: Long,
+    val isVideo: Boolean,
+    /**
+     * The wall clock where it was taken, in milliseconds as if it were UTC. Without a [source] nothing says when that
+     * was, and this is when it was added.
+     */
+    val takenAt: Long,
+    val offsetSeconds: Int?,
+    val source: CaptureSource?,
+    val width: Int?,
+    val height: Int?,
+    val caption: String?,
+    val place: Place?,
+    val isShared: Boolean,
+    val libraryName: String?,
+    val contributor: String?,
+    /** What the asset shows. */
+    val shown: Resource,
+    val resources: List<Resource>,
+)
+
+/** What only the server knows of an asset, from the metadata of its file. */
+@Serializable
+public data class Metadata(
+    val camera: Camera? = null,
+    val location: Coordinates? = null,
+)
+
+@Serializable
+public data class Camera(
+    val make: String? = null,
+    val model: String? = null,
+    val lens: String? = null,
+)
+
+@Serializable
+public data class Coordinates(
+    val latitude: Double,
+    val longitude: Double,
+)
+
+/** What a player can decode, as the server calls it. */
+public enum class VideoCodec(
+    internal val text: String,
+) {
+    H264("h264"),
+    HEVC("hevc"),
+    VP9("vp9"),
+    AV1("av1"),
+    AAC("aac"),
+    MP3("mp3"),
+    OPUS("opus"),
+}
+
+internal fun readAsset(
+    connection: SQLiteConnection,
+    key: Long,
+): Asset? {
+    val resources =
+        connection.query(
+            """
+            SELECT id, role, original_filename, mime_type, size, camera_raw, width, height
+            FROM resources WHERE asset_key = ? ORDER BY id
+            """,
+            key,
+        ) { row ->
+            val role = row.getText(1)
+            Resource(
+                id = row.getText(0),
+                role = Role.entries.firstOrNull { it.text == role },
+                name = row.textOrNull(2),
+                mimeType = row.textOrNull(3),
+                size = row.getLong(4),
+                isRaw = row.getLong(5) == 1L,
+                width = row.intOrNull(6),
+                height = row.intOrNull(7),
+            )
+        }
+    return connection
+        .query(
+            """
+            SELECT a.is_video, a.taken_at, a.offset_seconds, a.capture_source, a.width, a.height, a.caption, a.city,
+                a.region, a.country_code, l.kind = 'shared', l.name, u.name, a.display = 'raw', a.primary_resource_id
+            FROM assets a LEFT JOIN libraries l ON l.id = a.library_id LEFT JOIN users u ON u.id = a.contributor_id
+            WHERE a.key = ?
+            """,
+            key,
+        ) { row ->
+            val isVideo = row.getLong(0) == 1L
+            val source = row.textOrNull(3)
+            val city = row.textOrNull(7)
+            val country = row.textOrNull(9)
+            Asset(
+                key = key,
+                isVideo = isVideo,
+                takenAt = row.getLong(1),
+                offsetSeconds = row.intOrNull(2),
+                source = CaptureSource.entries.firstOrNull { it.text == source },
+                width = row.intOrNull(4),
+                height = row.intOrNull(5),
+                caption = row.textOrNull(6),
+                place = if (city != null && country != null) Place(city, row.textOrNull(8), country) else null,
+                isShared = row.longOrNull(10) == 1L,
+                libraryName = row.textOrNull(11),
+                contributor = row.textOrNull(12),
+                shown = shownOf(resources, isVideo, row.getLong(13) == 1L, row.getText(14)) ?: return@query null,
+                resources = resources,
+            )
+        }.firstOrNull()
+}
+
+/** The file an asset shows, chosen as the server chooses it: its RAW, if [raw] is to show, an edit, its original. */
+private fun shownOf(
+    resources: List<Resource>,
+    isVideo: Boolean,
+    raw: Boolean,
+    primary: String,
+): Resource? {
+    val edit = if (isVideo) Role.FULL_SIZE_VIDEO else Role.FULL_SIZE_PHOTO
+    val plain = if (isVideo) Role.VIDEO else Role.PHOTO
+
+    fun rank(resource: Resource) =
+        when {
+            raw && resource.isRaw && (resource.role == Role.PHOTO || resource.role == Role.ALTERNATE_PHOTO) -> 0
+            !resource.isRaw && resource.role == edit -> 1
+            !resource.isRaw && resource.role == plain -> 2
+            resource.id == primary -> 3
+            else -> 4
+        }
+    // Of two alike the newer one, whose id is greater.
+    return resources.sortedByDescending { it.id }.minByOrNull(::rank)
+}

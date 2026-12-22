@@ -1,5 +1,6 @@
 package elea.store
 
+import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteException
 import elea.core.ApiClient
 import elea.core.ApiException
@@ -15,8 +16,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.update
@@ -28,11 +31,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.HttpUrl
 import okhttp3.Request
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
@@ -101,6 +108,13 @@ public class Library private constructor(
                 delay(maxOf(LEAST_PAUSE, started.elapsedNow() * 2))
             }.flowOn(Dispatchers.IO)
 
+    /** The asset with this key, and again whenever something about it changed; null while the store has none. */
+    public fun asset(key: Long): Flow<Asset?> =
+        revision
+            .map { database.look { connection -> readAsset(connection, key) } }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
+
     /**
      * The file with a rendition of an asset, fetched when the phone does not have it and [fetch] allows; null when
      * there is none, such as before the server made it. Fails with an [ApiException] when the server cannot be asked.
@@ -111,33 +125,108 @@ public class Library private constructor(
         fetch: Boolean = true,
     ): File? =
         withContext(Dispatchers.IO) {
-            val (id, version) =
-                database.look { connection ->
-                    connection
-                        .query("SELECT id, thumbhash FROM assets WHERE key = ?", key) {
-                            it.getText(0) to versionOf(if (it.isNull(1)) ByteArray(0) else it.getBlob(1))
-                        }.firstOrNull()
-                } ?: return@withContext null
-            media.find(rendition, id, version) ?: if (fetch) fetch(rendition, id, version) else null
+            val wanted = database.look { wantedFile(it, key, rendition) } ?: return@withContext null
+            media.find(rendition, wanted.id, wanted.version) ?: if (fetch) fetch(rendition, wanted) else null
         }
+
+    /** What to ask the server for, and the name to keep it under. */
+    private class WantedFile(
+        val path: String,
+        val id: String,
+        val version: Int,
+    )
+
+    private fun wantedFile(
+        connection: SQLiteConnection,
+        key: Long,
+        rendition: Rendition,
+    ): WantedFile? {
+        val (id, thumbhash) =
+            connection
+                .query("SELECT id, thumbhash FROM assets WHERE key = ?", key) {
+                    it.getText(0) to if (it.isNull(1)) ByteArray(0) else it.getBlob(1)
+                }.firstOrNull() ?: return null
+        if (rendition != Rendition.ORIGINAL) {
+            return WantedFile("api/assets/$id/${rendition.path}", id, versionOf(thumbhash))
+        }
+        // An original never changes.
+        val file = readAsset(connection, key)?.shown?.id ?: return null
+        return WantedFile("api/assets/$id/resources/$file/${rendition.path}", file, version = 0)
+    }
 
     private suspend fun fetch(
         rendition: Rendition,
-        id: String,
-        version: Int,
+        wanted: WantedFile,
     ): File? {
-        val request = Request.Builder().url(api.url("api/assets/$id/${rendition.path}")).build()
-        return try {
+        val request = Request.Builder().url(api.url(wanted.path)).build()
+        return unlessMissing {
             api.exchange(request) { response ->
                 // What a hotel's sign-in page answers must not be kept as the photo.
                 if (response.body.contentType()?.type != "image") throw ApiException.Unexpected(response.code)
-                media.write(rendition, id, version, response.body.source())
+                media.write(rendition, wanted.id, wanted.version, response.body.source())
             }
+        }
+    }
+
+    /** What [ask] gets for something the user opened; null when the server says there is no such thing. */
+    private suspend fun <T : Any> unlessMissing(ask: suspend () -> T): T? =
+        try {
+            ask()
         } catch (e: ApiException.Refused) {
             if (e.code == "unauthenticated") report(e)
             if (e.status == 404) null else throw e
         }
+
+    /** Asks the server for what the files of an asset say beyond what is synced; null when it has no such asset. */
+    public suspend fun metadata(key: Long): Metadata? {
+        val id = idOf(key) ?: return null
+        return unlessMissing { api.get<Metadata>("api/assets/$id") }
     }
+
+    /**
+     * The address a video plays from, by a player that loads through [calls] and decodes [codecs]; null when there is
+     * nothing to play. The server may have to make a video for the player first: this waits for it, after
+     * [onPreparing]. Fails with an [ApiException] when the server cannot be asked or does not finish.
+     */
+    public suspend fun video(
+        key: Long,
+        codecs: Set<VideoCodec>,
+        onPreparing: () -> Unit = {},
+    ): HttpUrl? {
+        val id = idOf(key) ?: return null
+        val address = api.url("api/assets/$id/video", mapOf("codecs" to codecs.joinToString(",") { it.text }))
+        val request =
+            Request
+                .Builder()
+                .url(address)
+                .header("Range", "bytes=0-0")
+                .build()
+        val started = TimeSource.Monotonic.markNow()
+        while (true) {
+            val pause =
+                unlessMissing {
+                    api.exchange(request) { response ->
+                        if (response.code != 202) return@exchange Duration.ZERO
+                        val seconds = response.header("Retry-After")?.toLongOrNull() ?: 0
+                        seconds.coerceIn(1, 30).seconds
+                    }
+                } ?: return null
+            if (pause == Duration.ZERO) return address
+            if (started.elapsedNow() > LONGEST_TRANSCODE) throw ApiException.Unexpected(202)
+            onPreparing()
+            delay(pause)
+        }
+    }
+
+    /** Sends the requests of a video player, signed in as the user. */
+    public val calls: Call.Factory get() = api.calls
+
+    private suspend fun idOf(key: Long): String? =
+        withContext(Dispatchers.IO) {
+            database
+                .look { it.query("SELECT id FROM assets WHERE key = ?", key) { row -> row.getText(0) } }
+                .firstOrNull()
+        }
 
     /**
      * Changes the assets with these keys: at once in the store, and on the server as soon as it can be reached, in the
@@ -335,6 +424,7 @@ public class Library private constructor(
 
         /** A stream that stayed open this long worked, so the next try waits no longer than after the first failure. */
         private val HEALTHY = 60.seconds
+        private val LONGEST_TRANSCODE = 10.minutes
 
         /**
          * Opens what the phone keeps for the user [userId], in a directory of their own below [files], and below
