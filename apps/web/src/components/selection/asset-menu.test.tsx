@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Album } from '@/lib/api/schema.gen'
@@ -6,6 +6,7 @@ import { ASSETS_TYPE } from '@/lib/asset-drag'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandOf, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
+import { FakeEventSource } from '@/test/event-source'
 import { bucket, detail, entry, personal, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
@@ -107,6 +108,27 @@ describe('the context menu of a tile', () => {
     await user.click(await item(m.menu_trash()))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.action_trash() }))
     await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'trash', assetIds: ['a'] }]))
+  })
+
+  it('trashes the asset the dialog named even when a live update took it from the view meanwhile', async () => {
+    let shown = june
+    const calls = gridApi({
+      'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', shown.length)]),
+      'GET /api/timeline?scope=all&month=2024-06': () => json(200, shown),
+    })
+    const { user } = await ready()
+    act(() => FakeEventSource.opened[0]?.change(1))
+
+    await rightClick(user, tile('b'))
+    await user.click(await item(m.menu_trash()))
+    const dialog = await screen.findByRole('alertdialog')
+    shown = june.filter((asset) => asset.id !== 'b')
+    act(() => FakeEventSource.opened[0]?.change(2))
+    await waitFor(() => expect(document.querySelector('[data-asset-id="b"]')).toBeNull())
+
+    expect(within(dialog).getByText(m.trash_confirm_title({ count: 1, shown: '1' }))).toBeTruthy()
+    await user.click(within(dialog).getByRole('button', { name: m.action_trash() }))
+    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'trash', assetIds: ['b'] }]))
   })
 
   it('adds to an album from the submenu, and opens the asset', async () => {

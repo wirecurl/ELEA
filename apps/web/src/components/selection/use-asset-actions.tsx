@@ -46,17 +46,16 @@ export function useAssetActions({
   const command = useBatchedCommand()
   const albums = useAddToAlbum()
   const [album, setAlbum] = useState<{ open: boolean; create: boolean }>({ open: false, create: false })
-  const [trashOpen, setTrashOpen] = useState(false)
+  // The assets the trash dialog asks about, kept while it is open even if a live update takes them from the view.
+  const [trash, setTrash] = useState<{ open: boolean; assets: readonly ActionAsset[] }>({ open: false, assets: [] })
   const ids = assets.map((asset) => asset.id)
   const count = assets.length
   const standsForStack = (asset: ActionAsset) => stacks !== undefined && asset.stack != null && asset.stack.size > 1
-  const hasStacks = assets.some(standsForStack)
-  const withStacksCount = assets.reduce((sum, asset) => sum + (standsForStack(asset) ? (asset.stack?.size ?? 1) : 1), 0)
-  /** The selection with every asset of the stacks it stands for, as the view shows them now. */
-  const withStacks = async (): Promise<string[]> => {
-    if (!stacks || !hasStacks) return ids
+  /** The assets with every asset of the stacks they stand for, as the view shows them now. */
+  const withStacks = async (list: readonly ActionAsset[]): Promise<string[]> => {
+    if (!stacks || !list.some(standsForStack)) return list.map((asset) => asset.id)
     const expanded = await Promise.all(
-      assets.map(async (asset) =>
+      list.map(async (asset) =>
         asset.stack && standsForStack(asset)
           ? (await queryClient.fetchQuery(timelineStackQuery(stacks, asset.stack.id))).assets.map((member) => member.id)
           : [asset.id],
@@ -64,14 +63,28 @@ export function useAssetActions({
     )
     return [...new Set(expanded.flat())]
   }
+  const trashConfirmation = (list: readonly ActionAsset[]) => {
+    const total = list.reduce((sum, asset) => sum + (standsForStack(asset) ? (asset.stack?.size ?? 1) : 1), 0)
+    const inShared =
+      access?.sharedLibraryId !== undefined && list.some((asset) => asset.libraryId === access.sharedLibraryId)
+    return {
+      title: m.trash_confirm_title({ count: total, shown: formatCount(total) }),
+      description: [
+        list.some(standsForStack) && m.trash_confirm_stacks(),
+        inShared ? m.trash_confirm_shared() : m.trash_confirm_personal(),
+      ]
+        .filter(Boolean)
+        .join(' '),
+      confirm: m.action_trash(),
+      destructive: true,
+    }
+  }
   const allFavourites = count > 0 && assets.every((asset) => asset.favourite)
   const allArchived = count > 0 && assets.every((asset) => asset.archived)
-  const inShared =
-    access?.sharedLibraryId !== undefined && assets.some((asset) => asset.libraryId === access.sharedLibraryId)
 
   const move = useMutation({
     mutationFn: async (target: LibraryKind) => {
-      const assetIds = await withStacks()
+      const assetIds = await withStacks(assets)
       const result = await sendInBatches(assetIds, (batch) =>
         moveAssets({ assetIds: batch, target }).catch((error: unknown) => {
           toastError(error)
@@ -100,9 +113,9 @@ export function useAssetActions({
   })
   /** Sends a command for the selection with its stacks, once their assets are known. */
   const [expanding, setExpanding] = useState(false)
-  const forStacks = (send: (assetIds: string[]) => Promise<unknown>) => {
+  const forStacks = (list: readonly ActionAsset[], send: (assetIds: string[]) => Promise<unknown>) => {
     setExpanding(true)
-    withStacks()
+    withStacks(list)
       .then(send, toastError)
       .finally(() => setExpanding(false))
   }
@@ -117,7 +130,7 @@ export function useAssetActions({
     },
     toggleArchived: () => {
       const archived = !allArchived
-      forStacks(async (assetIds) => {
+      forStacks(assets, async (assetIds) => {
         const { failed } = await command.send(assetIds, (batch) => ({ type: 'setArchived', assetIds: batch, archived }))
         if (failed.length === 0) onDone('archived')
       })
@@ -129,7 +142,7 @@ export function useAssetActions({
       if (failed.length === 0) onDone('added')
     },
     askTrash: () => {
-      if (count > 0) setTrashOpen(true)
+      if (count > 0) setTrash({ open: true, assets })
     },
     /** Moving between the libraries, when the user has a shared one. */
     move:
@@ -153,27 +166,17 @@ export function useAssetActions({
           onAdded={() => onDone('added')}
         />
         <ConfirmDialog
-          open={trashOpen}
-          onOpenChange={setTrashOpen}
+          open={trash.open}
+          onOpenChange={(open) => setTrash((current) => ({ ...current, open }))}
           pending={command.pending || expanding}
           onConfirm={() =>
-            forStacks(async (assetIds) => {
+            forStacks(trash.assets, async (assetIds) => {
               const { done, failed } = await command.send(assetIds, (batch) => ({ type: 'trash', assetIds: batch }))
-              if (done.length > 0) setTrashOpen(false)
+              if (done.length > 0) setTrash((current) => ({ ...current, open: false }))
               if (failed.length === 0) onDone('trashed')
             })
           }
-          confirmation={{
-            title: m.trash_confirm_title({ count: withStacksCount, shown: formatCount(withStacksCount) }),
-            description: [
-              hasStacks && m.trash_confirm_stacks(),
-              inShared ? m.trash_confirm_shared() : m.trash_confirm_personal(),
-            ]
-              .filter(Boolean)
-              .join(' '),
-            confirm: m.action_trash(),
-            destructive: true,
-          }}
+          confirmation={trashConfirmation(trash.assets)}
         />
       </>
     ),
