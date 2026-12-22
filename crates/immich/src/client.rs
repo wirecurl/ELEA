@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use jiff::civil::Date;
@@ -5,7 +6,7 @@ use reqwest::{Method, RequestBuilder, Response, StatusCode, redirect};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use url::Url;
+use url::{Host, Url};
 
 use crate::Error;
 use crate::model::{
@@ -35,6 +36,16 @@ impl Client {
     /// `base` comes from [`crate::parse_server_address`].
     pub fn new(base: Url, key: ApiKey, access: Access) -> Result<Self, Error> {
         Self::build(base, key, access, reqwest::Client::builder())
+    }
+
+    /// Like [`Client::new`], but connects only to `addresses`, which the caller resolved the host to and checked; a
+    /// later DNS answer cannot point the client elsewhere. No proxy is used, since it would resolve the host itself.
+    pub fn pinned(base: Url, key: ApiKey, access: Access, addresses: &[SocketAddr]) -> Result<Self, Error> {
+        let mut builder = reqwest::Client::builder().no_proxy();
+        if let Some(Host::Domain(domain)) = base.host() {
+            builder = builder.resolve_to_addrs(domain, addresses);
+        }
+        Self::build(base, key, access, builder)
     }
 
     fn build(base: Url, key: ApiKey, access: Access, builder: reqwest::ClientBuilder) -> Result<Self, Error> {

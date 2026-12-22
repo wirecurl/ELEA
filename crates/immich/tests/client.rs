@@ -382,3 +382,21 @@ async fn rejects_a_page_that_does_not_say_where_to_go_on() {
     let result = client(&server, Access::ReadOnly).assets_page(1).await;
     assert!(matches!(result, Err(Error::Malformed(_))));
 }
+
+#[tokio::test]
+async fn a_pinned_client_connects_to_the_given_address_whatever_the_name() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/server/version"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "major": 3, "minor": 4, "patch": 2 })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let address = *server.address();
+    let base = url::Url::parse(&format!("http://photos.invalid:{}/", address.port())).expect("URL");
+
+    let pinned =
+        Client::pinned(base.clone(), ApiKey::new("k").expect("key"), Access::ReadOnly, &[address]).expect("client");
+    assert!(pinned.version().await.is_ok(), "the name is never looked up");
+    let unpinned = Client::new(base, ApiKey::new("k").expect("key"), Access::ReadOnly).expect("client");
+    assert!(matches!(unpinned.version().await, Err(Error::Network(_))));
+}
