@@ -263,6 +263,21 @@ Clients keep a full local store and read only from it; the server is the source 
 - Work runs from a persistent job table, so a restart resumes where it stopped. Uploads and
   thumbnails for what a user just added come first, then the backlog.
 
+## Editing
+
+Planned for stage 5: simple, non-destructive editing with looks.
+
+- An edit never touches the original. It is a list of settings kept with the asset and mirrored like its other
+  fields: crop and rotation, exposure, contrast, white balance, saturation and a look. Changing or removing it is
+  always possible.
+- The server renders the edited version as derived files, and every client shows it. A download offers the original
+  or the edited version. In the shared library an edit is the same for every member, like favourites and captions.
+- Looks are 3D LUTs in the open `.cube` format: a curated built-in set, and LUTs users import. Lightroom presets
+  (`.xmp`) are imported as far as their settings map (basic tone, tone curve, HSL, colour grading); Adobe's profiles
+  and processing are not open, so the result comes close but is not identical.
+- The web app previews an edit live in the browser. The server's rendering is the reference, and a test keeps both
+  within a set tolerance.
+
 ## Import from Immich
 
 - Uses the Immich client from the desktop app (`crates/immich`) with a read-only account, so its
@@ -644,6 +659,7 @@ not put the clients under the AGPL.
    longer needed for backups.
 4. **Search and faces:** CLIP and face recognition through ONNX Runtime, memories. Places from an offline
    geocoding dataset are done.
+5. **Editing:** non-destructive adjustments and looks from LUTs and Lightroom presets (see Editing).
 
 ## Open questions
 
