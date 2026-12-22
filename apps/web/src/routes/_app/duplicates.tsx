@@ -1,7 +1,12 @@
+import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { CopyIcon } from 'lucide-react'
 
+import { DuplicateGroup } from '@/components/duplicates/duplicate-group'
+import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
+import { Skeleton } from '@/components/ui/skeleton'
+import { duplicatesQuery } from '@/lib/api/endpoints'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/duplicates')({
@@ -10,11 +15,38 @@ export const Route = createFileRoute('/_app/duplicates')({
 })
 
 function Duplicates() {
+  const duplicates = useQuery(duplicatesQuery)
+
+  if (duplicates.isPending) {
+    return (
+      <div className="flex w-full max-w-5xl flex-col gap-6 pt-2">
+        <Skeleton className="h-96 rounded-4xl" />
+      </div>
+    )
+  }
+  if (duplicates.isError) {
+    return (
+      <div className="w-full max-w-5xl pt-2">
+        <LoadError error={duplicates.error} onRetry={() => void duplicates.refetch()} />
+      </div>
+    )
+  }
+  const { groups, hasMore, trashDays } = duplicates.data
+  if (groups.length === 0) {
+    return (
+      <PagePlaceholder
+        icon={CopyIcon}
+        title={m.duplicates_empty_title()}
+        description={m.duplicates_empty_description()}
+      />
+    )
+  }
   return (
-    <PagePlaceholder
-      icon={CopyIcon}
-      title={m.duplicates_empty_title()}
-      description={m.duplicates_empty_description()}
-    />
+    <div className="flex w-full max-w-5xl flex-col gap-6 pt-2">
+      {groups.map((group) => (
+        <DuplicateGroup key={group.id} group={group} trashDays={trashDays} />
+      ))}
+      {hasMore && <p className="text-center text-sm text-muted-foreground">{m.duplicates_more()}</p>}
+    </div>
   )
 }

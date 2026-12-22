@@ -30,6 +30,7 @@ describe('app shell', () => {
       'GET /api/me': () => json(200, admin),
       'GET /api/libraries': () => json(200, []),
       'GET /api/timeline/buckets?scope=all': () => json(200, []),
+      'GET /api/duplicates': () => json(200, { groups: [], hasMore: false, trashDays: 30 }),
     })
     renderApp(path)
 

@@ -1,7 +1,10 @@
 import { queryOptions } from '@tanstack/react-query'
 
+import { uuidv7 } from '@/lib/uuid'
+
 import { request } from './client'
 import type {
+  Command,
   ImmichSourceCreate,
   ImmichSourceUpdate,
   InvitationAccept,
@@ -146,3 +149,14 @@ export const originalUrl = (id: string, resourceId: string) =>
  * `codecs`, else as a transcode. Answers 202 while the transcode is being made.
  */
 export const videoUrl = (id: string, codecs: readonly string[]) => `${assetPath(id)}/video?codecs=${codecs.join(',')}`
+
+export const duplicatesQuery = queryOptions({
+  queryKey: ['duplicates'],
+  queryFn: ({ signal }) => request('get', '/api/duplicates', { signal }),
+})
+
+/** Its assets are not suggested together again, for everyone who sees the group. */
+export const dismissDuplicates = (id: string) => request('post', '/api/duplicates/{id}/dismiss', { params: { id } })
+
+/** Applies a change under a new command id. */
+export const applyCommand = (command: Command) => request('post', '/api/commands', { body: { id: uuidv7(), command } })
