@@ -2,10 +2,19 @@ import { cleanup, configure } from '@testing-library/react'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, vi } from 'vitest'
 
+import { takeUnanswered } from './api'
 import { FakeEventSource } from './event-source'
 
 // Routes load their code on first visit, which takes over a second while the whole check runs at once.
 configure({ asyncUtilTimeout: 5000 })
+
+// A request no handler answers only puts its query in an error state, which a test need not look at. Hooks run
+// last to first, so this one runs after the others, which still clean up when it fails.
+beforeEach(() => void takeUnanswered())
+afterEach(() => {
+  const unanswered = [...new Set(takeUnanswered())]
+  if (unanswered.length > 0) throw new Error(`requests without a handler:\n${unanswered.join('\n')}`)
+})
 
 // Testing Library only cleans up by itself when Vitest's globals are on.
 afterEach(cleanup)

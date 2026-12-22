@@ -17,6 +17,15 @@ export const empty = (status = 204) => new Response(null, { status })
 
 export const apiError = (status: number, error: string) => json(status, { error, message: `test: ${error}` })
 
+let unanswered: string[] = []
+
+/** The requests no handler answered since the last call, which `setup.ts` fails the test with. */
+export function takeUnanswered(): string[] {
+  const taken = unanswered
+  unanswered = []
+  return taken
+}
+
 /**
  * Replaces `fetch` with handlers keyed by `METHOD /path`, a fresh answer per call. Calls without a
  * handler fail the test. Returns the calls made, in order.
@@ -32,7 +41,10 @@ export function mockApi(handlers: Record<string, Handler>): ApiCall[] {
       const call = { method, path, body }
       calls.push(call)
       const handler = handlers[`${method} ${path}`]
-      if (!handler) throw new Error(`unexpected request: ${method} ${path}`)
+      if (!handler) {
+        unanswered.push(`${method} ${path}`)
+        throw new Error(`unexpected request: ${method} ${path}`)
+      }
       return handler(call)
     }),
   )
