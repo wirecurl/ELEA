@@ -655,7 +655,7 @@ pub fn merge(conn: &Connection, user: Uuid, merge: &DuplicateMerge, now: i64) ->
         && let Some(location) = members.iter().find_map(|m| m.location)
     {
         conn.execute(
-            "UPDATE assets SET latitude = ?1, longitude = ?2, altitude = ?3, seq = ?4 WHERE id = ?5",
+            "UPDATE assets SET latitude = ?1, longitude = ?2, altitude = ?3, place_checked = 0, seq = ?4 WHERE id = ?5",
             (location.latitude, location.longitude, location.altitude, super::next_seq(conn)?, kept.to_string()),
         )?;
     }

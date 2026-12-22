@@ -237,7 +237,12 @@ fn execute(tx: &Transaction<'_>, user: Uuid, command: &Command, now: i64) -> Res
             db::albums::check_owned(tx, user, *album_id)?;
             db::albums::remove(tx, user, *album_id, asset_ids, now)?;
         }
-        Command::MergeDuplicates(merge) => db::duplicates::merge(tx, user, merge, now)?,
+        Command::MergeDuplicates(merge) => {
+            db::duplicates::merge(tx, user, merge, now)?;
+            // A location the kept asset took over gives it a place.
+            jobs::enqueue(tx, &Job::FindPlaces, Priority::Upload)?;
+            return Ok(true);
+        }
         Command::SetStackKey(StackKeyChange { asset_id }) => {
             db::assets::check_editable(tx, user, &[*asset_id])?;
             if !db::stacks::set_key(tx, *asset_id)? {

@@ -1513,6 +1513,7 @@ export interface components {
             /** Format: uuid */
             libraryId: string;
             location?: components["schemas"]["Coordinates"] | null;
+            place?: components["schemas"]["Place"] | null;
             /**
              * Format: uuid
              * @description The resource the asset is shown from when nothing else is chosen.
@@ -1611,6 +1612,7 @@ export interface components {
             kind: components["schemas"]["AssetKind"];
             /** Format: uuid */
             libraryId: string;
+            place?: components["schemas"]["Place"] | null;
             /** Format: uuid */
             primaryResourceId: string;
             /** @description Oldest first. */
@@ -2429,6 +2431,27 @@ export interface components {
         PasswordConfirmation: {
             password: string;
         };
+        /** @description The populated place nearest to where an asset was taken, as the server's offline extract of GeoNames names it. */
+        Place: {
+            /** @description The city, town or village. */
+            city: string;
+            /** @description ISO 3166-1 alpha-2, such as `DE`; GeoNames adds `XK` for Kosovo. */
+            countryCode: string;
+            /**
+             * Format: int32
+             * @description The place's GeoNames id.
+             */
+            id: number;
+            /**
+             * Format: double
+             * @description Where the place lies, in WGS 84 degrees.
+             */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            /** @description The first-level division of the country, such as a state or province. */
+            region?: string | null;
+        };
         /** @description The album a link shows. */
         PublicAlbum: {
             /** @description The originals may be downloaded. */
@@ -2934,6 +2957,7 @@ export type PasskeyUpdate = components['schemas']['PasskeyUpdate'];
 export type PasskeyUser = components['schemas']['PasskeyUser'];
 export type PasswordChange = components['schemas']['PasswordChange'];
 export type PasswordConfirmation = components['schemas']['PasswordConfirmation'];
+export type Place = components['schemas']['Place'];
 export type PublicAlbum = components['schemas']['PublicAlbum'];
 export type PublicAsset = components['schemas']['PublicAsset'];
 export type PublicAssetPage = components['schemas']['PublicAssetPage'];

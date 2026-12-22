@@ -22,6 +22,7 @@ pub mod nightly;
 pub mod notices;
 pub mod oidc;
 pub mod passkeys;
+pub mod places;
 pub mod removals;
 pub mod resources;
 pub mod rules;

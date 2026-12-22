@@ -153,6 +153,7 @@ fn finish(conn: &Connection, incoming: &Incoming, asset: Uuid, outcome: Outcome)
         }
         if refreshed.visible && incoming.resource.media.is_some() {
             jobs::enqueue(conn, &Job::Derive(Derive { asset }), incoming.priority)?;
+            jobs::enqueue(conn, &Job::FindPlaces, incoming.priority)?;
             derive_queued = true;
         }
     }

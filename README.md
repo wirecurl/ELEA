@@ -156,3 +156,9 @@ Backups, and restoring from them: [docs/backup.md](docs/backup.md).
 
 The server (`crates/server`) is licensed under the GNU AGPL 3.0, everything else under the GNU GPL 3.0. The texts
 are in [LICENSES](LICENSES).
+
+The places the server names photos after come from [GeoNames](https://www.geonames.org), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). `crates/server/data/places.bin` holds its populated places
+of 500 or more people (`cities500`) with their first-level regions (`admin1CodesASCII`), as downloaded on 2026-12-22
+from `https://download.geonames.org/export/dump/`, without sections of cities and places that no longer exist;
+`scripts/places-dataset.py` builds it again from the current dump.

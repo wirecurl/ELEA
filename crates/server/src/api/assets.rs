@@ -644,6 +644,7 @@ pub(crate) mod tests {
                 "capture": { "local": "2024-05-01T12:34:56.500000000", "offsetSeconds": 7200, "source": "offset" },
                 "camera": null,
                 "location": null,
+                "place": null,
                 "width": 4032,
                 "height": 3024,
                 "durationMs": null,

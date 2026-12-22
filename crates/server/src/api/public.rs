@@ -419,12 +419,19 @@ mod tests {
         std::fs::write(&path, b"jpeg bytes").expect("rendition");
     }
 
-    /// An asset of `session` captured at `seconds` local time.
+    /// An asset of `session` captured at `seconds` local time, with a place.
     async fn taken(app: &TestApp, session: &Session, seconds: i64) -> Uuid {
         let id = asset(app, session).await;
         app.sql(
+            "INSERT INTO places (id, city, region, country, latitude, longitude) \
+             VALUES (1, 'Secret Town', 'Secret Region', 'CH', 47.5, 7.5) ON CONFLICT DO NOTHING",
+            [],
+        )
+        .await;
+        app.sql(
             "UPDATE assets SET captured_local = ?1, captured_nanos = 0, captured_offset = 3600, capture_source = 'gps', \
-             caption = 'Secret caption', latitude = 47.5, longitude = 7.5, width = 4, height = 3 WHERE id = ?2",
+             caption = 'Secret caption', latitude = 47.5, longitude = 7.5, place_id = 1, place_checked = 1, width = 4, \
+             height = 3 WHERE id = ?2",
             (seconds, id.to_string()),
         )
         .await;
@@ -456,7 +463,7 @@ mod tests {
         );
         assert_eq!(first["capturedLocal"], "2001-09-09T01:46:40.000000000");
         let body = String::from_utf8_lossy(&shown.body).into_owned() + &page.to_string();
-        for private in ["Secret caption", "47.5", &anna.id, "3600"] {
+        for private in ["Secret caption", "Secret Town", "Secret Region", "47.5", &anna.id, "3600"] {
             assert!(!body.contains(private), "{private} shows");
         }
         let paged = get(&app, &format!("/api/public/links/{token}/assets?limit=1&offset=1")).await.json();

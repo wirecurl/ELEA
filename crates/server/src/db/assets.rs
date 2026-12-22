@@ -5,7 +5,7 @@ use base64ct::{Base64, Encoding};
 use elea_media::MediaKind;
 use elea_protocol::{
     Asset, AssetDisplay, AssetKind, AssetResource, AssetSummary, Camera, Capture, CaptureSource, Coordinates,
-    LibraryMember,
+    LibraryMember, Place,
 };
 use rusqlite::types::{ToSql, Type};
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -16,6 +16,15 @@ use time::{OffsetDateTime, PrimitiveDateTime};
 use super::{next_seq, time, unsigned, uuid};
 use crate::error::Error;
 use crate::storage::Sha256;
+
+/// The columns of asset `a` that [`place`] reads, from subqueries, so any query of assets can add them.
+macro_rules! place_columns {
+    () => {
+        "a.place_id, (SELECT city FROM places WHERE id = a.place_id), \
+         (SELECT region FROM places WHERE id = a.place_id), (SELECT country FROM places WHERE id = a.place_id), \
+         (SELECT latitude FROM places WHERE id = a.place_id), (SELECT longitude FROM places WHERE id = a.place_id)"
+    };
+}
 
 /// Creates an empty asset; [`refresh`] fills it from its resources.
 pub fn create(
@@ -52,7 +61,7 @@ pub struct Refreshed {
 }
 
 /// Picks the asset's primary resource and takes the asset's fields from it, or from its first media resource while
-/// the primary one is missing.
+/// the primary one is missing. A new primary resource leaves the asset's place to be looked up again.
 ///
 /// The primary resource is the asset's photo, else its video; among several, a processed photo before a RAW, then
 /// the earliest. Without a capture time in the metadata, the client's creation time stands in, marked `client`.
@@ -80,6 +89,7 @@ pub fn refresh(conn: &Connection, asset: Uuid) -> rusqlite::Result<Refreshed> {
     };
     conn.execute(
         "UPDATE assets SET primary_resource_id = ?2, kind = coalesce(s.kind, assets.kind), \
+         place_checked = assets.place_checked AND assets.primary_resource_id IS ?2, \
          captured_local = CASE WHEN assets.capture_fixed THEN assets.captured_local \
            ELSE coalesce(s.captured_local, s.client_created_at) END, \
          captured_nanos = CASE WHEN assets.capture_fixed THEN assets.captured_nanos \
@@ -274,10 +284,10 @@ pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, no
     conn.execute(
         "INSERT INTO assets (id, library_id, contributor_id, kind, captured_local, captured_nanos, captured_offset, \
            capture_source, capture_fixed, width, height, duration_ms, camera_photo, favourite, archived, caption, \
-           display, burst_id, thumbhash, phash, latitude, longitude, altitude, created_at, seq) \
+           display, burst_id, thumbhash, phash, latitude, longitude, altitude, place_id, place_checked, created_at, seq) \
          SELECT ?1, ?2, ?3, kind, captured_local, captured_nanos, captured_offset, capture_source, capture_fixed, \
            width, height, duration_ms, camera_photo, favourite, archived, caption, display, burst_id, thumbhash, phash, \
-           latitude, longitude, altitude, ?4, ?5 \
+           latitude, longitude, altitude, place_id, place_checked, ?4, ?5 \
          FROM assets WHERE id = ?6",
         (copy.to_string(), library.to_string(), contributor.to_string(), now, next_seq(conn)?, asset.to_string()),
     )?;
@@ -428,14 +438,17 @@ fn display_row(row: &Row<'_>) -> rusqlite::Result<DisplaySource> {
 pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Option<Asset>> {
     let found = conn
         .query_row(
-            "SELECT a.library_id, a.contributor_id, u.name, a.kind, a.captured_local, a.captured_nanos, \
-               a.captured_offset, a.capture_source, a.width, a.height, a.duration_ms, a.camera_photo, a.favourite, \
-               a.archived, a.caption, a.trashed_at, a.display, a.primary_resource_id, a.stack_id, a.created_at, \
-               p.metadata, a.latitude, a.longitude, a.altitude \
-             FROM assets a JOIN users u ON u.id = a.contributor_id \
-             JOIN resources p ON p.id = a.primary_resource_id \
-             JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?2 \
-             WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL",
+            concat!(
+                "SELECT a.library_id, a.contributor_id, u.name, a.kind, a.captured_local, a.captured_nanos, \
+                   a.captured_offset, a.capture_source, a.width, a.height, a.duration_ms, a.camera_photo, \
+                   a.favourite, a.archived, a.caption, a.trashed_at, a.display, a.primary_resource_id, a.stack_id, \
+                   a.created_at, p.metadata, a.latitude, a.longitude, a.altitude, ",
+                place_columns!(),
+                " FROM assets a JOIN users u ON u.id = a.contributor_id \
+                 JOIN resources p ON p.id = a.primary_resource_id \
+                 JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?2 \
+                 WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL",
+            ),
             (asset.to_string(), user.to_string()),
             |row| {
                 let (camera, location) = camera_and_location(row.get(20)?);
@@ -447,6 +460,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                     capture: capture(row, 4)?,
                     camera,
                     location: stored_location(row, 21)?.or(location),
+                    place: place(row, 24)?,
                     width: row.get(8)?,
                     height: row.get(9)?,
                     duration_ms: optional_unsigned(row, 10)?,
@@ -474,11 +488,29 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
 }
 
 /// The columns of `assets a` that [`summary`] reads, in its order.
-pub const SUMMARY: &str = "a.id, a.library_id, a.contributor_id, a.kind, a.captured_local, a.captured_nanos, \
-    a.captured_offset, a.capture_source, a.width, a.height, a.duration_ms, a.camera_photo, a.favourite, a.archived, \
-    a.caption, a.trashed_at, a.trashed_by, a.display, a.primary_resource_id, a.stack_id, a.thumbhash, a.created_at";
+pub const SUMMARY: &str = concat!(
+    "a.id, a.library_id, a.contributor_id, a.kind, a.captured_local, a.captured_nanos, a.captured_offset, \
+     a.capture_source, a.width, a.height, a.duration_ms, a.camera_photo, a.favourite, a.archived, a.caption, \
+     a.trashed_at, a.trashed_by, a.display, a.primary_resource_id, a.stack_id, a.thumbhash, a.created_at, ",
+    place_columns!(),
+);
 /// How many columns [`SUMMARY`] names; a query's further columns follow them.
-pub const SUMMARY_COLUMNS: usize = 22;
+pub const SUMMARY_COLUMNS: usize = 28;
+
+/// The place from the six columns of `place_columns!` starting at `index`.
+pub(crate) fn place(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Place>> {
+    let Some(id) = row.get::<_, Option<u32>>(index)? else {
+        return Ok(None);
+    };
+    Ok(Some(Place {
+        id,
+        city: row.get(index + 1)?,
+        region: row.get(index + 2)?,
+        country_code: row.get(index + 3)?,
+        latitude: row.get(index + 4)?,
+        longitude: row.get(index + 5)?,
+    }))
+}
 
 /// An asset from the columns of [`SUMMARY`], without its resources; [`add_resources`] adds them.
 pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
@@ -502,6 +534,7 @@ pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
         stack_id: optional_uuid(row, 19)?,
         thumbhash: row.get::<_, Option<Vec<u8>>>(20)?.map(|bytes| Base64::encode_string(&bytes)),
         created_at: time(row, 21)?,
+        place: place(row, 22)?,
         resources: Vec::new(),
     })
 }

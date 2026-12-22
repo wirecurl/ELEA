@@ -11,6 +11,7 @@ mod duplicates;
 mod error;
 mod export;
 mod extract;
+mod geocoding;
 mod immich;
 mod ingest;
 mod jobs;

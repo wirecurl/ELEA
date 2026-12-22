@@ -517,6 +517,9 @@ pub(crate) mod tests {
                     ('device_local', ?1, 'k1', ?3, 0), ('cloud', ?2, 'k2', ?4, 0), ('cloud', ?5, 'k3', ?4, 0), \
                     ('immich', 'source', 'k4', ?3, 0)";
         app.sql(keys, [device.clone(), ben.id.clone(), bens.to_string(), annas.to_string(), anna.id.clone()]).await;
+        app.sql("INSERT INTO places (id, city, country, latitude, longitude) VALUES (1, 'Basel', 'CH', 47.5, 7.5)", [])
+            .await;
+        app.sql("UPDATE assets SET place_id = 1, place_checked = 1 WHERE id = ?1", [annas.to_string()]).await;
         put_rules(&app, &anna).await;
         put_rules(&app, &ben).await;
         let changes = app.state().changes();
@@ -534,6 +537,8 @@ pub(crate) mod tests {
         let (annas_copy, bens_copy) =
             (copies[0].0.parse::<Uuid>().expect("id"), copies[1].0.parse::<Uuid>().expect("id"));
         assert!(![annas, bens, trashed].contains(&annas_copy) && ![annas, bens, trashed].contains(&bens_copy));
+        let placed = "SELECT count(*) FROM assets WHERE id = ?1 AND place_id = 1 AND place_checked = 1";
+        assert_eq!(app.query_i64(placed, [annas_copy.to_string()]).await, 1, "a copy keeps the place");
         let shared: Vec<String> = assets_in(&app, "shared", &anna).await.into_iter().map(|(id, ..)| id).collect();
         assert_eq!(shared, [annas, bens, trashed].map(|id| id.to_string()), "the shared library keeps everything");
         assert!(sees(&app, &ben, annas_copy).await && !sees(&app, &ben, annas).await && sees(&app, &anna, bens).await);

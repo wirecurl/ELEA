@@ -8068,6 +8068,17 @@
               }
             ]
           },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Place",
+                "description": "The place nearest to the location; missing while it is looked up and far from any place."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "primaryResourceId": {
             "type": "string",
             "format": "uuid",
@@ -8364,6 +8375,17 @@
           "libraryId": {
             "type": "string",
             "format": "uuid"
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Place",
+                "description": "The place nearest to where it was taken; missing while it is looked up and far from any place."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "primaryResourceId": {
             "type": "string",
@@ -10654,6 +10676,49 @@
           }
         },
         "additionalProperties": false
+      },
+      "Place": {
+        "type": "object",
+        "description": "The populated place nearest to where an asset was taken, as the server's offline extract of GeoNames names it.",
+        "required": [
+          "id",
+          "city",
+          "countryCode",
+          "latitude",
+          "longitude"
+        ],
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "The city, town or village."
+          },
+          "countryCode": {
+            "type": "string",
+            "description": "ISO 3166-1 alpha-2, such as `DE`; GeoNames adds `XK` for Kosovo."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The place's GeoNames id.",
+            "minimum": 0
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double",
+            "description": "Where the place lies, in WGS 84 degrees."
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first-level division of the country, such as a state or province."
+          }
+        }
       },
       "PublicAlbum": {
         "type": "object",

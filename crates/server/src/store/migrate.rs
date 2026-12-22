@@ -43,6 +43,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0017_trash_notices"),
     migration!("0018_notice_settings"),
     migration!("0019_immich_progress"),
+    migration!("0020_places"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.

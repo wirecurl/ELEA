@@ -861,6 +861,23 @@ pub struct Coordinates {
     pub altitude: Option<f64>,
 }
 
+/// The populated place nearest to where an asset was taken, as the server's offline extract of GeoNames names it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    /// The place's GeoNames id.
+    pub id: u32,
+    /// The city, town or village.
+    pub city: String,
+    /// The first-level division of the country, such as a state or province.
+    pub region: Option<String>,
+    /// ISO 3166-1 alpha-2, such as `DE`; GeoNames adds `XK` for Kosovo.
+    pub country_code: String,
+    /// Where the place lies, in WGS 84 degrees.
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
 /// An asset with its files.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -875,6 +892,8 @@ pub struct Asset {
     pub camera: Option<Camera>,
     /// From the metadata of the primary resource.
     pub location: Option<Coordinates>,
+    /// The place nearest to the location; missing while it is looked up and far from any place.
+    pub place: Option<Place>,
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
@@ -1293,7 +1312,7 @@ pub struct UploadChecked {
 }
 
 /// An asset as lists and sync carry it: its files, who trashed it and its thumbhash, but no keys.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetSummary {
     pub id: Uuid,
@@ -1302,6 +1321,8 @@ pub struct AssetSummary {
     pub contributor_id: Uuid,
     pub kind: AssetKind,
     pub capture: Option<Capture>,
+    /// The place nearest to where it was taken; missing while it is looked up and far from any place.
+    pub place: Option<Place>,
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
@@ -1338,7 +1359,7 @@ pub struct Paging {
 }
 
 /// An asset in the trash.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TrashedAsset {
     pub asset: AssetSummary,
@@ -1352,7 +1373,7 @@ pub struct TrashedAsset {
 }
 
 /// The trash of the user's libraries, most recently trashed first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TrashPage {
     pub assets: Vec<TrashedAsset>,
@@ -1380,7 +1401,7 @@ pub struct TrashQuery {
 ///
 /// While the user has not seen it, further assets put in the trash join it. A restored asset leaves it, and a notice
 /// left without assets is gone. It asks for attention until it is seen.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TrashNotice {
     pub id: Uuid,
@@ -1403,7 +1424,7 @@ pub struct TrashNotice {
 }
 
 /// The user's notices, newest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NoticePage {
     pub notices: Vec<TrashNotice>,
@@ -1657,7 +1678,7 @@ pub struct Album {
 }
 
 /// A part of a list of assets.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetPage {
     pub assets: Vec<AssetSummary>,
@@ -1701,7 +1722,7 @@ pub struct SyncQuery {
 /// order of changes, so a client that applied every page up to `hasMore: false` holds what the server holds. A
 /// library tombstone removes the library with the assets and stacks the client has in it; an asset tombstone removes
 /// the asset with its album entries.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncPage {
     /// Every user of the server, by name.

@@ -369,6 +369,9 @@ pub(crate) mod tests {
             json!({ "local": "2024-05-01T12:00:00.000000000", "offsetSeconds": 7200, "source": "offset" })
         );
         assert_eq!(kept["location"], json!({ "latitude": 47.5, "longitude": 7.5, "altitude": 260.0 }));
+        let lookup = "SELECT count(*) FROM assets a JOIN jobs j ON j.kind = 'find_places' \
+                      WHERE a.id = ?1 AND a.place_checked = 0";
+        assert_eq!(app.query_i64(lookup, [best.to_string()]).await, 1, "the location's place is looked up");
         assert!(in_album(&app, trip, best).await && in_album(&app, hike, best).await);
         for trashed in [small, other] {
             assert_ne!(shown(&app, &anna, trashed).await["trashedAt"], json!(null));
