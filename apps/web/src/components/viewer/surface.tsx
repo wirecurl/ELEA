@@ -117,10 +117,16 @@ export function ViewerSurface({
   const detailed = Boolean(
     original && zoomFrame && needsOriginal(zoom.view, zoomFrame, original, window.devicePixelRatio || 1),
   )
-  const close = useTileMotion(
+  const leave = useTileMotion(
     { stage, frame, photo, ground: groundLayer, controls: overlay },
     { tileId, photo: photoBox, present, onClose },
   )
+
+  // The whole photo goes back into its tile, so the zoom eases out as it goes.
+  const close = (from?: Rect) => {
+    zoom.reset()
+    return leave(from)
+  }
 
   const shownId = useRef(tileId)
   useEffect(() => {
@@ -268,6 +274,7 @@ export function ViewerSurface({
                 >
                   <div ref={photo} className="size-full">
                     <div
+                      data-viewer-zoom
                       className={cn(
                         'relative size-full origin-top-left',
                         zoom.eased && 'transition-transform duration-300',

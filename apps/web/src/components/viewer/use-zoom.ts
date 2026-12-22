@@ -73,9 +73,11 @@ export function useZoom(stage: RefObject<HTMLElement | null>, assetId: string, f
   return {
     view,
     zoomed: view.scale > 1,
-    eased: zoom.eased,
+    eased: zoom.assetId === assetId && zoom.eased,
     /** A double tap there. */
     toggle,
+    /** Eases back to fitting. */
+    reset: () => change(() => FIT, true),
     onDoubleClick: (event: MouseEvent) => {
       // Two taps also arrive as a double click; the double tap is told apart from them on its own.
       if (latest.current.frame && lastPointer.current !== 'touch') toggle(event)

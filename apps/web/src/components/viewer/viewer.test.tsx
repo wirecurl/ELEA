@@ -606,6 +606,32 @@ describe('zooming', () => {
     expect(zoomOf(viewer)).toBeUndefined()
   })
 
+  it('does not ease the zoom of one asset into the next', async () => {
+    viewerApi()
+    const { router, user } = renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready(viewer)
+
+    await user.keyboard('+')
+    expect(viewer.querySelector('[data-viewer-zoom]')?.className).toMatch(/transition-transform/)
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/c'))
+    expect(viewer.querySelector('[data-viewer-zoom]')?.className).not.toMatch(/transition-transform/)
+  })
+
+  it('zooms back out as it closes, so the whole photo goes back into its tile', async () => {
+    viewerApi()
+    const { router, user } = renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready(viewer)
+
+    await user.keyboard('+')
+    await user.click(within(viewer).getByRole('button', { name: m.ui_close() }))
+    expect(zoomOf(viewer)).toBeUndefined()
+    expect(viewer.querySelector('[data-viewer-zoom]')?.className).toMatch(/transition-transform/)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  })
+
   it('loads the original once zoomed past the preview', async () => {
     viewerApi()
     const { user } = renderApp('/photos/b')
