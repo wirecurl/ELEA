@@ -1520,6 +1520,120 @@
         ]
       }
     },
+    "/api/me/contribution-rules": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "operationId": "show_contribution_rules",
+        "responses": {
+          "200": {
+            "description": "The user's contribution rules; leaving the shared library removes them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContributionRules"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "operationId": "replace_contribution_rules",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContributionRules"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The rules now in force; they apply to assets that arrive from now on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContributionRules"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` or `invalid_contribution_rules`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_a_member` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`shared_library_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/me/password": {
       "post": {
         "tags": [
@@ -1624,6 +1738,45 @@
   },
   "components": {
     "schemas": {
+      "ContributionRule": {
+        "type": "object",
+        "description": "New assets that match a rule go into the shared library while the user is a member.",
+        "required": [
+          "cameraOnly"
+        ],
+        "properties": {
+          "cameraOnly": {
+            "type": "boolean",
+            "description": "Only camera photos: those the device reports as taken with its camera, else those whose metadata names one."
+          },
+          "startDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Only assets captured on or after this day, by local capture time; without it, any capture time."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ContributionRules": {
+        "type": "object",
+        "description": "A user's contribution rules. A new asset matching any of them is contributed; with none, nothing is.",
+        "required": [
+          "rules"
+        ],
+        "properties": {
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContributionRule"
+            },
+            "description": "At most 16, kept in the order given."
+          }
+        },
+        "additionalProperties": false
+      },
       "Device": {
         "type": "object",
         "description": "A signed-in app install.",

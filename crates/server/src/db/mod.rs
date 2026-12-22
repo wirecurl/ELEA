@@ -13,6 +13,7 @@ pub mod jobs;
 pub mod keys;
 pub mod libraries;
 pub mod resources;
+pub mod rules;
 pub mod sessions;
 pub mod settings;
 pub mod stacks;

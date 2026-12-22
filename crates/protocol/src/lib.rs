@@ -6,7 +6,7 @@
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -333,4 +333,22 @@ pub struct SharedLibraryInvitation {
     pub invited_by: LibraryMember,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+}
+
+/// New assets that match a rule go into the shared library while the user is a member.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ContributionRule {
+    /// Only assets captured on or after this day, by local capture time; without it, any capture time.
+    pub start_date: Option<Date>,
+    /// Only camera photos: those the device reports as taken with its camera, else those whose metadata names one.
+    pub camera_only: bool,
+}
+
+/// A user's contribution rules. A new asset matching any of them is contributed; with none, nothing is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ContributionRules {
+    /// At most 16, kept in the order given.
+    pub rules: Vec<ContributionRule>,
 }

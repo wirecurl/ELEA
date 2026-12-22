@@ -16,6 +16,7 @@ use crate::state::AppState;
 
 mod admin;
 mod assets;
+mod contribution_rules;
 mod devices;
 mod invitations;
 mod libraries;
@@ -65,6 +66,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(devices::create))
         .routes(routes!(me::show))
         .routes(routes!(me::change_password))
+        .routes(routes!(contribution_rules::show, contribution_rules::replace))
         .routes(routes!(devices::list))
         .routes(routes!(devices::revoke))
         .routes(routes!(admin::invitations::create, admin::invitations::list))

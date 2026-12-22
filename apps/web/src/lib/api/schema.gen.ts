@@ -324,6 +324,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/contribution-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_contribution_rules"];
+        put: operations["replace_contribution_rules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/password": {
         parameters: {
             query?: never;
@@ -360,6 +376,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description New assets that match a rule go into the shared library while the user is a member. */
+        ContributionRule: {
+            /** @description Only camera photos: those the device reports as taken with its camera, else those whose metadata names one. */
+            cameraOnly: boolean;
+            /**
+             * Format: date
+             * @description Only assets captured on or after this day, by local capture time; without it, any capture time.
+             */
+            startDate?: string | null;
+        };
+        /** @description A user's contribution rules. A new asset matching any of them is contributed; with none, nothing is. */
+        ContributionRules: {
+            /** @description At most 16, kept in the order given. */
+            rules: components["schemas"]["ContributionRule"][];
+        };
         /** @description A signed-in app install. */
         Device: {
             /** Format: date-time */
@@ -563,6 +594,8 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type ContributionRule = components['schemas']['ContributionRule'];
+export type ContributionRules = components['schemas']['ContributionRules'];
 export type Device = components['schemas']['Device'];
 export type DeviceCreate = components['schemas']['DeviceCreate'];
 export type DeviceCreated = components['schemas']['DeviceCreated'];
@@ -1764,6 +1797,95 @@ export interface operations {
             };
             /** @description `unauthenticated` */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_contribution_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user's contribution rules; leaving the shared library removes them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContributionRules"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    replace_contribution_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContributionRules"];
+            };
+        };
+        responses: {
+            /** @description The rules now in force; they apply to assets that arrive from now on */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContributionRules"];
+                };
+            };
+            /** @description `invalid_request` or `invalid_contribution_rules` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_a_member` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `shared_library_not_found` */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

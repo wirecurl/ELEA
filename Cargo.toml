@@ -30,7 +30,7 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["fs", "set-header"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["ansi", "env-filter", "fmt"] }
-time = { version = "0.3", features = ["serde-well-known"] }
+time = { version = "0.3", features = ["serde-human-readable", "serde-well-known"] }
 tzf-rs = { version = "2.3", default-features = false, features = ["bundled"] }
 url = "2.5"
 utoipa = { version = "6.0", features = ["time", "uuid"] }

@@ -42,6 +42,7 @@
   "error_already_member": "Diese Person ist schon Mitglied.",
   "error_already_invited": "Diese Person ist schon eingeladen.",
   "error_library_invitation_not_found": "Diese Einladung ist nicht mehr offen.",
+  "error_invalid_contribution_rules": "Lege höchstens 16 Regeln an, jede mit einem gültigen Startdatum.",
   "not_found_title": "Diese Seite gibt es nicht.",
   "not_found_home": "Zu deinen Fotos",
   "preferences_label": "Darstellung und Sprache",
