@@ -154,7 +154,7 @@ cases, false positives first: bursts, brackets and near-identical shots must nev
   Vector search for faces and CLIP fits as well: a brute-force scan of 500,000 embeddings takes well
   under a second.
 - **Integrity:** a scrub job rehashes originals in the background and reports any mismatch or
-  missing file.
+  missing file. The admin settings list what it found, with each checksum, or say that all is well.
 - **Export:** a readable copy of a library in folders by year and month, with original filenames
   and a metadata sidecar per asset, so the photos stay reachable without the server.
 
@@ -162,8 +162,8 @@ cases, false positives first: bursts, brackets and near-identical shots must nev
 
 - Every night the server writes a snapshot of the database with SQLite's online backup into the
   originals volume and keeps the last 14. Snapshots are on by default; the admin turns them off and
-  on in the settings. A file backup of that one volume therefore holds
-  originals and a matching database.
+  on in the settings, which also list the snapshots and make one on request. A file backup of that
+  one volume therefore holds originals and a matching database.
 - Originals are never changed or renamed, so restic, Borg or rsync only ever transfer new files. The
   documentation ships a tested procedure for them; the server does not copy files elsewhere itself.
 - A fresh server offers to restore from a snapshot. Before it accepts the restore, it checks that
@@ -245,7 +245,8 @@ Clients keep a full local store and read only from it; the server is the source 
 - An admin sets up the sources: one Immich account per Elea user, with an API key that only needs
   to read. The server checks address and key against Immich before it saves them, stores the key
   encrypted and never returns it. A key may be replaced only by one of the same Immich account.
-  Deleting a source keeps what it imported.
+  Deleting a source keeps what it imported. The admin's Immich page shows each source's last run
+  with its counts and last error, and starts a run on request and follows it until it ends.
 - A run lists every asset of the account, since Immich does not mark an asset as changed when only
   its description changes. It takes the account's own assets on the timeline or in the archive;
   locked assets and those of partners stay out, Live Photo videos come with their photo. It fetches
