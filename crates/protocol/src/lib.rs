@@ -1446,6 +1446,194 @@ pub struct AlbumEntryGone {
     pub asset_id: Uuid,
 }
 
+/// A link that shows one of the user's albums to people without an account, as its owner sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumLink {
+    pub id: Uuid,
+    /// A note only the owner sees, such as whom the link went to.
+    pub label: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// After this time the link no longer works.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub expires_at: Option<OffsetDateTime>,
+    /// Visitors enter a password first.
+    pub has_password: bool,
+    /// Visitors may download the originals, with all their metadata.
+    pub allow_downloads: bool,
+}
+
+/// The owner of an album creating a link to it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AlbumLinkCreate {
+    /// 1 to 100 characters.
+    #[serde(default)]
+    pub label: Option<String>,
+    /// In the future.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub expires_at: Option<OffsetDateTime>,
+    /// 10 to 1024 bytes.
+    #[serde(default)]
+    pub password: Option<String>,
+    #[serde(default)]
+    pub allow_downloads: bool,
+}
+
+impl fmt::Debug for AlbumLinkCreate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AlbumLinkCreate")
+            .field("label", &self.label)
+            .field("expires_at", &self.expires_at)
+            .field("allow_downloads", &self.allow_downloads)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A new link. Its token is shown only in this answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumLinkCreated {
+    pub link: AlbumLink,
+    /// The secret that opens the link, at `/s/<token>` on the server's web app.
+    pub token: String,
+    /// The whole link, when the server knows the address people reach it at (`ELEA_PUBLIC_URL`).
+    pub url: Option<String>,
+}
+
+/// The owner changing a link. Fields left out stay as they are; `null` removes the label, the expiry or the password.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AlbumLinkUpdate {
+    /// 1 to 100 characters.
+    #[serde(default, skip_serializing_if = "Change::is_keep")]
+    #[schema(value_type = Option<String>)]
+    pub label: Change<String>,
+    /// In the future, unless it is the link's expiry already.
+    #[serde(default, with = "change_time", skip_serializing_if = "Change::is_keep")]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub expires_at: Change<OffsetDateTime>,
+    /// 10 to 1024 bytes. A new password, or none, asks visitors who entered the old one again.
+    #[serde(default, skip_serializing_if = "Change::is_keep")]
+    #[schema(value_type = Option<String>)]
+    pub password: Change<String>,
+    #[serde(default)]
+    pub allow_downloads: Option<bool>,
+}
+
+/// A field of a partial update: left out it stays as it is, `null` removes it, a value sets it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Change<T> {
+    #[default]
+    Keep,
+    Remove,
+    Set(T),
+}
+
+impl<T> Change<T> {
+    pub fn is_keep(&self) -> bool {
+        matches!(self, Self::Keep)
+    }
+}
+
+impl<T: Serialize> Serialize for Change<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Set(value) => value.serialize(serializer),
+            Self::Keep | Self::Remove => serializer.serialize_none(),
+        }
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Change<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Option::<T>::deserialize(deserializer)?.map_or(Self::Remove, Self::Set))
+    }
+}
+
+impl fmt::Debug for AlbumLinkUpdate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AlbumLinkUpdate")
+            .field("label", &self.label)
+            .field("expires_at", &self.expires_at)
+            .field("allow_downloads", &self.allow_downloads)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A visitor entering the password of a link.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LinkUnlock {
+    pub password: String,
+}
+
+impl fmt::Debug for LinkUnlock {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LinkUnlock").finish_non_exhaustive()
+    }
+}
+
+/// The album a link shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicAlbum {
+    pub title: String,
+    pub asset_count: u32,
+    /// The originals may be downloaded.
+    pub allow_downloads: bool,
+}
+
+/// An asset as a link shows it: no place, camera, caption, people or file names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicAsset {
+    pub id: Uuid,
+    pub kind: AssetKind,
+    /// The wall-clock time where it was taken, such as `2024-05-01T12:34:56.500000000`.
+    #[serde(with = "local_date_time::option")]
+    #[schema(value_type = Option<String>)]
+    pub captured_local: Option<PrimitiveDateTime>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+    /// A photo with a motion video, which plays from the video address.
+    pub live_photo: bool,
+    /// A tiny placeholder of the thumbnail, base64; missing until the thumbnail is made.
+    pub thumbhash: Option<String>,
+}
+
+/// A part of the assets a link shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicAssetPage {
+    pub assets: Vec<PublicAsset>,
+    /// More follow after this page.
+    pub has_more: bool,
+}
+
+/// A [`Change`] of an RFC 3339 time.
+mod change_time {
+    use serde::{Deserialize, Deserializer, Serializer};
+    use time::OffsetDateTime;
+
+    use super::Change;
+
+    pub fn serialize<S: Serializer>(value: &Change<OffsetDateTime>, serializer: S) -> Result<S::Ok, S::Error> {
+        match value {
+            Change::Set(time) => time::serde::rfc3339::serialize(time, serializer),
+            Change::Keep | Change::Remove => serializer.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Change<OffsetDateTime>, D::Error> {
+        #[derive(Deserialize)]
+        struct Wrapped(#[serde(with = "time::serde::rfc3339")] OffsetDateTime);
+        Ok(Option::<Wrapped>::deserialize(deserializer)?.map_or(Change::Remove, |Wrapped(time)| Change::Set(time)))
+    }
+}
+
 /// A wall-clock time without offset in ISO 8601 with nanoseconds, strictly: an offset is an error, not ignored.
 mod local_date_time {
     use serde::de::Error as _;
@@ -1469,15 +1657,35 @@ mod local_date_time {
         let text = String::deserialize(deserializer)?;
         PrimitiveDateTime::parse(&text, &format().map_err(D::Error::custom)?).map_err(D::Error::custom)
     }
+
+    pub mod option {
+        use serde::{Deserialize, Deserializer, Serializer};
+        use time::PrimitiveDateTime;
+
+        #[expect(clippy::ref_option, reason = "serde's `with` passes a reference to the field")]
+        pub fn serialize<S: Serializer>(value: &Option<PrimitiveDateTime>, serializer: S) -> Result<S::Ok, S::Error> {
+            match value {
+                Some(value) => super::serialize(value, serializer),
+                None => serializer.serialize_none(),
+            }
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<PrimitiveDateTime>, D::Error> {
+            #[derive(Deserialize)]
+            struct Wrapped(#[serde(with = "super")] PrimitiveDateTime);
+            Ok(Option::<Wrapped>::deserialize(deserializer)?.map(|Wrapped(value)| value))
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use time::{Date, Month, PrimitiveDateTime, Time};
+    use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time};
 
     use super::{
-        Capture, CaptureSource, Command, CommandRequest, FavouriteChange, ImmichSourceCreate, ImmichSourceUpdate,
+        AlbumLinkCreate, AlbumLinkUpdate, Capture, CaptureSource, Change, Command, CommandRequest, FavouriteChange,
+        ImmichSourceCreate, ImmichSourceUpdate, LinkUnlock, PublicAsset,
     };
 
     #[test]
@@ -1534,5 +1742,73 @@ mod tests {
         ] {
             assert!(serde_json::from_value::<CommandRequest>(json!({ "id": id, "command": command })).is_err());
         }
+    }
+
+    #[test]
+    fn a_link_update_tells_a_field_left_out_from_one_removed() {
+        let parse = |value| serde_json::from_value::<AlbumLinkUpdate>(value);
+
+        let kept = parse(json!({})).expect("empty");
+        assert_eq!((kept.label, kept.expires_at, kept.password), (Change::Keep, Change::Keep, Change::Keep));
+        let removed = parse(json!({ "label": null, "expiresAt": null, "password": null })).expect("nulls");
+        assert_eq!(
+            (&removed.label, &removed.expires_at, &removed.password),
+            (&Change::Remove, &Change::Remove, &Change::Remove)
+        );
+        let set = parse(json!({ "label": "Grandma", "expiresAt": "2027-01-31T22:59:59Z", "allowDownloads": true }))
+            .expect("values");
+        assert_eq!(set.label, Change::Set("Grandma".to_owned()));
+        assert_eq!(set.expires_at, Change::Set(OffsetDateTime::from_unix_timestamp(1_801_436_399).expect("time")));
+        assert_eq!(set.allow_downloads, Some(true));
+        assert_eq!(serde_json::to_value(&set).expect("serialized")["expiresAt"], "2027-01-31T22:59:59Z");
+        assert_eq!(
+            serde_json::to_value(&removed).expect("serialized"),
+            json!({ "label": null, "expiresAt": null, "password": null, "allowDownloads": null })
+        );
+        for invalid in [json!({ "token": "x" }), json!({ "expiresAt": "tomorrow" }), json!({ "label": 1 })] {
+            assert!(parse(invalid.clone()).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn link_passwords_never_show_up_in_debug_output() {
+        let create = AlbumLinkCreate {
+            label: Some("Grandma".to_owned()),
+            expires_at: None,
+            password: Some("secret-value".to_owned()),
+            allow_downloads: false,
+        };
+        let update = AlbumLinkUpdate { password: Change::Set("secret-value".to_owned()), ..AlbumLinkUpdate::default() };
+        let unlock = LinkUnlock { password: "secret-value".to_owned() };
+
+        for debug in [format!("{create:?}"), format!("{update:?}"), format!("{unlock:?}")] {
+            assert!(!debug.contains("secret-value"), "{debug}");
+        }
+        assert!(format!("{create:?}").contains("Grandma"));
+    }
+
+    #[test]
+    fn a_public_asset_may_lack_a_capture_time() {
+        let value = json!({
+            "id": uuid::Uuid::nil(), "kind": "image", "capturedLocal": null, "width": null, "height": null,
+            "durationMs": null, "livePhoto": false, "thumbhash": null
+        });
+        let asset: PublicAsset = serde_json::from_value(value.clone()).expect("parsed");
+
+        assert_eq!(asset.captured_local, None);
+        assert_eq!(serde_json::to_value(&asset).expect("serialized"), value);
+        let mut dated = value;
+        dated["capturedLocal"] = json!("2024-05-01T12:34:56.500000000");
+        let asset: PublicAsset = serde_json::from_value(dated.clone()).expect("parsed");
+        assert_eq!(
+            asset.captured_local,
+            Some(PrimitiveDateTime::new(
+                Date::from_calendar_date(2024, Month::May, 1).expect("date"),
+                Time::from_hms_milli(12, 34, 56, 500).expect("time")
+            ))
+        );
+        assert_eq!(serde_json::to_value(&asset).expect("serialized"), dated);
+        dated["capturedLocal"] = json!("2024-05-01T12:34:56Z");
+        assert!(serde_json::from_value::<PublicAsset>(dated).is_err());
     }
 }

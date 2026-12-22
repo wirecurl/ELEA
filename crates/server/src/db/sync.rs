@@ -322,8 +322,8 @@ fn assets(
 }
 
 /// The highest sequence number at which anything changed for `user`, 0 before anything did. It moves when a sync of the
-/// user would return something new or the invitations, duplicate suggestions or contribution rules they see changed,
-/// which are not synced, and never for changes the user cannot see.
+/// user would return something new or the invitations, duplicate suggestions, contribution rules or album links they
+/// see changed, which are not synced, and never for changes the user cannot see.
 pub fn latest(conn: &Connection, user: Uuid) -> rusqlite::Result<i64> {
     // One snapshot, so a change committed between the queries cannot be half counted.
     let tx = conn.unchecked_transaction()?;
@@ -341,7 +341,7 @@ pub fn latest(conn: &Connection, user: Uuid) -> rusqlite::Result<i64> {
     }
     let unsynced: Option<i64> = tx
         .query_row(
-            "SELECT max(u.invitations_seq, u.rules_seq, coalesce((SELECT max(max(l.invitations_seq, l.duplicates_seq)) \
+            "SELECT max(u.invitations_seq, u.rules_seq, u.album_links_seq, coalesce((SELECT max(max(l.invitations_seq, l.duplicates_seq)) \
                FROM libraries l JOIN library_members m ON m.library_id = l.id AND m.user_id = u.id), 0)) \
              FROM users u WHERE u.id = ?1",
             [&user],

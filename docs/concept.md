@@ -55,8 +55,14 @@ from it.
   trashed an asset and the days left.
 - Albums belong to a user and can hold any asset the user can see. They show only what the user
   still sees and what is not in the trash; a leaver's albums follow the assets to the kept copies.
-  Links that show an album to people without an account come with the web app; albums shared with
-  individual users later.
+  Albums shared with individual users come later.
+- **Album links** show an album to people without an account. Only the album's owner makes them,
+  as many as they like, each with a label only the owner sees, an optional expiry and password, and
+  downloads off unless allowed. A link shows the album's title and what the owner sees in it now,
+  outside the trash and in its order: photos and videos with their capture time, nothing of place,
+  camera, captions, people or file names. A downloaded original is the unchanged file, metadata
+  included, which the owner is told. A link stops working when it expires, is revoked, its album is
+  deleted or its owner disabled, and its visitors cannot tell these apart.
 
 These rules follow Apple's Shared Library where its behaviour is documented. Where it is not, the
 choice above is ours.
@@ -227,8 +233,8 @@ Clients keep a full local store and read only from it; the server is the source 
 - A server-sent event stream (`GET /api/events`) sends the highest sequence number at which
   something the user sees changed, on connecting and whenever it moves; clients then pull. That
   includes invitations into the shared library, to the invitee and the members, suggested
-  duplicates, to those who see them, and a user's contribution rules, to that user: they are not
-  mirrored, so clients fetch them again. Changes the user cannot see send nothing, so no one
+  duplicates, to those who see them, and a user's contribution rules and album links, to that
+  user: they are not mirrored, so clients fetch them again. Changes the user cannot see send nothing, so no one
   learns when others are active. A user has at most 8
   streams open. A stream ends when its session or device is signed out or its user disabled, else
   after 15 minutes, and the client reconnects.
@@ -409,7 +415,7 @@ Choices made when building stage 1, with the reason for each.
   sequence number with the same queries sync uses, at most twice a second, and check that the stream's
   session or device is still live. A change to an invitation stores its sequence number on the invitee
   and on the library, a change to a group of suggested duplicates on its library, new contribution rules
-  on their user; a library's number counts for its members.
+  and changed album links on their user; a library's number counts for its members.
 - **Purging** an asset, from the trash when its time is up or deleted for good, deletes its rows
   (resources, keys, album entries, what an import applied) and records its tombstone in one
   transaction, and queues its derived files and every original no resource needs any more. A job
@@ -476,6 +482,15 @@ Choices made when building stage 1, with the reason for each.
   signature counter and backup flags are stored after each sign-in; a counter that did not increase is refused and
   logged as a possibly cloned authenticator. Changing the password keeps the passkeys, and deleting one keeps the
   sessions it started.
+- **Album links:** a link's token is 32 random bytes in base64url, shown once and stored as its
+  SHA-256 like a device token; the page is `/s/<token>` on `ELEA_PUBLIC_URL`, else on the web app's
+  own origin. Visitors use `/api/public/links/<token>/…`, where every asset is checked against the
+  album. A password is an Argon2id hash under the sign-in throttle, per link and per address;
+  entering it sets a 12-hour `HttpOnly`, `SameSite=Strict` cookie limited to that link's routes, and
+  a new password ends it. A token that opens nothing counts against the client's address like a
+  failed sign-in, so tokens cannot be tried in bulk, while visits that work count nothing. Public
+  answers carry `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`, media `Cache-Control:
+  private`. A download is named after the asset id with the original's extension.
 - **Invitations** are valid for 7 days unless the admin picks 1 hour to 30 days, and work once.
   The web app offers 1, 7 and 30 days and shows the link only once.
 - **Secrets** such as Immich API keys are encrypted with XChaCha20-Poly1305 under a server key

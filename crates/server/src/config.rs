@@ -157,6 +157,12 @@ impl PublicUrl {
         format!("{}/invite/{}", self.origin, token.as_str())
     }
 
+    /// The link that shows an album to people without an account.
+    #[must_use]
+    pub fn album_link_url(&self, token: &Token) -> String {
+        format!("{}/s/{}", self.origin, token.as_str())
+    }
+
     /// Whether the server is reached through TLS, so cookies must be `Secure`.
     #[must_use]
     pub fn is_secure(&self) -> bool {

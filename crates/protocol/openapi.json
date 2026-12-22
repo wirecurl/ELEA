@@ -1239,6 +1239,348 @@
         ]
       }
     },
+    "/api/albums/{id}/links": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "list_album_links",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "One of the user's albums",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The album's links, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AlbumLink"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`album_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "create_album_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "One of the user's albums",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumLinkCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The link with its token, shown only here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumLinkCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, `invalid_link_label`, `invalid_link_expiry` or `invalid_password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`album_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/albums/{id}/links/{linkId}": {
+      "delete": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "revoke_album_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "One of the user's albums",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "linkId",
+            "in": "path",
+            "description": "The link to revoke",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The link no longer works"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`album_not_found` or `link_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "update_album_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "One of the user's albums",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "linkId",
+            "in": "path",
+            "description": "One of its links",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumLinkUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The link as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumLink"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, `invalid_link_label`, `invalid_link_expiry` or `invalid_password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`album_not_found` or `link_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/assets/move": {
       "post": {
         "tags": [
@@ -3688,6 +4030,602 @@
         ]
       }
     },
+    "/api/public/links/{token}": {
+      "get": {
+        "tags": [
+          "links"
+        ],
+        "operationId": "show_link_album",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The link's token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The album the link shows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicAlbum"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`link_password_required`: enter the password with `POST /api/public/links/{token}/unlock` first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`link_not_found`: unknown, expired or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "link": []
+          }
+        ]
+      }
+    },
+    "/api/public/links/{token}/assets": {
+      "get": {
+        "tags": [
+          "links"
+        ],
+        "operationId": "list_link_assets",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The link's token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many items to skip; none when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 500; 100 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the album's owner sees in it now, outside the trash, by capture time, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicAssetPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`link_password_required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`link_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "link": []
+          }
+        ]
+      }
+    },
+    "/api/public/links/{token}/assets/{id}/original": {
+      "get": {
+        "tags": [
+          "links"
+        ],
+        "operationId": "link_asset_original",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The link's token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "An asset the link shows",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The original of the file the asset shows, unchanged with all its metadata, as a download named after the asset",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "206": {
+            "description": "The requested range"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`link_password_required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`downloads_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`link_not_found` or `asset_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range lies outside the file"
+          },
+          "429": {
+            "description": "`too_many_attempts`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "link": []
+          }
+        ]
+      }
+    },
+    "/api/public/links/{token}/assets/{id}/preview": {
+      "get": {
+        "tags": [
+          "links"
+        ],
+        "operationId": "link_asset_preview",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The link's token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "An asset the link shows",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A JPEG that fits 2048 x 2048 pixels",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "401": {
+            "description": "`link_password_required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`link_not_found` or `asset_not_found`; `not_ready` while it is being made; `rendition_unavailable` when it cannot be made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "link": []
+          }
+        ]
+      }
+    },
+    "/api/public/links/{token}/assets/{id}/thumbnail": {
+      "get": {
+        "tags": [
+          "links"
+        ],
+        "operationId": "link_asset_thumbnail",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The link's token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "An asset the link shows",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A JPEG that fits 512 x 512 pixels",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "401": {
+            "description": "`link_password_required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`link_not_found` or `asset_not_found`; `not_ready` while it is being made; `rendition_unavailable` when it cannot be made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "link": []
+          }
+        ]
+      }
+    },
+    "/api/public/links/{token}/assets/{id}/video": {
+      "get": {
+        "tags": [
+          "links"
+        ],
+        "operationId": "link_asset_video",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The link's token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "An asset the link shows",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "codecs",
+            "in": "query",
+            "description": "The codecs the client decodes, as for `GET /api/assets/{id}/video`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The video, as for `GET /api/assets/{id}/video`",
+            "content": {
+              "video/mp4": {}
+            }
+          },
+          "202": {
+            "description": "The transcode is being made; ask again after `Retry-After` seconds"
+          },
+          "206": {
+            "description": "The requested range"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`link_password_required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`link_not_found`, `asset_not_found`, `video_not_found` or `rendition_unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range lies outside the file"
+          },
+          "429": {
+            "description": "`too_many_attempts`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "link": []
+          }
+        ]
+      }
+    },
+    "/api/public/links/{token}/unlock": {
+      "post": {
+        "tags": [
+          "links"
+        ],
+        "operationId": "unlock_link",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The link's token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkUnlock"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The password is right, or the link has none. The cookie that opens the link for 12 hours is set"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`wrong_link_password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`link_not_found`: unknown, expired or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/server": {
       "get": {
         "tags": [
@@ -4792,6 +5730,140 @@
             "format": "uuid"
           }
         }
+      },
+      "AlbumLink": {
+        "type": "object",
+        "description": "A link that shows one of the user's albums to people without an account, as its owner sees it.",
+        "required": [
+          "id",
+          "createdAt",
+          "hasPassword",
+          "allowDownloads"
+        ],
+        "properties": {
+          "allowDownloads": {
+            "type": "boolean",
+            "description": "Visitors may download the originals, with all their metadata."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "After this time the link no longer works."
+          },
+          "hasPassword": {
+            "type": "boolean",
+            "description": "Visitors enter a password first."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A note only the owner sees, such as whom the link went to."
+          }
+        }
+      },
+      "AlbumLinkCreate": {
+        "type": "object",
+        "description": "The owner of an album creating a link to it.",
+        "properties": {
+          "allowDownloads": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "In the future."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 100 characters."
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "10 to 1024 bytes."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlbumLinkCreated": {
+        "type": "object",
+        "description": "A new link. Its token is shown only in this answer.",
+        "required": [
+          "link",
+          "token"
+        ],
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/AlbumLink"
+          },
+          "token": {
+            "type": "string",
+            "description": "The secret that opens the link, at `/s/<token>` on the server's web app."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The whole link, when the server knows the address people reach it at (`ELEA_PUBLIC_URL`)."
+          }
+        }
+      },
+      "AlbumLinkUpdate": {
+        "type": "object",
+        "description": "The owner changing a link. Fields left out stay as they are; `null` removes the label, the expiry or the password.",
+        "properties": {
+          "allowDownloads": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "In the future, unless it is the link's expiry already."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 100 characters."
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "10 to 1024 bytes. A new password, or none, asks visitors who entered the old one again."
+          }
+        },
+        "additionalProperties": false
       },
       "AlbumName": {
         "type": "object",
@@ -6625,6 +7697,19 @@
           }
         }
       },
+      "LinkUnlock": {
+        "type": "object",
+        "description": "A visitor entering the password of a link.",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "Me": {
         "type": "object",
         "description": "The signed-in user.",
@@ -7102,6 +8187,109 @@
           }
         },
         "additionalProperties": false
+      },
+      "PublicAlbum": {
+        "type": "object",
+        "description": "The album a link shows.",
+        "required": [
+          "title",
+          "assetCount",
+          "allowDownloads"
+        ],
+        "properties": {
+          "allowDownloads": {
+            "type": "boolean",
+            "description": "The originals may be downloaded."
+          },
+          "assetCount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "PublicAsset": {
+        "type": "object",
+        "description": "An asset as a link shows it: no place, camera, caption, people or file names.",
+        "required": [
+          "id",
+          "kind",
+          "livePhoto"
+        ],
+        "properties": {
+          "capturedLocal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The wall-clock time where it was taken, such as `2024-05-01T12:34:56.500000000`."
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AssetKind"
+          },
+          "livePhoto": {
+            "type": "boolean",
+            "description": "A photo with a motion video, which plays from the video address."
+          },
+          "thumbhash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A tiny placeholder of the thumbnail, base64; missing until the thumbnail is made."
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "PublicAssetPage": {
+        "type": "object",
+        "description": "A part of the assets a link shows.",
+        "required": [
+          "assets",
+          "hasMore"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicAsset"
+            }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "More follow after this page."
+          }
+        }
       },
       "ResourceRole": {
         "type": "string",
@@ -7953,6 +9141,12 @@
         "type": "http",
         "scheme": "bearer",
         "description": "The token an app install got from `POST /api/auth/device`"
+      },
+      "link": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "elea_link",
+        "description": "A visitor of an album link with a password, set by entering it"
       },
       "session": {
         "type": "apiKey",

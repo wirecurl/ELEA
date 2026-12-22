@@ -10,7 +10,7 @@ use super::{next_seq, time, uuid};
 use crate::error::Error;
 
 /// The entries of the album `album` names that user `?1` sees and that are not in the trash, as `e` and `a`.
-fn shown(album: &str) -> String {
+pub(super) fn shown(album: &str) -> String {
     format!(
         "album_assets e JOIN assets a ON a.id = e.asset_id \
          JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \

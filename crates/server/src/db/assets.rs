@@ -325,6 +325,7 @@ pub struct DisplaySource {
     /// exiftool's JSON object.
     pub metadata: String,
     pub mime_type: Option<String>,
+    pub filename: Option<String>,
 }
 
 pub fn exists(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
@@ -335,7 +336,8 @@ pub fn exists(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
 /// its newest processed original, else its primary resource.
 pub fn display_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<DisplaySource>> {
     conn.query_row(
-        "SELECT r.blob_sha256, r.kind, r.metadata, r.mime_type FROM assets a JOIN resources r ON r.asset_id = a.id \
+        "SELECT r.blob_sha256, r.kind, r.metadata, r.mime_type, r.original_filename \
+         FROM assets a JOIN resources r ON r.asset_id = a.id \
          WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL AND r.metadata IS NOT NULL \
          ORDER BY CASE \
            WHEN a.display = 'raw' AND r.camera_raw = 1 AND r.role IN ('photo', 'alternate_photo') THEN 0 \
@@ -359,7 +361,7 @@ pub fn video_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<D
         None => return Ok(None),
     }
     conn.query_row(
-        "SELECT blob_sha256, kind, metadata, mime_type FROM resources \
+        "SELECT blob_sha256, kind, metadata, mime_type, original_filename FROM resources \
          WHERE asset_id = ?1 AND metadata IS NOT NULL AND kind = 'video' \
            AND role IN ('full_size_paired_video', 'paired_video') \
          ORDER BY role = 'paired_video', id DESC \
@@ -371,7 +373,13 @@ pub fn video_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<D
 }
 
 fn display_row(row: &Row<'_>) -> rusqlite::Result<DisplaySource> {
-    Ok(DisplaySource { sha256: sha256(row, 0)?, kind: kind(row, 1)?, metadata: row.get(2)?, mime_type: row.get(3)? })
+    Ok(DisplaySource {
+        sha256: sha256(row, 0)?,
+        kind: kind(row, 1)?,
+        metadata: row.get(2)?,
+        mime_type: row.get(3)?,
+        filename: row.get(4)?,
+    })
 }
 
 /// The asset with its resources and the keys of `user`, when `user` may see it.

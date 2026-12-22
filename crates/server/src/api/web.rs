@@ -14,9 +14,15 @@ pub(super) fn router(web_dir: &Path) -> Router<AppState> {
     let assets = ServeDir::new(web_dir.join("assets"));
     // Paths the server does not know are routes of the web app, which `index.html` resolves.
     let app = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
+    // The page of an album link carries its token in the address.
+    let link_page = Router::new()
+        .route_service("/s/{*rest}", ServeFile::new(web_dir.join("index.html")))
+        .layer(super::public::noindex())
+        .layer(super::public::no_referrer());
     Router::new()
         .nest_service("/assets", assets)
         .layer(cache_control("public, max-age=31536000, immutable"))
+        .merge(link_page)
         .fallback_service(app)
         .layer(cache_control("no-cache"))
 }
@@ -52,6 +58,23 @@ mod tests {
             assert_eq!(response.body, "<!doctype html><title>Elea</title>", "{uri}");
             assert_eq!(response.headers[header::CACHE_CONTROL], "no-cache", "{uri}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_page_of_an_album_link_stays_out_of_search_engines_and_referrers() {
+        let (_web, app) = app();
+
+        for uri in ["/s/some-token", "/s/some-token/0190b6a4-0000-7000-8000-000000000000"] {
+            let response = app.send(request(Method::GET, uri).empty()).await;
+
+            assert_eq!(response.status, StatusCode::OK, "{uri}");
+            assert_eq!(response.body, "<!doctype html><title>Elea</title>", "{uri}");
+            assert_eq!(response.headers[header::CACHE_CONTROL], "no-cache", "{uri}");
+            assert_eq!(response.headers["x-robots-tag"], "noindex", "{uri}");
+            assert_eq!(response.headers[header::REFERRER_POLICY], "no-referrer", "{uri}");
+        }
+        let other = app.send(request(Method::GET, "/albums").empty()).await;
+        assert!(!other.headers.contains_key("x-robots-tag"));
     }
 
     #[tokio::test]

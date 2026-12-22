@@ -6,6 +6,7 @@ use rusqlite::{Connection, Row};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+pub mod album_links;
 pub mod albums;
 pub mod assets;
 pub mod blob_checks;

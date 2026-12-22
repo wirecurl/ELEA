@@ -19,6 +19,7 @@ use crate::state::AppState;
 pub(crate) use events::Streams;
 
 mod admin;
+mod album_links;
 mod albums;
 mod assets;
 mod commands;
@@ -31,6 +32,7 @@ mod libraries;
 mod log;
 mod me;
 mod passkeys;
+mod public;
 mod server;
 mod session;
 mod sync;
@@ -82,6 +84,13 @@ impl Modify for Security {
                     .description(Some("The token an app install got from `POST /api/auth/device`"))
                     .build(),
             ),
+        );
+        components.add_security_scheme(
+            "link",
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::with_description(
+                public::LINK_COOKIE,
+                "A visitor of an album link with a password, set by entering it",
+            ))),
         );
     }
 }
@@ -139,8 +148,11 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(duplicates::dismiss))
         .routes(routes!(albums::list))
         .routes(routes!(albums::assets))
+        .routes(routes!(album_links::list, album_links::create))
+        .routes(routes!(album_links::update, album_links::revoke))
         .routes(routes!(sync::page))
         .routes(routes!(events::stream))
+        .merge(public::routes())
 }
 
 /// The OpenAPI document of the API.
