@@ -119,7 +119,9 @@ describe('an album link', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/s/${TOKEN}/b`))
     const viewer = await screen.findByRole('dialog')
     expect(within(viewer).queryByRole('link', { name: m.viewer_download() })).toBeNull()
-    expect(viewer.querySelector('img')?.getAttribute('src')).toBe(`${BASE}/assets/b/thumbnail`)
+    expect(viewer.querySelector('[data-viewer-stage] > div > div img')?.getAttribute('src')).toBe(
+      `${BASE}/assets/b/thumbnail`,
+    )
 
     await user.keyboard('{ArrowRight}')
     await waitFor(() => expect(router.state.location.pathname).toBe(`/s/${TOKEN}/c`))

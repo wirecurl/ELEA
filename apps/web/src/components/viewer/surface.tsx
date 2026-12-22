@@ -2,12 +2,12 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from 'lucide-react'
 import {
   type KeyboardEvent,
-  type PointerEvent,
   type ReactNode,
   type RefObject,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react'
@@ -18,9 +18,10 @@ import { FIT, placement } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
 
 import { type ControlsEvent, HELD_CONTROL, hidesWhenIdle, IDLE_MS, initialControls, nextControls } from './controls'
-import { isTap, type Sample } from './gestures'
 import { Ground } from './ground'
+import { type Rect, SLIDE_EASING, SLIDE_GAP, slideStart, STEP_MS } from './motion'
 import { GLASS, ToolbarButton } from './toolbar-button'
+import { useSwipe } from './use-swipe'
 import { useTileMotion } from './use-tile-motion'
 
 /** A group of controls floating over the photo, which hides with the others. */
@@ -89,6 +90,7 @@ export function ViewerSurface({
   }, [])
   const controls = useControls(popup)
   const stage = useRef<HTMLDivElement>(null)
+  const track = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLDivElement>(null)
   const photo = useRef<HTMLDivElement>(null)
   const groundLayer = useRef<HTMLDivElement>(null)
@@ -114,9 +116,49 @@ export function ViewerSurface({
     }
   }, [previous, next, urls])
 
-  const show = (target: string | undefined) => {
-    if (target) onShow(target)
+  const slide = useRef<number>(undefined)
+  const step = (towards: 'previous' | 'next') => {
+    const target = towards === 'next' ? next : previous
+    const width = stage.current?.clientWidth
+    if (!target) return
+    if (track.current && width) slide.current = slideStart(towards, offsetOf(track.current), width)
+    onShow(target)
   }
+  useLayoutEffect(() => {
+    const from = slide.current
+    slide.current = undefined
+    const moving = track.current
+    const sliding = stage.current
+    if (!moving || !sliding) return
+    for (const animation of moving.getAnimations()) animation.cancel()
+    moving.style.removeProperty('transform')
+    sliding.removeAttribute('data-sliding')
+    if (from === undefined || reducedMotion()) return
+    sliding.setAttribute('data-sliding', '')
+    void moving
+      .animate([{ transform: `translateX(${from}px)` }, { transform: 'none' }], {
+        duration: STEP_MS,
+        easing: SLIDE_EASING,
+      })
+      .finished.then(
+        () => sliding.removeAttribute('data-sliding'),
+        () => undefined,
+      )
+  }, [assetId])
+
+  const swipe = useSwipe(
+    { stage, track, frame, ground: groundLayer, controls: overlay },
+    {
+      previous: previous !== undefined,
+      next: next !== undefined,
+      onStep: step,
+      onDismiss: () => {
+        const from = stage.current && frame.current && relativeTo(stage.current, frame.current)
+        void close(from ?? undefined)
+      },
+      onTap: () => controls.report('tap'),
+    },
+  )
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return
@@ -127,20 +169,10 @@ export function ViewerSurface({
     if (event.target instanceof Element && event.target.closest('[role="menu"], input, textarea')) return
     if (event.target instanceof Element && event.target.closest('[data-stack-strip]') && STRIP_KEYS.has(event.key))
       return
-    if (event.key === 'ArrowLeft') show(previous)
-    else if (event.key === 'ArrowRight') show(next)
+    if (event.key === 'ArrowLeft') step('previous')
+    else if (event.key === 'ArrowRight') step('next')
     else if (!onKey?.(event)) return
     event.preventDefault()
-  }
-
-  const touch = useRef<Sample>(undefined)
-  const sample = (event: PointerEvent): Sample => ({ x: event.clientX, y: event.clientY, time: event.timeStamp })
-  const onPointerDown = (event: PointerEvent) => {
-    touch.current = event.pointerType === 'touch' && event.isPrimary ? sample(event) : undefined
-  }
-  const onPointerUp = (event: PointerEvent) => {
-    if (touch.current && event.isPrimary && isTap(touch.current, sample(event))) controls.report('tap')
-    touch.current = undefined
   }
 
   return (
@@ -163,20 +195,23 @@ export function ViewerSurface({
             <div
               ref={stage}
               data-viewer-stage
-              className="absolute inset-0 touch-none"
-              onPointerDown={onPointerDown}
-              onPointerUp={onPointerUp}
+              className="group/stage absolute inset-0 touch-none data-[sliding]:overflow-hidden"
+              {...swipe}
             >
-              <div
-                ref={frame}
-                className="absolute inset-0 origin-top-left data-[morphing]:overflow-hidden"
-                style={
-                  photoBox && { left: photoBox.x, top: photoBox.y, width: photoBox.width, height: photoBox.height }
-                }
-              >
-                <div ref={photo} className="size-full">
-                  {children}
+              <div ref={track} className="absolute inset-0">
+                {previous && <Neighbour assetId={previous} offset={-1} />}
+                <div
+                  ref={frame}
+                  className="absolute inset-0 origin-top-left data-[morphing]:overflow-hidden"
+                  style={
+                    photoBox && { left: photoBox.x, top: photoBox.y, width: photoBox.width, height: photoBox.height }
+                  }
+                >
+                  <div ref={photo} className="size-full">
+                    {children}
+                  </div>
                 </div>
+                {next && <Neighbour assetId={next} offset={1} />}
               </div>
             </div>
             <div
@@ -218,7 +253,7 @@ export function ViewerSurface({
                   label={m.viewer_previous()}
                   shortcut={{ key: 'ArrowLeft', hint: '←' }}
                   disabled={!previous}
-                  onClick={() => show(previous)}
+                  onClick={() => step('previous')}
                   className={GLASS}
                 >
                   <ChevronLeftIcon />
@@ -229,7 +264,7 @@ export function ViewerSurface({
                   label={m.viewer_next()}
                   shortcut={{ key: 'ArrowRight', hint: '→' }}
                   disabled={!next}
-                  onClick={() => show(next)}
+                  onClick={() => step('next')}
                   className={GLASS}
                 >
                   <ChevronRightIcon />
@@ -247,6 +282,35 @@ export function ViewerSurface({
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   )
+}
+
+/** A neighbour beside the photo, out of sight until the photo slides. */
+function Neighbour({ assetId, offset }: { assetId: string; offset: -1 | 1 }) {
+  const urls = useMediaUrls()
+  return (
+    <img
+      src={urls.preview(assetId)}
+      alt=""
+      draggable={false}
+      className="invisible absolute inset-0 size-full object-contain group-data-[sliding]/stage:visible"
+      style={{ transform: `translateX(calc(${offset} * (100% + ${SLIDE_GAP}px)))` }}
+    />
+  )
+}
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** How far `element` is moved across, by a drag or a slide under way. */
+function offsetOf(element: HTMLElement) {
+  const transform = getComputedStyle(element).transform
+  return transform && transform !== 'none' ? new DOMMatrixReadOnly(transform).m41 : 0
+}
+
+/** Where `element` is, as it is moved, in the stage. */
+function relativeTo(stage: HTMLElement, element: HTMLElement): Rect {
+  const origin = stage.getBoundingClientRect()
+  const rect = element.getBoundingClientRect()
+  return { x: rect.left - origin.left, y: rect.top - origin.top, width: rect.width, height: rect.height }
 }
 
 const boxOf = ({ left, top, width, height }: { left: number; top: number; width: number; height: number }) => ({

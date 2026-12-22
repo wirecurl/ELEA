@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { easeOutQuart, easeOutQuint, morphFrames, transitionFor, within } from './motion'
+import { easeOutQuart, easeOutQuint, morphFrames, SLIDE_GAP, slideStart, transitionFor, within } from './motion'
 
 const screen = { x: 0, y: 0, width: 1280, height: 800 }
 const photo = { x: 40, y: 0, width: 1200, height: 800 }
@@ -65,5 +65,17 @@ describe('the frames of a morph', () => {
   it('follow the easing between the boxes', () => {
     const frames = morphFrames(tile, photo, photo, () => 0.5, 2)
     expect(parse(frames.frame[1]?.transform)?.slice(0, 2)).toEqual([(300 + 40) / 2 - 40, 100])
+  })
+})
+
+describe('sliding to a neighbour', () => {
+  it('starts where the photo before it was, beside the new one', () => {
+    expect(slideStart('next', 0, 1000)).toBe(1000 + SLIDE_GAP)
+    expect(slideStart('previous', 0, 1000)).toBe(-1000 - SLIDE_GAP)
+  })
+
+  it('carries on from where a swipe or a slide left it', () => {
+    expect(slideStart('next', -400, 1000)).toBe(600 + SLIDE_GAP)
+    expect(slideStart('previous', 300, 1000)).toBe(-700 - SLIDE_GAP)
   })
 })

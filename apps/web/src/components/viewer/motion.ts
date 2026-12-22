@@ -13,6 +13,20 @@ export const CLOSE_MS = 340
 /** Fading in or out where there is no tile. */
 export const FADE_MS = 200
 
+/** Sliding to a neighbour, and springing back from a swipe that did not go far enough. */
+export const STEP_MS = 300
+export const SPRING_MS = 240
+export const SLIDE_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)'
+/** The space between a photo and its neighbours as they slide. */
+export const SLIDE_GAP = 32
+
+/**
+ * Where the neighbours slide from once the one `towards` the viewer stepped is shown, so that what was on screen
+ * stays where it was: `offset` is how far they had moved already, `width` that of the stage.
+ */
+export const slideStart = (towards: 'previous' | 'next', offset: number, width: number) =>
+  offset + (towards === 'next' ? 1 : -1) * (width + SLIDE_GAP)
+
 export const easeOutQuint = (t: number) => 1 - (1 - t) ** 5
 export const easeOutQuart = (t: number) => 1 - (1 - t) ** 4
 

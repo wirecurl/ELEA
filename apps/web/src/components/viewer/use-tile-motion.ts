@@ -49,7 +49,8 @@ const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
  * Grows the photo out of its tile in the grid as the viewer opens and shrinks it back into the tile as it closes,
  * after the grid has brought the tile into view; it fades where there is no tile on screen. `photo` is the photo's
  * box, `undefined` while its proportions are unknown; `present` says the viewer is in the document, which a
- * portal puts it in a moment after it renders. Returns `close`, which ends with `onClose`.
+ * portal puts it in a moment after it renders. Returns `close`, which ends with `onClose`; the photo shrinks from
+ * `from` when a swipe moved it there.
  */
 export function useTileMotion(
   parts: MovingParts,
@@ -85,7 +86,8 @@ export function useTileMotion(
     const { frame, photo, ground, controls } = parts
     const duration = morph ? (opening ? OPEN_MS : CLOSE_MS) : FADE_MS
     const fill = opening ? 'backwards' : 'forwards'
-    const appearing = opening ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }]
+    // Going, they leave from wherever a swipe down left them.
+    const appearing = opening ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0 }]
     const started: (Animation | undefined)[] = [
       ground.current?.animate(appearing, { duration: opening ? 260 : 280, easing: 'ease-out', fill }),
       controls.current?.animate(appearing, {
@@ -108,7 +110,7 @@ export function useTileMotion(
       const shown = { opacity: 1, transform: 'none' }
       const away = { opacity: 0, transform: 'scale(0.96)' }
       started.push(
-        frame.current?.animate(opening ? [away, shown] : [shown, away], {
+        frame.current?.animate(opening ? [away, shown] : [away], {
           duration,
           easing: 'cubic-bezier(0.2, 0, 0, 1)',
           fill,
@@ -136,7 +138,7 @@ export function useTileMotion(
     void play(true, morph).then((done) => done && stop())
   })
 
-  return async () => {
+  return async (from?: Rect) => {
     if (closing.current) return
     closing.current = true
     stop()
@@ -155,7 +157,7 @@ export function useTileMotion(
       const tile = tileOf(id)
       const tileBox = tile && relativeTo(stage, tile.getBoundingClientRect())
       if (box && tile && tileBox && transitionFor(tileBox, box, screenOf(stage), false) === 'morph')
-        morph = { from: box, to: tileBox, photo: box, tile }
+        morph = { from: from ?? box, to: tileBox, photo: box, tile }
     }
     if (!parts.stage.current) return
     if (await play(false, morph)) {

@@ -75,8 +75,13 @@ describe('viewer', () => {
         m.viewer_title_dated({ kind: m.tile_photo(), date: formatWallClock('2024-06-10T12:00:00.000000000') }),
       ),
     )
-    const sources = [...viewer.querySelectorAll('img')].map((image) => image.getAttribute('src'))
-    expect(sources).toEqual(['/api/assets/b/thumbnail', '/api/assets/b/preview'])
+    const sources = (selector: string) =>
+      [...viewer.querySelectorAll(selector)].map((image) => image.getAttribute('src'))
+    expect(sources('[data-viewer-stage] > div > div img')).toEqual(['/api/assets/b/thumbnail', '/api/assets/b/preview'])
+    // Its neighbours wait beside it to slide in.
+    await waitFor(() =>
+      expect(sources('[data-viewer-stage] > div > img')).toEqual(['/api/assets/a/preview', '/api/assets/c/preview']),
+    )
   })
 
   it('moves to the neighbours with the arrow keys and buttons, across months', async () => {
@@ -173,7 +178,7 @@ describe('opening and closing', () => {
         : DOMRect.fromRect({ x: 0, y: 0, width: 1000, height: 800 })
     })
   }
-  const frameOf = (viewer: HTMLElement) => viewer.querySelector<HTMLElement>('[data-viewer-stage] > div')
+  const frameOf = (viewer: HTMLElement) => viewer.querySelector<HTMLElement>('[data-viewer-stage] > div > div')
   const firstFrame = (element: HTMLElement | null) => {
     const effect = element?.getAnimations()[0]?.effect
     return effect instanceof KeyframeEffect ? effect.getKeyframes()[0] : undefined
@@ -295,6 +300,109 @@ describe('the controls over the photo', () => {
     await waitFor(() => expect(controls(viewer)).toBe('hidden'))
     tap()
     await waitFor(() => expect(controls(viewer)).toBe('shown'))
+  })
+})
+
+describe('swiping', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  const stageOf = (viewer: HTMLElement) => viewer.querySelector<HTMLElement>('[data-viewer-stage]') ?? viewer
+  const trackOf = (viewer: HTMLElement) => viewer.querySelector<HTMLElement>('[data-viewer-stage] > div') ?? viewer
+  /** A finger moving from `from` to `to` in a few steps. */
+  const swipe = (element: HTMLElement, from: [number, number], to: [number, number]) => {
+    const touch = { pointerType: 'touch', isPrimary: true, pointerId: 1 }
+    fireEvent.pointerDown(element, { ...touch, clientX: from[0], clientY: from[1] })
+    for (const share of [0.25, 0.5, 0.75, 1])
+      fireEvent.pointerMove(element, {
+        ...touch,
+        clientX: from[0] + (to[0] - from[0]) * share,
+        clientY: from[1] + (to[1] - from[1]) * share,
+      })
+    fireEvent.pointerUp(element, { ...touch, clientX: to[0], clientY: to[1] })
+  }
+  const ready = async () => {
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: m.viewer_next() }).hasAttribute('disabled')).toBe(false),
+    )
+  }
+
+  it('moves to the next asset across and back', async () => {
+    viewerApi()
+    const { router } = renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready()
+
+    swipe(stageOf(viewer), [700, 400], [300, 420])
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/c'))
+    swipe(stageOf(viewer), [300, 400], [700, 380])
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/b'))
+  })
+
+  it('springs back from a swipe too short to move on', async () => {
+    viewerApi()
+    const { router } = renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready()
+
+    swipe(stageOf(viewer), [500, 400], [480, 400])
+    expect(trackOf(viewer).style.transform).toBe('')
+    await waitFor(() => expect(stageOf(viewer).hasAttribute('data-sliding')).toBe(false))
+    expect(router.state.location.pathname).toBe('/photos/b')
+  })
+
+  it('holds the photo back towards a side without a neighbour', async () => {
+    viewerApi()
+    const { router } = renderApp('/photos/c')
+    const viewer = await dialog()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: m.viewer_previous() }).hasAttribute('disabled')).toBe(false),
+    )
+    const stage = stageOf(viewer)
+    const touch = { pointerType: 'touch', isPrimary: true, pointerId: 1 }
+    fireEvent.pointerDown(stage, { ...touch, clientX: 700, clientY: 400 })
+    fireEvent.pointerMove(stage, { ...touch, clientX: 300, clientY: 400 })
+    expect(trackOf(viewer).style.transform).toBe('translateX(-120px)')
+    fireEvent.pointerUp(stage, { ...touch, clientX: 300, clientY: 400 })
+    expect(router.state.location.pathname).toBe('/photos/c')
+  })
+
+  it('closes with a swipe down', async () => {
+    viewerApi()
+    const { router } = renderApp('/photos/b')
+    const viewer = await dialog()
+
+    swipe(stageOf(viewer), [500, 300], [520, 600])
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  })
+
+  it('leaves a swipe that starts on a video to the video', async () => {
+    viewerApi()
+    const { router } = renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready()
+    const video = document.createElement('video')
+    video.controls = true
+    stageOf(viewer).append(video)
+
+    swipe(video, [700, 400], [300, 400])
+    expect(router.state.location.pathname).toBe('/photos/b')
+  })
+
+  it('slides the neighbour in when stepping with a key', async () => {
+    viewerApi()
+    const { router, user } = renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready()
+
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/c'))
+    const effect = trackOf(viewer).getAnimations()[0]?.effect
+    const frames = effect instanceof KeyframeEffect ? effect.getKeyframes() : []
+    expect(frames.map((frame) => frame.transform)).toEqual(['translateX(1032px)', 'none'])
   })
 })
 

@@ -1,0 +1,160 @@
+import { type PointerEvent, type RefObject, useRef } from 'react'
+
+import { dismissPlacement, lockAxis, resist, type Sample, swipeOutcome, isTap, velocity } from './gestures'
+import { SLIDE_EASING, SPRING_MS } from './motion'
+
+/** The parts of the viewer a swipe moves. */
+export interface SwipeParts {
+  stage: RefObject<HTMLElement | null>
+  /** The photo between its neighbours, which a swipe across moves. */
+  track: RefObject<HTMLElement | null>
+  /** The photo's box, which a swipe down moves and shrinks, while the ground and the controls fade. */
+  frame: RefObject<HTMLElement | null>
+  ground: RefObject<HTMLElement | null>
+  controls: RefObject<HTMLElement | null>
+}
+
+interface Drag {
+  pointerId: number
+  samples: Sample[]
+  axis?: 'x' | 'y'
+}
+
+/** Enough samples to measure the speed at the end of a drag. */
+const KEPT_SAMPLES = 16
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+const sample = (event: PointerEvent): Sample => ({ x: event.clientX, y: event.clientY, time: event.timeStamp })
+
+const SPRUNG: ('transform' | 'opacity')[] = ['transform', 'opacity']
+
+/** Moves `element` back from where a drag left it to where it belongs. */
+function springBack(element: HTMLElement | null) {
+  if (!element) return
+  const from: Keyframe = {}
+  const to: Keyframe = {}
+  for (const property of SPRUNG) {
+    const value = element.style.getPropertyValue(property)
+    if (!value) continue
+    from[property] = value
+    to[property] = property === 'opacity' ? '1' : 'none'
+    element.style.removeProperty(property)
+  }
+  if (Object.keys(from).length > 0 && !reducedMotion())
+    element.animate([from, to], { duration: SPRING_MS, easing: SLIDE_EASING })
+}
+
+/**
+ * Swipes with a finger on the photo: across, the photo follows and moves on to a neighbour once it went far enough;
+ * down, it shrinks as it follows and closes the viewer; a tap is a tap. A second finger ends the swipe. Gestures
+ * that start on a video's controls are the video's.
+ */
+export function useSwipe(
+  parts: SwipeParts,
+  {
+    previous,
+    next,
+    onStep,
+    onDismiss,
+    onTap,
+  }: {
+    previous: boolean
+    next: boolean
+    onStep: (towards: 'previous' | 'next') => void
+    onDismiss: () => void
+    onTap: () => void
+  },
+) {
+  const drag = useRef<Drag>(undefined)
+
+  const move = (current: Drag) => {
+    const [first] = current.samples
+    const last = current.samples.at(-1)
+    const stage = parts.stage.current
+    if (!first || !last || !stage) return
+    const dx = last.x - first.x
+    const dy = last.y - first.y
+    if (current.axis === 'x') {
+      stage.setAttribute('data-sliding', '')
+      parts.track.current?.style.setProperty('transform', `translateX(${resist(dx, dx < 0 ? next : previous)}px)`)
+      return
+    }
+    const frame = parts.frame.current
+    if (!frame) return
+    const placed = dismissPlacement(dx, dy, frame.offsetWidth, frame.offsetHeight, stage.clientHeight)
+    frame.style.setProperty('transform', `translate(${placed.x}px, ${placed.y}px) scale(${placed.scale})`)
+    for (const faded of [parts.ground.current, parts.controls.current])
+      faded?.style.setProperty('opacity', String(1 - placed.progress))
+  }
+
+  const release = () => {
+    const stage = parts.stage.current
+    springBack(parts.track.current)
+    springBack(parts.frame.current)
+    springBack(parts.ground.current)
+    springBack(parts.controls.current)
+    const slide = parts.track.current?.getAnimations().at(-1)
+    if (!slide) stage?.removeAttribute('data-sliding')
+    else
+      void slide.finished.then(
+        () => stage?.removeAttribute('data-sliding'),
+        () => undefined,
+      )
+  }
+
+  const end = (event: PointerEvent, lifted: boolean) => {
+    const current = drag.current
+    if (current?.pointerId !== event.pointerId) return
+    drag.current = undefined
+    current.samples.push(sample(event))
+    const [first] = current.samples
+    const last = current.samples.at(-1)
+    const stage = parts.stage.current
+    if (!first || !last || !stage) return
+    if (!current.axis) {
+      if (lifted && isTap(first, last)) onTap()
+      return
+    }
+    const outcome = lifted
+      ? swipeOutcome({
+          axis: current.axis,
+          dx: last.x - first.x,
+          dy: last.y - first.y,
+          speed: velocity(current.samples),
+          width: stage.clientWidth,
+          height: stage.clientHeight,
+          previous,
+          next,
+        })
+      : 'stay'
+    if (outcome === 'close') onDismiss()
+    else if (outcome === 'stay') release()
+    else onStep(outcome)
+  }
+
+  return {
+    onPointerDown: (event: PointerEvent) => {
+      if (drag.current) {
+        // A second finger is no swipe.
+        drag.current = undefined
+        release()
+        return
+      }
+      if (event.pointerType !== 'touch' || !event.isPrimary) return
+      if (event.target instanceof Element && event.target.closest('video[controls]')) return
+      drag.current = { pointerId: event.pointerId, samples: [sample(event)] }
+    },
+    onPointerMove: (event: PointerEvent) => {
+      const current = drag.current
+      if (current?.pointerId !== event.pointerId) return
+      current.samples.push(sample(event))
+      if (current.samples.length > KEPT_SAMPLES) current.samples.splice(1, 1)
+      const [first] = current.samples
+      if (!current.axis && first) current.axis = lockAxis(event.clientX - first.x, event.clientY - first.y)
+      if (current.axis) move(current)
+    },
+    onPointerUp: (event: PointerEvent) => end(event, true),
+    onPointerCancel: (event: PointerEvent) => end(event, false),
+  }
+}
