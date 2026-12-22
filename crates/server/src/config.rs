@@ -9,6 +9,8 @@ use crate::auth::token::Token;
 const DEFAULT_ADDR: &str = "127.0.0.1:8470";
 const DATABASE_FILE: &str = "elea.sqlite";
 const SECRET_KEY_FILE: &str = "secret.key";
+/// 50 GiB: more than any phone records in one video, and still a bound on a client that never stops sending.
+const DEFAULT_MAX_UPLOAD_BYTES: u64 = 50 * 1024 * 1024 * 1024;
 
 /// The validated configuration.
 #[derive(Debug, Clone)]
@@ -25,6 +27,8 @@ pub struct Config {
     pub public_url: Option<PublicUrl>,
     /// The key that seals secrets in the database; `secret.key` in the data directory unless set.
     pub secret_key_file: PathBuf,
+    /// The largest file an upload may carry.
+    pub max_upload_bytes: u64,
 }
 
 impl Config {
@@ -52,7 +56,15 @@ impl Config {
             .transpose()?;
         let secret_key_file =
             get("ELEA_SECRET_KEY_FILE")?.map_or_else(|| data_dir.join(SECRET_KEY_FILE), PathBuf::from);
-        Ok(Self { addr, data_dir, derived_dir, web_dir, public_url, secret_key_file })
+        let max_upload_bytes = match get("ELEA_MAX_UPLOAD_BYTES")? {
+            Some(value) => value
+                .parse()
+                .ok()
+                .filter(|&bytes| bytes > 0)
+                .ok_or(Error::Invalid { name: "ELEA_MAX_UPLOAD_BYTES", reason: "is not a positive number of bytes" })?,
+            None => DEFAULT_MAX_UPLOAD_BYTES,
+        };
+        Ok(Self { addr, data_dir, derived_dir, web_dir, public_url, secret_key_file, max_upload_bytes })
     }
 
     /// Creates the data directories if they are missing and checks the directories against each other.
@@ -217,6 +229,7 @@ mod tests {
         assert_eq!(config.web_dir, None);
         assert_eq!(config.public_url, None);
         assert_eq!(config.secret_key_file, PathBuf::from("/srv/data/secret.key"));
+        assert_eq!(config.max_upload_bytes, 50 * 1024 * 1024 * 1024);
     }
 
     #[test]
@@ -228,8 +241,10 @@ mod tests {
             ("ELEA_WEB_DIR", "/app/web"),
             ("ELEA_PUBLIC_URL", "https://photos.example.org/"),
             ("ELEA_SECRET_KEY_FILE", "/run/secrets/elea.key"),
+            ("ELEA_MAX_UPLOAD_BYTES", "1048576"),
         ])
         .expect("valid");
+        assert_eq!(config.max_upload_bytes, 1_048_576);
 
         assert_eq!(config.addr.to_string(), "0.0.0.0:9000");
         assert_eq!(config.web_dir, Some(PathBuf::from("/app/web")));
@@ -263,6 +278,12 @@ mod tests {
             config_error(&[DIRS[0], DIRS[1], ("ELEA_PUBLIC_URL", "photos.example.org")]),
             Error::Invalid { name: "ELEA_PUBLIC_URL", .. }
         ));
+        for bytes in ["0", "-1", "1 GiB", "1.5", "18446744073709551616"] {
+            assert!(matches!(
+                config_error(&[DIRS[0], DIRS[1], ("ELEA_MAX_UPLOAD_BYTES", bytes)]),
+                Error::Invalid { name: "ELEA_MAX_UPLOAD_BYTES", .. }
+            ));
+        }
     }
 
     #[test]

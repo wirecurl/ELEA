@@ -516,6 +516,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -976,6 +992,20 @@ export interface components {
              */
             size: number;
         };
+        /**
+         * @description What an upload did to the library.
+         * @enum {string}
+         */
+        UploadOutcome: "created" | "extended" | "alreadyPresent";
+        /** @description The answer to a finished upload. */
+        Uploaded: {
+            /**
+             * Format: uuid
+             * @description The asset the file belongs to now.
+             */
+            assetId: string;
+            outcome: components["schemas"]["UploadOutcome"];
+        };
         /** @description An account as admins see it. */
         User: {
             /** Format: date-time */
@@ -1048,6 +1078,8 @@ export type TimelineAsset = components['schemas']['TimelineAsset'];
 export type TimelineBucket = components['schemas']['TimelineBucket'];
 export type TimelineScope = components['schemas']['TimelineScope'];
 export type TimelineStack = components['schemas']['TimelineStack'];
+export type UploadOutcome = components['schemas']['UploadOutcome'];
+export type Uploaded = components['schemas']['Uploaded'];
 export type User = components['schemas']['User'];
 export type UserUpdate = components['schemas']['UserUpdate'];
 export type $defs = Record<string, never>;
@@ -3088,6 +3120,98 @@ export interface operations {
             };
             /** @description `unauthenticated` */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    upload: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description What the file is to its asset */
+                "Elea-Resource-Role": components["schemas"]["ResourceRole"];
+                /** @description The asset's id on the device; needs a device token */
+                "Elea-Local-Id"?: string | null;
+                /** @description The asset's id in the user's cloud library */
+                "Elea-Cloud-Id"?: string | null;
+                /** @description The file name, percent-encoded UTF-8 */
+                "Elea-Filename"?: string | null;
+                /** @description When the device created the file, RFC 3339 */
+                "Elea-Created"?: string | null;
+                /** @description `?1` when the device's camera took it, `?0` when not */
+                "Elea-Camera-Photo"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The file's bytes as they are; any media type is accepted */
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The file was added to an asset, or an asset the user sees has these bytes already */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Uploaded"];
+                };
+            };
+            /** @description The file is the first of a new asset */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Uploaded"];
+                };
+            };
+            /** @description `invalid_upload_header`, `invalid_asset_key`, `asset_key_required`, `role_mismatch`, or `invalid_request` when the body ended early */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `payload_too_large`: the file is larger than the server accepts */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unsupported_media`: the file is no photo or video the server reads; `unsupported_media_type` for a `Content-Encoding` */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

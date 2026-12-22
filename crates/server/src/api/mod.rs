@@ -26,9 +26,11 @@ mod me;
 mod server;
 mod session;
 mod timeline;
+mod uploads;
 mod web;
 
-/// The largest JSON body the API accepts. Uploads, which stream, will set their own limit.
+/// The largest JSON body the API accepts. Uploads take the raw body, which this limit does not touch, and stream it
+/// with their own limit.
 const BODY_LIMIT: usize = 64 * 1024;
 
 /// Schemas only query parameters refer to are not collected from the routes, so they are listed here.
@@ -99,6 +101,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::preview))
         .routes(routes!(timeline::buckets))
         .routes(routes!(timeline::month))
+        .routes(routes!(uploads::upload))
 }
 
 /// The OpenAPI document of the API.

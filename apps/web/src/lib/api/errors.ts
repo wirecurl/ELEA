@@ -48,6 +48,13 @@ const messages = new Map<string, () => string>([
   ['immich_source_exists', m.error_immich_source_exists],
   ['immich_source_not_found', m.error_immich_source_not_found],
   ['immich_account_changed', m.error_immich_account_changed],
+  ['invalid_upload_header', m.error_invalid_upload_header],
+  ['invalid_asset_key', m.error_invalid_asset_key],
+  ['asset_key_required', m.error_asset_key_required],
+  ['role_mismatch', m.error_role_mismatch],
+  ['payload_too_large', m.error_payload_too_large],
+  ['unsupported_media', m.error_unsupported_media],
+  ['unsupported_media_type', m.error_unsupported_media_type],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

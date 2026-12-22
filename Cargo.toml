@@ -17,6 +17,7 @@ elea-media = { path = "crates/media" }
 elea-protocol = { path = "crates/protocol" }
 getrandom = "0.4"
 http = "1.4"
+http-body = "1.1"
 http-body-util = "0.1"
 jiff = "1.1"
 reqwest = { version = "0.13", default-features = false, features = ["http2", "json", "query", "rustls", "stream"] }

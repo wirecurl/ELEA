@@ -2645,6 +2645,176 @@
           }
         ]
       }
+    },
+    "/api/uploads": {
+      "post": {
+        "tags": [
+          "uploads"
+        ],
+        "operationId": "upload",
+        "parameters": [
+          {
+            "name": "Elea-Resource-Role",
+            "in": "header",
+            "description": "What the file is to its asset",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceRole"
+            }
+          },
+          {
+            "name": "Elea-Local-Id",
+            "in": "header",
+            "description": "The asset's id on the device; needs a device token",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "Elea-Cloud-Id",
+            "in": "header",
+            "description": "The asset's id in the user's cloud library",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "Elea-Filename",
+            "in": "header",
+            "description": "The file name, percent-encoded UTF-8",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "Elea-Created",
+            "in": "header",
+            "description": "When the device created the file, RFC 3339",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "Elea-Camera-Photo",
+            "in": "header",
+            "description": "`?1` when the device's camera took it, `?0` when not",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The file's bytes as they are; any media type is accepted",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The file was added to an asset, or an asset the user sees has these bytes already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Uploaded"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The file is the first of a new asset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Uploaded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_upload_header`, `invalid_asset_key`, `asset_key_required`, `role_mismatch`, or `invalid_request` when the body ended early",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`: the file is larger than the server accepts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media`: the file is no photo or video the server reads; `unsupported_media_type` for a `Content-Encoding`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -3856,6 +4026,33 @@
             "format": "int32",
             "description": "The stack's assets the timeline would show, this one included.",
             "minimum": 0
+          }
+        }
+      },
+      "UploadOutcome": {
+        "type": "string",
+        "description": "What an upload did to the library.",
+        "enum": [
+          "created",
+          "extended",
+          "alreadyPresent"
+        ]
+      },
+      "Uploaded": {
+        "type": "object",
+        "description": "The answer to a finished upload.",
+        "required": [
+          "assetId",
+          "outcome"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The asset the file belongs to now."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/UploadOutcome"
           }
         }
       },

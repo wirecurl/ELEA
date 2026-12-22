@@ -657,6 +657,27 @@ pub struct TimelineAsset {
     pub stack: Option<TimelineStack>,
 }
 
+/// What an upload did to the library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum UploadOutcome {
+    /// The file is the first of a new asset.
+    Created,
+    /// The file was added to an existing asset.
+    Extended,
+    /// An asset the uploader sees has these bytes already; nothing was added.
+    AlreadyPresent,
+}
+
+/// The answer to a finished upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Uploaded {
+    /// The asset the file belongs to now.
+    pub asset_id: Uuid,
+    pub outcome: UploadOutcome,
+}
+
 /// A wall-clock time without offset in ISO 8601 with nanoseconds, strictly: an offset is an error, not ignored.
 mod local_date_time {
     use serde::de::Error as _;

@@ -124,6 +124,11 @@ pub async fn ingest(
     Ok(Ingested { asset: placement.asset, outcome: placement.outcome })
 }
 
+/// Checks what the client says, with the errors [`ingest`] would give, before any bytes are taken.
+pub fn check_facts(uploader: Uploader, facts: &ClientFacts) -> Result<(), Error> {
+    keys(uploader, facts).map(drop)
+}
+
 /// The keys the client gave, checked.
 fn keys(uploader: Uploader, facts: &ClientFacts) -> Result<Vec<Key>, Error> {
     let mut keys = Vec::new();

@@ -71,6 +71,7 @@ The server reads its configuration from the environment and refuses to start whe
 | `ELEA_WEB_DIR` | unset | The built web app. When set, the server serves it for every path outside `/api`. |
 | `ELEA_PUBLIC_URL` | unset | The URL users reach the server at, e.g. `https://photos.example.org`. Used for invitation links, `Secure` cookies (with `https`) and the origin check. |
 | `ELEA_SECRET_KEY_FILE` | `<ELEA_DATA_DIR>/secret.key` | The key that encrypts stored secrets such as Immich API keys, created with mode `0600` when the first secret is stored. Without it they cannot be read. Kept outside the data directory, a copy of the data alone reveals no secret; back the key up separately then. |
+| `ELEA_MAX_UPLOAD_BYTES` | `53687091200` (50 GiB) | The largest file an upload may carry, in bytes. |
 
 Directories are created when missing. Log verbosity follows `RUST_LOG` (default `info`).
 
