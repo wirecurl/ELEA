@@ -12,6 +12,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import kotlin.math.ceil
+import kotlin.math.sqrt
 
 /** Decoding many images at once must leave room for the threads that draw. */
 private val decoding = Dispatchers.Default.limitedParallelism(4)
@@ -74,4 +76,29 @@ internal suspend fun decode(
             file.delete()
             null
         }
+    }
+
+/** Reads an image into at most [bytes], smaller than it is if need be; null if the phone cannot read it. */
+internal suspend fun decodeWithin(
+    file: File,
+    bytes: Int,
+): Bitmap? =
+    withContext(decoding) {
+        try {
+            // Photos with more than 8 bits a channel take twice as much, which shows only afterwards.
+            generateSequence(4) { it * 2 }
+                .map { perPixel -> decode(file, bytes / perPixel.toDouble()) }
+                .first { it.allocationByteCount <= bytes }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+private fun decode(
+    file: File,
+    pixels: Double,
+): Bitmap =
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+        val size = info.size.width.toDouble() * info.size.height
+        decoder.setTargetSampleSize(ceil(sqrt(size / pixels)).toInt().coerceAtLeast(1))
     }

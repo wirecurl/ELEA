@@ -1,0 +1,207 @@
+package elea.android.ui.photos.viewer
+
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import elea.android.R
+import elea.android.ui.photos.BarButton
+import elea.android.ui.photos.ChangeButton
+import elea.android.ui.photos.FloatingBar
+import elea.android.ui.photos.Labels
+import elea.android.ui.photos.Picked
+import elea.android.ui.photos.TrashDialog
+import elea.android.ui.photos.changesFor
+import elea.android.ui.photos.formatDuration
+import elea.store.Asset
+import elea.store.Change
+import elea.store.Library
+import elea.store.Timeline
+import elea.store.TimelineView
+import kotlinx.coroutines.launch
+
+/** The bars that float over the photo at [index]; a tap on it hides them, and the system's with them. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BoxScope.ViewerBars(
+    state: ViewerState,
+    timeline: Timeline,
+    index: Int,
+    view: TimelineView,
+    library: Library,
+    labels: Labels,
+    playback: Playback?,
+    onChange: (Change, Long) -> Unit,
+) {
+    val key = timeline.key(index)
+    val asset by remember(library, key) { library.asset(key) }.collectAsState(null)
+    val scope = rememberCoroutineScope()
+    var informs by rememberSaveable { mutableStateOf(false) }
+    var trashes by remember(key) { mutableStateOf(false) }
+    // The room the system's bars take when they show, so that these stay in place while those go.
+    val insets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+
+    SystemBars(state.controls || state.closing)
+    AnimatedVisibility(
+        state.showsBars,
+        Modifier
+            .align(Alignment.TopCenter)
+            .windowInsetsPadding(insets)
+            .padding(8.dp)
+            .widthIn(max = 480.dp),
+        enter = fadeIn(),
+        exit = fadeOut(),
+    ) {
+        FloatingBar {
+            BarButton(R.drawable.lucide_x, stringResource(R.string.viewer_close)) { scope.launch { state.close() } }
+            Title(timeline, index, asset, labels, Modifier.weight(1f).padding(end = 16.dp))
+        }
+    }
+    AnimatedVisibility(
+        state.showsBars,
+        Modifier
+            .align(Alignment.BottomCenter)
+            .windowInsetsPadding(insets)
+            .padding(8.dp)
+            .widthIn(max = 480.dp),
+        enter = fadeIn(),
+        exit = fadeOut(),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (playback?.phase == Playback.Phase.READY) PlaybackBar(playback)
+            FloatingBar {
+                changesFor(view, timeline.isFavourite(index)).forEach { change ->
+                    ChangeButton(change) { if (change == Change.TRASH) trashes = true else onChange(change, key) }
+                }
+                BarButton(R.drawable.lucide_info, stringResource(R.string.viewer_info)) { informs = true }
+            }
+        }
+    }
+    if (trashes) {
+        TrashDialog(
+            Picked(1, timeline.isFavourite(index), timeline.isShared(index)),
+            labels,
+            onConfirm = {
+                trashes = false
+                onChange(Change.TRASH, key)
+            },
+            onDismiss = { trashes = false },
+        )
+    }
+    if (informs) asset?.let { InfoSheet(it, library, labels, onDismiss = { informs = false }) }
+}
+
+@Composable
+private fun Title(
+    timeline: Timeline,
+    index: Int,
+    asset: Asset?,
+    labels: Labels,
+    modifier: Modifier = Modifier,
+) {
+    val takenAt = timeline.takenAt(index)
+    Column(modifier) {
+        Text(
+            labels.day(takenAt),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+            // The asset before it may still be there for a moment.
+            listOfNotNull(labels.time(takenAt), asset?.takeIf { it.key == timeline.key(index) }?.place?.city)
+                .joinToString(" · "),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+@Composable
+private fun PlaybackBar(playback: Playback) {
+    FloatingBar {
+        if (playback.isPlaying) {
+            BarButton(R.drawable.lucide_pause, stringResource(R.string.video_pause), playback::toggle)
+        } else {
+            BarButton(R.drawable.lucide_play, stringResource(R.string.video_play), playback::toggle)
+        }
+        val time = "${formatDuration(playback.position)} / ${formatDuration(playback.duration)}"
+        val label = stringResource(R.string.video_position)
+        Slider(
+            value = playback.position.toFloat(),
+            onValueChange = { playback.scrubTo(it.toLong()) },
+            modifier =
+                Modifier.weight(1f).semantics {
+                    contentDescription = label
+                    stateDescription = time
+                },
+            colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            valueRange = 0f..playback.duration.coerceAtLeast(1).toFloat(),
+            onValueChangeFinished = playback::endScrubbing,
+        )
+        Text(
+            time,
+            Modifier.padding(start = 12.dp),
+            maxLines = 1,
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+        )
+        if (playback.isMuted) {
+            BarButton(R.drawable.lucide_volume_x, stringResource(R.string.video_unmute)) { playback.mute(false) }
+        } else {
+            BarButton(R.drawable.lucide_volume_2, stringResource(R.string.video_mute)) { playback.mute(true) }
+        }
+    }
+}
+
+/** Shows or hides the system's bars for as long as the viewer is open. */
+@Composable
+private fun SystemBars(visible: Boolean) {
+    val window = LocalActivity.current?.window ?: return
+    val view = LocalView.current
+    val bars = remember(window, view) { WindowCompat.getInsetsController(window, view) }
+    DisposableEffect(bars, visible) {
+        if (!visible) {
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+}

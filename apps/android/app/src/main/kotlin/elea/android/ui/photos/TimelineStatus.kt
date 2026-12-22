@@ -154,6 +154,7 @@ internal fun EmptyTimeline(
         Text(
             stringResource(title),
             Modifier.semantics { heading() },
+            color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.titleLarge,
         )

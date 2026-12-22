@@ -32,13 +32,17 @@ import elea.store.Timeline
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
-/** The timeline's photos by month, from edge to edge; [contentPadding] is what floats over them. */
+/**
+ * The timeline's photos by month, from edge to edge; [contentPadding] is what floats over them. [absent] is the one
+ * that is out in the viewer.
+ */
 @Composable
 internal fun PhotoGrid(
     state: GridState,
     images: ImageLoader<Bitmap>,
     selection: Selection,
     labels: Labels,
+    absent: () -> Long?,
     onOpen: (Long) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
@@ -77,7 +81,7 @@ internal fun PhotoGrid(
                     val stage = state.stage() ?: return@drawBehind
                     // Draws again when an image arrives.
                     images.arrivals
-                    with(painter) { draw(stage, timeline, images, selection) }
+                    with(painter) { draw(stage, timeline, images, selection, absent()) }
                 },
         )
         GridNodes(state, selection, labels, onOpen = { open(it) })

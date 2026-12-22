@@ -34,6 +34,6 @@ class ScrubberTest {
     fun `durations read like on a clock`() =
         assertEquals(
             listOf("0:00", "0:05", "0:06", "12:34", "1:02:03"),
-            listOf(0, 5_400, 5_500, 754_000, 3_723_000).map(::formatDuration),
+            listOf(0L, 5_400, 5_500, 754_000, 3_723_000).map(::formatDuration),
         )
 }

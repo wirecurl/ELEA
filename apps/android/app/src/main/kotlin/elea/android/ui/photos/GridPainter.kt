@@ -102,12 +102,15 @@ internal class GridPainter(
         timeline: Timeline,
         images: ImageLoader<Bitmap>,
         selection: Selection,
+        absent: Long?,
     ) {
         val cell = stage.cell()
         val selecting = !selection.isEmpty
         for (index in stage.tiles()) {
             val rect = stage.rectOf(index)
             if (rect.bottom <= 0 || rect.top >= size.height) continue
+            // It is out in the viewer, and its place empty until it comes back.
+            if (timeline.key(index) == absent) continue
             tile(rect, timeline, index, images, blurred = cell >= BLURRED_FROM.toPx())
             val selected = selecting && selection.contains(timeline, index)
             if (selected) selected(rect)
@@ -187,7 +190,7 @@ internal class GridPainter(
         }
         val duration = timeline.durationMs(index)
         if (duration == null || !timeline.isVideo(index)) return
-        val text = text(formatDuration(duration), badge)
+        val text = text(formatDuration(duration.toLong()), badge)
         val size = Size(text.size.width + 8.dp.toPx(), text.size.height + 2.dp.toPx())
         val topLeft = Offset(rect.right - inset - size.width, rect.bottom - inset - size.height)
         drawRoundRect(Scrim, topLeft, size, CornerRadius(4.dp.toPx()))
@@ -227,28 +230,5 @@ internal class GridPainter(
     private companion object {
         val CIRCLE = 24.dp
         val HEADING_INSET = 16.dp
-    }
-}
-
-/** Placeholders decoded as they are drawn: a few microseconds each, so that no frame ever shows an empty tile. */
-private class Placeholders {
-    private class Entry(
-        val version: Int,
-        val image: Bitmap?,
-    )
-
-    private val entries = LruCache<Long, Entry>(500)
-
-    operator fun get(
-        timeline: Timeline,
-        index: Int,
-    ): Bitmap? {
-        val key = timeline.key(index)
-        val version = timeline.version(index)
-        entries[key]?.let { if (it.version == version) return it.image }
-        val pixels = timeline.thumbhash(index)?.let(::decodeThumbhash)
-        val image = pixels?.let { Bitmap.createBitmap(it.argb, it.width, it.height, Bitmap.Config.ARGB_8888) }
-        entries.put(key, Entry(version, image))
-        return image
     }
 }

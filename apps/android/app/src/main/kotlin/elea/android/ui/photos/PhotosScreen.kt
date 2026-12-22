@@ -38,11 +38,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import elea.android.R
+import elea.android.ui.photos.viewer.Viewer
+import elea.android.ui.photos.viewer.ViewerState
 import elea.store.Change
 import elea.store.Library
 import elea.store.RefusedChange
+import elea.store.SyncStatus
 import elea.store.Timeline
 import elea.store.TimelineView
 import kotlinx.coroutines.CoroutineScope
@@ -59,7 +63,11 @@ import java.time.YearMonth
 public class PhotosState internal constructor(
     internal val grid: GridState,
     internal val selection: Selection,
+    internal val viewer: ViewerState,
 ) {
+    /** A photo is open and covers everything; bars around the photos hide. */
+    public val viewing: Boolean get() = viewer.key != null
+
     /** Photos are picked, and a bar of their own takes the place of others at the bottom. */
     public val selecting: Boolean get() = !selection.isEmpty
 
@@ -78,7 +86,8 @@ public class PhotosState internal constructor(
 public fun rememberPhotosState(): PhotosState {
     val grid = rememberSaveable(saver = GridState.Saver) { GridState() }
     val selection = rememberSaveable(saver = Selection.Saver) { Selection() }
-    return remember(grid, selection) { PhotosState(grid, selection) }
+    val viewer = rememberSaveable(saver = ViewerState.Saver) { ViewerState() }
+    return remember(grid, selection, viewer) { PhotosState(grid, selection, viewer) }
 }
 
 /** What outlasts a rotation: the timeline and the images in memory. */
@@ -112,7 +121,6 @@ private class Shown(
 @Composable
 public fun PhotosScreen(
     library: Library,
-    onOpen: (Long) -> Unit,
     modifier: Modifier = Modifier,
     view: TimelineView = TimelineView.LIBRARY,
     state: PhotosState = rememberPhotosState(),
@@ -137,14 +145,65 @@ public fun PhotosScreen(
     }
     LaunchedEffect(shown, status.problem) { if (status.problem == null) shown.images.retry() }
 
+    val viewer = state.viewer
+    val open: (Long) -> Unit = { key ->
+        val timeline = grid.timeline
+        val index = timeline?.indexOf(key) ?: -1
+        if (timeline != null && index >= 0) scope.launch { viewer.open(timeline, index) }
+    }
+
     Box(modifier.fillMaxSize()) {
+        Timeline(library, view, state, shown, status, labels, open, contentPadding)
+        val timeline = grid.timeline
+        if (timeline != null && state.viewing) {
+            Viewer(
+                viewer,
+                grid,
+                timeline,
+                view,
+                library,
+                shown.images,
+                labels,
+                online = status.problem == null,
+                onChange = { change, key -> scope.launch { library.change(change, longArrayOf(key)) } },
+            )
+        }
+        Refusals(library, Modifier.align(Alignment.BottomCenter).padding(contentPadding).padding(bottom = 64.dp))
+    }
+}
+
+/** The grid with what floats over it. */
+@Composable
+private fun Timeline(
+    library: Library,
+    view: TimelineView,
+    state: PhotosState,
+    shown: Shown,
+    status: SyncStatus,
+    labels: Labels,
+    onOpen: (Long) -> Unit,
+    contentPadding: PaddingValues,
+) {
+    val grid = state.grid
+    val scope = rememberCoroutineScope()
+    // A screen reader must not wander through what the viewer covers.
+    Box(Modifier.fillMaxSize().then(if (state.viewing) Modifier.clearAndSetSemantics {} else Modifier)) {
         val timeline = grid.timeline
         val empty = timeline != null && timeline.size == 0
         Refreshing(library, contentPadding) {
             if (empty) {
                 EmptyTimeline(view, status, Modifier.padding(contentPadding)) { scope.launch { library.refresh() } }
             } else {
-                PhotoGrid(grid, shown.images, selection, labels, onOpen, Modifier.fillMaxSize(), contentPadding)
+                PhotoGrid(
+                    grid,
+                    shown.images,
+                    state.selection,
+                    labels,
+                    absent = { state.viewer.key },
+                    onOpen,
+                    Modifier.fillMaxSize(),
+                    contentPadding,
+                )
             }
         }
         if (timeline != null && !empty) {
@@ -157,7 +216,6 @@ public fun PhotosScreen(
             )
         }
         Selected(state, view, labels) { change, keys -> scope.launch { library.change(change, keys) } }
-        Refusals(library, Modifier.align(Alignment.BottomCenter).padding(contentPadding).padding(bottom = 64.dp))
     }
 }
 

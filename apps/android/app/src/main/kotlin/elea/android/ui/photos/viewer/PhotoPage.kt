@@ -1,0 +1,123 @@
+package elea.android.ui.photos.viewer
+
+import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.RectF
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
+
+/** Draws what [image] gives at [place]; both are read while drawing, so that zooming needs no new layout. */
+internal fun Modifier.drawPhoto(
+    place: () -> Rect,
+    image: () -> Bitmap?,
+): Modifier =
+    drawBehind {
+        val bitmap = image() ?: return@drawBehind
+        val rect = place()
+        val target = RectF(rect.left, rect.top, rect.right, rect.bottom)
+        drawIntoCanvas { it.nativeCanvas.drawBitmap(bitmap, null, target, smooth) }
+    }
+
+/**
+ * What fingers do to the photo shown: a tap, a double tap, pinching, moving it about and pulling it down. Nothing of
+ * that begins while it [isTurning] to another photo.
+ */
+internal fun Modifier.photoGestures(
+    state: ViewerState,
+    scope: CoroutineScope,
+    zooms: Boolean,
+    isTurning: () -> Boolean,
+): Modifier =
+    pointerInput(state, zooms) { detectMoves(state, scope, zooms, isTurning) }
+        .pointerInput(state, zooms) {
+            detectTapGestures(
+                onTap = { state.controls = !state.controls },
+                onDoubleTap =
+                    if (zooms) {
+                        { point -> if (state.isOpen && !state.closing) scope.launch { state.toggleZoom(point) } }
+                    } else {
+                        null
+                    },
+            )
+        }
+
+private enum class Move { UNDECIDED, PINCH, PAN, PULL, NOT_OURS }
+
+private suspend fun PointerInputScope.detectMoves(
+    state: ViewerState,
+    scope: CoroutineScope,
+    zooms: Boolean,
+    isTurning: () -> Boolean,
+) = awaitEachGesture {
+    awaitFirstDown(requireUnconsumed = false)
+    if (!state.isOpen || state.closing) return@awaitEachGesture
+    scope.launch { state.hold() }
+    var move = if (isTurning()) Move.NOT_OURS else Move.UNDECIDED
+    val speed = VelocityTracker()
+    var distance = Offset.Zero
+    do {
+        val event = awaitPointerEvent()
+        val pan = event.calculatePan()
+        val pinched = zooms && event.changes.count { it.pressed && it.previousPressed } >= 2
+        if (pinched && (move == Move.UNDECIDED || move == Move.PAN)) move = Move.PINCH
+        distance += pan
+        if (move == Move.UNDECIDED && distance.getDistance() > viewConfiguration.touchSlop) {
+            move =
+                when {
+                    !state.zoom.isFit -> Move.PAN
+                    distance.y > abs(distance.x) -> Move.PULL
+                    else -> Move.NOT_OURS
+                }
+            // The photo begins to move from where it is, not with a jump.
+            distance = Offset.Zero
+        }
+        when (move) {
+            Move.PINCH, Move.PAN -> {
+                val centre = event.calculateCentroid(useCurrent = false)
+                if (centre.isSpecified) state.pinch(centre, pan, event.calculateZoom())
+            }
+
+            Move.PULL -> {
+                state.pullTo(Pull.of(distance, size.height.toFloat()))
+            }
+
+            Move.UNDECIDED, Move.NOT_OURS -> {}
+        }
+        if (move != Move.UNDECIDED && move != Move.NOT_OURS) {
+            event.changes.firstOrNull { it.pressed }?.let(speed::addPointerInputChange)
+            event.changes.forEach { if (it.positionChanged()) it.consume() }
+        }
+    } while (event.changes.any { it.pressed })
+
+    val velocity = speed.calculateVelocity()
+    if (move == Move.PAN && !state.zoom.isFit) {
+        scope.launch { state.fling(Offset(velocity.x, velocity.y), this@detectMoves) }
+    }
+    if (move == Move.PULL && closes(distance.y, velocity.y, size.height.toFloat(), 1.dp.toPx())) {
+        scope.launch { state.close() }
+    } else if (state.pull != Pull()) {
+        scope.launch { state.release() }
+    }
+}

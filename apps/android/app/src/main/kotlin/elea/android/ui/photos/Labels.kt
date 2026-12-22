@@ -1,15 +1,19 @@
 package elea.android.ui.photos
 
+import android.content.Context
 import android.content.res.Resources
 import android.icu.text.ListFormatter
 import android.icu.text.NumberFormat
 import android.text.format.DateFormat
+import android.text.format.Formatter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import elea.android.R
 import elea.store.Month
+import elea.store.Place
 import elea.store.Timeline
 import java.time.Instant
 import java.time.YearMonth
@@ -21,12 +25,45 @@ import java.util.Locale
 /** What the timeline writes, in the user's language. */
 @Stable
 internal class Labels(
+    private val context: Context,
     private val resources: Resources,
 ) {
     private val locale: Locale = resources.configuration.locales[0]
     private val numbers = NumberFormat.getIntegerInstance(locale)
     private val months = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "LLLLyyyy"), locale)
     private val moments = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.SHORT).withLocale(locale)
+
+    private val days = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)
+    private val times = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
+    private val degrees = NumberFormat.getInstance(locale).apply { maximumFractionDigits = 5 }
+
+    /** A wall clock in milliseconds as if it were UTC, as the timeline has it. */
+    fun moment(at: Long): String = moments.format(clock(at))
+
+    fun day(at: Long): String = days.format(clock(at))
+
+    fun time(at: Long): String = times.format(clock(at))
+
+    private fun clock(at: Long) = Instant.ofEpochMilli(at).atOffset(ZoneOffset.UTC)
+
+    fun bytes(size: Long): String = Formatter.formatShortFileSize(context, size)
+
+    fun coordinates(
+        latitude: Double,
+        longitude: Double,
+    ): String = "${degrees.format(latitude)}°, ${degrees.format(longitude)}°"
+
+    /** A place such as "Munich, Bavaria, Germany", without a region that bears the city's name. */
+    fun place(place: Place): String =
+        listOfNotNull(
+            place.city,
+            place.region?.takeUnless { it.equals(place.city, ignoreCase = true) },
+            Locale
+                .Builder()
+                .setRegion(place.countryCode)
+                .build()
+                .getDisplayCountry(locale),
+        ).joinToString()
 
     fun number(value: Int): String = numbers.format(value)
 
@@ -59,20 +96,21 @@ internal class Labels(
     ): String =
         listOfNotNull(
             resources.getString(if (timeline.isVideo(index)) R.string.tile_video else R.string.tile_photo),
-            moments.format(Instant.ofEpochMilli(timeline.takenAt(index)).atOffset(ZoneOffset.UTC)),
-            timeline.durationMs(index)?.takeIf { timeline.isVideo(index) }?.let(::formatDuration),
+            moment(timeline.takenAt(index)),
+            timeline.durationMs(index)?.takeIf { timeline.isVideo(index) }?.let { formatDuration(it.toLong()) },
             if (timeline.isFavourite(index)) resources.getString(R.string.tile_favourite) else null,
         ).joinToString()
 }
 
 @Composable
 internal fun rememberLabels(): Labels {
+    val context = LocalContext.current
     val resources = LocalResources.current
-    return remember(resources, resources.configuration.locales) { Labels(resources) }
+    return remember(context, resources, resources.configuration.locales) { Labels(context, resources) }
 }
 
 /** A duration such as "0:05", "12:34" or "1:02:03". */
-internal fun formatDuration(milliseconds: Int): String {
+internal fun formatDuration(milliseconds: Long): String {
     val total = (milliseconds + 500L) / 1000
     val (hours, minutes, seconds) = Triple(total / 3600, total / 60 % 60, total % 60)
 

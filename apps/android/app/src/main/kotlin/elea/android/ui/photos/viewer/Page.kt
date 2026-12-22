@@ -1,0 +1,162 @@
+package elea.android.ui.photos.viewer
+
+import android.graphics.Bitmap
+import android.view.Surface
+import androidx.compose.foundation.AndroidEmbeddedExternalSurface
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import elea.android.R
+import elea.android.ui.photos.FloatingBar
+import elea.android.ui.photos.Labels
+import elea.store.Library
+import elea.store.Timeline
+
+/**
+ * One photo or video, as large as fits or, if [isCurrent], as the user enlarged it. [stand] is what there is of it at
+ * once.
+ */
+@Composable
+internal fun Page(
+    state: ViewerState,
+    timeline: Timeline,
+    index: Int,
+    library: Library,
+    labels: Labels,
+    online: Boolean,
+    stand: () -> Bitmap?,
+    playback: Playback?,
+    isCurrent: Boolean,
+    onPlay: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val key = timeline.key(index)
+    val ratio = timeline.ratio(index)
+    val preview by rememberPreview(library, key, timeline.version(index), online)
+    val place = { if (isCurrent) state.place() else Frame(state.room.width, state.room.height, ratio).place(Zoom()) }
+    val original =
+        if (isCurrent && !timeline.isVideo(index)) {
+            val wanted by remember(state) {
+                derivedStateOf { preview.image.let { it != null && state.width > it.width } }
+            }
+            rememberOriginal(library, key, wanted).value.takeIf { wanted }
+        } else {
+            null
+        }
+    val label = labels.tile(timeline, index)
+    val toggles = stringResource(R.string.viewer_toggle_controls)
+
+    Box(
+        modifier.fillMaxSize().semantics {
+            contentDescription = label
+            role = Role.Image
+            onClick(toggles) {
+                state.controls = !state.controls
+                true
+            }
+        },
+        Alignment.Center,
+    ) {
+        if (playback != null) {
+            AndroidEmbeddedExternalSurface(Modifier.aspectRatio(ratio)) {
+                onSurface { surface, _, _ ->
+                    playback.show(surface)
+                    surface.onDestroyed { playback.hide(this) }
+                }
+            }
+        }
+        Spacer(
+            Modifier.fillMaxSize().drawPhoto(place) {
+                if (playback?.isVisible == true) null else original ?: preview.image ?: stand()
+            },
+        )
+        when {
+            playback != null -> Progress(playback)
+            timeline.isVideo(index) -> PlayButton(onPlay)
+            preview.isMissing && stand() == null -> Note(stringResource(R.string.viewer_no_preview))
+        }
+    }
+}
+
+@Composable
+private fun PlayButton(onPlay: () -> Unit) {
+    Surface(
+        onPlay,
+        Modifier.size(72.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painterResource(R.drawable.lucide_play_filled),
+                stringResource(R.string.video_play),
+                Modifier.size(32.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun Progress(playback: Playback) {
+    when (playback.phase) {
+        Playback.Phase.READY -> {}
+
+        Playback.Phase.LOADING -> {
+            CircularProgressIndicator()
+        }
+
+        Playback.Phase.PREPARING -> {
+            Note(stringResource(R.string.video_preparing))
+        }
+
+        Playback.Phase.FAILED -> {
+            FloatingBar(Modifier.padding(24.dp)) {
+                Text(
+                    stringResource(R.string.video_failed),
+                    Modifier.weight(1f, fill = false).padding(start = 12.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(playback::retry) { Text(stringResource(R.string.sync_retry)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Note(text: String) {
+    FloatingBar(Modifier.padding(24.dp)) {
+        Text(
+            text,
+            Modifier.weight(1f, fill = false).padding(horizontal = 16.dp, vertical = 12.dp),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}

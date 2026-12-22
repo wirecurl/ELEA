@@ -1,0 +1,215 @@
+package elea.android.ui.photos.viewer
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import elea.android.R
+import elea.android.ui.photos.Labels
+import elea.core.ApiException
+import elea.store.Asset
+import elea.store.Camera
+import elea.store.CaptureSource
+import elea.store.Library
+import elea.store.Metadata
+import elea.store.Resource
+import elea.store.Role
+
+/** When, where and with what an asset was taken, which library it is in, and its files. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun InfoSheet(
+    asset: Asset,
+    library: Library,
+    labels: Labels,
+    onDismiss: () -> Unit,
+) {
+    // Only the server knows these; without it the rest is there all the same.
+    val metadata by produceState<Metadata?>(null, library, asset.key) {
+        value =
+            try {
+                library.metadata(asset.key)
+            } catch (_: ApiException) {
+                null
+            }
+    }
+    ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp),
+            Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                stringResource(R.string.viewer_info),
+                Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
+            )
+            asset.caption?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+            Taken(asset, labels)
+            metadata?.camera?.let { CameraEntry(it) }
+            Dimensions(asset)
+            Location(asset, metadata, labels)
+            LibraryEntry(asset)
+            Entry(R.string.info_files) { asset.resources.forEach { File(it, labels) } }
+        }
+    }
+}
+
+@Composable
+private fun Taken(
+    asset: Asset,
+    labels: Labels,
+) {
+    Entry(R.string.info_taken) {
+        val source =
+            when (asset.source) {
+                CaptureSource.OFFSET -> R.string.capture_source_offset
+                CaptureSource.GPS -> R.string.capture_source_gps
+                CaptureSource.LOCAL -> R.string.capture_source_local
+                CaptureSource.CLIENT -> R.string.capture_source_client
+                null -> null
+            }
+        if (source == null) {
+            Text(stringResource(R.string.info_no_capture_time))
+            Detail(stringResource(R.string.info_added, labels.moment(asset.takenAt)))
+        } else {
+            Text(labels.moment(asset.takenAt))
+            Detail(listOfNotNull(asset.offsetSeconds?.let(::formatOffset), stringResource(source)).joinToString(" · "))
+        }
+    }
+}
+
+@Composable
+private fun CameraEntry(camera: Camera) {
+    val name = cameraName(camera.make, camera.model)
+    if (name == null && camera.lens == null) return
+    Entry(R.string.info_camera) {
+        name?.let { Text(it) }
+        camera.lens?.let { Detail(it) }
+    }
+}
+
+@Composable
+private fun Dimensions(asset: Asset) {
+    val pixels = pixels(asset.width, asset.height) ?: return
+    Entry(R.string.info_dimensions) { Text(pixels) }
+}
+
+@Composable
+private fun Location(
+    asset: Asset,
+    metadata: Metadata?,
+    labels: Labels,
+) {
+    val coordinates = metadata?.location?.let { labels.coordinates(it.latitude, it.longitude) }
+    if (asset.place == null && coordinates == null) return
+    Entry(R.string.info_location) {
+        asset.place?.let { Text(labels.place(it)) }
+        coordinates?.let { Detail(it) }
+    }
+}
+
+@Composable
+private fun LibraryEntry(asset: Asset) {
+    Entry(R.string.info_library) {
+        Text(
+            when {
+                !asset.isShared -> stringResource(R.string.library_personal)
+                else -> asset.libraryName ?: stringResource(R.string.library_shared)
+            },
+        )
+        asset.contributor?.let { Detail(stringResource(R.string.info_contributor, it)) }
+    }
+}
+
+@Composable
+private fun File(
+    file: Resource,
+    labels: Labels,
+) {
+    val role = file.role?.let { stringResource(it.label) }
+    Column {
+        Text(file.name ?: role ?: stringResource(R.string.role_unknown))
+        Detail(listOfNotNull(role, labels.bytes(file.size), pixels(file.width, file.height)).joinToString(" · "))
+    }
+}
+
+@Composable
+private fun pixels(
+    width: Int?,
+    height: Int?,
+): String? = if (width != null && height != null) stringResource(R.string.info_pixels, "$width", "$height") else null
+
+@Composable
+private fun Entry(
+    @StringRes term: Int,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // Read out as one.
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(2.dp)) {
+        Text(
+            stringResource(term),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium,
+        )
+        content()
+    }
+}
+
+@Composable
+private fun Detail(text: String) {
+    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+}
+
+private val Role.label: Int
+    @StringRes
+    get() =
+        when (this) {
+            Role.PHOTO -> R.string.role_photo
+            Role.VIDEO -> R.string.role_video
+            Role.AUDIO -> R.string.role_audio
+            Role.ALTERNATE_PHOTO -> R.string.role_alternate_photo
+            Role.FULL_SIZE_PHOTO -> R.string.role_full_size_photo
+            Role.FULL_SIZE_VIDEO -> R.string.role_full_size_video
+            Role.PAIRED_VIDEO -> R.string.role_paired_video
+            Role.FULL_SIZE_PAIRED_VIDEO -> R.string.role_full_size_paired_video
+            Role.ADJUSTMENT_DATA -> R.string.role_adjustment_data
+            Role.ADJUSTMENT_BASE_PHOTO -> R.string.role_adjustment_base_photo
+            Role.ADJUSTMENT_BASE_VIDEO -> R.string.role_adjustment_base_video
+            Role.ADJUSTMENT_BASE_PAIRED_VIDEO -> R.string.role_adjustment_base_paired_video
+            Role.PHOTO_PROXY -> R.string.role_photo_proxy
+            Role.SIDECAR -> R.string.role_sidecar
+        }
+
+/** The camera as people call it: the model alone when it already names the maker. */
+internal fun cameraName(
+    make: String?,
+    model: String?,
+): String? =
+    when {
+        make == null || model == null -> model ?: make
+        model.startsWith(make, ignoreCase = true) -> model
+        else -> "$make $model"
+    }
+
+/** An offset from UTC such as "UTC+02:00" or "UTC−05:30". */
+internal fun formatOffset(seconds: Int): String {
+    val minutes = (kotlin.math.abs(seconds) + 30) / 60
+    val sign = if (seconds < 0) '−' else '+'
+    return "UTC$sign${(minutes / 60).toString().padStart(2, '0')}:${(minutes % 60).toString().padStart(2, '0')}"
+}

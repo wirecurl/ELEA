@@ -1,0 +1,166 @@
+package elea.android.ui.photos.viewer
+
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.saveable.SaverScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import elea.android.ui.photos.daily
+import elea.android.ui.photos.timelineOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ViewerStateTest {
+    private val timeline = timelineOf(*daily(1L..5L))
+    private val state = ViewerState().apply { room = Size(1000f, 2000f) }
+    private val whole = Rect(0f, 500f, 1000f, 1500f)
+    private val tile = Rect(0f, 0f, 100f, 100f)
+
+    /** Runs [test] with a clock of 16 milliseconds a frame. */
+    private fun animated(test: suspend TestScope.(CoroutineScope) -> Unit) =
+        runTest {
+            val clock =
+                object : MonotonicFrameClock {
+                    override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+                        delay(16)
+                        return onFrame(testScheduler.currentTime * 1_000_000)
+                    }
+                }
+            withContext(clock) { test(this) }
+        }
+
+    @Test
+    fun `a photo comes out of its tile and goes back into it`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 2) }
+            advanceTimeBy(150)
+
+            assertEquals(3L, state.key)
+            assertFalse(state.isOpen)
+            assertFalse("not while it moves", state.turns)
+            val underWay = state.box(tile)
+            assertTrue("$underWay", underWay.width > 100 && underWay.width < 1000)
+
+            advanceUntilIdle()
+            assertTrue(state.isOpen && state.turns)
+            assertEquals(whole, state.box(tile))
+
+            scope.launch { state.close() }
+            advanceTimeBy(150)
+            assertTrue(state.closing)
+            assertFalse(state.showsBars)
+            advanceUntilIdle()
+            assertNull(state.key)
+            assertFalse(state.closing)
+        }
+
+    @Test
+    fun `closing while it still opens turns around where it is`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 0) }
+            advanceTimeBy(200)
+            val before = state.opened
+
+            scope.launch { state.close() }
+            advanceTimeBy(40)
+            assertTrue("$before, then ${state.opened}", state.opened <= before && state.opened > before / 2)
+
+            advanceUntilIdle()
+            assertNull(state.key)
+        }
+
+    @Test
+    fun `an enlarged photo closes from where it is, all of it drawn`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 0) }
+            advanceUntilIdle()
+            state.pinch(Offset(500f, 1000f), Offset.Zero, 4f)
+            val enlarged = state.box(tile)
+            assertEquals(4000f, enlarged.width, 1f)
+            assertEquals(enlarged, state.place())
+            assertFalse("a swipe moves the photo about", state.turns)
+
+            state.pullTo(Pull(Offset(10f, 0f), 0.1f))
+
+            assertEquals("a page does not draw beyond its edges", whole, state.place())
+            assertEquals("the screen still shows it enlarged", 3880f, state.box(tile).width, 1f)
+            scope.launch { state.release() }
+            advanceUntilIdle()
+            assertEquals(enlarged, state.box(tile))
+        }
+
+    @Test
+    fun `a photo that was let go can be turned again`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 0) }
+            advanceUntilIdle()
+            state.pullTo(Pull(Offset(-10f, 20f), 0.1f))
+            assertFalse(state.turns)
+
+            state.release()
+
+            assertTrue(state.turns)
+        }
+
+    @Test
+    fun `a double tap ends exactly at its goal`() =
+        animated { scope ->
+            state.toggleZoom(Offset(0f, 1000f))
+            assertEquals(Frame.CLOSE_UP, state.zoom.scale)
+            scope.launch { state.toggleZoom(Offset.Zero) }
+            advanceUntilIdle()
+            assertEquals(Zoom(), state.zoom)
+        }
+
+    @Test
+    fun `the next photo is shown whole, and one that is gone gives way to the next`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 1) }
+            advanceUntilIdle()
+            state.pinch(Offset(500f, 1000f), Offset.Zero, 4f)
+
+            state.turnTo(timeline, 2)
+
+            assertEquals(3L, state.key)
+            assertEquals(Zoom(), state.zoom)
+            assertEquals(2, state.indexIn(timeline))
+            assertEquals("a new photo before it", 3, state.indexIn(timelineOf(*daily(0L..5L))))
+            val without = daily(1L..5L).filter { it.first != 3L }.toTypedArray()
+            assertEquals("trashed", 4L, state.indexIn(timelineOf(*without))?.let(timelineOf(*without)::key))
+            assertNull("nothing left", state.indexIn(timelineOf()))
+        }
+
+    @Test
+    fun `what is open outlasts the end of the process, what is on its way out does not`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 1) }
+            advanceUntilIdle()
+            state.controls = false
+
+            val again = restored()
+            assertEquals(2L, again?.key)
+            assertTrue(again?.isOpen == true && !again.controls)
+
+            scope.launch { state.close() }
+            advanceTimeBy(50)
+            assertNull(restored()?.key)
+        }
+
+    private fun restored(): ViewerState? {
+        val saved = with(ViewerState.Saver) { SaverScope { true }.save(state) }
+        return ViewerState.Saver.restore(checkNotNull(saved))
+    }
+}
