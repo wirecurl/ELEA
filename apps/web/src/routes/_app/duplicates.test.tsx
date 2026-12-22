@@ -227,6 +227,21 @@ describe('duplicates', () => {
     const loads = () => rendered.calls.filter((call) => call.path === '/api/duplicates').length
     await waitFor(() => expect(loads()).toBe(2), { timeout: 2000 })
   })
+
+  it('falls back to the suggestion when the chosen asset left the group', async () => {
+    const other = asset('3', { size: 500_000 })
+    const rendered = await openDuplicates([{ ...similar, assets: [heic, jpeg, other] }], {
+      'POST /api/commands': () => apiError(409, 'duplicates_changed'),
+    })
+    const card = await group(m.duplicates_similar_photo({ count: 3 }))
+    await rendered.user.click(keeper(card, jpegFacts))
+    rendered.resolve([{ ...similar, assets: [heic, other] }])
+
+    await rendered.user.click(within(card).getByRole('button', { name: m.duplicates_merge() }))
+
+    const changed = await group(m.duplicates_similar_photo({ count: 2 }))
+    await waitFor(() => expect(keeper(changed, heicFacts).getAttribute('aria-checked')).toBe('true'))
+  })
 })
 
 describe('comparison', () => {
@@ -361,6 +376,32 @@ describe('comparison', () => {
     await waitFor(() => expect(rendered.router.state.location.search).toEqual({ group: second.id }))
     const next = await screen.findByRole('dialog', { name: title })
     expect(await within(next).findByText(m.duplicates_position({ index: 1, count: 1 }))).toBeTruthy()
+  })
+
+  it('carries the choice from the list into the comparison and back', async () => {
+    const other = asset('3', { caption: 'Sea', size: 500_000 })
+    const conflicting = { ...similar, assets: [heic, jpeg, other], captionChoices: [jpeg.id, other.id] }
+    const name = m.duplicates_similar_photo({ count: 3 })
+    const rendered = await openDuplicates([conflicting])
+    const card = await group(name)
+    const caption = (scope: HTMLElement) =>
+      within(within(scope).getByRole('group', { name: m.duplicates_caption_legend() })).getByRole('radio', {
+        name: 'Sea',
+      })
+    await rendered.user.click(keeper(card, jpegFacts))
+    await rendered.user.click(caption(card))
+
+    await rendered.user.click(within(card).getByRole('button', { name: m.duplicates_compare() }))
+    const dialog = await screen.findByRole('dialog', { name })
+    expect(within(dialog).getByRole('region', { name: pane(2, 'JPEG', m.duplicates_keeping()) })).toBeTruthy()
+    expect(within(dialog).getByRole('combobox', { name: m.duplicates_caption_legend() }).textContent).toContain('Sea')
+
+    await rendered.user.keyboard('1')
+    await rendered.user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    expect(keeper(card, heicFacts).getAttribute('aria-checked')).toBe('true')
+    expect(caption(card).getAttribute('aria-checked')).toBe('true')
   })
 
   it('does not merge with M before the differing caption is chosen', async () => {

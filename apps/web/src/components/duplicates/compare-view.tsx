@@ -34,7 +34,7 @@ import { m } from '@/paraglide/messages'
 
 import { FactTable } from './fact-table'
 import { groupTitle, keepReasonText } from './group-text'
-import { useDecision } from './use-decision'
+import { type Choice, useDecision } from './use-decision'
 import { ZoomPane } from './zoom-pane'
 
 type Mode = 'side' | 'flip'
@@ -54,9 +54,13 @@ export function CompareView({
   next,
   onShow,
   onClose,
+  choice,
+  onChoose,
 }: {
   group: DuplicateGroup
   trashDays: number
+  choice: Choice
+  onChoose: (change: Choice) => void
   /** Where the group is in the list, from 1, and how many the list holds. */
   position: { index: number; count: number }
   previous: string | undefined
@@ -66,7 +70,7 @@ export function CompareView({
 }) {
   const popup = useRef<HTMLDivElement>(null)
   const libraries = useQuery(librariesQuery)
-  const decision = useDecision(group, trashDays, () => {
+  const decision = useDecision(group, trashDays, choice, onChoose, () => {
     const following = next ?? previous
     if (following) onShow(following)
     else onClose()

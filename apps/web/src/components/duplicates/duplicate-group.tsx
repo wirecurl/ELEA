@@ -17,7 +17,7 @@ import { thumbhashUrl } from '@/lib/thumbhash'
 import { m } from '@/paraglide/messages'
 
 import { groupTitle, keepReasonText } from './group-text'
-import { useDecision } from './use-decision'
+import { type Choice, useDecision } from './use-decision'
 
 /** Pixels, format and size: what tells the files apart at a glance. */
 function fileFacts(asset: DuplicateAsset): string {
@@ -39,13 +39,17 @@ export function DuplicateGroup({
   group,
   trashDays,
   onCompare,
+  choice,
+  onChoose,
 }: {
   group: Group
   trashDays: number
   onCompare: () => void
+  choice: Choice
+  onChoose: (change: Choice) => void
 }) {
   const titleId = useId()
-  const decision = useDecision(group, trashDays)
+  const decision = useDecision(group, trashDays, choice, onChoose)
   const [suggested] = group.assets
   if (!suggested) return null
   const byId = new Map(group.assets.map((asset) => [asset.id, asset]))

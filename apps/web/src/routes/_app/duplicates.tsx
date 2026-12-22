@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { CopyIcon } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 
 import { CompareView } from '@/components/duplicates/compare-view'
 import { DuplicateGroup } from '@/components/duplicates/duplicate-group'
+import type { Choice } from '@/components/duplicates/use-decision'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -22,6 +23,9 @@ function Duplicates() {
   const duplicates = useQuery(duplicatesQuery)
   const { group: open } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
+  const [choices, setChoices] = useState<Record<string, Choice>>({})
+  const choose = (id: string) => (change: Choice) =>
+    setChoices((current) => ({ ...current, [id]: { ...current[id], ...change } }))
   const groups = duplicates.data?.groups
   const index = groups && open ? groups.findIndex((group) => group.id === open) : -1
   const show = (id: string | undefined, replace = false) =>
@@ -61,7 +65,14 @@ function Duplicates() {
   return (
     <div className="flex w-full max-w-5xl flex-col gap-6 pt-2">
       {list.map((group) => (
-        <DuplicateGroup key={group.id} group={group} trashDays={trashDays} onCompare={() => show(group.id)} />
+        <DuplicateGroup
+          key={group.id}
+          group={group}
+          trashDays={trashDays}
+          onCompare={() => show(group.id)}
+          choice={choices[group.id] ?? {}}
+          onChoose={choose(group.id)}
+        />
       ))}
       {hasMore && <p className="text-center text-sm text-muted-foreground">{m.duplicates_more()}</p>}
       {current && (
@@ -74,6 +85,8 @@ function Duplicates() {
           next={list[index + 1]?.id}
           onShow={(id) => show(id, true)}
           onClose={() => show(undefined)}
+          choice={choices[current.id] ?? {}}
+          onChoose={choose(current.id)}
         />
       )}
     </div>
