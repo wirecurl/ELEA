@@ -406,6 +406,68 @@ describe('swiping', () => {
   })
 })
 
+describe('the photo on the stage', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  const frameOf = (viewer: HTMLElement) => viewer.querySelector<HTMLElement>('[data-viewer-stage] > div > div')
+
+  it('fits again once the stage changes size, as when the info opens under it', async () => {
+    /** Resizes what an observer watches; happy-dom never does. */
+    const observed = new Map<Element, (width: number, height: number) => void>()
+    class Observer implements ResizeObserver {
+      private readonly callback: ResizeObserverCallback
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback
+      }
+      observe(target: Element) {
+        observed.set(target, (width, height) => {
+          const contentRect = DOMRect.fromRect({ width, height })
+          this.callback(
+            [{ target, contentRect, borderBoxSize: [], contentBoxSize: [], devicePixelContentBoxSize: [] }],
+            this,
+          )
+        })
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal('ResizeObserver', Observer)
+    viewerApi()
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    await waitFor(() => expect(frameOf(viewer)?.style.width).toBe('1000px'))
+    const stage = viewer.querySelector('[data-viewer-stage]')
+    const resize = stage && observed.get(stage)
+    expect(resize).toBeDefined()
+
+    act(() => resize?.(400, 300))
+    expect(frameOf(viewer)?.style.width).toBe('400px')
+    expect(Number.parseFloat(frameOf(viewer)?.style.top ?? '')).toBeCloseTo((300 - 400 / 1.5) / 2)
+  })
+
+  it('lays out a photo the grid does not list by its image once it has loaded', async () => {
+    viewerApi({ 'GET /api/timeline?scope=all&month=2024-06': () => json(200, [june[0]]) })
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    const image = await waitFor(() => {
+      const found = viewer.querySelector('[data-viewer-stage] > div > div img')
+      expect(found).toBeInstanceOf(HTMLImageElement)
+      return found
+    })
+    expect(frameOf(viewer)?.style.width).toBe('')
+    if (image) {
+      Object.defineProperty(image, 'naturalWidth', { value: 2000 })
+      Object.defineProperty(image, 'naturalHeight', { value: 1000 })
+      fireEvent.load(image)
+    }
+    await waitFor(() => expect(frameOf(viewer)?.style.height).toBe('500px'))
+  })
+})
+
 describe('zooming', () => {
   beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)

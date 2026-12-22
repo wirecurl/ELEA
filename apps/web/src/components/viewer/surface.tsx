@@ -104,8 +104,8 @@ export function ViewerSurface({
   const photo = useRef<HTMLDivElement>(null)
   const groundLayer = useRef<HTMLDivElement>(null)
   const overlay = useRef<HTMLDivElement>(null)
-  const box = useSize(stage)
-  const loaded = useLoadedAspect(frame, assetId)
+  const box = useSize(stage, present)
+  const loaded = useLoadedAspect(frame, assetId, present)
   const shape = aspect ?? loaded
   const photoBox = shape ? boxOf(placement(FIT, { ...box, aspect: shape })) : undefined
   const zoomFrame = zoomable && shape ? { ...box, aspect: shape } : undefined
@@ -413,8 +413,11 @@ const boxOf = ({ left, top, width, height }: { left: number; top: number; width:
   height,
 })
 
-/** The element's size; until it is first measured, that of the window, which the viewer fills as it opens. */
-function useSize(element: RefObject<HTMLElement | null>) {
+/**
+ * The element's size; until it is first measured, that of the window, which the viewer fills as it opens. The
+ * element is there once `present`.
+ */
+function useSize(element: RefObject<HTMLElement | null>, present: boolean) {
   const [size, setSize] = useState(() => ({
     width: document.documentElement.clientWidth,
     height: document.documentElement.clientHeight,
@@ -427,12 +430,12 @@ function useSize(element: RefObject<HTMLElement | null>) {
     })
     observer.observe(target)
     return () => observer.disconnect()
-  }, [element])
+  }, [element, present])
   return size
 }
 
-/** The proportions of the first image of the asset that loads in `element`. */
-function useLoadedAspect(element: RefObject<HTMLElement | null>, assetId: string) {
+/** The proportions of the first image of the asset that loads in `element`, which is there once `present`. */
+function useLoadedAspect(element: RefObject<HTMLElement | null>, assetId: string, present: boolean) {
   const [loaded, setLoaded] = useState<{ assetId: string; aspect: number }>()
   useEffect(() => {
     const target = element.current
@@ -447,7 +450,7 @@ function useLoadedAspect(element: RefObject<HTMLElement | null>, assetId: string
     }
     target.addEventListener('load', onLoad, true)
     return () => target.removeEventListener('load', onLoad, true)
-  }, [element, assetId])
+  }, [element, assetId, present])
   return loaded?.assetId === assetId ? loaded.aspect : undefined
 }
 
