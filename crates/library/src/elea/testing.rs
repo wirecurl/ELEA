@@ -127,17 +127,20 @@ impl TestServer {
 
     /// Uploads a photo of a burst, whose id the camera wrote into its metadata, and returns its asset.
     pub fn upload_burst(&self, user: &User, seed: u8, burst_id: &str) -> Uuid {
-        let directory = tempfile::tempdir().expect("temp dir");
-        let path = directory.path().join("burst.jpg");
-        std::fs::write(&path, jpeg(seed)).expect("write");
-        let status = std::process::Command::new("exiftool")
-            .args(["-q", "-overwrite_original", &format!("-XMP-GCamera:BurstID={burst_id}")])
-            .arg(&path)
-            .status()
-            .expect("exiftool runs");
-        assert!(status.success(), "exiftool failed");
-        let bytes = std::fs::read(&path).expect("the photo");
+        let bytes = tagged(seed, &[&format!("-XMP-GCamera:BurstID={burst_id}")]);
         self.upload_file(user, bytes, "photo", &format!("BURST_{seed:04}.jpg"), "image/jpeg", None)
+    }
+
+    /// Uploads a photo taken north and east of zero at `latitude`, `longitude` and returns its asset.
+    pub fn upload_at(&self, user: &User, seed: u8, latitude: f64, longitude: f64) -> Uuid {
+        let position = [
+            format!("-GPSLatitude={latitude}"),
+            "-GPSLatitudeRef=N".to_owned(),
+            format!("-GPSLongitude={longitude}"),
+            "-GPSLongitudeRef=E".to_owned(),
+        ];
+        let bytes = tagged(seed, &position.each_ref().map(String::as_str));
+        self.upload_file(user, bytes, "photo", &format!("IMG_{seed:04}.jpg"), "image/jpeg", None)
     }
 
     /// Uploads a JPEG in `role` as a file of the asset the user's cloud library knows as `cloud_id`, and returns
@@ -394,6 +397,21 @@ impl Drop for TestServer {
 }
 
 /// A small JPEG whose colour follows `seed`: red grows with it, blue shrinks.
+/// The JPEG of `seed` with the metadata exiftool writes for `tags`.
+fn tagged(seed: u8, tags: &[&str]) -> Vec<u8> {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let path = directory.path().join("photo.jpg");
+    std::fs::write(&path, jpeg(seed)).expect("write");
+    let status = std::process::Command::new("exiftool")
+        .args(["-q", "-overwrite_original"])
+        .args(tags)
+        .arg(&path)
+        .status()
+        .expect("exiftool runs");
+    assert!(status.success(), "exiftool failed");
+    std::fs::read(&path).expect("the photo")
+}
+
 fn jpeg(seed: u8) -> Vec<u8> {
     let pixels: Vec<u8> = (0..16 * 16).flat_map(|i: u32| [seed, i.to_le_bytes()[0], 255 - seed]).collect();
     let image = image::RgbImage::from_raw(16, 16, pixels).expect("pixels");

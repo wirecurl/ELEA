@@ -218,6 +218,8 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
         _ => 1.0,
     };
     // The server plays a Live Photo's motion as the video of the asset itself.
+    // The sync carries the place, not where exactly the asset was taken, so it stands where the place is.
+    let place = asset.place.as_ref();
     let live = asset.kind == AssetKind::Image
         && asset
             .resources
@@ -227,15 +229,17 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
         .prepare_cached(
             "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
                 duration_ms, is_favorite, visibility, is_trashed, live_video_id, library_id, stack_id,
-                primary_resource_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                primary_resource_id, city, country_code, latitude, longitude)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
                 thumbhash = excluded.thumbhash, color = excluded.color, is_video = excluded.is_video,
                 duration_ms = excluded.duration_ms, is_favorite = excluded.is_favorite,
                 visibility = excluded.visibility, is_trashed = excluded.is_trashed,
                 live_video_id = excluded.live_video_id, library_id = excluded.library_id,
-                stack_id = excluded.stack_id, primary_resource_id = excluded.primary_resource_id",
+                stack_id = excluded.stack_id, primary_resource_id = excluded.primary_resource_id,
+                city = excluded.city, country_code = excluded.country_code, latitude = excluded.latitude,
+                longitude = excluded.longitude",
         )?
         .execute(params![
             id,
@@ -255,6 +259,10 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
             asset.library_id.to_string(),
             asset.stack_id.map(|stack| stack.to_string()),
             asset.primary_resource_id.to_string(),
+            place.map(|place| &place.city),
+            place.map(|place| &place.country_code),
+            place.map(|place| place.latitude),
+            place.map(|place| place.longitude),
         ])?;
     transaction.execute("DELETE FROM resources WHERE asset_id = ?1", [&id])?;
     let mut insert = transaction.prepare_cached(

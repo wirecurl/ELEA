@@ -181,6 +181,14 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (kind, id)
     ) STRICT, WITHOUT ROWID;
 ",
+    r"
+    -- An Elea server names the country of a place by its ISO 3166 code, which the app names; Immich sends the name.
+    ALTER TABLE assets ADD COLUMN country_code TEXT;
+
+    -- Assets synced before came without their place, so the next sync brings everything again.
+    DELETE FROM resync_seen;
+    UPDATE sync_state SET cursor = NULL, resyncing = 1;
+",
 ];
 
 /// Queries whose results are kept, so going back to an earlier search needs no new one.
@@ -637,20 +645,22 @@ impl Store {
         let connection = lock(&self.reader);
         // With MAX(), SQLite takes the other bare columns from the row holding the maximum.
         let mut statement = connection.prepare_cached(
-            "SELECT city, country, COUNT(*), key, latitude, longitude, MAX(taken_at + utc_offset) FROM assets
+            "SELECT city, country, country_code, COUNT(*), key, latitude, longitude, MAX(taken_at + utc_offset)
+             FROM assets
              WHERE visibility = 'timeline' AND is_trashed = 0 AND city IS NOT NULL AND city != ''
              GROUP BY city ORDER BY COUNT(*) DESC, city",
         )?;
         let rows = statement.query_map([], |row| {
-            let location = match (row.get(4)?, row.get(5)?) {
+            let location = match (row.get(5)?, row.get(6)?) {
                 (Some(latitude), Some(longitude)) => Some(Location { latitude, longitude }),
                 _ => None,
             };
             Ok(PlaceSummary {
                 city: row.get(0)?,
                 country: row.get(1)?,
-                count: row.get(2)?,
-                cover: row.get(3)?,
+                country_code: row.get(2)?,
+                count: row.get(3)?,
+                cover: row.get(4)?,
                 location,
             })
         })?;
@@ -925,6 +935,7 @@ mod tests {
 
     use super::*;
     use crate::changes::Change;
+    use crate::store::mirror::SyncState;
 
     fn asset(id: &str, taken: &str) -> TimelineAsset {
         TimelineAsset {
@@ -1329,6 +1340,27 @@ mod tests {
                 lock(&store.reader).query_row("PRAGMA user_version", [], |row| row.get(0)).expect("version");
             assert_eq!(version, i64::try_from(MIGRATIONS.len()).expect("small"));
         }
+    }
+
+    #[test]
+    fn syncs_from_the_start_again_after_learning_places() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("library.sqlite3");
+        {
+            let connection = Connection::open(&path).expect("open");
+            for migration in &MIGRATIONS[..MIGRATIONS.len() - 1] {
+                connection.execute_batch(migration).expect("earlier version");
+            }
+            let version = i64::try_from(MIGRATIONS.len() - 1).expect("small");
+            connection.pragma_update(None, "user_version", version).expect("version");
+            connection.execute("UPDATE sync_state SET cursor = '42'", []).expect("cursor");
+            connection.execute("INSERT INTO resync_seen (kind, id) VALUES ('asset', 'a')", []).expect("seen");
+        }
+        let store = Store::open(&path).expect("migrate");
+        assert_eq!(store.sync_state().expect("state"), SyncState { cursor: None, resyncing: true });
+        let seen: i64 =
+            lock(&store.reader).query_row("SELECT count(*) FROM resync_seen", [], |row| row.get(0)).expect("seen");
+        assert_eq!(seen, 0);
     }
 
     /// Everything a change can touch, to compare before and after.

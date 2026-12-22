@@ -279,6 +279,39 @@ fn follows_the_servers_changes() {
     wait_until(&events, || shown(&library, &Scope::Favorites) == set(&[first]));
 }
 
+#[test]
+fn names_the_place_an_asset_was_taken_as_the_server_found_it() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let munich = server.upload_at(&anna, 1, 48.1374, 11.5755);
+    let nowhere = server.upload(&anna, 2);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 2);
+
+    // The server looks the place up after the upload, and the sync brings it when it has.
+    wait_until(&events, || !library.places().expect("places").is_empty());
+    let places = library.places().expect("places");
+    assert_eq!(places.len(), 1);
+    let place = &places[0];
+    assert_eq!(
+        (place.city.as_str(), place.country.as_deref(), place.country_code.as_deref(), place.count),
+        ("Munich", None, Some("DE"), 1)
+    );
+    let location = place.location.expect("where the place is");
+    assert!((location.latitude - 48.137).abs() < 0.01 && (location.longitude - 11.575).abs() < 0.01);
+    assert_eq!(place.cover, key_of(&library, &Scope::Library, munich));
+    assert_eq!(shown(&library, &Scope::Place("Munich".to_owned())), set(&[munich]), "the place finds its assets");
+
+    let details = library.details(key_of(&library, &Scope::Library, munich)).expect("details");
+    assert_eq!(
+        (details.city.as_deref(), details.state.as_deref(), details.country.as_deref()),
+        (Some("Munich"), Some("Bavaria"), None)
+    );
+    assert_eq!(details.country_code.as_deref(), Some("DE"));
+    assert_eq!(library.place(key_of(&library, &Scope::Library, nowhere)).expect("place"), None);
+    let details = library.details(key_of(&library, &Scope::Library, nowhere)).expect("details");
+    assert_eq!((details.city, details.country_code), (None, None));
+}
+
 /// Waits until no event came for a second, and returns the events until then.
 fn settle(events: &std::sync::mpsc::Receiver<Event>) -> Vec<Event> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);

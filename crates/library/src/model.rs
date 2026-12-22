@@ -115,6 +115,8 @@ pub struct PersonSummary {
 pub struct PlaceSummary {
     pub city: String,
     pub country: Option<String>,
+    /// The country as its ISO 3166 code, as an Elea server sends it instead of the name.
+    pub country_code: Option<String>,
     pub count: u32,
     /// Key of the newest asset taken there.
     pub cover: i64,

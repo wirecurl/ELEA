@@ -457,6 +457,8 @@ pub struct AssetDetails {
     pub city: Option<String>,
     pub state: Option<String>,
     pub country: Option<String>,
+    /// The country as its ISO 3166 code, as an Elea server sends it instead of the name; Immich does not.
+    pub country_code: Option<String>,
     pub location: Option<Location>,
     pub time_zone: Option<String>,
     pub people: Vec<PersonRef>,
@@ -525,6 +527,7 @@ impl From<AssetDto> for AssetDetails {
             city: non_empty(exif.city),
             state: non_empty(exif.state),
             country: non_empty(exif.country),
+            country_code: None,
             location: Location::new(exif.latitude, exif.longitude),
             time_zone: non_empty(exif.time_zone),
             people: dto

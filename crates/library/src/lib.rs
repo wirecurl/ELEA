@@ -756,9 +756,10 @@ fn elea_details(asset: elea_protocol::Asset) -> AssetDetails {
         exposure_time: None,
         iso: None,
         focal_length: None,
-        city: None,
-        state: None,
+        city: asset.place.as_ref().map(|place| place.city.clone()),
+        state: asset.place.as_ref().and_then(|place| place.region.clone()),
         country: None,
+        country_code: asset.place.map(|place| place.country_code),
         location: asset
             .location
             .map(|location| elea_immich::Location { latitude: location.latitude, longitude: location.longitude }),
