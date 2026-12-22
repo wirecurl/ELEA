@@ -1,19 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { timelineStackQuery } from '@/lib/api/endpoints'
-import type { TimelineScope, TimelineView } from '@/lib/api/schema.gen'
+import type { TimelineOf } from '@/lib/timeline/views'
 
-/** A stack as a timeline view shows it. */
+/** A stack as a timeline shows it. */
 export interface StackOf {
-  view: TimelineView
-  scope: TimelineScope
+  timeline: TimelineOf
   id: string
 }
 
 /** The stack's assets with the one shown and those beside it in the stack. */
 export function useStack(stack: StackOf | undefined, assetId: string) {
   const query = useQuery({
-    ...timelineStackQuery(stack?.view ?? 'library', stack?.scope ?? 'all', stack?.id ?? ''),
+    ...timelineStackQuery(stack?.timeline ?? { view: 'library', scope: 'all' }, stack?.id ?? ''),
     enabled: stack !== undefined,
   })
   const assets = query.data?.assets ?? []

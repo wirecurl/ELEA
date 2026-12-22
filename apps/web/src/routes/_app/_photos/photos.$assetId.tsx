@@ -9,5 +9,5 @@ export const Route = createFileRoute('/_app/_photos/photos/$assetId')({
 function ViewerPage() {
   const { assetId } = Route.useParams()
   const { scope } = Route.useSearch()
-  return <Viewer view="library" assetId={assetId} scope={scope ?? 'all'} />
+  return <Viewer of={{ view: 'library', scope: scope ?? 'all' }} assetId={assetId} />
 }

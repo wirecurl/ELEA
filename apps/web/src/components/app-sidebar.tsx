@@ -6,6 +6,7 @@ import {
   ImagesIcon,
   ImportIcon,
   type LucideIcon,
+  MapPinIcon,
   SettingsIcon,
   SquareLibraryIcon,
   Trash2Icon,
@@ -37,6 +38,7 @@ interface Destination {
 const LIBRARY: Destination[] = [
   { to: '/', label: m.nav_photos, icon: ImagesIcon },
   { to: '/albums', label: m.nav_albums, icon: SquareLibraryIcon },
+  { to: '/places', label: m.nav_places, icon: MapPinIcon },
   { to: '/favourites', label: m.nav_favourites, icon: HeartIcon },
   { to: '/archive', label: m.nav_archive, icon: ArchiveIcon },
   { to: '/duplicates', label: m.nav_duplicates, icon: CopyIcon },

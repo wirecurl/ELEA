@@ -25,9 +25,9 @@ import type {
   SessionCreate,
   SettingsUpdate,
   TimelineScope,
-  TimelineView,
   UserUpdate,
 } from './schema.gen'
+import type { TimelineOf } from '@/lib/timeline/views'
 
 export const serverInfoQuery = queryOptions({
   queryKey: ['server'],
@@ -258,31 +258,43 @@ export const leaveSharedLibrary = (keep: LeaveKeep) =>
 export const replaceContributionRules = (body: ContributionRules) =>
   request('put', '/api/me/contribution-rules', { body })
 
-export const timelineBucketsQuery = (view: TimelineView, scope: TimelineScope) =>
+/** The start of the query keys of a timeline. */
+export const timelineKey = ({ view, scope, place }: TimelineOf) => ['timeline', view, scope, place ?? null] as const
+
+/** The library view is the server's default and goes unnamed. */
+const timelineParams = ({ view, scope, place }: TimelineOf) => ({
+  scope,
+  view: view === 'library' ? undefined : view,
+  place,
+})
+
+export const timelineBucketsQuery = (timeline: TimelineOf) =>
   queryOptions({
-    queryKey: ['timeline', view, scope, 'buckets'],
-    queryFn: ({ signal }) =>
-      request('get', '/api/timeline/buckets', { query: { scope, view: viewParam(view) }, signal }),
+    queryKey: [...timelineKey(timeline), 'buckets'],
+    queryFn: ({ signal }) => request('get', '/api/timeline/buckets', { query: timelineParams(timeline), signal }),
   })
 
 /** The assets of a month, `YYYY-MM`, newest first. */
-export const timelineMonthQuery = (view: TimelineView, scope: TimelineScope, month: string) =>
+export const timelineMonthQuery = (timeline: TimelineOf, month: string) =>
   queryOptions({
-    queryKey: ['timeline', view, scope, 'month', month],
-    queryFn: ({ signal }) =>
-      request('get', '/api/timeline', { query: { scope, month, view: viewParam(view) }, signal }),
+    queryKey: [...timelineKey(timeline), 'month', month],
+    queryFn: ({ signal }) => request('get', '/api/timeline', { query: { ...timelineParams(timeline), month }, signal }),
   })
 
-/** The assets of a stack that the view shows, earliest first, and its key photo. */
-export const timelineStackQuery = (view: TimelineView, scope: TimelineScope, id: string) =>
+/** The assets of a stack that the timeline shows, earliest first, and its key photo. */
+export const timelineStackQuery = (timeline: TimelineOf, id: string) =>
   queryOptions({
-    queryKey: ['timeline', view, scope, 'stack', id],
+    queryKey: [...timelineKey(timeline), 'stack', id],
     queryFn: ({ signal }) =>
-      request('get', '/api/timeline/stacks/{id}', { params: { id }, query: { scope, view: viewParam(view) }, signal }),
+      request('get', '/api/timeline/stacks/{id}', { params: { id }, query: timelineParams(timeline), signal }),
   })
 
-/** The library view is the server's default and goes unnamed. */
-const viewParam = (view: TimelineView) => (view === 'library' ? undefined : view)
+/** The places of the assets the library timeline of the scope shows, the one with the most first. */
+export const placesQuery = (scope: TimelineScope) =>
+  queryOptions({
+    queryKey: ['timeline', 'places', scope],
+    queryFn: ({ signal }) => request('get', '/api/places', { query: { scope }, signal }),
+  })
 
 export const assetQuery = (id: string) =>
   queryOptions({

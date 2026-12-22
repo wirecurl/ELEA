@@ -6,7 +6,7 @@ import { detail, entry } from '@/test/timeline'
 
 import { applyOptimistic, invalidateAfter } from './cache'
 
-const month = (view: string) => ['timeline', view, 'all', 'month', '2024-06']
+const month = (view: string, place: number | null = null) => ['timeline', view, 'all', place, 'month', '2024-06']
 const ids = (assets: TimelineAsset[] | undefined) => assets?.map((asset) => asset.id)
 
 function seeded() {
@@ -14,7 +14,8 @@ function seeded() {
   queryClient.setQueryData(month('library'), [entry('a', '2024-06', 3), entry('b', '2024-06', 2)])
   queryClient.setQueryData(month('favourites'), [entry('a', '2024-06', 3, { favourite: true })])
   queryClient.setQueryData(month('archive'), [entry('c', '2024-06', 1)])
-  queryClient.setQueryData(['timeline', 'library', 'all', 'buckets'], [{ month: '2024-06', count: 2 }])
+  queryClient.setQueryData(month('library', 7), [entry('a', '2024-06', 3)])
+  queryClient.setQueryData(['timeline', 'library', 'all', null, 'buckets'], [{ month: '2024-06', count: 2 }])
   queryClient.setQueryData(['assets', 'a'], detail(entry('a', '2024-06', 3, { favourite: true })))
   return queryClient
 }
@@ -51,11 +52,12 @@ describe('applyOptimistic', () => {
     expect(queryClient.getQueryData<TimelineAsset[]>(month('library'))?.[1]?.favourite).toBe(true)
   })
 
-  it('moves archived assets out of the library and the favourites, and restored ones out of the archive', async () => {
+  it('moves archived assets out of the library, its places and the favourites, and restored ones out of the archive', async () => {
     const queryClient = seeded()
 
     await applyOptimistic(queryClient, { type: 'setArchived', assetIds: ['a'], archived: true })
     expect(ids(queryClient.getQueryData(month('library')))).toEqual(['b'])
+    expect(ids(queryClient.getQueryData(month('library', 7)))).toEqual([])
     expect(ids(queryClient.getQueryData(month('favourites')))).toEqual([])
     expect(queryClient.getQueryData<Asset>(['assets', 'a'])?.archived).toBe(true)
 

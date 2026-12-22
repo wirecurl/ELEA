@@ -9,5 +9,5 @@ export const Route = createFileRoute('/_app/archive/$assetId')({
 function ArchivedViewer() {
   const { assetId } = Route.useParams()
   const { scope } = Route.useSearch()
-  return <Viewer view="archive" assetId={assetId} scope={scope ?? 'all'} />
+  return <Viewer of={{ view: 'archive', scope: scope ?? 'all' }} assetId={assetId} />
 }

@@ -12,5 +12,5 @@ export const Route = createFileRoute('/_app/archive')({
 
 function Archive() {
   const { scope } = Route.useSearch()
-  return <TimelinePage view="archive" scope={scope ?? 'all'} />
+  return <TimelinePage of={{ view: 'archive', scope: scope ?? 'all' }} />
 }

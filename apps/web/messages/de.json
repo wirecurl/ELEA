@@ -948,5 +948,14 @@
   "app_sign_in_returning": "Zurück zur App …",
   "app_sign_in_ended_title": "Diese Anmeldung ist beendet",
   "app_sign_in_home": "Zu deinen Fotos",
-  "error_app_sign_in_not_found": "Diese Anmeldung wartet nicht mehr. Starte sie in der App noch einmal."
+  "error_app_sign_in_not_found": "Diese Anmeldung wartet nicht mehr. Starte sie in der App noch einmal.",
+  "nav_places": "Orte",
+  "places_empty_title": "Noch keine Orte",
+  "places_empty_description": "Fotos und Videos, die wissen, wo sie aufgenommen wurden, erscheinen hier nach Ort.",
+  "places_attribution": "Ortsnamen von",
+  "place_back": "Alle Orte",
+  "place_empty_title": "Nichts von diesem Ort",
+  "place_empty_description": "In dieser Mediathek gibt es keine Fotos oder Videos von hier.",
+  "place_not_found_title": "Ort nicht gefunden",
+  "place_not_found_description": "Diese Adresse führt zu keinem Ort."
 }

@@ -138,7 +138,7 @@ describe('timeline', () => {
       'GET /api/me': () => json(200, me),
       'GET /api/libraries': () => json(200, [personal, shared]),
       'GET /api/timeline/buckets?scope=all&view=favourites': () => json(200, [{ month: '2024-06', count: 1 }]),
-      'GET /api/timeline?scope=all&month=2024-06&view=favourites': () => json(200, june.slice(0, 1)),
+      'GET /api/timeline?scope=all&view=favourites&month=2024-06': () => json(200, june.slice(0, 1)),
       'GET /api/timeline/buckets?scope=shared&view=favourites': () => json(200, []),
       'GET /api/assets/a': () => json(200, detail(june[0] ?? entry('a', '2024-06'))),
     })
@@ -165,7 +165,7 @@ describe('timeline', () => {
       'GET /api/libraries': () => json(200, [personal]),
       ...shellApi(),
       'GET /api/timeline/buckets?scope=all&view=archive': () => json(200, [{ month: '2024-05', count: 2 }]),
-      'GET /api/timeline?scope=all&month=2024-05&view=archive': () => json(200, restored ? may.slice(1) : may),
+      'GET /api/timeline?scope=all&view=archive&month=2024-05': () => json(200, restored ? may.slice(1) : may),
       'POST /api/commands': (call) => {
         restored = true
         return applied(call)

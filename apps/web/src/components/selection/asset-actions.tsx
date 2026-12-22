@@ -20,10 +20,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAccess } from '@/hooks/use-access'
 import { moveAssets, timelineStackQuery } from '@/lib/api/endpoints'
-import type { LibraryKind, TimelineScope, TimelineStack, TimelineView } from '@/lib/api/schema.gen'
+import type { LibraryKind, TimelineStack } from '@/lib/api/schema.gen'
 import { useCommand } from '@/lib/commands/use-command'
 import { formatCount } from '@/lib/format'
 import { type MoveBlock, moveBlock, type Placed } from '@/lib/permissions'
+import type { TimelineOf } from '@/lib/timeline/views'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
 
@@ -57,8 +58,8 @@ const BLOCKS: Record<MoveBlock, () => string> = {
  * Favourite, add to an album, archive, move between the libraries and trash, for one asset or a selection.
  * `onDone` follows a change that may take the assets out of where they are shown.
  *
- * With `stacks`, an asset that stands for a stack in that timeline view is archived, moved and trashed with every
- * asset of the stack the view shows, so the stack goes as one; favourites and albums take only the asset shown.
+ * With `stacks`, an asset that stands for a stack in that timeline is archived, moved and trashed with every
+ * asset of the stack the timeline shows, so the stack goes as one; favourites and albums take only the asset shown.
  */
 export function AssetActions({
   assets,
@@ -68,7 +69,7 @@ export function AssetActions({
   ref,
 }: {
   assets: readonly ActionAsset[]
-  stacks?: { view: TimelineView; scope: TimelineScope }
+  stacks?: TimelineOf
   onDone: (change: AssetChange) => void
   buttonClassName?: string
   ref?: Ref<AssetActionsHandle>
@@ -89,9 +90,7 @@ export function AssetActions({
     const expanded = await Promise.all(
       assets.map(async (asset) =>
         asset.stack && standsForStack(asset)
-          ? (await queryClient.fetchQuery(timelineStackQuery(stacks.view, stacks.scope, asset.stack.id))).assets.map(
-              (member) => member.id,
-            )
+          ? (await queryClient.fetchQuery(timelineStackQuery(stacks, asset.stack.id))).assets.map((member) => member.id)
           : [asset.id],
       ),
     )

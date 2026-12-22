@@ -12,5 +12,5 @@ export const Route = createFileRoute('/_app/favourites')({
 
 function Favourites() {
   const { scope } = Route.useSearch()
-  return <TimelinePage view="favourites" scope={scope ?? 'all'} />
+  return <TimelinePage of={{ view: 'favourites', scope: scope ?? 'all' }} />
 }

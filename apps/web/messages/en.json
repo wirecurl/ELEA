@@ -939,5 +939,14 @@
   "app_sign_in_returning": "Returning to the app…",
   "app_sign_in_ended_title": "This sign-in has ended",
   "app_sign_in_home": "Go to your photos",
-  "error_app_sign_in_not_found": "This sign-in is no longer waiting. Start it again in the app."
+  "error_app_sign_in_not_found": "This sign-in is no longer waiting. Start it again in the app.",
+  "nav_places": "Places",
+  "places_empty_title": "No places yet",
+  "places_empty_description": "Photos and videos that know where they were taken appear here by place.",
+  "places_attribution": "Place names from",
+  "place_back": "All places",
+  "place_empty_title": "Nothing from this place",
+  "place_empty_description": "There are no photos or videos from here in this library.",
+  "place_not_found_title": "Place not found",
+  "place_not_found_description": "This address does not lead to a place."
 }

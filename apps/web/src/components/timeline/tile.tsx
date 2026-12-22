@@ -5,11 +5,10 @@ import { type KeyboardEvent, type MouseEvent, useEffect, useState } from 'react'
 
 import { MediaBadge } from '@/components/media-badge'
 import { useMediaUrls } from '@/components/media-urls'
-import type { TimelineView } from '@/lib/api/schema.gen'
 import { formatCount, formatDuration, formatWallClock } from '@/lib/format'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import type { GridAsset } from '@/lib/timeline/layout'
-import { type PhotosSearch, VIEW_ROUTES } from '@/lib/timeline/views'
+import { searchOf, type TimelineOf, VIEW_ROUTES } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 /** Thumbnails seen in this page's life; they come from the browser cache, so they show at once. */
@@ -44,8 +43,8 @@ export interface TilePick {
   onPick: (range: boolean) => void
 }
 
-/** Where a tile opens its asset: the viewer over a timeline view or over an album. */
-export type TileOpen = { view: TimelineView; search: PhotosSearch } | { albumId: string } | { linkToken: string }
+/** Where a tile opens its asset: the viewer over a timeline, an album or a link. */
+export type TileOpen = { timeline: TimelineOf } | { albumId: string } | { linkToken: string }
 
 export function Tile({
   asset,
@@ -149,11 +148,21 @@ export function Tile({
         >
           {content}
         </Link>
+      ) : open && open.timeline.place !== undefined ? (
+        <Link
+          to="/places/$placeId/$assetId"
+          params={{ placeId: String(open.timeline.place), assetId: asset.id }}
+          search={searchOf(open.timeline.scope)}
+          state={{ fromTimeline: true }}
+          {...shared}
+        >
+          {content}
+        </Link>
       ) : open ? (
         <Link
-          to={VIEW_ROUTES[open.view].asset}
+          to={VIEW_ROUTES[open.timeline.view].asset}
           params={{ assetId: asset.id }}
-          search={open.search}
+          search={searchOf(open.timeline.scope)}
           state={{ fromTimeline: true }}
           {...shared}
         >

@@ -14,7 +14,7 @@ export const Route = createFileRoute('/_app/_photos')({
 function Photos() {
   const { scope } = Route.useSearch()
   return (
-    <TimelinePage view="library" scope={scope ?? 'all'}>
+    <TimelinePage of={{ view: 'library', scope: scope ?? 'all' }}>
       <FileDropZone />
     </TimelinePage>
   )

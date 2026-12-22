@@ -9,5 +9,5 @@ export const Route = createFileRoute('/_app/favourites/$assetId')({
 function FavouriteViewer() {
   const { assetId } = Route.useParams()
   const { scope } = Route.useSearch()
-  return <Viewer view="favourites" assetId={assetId} scope={scope ?? 'all'} />
+  return <Viewer of={{ view: 'favourites', scope: scope ?? 'all' }} assetId={assetId} />
 }

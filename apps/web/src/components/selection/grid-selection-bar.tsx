@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useRef } from 'react'
 
-import type { TimelineScope, TimelineView } from '@/lib/api/schema.gen'
+import type { TimelineOf } from '@/lib/timeline/views'
 
 import { type ActionAsset, AssetActions, type AssetActionsHandle } from './asset-actions'
 import { DownloadAction } from './download-action'
@@ -14,8 +14,8 @@ export function GridSelectionBar({
   children,
 }: {
   assets: readonly ActionAsset[]
-  /** The timeline view whose stacks the assets stand for. */
-  stacks?: { view: TimelineView; scope: TimelineScope }
+  /** The timeline whose stacks the assets stand for. */
+  stacks?: TimelineOf
   onClear: () => void
   children?: ReactNode
 }) {

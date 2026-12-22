@@ -1,5 +1,13 @@
 import type { TimelineScope, TimelineView } from '@/lib/api/schema.gen'
 
+/** What a timeline shows: one of its views, of both libraries or one, of every place or one. */
+export interface TimelineOf {
+  view: TimelineView
+  scope: TimelineScope
+  /** Only the assets taken at the place with this id. */
+  place?: number
+}
+
 /** The page of each timeline view, and the viewer over it. */
 export const VIEW_ROUTES = {
   library: { list: '/', asset: '/photos/$assetId' },
@@ -16,3 +24,12 @@ export const validatePhotosSearch = (search: Record<string, unknown>): PhotosSea
   search.scope === 'personal' || search.scope === 'shared' ? { scope: search.scope } : {}
 
 export const searchOf = (scope: TimelineScope): PhotosSearch => (scope === 'all' ? {} : { scope })
+
+const MAX_PLACE_ID = 2 ** 32 - 1
+
+/** A place id from an address, which takes the server's ids only: decimal, without sign or leading zero. */
+export function placeIdOf(text: string): number | undefined {
+  if (!/^(0|[1-9]\d{0,9})$/.test(text)) return undefined
+  const id = Number(text)
+  return id <= MAX_PLACE_ID ? id : undefined
+}
