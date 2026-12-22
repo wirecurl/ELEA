@@ -2,10 +2,10 @@
 //! password also wants the cookie that entering it set. Unknown, expired and revoked links answer alike, and every
 //! asset is checked against the album, so no other asset can be reached through a link.
 
-use std::net::SocketAddr;
+use std::net::IpAddr;
 use std::time::Instant;
 
-use axum::extract::{ConnectInfo, Request, State};
+use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use elea_protocol::{ErrorBody, LinkUnlock, Paging, PublicAlbum, PublicAssetPage};
@@ -25,6 +25,7 @@ use crate::db::album_links::{GRANT_LIFETIME, Live};
 use crate::derived::Rendition;
 use crate::error::Error;
 use crate::extract::{Json, Path, Query};
+use crate::proxies::ClientAddress;
 use crate::state::AppState;
 use crate::{auth, db, validate};
 
@@ -70,11 +71,11 @@ pub(super) fn no_referrer() -> SetResponseHeaderLayer<HeaderValue> {
 )]
 pub(super) async fn album(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(client): ClientAddress,
     headers: HeaderMap,
     Path(token): Path<String>,
 ) -> Result<axum::Json<PublicAlbum>, Error> {
-    let link = open(&state, &token, &headers, peer).await?;
+    let link = open(&state, &token, &headers, client).await?;
     let album = state.store().read(move |conn| Ok::<_, Error>(db::album_links::album(conn, &link)?)).await?;
     Ok(axum::Json(album))
 }
@@ -97,7 +98,7 @@ pub(super) async fn album(
 )]
 pub(super) async fn unlock(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(client): ClientAddress,
     headers: HeaderMap,
     Path(token): Path<String>,
     Json(body): Json<LinkUnlock>,
@@ -106,11 +107,11 @@ pub(super) async fn unlock(
     if auth::is_cross_site(&headers, public_url) {
         return Err(Error::origin_not_allowed());
     }
-    let link = find(&state, &token, peer).await?;
+    let link = find(&state, &token, client).await?;
     let Some(password_hash) = link.password_hash else {
         return Ok(StatusCode::NO_CONTENT.into_response());
     };
-    let keys = [Key::address(peer.ip()), Key::Link(link.id)];
+    let keys = [Key::address(client), Key::Link(link.id)];
     state.throttle().attempt(&keys, Instant::now()).map_err(|retry_after| Error::TooManyAttempts { retry_after })?;
     let matches = validate::password(&body.password).is_ok()
         && state.passwords().verify(body.password, Some(password_hash)).await?;
@@ -142,13 +143,13 @@ pub(super) async fn unlock(
 )]
 pub(super) async fn assets(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(client): ClientAddress,
     headers: HeaderMap,
     Path(token): Path<String>,
     Query(paging): Query<Paging>,
 ) -> Result<axum::Json<PublicAssetPage>, Error> {
     let Window { offset, limit } = Window::of(paging)?;
-    let link = open(&state, &token, &headers, peer).await?;
+    let link = open(&state, &token, &headers, client).await?;
     let (assets, has_more) =
         state.store().read(move |conn| Ok::<_, Error>(db::album_links::assets(conn, &link, offset, limit)?)).await?;
     Ok(axum::Json(PublicAssetPage { assets, has_more }))
@@ -170,12 +171,12 @@ pub(super) async fn assets(
 )]
 pub(super) async fn thumbnail(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(client): ClientAddress,
     headers: HeaderMap,
     Path((token, asset)): Path<(String, Uuid)>,
     request: Request,
 ) -> Result<Response, Error> {
-    let link = open(&state, &token, &headers, peer).await?;
+    let link = open(&state, &token, &headers, client).await?;
     rendition(&state, asset, Rendition::Thumbnail, request, move |conn| db::album_links::shows(conn, &link, asset))
         .await
 }
@@ -196,12 +197,12 @@ pub(super) async fn thumbnail(
 )]
 pub(super) async fn preview(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(client): ClientAddress,
     headers: HeaderMap,
     Path((token, asset)): Path<(String, Uuid)>,
     request: Request,
 ) -> Result<Response, Error> {
-    let link = open(&state, &token, &headers, peer).await?;
+    let link = open(&state, &token, &headers, client).await?;
     rendition(&state, asset, Rendition::Preview, request, move |conn| db::album_links::shows(conn, &link, asset)).await
 }
 
@@ -229,12 +230,12 @@ pub(super) async fn preview(
 )]
 pub(super) async fn video(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(client): ClientAddress,
     headers: HeaderMap,
     Path((token, asset)): Path<(String, Uuid)>,
     request: Request,
 ) -> Result<Response, Error> {
-    let link = open(&state, &token, &headers, peer).await?;
+    let link = open(&state, &token, &headers, client).await?;
     play(&state, asset, request, move |conn| db::album_links::shows(conn, &link, asset)).await
 }
 
@@ -258,12 +259,12 @@ pub(super) async fn video(
 )]
 pub(super) async fn original(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(client): ClientAddress,
     headers: HeaderMap,
     Path((token, asset)): Path<(String, Uuid)>,
     request: Request,
 ) -> Result<Response, Error> {
-    let link = open(&state, &token, &headers, peer).await?;
+    let link = open(&state, &token, &headers, client).await?;
     if !link.allow_downloads {
         return Err(Error::client(StatusCode::FORBIDDEN, "downloads_not_allowed", "this link allows no downloads"));
     }
@@ -292,8 +293,8 @@ pub(super) async fn original(
 }
 
 /// The link a token opens, with the password entered when it has one.
-async fn open(state: &AppState, token: &str, headers: &HeaderMap, peer: SocketAddr) -> Result<Live, Error> {
-    let link = find(state, token, peer).await?;
+async fn open(state: &AppState, token: &str, headers: &HeaderMap, client: IpAddr) -> Result<Live, Error> {
+    let link = find(state, token, client).await?;
     if link.password_hash.is_none() {
         return Ok(link);
     }
@@ -309,8 +310,8 @@ async fn open(state: &AppState, token: &str, headers: &HeaderMap, peer: SocketAd
 }
 
 /// The live link of a token. Tokens that open nothing count against the client's address, so nobody can try many.
-async fn find(state: &AppState, token: &str, peer: SocketAddr) -> Result<Live, Error> {
-    let keys = [Key::link_tokens(peer.ip())];
+async fn find(state: &AppState, token: &str, client: IpAddr) -> Result<Live, Error> {
+    let keys = [Key::link_tokens(client)];
     state.throttle().check(&keys, Instant::now()).map_err(|retry_after| Error::TooManyAttempts { retry_after })?;
     let found = match Token::parse(token) {
         Some(token) => {

@@ -1,6 +1,4 @@
-use std::net::SocketAddr;
-
-use axum::extract::{ConnectInfo, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use elea_protocol::{Device, DeviceCreate, DeviceCreated, ErrorBody};
 use uuid::Uuid;
@@ -10,6 +8,7 @@ use crate::auth::Auth;
 use crate::auth::token::Token;
 use crate::error::Error;
 use crate::extract::{Json, Path};
+use crate::proxies::ClientAddress;
 use crate::state::AppState;
 use crate::{db, validate};
 
@@ -28,11 +27,11 @@ use crate::{db, validate};
 )]
 pub(super) async fn create(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(client): ClientAddress,
     Json(body): Json<DeviceCreate>,
 ) -> Result<(StatusCode, axum::Json<DeviceCreated>), Error> {
     let name = validate::display_name(&body.device_name, "invalid_device_name")?;
-    let user = check_password(&state, &body.username, body.password, peer).await?;
+    let user = check_password(&state, &body.username, body.password, client).await?;
     let token = Token::generate().map_err(Error::internal)?;
     let hash = token.hash();
     let now = db::now();

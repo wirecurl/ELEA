@@ -492,7 +492,11 @@ Choices made when building stage 1, with the reason for each.
 - **Sign-in throttle:** failed attempts are counted in memory per username and per client address
   (IPv6 per /64). After five attempts for a username, or twenty from an address, each further one
   waits twice as long as the last, up to 15 minutes. Behind a reverse proxy every client shares the
-  proxy's address.
+  proxy's address unless the proxy is listed in `ELEA_TRUSTED_PROXIES`.
+- **Client address:** the peer's address, or, when the peer is a trusted proxy, the right-most address in
+  `X-Forwarded-For` that is not itself trusted (the left-most when all are). A header with an entry that is not an
+  address leaves the peer's. Without trusted proxies the header is ignored, so nobody can choose their address. The
+  throttles and album links use this address; the server logs none.
 - **Passkeys** use `webauthn-rs`. The relying party is the host of `ELEA_PUBLIC_URL`, which must be a domain
   behind HTTPS or localhost; otherwise passkeys are off and `/api/server` says so. Registration asks for user
   verification and, where the authenticator can make one, a discoverable credential, since sign-in names no user.

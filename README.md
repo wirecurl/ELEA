@@ -85,9 +85,28 @@ The server reads its configuration from the environment and refuses to start whe
 | `ELEA_SECRET_KEY_FILE` | `<ELEA_DATA_DIR>/secret.key` | The key that encrypts stored secrets such as Immich API keys and OIDC client secrets, created with mode `0600` when the first secret is stored. Without it they cannot be read. Kept outside the data directory, a copy of the data alone reveals no secret; back the key up separately then. |
 | `ELEA_MAX_UPLOAD_BYTES` | `53687091200` (50 GiB) | The largest file an upload may carry, in bytes. |
 | `ELEA_NIGHTLY_AT` | `03:00` | When the nightly jobs (database snapshot, scrub of the originals, Immich imports) run, as `HH:MM` in the server's time zone. |
+| `ELEA_TRUSTED_PROXIES` | unset | The reverse proxies in front of the server, as comma-separated addresses and networks, e.g. `127.0.0.1, ::1` or `10.0.0.0/8`. Only for a request from one of them is the client's address taken from `X-Forwarded-For`; see [Behind a reverse proxy](#behind-a-reverse-proxy). |
 | `TZ` | system | The server's time zone, e.g. `Europe/Berlin`; without it the system's, in the Docker image UTC. An unknown zone is logged as a warning and UTC is used. |
 
 Directories are created when missing. Log verbosity follows `RUST_LOG` (default `info`).
+
+## Behind a reverse proxy
+
+Sign-in attempts and guessed album links are throttled per client address. Behind a reverse proxy every request
+comes from the proxy, so all visitors share one limit, and one of them can lock out the rest. Set
+`ELEA_TRUSTED_PROXIES` to the address the proxy connects from; the server then takes the client's address from
+`X-Forwarded-For`, the right-most one there that is not itself a trusted proxy. From any other address the header is
+ignored, so nobody can choose their own. A header with an entry that is not an address counts as the proxy's own
+request.
+
+Tailscale Serve (`tailscale serve`), Caddy and nginx all need it:
+
+- **Tailscale Serve** proxies only to `http://127.0.0.1`, so it connects from there, and sets `X-Forwarded-For`
+  to the address the request came from, replacing any the client sent.
+- **Caddy**'s `reverse_proxy` sends `X-Forwarded-For` by default.
+- **nginx** sends it with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
+- **In Docker**, a request to a published port reaches the server from the gateway of the container's network, not
+  from `127.0.0.1`; `docker network inspect <network>` names it as `Gateway`. Trust that address.
 
 ## The first admin
 

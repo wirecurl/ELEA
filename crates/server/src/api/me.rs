@@ -1,8 +1,8 @@
-use std::net::SocketAddr;
+use std::net::IpAddr;
 use std::time::Instant;
 
 use axum::Json;
-use axum::extract::{ConnectInfo, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use elea_protocol::{ErrorBody, Me, PasswordChange, PasswordConfirmation};
 use uuid::Uuid;
@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::session::check_password;
 use crate::auth::Auth;
 use crate::error::Error;
+use crate::proxies::ClientAddress;
 use crate::state::AppState;
 use crate::{db, extract, validate};
 
@@ -48,11 +49,11 @@ pub(super) async fn show(State(state): State<AppState>, auth: Auth) -> Result<Js
 )]
 pub(super) async fn confirm(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(client): ClientAddress,
     auth: Auth,
     extract::Json(body): extract::Json<PasswordConfirmation>,
 ) -> Result<StatusCode, Error> {
-    check_current_password(&state, auth.user, body.password, peer).await?;
+    check_current_password(&state, auth.user, body.password, client).await?;
     state.confirmations().confirm(auth.credential_id(), Instant::now());
     Ok(StatusCode::NO_CONTENT)
 }
@@ -75,7 +76,7 @@ pub(super) async fn confirm(
 )]
 pub(super) async fn change_password(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(client): ClientAddress,
     auth: Auth,
     extract::Json(body): extract::Json<PasswordChange>,
 ) -> Result<StatusCode, Error> {
@@ -87,7 +88,7 @@ pub(super) async fn change_password(
         .await?
         .ok_or_else(Error::unauthenticated)?;
     match (has_password, body.current_password) {
-        (true, Some(current)) => check_current_password(&state, user, current, peer).await?,
+        (true, Some(current)) => check_current_password(&state, user, current, client).await?,
         (true, None) => return Err(wrong_password()),
         // Without a password to give, the user proves themselves at a linked provider instead.
         (false, None) => state.confirmations().require(auth.credential_id(), Instant::now())?,
@@ -113,7 +114,7 @@ pub(super) async fn check_current_password(
     state: &AppState,
     user: Uuid,
     password: String,
-    peer: SocketAddr,
+    client: IpAddr,
 ) -> Result<(), Error> {
     let username = state
         .store()
@@ -121,7 +122,7 @@ pub(super) async fn check_current_password(
         .await?
         .ok_or_else(Error::unauthenticated)?;
     // Sign-in's check, throttle included, so a stolen session cannot be used to guess the password.
-    match check_password(state, &username, password, peer).await {
+    match check_password(state, &username, password, client).await {
         Ok(id) if id == user => Ok(()),
         Ok(_) | Err(Error::Client { code: "invalid_credentials", .. }) => Err(wrong_password()),
         Err(error) => Err(error),

@@ -27,6 +27,7 @@ use crate::derived::Derived;
 use crate::error::Error;
 use crate::ingest::{ClientFacts, Uploader, ingest};
 use crate::jobs::Priority;
+use crate::proxies::TrustedProxies;
 use crate::state::AppState;
 use crate::storage::Storage;
 use crate::store::Store;
@@ -57,6 +58,7 @@ impl TestApp {
             secret_key_file: dir.path().join("data/secret.key"),
             max_upload_bytes: 1024 * 1024 * 1024,
             nightly_at: jiff::civil::Time::constant(3, 0, 0, 0),
+            trusted_proxies: TrustedProxies::default(),
         };
         configure(&mut config);
         config.prepare().expect("a valid configuration");

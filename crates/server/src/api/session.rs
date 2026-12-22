@@ -1,7 +1,7 @@
-use std::net::SocketAddr;
+use std::net::IpAddr;
 use std::time::Instant;
 
-use axum::extract::{ConnectInfo, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use elea_protocol::{ErrorBody, SessionCreate};
 use uuid::Uuid;
@@ -12,6 +12,7 @@ use crate::auth::token::Token;
 use crate::auth::{self, cleared_session_cookie_header, session_cookie_header};
 use crate::error::Error;
 use crate::extract::Json;
+use crate::proxies::ClientAddress;
 use crate::state::AppState;
 use crate::{db, validate};
 
@@ -33,14 +34,14 @@ type WithCookie = (StatusCode, [(HeaderName, HeaderValue); 1]);
 )]
 pub(super) async fn create(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(client): ClientAddress,
     headers: HeaderMap,
     Json(body): Json<SessionCreate>,
 ) -> Result<WithCookie, Error> {
     if auth::is_cross_site(&headers, state.config().public_url.as_ref()) {
         return Err(Error::origin_not_allowed());
     }
-    let user = check_password(&state, &body.username, body.password, peer).await?;
+    let user = check_password(&state, &body.username, body.password, client).await?;
     let token = Token::generate().map_err(Error::internal)?;
     let hash = token.hash();
     let user_agent = user_agent(&headers);
@@ -84,10 +85,10 @@ pub(super) async fn check_password(
     state: &AppState,
     username: &str,
     password: String,
-    peer: SocketAddr,
+    client: IpAddr,
 ) -> Result<Uuid, Error> {
     let username = validate::username(username).ok();
-    let mut keys = vec![Key::address(peer.ip())];
+    let mut keys = vec![Key::address(client)];
     keys.extend(username.clone().map(Key::Username));
     state.throttle().attempt(&keys, Instant::now()).map_err(|retry_after| Error::TooManyAttempts { retry_after })?;
     let Some(username) = username.filter(|_| validate::password(&password).is_ok()) else {

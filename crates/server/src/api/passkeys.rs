@@ -1,7 +1,6 @@
-use std::net::SocketAddr;
 use std::time::Instant;
 
-use axum::extract::{ConnectInfo, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use elea_protocol::{
     ErrorBody, Passkey, PasskeyCreate, PasskeyRegistration, PasskeySignIn, PasskeySignInStart, PasskeyUpdate,
@@ -18,6 +17,7 @@ use crate::auth::{self, Auth, session_cookie_header};
 use crate::db::passkeys::NewPasskey;
 use crate::error::Error;
 use crate::extract::{Json, Path};
+use crate::proxies::ClientAddress;
 use crate::state::AppState;
 use crate::{db, validate};
 
@@ -241,7 +241,7 @@ pub(super) async fn start_sign_in(State(state): State<AppState>) -> Result<axum:
 )]
 pub(super) async fn sign_in(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(client): ClientAddress,
     headers: HeaderMap,
     Json(body): Json<PasskeySignIn>,
 ) -> Result<(StatusCode, [(header::HeaderName, header::HeaderValue); 1]), Error> {
@@ -252,7 +252,7 @@ pub(super) async fn sign_in(
     let relying_party = state.passkeys().relying_party()?;
     let credential = passkey::assertion(&body.credential)?;
     let sign_in = state.passkeys().take_sign_in(body.challenge_id, Instant::now()).ok_or_else(challenge_expired)?;
-    let address = Key::address(peer.ip());
+    let address = Key::address(client);
     let Ok((handle, credential_id)) = relying_party.identify_discoverable_authentication(&credential) else {
         state
             .throttle()

@@ -4,10 +4,10 @@
 //! A flow is bound to the browser that started it by a cookie holding its `state`, so an answer carried to another
 //! browser does nothing there.
 
-use std::net::SocketAddr;
+use std::net::IpAddr;
 use std::time::Instant;
 
-use axum::extract::{ConnectInfo, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use elea_protocol::{ErrorBody, OidcAuthorization, OidcInvitationAccept, OidcProviderName, OidcSignIn, SignInMethods};
@@ -25,6 +25,7 @@ use crate::db::oidc::Provider;
 use crate::error::Error;
 use crate::extract::{Json, Path, Query};
 use crate::oidc::{self, Flow, Purpose};
+use crate::proxies::ClientAddress;
 use crate::state::AppState;
 use crate::{db, validate};
 
@@ -289,7 +290,7 @@ pub(super) struct Answer {
 )]
 pub(super) async fn callback(
     State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ClientAddress(client): ClientAddress,
     headers: HeaderMap,
     Query(answer): Query<Answer>,
 ) -> Response {
@@ -301,7 +302,7 @@ pub(super) async fn callback(
         .filter(|state| !state.is_empty() && bound.as_deref() == Some(*state))
         .and_then(|flow| state.oidc().flows().take(flow, Instant::now()));
     let back = flow.as_ref().map_or(Back::SignIn { redirect: None }, |flow| Back::of(&flow.purpose));
-    let mut response = match finish(&state, peer, &headers, answer, flow).await {
+    let mut response = match finish(&state, client, &headers, answer, flow).await {
         Ok(Landing::SignedIn { redirect, session }) => {
             let mut response = see_other(&redirect.unwrap_or_else(|| "/".to_owned()));
             response.headers_mut().append(header::SET_COOKIE, session_cookie_header(&session, public_url));
@@ -392,12 +393,12 @@ impl Back {
 /// Completes the `flow` the answer belongs to, if it found one.
 async fn finish(
     state: &AppState,
-    peer: SocketAddr,
+    client: IpAddr,
     headers: &HeaderMap,
     answer: Answer,
     flow: Option<Flow>,
 ) -> Result<Landing, Error> {
-    let keys = [Key::address(peer.ip())];
+    let keys = [Key::address(client)];
     state.throttle().attempt(&keys, Instant::now()).map_err(|retry_after| Error::TooManyAttempts { retry_after })?;
     let flow = flow.ok_or_else(|| {
         Error::client(StatusCode::BAD_REQUEST, "oidc_flow_expired", "no sign-in waits for this answer")

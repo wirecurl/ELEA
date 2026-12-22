@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use jiff::civil::Time;
 
 use crate::auth::token::Token;
+use crate::proxies::TrustedProxies;
 
 const DEFAULT_ADDR: &str = "127.0.0.1:8470";
 const DEFAULT_NIGHTLY_AT: Time = Time::constant(3, 0, 0, 0);
@@ -34,6 +35,8 @@ pub struct Config {
     pub max_upload_bytes: u64,
     /// When the nightly jobs run, in the server's time zone.
     pub nightly_at: Time,
+    /// The reverse proxies whose `X-Forwarded-For` names the client; none unless set.
+    pub trusted_proxies: TrustedProxies,
 }
 
 impl Config {
@@ -73,7 +76,27 @@ impl Config {
             .map(|at| parse_time(&at).ok_or(Error::Invalid { name: "ELEA_NIGHTLY_AT", reason: "is not a time HH:MM" }))
             .transpose()?
             .unwrap_or(DEFAULT_NIGHTLY_AT);
-        Ok(Self { addr, data_dir, derived_dir, web_dir, public_url, secret_key_file, max_upload_bytes, nightly_at })
+        let trusted_proxies = get("ELEA_TRUSTED_PROXIES")?
+            .map(|list| {
+                TrustedProxies::parse(&list).map_err(|entry| Error::InvalidEntry {
+                    name: "ELEA_TRUSTED_PROXIES",
+                    entry,
+                    reason: "is not an IP address or a network such as 10.0.0.0/8",
+                })
+            })
+            .transpose()?
+            .unwrap_or_default();
+        Ok(Self {
+            addr,
+            data_dir,
+            derived_dir,
+            web_dir,
+            public_url,
+            secret_key_file,
+            max_upload_bytes,
+            nightly_at,
+            trusted_proxies,
+        })
     }
 
     /// Creates the data directories if they are missing and checks the directories against each other.
@@ -210,8 +233,21 @@ fn split_authority(authority: &str) -> Result<(&str, Option<&str>), &'static str
 pub enum Error {
     Missing(&'static str),
     NotUnicode(&'static str),
-    Invalid { name: &'static str, reason: &'static str },
-    Directory { name: &'static str, path: PathBuf, error: std::io::Error },
+    Invalid {
+        name: &'static str,
+        reason: &'static str,
+    },
+    /// One entry of a list is invalid.
+    InvalidEntry {
+        name: &'static str,
+        entry: String,
+        reason: &'static str,
+    },
+    Directory {
+        name: &'static str,
+        path: PathBuf,
+        error: std::io::Error,
+    },
 }
 
 impl fmt::Display for Error {
@@ -220,6 +256,7 @@ impl fmt::Display for Error {
             Self::Missing(name) => write!(f, "{name} is not set"),
             Self::NotUnicode(name) => write!(f, "{name} is not valid Unicode"),
             Self::Invalid { name, reason } => write!(f, "{name} {reason}"),
+            Self::InvalidEntry { name, entry, reason } => write!(f, "{name}: `{entry}` {reason}"),
             Self::Directory { name, path, error } => {
                 write!(f, "{name}: cannot create or open {}: {error}", path.display())
             }
@@ -237,6 +274,7 @@ mod tests {
     use jiff::civil::Time;
 
     use super::{Config, Error, PublicUrl};
+    use crate::proxies::TrustedProxies;
 
     fn config(vars: &[(&'static str, &str)]) -> Result<Config, Error> {
         let vars: HashMap<_, _> = vars.iter().map(|&(name, value)| (name, value.to_owned())).collect();
@@ -258,6 +296,7 @@ mod tests {
         assert_eq!(config.secret_key_file, PathBuf::from("/srv/data/secret.key"));
         assert_eq!(config.max_upload_bytes, 50 * 1024 * 1024 * 1024);
         assert_eq!(config.nightly_at, Time::constant(3, 0, 0, 0));
+        assert_eq!(config.trusted_proxies, TrustedProxies::default());
     }
 
     #[test]
@@ -271,6 +310,7 @@ mod tests {
             ("ELEA_SECRET_KEY_FILE", "/run/secrets/elea.key"),
             ("ELEA_MAX_UPLOAD_BYTES", "1048576"),
             ("ELEA_NIGHTLY_AT", "23:45"),
+            ("ELEA_TRUSTED_PROXIES", "127.0.0.1, fd7a:115c:a1e0::/48"),
         ])
         .expect("valid");
         assert_eq!(config.max_upload_bytes, 1_048_576);
@@ -280,6 +320,17 @@ mod tests {
         assert_eq!(config.public_url.as_ref().map(PublicUrl::origin), Some("https://photos.example.org"));
         assert_eq!(config.secret_key_file, PathBuf::from("/run/secrets/elea.key"));
         assert_eq!(config.nightly_at, Time::constant(23, 45, 0, 0));
+        assert_eq!(config.trusted_proxies, TrustedProxies::parse("127.0.0.1,fd7a:115c:a1e0::/48").expect("valid"));
+    }
+
+    #[test]
+    fn names_the_trusted_proxy_that_is_invalid() {
+        let error = config_error(&[DIRS[0], DIRS[1], ("ELEA_TRUSTED_PROXIES", "10.0.0.0/8, proxy.lan")]);
+
+        assert_eq!(
+            error.to_string(),
+            "ELEA_TRUSTED_PROXIES: `proxy.lan` is not an IP address or a network such as 10.0.0.0/8"
+        );
     }
 
     #[test]

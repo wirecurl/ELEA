@@ -18,6 +18,7 @@ elea-media.workspace = true
 elea-protocol.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
+ipnet.workspace = true
 jiff.workspace = true
 jsonwebtoken.workspace = true
 reqwest.workspace = true

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 const FREE_PER_USERNAME: u32 = 5;
-/// Higher than per username: a household shares one address, and behind a reverse proxy everyone does.
+/// Higher than per username: a household shares one address, and so do all clients behind an untrusted proxy.
 const FREE_PER_ADDRESS: u32 = 20;
 const LONGEST_WAIT: Duration = Duration::from_secs(15 * 60);
 const FORGET_AFTER: Duration = Duration::from_secs(60 * 60);

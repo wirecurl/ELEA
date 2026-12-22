@@ -18,6 +18,7 @@ mod lock;
 mod nightly;
 mod oidc;
 mod outgoing;
+mod proxies;
 mod restore;
 mod scrub;
 mod secrets;
