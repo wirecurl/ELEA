@@ -353,7 +353,10 @@ export function ViewerSurface({
   )
 }
 
-/** The photo at its full size over its preview, loaded once it is `wanted` and shown once decoded. */
+/**
+ * The photo at its full size over its preview, loaded once it is `wanted` and shown once decoded while it is: zoomed
+ * out, it gives way to what moves under it, such as a Live Photo's motion.
+ */
 function Original({ url, wanted }: { url: string; wanted: boolean }) {
   const [state, setState] = useState<'idle' | 'loading' | 'shown' | 'failed'>('idle')
   // Once asked for, it stays, so zooming out and in again does not load it twice.
@@ -373,7 +376,7 @@ function Original({ url, wanted }: { url: string; wanted: boolean }) {
         )
       }}
       onError={() => setState('failed')}
-      data-shown={state === 'shown' ? '' : undefined}
+      data-shown={state === 'shown' && wanted ? '' : undefined}
       className="absolute inset-0 size-full object-contain opacity-0 data-[shown]:opacity-100"
     />
   )

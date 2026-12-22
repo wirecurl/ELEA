@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { errorMessage } from '@/lib/api/errors'
@@ -134,6 +134,29 @@ describe('a Live Photo in the viewer', () => {
     expect(motion.muted).toBe(true)
     expect(motion.hasAttribute('controls')).toBe(false)
     await waitFor(() => expect(HTMLMediaElement.prototype.play).toHaveBeenCalled())
+  })
+
+  it('moves in sight once zoomed out from its original', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
+    mediaApi({ [video('l')]: () => new Response('x', { status: 206 }) })
+    const { user } = renderApp('/photos/l')
+    const badge = await screen.findByRole('button', { name: m.viewer_live_play() })
+
+    await user.keyboard('++')
+    const original = await waitFor(() => {
+      const element = document.querySelector('img[src$="/original"]')
+      if (!element) throw new Error('no original yet')
+      return element
+    })
+    fireEvent.load(original)
+    await waitFor(() => expect(original.hasAttribute('data-shown')).toBe(true))
+    await user.keyboard('0')
+    await user.click(badge)
+
+    await waitFor(() => expect(document.querySelector('video')).toBeTruthy())
+    // The original stays loaded for the next zoom, but out of the motion's way.
+    expect(original.isConnected).toBe(true)
+    expect(original.hasAttribute('data-shown')).toBe(false)
   })
 
   it('shows no badge on a photo without a motion video', async () => {
