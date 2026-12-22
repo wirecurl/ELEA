@@ -7,3 +7,56 @@ export const formatDateTime = (iso: string) =>
 /** A date from the API, such as "22 Dec 2026", in the interface language. */
 export const formatDate = (iso: string) =>
   new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium' }).format(new Date(iso))
+
+/** A wall-clock time from the API (`2024-05-01T12:34:56.500000000`) as it read where it was taken. */
+const wallClock = (local: string) => new Date(`${local.slice(0, 19)}Z`)
+
+/** A month such as `2024-05` as "May 2024" in the interface language. */
+export const formatMonth = (month: string) =>
+  new Intl.DateTimeFormat(getLocale(), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+    new Date(`${month}-01T00:00:00Z`),
+  )
+
+/** A capture time's date and time of day, as the clock read where it was taken. */
+export const formatWallClock = (local: string) =>
+  new Intl.DateTimeFormat(getLocale(), { dateStyle: 'long', timeStyle: 'short', timeZone: 'UTC' }).format(
+    wallClock(local),
+  )
+
+/** An offset from UTC in seconds, such as "UTC+02:00" or "UTC−05:30". */
+export function formatOffset(seconds: number): string {
+  const sign = seconds < 0 ? '−' : '+'
+  const minutes = Math.round(Math.abs(seconds) / 60)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `UTC${sign}${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`
+}
+
+/** A duration such as "0:05", "12:34" or "1:02:03". */
+export function formatDuration(milliseconds: number): string {
+  const total = Math.round(milliseconds / 1000)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const [hours, minutes, seconds] = [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60]
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`
+}
+
+const BYTE_UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const
+
+/** A file size in decimal units, such as "3.2 MB". */
+export function formatBytes(bytes: number): string {
+  const exponent = Math.min(BYTE_UNITS.length - 1, bytes < 1000 ? 0 : Math.floor(Math.log10(bytes) / 3))
+  return new Intl.NumberFormat(getLocale(), {
+    style: 'unit',
+    unit: BYTE_UNITS[exponent],
+    unitDisplay: 'short',
+    maximumFractionDigits: exponent === 0 ? 0 : 1,
+  }).format(bytes / 1000 ** exponent)
+}
+
+/** Latitude and longitude in signed degrees, such as "47.5596°, −7.5886°". */
+export function formatCoordinates(latitude: number, longitude: number): string {
+  const degrees = new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 5, signDisplay: 'negative' })
+  return `${degrees.format(latitude)}°, ${degrees.format(longitude)}°`
+}
+
+/** A count in the interface language, such as "1,234". */
+export const formatCount = (count: number) => new Intl.NumberFormat(getLocale()).format(count)

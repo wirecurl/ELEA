@@ -12,7 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignInRouteImport } from './routes/sign-in'
-import { Route as AppIndexRouteImport } from './routes/_app/index'
+import { Route as AppPhotosRouteImport } from './routes/_app/_photos'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppAdminRouteImport } from './routes/_app/admin'
 import { Route as AppAlbumsRouteImport } from './routes/_app/albums'
@@ -20,9 +20,11 @@ import { Route as AppDuplicatesRouteImport } from './routes/_app/duplicates'
 import { Route as AppFavouritesRouteImport } from './routes/_app/favourites'
 import { Route as AppTrashRouteImport } from './routes/_app/trash'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
+import { Route as AppPhotosIndexRouteImport } from './routes/_app/_photos/index'
 import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
 import { Route as AppAdminSettingsRouteImport } from './routes/_app/admin/settings'
 import { Route as AppAdminUsersRouteImport } from './routes/_app/admin/users'
+import { Route as AppPhotosPhotosAssetIdRouteImport } from './routes/_app/_photos/photos.$assetId'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -38,9 +40,8 @@ const SignInRoute = SignInRouteImport.update({
   path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AppIndexRoute = AppIndexRouteImport.update({
-  id: '/',
-  path: '/',
+const AppPhotosRoute = AppPhotosRouteImport.update({
+  id: '/_photos',
   getParentRoute: () => AppRoute,
 } as any)
 const AppAccountRoute = AppAccountRouteImport.update({
@@ -78,6 +79,11 @@ const InviteTokenRoute = InviteTokenRouteImport.update({
   path: '/invite/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppPhotosIndexRoute = AppPhotosIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppPhotosRoute,
+} as any)
 const AppAdminIndexRoute = AppAdminIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -93,9 +99,14 @@ const AppAdminUsersRoute = AppAdminUsersRouteImport.update({
   path: '/users',
   getParentRoute: () => AppAdminRoute,
 } as any)
+const AppPhotosPhotosAssetIdRoute = AppPhotosPhotosAssetIdRouteImport.update({
+  id: '/photos/$assetId',
+  path: '/photos/$assetId',
+  getParentRoute: () => AppPhotosRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof AppIndexRoute
+  '/': typeof AppPhotosIndexRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/account': typeof AppAccountRoute
@@ -108,8 +119,10 @@ export interface FileRoutesByFullPath {
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/admin/': typeof AppAdminIndexRoute
+  '/photos/$assetId': typeof AppPhotosPhotosAssetIdRoute
 }
 export interface FileRoutesByTo {
+  '/': typeof AppPhotosIndexRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/account': typeof AppAccountRoute
@@ -118,16 +131,17 @@ export interface FileRoutesByTo {
   '/favourites': typeof AppFavouritesRoute
   '/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
-  '/': typeof AppIndexRoute
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/admin': typeof AppAdminIndexRoute
+  '/photos/$assetId': typeof AppPhotosPhotosAssetIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
+  '/_app/_photos': typeof AppPhotosRouteWithChildren
   '/_app/account': typeof AppAccountRoute
   '/_app/admin': typeof AppAdminRouteWithChildren
   '/_app/albums': typeof AppAlbumsRoute
@@ -135,10 +149,11 @@ export interface FileRoutesById {
   '/_app/favourites': typeof AppFavouritesRoute
   '/_app/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
-  '/_app/': typeof AppIndexRoute
   '/_app/admin/settings': typeof AppAdminSettingsRoute
   '/_app/admin/users': typeof AppAdminUsersRoute
+  '/_app/_photos/': typeof AppPhotosIndexRoute
   '/_app/admin/': typeof AppAdminIndexRoute
+  '/_app/_photos/photos/$assetId': typeof AppPhotosPhotosAssetIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -156,8 +171,10 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/users'
     | '/admin/'
+    | '/photos/$assetId'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/'
     | '/setup'
     | '/sign-in'
     | '/account'
@@ -166,15 +183,16 @@ export interface FileRouteTypes {
     | '/favourites'
     | '/trash'
     | '/invite/$token'
-    | '/'
     | '/admin/settings'
     | '/admin/users'
     | '/admin'
+    | '/photos/$assetId'
   id:
     | '__root__'
     | '/_app'
     | '/setup'
     | '/sign-in'
+    | '/_app/_photos'
     | '/_app/account'
     | '/_app/admin'
     | '/_app/albums'
@@ -182,10 +200,11 @@ export interface FileRouteTypes {
     | '/_app/favourites'
     | '/_app/trash'
     | '/invite/$token'
-    | '/_app/'
     | '/_app/admin/settings'
     | '/_app/admin/users'
+    | '/_app/_photos/'
     | '/_app/admin/'
+    | '/_app/_photos/photos/$assetId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -218,11 +237,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app/': {
-      id: '/_app/'
-      path: '/'
+    '/_app/_photos': {
+      id: '/_app/_photos'
+      path: ''
       fullPath: '/'
-      preLoaderRoute: typeof AppIndexRouteImport
+      preLoaderRoute: typeof AppPhotosRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/account': {
@@ -274,6 +293,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InviteTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/_photos/': {
+      id: '/_app/_photos/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof AppPhotosIndexRouteImport
+      parentRoute: typeof AppPhotosRoute
+    }
     '/_app/admin/': {
       id: '/_app/admin/'
       path: '/'
@@ -295,8 +321,29 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminUsersRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/_app/_photos/photos/$assetId': {
+      id: '/_app/_photos/photos/$assetId'
+      path: '/photos/$assetId'
+      fullPath: '/photos/$assetId'
+      preLoaderRoute: typeof AppPhotosPhotosAssetIdRouteImport
+      parentRoute: typeof AppPhotosRoute
+    }
   }
 }
+
+interface AppPhotosRouteChildren {
+  AppPhotosIndexRoute: typeof AppPhotosIndexRoute
+  AppPhotosPhotosAssetIdRoute: typeof AppPhotosPhotosAssetIdRoute
+}
+
+const AppPhotosRouteChildren: AppPhotosRouteChildren = {
+  AppPhotosIndexRoute: AppPhotosIndexRoute,
+  AppPhotosPhotosAssetIdRoute: AppPhotosPhotosAssetIdRoute,
+}
+
+const AppPhotosRouteWithChildren = AppPhotosRoute._addFileChildren(
+  AppPhotosRouteChildren,
+)
 
 interface AppAdminRouteChildren {
   AppAdminSettingsRoute: typeof AppAdminSettingsRoute
@@ -315,23 +362,23 @@ const AppAdminRouteWithChildren = AppAdminRoute._addFileChildren(
 )
 
 interface AppRouteChildren {
+  AppPhotosRoute: typeof AppPhotosRouteWithChildren
   AppAccountRoute: typeof AppAccountRoute
   AppAdminRoute: typeof AppAdminRouteWithChildren
   AppAlbumsRoute: typeof AppAlbumsRoute
   AppDuplicatesRoute: typeof AppDuplicatesRoute
   AppFavouritesRoute: typeof AppFavouritesRoute
   AppTrashRoute: typeof AppTrashRoute
-  AppIndexRoute: typeof AppIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppPhotosRoute: AppPhotosRouteWithChildren,
   AppAccountRoute: AppAccountRoute,
   AppAdminRoute: AppAdminRouteWithChildren,
   AppAlbumsRoute: AppAlbumsRoute,
   AppDuplicatesRoute: AppDuplicatesRoute,
   AppFavouritesRoute: AppFavouritesRoute,
   AppTrashRoute: AppTrashRoute,
-  AppIndexRoute: AppIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

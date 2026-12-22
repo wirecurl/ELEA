@@ -1,0 +1,92 @@
+import type { Asset, Library, TimelineAsset } from '@/lib/api/schema.gen'
+
+import { me } from './app'
+
+export const personal: Library = {
+  id: me.personalLibraryId,
+  kind: 'personal',
+  name: null,
+  members: [{ id: me.id, name: me.name }],
+}
+
+export const shared: Library = {
+  id: '01890a5d-ac96-774b-bcce-b302099a8059',
+  kind: 'shared',
+  name: 'Family',
+  members: [
+    { id: me.id, name: me.name },
+    { id: '01890a5d-ac96-774b-bcce-b302099a8060', name: 'Ben' },
+  ],
+}
+
+/** A timeline entry taken on `day` of `month` (`YYYY-MM`) at noon. */
+export function entry(id: string, month: string, day = 1, extra: Partial<TimelineAsset> = {}): TimelineAsset {
+  return {
+    id,
+    libraryId: personal.id,
+    kind: 'image',
+    aspectRatio: 1.5,
+    thumbhash: null,
+    capture: {
+      local: `${month}-${String(day).padStart(2, '0')}T12:00:00.000000000`,
+      offsetSeconds: 7200,
+      source: 'offset',
+    },
+    durationMs: null,
+    favourite: false,
+    raw: false,
+    stack: null,
+    ...extra,
+  }
+}
+
+/** The asset behind a timeline entry, with one photo resource. */
+export function detail(timeline: TimelineAsset, extra: Partial<Asset> = {}): Asset {
+  return {
+    id: timeline.id,
+    libraryId: timeline.libraryId,
+    contributor: { id: me.id, name: me.name },
+    kind: timeline.kind,
+    capture: timeline.capture,
+    camera: null,
+    location: null,
+    width: 3000,
+    height: 2000,
+    durationMs: timeline.durationMs,
+    cameraPhoto: true,
+    favourite: timeline.favourite,
+    archived: false,
+    caption: null,
+    trashedAt: null,
+    display: 'processed',
+    primaryResourceId: `${timeline.id}-r`,
+    stackId: null,
+    createdAt: '2026-01-01T00:00:00Z',
+    resources: [
+      {
+        id: `${timeline.id}-r`,
+        role: 'photo',
+        sha256: 'a'.repeat(64),
+        size: 3_245_000,
+        originalFilename: `${timeline.id}.jpg`,
+        mimeType: 'image/jpeg',
+        width: 3000,
+        height: 2000,
+        durationMs: null,
+        cameraRaw: false,
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+    ],
+    keys: [],
+    ...extra,
+  }
+}
+
+/** Gives elements a width, which the timeline lays its rows out in; happy-dom has no layout. */
+export function withLayoutWidth(width: number): () => void {
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => width })
+  return () => {
+    if (original) Object.defineProperty(HTMLElement.prototype, 'clientWidth', original)
+  }
+}

@@ -1,0 +1,402 @@
+import { type QueryObserverResult, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useWindowVirtualizer } from '@tanstack/react-virtual'
+import { ImagesIcon } from 'lucide-react'
+import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+
+import { LoadError } from '@/components/load-error'
+import { PagePlaceholder } from '@/components/page-placeholder'
+import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { librariesQuery, timelineBucketsQuery, timelineMonthQuery } from '@/lib/api/endpoints'
+import type { TimelineAsset, TimelineBucket, TimelineScope } from '@/lib/api/schema.gen'
+import { formatCount, formatMonth } from '@/lib/format'
+import {
+  type Direction,
+  type Item,
+  layout,
+  type Layout,
+  type Metrics,
+  metricsFor,
+  type MonthState,
+  neighbour,
+} from '@/lib/timeline/layout'
+import { m } from '@/paraglide/messages'
+import type { PhotosSearch } from '@/routes/_app/_photos'
+
+import type { RevealRequest } from './reveal'
+import { ScopeSwitch } from './scope-switch'
+import { Tile } from './tile'
+
+/** The user's photos and videos by month, newest first, in one or both libraries. */
+export function Timeline({ scope, reveal }: { scope: TimelineScope; reveal?: RevealRequest }) {
+  const libraries = useQuery(librariesQuery)
+  const buckets = useQuery(timelineBucketsQuery(scope))
+  const failed = libraries.isError ? libraries : buckets.isError ? buckets : undefined
+
+  let content
+  if (failed) {
+    content = <LoadError error={failed.error} onRetry={() => void failed.refetch()} />
+  } else if (!libraries.isSuccess || !buckets.isSuccess) {
+    content = <TimelineSkeleton />
+  } else if (buckets.data.length === 0) {
+    content = <EmptyTimeline scope={scope} />
+  } else {
+    content = <TimelineGrid key={scope} scope={scope} buckets={buckets.data} reveal={reveal} />
+  }
+  return (
+    <div className="flex flex-1 flex-col">
+      {libraries.data?.some((library) => library.kind === 'shared') && (
+        <div className="pt-1 pb-2">
+          <ScopeSwitch scope={scope} />
+        </div>
+      )}
+      {content}
+    </div>
+  )
+}
+
+function EmptyTimeline({ scope }: { scope: TimelineScope }) {
+  const [title, description] = {
+    all: [m.photos_empty_title, m.photos_empty_description],
+    personal: [m.photos_empty_personal_title, m.photos_empty_personal_description],
+    shared: [m.photos_empty_shared_title, m.photos_empty_shared_description],
+  }[scope]
+  return <PagePlaceholder icon={ImagesIcon} title={title()} description={description()} />
+}
+
+function TimelineSkeleton() {
+  return (
+    <div role="status" aria-label={m.ui_loading()} className="flex flex-col gap-1 pt-10">
+      <Skeleton className="mb-5 h-8 w-48" />
+      {[0, 1, 2].map((row) => (
+        <div key={row} className="flex gap-1">
+          {[1.5, 0.75, 1.33, 1.5, 1].map((aspect, index) => (
+            <Skeleton key={index} className="h-32 rounded-none md:h-48" style={{ flexGrow: aspect }} />
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+const PENDING: MonthState = { status: 'pending' }
+
+function monthState(result: QueryObserverResult<TimelineAsset[]>): MonthState {
+  if (result.data) return { status: 'loaded', assets: result.data }
+  return result.isError ? { status: 'error' } : PENDING
+}
+
+/** Where the list is on the page and how wide, and where the pinned heading sticks. */
+interface Geometry {
+  width: number
+  top: number
+  stickyTop: number
+}
+
+const ARROWS: Partial<Record<string, Direction>> = {
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+}
+
+function TimelineGrid({
+  scope,
+  buckets,
+  reveal,
+}: {
+  scope: TimelineScope
+  buckets: TimelineBucket[]
+  reveal?: RevealRequest
+}) {
+  const queryClient = useQueryClient()
+  const search: PhotosSearch = scope === 'all' ? {} : { scope }
+  const containerRef = useRef<HTMLDivElement>(null)
+  const pinnedRef = useRef<HTMLDivElement>(null)
+  const [geometry, setGeometry] = useState<Geometry>({ width: 0, top: 0, stickyTop: 0 })
+
+  useLayoutEffect(() => {
+    const container = containerRef.current
+    const pinned = pinnedRef.current
+    if (!container || !pinned) return
+    const update = () => {
+      const next = {
+        width: container.clientWidth,
+        top: container.getBoundingClientRect().top + window.scrollY,
+        stickyTop: Number.parseFloat(getComputedStyle(pinned).top) || 0,
+      }
+      setGeometry((previous) =>
+        previous.width === next.width && previous.top === next.top && previous.stickyTop === next.stickyTop
+          ? previous
+          : next,
+      )
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [])
+
+  const [wanted, setWanted] = useState<readonly string[]>([])
+  const combine = useCallback(
+    (results: QueryObserverResult<TimelineAsset[]>[]) =>
+      new Map(wanted.map((month, index) => [month, results[index] ? monthState(results[index]) : PENDING])),
+    [wanted],
+  )
+  const months = useQueries({ queries: wanted.map((month) => timelineMonthQuery(scope, month)), combine })
+
+  const metrics = useMemo(() => metricsFor(geometry.width), [geometry.width])
+  const timeline = useMemo(
+    () => (geometry.width > 0 ? layout(buckets, (month) => months.get(month) ?? PENDING, metrics) : EMPTY_LAYOUT),
+    [buckets, months, metrics, geometry.width],
+  )
+  const offsets = useMemo(() => startsOf(timeline.items), [timeline])
+  const headers = useMemo(
+    () => timeline.items.flatMap((item, index) => (item.kind === 'header' ? [index] : [])),
+    [timeline],
+  )
+
+  // The app does not use the React Compiler, and the virtualizer is read afresh on every render.
+  // oxlint-disable-next-line react/incompatible-library
+  const virtualizer = useWindowVirtualizer({
+    count: timeline.items.length,
+    estimateSize: useCallback((index: number) => timeline.items[index]?.size ?? 0, [timeline]),
+    getItemKey: useCallback((index: number) => timeline.items[index]?.key ?? index, [timeline]),
+    overscan: 3,
+    scrollMargin: geometry.top,
+    scrollPaddingStart: geometry.stickyTop + metrics.labelHeight,
+  })
+  const virtualItems = virtualizer.getVirtualItems()
+  const scrollY = virtualizer.scrollOffset ?? 0
+
+  // Months come into range as headings or placeholders; asking for the heading's loads the month a little early.
+  const inRange = virtualItems.flatMap(({ index }) => {
+    const item = timeline.items[index]
+    return item && (item.kind === 'header' || item.kind === 'placeholder') ? [item.month] : []
+  })
+  const missing = inRange.filter((month) => !wanted.includes(month)).join(' ')
+  useEffect(() => {
+    if (missing) setWanted((current) => [...current, ...new Set(missing.split(' '))])
+  }, [missing])
+
+  const pinned = pinnedHeading(timeline.items, headers, offsets, geometry, metrics, scrollY)
+
+  // A month that loads changes the height of what is above the reader; keep the month in view where it was.
+  const anchor = useRef<{ month: string; delta: number }>(undefined)
+  const laidOut = useRef(timeline)
+  useLayoutEffect(() => {
+    if (laidOut.current === timeline) return
+    laidOut.current = timeline
+    const index = anchor.current && timeline.items.findIndex((item) => item.key === `header:${anchor.current?.month}`)
+    if (!anchor.current || index === undefined || index < 0) return
+    const target = geometry.top + (offsets[index] ?? 0) + anchor.current.delta
+    if (Math.abs(window.scrollY - target) >= 1) window.scrollTo({ top: target })
+  }, [timeline, offsets, geometry.top])
+  useLayoutEffect(() => {
+    anchor.current =
+      pinned && window.scrollY > geometry.top
+        ? { month: pinned.month, delta: window.scrollY - geometry.top - (offsets[pinned.index] ?? 0) }
+        : undefined
+  })
+
+  const [focusId, setFocusId] = useState<string>()
+  // A tile to focus once it is rendered; moving to a row out of view scrolls there first.
+  const pendingFocus = useRef<string>(undefined)
+  const focusPending = useCallback(() => {
+    const id = pendingFocus.current
+    const tile = id && containerRef.current?.querySelector(`[data-asset-id="${CSS.escape(id)}"]`)
+    if (tile instanceof HTMLElement) {
+      tile.focus({ preventScroll: true })
+      pendingFocus.current = undefined
+    }
+  }, [])
+  const moveTo = useCallback(
+    (id: string) => {
+      const position = timeline.positions.get(id)
+      if (!position) return
+      setFocusId(id)
+      pendingFocus.current = id
+      virtualizer.scrollToIndex(position.item, { align: 'auto' })
+      focusPending()
+    },
+    [timeline, virtualizer, focusPending],
+  )
+  useLayoutEffect(focusPending)
+  // Only a new request reveals; the layout changing under it does not.
+  const latestMoveTo = useRef(moveTo)
+  useLayoutEffect(() => {
+    latestMoveTo.current = moveTo
+  })
+  useEffect(() => {
+    if (reveal) latestMoveTo.current(reveal.id)
+  }, [reveal])
+
+  const onKeyDown = (id: string) => (event: KeyboardEvent) => {
+    const direction = ARROWS[event.key]
+    if (!direction || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    event.preventDefault()
+    const target = neighbour(timeline, id, direction)
+    if (target) moveTo(target)
+  }
+
+  const renderedTiles = virtualItems.flatMap(({ index }) => {
+    const item = timeline.items[index]
+    return item?.kind === 'row' ? item.row.tiles.map((tile) => tile.asset.id) : []
+  })
+  const tabbable = focusId && renderedTiles.includes(focusId) ? focusId : renderedTiles[0]
+
+  return (
+    <div ref={containerRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
+      <div
+        ref={pinnedRef}
+        aria-hidden
+        className="sticky top-16 z-[5] overflow-hidden bg-background/90 backdrop-blur-xl md:top-20"
+        style={{
+          height: metrics.labelHeight,
+          marginBottom: -metrics.labelHeight,
+          visibility: pinned ? 'visible' : 'hidden',
+        }}
+      >
+        {pinned && (
+          <div style={{ transform: `translateY(${pinned.push}px)` }}>
+            <MonthLabel month={pinned.month} count={pinned.count} height={metrics.labelHeight} />
+          </div>
+        )}
+      </div>
+      {virtualItems.map((virtualItem) => {
+        const item = timeline.items[virtualItem.index]
+        if (!item) return null
+        return (
+          <div
+            key={virtualItem.key}
+            className="absolute top-0 left-0 w-full"
+            style={{ height: item.size, transform: `translateY(${virtualItem.start - geometry.top}px)` }}
+          >
+            {item.kind === 'header' && (
+              <div className="flex h-full flex-col justify-end">
+                <MonthLabel month={item.month} count={item.count} height={metrics.labelHeight} heading />
+              </div>
+            )}
+            {item.kind === 'row' && (
+              <div className="relative" style={{ height: item.row.height }}>
+                {item.row.tiles.map((tile) => (
+                  <Tile
+                    key={tile.asset.id}
+                    asset={tile.asset}
+                    x={tile.x}
+                    width={tile.width}
+                    height={item.row.height}
+                    search={search}
+                    focusable={tile.asset.id === tabbable}
+                    onFocus={() => setFocusId(tile.asset.id)}
+                    onKeyDown={onKeyDown(tile.asset.id)}
+                  />
+                ))}
+              </div>
+            )}
+            {item.kind === 'placeholder' && <MonthPlaceholder metrics={metrics} />}
+            {item.kind === 'error' && (
+              <Alert variant="destructive">
+                <AlertDescription>{m.timeline_month_error()}</AlertDescription>
+                <AlertAction>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      void queryClient.refetchQueries({ queryKey: timelineMonthQuery(scope, item.month).queryKey })
+                    }
+                  >
+                    {m.error_retry()}
+                  </Button>
+                </AlertAction>
+              </Alert>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+const EMPTY_LAYOUT: Layout = { items: [], positions: new Map() }
+
+function startsOf(items: readonly Item[]): number[] {
+  const starts: number[] = []
+  let start = 0
+  for (const item of items) {
+    starts.push(start)
+    start += item.size
+  }
+  return starts
+}
+
+/**
+ * The month whose heading is pinned under the header: the last one whose heading has reached it. The next
+ * heading pushes it up as it arrives.
+ */
+function pinnedHeading(
+  items: readonly Item[],
+  headers: readonly number[],
+  offsets: readonly number[],
+  geometry: Geometry,
+  metrics: Metrics,
+  scrollY: number,
+) {
+  const line = scrollY + geometry.stickyTop
+  const labelTop = (index: number) => geometry.top + (offsets[index] ?? 0) + metrics.headerHeight - metrics.labelHeight
+  let low = 0
+  let high = headers.length - 1
+  let found = -1
+  while (low <= high) {
+    const middle = (low + high) >> 1
+    if (labelTop(headers[middle] ?? 0) <= line) {
+      found = middle
+      low = middle + 1
+    } else {
+      high = middle - 1
+    }
+  }
+  const index = headers[found]
+  const item = index === undefined ? undefined : items[index]
+  if (index === undefined || item?.kind !== 'header') return undefined
+  const next = headers[found + 1]
+  const push = next === undefined ? 0 : Math.min(0, labelTop(next) - line - metrics.labelHeight)
+  return { index, month: item.month, count: item.count, push }
+}
+
+function MonthLabel({
+  month,
+  count,
+  height,
+  heading = false,
+}: {
+  month: string
+  count: number
+  height: number
+  heading?: boolean
+}) {
+  const Title = heading ? 'h2' : 'p'
+  return (
+    <div className="flex flex-col justify-center" style={{ height }}>
+      <Title className="text-headline md:text-title">{formatMonth(month)}</Title>
+      <p className="text-sm text-muted-foreground">{m.timeline_count({ count, shown: formatCount(count) })}</p>
+    </div>
+  )
+}
+
+/** Stands in for a month until its assets arrive: tiles of typical shape. */
+function MonthPlaceholder({ metrics }: { metrics: Metrics }) {
+  const cell = metrics.rowHeight * 1.4
+  return (
+    <div
+      className="size-full animate-pulse bg-muted"
+      style={{
+        backgroundImage: [
+          `repeating-linear-gradient(to bottom, transparent 0 ${metrics.rowHeight}px, var(--background) ${metrics.rowHeight}px ${metrics.rowHeight + metrics.gap}px)`,
+          `repeating-linear-gradient(to right, transparent 0 ${cell}px, var(--background) ${cell}px ${cell + metrics.gap}px)`,
+        ].join(', '),
+      }}
+    />
+  )
+}

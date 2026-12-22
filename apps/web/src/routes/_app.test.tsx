@@ -26,11 +26,15 @@ describe('app shell', () => {
     ['/duplicates', m.nav_duplicates, m.duplicates_empty_title],
     ['/trash', m.nav_trash, m.trash_empty_title],
   ])('shows %s with its title and empty state', async (path, title, empty) => {
-    mockApi({ 'GET /api/me': () => json(200, admin) })
+    mockApi({
+      'GET /api/me': () => json(200, admin),
+      'GET /api/libraries': () => json(200, []),
+      'GET /api/timeline/buckets?scope=all': () => json(200, []),
+    })
     renderApp(path)
 
     expect(await heading(title())).toBeTruthy()
-    expect(screen.getByText(empty())).toBeTruthy()
+    expect(await screen.findByText(empty())).toBeTruthy()
     expect(document.title).toBe(`${title()} – ${PRODUCT_NAME}`)
   })
 

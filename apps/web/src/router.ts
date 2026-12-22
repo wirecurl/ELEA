@@ -18,6 +18,11 @@ declare module '@tanstack/react-router' {
     router: AppRouter
   }
 
+  interface HistoryState {
+    /** The viewer was opened from the timeline, so closing it goes back there. */
+    fromTimeline?: boolean
+  }
+
   interface StaticDataRouteOption {
     /** The page title in the header and the browser tab. */
     title?: () => string

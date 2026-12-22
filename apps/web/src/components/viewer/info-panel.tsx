@@ -1,0 +1,156 @@
+import { useQuery } from '@tanstack/react-query'
+import { cn } from 'cn'
+import { DownloadIcon, XIcon } from 'lucide-react'
+
+import { Button, buttonVariants } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { librariesQuery, originalUrl } from '@/lib/api/endpoints'
+import type { Asset, CaptureSource } from '@/lib/api/schema.gen'
+import { formatBytes, formatCoordinates, formatDateTime, formatOffset, formatWallClock } from '@/lib/format'
+import { m } from '@/paraglide/messages'
+
+import { resourceName, roleName } from './resource'
+
+const SOURCES: Record<CaptureSource, () => string> = {
+  offset: m.capture_source_offset,
+  gps: m.capture_source_gps,
+  local: m.capture_source_local,
+  client: m.capture_source_client,
+}
+
+/** The camera as people call it: the model alone when it already names the maker. */
+function cameraName(make: string | null | undefined, model: string | null | undefined): string | undefined {
+  if (make && model) return model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`
+  return model ?? make ?? undefined
+}
+
+/** When, where and with what an asset was taken, which library it is in, and its files to download. */
+export function InfoPanel({
+  asset,
+  onClose,
+  className,
+}: {
+  asset: Asset | undefined
+  onClose: () => void
+  className?: string
+}) {
+  return (
+    <aside
+      aria-label={m.viewer_info()}
+      className={cn('flex flex-col overflow-y-auto bg-popover/95 text-popover-foreground backdrop-blur-xl', className)}
+    >
+      <div className="flex items-center justify-between gap-2 px-5 pt-4 pb-2">
+        <h2 className="text-headline">{m.viewer_info()}</h2>
+        <Button variant="ghost" size="icon" aria-label={m.ui_close()} onClick={onClose}>
+          <XIcon />
+        </Button>
+      </div>
+      {asset ? (
+        <Details asset={asset} />
+      ) : (
+        <div className="flex flex-col gap-3 px-5 py-3">
+          <Skeleton className="h-10" />
+          <Skeleton className="h-10" />
+          <Skeleton className="h-24" />
+        </div>
+      )}
+    </aside>
+  )
+}
+
+function Details({ asset }: { asset: Asset }) {
+  const libraries = useQuery(librariesQuery)
+  const library = libraries.data?.find((entry) => entry.id === asset.libraryId)
+  const libraryName =
+    library?.kind === 'personal' ? m.library_personal() : (library?.name ?? (library && m.library_shared()))
+  const camera = cameraName(asset.camera?.make, asset.camera?.model)
+
+  return (
+    <dl className="flex flex-col gap-4 px-5 pt-2 pb-6 text-sm">
+      {asset.caption && <Entry term={m.info_caption()}>{asset.caption}</Entry>}
+      <Entry term={m.info_taken()}>
+        {asset.capture ? (
+          <>
+            <span>{formatWallClock(asset.capture.local)}</span>
+            <Detail>
+              {[
+                typeof asset.capture.offsetSeconds === 'number' && formatOffset(asset.capture.offsetSeconds),
+                SOURCES[asset.capture.source](),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Detail>
+          </>
+        ) : (
+          <>
+            <span>{m.info_no_capture_time()}</span>
+            <Detail>{m.info_added({ date: formatDateTime(asset.createdAt) })}</Detail>
+          </>
+        )}
+      </Entry>
+      {(camera || asset.camera?.lens) && (
+        <Entry term={m.info_camera()}>
+          {camera && <span>{camera}</span>}
+          {asset.camera?.lens && <Detail>{asset.camera.lens}</Detail>}
+        </Entry>
+      )}
+      {asset.width && asset.height && (
+        <Entry term={m.info_dimensions()}>{m.info_pixels({ width: asset.width, height: asset.height })}</Entry>
+      )}
+      {asset.location && (
+        <Entry term={m.info_location()}>
+          <span className="tabular-nums">{formatCoordinates(asset.location.latitude, asset.location.longitude)}</span>
+        </Entry>
+      )}
+      {libraryName && (
+        <Entry term={m.info_library()}>
+          <span>{libraryName}</span>
+          <Detail>{m.info_contributor({ name: asset.contributor.name })}</Detail>
+        </Entry>
+      )}
+      <Entry term={m.info_files()}>
+        <ul className="flex flex-col gap-2">
+          {asset.resources.map((resource) => (
+            <li key={resource.id} className="flex items-center gap-2">
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate">{resourceName(resource)}</span>
+                <Detail>
+                  {[
+                    roleName(resource.role),
+                    formatBytes(resource.size),
+                    resource.width && resource.height
+                      ? m.info_pixels({ width: resource.width, height: resource.height })
+                      : undefined,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Detail>
+              </div>
+              <a
+                href={originalUrl(asset.id, resource.id)}
+                download
+                aria-label={m.info_download_file({ name: resourceName(resource) })}
+                className={buttonVariants({ variant: 'ghost', size: 'icon' })}
+              >
+                <DownloadIcon />
+              </a>
+            </li>
+          ))}
+        </ul>
+      </Entry>
+    </dl>
+  )
+}
+
+function Entry({ term, children }: { term: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-xs font-medium text-muted-foreground">{term}</dt>
+      <dd className="flex flex-col gap-0.5">{children}</dd>
+    </div>
+  )
+}
+
+function Detail({ children }: { children: React.ReactNode }) {
+  return <span className="text-muted-foreground">{children}</span>
+}

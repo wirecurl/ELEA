@@ -7,6 +7,7 @@ import type {
   PasswordChange,
   SessionCreate,
   SettingsUpdate,
+  TimelineScope,
   UserUpdate,
 } from './schema.gen'
 
@@ -71,3 +72,38 @@ export const invitationsQuery = queryOptions({
 export const createInvitation = (body: InvitationCreate) => request('post', '/api/admin/invitations', { body })
 
 export const withdrawInvitation = (id: string) => request('delete', '/api/admin/invitations/{id}', { params: { id } })
+
+export const librariesQuery = queryOptions({
+  queryKey: ['libraries'],
+  queryFn: ({ signal }) => request('get', '/api/libraries', { signal }),
+})
+
+export const timelineBucketsQuery = (scope: TimelineScope) =>
+  queryOptions({
+    queryKey: ['timeline', scope, 'buckets'],
+    queryFn: ({ signal }) => request('get', '/api/timeline/buckets', { query: { scope }, signal }),
+  })
+
+/** The assets of a month, `YYYY-MM`, newest first. */
+export const timelineMonthQuery = (scope: TimelineScope, month: string) =>
+  queryOptions({
+    queryKey: ['timeline', scope, 'month', month],
+    queryFn: ({ signal }) => request('get', '/api/timeline', { query: { scope, month }, signal }),
+  })
+
+export const assetQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['assets', id],
+    queryFn: ({ signal }) => request('get', '/api/assets/{id}', { params: { id }, signal }),
+  })
+
+const assetPath = (id: string) => `/api/assets/${encodeURIComponent(id)}`
+
+/** A JPEG that fits 512 px; answers 404 while it is being made. */
+export const thumbnailUrl = (id: string) => `${assetPath(id)}/thumbnail`
+
+/** A JPEG that fits 2048 px; answers 404 while it is being made. */
+export const previewUrl = (id: string) => `${assetPath(id)}/preview`
+
+export const originalUrl = (id: string, resourceId: string) =>
+  `${assetPath(id)}/resources/${encodeURIComponent(resourceId)}/original`
