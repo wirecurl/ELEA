@@ -462,3 +462,56 @@ fn a_field_is_the_imports_while_it_has_the_value_last_set_or_immichs() {
     let (next, owned) = merge(&fields(true, None), &fields(false, None), &fields(true, None));
     assert_eq!((next, owned), (fields(true, None), fields(true, None)), "agreeing values belong to the import again");
 }
+
+/// Imports Ben's account that `scripts/test-immich.sh` seeds, twice.
+#[tokio::test]
+#[ignore = "needs a throwaway server: mise run test:immich"]
+async fn imports_the_seeded_account_of_a_real_immich() {
+    let server = std::env::var("ELEA_TEST_IMMICH_SERVER").expect("ELEA_TEST_IMMICH_SERVER");
+    let key = std::env::var("ELEA_TEST_IMMICH_IMPORT_KEY").expect("ELEA_TEST_IMMICH_IMPORT_KEY");
+    let app = TestApp::new();
+    let admin = app.sign_up("admin", true).await;
+    let ben = app.sign_up("ben", false).await.id;
+    let response = app
+        .send(request(Method::POST, "/api/admin/immich-sources").session(&admin).json(&json!({
+            "baseUrl": server, "apiKey": key, "userId": ben,
+        })))
+        .await;
+    assert_eq!(response.status, StatusCode::CREATED, "{:?}", response.body);
+    let source: Uuid = response.json()["id"].as_str().expect("id").parse().expect("UUID");
+    let counts = "SELECT imported || ' ' || skipped || ' ' || failed || ' ' || coalesce(last_error, '-') \
+                  FROM immich_sources";
+
+    run(app.state(), source).await.expect("first run");
+
+    assert_eq!(app.query_text(counts).await, "5 0 0 -", "the hidden video counts with its photo");
+    assert_eq!(app.query_i64("SELECT count(*) FROM assets", []).await, 4);
+    let resources = app
+        .query_text(
+            "SELECT group_concat(files, ' | ') FROM (SELECT group_concat(role || ':' || original_filename, ' ') AS files \
+             FROM (SELECT asset_id, role, original_filename FROM resources ORDER BY asset_id, role, original_filename) \
+             GROUP BY asset_id ORDER BY files)",
+        )
+        .await;
+    assert_eq!(
+        resources,
+        "alternate_photo:DSCF0001.DNG photo:DSCF0001.JPG | paired_video:IMG_0002.MOV photo:IMG_0002.JPG \
+         | photo:IMG_0003.JPG | photo:IMG_0004.JPG"
+    );
+    let fields = app
+        .query_text(
+            "SELECT group_concat(fields, ' | ') FROM (SELECT r.original_filename || ' ' || a.favourite || ' ' || \
+             a.archived || ' ' || coalesce(a.caption, '-') AS fields FROM assets a JOIN resources r \
+             ON r.asset_id = a.id AND r.role = 'photo' ORDER BY fields)",
+        )
+        .await;
+    assert_eq!(
+        fields,
+        "DSCF0001.JPG 0 0 - | IMG_0002.JPG 0 0 - | IMG_0003.JPG 1 0 Snow on the hills | IMG_0004.JPG 0 1 -"
+    );
+
+    run(app.state(), source).await.expect("second run");
+
+    assert_eq!(app.query_text(counts).await, "0 5 0 -");
+    assert_eq!(app.query_i64("SELECT count(*) FROM resources", []).await, 6);
+}
