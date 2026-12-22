@@ -5,6 +5,7 @@ import okio.Source
 import okio.Timeout
 import okio.buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -35,6 +36,25 @@ class MediaCacheTest {
         number: Int,
         version: Int = 1,
     ) = find(Rendition.THUMBNAIL, id(number), version) != null
+
+    @Test
+    fun `a map tile grows old from when it came, also in use, and leaves with the rest`() {
+        val cache = cache()
+        val tile = Tile(3, 4, 5)
+        assertNull(cache.find(tile))
+        cache.write(tile, Buffer().writeUtf8("map"))
+        assertEquals("map", cache.find(tile)?.readText())
+        assertNull(cache.find(Tile(3, 5, 4)))
+        assertFalse(cache.isOld(tile))
+
+        now += TimeUnit.HOURS.toMillis(25)
+        assertNotNull(cache.find(tile))
+        assertTrue(cache.isOld(tile))
+
+        cache.write(1, 990)
+        cache.write(2, 9)
+        assertNull(cache.find(tile))
+    }
 
     @Test
     fun `keeps each rendition and version apart`() {

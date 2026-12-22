@@ -476,4 +476,27 @@ class LibraryTest {
         runBlocking { Library.deleteAllBut(folder.root, cache, null) }
         test { assertEquals(emptyList<String>(), it.recentSearches.first()) }
     }
+
+    @Test
+    fun `a map tile comes from the server once a day, and an old one shows when there is no other`() =
+        test { library ->
+            val asked = CopyOnWriteArrayList<String>()
+            media = { path -> image("map").also { asked += path } }
+            val tile = Tile(3, 4, 5)
+            assertNull(library.tile(tile, fetch = false))
+            repeat(2) { assertEquals("map", library.tile(tile)?.readText()) }
+            assertEquals(listOf("/api/map/tiles/3/4/5"), asked)
+
+            checkNotNull(library.tile(tile)).setLastModified(System.currentTimeMillis() - 2 * 86_400_000L)
+            assertNull("the server may have a newer one", library.tile(tile, fetch = false))
+            media = { image("new") }
+            assertEquals("new", library.tile(tile)?.readText())
+
+            checkNotNull(library.tile(tile)).setLastModified(System.currentTimeMillis() - 2 * 86_400_000L)
+            media = { refusal(502, "map_unavailable") }
+            assertEquals("new", library.tile(tile)?.readText())
+            assertThrows(ApiException.Refused::class.java) { runBlocking { library.tile(Tile(3, 0, 0)) } }
+            media = { answer("<html>Sign in to the Wi-Fi</html>") }
+            assertThrows(ApiException.Unexpected::class.java) { runBlocking { library.tile(Tile(3, 0, 0)) } }
+        }
 }

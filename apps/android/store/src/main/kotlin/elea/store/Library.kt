@@ -35,6 +35,7 @@ import kotlinx.serialization.json.put
 import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.Request
+import okio.BufferedSource
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
@@ -188,13 +189,19 @@ public class Library private constructor(
     ): File? {
         val request = Request.Builder().url(api.url(wanted.path)).build()
         return unlessMissing {
-            api.exchange(request) { response ->
-                // What a hotel's sign-in page answers must not be kept as the photo.
-                if (response.body.contentType()?.type != "image") throw ApiException.Unexpected(response.code)
-                media.write(rendition, wanted.id, wanted.version, response.body.source())
-            }
+            download(request) { media.write(rendition, wanted.id, wanted.version, it) }
         }
     }
+
+    private suspend fun download(
+        request: Request,
+        write: (BufferedSource) -> File,
+    ): File =
+        api.exchange(request) { response ->
+            // What a hotel's sign-in page answers must not be kept as the photo.
+            if (response.body.contentType()?.type != "image") throw ApiException.Unexpected(response.code)
+            write(response.body.source())
+        }
 
     /** What [ask] gets for something the user opened; null when the server says there is no such thing. */
     private suspend fun <T : Any> unlessMissing(ask: suspend () -> T): T? =
@@ -300,6 +307,27 @@ public class Library private constructor(
                 searches.update { it + 1 }
             } catch (_: SQLiteException) {
                 // The phone is full, which the sync tells; a search is no worse for not being remembered.
+            }
+        }
+
+    /**
+     * The file with a [tile] of the map. The server gets it from OpenStreetMap; the phone keeps it and shows an old one
+     * when there is no newer one to be had. Without [fetch], null unless the phone has one that is not old. Fails with
+     * an [ApiException] when there is none.
+     */
+    public suspend fun tile(
+        tile: Tile,
+        fetch: Boolean = true,
+    ): File? =
+        withContext(Dispatchers.IO) {
+            val kept = media.find(tile)
+            if (kept != null && !media.isOld(tile)) return@withContext kept
+            if (!fetch) return@withContext null
+            val request = Request.Builder().url(api.url("api/map/tiles/${tile.path}")).build()
+            try {
+                answered { download(request) { media.write(tile, it) } }
+            } catch (e: ApiException) {
+                kept ?: throw e
             }
         }
 

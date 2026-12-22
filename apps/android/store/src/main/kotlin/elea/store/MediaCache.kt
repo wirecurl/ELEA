@@ -55,8 +55,23 @@ internal class MediaCache(
         id: String,
         version: Int,
         content: BufferedSource,
+    ): File = write(file(rendition, id, version), content)
+
+    /** The file of a map tile, however old it is. Reading it does not count as a use: its time says when it came. */
+    fun find(tile: Tile): File? = file(tile).takeIf(File::exists)
+
+    /** Whether a [tile] that is there came so long ago that the server may have a newer one. */
+    fun isOld(tile: Tile): Boolean = now() - file(tile).lastModified() > TILE_KEEPS
+
+    fun write(
+        tile: Tile,
+        content: BufferedSource,
+    ): File = write(file(tile), content)
+
+    private fun write(
+        file: File,
+        content: BufferedSource,
     ): File {
-        val file = file(rendition, id, version)
         val directory = checkNotNull(file.parentFile)
         directory.mkdirs()
         // Under a name of its own until it is whole, so nobody reads half a file and two writes do not mix.
@@ -122,7 +137,12 @@ internal class MediaCache(
             .resolve("$name.${version.toHexString()}")
     }
 
+    private fun file(tile: Tile) = root.resolve("tiles").resolve(tile.path)
+
     private companion object {
+        /** As long as the server lets a tile be kept. */
+        val TILE_KEEPS = TimeUnit.DAYS.toMillis(1)
+
         const val LIMIT = 1L shl 30
         val TOUCH_AFTER = TimeUnit.DAYS.toMillis(1)
     }
