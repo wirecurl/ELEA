@@ -1,11 +1,13 @@
-//! The local photo library: a copy of an Immich account in SQLite, kept up to date in the
+//! The local photo library: a copy of an account on an Immich or Elea server in SQLite, kept up to date in the
 //! background, with the images the UI needs cached on disk.
 //!
 //! The UI reads only local data. Everything that needs the network runs on the library's own
 //! threads and reports back through [`Event`]s.
 
 mod account;
+mod backend;
 mod changes;
+mod elea;
 mod error;
 mod export;
 mod media;
@@ -19,8 +21,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Duration;
 
-use elea_immich::{Access, ApiKey, BucketFilter, Client, MediaSize};
+use elea_immich::{Access, ApiKey, BucketFilter, MediaSize};
 use tokio::sync::Notify;
+use tokio::task::JoinHandle;
 
 pub use account::Secrets;
 #[cfg(target_os = "linux")]
@@ -28,11 +31,12 @@ pub use account::SystemSecrets;
 pub use elea_immich::AssetDetails;
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
-    Account, AlbumSummary, AssetRow, Image, ImageSize, MemoryKind, MemorySummary, PersonSummary, PlaceSummary, Queue,
-    Scope, flags,
+    Account, AlbumSummary, AssetOrigin, AssetRow, Image, ImageSize, LibraryFilter, MemoryKind, MemorySummary,
+    PersonSummary, PlaceSummary, Queue, Scope, ServerKind, flags,
 };
 
 use account::AccountFile;
+use backend::{Backend, Download, elea_id};
 use changes::Change;
 use media::{MediaCache, MediaKind};
 use store::{Collection, Store};
@@ -43,6 +47,12 @@ const MEDIA_CACHE_LIMIT: u64 = 4 << 30;
 
 /// The longest wait before a change that could not be sent is tried again.
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(300);
+
+/// The most assets an Elea command names; larger changes are queued in parts.
+const MAX_COMMAND_ASSETS: usize = 1000;
+
+/// The codecs a player decodes, as the Elea API names them, until the app names its own.
+const DEFAULT_CODECS: &str = "h264,aac";
 
 /// Where the library keeps its files.
 #[derive(Debug, Clone)]
@@ -62,7 +72,7 @@ pub enum Event {
     RefreshFinished,
     /// Why the refresh failed, and the details for the curious.
     RefreshFailed(ErrorKind, String),
-    /// Signed in, signed out, or the account settings changed.
+    /// Signed in, signed out, the server signed the install out, or the account settings changed.
     AccountChanged,
     /// Changes were queued or reached the server, or something holds them up; see [`Library::queue`].
     QueueChanged,
@@ -94,6 +104,14 @@ struct Inner {
     events: EventSink,
     session: RwLock<Option<Session>>,
     refreshing: AtomicBool,
+    /// A refresh was asked for while one ran; it runs again when done, so no change is missed.
+    again: AtomicBool,
+    /// Which libraries timelines show.
+    filter: Mutex<LibraryFilter>,
+    /// The codecs the app's player decodes, comma-separated as the Elea API names them.
+    codecs: Mutex<String>,
+    /// Follows the change events of an Elea server.
+    follower: Mutex<Option<JoinHandle<()>>>,
     video: tokio::sync::OnceCell<VideoServer>,
     /// Wakes the task that sends changes.
     wake: Arc<Notify>,
@@ -103,7 +121,7 @@ struct Inner {
 
 #[derive(Debug, Clone)]
 struct Session {
-    client: Client,
+    backend: Backend,
     file: AccountFile,
 }
 
@@ -122,7 +140,7 @@ impl Library {
 
         let session = match AccountFile::load(&account_path(&paths))? {
             Some(file) => match secrets.load(&file.secret_name())? {
-                Some(key) => Some(Session { client: connect(&file.server, &key, file.read_only)?, file }),
+                Some(secret) => Some(Session { backend: Backend::connect(&file, &secret)?, file }),
                 None => None,
             },
             None => None,
@@ -136,12 +154,17 @@ impl Library {
             events,
             session: RwLock::new(session),
             refreshing: AtomicBool::new(false),
+            again: AtomicBool::new(false),
+            filter: Mutex::new(LibraryFilter::All),
+            codecs: Mutex::new(DEFAULT_CODECS.to_owned()),
+            follower: Mutex::new(None),
             video: tokio::sync::OnceCell::new(),
             wake: Arc::new(Notify::new()),
             held_up: Mutex::new(None),
         };
         let inner = Arc::new(inner);
         start_sending(&inner);
+        follow(&inner);
         Ok(Self { inner })
     }
 
@@ -150,38 +173,78 @@ impl Library {
         self.session().map(|session| session.file.account())
     }
 
-    /// Checks the server and the key, then makes this the account of the library. Signing in to
-    /// a different account replaces the local copy.
+    /// Checks the Immich server and the key, then makes this the account of the library. Signing in to a different
+    /// account replaces the local copy.
     pub fn sign_in(&self, server: &str, api_key: &str, read_only: bool) -> Result<Account> {
         let base = elea_immich::parse_server_address(server)?;
-        let client = connect(base.as_str(), api_key, read_only)?;
+        let access = if read_only { Access::ReadOnly } else { Access::ReadWrite };
+        let client = elea_immich::Client::new(base.clone(), ApiKey::new(api_key)?, access)?;
         let (user, features) = self.inner.runtime.block_on(async {
             client.version().await?;
             tokio::try_join!(client.current_user(), client.features())
         })?;
-        let file = AccountFile::new(base.to_string(), user, features, read_only);
+        let file = AccountFile::immich(base.to_string(), user, features, read_only);
+        self.adopt(Session { backend: Backend::Immich(client), file }, api_key)
+    }
+
+    /// Signs this install in to an Elea server with the user's password and makes it the account of the library. The
+    /// server gives the install a device token, which is kept in the secrets, never the password. Signing in to a
+    /// different account replaces the local copy; signing in again after the server signed the install out keeps it.
+    pub fn sign_in_elea(&self, server: &str, username: &str, password: &str, device_name: &str) -> Result<Account> {
+        let base = elea_immich::parse_server_address(server)?;
+        let (backend, file, token) = self.inner.runtime.block_on(async {
+            let device = elea::Client::create_device(&base, username.trim(), password, device_name).await?;
+            let client = elea::Client::new(base.clone(), &device.token)?;
+            match client.me().await {
+                Ok(me) => {
+                    let file = AccountFile::elea(base.to_string(), me, device.device_id);
+                    Ok::<_, Error>((Backend::Elea(client), file, device.token))
+                }
+                Err(error) => {
+                    // No device is left signed in that nobody holds a token for.
+                    let _ = client.revoke_device(device.device_id).await;
+                    Err(error.into())
+                }
+            }
+        })?;
+        self.adopt(Session { backend, file }, &token)
+    }
+
+    /// Makes `session` the account of the library, with `secret` kept for it.
+    fn adopt(&self, session: Session, secret: &str) -> Result<Account> {
+        let file = &session.file;
         let previous = self.session();
-        if previous.as_ref().is_some_and(|session| session.file.secret_name() != file.secret_name()) {
+        if let Some(previous) = previous.filter(|previous| previous.file.secret_name() != file.secret_name()) {
             self.inner.store.clear()?;
             self.inner.media.clear()?;
-        }
-        if let Some(previous) = previous.filter(|session| session.file.secret_name() != file.secret_name()) {
             self.inner.secrets.delete(&previous.file.secret_name())?;
         }
-        self.inner.secrets.save(&file.secret_name(), api_key)?;
+        self.inner.secrets.save(&file.secret_name(), secret)?;
         file.save(&account_path(&self.inner.paths))?;
         let account = file.account();
-        *self.inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Session { client, file });
+        *self.inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session);
         (self.inner.events)(Event::AccountChanged);
         (self.inner.events)(Event::QueueChanged);
+        follow(&self.inner);
         self.inner.wake.notify_one();
         self.refresh();
         Ok(account)
     }
 
-    /// Forgets the account, its key and the local copy of its library, with the changes that have
-    /// not reached the server.
+    /// Forgets the account, its secret and the local copy of its library, with the changes that have not reached
+    /// the server. On an Elea server the install's device is signed out first, which needs the server; one that
+    /// signed the install out already needs nothing. Blocks; call it from a worker thread.
     pub fn sign_out(&self) -> Result<()> {
+        if let Some(Session { backend: Backend::Elea(client), file }) = self.session()
+            && let (Some(device), false) = (file.device_id, file.expired)
+        {
+            match self.inner.runtime.block_on(client.revoke_device(device)) {
+                // Signed out already, or revoked from another client.
+                Ok(()) | Err(elea::Error::SignedOut | elea::Error::Api { status: 404, .. }) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        stop_following(&self.inner);
         let previous = self.inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         if let Some(previous) = previous {
             self.inner.secrets.delete(&previous.file.secret_name())?;
@@ -190,6 +253,7 @@ impl Library {
         self.inner.store.clear()?;
         self.inner.media.clear()?;
         *lock(&self.inner.held_up) = None;
+        *lock(&self.inner.filter) = LibraryFilter::All;
         (self.inner.events)(Event::AccountChanged);
         (self.inner.events)(Event::Changed);
         (self.inner.events)(Event::QueueChanged);
@@ -202,18 +266,19 @@ impl Library {
         refresh(&self.inner);
     }
 
-    /// Fetches which assets belong to an album or person in the background.
+    /// Fetches which assets belong to an album or person in the background. An Elea server sends album entries with
+    /// the sync and knows no people, so there it does nothing.
     pub fn refresh_members(&self, scope: &Scope) {
         let (filter, id) = match scope {
             Scope::Album(id) => (BucketFilter { album_id: Some(id.clone()), ..BucketFilter::default() }, id.clone()),
             Scope::Person(id) => (BucketFilter { person_id: Some(id.clone()), ..BucketFilter::default() }, id.clone()),
             _ => return,
         };
-        let Some(session) = self.session() else { return };
+        let Some(Session { backend: Backend::Immich(client), .. }) = self.inner.live_session() else { return };
         let inner = Arc::clone(&self.inner);
         let is_album = matches!(scope, Scope::Album(_));
         self.inner.runtime.spawn(async move {
-            let result = match sync::asset_ids(&session.client, filter).await {
+            let result = match sync::asset_ids(&client, filter).await {
                 Ok(ids) => {
                     let collection = if is_album { Collection::Album(&id) } else { Collection::Person(&id) };
                     inner.store.set_members(collection, &ids, jiff::Timestamp::now().as_second())
@@ -227,9 +292,40 @@ impl Library {
         });
     }
 
-    /// The assets of `scope` in display order.
+    /// The assets of `scope` in display order, from the libraries [`Library::set_library_filter`] chose.
     pub fn timeline(&self, scope: &Scope) -> Result<Vec<AssetRow>> {
-        self.inner.store.timeline(scope, jiff::Timestamp::now().as_second())
+        self.inner.store.timeline(scope, *lock(&self.inner.filter), jiff::Timestamp::now().as_second())
+    }
+
+    #[must_use]
+    pub fn library_filter(&self) -> LibraryFilter {
+        *lock(&self.inner.filter)
+    }
+
+    /// Chooses which libraries timelines show; they are read again after [`Event::Changed`].
+    pub fn set_library_filter(&self, filter: LibraryFilter) {
+        let changed = std::mem::replace(&mut *lock(&self.inner.filter), filter) != filter;
+        if changed {
+            (self.inner.events)(Event::Changed);
+        }
+    }
+
+    /// Whether the user is a member of a shared library, so there is a choice of libraries to show.
+    pub fn has_shared_library(&self) -> Result<bool> {
+        self.inner.store.has_shared_library()
+    }
+
+    /// Which library an asset is in and who added it; `None` on Immich, which has neither.
+    pub fn origin(&self, key: i64) -> Result<Option<AssetOrigin>> {
+        self.inner.store.origin(key)
+    }
+
+    /// Names the codecs the app's player decodes, comma-separated from `h264`, `hevc`, `vp9`, `av1`, `aac`, `mp3`
+    /// and `opus`; an Elea server transcodes videos in others. Unknown names are left out.
+    pub fn set_video_codecs(&self, codecs: &str) {
+        const KNOWN: [&str; 7] = ["h264", "hevc", "vp9", "av1", "aac", "mp3", "opus"];
+        let known: Vec<&str> = codecs.split(',').map(str::trim).filter(|codec| KNOWN.contains(codec)).collect();
+        *lock(&self.inner.codecs) = known.join(",");
     }
 
     pub fn albums(&self) -> Result<Vec<AlbumSummary>> {
@@ -254,8 +350,8 @@ impl Library {
         let bytes = if let Some(bytes) = self.inner.media.read(MediaKind::Face, person_id)? {
             bytes
         } else {
-            let session = self.session().ok_or(Error::SignedOut)?;
-            let bytes = self.inner.runtime.block_on(session.client.person_thumbnail(person_id))?;
+            let Backend::Immich(client) = self.backend()? else { return Err(Error::Unsupported) };
+            let bytes = self.inner.runtime.block_on(client.person_thumbnail(person_id))?;
             self.inner.media.write(MediaKind::Face, person_id, &bytes)?;
             bytes
         };
@@ -273,7 +369,8 @@ impl Library {
         let bytes = if let Some(bytes) = self.inner.media.read(MediaKind::Picture, user_id)? {
             bytes
         } else {
-            let bytes = self.inner.runtime.block_on(session.client.profile_picture(user_id))?;
+            let Backend::Immich(client) = &session.backend else { return Err(Error::NoPicture) };
+            let bytes = self.inner.runtime.block_on(client.profile_picture(user_id))?;
             self.inner.media.write(MediaKind::Picture, user_id, &bytes)?;
             bytes
         };
@@ -294,8 +391,13 @@ impl Library {
     /// a worker thread.
     pub fn details(&self, key: i64) -> Result<AssetDetails> {
         let id = self.asset_id(key)?;
-        let session = self.session().ok_or(Error::SignedOut)?;
-        let mut details = self.inner.runtime.block_on(session.client.asset(&id))?;
+        let mut details = match self.backend()? {
+            Backend::Immich(client) => self.inner.runtime.block_on(client.asset(&id))?,
+            Backend::Elea(client) => {
+                let asset = self.inner.runtime.block_on(client.asset(elea_id(&id)?));
+                elea_details(self.inner.noting(asset)?)
+            }
+        };
         if let Some(description) = self.inner.store.pending_description(&id)? {
             details.description = Some(description).filter(|text| !text.trim().is_empty());
         }
@@ -329,10 +431,11 @@ impl Library {
         self.change_assets(keys, |ids| Change::Delete { ids })
     }
 
-    /// Deletes everything in the trash for good, as the library shows it now; what lands in the
-    /// trash later stays. Only for an action the user confirmed.
+    /// Deletes everything in the trash for good that the user may delete, as the library shows it now; what lands
+    /// in the trash later stays. Only for an action the user confirmed.
     pub fn empty_trash(&self) -> Result<()> {
-        self.enqueue(&Change::Delete { ids: self.inner.store.trashed_ids()? })
+        let session = self.session().ok_or(Error::SignedOut)?;
+        self.enqueue(Change::Delete { ids: self.inner.store.trashed_ids(&session.file.user_id)? })
     }
 
     pub fn add_to_album(&self, album_id: &str, keys: &[i64]) -> Result<()> {
@@ -346,16 +449,17 @@ impl Library {
     /// Gives an asset a description; an empty one removes it.
     pub fn set_description(&self, key: i64, description: &str) -> Result<()> {
         let id = self.asset_id(key)?;
-        self.enqueue(&Change::Describe { id, description: description.to_owned() })
+        self.enqueue(Change::Describe { id, description: description.to_owned() })
     }
 
     /// Assets that left the library since the keys were read are left out.
     fn change_assets(&self, keys: &[i64], change: impl FnOnce(Vec<String>) -> Change) -> Result<()> {
-        self.enqueue(&change(self.inner.store.asset_ids(keys)?))
+        self.enqueue(change(self.inner.store.asset_ids(keys)?))
     }
 
-    /// Applies a change to the store and queues it for the server. Refused for read-only accounts.
-    fn enqueue(&self, change: &Change) -> Result<()> {
+    /// Applies a change to the store and queues it for the server. Refused for read-only accounts. For an Elea
+    /// server it is queued in parts the size of a command.
+    fn enqueue(&self, change: Change) -> Result<()> {
         let session = self.session().ok_or(Error::SignedOut)?;
         if session.file.read_only {
             return Err(elea_immich::Error::ReadOnly.into());
@@ -363,7 +467,11 @@ impl Library {
         if change.is_empty() {
             return Ok(());
         }
-        self.inner.store.enqueue(change)?;
+        let changes = match session.file.kind {
+            ServerKind::Immich => vec![change],
+            ServerKind::Elea => change.split(MAX_COMMAND_ASSETS),
+        };
+        self.inner.store.enqueue(&changes)?;
         (self.inner.events)(Event::Changed);
         (self.inner.events)(Event::QueueChanged);
         self.inner.wake.notify_one();
@@ -374,25 +482,45 @@ impl Library {
     /// that name is taken, and returns where it went. Blocks; call it from a worker thread.
     pub fn export_original(&self, key: i64, directory: &Path) -> Result<PathBuf> {
         let id = self.asset_id(key)?;
-        let session = self.session().ok_or(Error::SignedOut)?;
-        self.inner.runtime.block_on(async {
-            let details = session.client.asset(&id).await?;
-            let (path, file) = export::create_unique(directory, &export::file_name(&details.file_name, &id))?;
-            let written = async { export::write(session.client.original(&id).await?, file).await }.await;
+        let backend = self.backend()?;
+        let exported = self.inner.runtime.block_on(async {
+            // The original of an Elea asset is its primary resource.
+            let (name, resource) = match &backend {
+                Backend::Immich(client) => (client.asset(&id).await?.file_name, None),
+                Backend::Elea(client) => {
+                    let asset = client.asset(elea_id(&id)?).await?;
+                    let primary = asset.resources.into_iter().find(|resource| resource.id == asset.primary_resource_id);
+                    let name = primary.and_then(|resource| resource.original_filename).unwrap_or_default();
+                    (name, Some((asset.id, asset.primary_resource_id)))
+                }
+            };
+            let (path, file) = export::create_unique(directory, &export::file_name(&name, &id))?;
+            let written = async {
+                let download = match (&backend, resource) {
+                    (Backend::Elea(client), Some((asset, resource))) => {
+                        Download::Elea(client.original(asset, resource).await?)
+                    }
+                    (Backend::Immich(client), _) => Download::Immich(client.original(&id).await?),
+                    (Backend::Elea(_), None) => return Err(Error::UnknownAsset),
+                };
+                export::write(download, file).await
+            }
+            .await;
             if written.is_err() {
                 // No half-written file is left behind.
                 let _ = std::fs::remove_file(&path);
             }
             written.map(|()| path)
-        })
+        });
+        self.inner.noting(exported)
     }
 
     /// Asks the server for assets matching a description and keeps the answer for
     /// [`Scope::Search`]. `language` is the ISO 639-1 code of the query. Blocks; call it from a
     /// worker thread.
     pub fn search(&self, query: &str, language: &str) -> Result<()> {
-        let session = self.session().ok_or(Error::SignedOut)?;
-        let ids = self.inner.runtime.block_on(session.client.smart_search(query, language))?;
+        let Backend::Immich(client) = self.backend()? else { return Err(Error::Unsupported) };
+        let ids = self.inner.runtime.block_on(client.smart_search(query, language))?;
         self.inner.store.set_search_results(query, &ids, jiff::Timestamp::now().as_second())
     }
 
@@ -412,12 +540,12 @@ impl Library {
 
     fn stream_url(&self, id: &str) -> Result<String> {
         let inner: Weak<Inner> = Arc::downgrade(&self.inner);
-        let clients: video::Clients = Arc::new(move || {
+        let sources: video::Sources = Arc::new(move || {
             let inner = inner.upgrade()?;
-            let session = inner.session.read().unwrap_or_else(std::sync::PoisonError::into_inner);
-            session.as_ref().map(|session| session.client.clone())
+            let backend = inner.live_session()?.backend;
+            Some(video::Source { backend, codecs: lock(&inner.codecs).clone() })
         });
-        let server = self.inner.runtime.block_on(self.inner.video.get_or_try_init(|| VideoServer::start(clients)))?;
+        let server = self.inner.runtime.block_on(self.inner.video.get_or_try_init(|| VideoServer::start(sources)))?;
         Ok(server.url(id))
     }
 
@@ -439,8 +567,14 @@ impl Library {
         let bytes = if let Some(bytes) = self.inner.media.read(kind, &id)? {
             bytes
         } else {
-            let session = self.session().ok_or(Error::SignedOut)?;
-            let bytes = self.inner.runtime.block_on(session.client.media(&id, server_size))?;
+            let bytes = match self.backend()? {
+                Backend::Immich(client) => self.inner.runtime.block_on(client.media(&id, server_size))?,
+                Backend::Elea(client) => {
+                    let preview = server_size == MediaSize::Preview;
+                    let bytes = self.inner.runtime.block_on(client.rendition(elea_id(&id)?, preview));
+                    self.inner.noting(bytes)?
+                }
+            };
             self.inner.media.write(kind, &id, &bytes)?;
             bytes
         };
@@ -450,32 +584,96 @@ impl Library {
     fn session(&self) -> Option<Session> {
         self.inner.session()
     }
+
+    /// The server of the account, unless the user is signed out or the server signed the install out.
+    fn backend(&self) -> Result<Backend> {
+        Ok(self.inner.live_session().ok_or(Error::SignedOut)?.backend)
+    }
 }
 
 impl Inner {
     fn session(&self) -> Option<Session> {
         self.session.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
+
+    /// The session while it can reach the server: signed in and not signed out by the server.
+    fn live_session(&self) -> Option<Session> {
+        self.session().filter(|session| !session.file.expired)
+    }
+
+    /// Passes the result on, noting first when an Elea server answered that it signed the install out.
+    fn noting<T>(&self, result: std::result::Result<T, impl Into<Error>>) -> Result<T> {
+        let result = result.map_err(Into::into);
+        if let Err(Error::Elea(elea::Error::SignedOut)) = &result {
+            expire(self);
+        }
+        result
+    }
 }
 
-/// Reads the library from the server in the background, unless a refresh runs already or nobody is
-/// signed in.
+/// What the Elea server knows about an asset, in the form the info panel shows.
+fn elea_details(asset: elea_protocol::Asset) -> AssetDetails {
+    let primary = asset.resources.iter().find(|resource| resource.id == asset.primary_resource_id);
+    AssetDetails {
+        id: asset.id.to_string(),
+        file_name: primary.and_then(|resource| resource.original_filename.clone()).unwrap_or_default(),
+        mime_type: primary.and_then(|resource| resource.mime_type.clone()),
+        width: asset.width,
+        height: asset.height,
+        file_size: primary.map(|resource| resource.size),
+        description: asset.caption,
+        rating: None,
+        camera_make: asset.camera.as_ref().and_then(|camera| camera.make.clone()),
+        camera_model: asset.camera.as_ref().and_then(|camera| camera.model.clone()),
+        lens_model: asset.camera.and_then(|camera| camera.lens),
+        f_number: None,
+        exposure_time: None,
+        iso: None,
+        focal_length: None,
+        city: None,
+        state: None,
+        country: None,
+        location: asset
+            .location
+            .map(|location| elea_immich::Location { latitude: location.latitude, longitude: location.longitude }),
+        time_zone: None,
+        people: Vec::new(),
+    }
+}
+
+/// Reads the library from the server in the background, unless nobody is signed in or the server signed the install
+/// out. Asked while a refresh runs, it runs again afterwards.
 fn refresh(inner: &Arc<Inner>) {
-    let Some(session) = inner.session() else { return };
+    let Some(session) = inner.live_session() else { return };
     if inner.refreshing.swap(true, Ordering::AcqRel) {
+        inner.again.store(true, Ordering::Release);
         return;
     }
     let task = Arc::clone(inner);
     inner.runtime.spawn(async move {
         let inner = task;
         (inner.events)(Event::RefreshStarted);
-        let result = async {
-            let (user, features) = tokio::try_join!(session.client.current_user(), session.client.features())?;
-            update_account(&inner, &session.file.secret_name(), user, features)?;
-            let epoch = inner.store.begin_refresh();
-            inner.store.apply(&sync::snapshot(&session.client).await?, epoch)
-        }
-        .await;
+        let account = session.file.secret_name();
+        let result = match &session.backend {
+            Backend::Immich(client) => {
+                async {
+                    let (user, features) = tokio::try_join!(client.current_user(), client.features())?;
+                    update_account(&inner, &account, |file| file.update(user, features))?;
+                    let epoch = inner.store.begin_refresh();
+                    inner.store.apply(&sync::snapshot(client).await?, epoch)
+                }
+                .await
+            }
+            Backend::Elea(client) => {
+                async {
+                    let me = client.me().await?;
+                    update_account(&inner, &account, |file| file.update_elea(me))?;
+                    elea::sync::run(client, &inner.store, elea::sync::PAGE_ROWS).await
+                }
+                .await
+            }
+        };
+        let result = inner.noting(result);
         inner.refreshing.store(false, Ordering::Release);
         match result {
             Ok(()) => {
@@ -486,7 +684,49 @@ fn refresh(inner: &Arc<Inner>) {
             }
             Err(error) => (inner.events)(Event::RefreshFailed(error.kind(), error.to_string())),
         }
+        if inner.again.swap(false, Ordering::AcqRel) {
+            refresh(&inner);
+        }
     });
+}
+
+/// Follows the change events of an Elea server for as long as the session lasts, refreshing on each; replaces the
+/// follower of an earlier session. When the server signed the install out, the account expires.
+fn follow(inner: &Arc<Inner>) {
+    stop_following(inner);
+    let Some(Session { backend: Backend::Elea(client), .. }) = inner.live_session() else { return };
+    let library = Arc::downgrade(inner);
+    let task = inner.runtime.spawn(async move {
+        let changed = || {
+            if let Some(inner) = library.upgrade() {
+                refresh(&inner);
+            }
+        };
+        elea::events::follow(&client, changed).await;
+        if let Some(inner) = library.upgrade() {
+            expire(&inner);
+        }
+    });
+    *lock(&inner.follower) = Some(task);
+}
+
+fn stop_following(inner: &Inner) {
+    if let Some(task) = lock(&inner.follower).take() {
+        task.abort();
+    }
+}
+
+/// Notes that the server signed the install out: the account shows as signed out and nothing is synced or sent until
+/// the user signs in again, while the local copy and the queued changes stay.
+fn expire(inner: &Inner) {
+    let mut session = inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(current) = session.as_mut().filter(|current| !current.file.expired) else { return };
+    current.file.expired = true;
+    // Saved, so a restart does not try the dead token; should that fail, the next request finds out again.
+    let _ = current.file.save(&account_path(&inner.paths));
+    drop(session);
+    stop_following(inner);
+    (inner.events)(Event::AccountChanged);
 }
 
 /// Sends queued changes in order, one at a time, for as long as the library is open. A change the
@@ -541,7 +781,7 @@ impl Sending {
 }
 
 async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
-    let (session, (id, change)) = match (inner.session(), inner.store.next_change()) {
+    let (session, (id, change)) = match (inner.live_session(), inner.store.next_change()) {
         (_, Err(error)) => return sending.wait(inner, &error),
         (Some(session), Ok(Some(next))) => (session, next),
         _ => {
@@ -555,22 +795,28 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
             return Next::Idle;
         }
     };
-    match change.send(&session.client).await {
+    let sent = match &session.backend {
+        Backend::Immich(client) => change.send(client).await.map_err(Error::from),
+        Backend::Elea(client) => match inner.store.command_id(id) {
+            Ok(command_id) => match change.command(command_id) {
+                Some(command) => client.command(&command).await.map(drop).map_err(Error::from),
+                None => Err(Error::UnknownAsset),
+            },
+            Err(error) => return sending.wait(inner, &error),
+        },
+    };
+    match inner.noting(sent) {
         Ok(()) => {
             if let Err(error) = inner.store.complete(id) {
                 return sending.wait(inner, &error);
             }
         }
         // Nothing wrong with the change itself: it waits for the server or for a usable key.
-        Err(error @ (elea_immich::Error::Unauthorized | elea_immich::Error::ReadOnly)) => {
-            return sending.wait(inner, &error.into());
-        }
-        Err(error) if error.is_transient() => return sending.wait(inner, &error.into()),
+        Err(error) if waits(&error) => return sending.wait(inner, &error),
         Err(error) => {
             if let Err(error) = inner.store.reject(id) {
                 return sending.wait(inner, &error);
             }
-            let error = Error::from(error);
             (inner.events)(Event::Changed);
             (inner.events)(Event::ChangeFailed(error.kind(), error.to_string()));
         }
@@ -580,6 +826,17 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
     hold_up(inner, None);
     (inner.events)(Event::QueueChanged);
     Next::Now
+}
+
+/// Whether a change the server did not take can get through later as it is: the server is away or struggling, or the
+/// account cannot change anything until the user signs in again. Anything else the server refused for good.
+fn waits(error: &Error) -> bool {
+    match error {
+        Error::Server(elea_immich::Error::Unauthorized | elea_immich::Error::ReadOnly) => true,
+        Error::Server(error) => error.is_transient(),
+        Error::Elea(error) => matches!(error, elea::Error::SignedOut) || error.is_transient(),
+        _ => false,
+    }
 }
 
 fn hold_up(inner: &Inner, reason: Option<(ErrorKind, String)>) {
@@ -595,20 +852,16 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Keeps the account in step with the user's name, email and picture on the server.
-fn update_account(
-    inner: &Inner,
-    account: &str,
-    user: elea_immich::User,
-    features: elea_immich::ServerFeatures,
-) -> Result<()> {
+/// Keeps the account in step with what the server says about the user: name, login and picture. `update` changes the
+/// account file and says whether anything changed.
+fn update_account(inner: &Inner, account: &str, update: impl FnOnce(&mut AccountFile) -> bool) -> Result<()> {
     let mut session = inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner);
     // Signed out or into another account while the user was fetched.
     let Some(current) = session.as_mut().filter(|current| current.file.secret_name() == account) else {
         return Ok(());
     };
     let mut file = current.file.clone();
-    if !file.update(user, features) {
+    if !update(&mut file) {
         return Ok(());
     }
     if file.picture != current.file.picture {
@@ -623,10 +876,4 @@ fn update_account(
 
 fn account_path(paths: &Paths) -> PathBuf {
     paths.data.join("account.json")
-}
-
-fn connect(server: &str, key: &str, read_only: bool) -> Result<Client> {
-    let base = elea_immich::parse_server_address(server)?;
-    let access = if read_only { Access::ReadOnly } else { Access::ReadWrite };
-    Ok(Client::new(base, ApiKey::new(key)?, access)?)
 }

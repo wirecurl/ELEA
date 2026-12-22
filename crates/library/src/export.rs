@@ -4,8 +4,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use elea_immich::Download;
-
+use crate::backend::Download;
 use crate::error::Result;
 
 /// The name to save an asset under: the last part of its original name, or its id when the

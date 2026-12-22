@@ -44,6 +44,47 @@ pub enum Scope {
     Search(String),
 }
 
+/// Which of the user's libraries timelines show, on a server with a shared library.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LibraryFilter {
+    /// Both; a personal asset whose file the shared library shows as well is shown once, from the shared library.
+    #[default]
+    All,
+    Personal,
+    Shared,
+}
+
+impl LibraryFilter {
+    /// The SQL condition on asset `a`; `once` leaves out the personal copies of what the shared library shows.
+    pub(crate) fn clause(self, once: bool) -> &'static str {
+        match self {
+            // Immich assets belong to no library and always show.
+            Self::All if once => {
+                "AND (a.library_id IS NULL OR a.library_id NOT IN (SELECT id FROM libraries WHERE kind = 'personal')
+                    OR a.primary_resource_id NOT IN (
+                        SELECT p.id FROM resources p JOIN resources r ON r.sha256 = p.sha256
+                        JOIN assets s ON s.id = r.asset_id
+                        JOIN libraries l ON l.id = s.library_id AND l.kind = 'shared'
+                        WHERE s.is_trashed = 0 AND s.visibility = 'timeline'))"
+            }
+            Self::All => "",
+            Self::Personal => "AND a.library_id IN (SELECT id FROM libraries WHERE kind = 'personal')",
+            Self::Shared => "AND a.library_id IN (SELECT id FROM libraries WHERE kind = 'shared')",
+        }
+    }
+}
+
+/// Where an asset of an Elea server comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssetOrigin {
+    /// In the shared library, else in the user's personal library.
+    pub shared: bool,
+    /// The shared library's name.
+    pub library_name: Option<String>,
+    /// Who added it; `None` when the server did not name them.
+    pub contributor: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlbumSummary {
     pub id: String,
@@ -138,11 +179,22 @@ pub enum ImageSize {
     Full,
 }
 
+/// The kind of server an account is on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ServerKind {
+    #[default]
+    Immich,
+    Elea,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
+    pub kind: ServerKind,
     pub server: String,
     pub user_name: String,
-    pub email: String,
+    /// The email address on Immich, the username on Elea.
+    pub login: String,
     pub read_only: bool,
     /// The colour Immich gives the user's initials, such as "purple"; may be empty.
     pub avatar_color: String,
@@ -150,4 +202,7 @@ pub struct Account {
     pub picture: Option<String>,
     /// Whether trashed assets can be restored. Without a trash the server deletes them for good.
     pub keeps_trash: bool,
+    /// The server signed this install out. The local copy and the queued changes stay until the user signs in
+    /// again; nothing is synced meanwhile.
+    pub expired: bool,
 }

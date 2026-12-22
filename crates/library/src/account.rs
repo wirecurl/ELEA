@@ -3,12 +3,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use elea_immich::{ServerFeatures, User};
+use elea_protocol::Me;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::error::{Error, Result};
-use crate::model::Account;
+use crate::model::{Account, ServerKind};
 
-/// Where API keys are kept. The library never writes a key to a file.
+/// Where API keys and device tokens are kept. The library never writes one to a file.
 pub trait Secrets: Send + Sync + std::fmt::Debug {
     fn load(&self, account: &str) -> Result<Option<String>>;
     fn save(&self, account: &str, secret: &str) -> Result<()>;
@@ -18,10 +20,14 @@ pub trait Secrets: Send + Sync + std::fmt::Debug {
 /// The account settings that are not secret, stored next to the library.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct AccountFile {
+    #[serde(default)]
+    pub kind: ServerKind,
     pub server: String,
     pub user_id: String,
     pub user_name: String,
-    pub email: String,
+    /// The email address on Immich, the username on Elea.
+    #[serde(alias = "email")]
+    pub login: String,
     pub read_only: bool,
     #[serde(default)]
     pub avatar_color: String,
@@ -30,30 +36,63 @@ pub(crate) struct AccountFile {
     /// Until the server says it does, trashing counts as deleting for good.
     #[serde(default)]
     pub keeps_trash: bool,
+    /// The install's device on an Elea server, revoked when signing out.
+    #[serde(default)]
+    pub device_id: Option<Uuid>,
+    /// The server signed the device out; the local copy stays until the user signs in again.
+    #[serde(default)]
+    pub expired: bool,
 }
 
 impl AccountFile {
-    pub fn new(server: String, user: User, features: ServerFeatures, read_only: bool) -> Self {
+    pub fn immich(server: String, user: User, features: ServerFeatures, read_only: bool) -> Self {
         Self {
+            kind: ServerKind::Immich,
             server,
             user_id: user.id,
             user_name: user.name,
-            email: user.email,
+            login: user.email,
             read_only,
             avatar_color: user.avatar_color,
             picture: user.picture,
             keeps_trash: features.trash,
+            device_id: None,
+            expired: false,
         }
     }
 
-    /// Takes on what changed on the server; false if nothing did.
+    pub fn elea(server: String, me: Me, device_id: Uuid) -> Self {
+        Self {
+            kind: ServerKind::Elea,
+            server,
+            user_id: me.id.to_string(),
+            user_name: me.name,
+            login: me.username,
+            read_only: false,
+            avatar_color: String::new(),
+            picture: None,
+            keeps_trash: true,
+            device_id: Some(device_id),
+            expired: false,
+        }
+    }
+
+    /// Takes on what changed on an Immich server; false if nothing did.
     pub fn update(&mut self, user: User, features: ServerFeatures) -> bool {
         let before = self.clone();
         self.keeps_trash = features.trash;
         self.user_name = user.name;
-        self.email = user.email;
+        self.login = user.email;
         self.avatar_color = user.avatar_color;
         self.picture = user.picture;
+        *self != before
+    }
+
+    /// Takes on what changed on an Elea server; false if nothing did.
+    pub fn update_elea(&mut self, me: Me) -> bool {
+        let before = self.clone();
+        self.user_name = me.name;
+        self.login = me.username;
         *self != before
     }
 
@@ -64,13 +103,15 @@ impl AccountFile {
 
     pub fn account(&self) -> Account {
         Account {
+            kind: self.kind,
             server: self.server.clone(),
             user_name: self.user_name.clone(),
-            email: self.email.clone(),
+            login: self.login.clone(),
             read_only: self.read_only,
             avatar_color: self.avatar_color.clone(),
             picture: self.picture.clone(),
             keeps_trash: self.keeps_trash,
+            expired: self.expired,
         }
     }
 
@@ -98,7 +139,7 @@ impl AccountFile {
     }
 }
 
-/// Keys in the desktop's Secret Service, such as the GNOME keyring.
+/// Secrets in the desktop's Secret Service, such as the GNOME keyring.
 #[cfg(target_os = "linux")]
 #[derive(Debug, Default)]
 pub struct SystemSecrets;
@@ -137,7 +178,7 @@ impl Secrets for SystemSecrets {
         Self::run(async {
             let keyring = oo7::Keyring::new().await?;
             keyring.unlock().await?;
-            keyring.create_item("Immich API key", &Self::attributes(account), secret, true).await
+            keyring.create_item(&format!("Elea sign-in for {account}"), &Self::attributes(account), secret, true).await
         })
     }
 
@@ -162,5 +203,28 @@ mod tests {
         .expect("account file");
         assert!(!file.keeps_trash);
         assert!(!file.account().keeps_trash);
+        assert_eq!(file.kind, ServerKind::Immich, "files from before Elea servers are Immich accounts");
+        assert_eq!(file.login, "ada@example.com");
+        assert!(!file.expired);
+    }
+
+    #[test]
+    fn an_elea_account_keeps_its_device_and_expiry() {
+        let me = Me {
+            id: Uuid::now_v7(),
+            username: "ada".to_owned(),
+            name: "Ada".to_owned(),
+            is_admin: false,
+            personal_library_id: Uuid::now_v7(),
+        };
+        let device = Uuid::now_v7();
+        let mut file = AccountFile::elea("https://photos.example/".to_owned(), me.clone(), device);
+        file.expired = true;
+        let read: AccountFile = serde_json::from_slice(&serde_json::to_vec(&file).expect("json")).expect("parsed");
+        assert_eq!(read, file);
+        assert_eq!(read.secret_name(), format!("{}@https://photos.example/", me.id));
+        assert!(!file.update_elea(me.clone()), "nothing changed");
+        assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me }));
+        assert_eq!(file.account().user_name, "Ada L.");
     }
 }

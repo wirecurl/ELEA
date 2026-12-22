@@ -117,7 +117,7 @@ fn signs_in_reads_the_library_and_caches_images() {
     drop(library);
 
     let (reopened, _events) = open(&paths(&directory), &secrets);
-    assert_eq!(reopened.account().map(|account| account.email), Some("ada@example.com".to_owned()));
+    assert_eq!(reopened.account().map(|account| account.login), Some("ada@example.com".to_owned()));
     assert_eq!(reopened.timeline(&Scope::Library).expect("timeline").len(), 1);
 
     reopened.sign_out().expect("sign out");

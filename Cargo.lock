@@ -579,6 +579,7 @@ version = "0.1.0"
 dependencies = [
  "base64ct",
  "elea-immich",
+ "elea-protocol",
  "getrandom 0.4.4",
  "hyper",
  "hyper-util",
@@ -587,12 +588,14 @@ dependencies = [
  "oo7",
  "reqwest",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror",
  "thumbhash",
  "tokio",
+ "uuid",
  "wiremock",
 ]
 

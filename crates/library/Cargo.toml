@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 base64ct.workspace = true
 elea-immich.workspace = true
+elea-protocol.workspace = true
 getrandom.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
@@ -17,11 +18,13 @@ image.workspace = true
 jiff.workspace = true
 reqwest.workspace = true
 rusqlite = { workspace = true, features = ["cache"] }
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 thumbhash.workspace = true
 tokio = { workspace = true, features = ["sync", "time"] }
+uuid.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 oo7.workspace = true

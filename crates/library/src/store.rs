@@ -6,10 +6,16 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use base64ct::{Base64, Encoding};
 use elea_immich::{Album, AssetKind, Location, Memory, Person, TimelineAsset, Visibility};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use uuid::Uuid;
 
 use crate::changes::{Change, Undo};
 use crate::error::Result;
-use crate::model::{AlbumSummary, AssetRow, MemoryKind, MemorySummary, PersonSummary, PlaceSummary, Scope, flags};
+use crate::model::{
+    AlbumSummary, AssetOrigin, AssetRow, LibraryFilter, MemoryKind, MemorySummary, PersonSummary, PlaceSummary, Scope,
+    flags,
+};
+
+mod mirror;
 
 /// Schema changes in order; the index of each entry plus one is the version it produces.
 const MIGRATIONS: &[&str] = &[
@@ -105,6 +111,71 @@ const MIGRATIONS: &[&str] = &[
         sent_epoch INTEGER
     ) STRICT;
 ",
+    r"
+    -- What an Elea server sends beyond the assets; empty for an Immich account. owner_id holds an Elea asset's
+    -- contributor.
+    CREATE TABLE users (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL
+    ) STRICT;
+
+    CREATE TABLE libraries (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        name TEXT
+    ) STRICT;
+
+    CREATE TABLE library_members (
+        library_id TEXT NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        user_id TEXT NOT NULL,
+        PRIMARY KEY (library_id, position)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE stacks (
+        id TEXT PRIMARY KEY,
+        library_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        key_asset_id TEXT NOT NULL
+    ) STRICT;
+
+    CREATE TABLE resources (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        original_filename TEXT
+    ) STRICT;
+    CREATE INDEX resources_by_asset ON resources (asset_id);
+    CREATE INDEX resources_by_sha256 ON resources (sha256);
+
+    ALTER TABLE assets ADD COLUMN library_id TEXT;
+    ALTER TABLE assets ADD COLUMN stack_id TEXT;
+    ALTER TABLE assets ADD COLUMN primary_resource_id TEXT;
+    CREATE INDEX assets_by_library ON assets (library_id);
+
+    -- When an asset joined an album; Elea albums show the one added last.
+    ALTER TABLE members ADD COLUMN added_at INTEGER;
+    -- Elea sends no counts, dates or cover with an album, so they come from its members.
+    ALTER TABLE albums ADD COLUMN summarized_here INTEGER NOT NULL DEFAULT 0;
+
+    -- The id an Elea command is sent under, made before it is first sent, so a retry is applied once.
+    ALTER TABLE changes ADD COLUMN command_id TEXT;
+
+    -- Where the sync with an Elea server stands. While resyncing, what the pages bring is recorded in
+    -- resync_seen, and what they did not bring is removed after the last page.
+    CREATE TABLE sync_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        cursor TEXT,
+        resyncing INTEGER NOT NULL
+    ) STRICT;
+    INSERT INTO sync_state (id, cursor, resyncing) VALUES (1, NULL, 0);
+
+    CREATE TABLE resync_seen (
+        kind TEXT NOT NULL,
+        id TEXT NOT NULL,
+        PRIMARY KEY (kind, id)
+    ) STRICT, WITHOUT ROWID;
+",
 ];
 
 /// Queries whose results are kept, so going back to an earlier search needs no new one.
@@ -178,14 +249,33 @@ impl Store {
         Ok(())
     }
 
-    /// Adds a change to the queue and applies it to the store.
-    pub fn enqueue(&self, change: &Change) -> Result<()> {
+    /// Adds changes to the queue in order and applies them to the store, all or none.
+    pub fn enqueue(&self, changes: &[Change]) -> Result<()> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
-        let undo = change.apply(&transaction)?;
-        transaction.execute("INSERT INTO changes (change, undo) VALUES (?1, ?2)", params![change, undo])?;
+        for change in changes {
+            let undo = change.apply(&transaction)?;
+            transaction.execute("INSERT INTO changes (change, undo) VALUES (?1, ?2)", params![change, undo])?;
+        }
         transaction.commit()?;
         Ok(())
+    }
+
+    /// The id a queued change is sent to an Elea server under. Made and kept before it is first sent, so every retry,
+    /// also after a crash, carries the same.
+    pub fn command_id(&self, id: i64) -> Result<Uuid> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        transaction.execute(
+            "UPDATE changes SET command_id = ?2 WHERE id = ?1 AND command_id IS NULL",
+            params![id, Uuid::now_v7().to_string()],
+        )?;
+        let text: String =
+            transaction.query_row("SELECT command_id FROM changes WHERE id = ?1", [id], |row| row.get(0))?;
+        transaction.commit()?;
+        Uuid::parse_str(&text).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, error.into()).into()
+        })
     }
 
     /// The oldest change the server does not have yet, with its place in the queue.
@@ -259,12 +349,39 @@ impl Store {
         Ok(ids)
     }
 
-    /// The server ids of every asset in the trash.
-    pub fn trashed_ids(&self) -> Result<Vec<String>> {
+    /// The server ids of every asset in the trash that `user` may delete for good: all of them on Immich; on Elea those
+    /// of the personal library and those the user added to the shared library.
+    pub fn trashed_ids(&self, user: &str) -> Result<Vec<String>> {
         let connection = lock(&self.reader);
-        let mut statement = connection.prepare_cached("SELECT id FROM assets WHERE is_trashed = 1")?;
-        let ids = statement.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let mut statement = connection.prepare_cached(
+            "SELECT a.id FROM assets a LEFT JOIN libraries l ON l.id = a.library_id
+             WHERE a.is_trashed = 1 AND (l.kind IS NOT 'shared' OR a.owner_id = ?1)",
+        )?;
+        let ids = statement.query_map([user], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
         Ok(ids)
+    }
+
+    /// Whether the user is a member of a shared library.
+    pub fn has_shared_library(&self) -> Result<bool> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM libraries WHERE kind = 'shared')")?
+            .query_row([], |row| row.get(0))?)
+    }
+
+    /// Which library an asset is in and who added it; `None` for an Immich asset.
+    pub fn origin(&self, key: i64) -> Result<Option<AssetOrigin>> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached(
+                "SELECT l.kind = 'shared', l.name, u.name FROM assets a
+                 JOIN libraries l ON l.id = a.library_id LEFT JOIN users u ON u.id = a.owner_id
+                 WHERE a.key = ?1",
+            )?
+            .query_row([key], |row| {
+                Ok(AssetOrigin { shared: row.get(0)?, library_name: row.get(1)?, contributor: row.get(2)? })
+            })
+            .optional()?)
     }
 
     pub fn set_members(&self, collection: Collection<'_>, asset_ids: &[String], now: i64) -> Result<()> {
@@ -318,42 +435,52 @@ impl Store {
         let connection = lock(&self.writer);
         connection.execute_batch(
             "DELETE FROM changes; DELETE FROM search_results; DELETE FROM memory_assets; DELETE FROM memories;
-             DELETE FROM members; DELETE FROM people; DELETE FROM albums; DELETE FROM assets;",
+             DELETE FROM members; DELETE FROM people; DELETE FROM albums; DELETE FROM assets;
+             DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users;
+             DELETE FROM resync_seen; UPDATE sync_state SET cursor = NULL, resyncing = 0;",
         )?;
         Ok(())
     }
 
-    /// The assets of a scope in display order, newest first.
-    pub fn timeline(&self, scope: &Scope, now: i64) -> Result<Vec<AssetRow>> {
+    /// The assets of a scope in display order, newest first, from the libraries the filter lets through. Albums show
+    /// all their assets.
+    pub fn timeline(&self, scope: &Scope, filter: LibraryFilter, now: i64) -> Result<Vec<AssetRow>> {
         const COLUMNS: &str = "a.key, a.taken_at + a.utc_offset, a.ratio, a.color, a.is_favorite, a.is_video,
             a.live_video_id IS NOT NULL, a.visibility = 'archive', a.is_trashed, a.duration_ms";
         const VISIBLE: &str = "a.visibility = 'timeline' AND a.is_trashed = 0";
         const BY_TIME: &str = "ORDER BY a.taken_at + a.utc_offset DESC, a.key DESC";
+        let shown = filter.clause(true);
+        let libraries = filter.clause(false);
         let recent_since = now - 30 * 24 * 3600;
         let (sql, parameter): (String, Option<String>) = match scope {
-            Scope::Library => (format!("SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} {BY_TIME}"), None),
+            Scope::Library => (format!("SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} {shown} {BY_TIME}"), None),
             Scope::Favorites => (
                 format!(
                     "SELECT {COLUMNS} FROM assets a WHERE a.is_favorite = 1 AND a.is_trashed = 0
-                     AND a.visibility IN ('timeline', 'archive') {BY_TIME}"
+                     AND a.visibility IN ('timeline', 'archive') {shown} {BY_TIME}"
                 ),
                 None,
             ),
             Scope::Videos => {
-                (format!("SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} AND a.is_video = 1 {BY_TIME}"), None)
+                (format!("SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} AND a.is_video = 1 {shown} {BY_TIME}"), None)
             }
             Scope::RecentlyAdded => (
                 format!(
-                    "SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} AND a.uploaded_at >= {recent_since}
+                    "SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} AND a.uploaded_at >= {recent_since} {shown}
                      ORDER BY a.uploaded_at DESC, a.key DESC"
                 ),
                 None,
             ),
             Scope::Archive => (
-                format!("SELECT {COLUMNS} FROM assets a WHERE a.visibility = 'archive' AND a.is_trashed = 0 {BY_TIME}"),
+                format!(
+                    "SELECT {COLUMNS} FROM assets a WHERE a.visibility = 'archive' AND a.is_trashed = 0 {libraries}
+                     {BY_TIME}"
+                ),
                 None,
             ),
-            Scope::Trash => (format!("SELECT {COLUMNS} FROM assets a WHERE a.is_trashed = 1 {BY_TIME}"), None),
+            Scope::Trash => {
+                (format!("SELECT {COLUMNS} FROM assets a WHERE a.is_trashed = 1 {libraries} {BY_TIME}"), None)
+            }
             Scope::Album(id) | Scope::Person(id) => {
                 let collection = match scope {
                     Scope::Album(_) => Collection::Album(id),
@@ -368,7 +495,7 @@ impl Store {
                 )
             }
             Scope::Place(city) => (
-                format!("SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} AND a.city = ?1 {BY_TIME}"),
+                format!("SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} AND a.city = ?1 {shown} {BY_TIME}"),
                 Some(city.clone()),
             ),
             Scope::Memory(id) => (
@@ -443,10 +570,24 @@ impl Store {
     /// Albums, the most recent first.
     pub fn albums(&self) -> Result<Vec<AlbumSummary>> {
         let connection = lock(&self.reader);
+        // Albums summarized here are counted from their members that are not in the trash, with the one added last
+        // as the cover.
         let mut statement = connection.prepare_cached(
-            "SELECT al.id, al.name, al.asset_count, a.key, al.start_at, al.end_at, al.shared
-             FROM albums al LEFT JOIN assets a ON a.id = al.cover_id
-             ORDER BY al.end_at IS NULL, al.end_at DESC, al.name COLLATE NOCASE",
+            "WITH summaries AS (
+                SELECT al.id, al.name, al.asset_count AS count, al.cover_id, al.start_at, al.end_at, al.shared
+                FROM albums al WHERE al.summarized_here = 0
+                UNION ALL
+                SELECT al.id, al.name, COUNT(a.key), (
+                    SELECT m2.asset_id FROM members m2 JOIN assets a2 ON a2.id = m2.asset_id AND a2.is_trashed = 0
+                    WHERE m2.collection = 'album:' || al.id ORDER BY m2.added_at DESC, a2.key DESC LIMIT 1),
+                    MIN(a.taken_at), MAX(a.taken_at), al.shared
+                FROM albums al
+                LEFT JOIN members m ON m.collection = 'album:' || al.id
+                LEFT JOIN assets a ON a.id = m.asset_id AND a.is_trashed = 0
+                WHERE al.summarized_here = 1 GROUP BY al.id)
+             SELECT s.id, s.name, s.count, a.key, s.start_at, s.end_at, s.shared
+             FROM summaries s LEFT JOIN assets a ON a.id = s.cover_id
+             ORDER BY s.end_at IS NULL, s.end_at DESC, s.name COLLATE NOCASE",
         )?;
         let rows = statement.query_map([], |row| {
             Ok(AlbumSummary {
@@ -774,7 +915,7 @@ mod tests {
         newer.utc_offset_seconds = -5 * 3600;
         store.apply(&Snapshot { assets: vec![older.clone(), newer.clone()], ..Snapshot::default() }, 0).expect("apply");
 
-        let rows = store.timeline(&Scope::Library, 0).expect("timeline");
+        let rows = store.timeline(&Scope::Library, LibraryFilter::All, 0).expect("timeline");
         assert_eq!(rows.len(), 2);
         // 10:00 UTC at +1 is 11:00 local, later than 12:00 UTC at -5, which is 07:00 local.
         assert_eq!(store.asset_id(rows[0].key).expect("id").as_deref(), Some("a"));
@@ -783,7 +924,7 @@ mod tests {
         let before = keys(&rows);
         newer.is_favorite = true;
         store.apply(&Snapshot { assets: vec![newer, older], ..Snapshot::default() }, 0).expect("apply again");
-        let after = store.timeline(&Scope::Library, 0).expect("timeline");
+        let after = store.timeline(&Scope::Library, LibraryFilter::All, 0).expect("timeline");
         assert_eq!(keys(&after), before);
         assert_eq!(after[1].flags & flags::FAVORITE, flags::FAVORITE);
     }
@@ -799,7 +940,7 @@ mod tests {
         store
             .apply(&Snapshot { assets: vec![asset("a", "2026-01-01T10:00:00Z")], ..Snapshot::default() }, 0)
             .expect("apply");
-        let rows = store.timeline(&Scope::Library, 0).expect("timeline");
+        let rows = store.timeline(&Scope::Library, LibraryFilter::All, 0).expect("timeline");
         assert_eq!(rows.len(), 1);
         assert_eq!(store.asset_id(rows[0].key).expect("id").as_deref(), Some("a"));
     }
@@ -826,7 +967,7 @@ mod tests {
         store.apply(&Snapshot { assets, ..Snapshot::default() }, 0).expect("apply");
 
         let ids = |scope: Scope| -> Vec<String> {
-            let rows = store.timeline(&scope, 0).expect("timeline");
+            let rows = store.timeline(&scope, LibraryFilter::All, 0).expect("timeline");
             rows.iter().map(|row| store.asset_id(row.key).expect("id").expect("known")).collect()
         };
         assert_eq!(ids(Scope::Library), ["elsewhere", "video", "favorite", "plain"]);
@@ -836,10 +977,10 @@ mod tests {
         assert_eq!(ids(Scope::Trash), ["trashed"]);
         assert_eq!(ids(Scope::Place("Lisbon".to_owned())), ["elsewhere"]);
 
-        let video = store.timeline(&Scope::Videos, 0).expect("videos")[0];
+        let video = store.timeline(&Scope::Videos, LibraryFilter::All, 0).expect("videos")[0];
         assert_eq!(video.flags & flags::VIDEO, flags::VIDEO);
         assert_eq!(video.duration_ms, 7189);
-        let archived = store.timeline(&Scope::Archive, 0).expect("archive")[0];
+        let archived = store.timeline(&Scope::Archive, LibraryFilter::All, 0).expect("archive")[0];
         assert_eq!(archived.flags & flags::ARCHIVED, flags::ARCHIVED);
     }
 
@@ -852,7 +993,7 @@ mod tests {
         let mut stale = asset("stale", "2026-02-25T00:00:00Z");
         stale.uploaded_at = Timestamp::from_str("2026-01-01T00:00:00Z").expect("t");
         store.apply(&Snapshot { assets: vec![fresh, stale], ..Snapshot::default() }, 0).expect("apply");
-        let rows = store.timeline(&Scope::RecentlyAdded, now.as_second()).expect("recent");
+        let rows = store.timeline(&Scope::RecentlyAdded, LibraryFilter::All, now.as_second()).expect("recent");
         assert_eq!(rows.len(), 1);
         assert_eq!(store.asset_id(rows[0].key).expect("id").as_deref(), Some("fresh"));
     }
@@ -885,7 +1026,7 @@ mod tests {
             .expect("apply");
         store.set_members(Collection::Album("album"), &["a".to_owned()], 1).expect("members");
         let scope = Scope::Album("album".to_owned());
-        assert_eq!(store.timeline(&scope, 0).expect("album").len(), 1);
+        assert_eq!(store.timeline(&scope, LibraryFilter::All, 0).expect("album").len(), 1);
 
         store
             .apply(
@@ -897,10 +1038,10 @@ mod tests {
                 0,
             )
             .expect("unchanged album");
-        assert_eq!(store.timeline(&scope, 0).expect("album").len(), 1);
+        assert_eq!(store.timeline(&scope, LibraryFilter::All, 0).expect("album").len(), 1);
 
         store.apply(&Snapshot { assets, ..Snapshot::default() }, 0).expect("album deleted");
-        assert_eq!(store.timeline(&scope, 0).expect("album").len(), 0);
+        assert_eq!(store.timeline(&scope, LibraryFilter::All, 0).expect("album").len(), 0);
     }
 
     #[test]
@@ -918,7 +1059,7 @@ mod tests {
         store.apply(&snapshot, 0).expect("apply");
         store.apply(&snapshot, 0).expect("apply twice");
         store.clear().expect("clear");
-        assert_eq!(store.timeline(&Scope::Library, 0).expect("timeline").len(), 0);
+        assert_eq!(store.timeline(&Scope::Library, LibraryFilter::All, 0).expect("timeline").len(), 0);
     }
 
     fn album(id: &str, name: &str, cover: Option<&str>, end: Option<&str>) -> Album {
@@ -974,7 +1115,10 @@ mod tests {
         let names: Vec<&str> = albums.iter().map(|album| album.name.as_str()).collect();
         assert_eq!(names, ["Newer", "Older", "Undated"]);
         assert_eq!(albums[0].cover, None, "the cover is not in the library");
-        assert_eq!(albums[1].cover, store.timeline(&Scope::Library, 0).expect("timeline").last().map(|row| row.key));
+        assert_eq!(
+            albums[1].cover,
+            store.timeline(&Scope::Library, LibraryFilter::All, 0).expect("timeline").last().map(|row| row.key)
+        );
         assert_eq!(albums[1].count, 7);
 
         let people: Vec<String> = store.people().expect("people").into_iter().map(|person| person.id).collect();
@@ -1026,7 +1170,7 @@ mod tests {
         assert_eq!(memories[0].count, 2);
         assert_eq!(memories[0].shown_at, Timestamp::from_str("2026-01-02T00:00:00Z").expect("t").as_second());
         assert_eq!(memories[0].kind, crate::model::MemoryKind::OnThisDay);
-        let rows = store.timeline(&Scope::Memory("newer".to_owned()), 0).expect("memory");
+        let rows = store.timeline(&Scope::Memory("newer".to_owned()), LibraryFilter::All, 0).expect("memory");
         let order: Vec<Option<String>> = rows.iter().map(|row| store.asset_id(row.key).expect("id")).collect();
         assert_eq!(order, [Some("a".to_owned()), Some("b".to_owned())], "in the memory's order");
         assert_eq!(memories[0].cover, Some(rows[0].key));
@@ -1040,7 +1184,7 @@ mod tests {
         store
             .apply(&Snapshot { assets: vec![asset("still", "2020-01-01T10:00:00Z"), live], ..Snapshot::default() }, 0)
             .expect("apply");
-        let rows = store.timeline(&Scope::Library, 0).expect("timeline");
+        let rows = store.timeline(&Scope::Library, LibraryFilter::All, 0).expect("timeline");
         assert_eq!(store.live_video_id(rows[0].key).expect("live").as_deref(), Some("motion"));
         assert_eq!(rows[0].flags & flags::LIVE_PHOTO, flags::LIVE_PHOTO);
         assert_eq!(store.live_video_id(rows[1].key).expect("still"), None);
@@ -1060,7 +1204,7 @@ mod tests {
             vec![asset("a", "2020-01-01T10:00:00Z"), asset("b", "2020-01-02T10:00:00Z"), trashed, hidden, archived];
         store.apply(&Snapshot { assets, ..Snapshot::default() }, 0).expect("apply");
         let ids = |scope: Scope| -> Vec<String> {
-            let rows = store.timeline(&scope, 0).expect("timeline");
+            let rows = store.timeline(&scope, LibraryFilter::All, 0).expect("timeline");
             rows.iter().map(|row| store.asset_id(row.key).expect("id").expect("known")).collect()
         };
         let found = |ids: &[&str]| -> Vec<String> { ids.iter().map(|&id| id.to_owned()).collect() };
@@ -1113,12 +1257,12 @@ mod tests {
     fn state(store: &Store) -> Vec<Vec<AssetRow>> {
         [Scope::Library, Scope::Favorites, Scope::Archive, Scope::Trash, Scope::Album("album".to_owned())]
             .iter()
-            .map(|scope| store.timeline(scope, 0).expect("timeline"))
+            .map(|scope| store.timeline(scope, LibraryFilter::All, 0).expect("timeline"))
             .collect()
     }
 
     fn ids(store: &Store, scope: &Scope) -> Vec<String> {
-        let rows = store.timeline(scope, 0).expect("timeline");
+        let rows = store.timeline(scope, LibraryFilter::All, 0).expect("timeline");
         rows.iter().map(|row| store.asset_id(row.key).expect("id").expect("known")).collect()
     }
 
@@ -1170,7 +1314,7 @@ mod tests {
         ];
         for (change, scope, expected) in cases {
             let before = state(&store);
-            store.enqueue(&change).expect("enqueue");
+            store.enqueue(std::slice::from_ref(&change)).expect("enqueue");
             assert_eq!(ids(&store, &scope), owned(&expected), "{change:?}");
             assert_eq!(store.pending_changes().expect("pending"), 1);
             let (id, next) = store.next_change().expect("next").expect("queued");
@@ -1187,7 +1331,7 @@ mod tests {
         snapshot.assets[0].is_trashed = true;
         store.apply(&snapshot, store.begin_refresh()).expect("apply");
         let before = state(&store);
-        store.enqueue(&Change::Restore { ids: owned(&["a"]) }).expect("enqueue");
+        store.enqueue(&[Change::Restore { ids: owned(&["a"]) }]).expect("enqueue");
         assert_eq!(ids(&store, &Scope::Trash), Vec::<String>::new());
         assert_eq!(ids(&store, &Scope::Library), ["b", "a"]);
         store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");
@@ -1197,8 +1341,8 @@ mod tests {
     #[test]
     fn an_undone_deletion_keeps_the_local_key() {
         let (_directory, store, _) = library();
-        let key = store.timeline(&Scope::Library, 0).expect("timeline")[1].key;
-        store.enqueue(&Change::Delete { ids: owned(&["a"]) }).expect("enqueue");
+        let key = store.timeline(&Scope::Library, LibraryFilter::All, 0).expect("timeline")[1].key;
+        store.enqueue(&[Change::Delete { ids: owned(&["a"]) }]).expect("enqueue");
         assert_eq!(store.asset_id(key).expect("id"), None);
         store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");
         assert_eq!(store.asset_id(key).expect("id").as_deref(), Some("a"));
@@ -1207,9 +1351,9 @@ mod tests {
     #[test]
     fn rejecting_a_change_keeps_the_ones_after_it() {
         let (_directory, store, _) = library();
-        store.enqueue(&Change::Favorite { ids: owned(&["a"]), favorite: true }).expect("first");
-        store.enqueue(&Change::Favorite { ids: owned(&["a"]), favorite: false }).expect("second");
-        store.enqueue(&Change::Trash { ids: owned(&["b"]) }).expect("third");
+        store.enqueue(&[Change::Favorite { ids: owned(&["a"]), favorite: true }]).expect("first");
+        store.enqueue(&[Change::Favorite { ids: owned(&["a"]), favorite: false }]).expect("second");
+        store.enqueue(&[Change::Trash { ids: owned(&["b"]) }]).expect("third");
         let (first, _) = store.next_change().expect("next").expect("queued");
         store.reject(first).expect("reject");
         assert_eq!(ids(&store, &Scope::Favorites), Vec::<String>::new(), "the second change still holds");
@@ -1222,8 +1366,8 @@ mod tests {
     #[test]
     fn a_refresh_keeps_what_the_server_did_not_have_when_it_began() {
         let (_directory, store, snapshot) = library();
-        store.enqueue(&Change::Favorite { ids: owned(&["a"]), favorite: true }).expect("enqueue");
-        store.enqueue(&Change::Trash { ids: owned(&["c"]) }).expect("enqueue");
+        store.enqueue(&[Change::Favorite { ids: owned(&["a"]), favorite: true }]).expect("enqueue");
+        store.enqueue(&[Change::Trash { ids: owned(&["c"]) }]).expect("enqueue");
 
         // Begun while both were queued: neither is in what the server sends.
         let epoch = store.begin_refresh();
@@ -1245,8 +1389,8 @@ mod tests {
     #[test]
     fn fetched_album_members_keep_queued_changes() {
         let (_directory, store, _) = library();
-        store.enqueue(&Change::AddToAlbum { album: "album".to_owned(), ids: owned(&["b"]) }).expect("add");
-        store.enqueue(&Change::RemoveFromAlbum { album: "album".to_owned(), ids: owned(&["a"]) }).expect("remove");
+        store.enqueue(&[Change::AddToAlbum { album: "album".to_owned(), ids: owned(&["b"]) }]).expect("add");
+        store.enqueue(&[Change::RemoveFromAlbum { album: "album".to_owned(), ids: owned(&["a"]) }]).expect("remove");
         store.set_members(Collection::Album("album"), &owned(&["a", "c"]), 2).expect("members");
         assert_eq!(ids(&store, &Scope::Album("album".to_owned())), ["c", "b"]);
     }
@@ -1256,8 +1400,8 @@ mod tests {
         let (_directory, store, _) = library();
         assert_eq!(store.pending_description("a").expect("none"), None);
         let describe = |text: &str| Change::Describe { id: "a".to_owned(), description: text.to_owned() };
-        store.enqueue(&describe("Snow")).expect("enqueue");
-        store.enqueue(&describe("Snow on the hills")).expect("enqueue");
+        store.enqueue(&[describe("Snow")]).expect("enqueue");
+        store.enqueue(&[describe("Snow on the hills")]).expect("enqueue");
         assert_eq!(store.pending_description("a").expect("pending").as_deref(), Some("Snow on the hills"));
         assert_eq!(store.pending_description("b").expect("other asset"), None);
         while let Some((id, _)) = store.next_change().expect("next") {
@@ -1272,8 +1416,8 @@ mod tests {
         let path = directory.path().join("library.sqlite3");
         {
             let store = Store::open(&path).expect("store");
-            store.enqueue(&Change::Trash { ids: owned(&["a"]) }).expect("first");
-            store.enqueue(&Change::Trash { ids: owned(&["b"]) }).expect("second");
+            store.enqueue(&[Change::Trash { ids: owned(&["a"]) }]).expect("first");
+            store.enqueue(&[Change::Trash { ids: owned(&["b"]) }]).expect("second");
             store.complete(store.next_change().expect("next").expect("queued").0).expect("sent");
         }
         let store = Store::open(&path).expect("reopen");
@@ -1295,7 +1439,7 @@ mod tests {
             .apply(&Snapshot { assets: vec![asset("a", "2026-01-01T10:00:00Z")], ..Snapshot::default() }, 0)
             .expect("apply");
         let reopened = Store::open(&path).expect("reopen");
-        assert_eq!(reopened.timeline(&Scope::Library, 0).expect("timeline").len(), 1);
+        assert_eq!(reopened.timeline(&Scope::Library, LibraryFilter::All, 0).expect("timeline").len(), 1);
     }
 
     #[test]

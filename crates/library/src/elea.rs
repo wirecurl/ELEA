@@ -1,0 +1,244 @@
+//! The client of an Elea server. An install signs in once with a password and then sends its own device token with
+//! every request.
+
+use std::time::Duration;
+
+use elea_protocol::{
+    Asset, CommandRequest, CommandResult, DeviceCreate, DeviceCreated, DevicePlatform, ErrorBody, Me, SyncPage,
+};
+use reqwest::header::{AUTHORIZATION, RANGE};
+use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
+use serde::de::DeserializeOwned;
+use uuid::Uuid;
+
+pub(crate) mod events;
+#[cfg(test)]
+mod server_tests;
+pub(crate) mod sync;
+#[cfg(test)]
+mod testing;
+
+/// The codes of errors that come from the server's answer, as the API names them.
+pub(crate) mod code {
+    pub const INVALID_CREDENTIALS: &str = "invalid_credentials";
+    pub const TOO_MANY_ATTEMPTS: &str = "too_many_attempts";
+    pub const RESYNC_REQUIRED: &str = "resync_required";
+    pub const ASSET_TRASHED: &str = "asset_trashed";
+    pub const DELETE_FORBIDDEN: &str = "delete_forbidden";
+}
+
+/// Everything that can go wrong when talking to an Elea server.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("could not reach the server: {0}")]
+    Network(#[source] reqwest::Error),
+    /// The device token no longer works: the device was signed out or its user disabled.
+    #[error("the server signed this device out")]
+    SignedOut,
+    #[error("the server answered {status} {code}: {message}")]
+    Api { status: u16, code: String, message: String },
+    #[error("unexpected response from the server: {0}")]
+    Malformed(String),
+}
+
+impl Error {
+    /// Whether retrying the same request later can succeed.
+    #[must_use]
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Self::Network(_) => true,
+            Self::Api { status, .. } => *status >= 500 || *status == 429,
+            Self::SignedOut | Self::Malformed(_) => false,
+        }
+    }
+
+    /// The API's code of the error, when the server answered with one.
+    #[must_use]
+    pub fn code(&self) -> Option<&str> {
+        match self {
+            Self::Api { code, .. } => Some(code),
+            _ => None,
+        }
+    }
+}
+
+type Result<T> = std::result::Result<T, Error>;
+
+/// A device token. Never shown in debug output or logs.
+#[derive(Clone)]
+struct Token(String);
+
+impl std::fmt::Debug for Token {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Token(…)")
+    }
+}
+
+/// A connection to one Elea server, signed in with a device token.
+#[derive(Debug, Clone)]
+pub(crate) struct Client {
+    http: reqwest::Client,
+    base: Url,
+    token: Token,
+}
+
+impl Client {
+    /// `base` comes from [`elea_immich::parse_server_address`], which applies to any server address.
+    pub fn new(base: Url, token: &str) -> Result<Self> {
+        Ok(Self { http: http(&base)?, base, token: Token(token.to_owned()) })
+    }
+
+    /// Signs this install in with the user's password; the answer holds the new device's token.
+    pub async fn create_device(base: &Url, username: &str, password: &str, device_name: &str) -> Result<DeviceCreated> {
+        let body = DeviceCreate {
+            username: username.to_owned(),
+            password: password.to_owned(),
+            device_name: device_name.to_owned(),
+            platform: DevicePlatform::Linux,
+        };
+        let response = http(base)?.post(url(base, "auth/device")).json(&body).send().await.map_err(Error::Network)?;
+        json(check(response).await?).await
+    }
+
+    pub async fn me(&self) -> Result<Me> {
+        json(self.send(self.request(Method::GET, "me")).await?).await
+    }
+
+    /// Signs the device out for good: its token stops working.
+    pub async fn revoke_device(&self, id: Uuid) -> Result<()> {
+        self.send(self.request(Method::DELETE, &format!("devices/{id}"))).await.map(drop)
+    }
+
+    /// One page of what changed after `after`, the cursor of the page before; from the start without one.
+    pub async fn sync(&self, after: Option<&str>, limit: u32) -> Result<SyncPage> {
+        let mut query = vec![("limit", limit.to_string())];
+        if let Some(after) = after {
+            query.push(("after", after.to_owned()));
+        }
+        json(self.send(self.request(Method::GET, "sync").query(&query)).await?).await
+    }
+
+    /// The stream of change events; see [`events`].
+    pub async fn events(&self) -> Result<Response> {
+        // The stream stays open for minutes; the server's keep-alive comments come well within the read timeout.
+        self.send(self.request(Method::GET, "events").header(reqwest::header::ACCEPT, "text/event-stream")).await
+    }
+
+    pub async fn command(&self, request: &CommandRequest) -> Result<CommandResult> {
+        json(self.send(self.request(Method::POST, "commands").json(request)).await?).await
+    }
+
+    pub async fn asset(&self, id: Uuid) -> Result<Asset> {
+        json(self.send(self.request(Method::GET, &format!("assets/{id}"))).await?).await
+    }
+
+    /// The thumbnail (512 pixels) or the preview (2048 pixels) of an asset, as JPEG.
+    pub async fn rendition(&self, id: Uuid, preview: bool) -> Result<Vec<u8>> {
+        let name = if preview { "preview" } else { "thumbnail" };
+        let response = self.send(self.request(Method::GET, &format!("assets/{id}/{name}"))).await?;
+        Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
+    }
+
+    /// A file of an asset as it was uploaded.
+    pub async fn original(&self, asset: Uuid, resource: Uuid) -> Result<Response> {
+        self.send(self.request(Method::GET, &format!("assets/{asset}/resources/{resource}/original"))).await
+    }
+
+    /// The video an asset plays, in a form the player decodes: `codecs` lists them as the API names them. Answers
+    /// `202 Accepted` while the server makes a transcode; `range` is the player's `Range` header.
+    pub async fn video(&self, id: Uuid, codecs: &str, range: Option<&str>) -> Result<Response> {
+        let mut request = self.request(Method::GET, &format!("assets/{id}/video")).query(&[("codecs", codecs)]);
+        if let Some(range) = range {
+            request = request.header(RANGE, range);
+        }
+        self.send(request).await
+    }
+
+    fn request(&self, method: Method, path: &str) -> RequestBuilder {
+        self.http.request(method, url(&self.base, path)).header(AUTHORIZATION, format!("Bearer {}", self.token.0))
+    }
+
+    async fn send(&self, request: RequestBuilder) -> Result<Response> {
+        check(request.send().await.map_err(Error::Network)?).await
+    }
+}
+
+fn http(base: &Url) -> Result<reqwest::Client> {
+    let origin = base.origin();
+    // The token travels in a header, so a redirect to another origin must not be followed.
+    let redirects = redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 5 || attempt.url().origin() != origin {
+            attempt.stop()
+        } else {
+            attempt.follow()
+        }
+    });
+    reqwest::Client::builder()
+        .user_agent(concat!("elea-desktop/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(60))
+        .redirect(redirects)
+        .build()
+        .map_err(Error::Network)
+}
+
+fn url(base: &Url, path: &str) -> Url {
+    let mut url = base.clone();
+    url.set_path(&format!("{}api/{path}", base.path()));
+    url
+}
+
+async fn check(response: Response) -> Result<Response> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    let text = response.text().await.unwrap_or_default();
+    let body = serde_json::from_str::<ErrorBody>(&text).ok();
+    if status == StatusCode::UNAUTHORIZED && body.as_ref().is_some_and(|body| body.error == "unauthenticated") {
+        return Err(Error::SignedOut);
+    }
+    let (code, message) = match body {
+        Some(body) => (body.error, body.message),
+        None => (String::new(), text.chars().take(200).collect()),
+    };
+    Err(Error::Api { status: status.as_u16(), code, message })
+}
+
+async fn json<T: DeserializeOwned>(response: Response) -> Result<T> {
+    let path = response.url().path().to_owned();
+    let bytes = response.bytes().await.map_err(Error::Network)?;
+    serde_json::from_slice(&bytes).map_err(|error| Error::Malformed(format!("{path}: {error}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_go_below_the_api_of_the_server_address() {
+        let base = elea_immich::parse_server_address("https://photos.example/elea/").expect("address");
+        assert_eq!(url(&base, "sync").as_str(), "https://photos.example/elea/api/sync");
+        let root = elea_immich::parse_server_address("http://localhost:8470").expect("address");
+        assert_eq!(url(&root, "assets/x/video").as_str(), "http://localhost:8470/api/assets/x/video");
+    }
+
+    #[test]
+    fn the_token_never_shows_in_debug_output() {
+        let base = elea_immich::parse_server_address("https://photos.example").expect("address");
+        let client = Client::new(base, "secret-token").expect("client");
+        assert!(!format!("{client:?}").contains("secret-token"));
+    }
+
+    #[test]
+    fn only_network_trouble_and_overload_are_worth_a_retry() {
+        let api = |status: u16, code: &str| Error::Api { status, code: code.to_owned(), message: String::new() };
+        assert!(api(503, "").is_transient());
+        assert!(api(429, code::TOO_MANY_ATTEMPTS).is_transient());
+        assert!(!api(409, code::ASSET_TRASHED).is_transient());
+        assert!(!api(410, code::RESYNC_REQUIRED).is_transient());
+        assert!(!Error::SignedOut.is_transient());
+        assert_eq!(api(409, code::ASSET_TRASHED).code(), Some(code::ASSET_TRASHED));
+        assert_eq!(Error::SignedOut.code(), None);
+    }
+}

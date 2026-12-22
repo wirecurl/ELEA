@@ -3,6 +3,8 @@
 pub enum Error {
     #[error(transparent)]
     Server(#[from] elea_immich::Error),
+    #[error(transparent)]
+    Elea(#[from] crate::elea::Error),
     #[error("the local store failed: {0}")]
     Store(#[from] rusqlite::Error),
     #[error("a file could not be read or written: {0}")]
@@ -17,6 +19,8 @@ pub enum Error {
     UnknownAsset,
     #[error("the user has no profile picture")]
     NoPicture,
+    #[error("the server does not offer this")]
+    Unsupported,
 }
 
 /// What the user is told about an [`Error`]; the message adds the details.
@@ -27,26 +31,70 @@ pub enum ErrorKind {
     InvalidAddress,
     /// The server rejected the key, or the key lacks a permission.
     Unauthorized,
+    /// The server signed this install out; signing in again continues with the local copy.
+    SignedOut,
     UnsupportedServer,
     /// The account is read-only and nothing was sent.
     ReadOnly,
     Keyring,
+    /// The username or the password is wrong.
+    InvalidCredentials,
+    /// Too many failed sign-ins; the server waits before it takes another.
+    TooManyAttempts,
+    /// The server's certificate is not trusted, or the connection is no TLS.
+    Tls,
+    /// Someone moved the asset to the trash, which wins over edits.
+    AssetTrashed,
+    /// Only who added an asset to the shared library may delete it for good.
+    NotContributor,
+    /// The server does not offer this.
+    Unsupported,
     Other,
 }
 
 impl Error {
     #[must_use]
     pub fn kind(&self) -> ErrorKind {
+        use crate::elea::{Error as Elea, code};
         match self {
+            Self::Server(elea_immich::Error::Network(error)) | Self::Elea(Elea::Network(error)) if is_tls(error) => {
+                ErrorKind::Tls
+            }
             Self::Server(error) if error.is_transient() => ErrorKind::Offline,
             Self::Server(elea_immich::Error::InvalidAddress(_)) => ErrorKind::InvalidAddress,
             Self::Server(elea_immich::Error::Unauthorized | elea_immich::Error::Forbidden) => ErrorKind::Unauthorized,
+            Self::Elea(Elea::SignedOut) => ErrorKind::SignedOut,
             Self::Server(elea_immich::Error::UnsupportedVersion { .. }) => ErrorKind::UnsupportedServer,
             Self::Server(elea_immich::Error::ReadOnly) => ErrorKind::ReadOnly,
+            Self::Elea(error) => match error.code() {
+                Some(code::INVALID_CREDENTIALS) => ErrorKind::InvalidCredentials,
+                Some(code::TOO_MANY_ATTEMPTS) => ErrorKind::TooManyAttempts,
+                Some(code::ASSET_TRASHED) => ErrorKind::AssetTrashed,
+                Some(code::DELETE_FORBIDDEN) => ErrorKind::NotContributor,
+                _ if error.is_transient() => ErrorKind::Offline,
+                _ => ErrorKind::Other,
+            },
             Self::Keyring(_) => ErrorKind::Keyring,
+            Self::Unsupported => ErrorKind::Unsupported,
             _ => ErrorKind::Other,
         }
     }
+}
+
+/// Whether the connection failed in TLS: an untrusted certificate, or a server that speaks no TLS.
+fn is_tls(error: &reqwest::Error) -> bool {
+    let mut next: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(error) = next {
+        if error.is::<rustls::Error>() {
+            return true;
+        }
+        // The TLS layer reports through I/O errors, nested ones too, whose source() skips the error they wrap.
+        next = match error.downcast_ref::<std::io::Error>().and_then(std::io::Error::get_ref) {
+            Some(wrapped) => Some(wrapped),
+            None => error.source(),
+        };
+    }
+    false
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -70,5 +118,39 @@ mod tests {
         );
         assert_eq!(Error::Keyring("locked".into()).kind(), ErrorKind::Keyring);
         assert_eq!(Error::SignedOut.kind(), ErrorKind::Other);
+    }
+
+    #[test]
+    fn kinds_follow_the_elea_error() {
+        use crate::elea::{Error as Elea, code};
+        let api = |status, code: &str| Error::Elea(Elea::Api { status, code: code.to_owned(), message: String::new() });
+        assert_eq!(Error::Elea(Elea::SignedOut).kind(), ErrorKind::SignedOut);
+        assert_eq!(api(401, code::INVALID_CREDENTIALS).kind(), ErrorKind::InvalidCredentials);
+        assert_eq!(api(429, code::TOO_MANY_ATTEMPTS).kind(), ErrorKind::TooManyAttempts);
+        assert_eq!(api(409, code::ASSET_TRASHED).kind(), ErrorKind::AssetTrashed);
+        assert_eq!(api(403, code::DELETE_FORBIDDEN).kind(), ErrorKind::NotContributor);
+        assert_eq!(api(503, "unavailable").kind(), ErrorKind::Offline);
+        assert_eq!(api(409, "command_conflict").kind(), ErrorKind::Other);
+        assert_eq!(Error::Elea(Elea::Malformed("x".into())).kind(), ErrorKind::Other);
+    }
+
+    /// A plain HTTP server, reached with `https`, fails in TLS; a closed port is offline.
+    #[test]
+    fn tells_tls_failures_from_unreachable_servers() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+        let port = listener.local_addr().expect("address").port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let _ = std::io::Write::write_all(&mut stream.expect("stream"), b"HTTP/1.1 200 OK\r\n\r\n");
+            }
+        });
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("listener").local_addr().expect("address");
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+        let fail = |url: String| {
+            let error = runtime.block_on(reqwest::get(url)).expect_err("a failure");
+            Error::Elea(crate::elea::Error::Network(error)).kind()
+        };
+        assert_eq!(fail(format!("https://127.0.0.1:{port}/")), ErrorKind::Tls);
+        assert_eq!(fail(format!("https://{closed}/")), ErrorKind::Offline);
     }
 }

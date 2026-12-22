@@ -30,6 +30,7 @@ jiff = "1.1"
 oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
 reqwest = { version = "0.13", default-features = false, features = ["http2", "json", "query", "rustls", "stream"] }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+rustls = { version = "0.23", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.11"

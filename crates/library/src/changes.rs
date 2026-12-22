@@ -2,9 +2,13 @@
 //! server has it; when the server rejects it, its effect on the store is undone.
 
 use elea_immich::{AssetChanges, Client, Visibility};
+use elea_protocol::{
+    AlbumAssets, ArchiveChange, AssetSelection, CaptionChange, Command, CommandRequest, FavouriteChange,
+};
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{CachedStatement, OptionalExtension, ToSql, Transaction, params};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::store::Collection;
 
@@ -75,10 +79,17 @@ struct StoredAsset {
     country: Option<String>,
     latitude: Option<f64>,
     longitude: Option<f64>,
+    #[serde(default)]
+    library_id: Option<String>,
+    #[serde(default)]
+    stack_id: Option<String>,
+    #[serde(default)]
+    primary_resource_id: Option<String>,
 }
 
 const ASSET_COLUMNS: &str = "key, id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
-    duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude";
+    duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude, library_id,
+    stack_id, primary_resource_id";
 
 impl Change {
     /// Whether the change names no asset, so there is nothing to do.
@@ -95,7 +106,58 @@ impl Change {
         }
     }
 
-    /// Sends the change to the server.
+    /// The change in parts naming at most `most` assets each, in order.
+    pub fn split(self, most: usize) -> Vec<Self> {
+        let parts = |ids: Vec<String>, make: &dyn Fn(Vec<String>) -> Self| -> Vec<Self> {
+            if ids.len() <= most {
+                return vec![make(ids)];
+            }
+            ids.chunks(most).map(|part| make(part.to_vec())).collect()
+        };
+        match self {
+            Self::Favorite { ids, favorite } => parts(ids, &|ids| Self::Favorite { ids, favorite }),
+            Self::Archive { ids, archived } => parts(ids, &|ids| Self::Archive { ids, archived }),
+            Self::Trash { ids } => parts(ids, &|ids| Self::Trash { ids }),
+            Self::Restore { ids } => parts(ids, &|ids| Self::Restore { ids }),
+            Self::Delete { ids } => parts(ids, &|ids| Self::Delete { ids }),
+            Self::AddToAlbum { album, ids } => parts(ids, &|ids| Self::AddToAlbum { album: album.clone(), ids }),
+            Self::RemoveFromAlbum { album, ids } => {
+                parts(ids, &|ids| Self::RemoveFromAlbum { album: album.clone(), ids })
+            }
+            describe @ Self::Describe { .. } => vec![describe],
+        }
+    }
+
+    /// The change as a command to an Elea server under the given id; `None` when it names something that is no Elea
+    /// id, which no Elea server can know.
+    pub fn command(&self, id: Uuid) -> Option<CommandRequest> {
+        let assets = |ids: &[String]| ids.iter().map(|id| Uuid::parse_str(id).ok()).collect::<Option<Vec<_>>>();
+        let command = match self {
+            Self::Favorite { ids, favorite } => {
+                Command::SetFavourite(FavouriteChange { asset_ids: assets(ids)?, favourite: *favorite })
+            }
+            Self::Archive { ids, archived } => {
+                Command::SetArchived(ArchiveChange { asset_ids: assets(ids)?, archived: *archived })
+            }
+            Self::Trash { ids } => Command::Trash(AssetSelection { asset_ids: assets(ids)? }),
+            Self::Restore { ids } => Command::Restore(AssetSelection { asset_ids: assets(ids)? }),
+            Self::Delete { ids } => Command::DeletePermanently(AssetSelection { asset_ids: assets(ids)? }),
+            Self::AddToAlbum { album, ids } => {
+                Command::AddToAlbum(AlbumAssets { album_id: Uuid::parse_str(album).ok()?, asset_ids: assets(ids)? })
+            }
+            Self::RemoveFromAlbum { album, ids } => Command::RemoveFromAlbum(AlbumAssets {
+                album_id: Uuid::parse_str(album).ok()?,
+                asset_ids: assets(ids)?,
+            }),
+            Self::Describe { id, description } => Command::SetCaption(CaptionChange {
+                asset_id: Uuid::parse_str(id).ok()?,
+                caption: Some(description.trim()).filter(|text| !text.is_empty()).map(str::to_owned),
+            }),
+        };
+        Some(CommandRequest { id, command })
+    }
+
+    /// Sends the change to an Immich server.
     pub async fn send(&self, client: &Client) -> Result<(), elea_immich::Error> {
         match self {
             Self::Favorite { ids, favorite } => {
@@ -196,7 +258,8 @@ impl Change {
             Self::Delete { .. } => {
                 let mut insert = transaction.prepare_cached(&format!(
                     "INSERT OR IGNORE INTO assets ({ASSET_COLUMNS})
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)"
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
+                        ?20, ?21, ?22)"
                 ))?;
                 for row in &undo.removed {
                     insert.execute(params![
@@ -219,6 +282,9 @@ impl Change {
                         row.country,
                         row.latitude,
                         row.longitude,
+                        row.library_id,
+                        row.stack_id,
+                        row.primary_resource_id,
                     ])?;
                 }
             }
@@ -281,6 +347,9 @@ fn read_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredAsset> {
         country: row.get(16)?,
         latitude: row.get(17)?,
         longitude: row.get(18)?,
+        library_id: row.get(19)?,
+        stack_id: row.get(20)?,
+        primary_resource_id: row.get(21)?,
     })
 }
 

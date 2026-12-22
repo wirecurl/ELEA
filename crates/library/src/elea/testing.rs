@@ -1,0 +1,401 @@
+//! A real Elea server for tests: the `elea-server` binary of this workspace, started as a child process with its own
+//! data directory. The server is AGPL, so it is run, never linked into this GPL crate.
+
+use std::collections::HashMap;
+use std::io::BufRead;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Stdio};
+use std::sync::OnceLock;
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use elea_protocol::{AssetSummary, Command, CommandRequest, LibraryKind, Me, SharedLibraryInvitation, SyncPage};
+use reqwest::header::{CONTENT_TYPE, COOKIE, ORIGIN, SET_COOKIE};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::{Event, Library, Paths, Queue, Secrets};
+
+pub(crate) const PASSWORD: &str = "a long enough password";
+
+/// Builds the server binary once per test process and returns where it is.
+fn binary() -> &'static Path {
+    static BINARY: OnceLock<PathBuf> = OnceLock::new();
+    BINARY.get_or_init(|| {
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let output = std::process::Command::new(cargo)
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+            .args(["build", "--package", "elea-server", "--bin", "elea-server", "--message-format", "json"])
+            .stderr(Stdio::inherit())
+            .output()
+            .expect("cargo runs");
+        assert!(output.status.success(), "building elea-server failed");
+        output
+            .stdout
+            .lines()
+            .map_while(Result::ok)
+            .filter_map(|line| serde_json::from_str::<Value>(&line).ok())
+            .filter(|message| message["target"]["name"] == "elea-server")
+            .find_map(|message| message["executable"].as_str().map(PathBuf::from))
+            .expect("cargo names the elea-server executable")
+    })
+}
+
+/// A signed-in web session of a user, for setting up what the tests need through the API. Its requests come from the
+/// server's origin, as the web app's do.
+#[derive(Debug, Clone)]
+pub(crate) struct User {
+    pub id: Uuid,
+    pub username: String,
+    cookie: String,
+}
+
+pub(crate) struct TestServer {
+    pub url: String,
+    directory: tempfile::TempDir,
+    port: u16,
+    child: Child,
+    http: reqwest::Client,
+    pub runtime: tokio::runtime::Runtime,
+    admin: Option<User>,
+}
+
+impl TestServer {
+    /// A fresh server with an admin, `anna`.
+    pub fn start() -> Self {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let port = TcpListener::bind("127.0.0.1:0").expect("free port").local_addr().expect("address").port();
+        let child = spawn(directory.path(), port);
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("rt");
+        let mut server = Self {
+            url: format!("http://127.0.0.1:{port}"),
+            directory,
+            port,
+            child,
+            http: reqwest::Client::new(),
+            runtime,
+            admin: None,
+        };
+        server.wait_until_up();
+        let output = std::process::Command::new(binary())
+            .arg("invite-admin")
+            .envs(environment(server.directory.path(), port))
+            .output()
+            .expect("invite-admin runs");
+        assert!(output.status.success(), "invite-admin failed");
+        // The log goes to standard output as well, so the link is the line that starts with the server's address.
+        let output = String::from_utf8(output.stdout).expect("text");
+        let link = output.lines().find(|line| line.starts_with(&server.url)).expect("an invitation link");
+        let token = link.trim().rsplit('/').next().expect("a token").to_owned();
+        server.admin = Some(server.accept(&token, "anna"));
+        server
+    }
+
+    pub fn admin(&self) -> &User {
+        self.admin.as_ref().expect("the admin")
+    }
+
+    /// Another user, invited by the admin.
+    pub fn add_user(&self, username: &str) -> User {
+        let created =
+            self.call(self.admin(), reqwest::Method::POST, "admin/invitations", Some(json!({ "admin": false })));
+        let url = created["url"].as_str().expect("an invitation link").to_owned();
+        self.accept(url.rsplit('/').next().expect("a token"), username)
+    }
+
+    /// Stops the server, as if it went away.
+    pub fn stop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
+    /// Starts the stopped server again at the same address, with the same data.
+    pub fn restart(&mut self) {
+        self.child = spawn(self.directory.path(), self.port);
+        self.wait_until_up();
+    }
+
+    /// Uploads a small JPEG that differs for each `seed` and returns its asset.
+    pub fn upload(&self, user: &User, seed: u8) -> Uuid {
+        let pixels: Vec<u8> = (0..16 * 16).flat_map(|i: u32| [seed, i.to_le_bytes()[0], 255 - seed]).collect();
+        let image = image::RgbImage::from_raw(16, 16, pixels).expect("pixels");
+        let mut bytes = Vec::new();
+        image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg).expect("encode");
+        self.upload_file(user, bytes, "photo", &format!("IMG_{seed:04}.jpg"), "image/jpeg")
+    }
+
+    /// Uploads a second of H.264 video without sound, made with ffmpeg, which the server needs as well.
+    pub fn upload_video(&self, user: &User) -> Uuid {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("clip.mp4");
+        let status = std::process::Command::new("ffmpeg")
+            .args(["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=1:size=64x48:rate=10"])
+            .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
+            .arg(&path)
+            .status()
+            .expect("ffmpeg runs");
+        assert!(status.success(), "ffmpeg failed");
+        let bytes = std::fs::read(&path).expect("the clip");
+        self.upload_file(user, bytes, "video", "CLIP.mp4", "video/mp4")
+    }
+
+    fn upload_file(&self, user: &User, bytes: Vec<u8>, role: &str, name: &str, mime: &str) -> Uuid {
+        let response = self.runtime.block_on(async {
+            let request = self
+                .http
+                .post(format!("{}/api/uploads", self.url))
+                .header(COOKIE, &user.cookie)
+                .header(ORIGIN, &self.url)
+                .header("Elea-Resource-Role", role)
+                .header("Elea-Filename", name)
+                .header(CONTENT_TYPE, mime)
+                .body(bytes);
+            let response = request.send().await.expect("upload");
+            assert!(response.status().is_success(), "upload: {}", response.status());
+            response.json::<Value>().await.expect("json")
+        });
+        response["assetId"].as_str().and_then(|id| Uuid::parse_str(id).ok()).expect("an asset id")
+    }
+
+    /// Sends a command with a new id and returns the answer's status.
+    pub fn command(&self, user: &User, command: Command) -> u16 {
+        self.command_with_id(user, Uuid::now_v7(), command)
+    }
+
+    pub fn command_with_id(&self, user: &User, id: Uuid, command: Command) -> u16 {
+        let body = serde_json::to_value(CommandRequest { id, command }).expect("json");
+        self.status(user, reqwest::Method::POST, "commands", Some(body))
+    }
+
+    /// The asset as the user sees it now, from a sync from the start.
+    pub fn asset(&self, user: &User, id: Uuid) -> Option<AssetSummary> {
+        let mut after: Option<String> = None;
+        loop {
+            let path = match &after {
+                Some(cursor) => format!("sync?after={cursor}"),
+                None => "sync".to_owned(),
+            };
+            let page: SyncPage =
+                serde_json::from_value(self.call(user, reqwest::Method::GET, &path, None)).expect("page");
+            if let Some(asset) = page.assets.into_iter().find(|asset| asset.id == id) {
+                return Some(asset);
+            }
+            if !page.has_more {
+                return None;
+            }
+            after = Some(page.cursor);
+        }
+    }
+
+    /// Creates the shared library with `owner` and has `members` join it.
+    pub fn share(&self, owner: &User, members: &[&User]) -> elea_protocol::Library {
+        let library: elea_protocol::Library = serde_json::from_value(self.call(
+            owner,
+            reqwest::Method::POST,
+            "libraries/shared",
+            Some(json!({ "name": "Family" })),
+        ))
+        .expect("library");
+        for member in members {
+            let invitation = self.invite(owner, member);
+            let path = format!("libraries/shared/invitations/{invitation}/accept");
+            self.call(member, reqwest::Method::POST, &path, None);
+        }
+        assert_eq!(library.kind, LibraryKind::Shared);
+        library
+    }
+
+    /// Invites `user` into the shared library of `member`; nothing changes for them until they accept.
+    pub fn invite(&self, member: &User, user: &User) -> Uuid {
+        let body = json!({ "userId": user.id });
+        let invitation: SharedLibraryInvitation = serde_json::from_value(self.call(
+            member,
+            reqwest::Method::POST,
+            "libraries/shared/invitations",
+            Some(body),
+        ))
+        .expect("invitation");
+        invitation.id
+    }
+
+    pub fn move_to(&self, user: &User, assets: &[Uuid], target: LibraryKind) {
+        let body = json!({ "assetIds": assets, "target": target });
+        assert_eq!(self.status(user, reqwest::Method::POST, "assets/move", Some(body)), 204);
+    }
+
+    /// The names of the user's signed-in devices.
+    pub fn devices(&self, user: &User) -> Vec<String> {
+        let devices: Vec<elea_protocol::Device> =
+            serde_json::from_value(self.call(user, reqwest::Method::GET, "devices", None)).expect("devices");
+        devices.into_iter().map(|device| device.name).collect()
+    }
+
+    pub fn leave(&self, user: &User, keep: elea_protocol::LeaveKeep) {
+        let body = serde_json::to_value(elea_protocol::SharedLibraryLeave { keep }).expect("json");
+        self.call(user, reqwest::Method::POST, "libraries/shared/leave", Some(body));
+    }
+
+    /// Signs out every device of the user, as another client of theirs can.
+    pub fn revoke_devices(&self, user: &User) {
+        let devices = self.call(user, reqwest::Method::GET, "devices", None);
+        for device in devices.as_array().expect("devices") {
+            let path = format!("devices/{}", device["id"].as_str().expect("id"));
+            assert_eq!(self.status(user, reqwest::Method::DELETE, &path, None), 204);
+        }
+    }
+
+    fn accept(&self, token: &str, username: &str) -> User {
+        let body = json!({ "username": username, "name": username.to_uppercase(), "password": PASSWORD });
+        self.runtime.block_on(async {
+            let response = self
+                .http
+                .post(format!("{}/api/invitations/{token}/accept", self.url))
+                .json(&body)
+                .send()
+                .await
+                .expect("accept");
+            assert_eq!(response.status(), 201, "accepting the invitation");
+            let cookie = response
+                .headers()
+                .get(SET_COOKIE)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.split(';').next())
+                .expect("a session cookie")
+                .to_owned();
+            let me: Me = response.json().await.expect("me");
+            User { id: me.id, username: me.username, cookie }
+        })
+    }
+
+    fn call(&self, user: &User, method: reqwest::Method, path: &str, body: Option<Value>) -> Value {
+        self.runtime.block_on(async {
+            let response = self.request(user, method, path, body).send().await.expect("request");
+            let status = response.status();
+            let text = response.text().await.expect("body");
+            assert!(status.is_success(), "{path}: {status} {text}");
+            if text.is_empty() { Value::Null } else { serde_json::from_str(&text).expect("json") }
+        })
+    }
+
+    fn status(&self, user: &User, method: reqwest::Method, path: &str, body: Option<Value>) -> u16 {
+        self.runtime
+            .block_on(async { self.request(user, method, path, body).send().await.expect("request").status().as_u16() })
+    }
+
+    fn request(
+        &self,
+        user: &User,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> reqwest::RequestBuilder {
+        let request = self
+            .http
+            .request(method, format!("{}/api/{path}", self.url))
+            .header(COOKIE, &user.cookie)
+            .header(ORIGIN, &self.url);
+        match body {
+            Some(body) => request.json(&body),
+            None => request,
+        }
+    }
+
+    fn wait_until_up(&self) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        self.runtime.block_on(async {
+            while Instant::now() < deadline {
+                if let Ok(response) = self.http.get(format!("{}/api/health", self.url)).send().await
+                    && response.status().is_success()
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            panic!("the server did not come up");
+        });
+    }
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn environment(directory: &Path, port: u16) -> Vec<(&'static str, String)> {
+    vec![
+        ("ELEA_DATA_DIR", directory.join("data").display().to_string()),
+        ("ELEA_DERIVED_DIR", directory.join("derived").display().to_string()),
+        ("ELEA_ADDR", format!("127.0.0.1:{port}")),
+        ("ELEA_PUBLIC_URL", format!("http://127.0.0.1:{port}")),
+        ("RUST_LOG", "warn".to_owned()),
+    ]
+}
+
+fn spawn(directory: &Path, port: u16) -> Child {
+    let log = std::fs::File::create(directory.join("server.log")).expect("log file");
+    std::process::Command::new(binary())
+        .envs(environment(directory, port))
+        .stdout(Stdio::null())
+        .stderr(log)
+        .spawn()
+        .expect("the server starts")
+}
+
+/// Keeps secrets in memory, so no test reaches the user's keyring.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct MemorySecrets(pub Arc<Mutex<HashMap<String, String>>>);
+
+impl Secrets for MemorySecrets {
+    fn load(&self, account: &str) -> crate::Result<Option<String>> {
+        Ok(self.0.lock().expect("lock").get(account).cloned())
+    }
+    fn save(&self, account: &str, secret: &str) -> crate::Result<()> {
+        self.0.lock().expect("lock").insert(account.to_owned(), secret.to_owned());
+        Ok(())
+    }
+    fn delete(&self, account: &str) -> crate::Result<()> {
+        self.0.lock().expect("lock").remove(account);
+        Ok(())
+    }
+}
+
+pub(crate) fn paths(directory: &tempfile::TempDir) -> Paths {
+    Paths { data: directory.path().join("data"), cache: directory.path().join("cache") }
+}
+
+pub(crate) fn open(paths: &Paths, secrets: &MemorySecrets) -> (Library, Receiver<Event>) {
+    let (sender, receiver) = channel();
+    let sender = Mutex::new(sender);
+    let library = Library::open(
+        paths.clone(),
+        Box::new(secrets.clone()),
+        Box::new(move |event| {
+            let _ = sender.lock().expect("lock").send(event);
+        }),
+    )
+    .expect("open");
+    (library, receiver)
+}
+
+pub(crate) fn wait_for(events: &Receiver<Event>, wanted: impl Fn(&Event) -> bool) -> Event {
+    loop {
+        let event = events.recv_timeout(Duration::from_secs(20)).expect("an event in time");
+        if wanted(&event) {
+            return event;
+        }
+    }
+}
+
+/// Waits until `check` holds, looking again after each event.
+pub(crate) fn wait_until(events: &Receiver<Event>, check: impl Fn() -> bool) {
+    while !check() {
+        wait_for(events, |_| true);
+    }
+}
+
+pub(crate) fn queue(library: &Library) -> Queue {
+    library.queue().expect("queue")
+}

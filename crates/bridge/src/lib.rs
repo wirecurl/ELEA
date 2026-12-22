@@ -541,7 +541,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             signed_in: true,
             server: account.server,
             user_name: account.user_name,
-            email: account.email,
+            email: account.login,
             read_only: account.read_only,
             avatar_color: account.avatar_color,
             picture: account.picture.unwrap_or_default(),
@@ -596,11 +596,18 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
     match kind {
         elea_library::ErrorKind::Offline => ffi::ErrorKind::Offline,
         elea_library::ErrorKind::InvalidAddress => ffi::ErrorKind::InvalidAddress,
-        elea_library::ErrorKind::Unauthorized => ffi::ErrorKind::Unauthorized,
+        elea_library::ErrorKind::Unauthorized | elea_library::ErrorKind::SignedOut => ffi::ErrorKind::Unauthorized,
         elea_library::ErrorKind::UnsupportedServer => ffi::ErrorKind::UnsupportedServer,
         elea_library::ErrorKind::ReadOnly => ffi::ErrorKind::ReadOnly,
         elea_library::ErrorKind::Keyring => ffi::ErrorKind::Keyring,
-        elea_library::ErrorKind::Other => ffi::ErrorKind::Other,
+        // Told apart once the app has the Elea sign-in.
+        elea_library::ErrorKind::InvalidCredentials
+        | elea_library::ErrorKind::TooManyAttempts
+        | elea_library::ErrorKind::Tls
+        | elea_library::ErrorKind::AssetTrashed
+        | elea_library::ErrorKind::NotContributor
+        | elea_library::ErrorKind::Unsupported
+        | elea_library::ErrorKind::Other => ffi::ErrorKind::Other,
     }
 }
 
