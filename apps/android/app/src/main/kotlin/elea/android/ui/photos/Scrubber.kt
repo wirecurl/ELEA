@@ -1,6 +1,7 @@
 package elea.android.ui.photos
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,17 +13,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,9 +45,12 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import elea.android.R
+import elea.android.ui.theme.EleaTheme
+import elea.android.ui.theme.Motion
 import elea.store.Month
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -79,11 +84,12 @@ internal fun yearMarks(
     return marks
 }
 
-private val THUMB = 48.dp
+/** The room a finger has around the tick. */
+private val TOUCH = 48.dp
 
 /**
- * A handle at the edge that shows how far down the timeline is, while it moves. Dragging it goes through the years
- * and names the month.
+ * The years down the side of the photos, each as far down as its photos are, and a tick with the month where the
+ * timeline is. They show when it opens and while it moves. Dragging the tick goes through the months.
  */
 @Composable
 internal fun Scrubber(
@@ -94,19 +100,21 @@ internal fun Scrubber(
     var dragging by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     val spoken = accessibilityServiceRuns()
-    LaunchedEffect(state) {
-        snapshotFlow { state.progress }.drop(1).collectLatest {
+    val scrolls = state.canScrollForward || state.canScrollBackward
+    LaunchedEffect(state, scrolls) {
+        snapshotFlow { state.progress }.collectLatest {
             moving = true
             delay(LINGER_MS)
             moving = false
         }
     }
-    val scrolls = state.canScrollForward || state.canScrollBackward
     AnimatedVisibility(scrolls && (dragging || moving || spoken), modifier, enter = fadeIn(), exit = fadeOut()) {
         BoxWithConstraints(Modifier.fillMaxHeight(), contentAlignment = Alignment.TopEnd) {
-            val track = with(LocalDensity.current) { constraints.maxHeight - THUMB.toPx() }.coerceAtLeast(1f)
-            Years(state, dragging, track)
-            Thumb(state, labels, track, dragging) { dragging = it }
+            val track = with(LocalDensity.current) { constraints.maxHeight - TOUCH.toPx() }.coerceAtLeast(1f)
+            // For a screen reader the tick stays; what covers the photos goes.
+            val alpha = animateFloatAsState(if (dragging || moving) 1f else 0f)
+            Years(state, track, alpha)
+            Tick(state, labels, track, alpha, dragging) { dragging = it }
         }
     }
 }
@@ -114,38 +122,48 @@ internal fun Scrubber(
 @Composable
 private fun Years(
     state: GridState,
-    shown: Boolean,
     track: Float,
+    alpha: State<Float>,
 ) {
-    val alpha by animateFloatAsState(if (shown) 1f else 0f)
     val timeline = state.timeline ?: return
-    if (alpha == 0f) return
-    val gap = with(LocalDensity.current) { 28.dp.toPx() }
+    val style = MaterialTheme.typography.labelMedium
+    val gap = with(LocalDensity.current) { style.lineHeight.toPx() + 4.dp.toPx() }
     val marks =
         remember(timeline, state.level, track, gap) { yearMarks(timeline.months, state::progressOf, track, gap) }
-    Box(Modifier.graphicsLayer { this.alpha = alpha }.padding(end = 24.dp).clearAndSetSemantics {}) {
+    Box(
+        // As tall as the track, or fading would cut off what lies below the first year.
+        Modifier
+            .fillMaxHeight()
+            .graphicsLayer { this.alpha = alpha.value }
+            .padding(end = 24.dp)
+            .clearAndSetSemantics {},
+    ) {
         marks.forEach { mark ->
             Box(
-                Modifier.align(Alignment.TopEnd).offset { IntOffset(0, mark.offset.roundToInt()) }.size(56.dp, THUMB),
+                Modifier.align(Alignment.TopEnd).offset { IntOffset(0, mark.offset.roundToInt()) }.height(TOUCH),
                 Alignment.CenterEnd,
             ) {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Text(
-                        mark.year.toString(),
-                        Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
+                // Not a Surface, which would keep a finger that begins on it from scrolling the photos.
+                Text(
+                    mark.year.toString(),
+                    Modifier
+                        .background(EleaTheme.colors.frosted, CircleShape)
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    style = style,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun Thumb(
+private fun Tick(
     state: GridState,
     labels: Labels,
     track: Float,
+    alpha: State<Float>,
     dragging: Boolean,
     onDrag: (Boolean) -> Unit,
 ) {
@@ -159,6 +177,7 @@ private fun Thumb(
         }
     val month = state.month?.let { state.timeline?.months?.getOrNull(it) }
     val title = month?.let { labels.month(it.month) }.orEmpty()
+    val colours = MaterialTheme.colorScheme
     if (dragging) {
         LaunchedEffect(state) {
             snapshotFlow { state.month }.filterNotNull().drop(1).collectLatest {
@@ -167,23 +186,25 @@ private fun Thumb(
         }
     }
     Box(Modifier.offset { IntOffset(0, (state.progress * track).roundToInt()) }, Alignment.CenterEnd) {
-        if (dragging) {
-            Surface(
-                Modifier.padding(end = 92.dp).clearAndSetSemantics {},
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.onBackground,
-                contentColor = MaterialTheme.colorScheme.background,
-            ) {
-                Text(
-                    title,
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-            }
-        }
+        // Beside the finger, not under it.
+        val end by animateDpAsState(if (dragging) 72.dp else 27.dp, Motion.control())
+        Text(
+            title,
+            Modifier
+                .padding(end = end)
+                .graphicsLayer { this.alpha = alpha.value }
+                .background(colours.onBackground, CircleShape)
+                .padding(horizontal = 10.dp, vertical = 5.dp)
+                .clearAndSetSemantics {},
+            color = colours.background,
+            maxLines = 1,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        )
         Box(
             Modifier
-                .size(THUMB)
+                .size(TOUCH)
+                // Going back begins at the same edge.
+                .systemGestureExclusion()
                 .draggable(
                     drag,
                     Orientation.Vertical,
@@ -201,16 +222,12 @@ private fun Thumb(
                         true
                     }
                 }.wrapContentSize(Alignment.CenterEnd)
-                .padding(end = 4.dp),
+                .padding(end = 16.dp),
         ) {
-            Spacer(
-                Modifier
-                    .size(if (dragging) 7.dp else 5.dp, 40.dp)
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), CircleShape),
-            )
+            Spacer(Modifier.size(3.dp, 22.dp).background(colours.onBackground, CircleShape))
         }
     }
 }
 
-/** How long the handle stays once nothing moves. */
-private const val LINGER_MS = 1_200L
+/** How long the scrubber stays once nothing moves, for a finger to reach it. */
+private const val LINGER_MS = 1_500L
