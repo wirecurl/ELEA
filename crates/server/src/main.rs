@@ -243,6 +243,7 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let storage = tokio::task::spawn_blocking(move || Storage::open(&data_dir)).await??;
     let derived = tokio::task::spawn_blocking(move || Derived::open(&derived_dir)).await??;
     let media = Media::new(Tools::default(), Limits::detect());
+    media.check().await?;
     let passwords = tokio::task::spawn_blocking(Passwords::recommended).await??;
     let listener = TcpListener::bind(config.addr).await?;
     let version = env!("CARGO_PKG_VERSION");

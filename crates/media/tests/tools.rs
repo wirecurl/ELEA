@@ -415,3 +415,21 @@ async fn missing_tools_are_reported_by_name() {
     let transcode = dir.path().join("transcode.mp4");
     assert_eq!(missing(absent.transcode(&clip, &probe, &transcode).await), Some(Tool::Ffmpeg));
 }
+
+#[tokio::test]
+async fn the_check_names_the_first_missing_tool() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let nowhere = dir.path().join("nowhere");
+    let limits = media().limits();
+    assert!(media().check().await.is_ok());
+    let missing = |tools: Tools| async move {
+        match Media::new(tools, limits).check().await {
+            Err(Error::ToolMissing { tool, .. }) => Some(tool),
+            _ => None,
+        }
+    };
+    assert_eq!(missing(Tools { exiftool: nowhere.clone(), ..Tools::default() }).await, Some(Tool::ExifTool));
+    assert_eq!(missing(Tools { vips: nowhere.clone(), ..Tools::default() }).await, Some(Tool::Vips));
+    assert_eq!(missing(Tools { ffmpeg: nowhere.clone(), ..Tools::default() }).await, Some(Tool::Ffmpeg));
+    assert_eq!(missing(Tools { ffprobe: nowhere, ..Tools::default() }).await, Some(Tool::Ffprobe));
+}

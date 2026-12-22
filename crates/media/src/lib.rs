@@ -32,6 +32,7 @@ pub use video::{AudioCodec, Container, Hdr, Playback, Probe, VideoCodec, needs_t
 use crate::exiftool::ExifTool;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Where the tools are. By default their names, looked up on `PATH`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +68,21 @@ impl Media {
     #[must_use]
     pub fn limits(&self) -> Limits {
         self.limits
+    }
+
+    /// Runs each tool once, so a missing one is reported when the server starts rather than with
+    /// the first upload.
+    pub async fn check(&self) -> Result<(), Error> {
+        let tools = [
+            (Tool::ExifTool, &self.tools.exiftool, "-ver"),
+            (Tool::Vips, &self.tools.vips, "--version"),
+            (Tool::Ffmpeg, &self.tools.ffmpeg, "-version"),
+            (Tool::Ffprobe, &self.tools.ffprobe, "-version"),
+        ];
+        for (tool, program, version) in tools {
+            process::run(tool, program, &[OsString::from(version)], &[], CHECK_TIMEOUT).await?;
+        }
+        Ok(())
     }
 
     /// Reads a file's metadata. Fails with [`Error::Unsupported`] for files that are neither an
