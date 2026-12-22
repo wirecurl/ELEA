@@ -1,6 +1,5 @@
 package elea.android.ui.albums
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,8 +35,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,17 +50,16 @@ import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
 import elea.android.ui.components.pageScroll
 import elea.android.ui.photos.Absence
+import elea.android.ui.photos.CoverImage
 import elea.android.ui.photos.Empty
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.Messages
 import elea.android.ui.photos.Refreshing
 import elea.android.ui.photos.StatusPill
-import elea.android.ui.photos.Wanted
-import elea.android.ui.photos.placeholder
 import elea.android.ui.photos.rememberLabels
+import elea.android.ui.photos.wantCovers
 import elea.store.Album
 import elea.store.AlbumChange
-import elea.store.Cover
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -164,9 +160,7 @@ private fun AlbumGrid(
             grid.layoutInfo.visibleItemsInfo.let { all -> all.map { it.index } to all.minOfOrNull { it.size.width } }
         }.collect { (visible, pixels) ->
             if (pixels == null) return@collect
-            val covers = visible.mapNotNull { shown.getOrNull(it)?.cover }
-            val keys = covers.map { it.key }.toLongArray()
-            albums.covers.want(Wanted(keys, covers.map { it.version }.toIntArray(), pixels), fetch = true)
+            albums.covers.wantCovers(visible.mapNotNull { shown.getOrNull(it)?.cover }, pixels)
         }
     }
     // The grid holds on to its first album: at the top, a new one before it would stay out of sight.
@@ -213,7 +207,9 @@ private fun AlbumTile(
                 onClick = { nav.open(AlbumRoute(album.id)) },
             ),
         ) {
-            CoverImage(albums, album.cover)
+            val square = Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large)
+            val cover = album.cover
+            if (cover == null) NoCover(square) else CoverImage(cover, albums.covers, square)
             Text(
                 album.name,
                 Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp),
@@ -232,27 +228,10 @@ private fun AlbumTile(
     }
 }
 
-/** The cover as far as it has come: the image, else its blurred placeholder; an icon for an empty album. */
+/** What stands for an empty album. */
 @Composable
-private fun CoverImage(
-    albums: Albums,
-    cover: Cover?,
-) {
-    val blurred = remember(cover) { cover?.thumbhash?.let(::placeholder)?.asImageBitmap() }
-    val image = albums.covers.arrivals.let { _ -> cover?.let { albums.covers[it.key] } }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .aspectRatio(1f)
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-        Alignment.Center,
-    ) {
-        val shown = remember(image, blurred) { image?.asImageBitmap() ?: blurred }
-        if (shown != null) {
-            Image(shown, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        } else if (cover == null) {
-            EleaIcon(R.drawable.lucide_images, null, size = 32.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+private fun NoCover(modifier: Modifier) {
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest), Alignment.Center) {
+        EleaIcon(R.drawable.lucide_images, null, size = 32.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
