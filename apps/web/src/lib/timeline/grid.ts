@@ -36,11 +36,14 @@ function cellOf(width: number, columns: number, gap: number) {
   return (width - gap * (columns - 1)) / columns
 }
 
-/** Whether a level lays months out as a mosaic, two pixels apart; denser ones are plain rows a hairline apart. */
-const mosaicAt = (width: number, columns: number) =>
-  columns <= MOSAIC_UP_TO || cellOf(width, columns, 2) >= MOSAIC_FROM_CELL
+/** The space between photos in a mosaic; denser levels leave a hairline. */
+const MOSAIC_GAP = 3
 
-const gapOf = (width: number, columns: number) => (mosaicAt(width, columns) ? 2 : 1)
+/** Whether a level lays months out as a mosaic; denser ones are plain rows. */
+const mosaicAt = (width: number, columns: number) =>
+  columns <= MOSAIC_UP_TO || cellOf(width, columns, MOSAIC_GAP) >= MOSAIC_FROM_CELL
+
+const gapOf = (width: number, columns: number) => (mosaicAt(width, columns) ? MOSAIC_GAP : 1)
 
 /** How many zoom levels a grid this wide offers; the densest ones would leave cells too small to see. */
 export function levelCount(width: number): number {
