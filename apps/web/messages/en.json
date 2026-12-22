@@ -916,5 +916,9 @@
   "trash_notice_filter": "Showing only what one notification is about.",
   "trash_notice_show_all": "Show whole trash",
   "trash_notice_empty_title": "None of these are in the trash any more",
-  "trash_notice_empty_description": "They were restored or deleted permanently."
+  "trash_notice_empty_description": "They were restored or deleted permanently.",
+  "notice_settings_title": "Notifications",
+  "notice_settings_description": "What the bell at the top tells you about. Turning one off also marks what it already told you as seen.",
+  "notice_settings_trashed": "Others put my photos in the trash",
+  "notice_settings_trashed_description": "When another member puts a photo you added to the shared library in the trash."
 }

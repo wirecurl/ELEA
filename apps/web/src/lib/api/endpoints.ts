@@ -12,6 +12,7 @@ import type {
   InvitationAccept,
   InvitationCreate,
   LeaveKeep,
+  NoticeSettings,
   OidcInvitationAccept,
   OidcProviderCreate,
   OidcProviderUpdate,
@@ -407,3 +408,11 @@ export const noticesQuery = infiniteQueryOptions({
 
 export const markNoticesSeen = (noticeIds: readonly string[]) =>
   request('post', '/api/me/notices/seen', { body: { noticeIds: [...noticeIds] } })
+
+export const noticeSettingsQuery = queryOptions({
+  queryKey: ['notices', 'settings'],
+  queryFn: ({ signal }) => request('get', '/api/me/notice-settings', { signal }),
+})
+
+export const replaceNoticeSettings = (settings: NoticeSettings) =>
+  request('put', '/api/me/notice-settings', { body: settings })

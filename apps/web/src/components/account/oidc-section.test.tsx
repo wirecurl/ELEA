@@ -27,6 +27,7 @@ async function openAccount(path = '/account', handlers: Handlers = {}) {
     'GET /api/libraries': () => json(200, [personal]),
     'GET /api/libraries/shared/invitations': () => json(200, []),
     'GET /api/devices': () => json(200, []),
+    'GET /api/me/notice-settings': () => json(200, { trashed: true }),
     'GET /api/auth/oidc/providers': () =>
       json(200, [
         { id: AUTHENTIK, name: 'Authentik' },
@@ -169,6 +170,7 @@ describe('sign-in providers on the account page', () => {
       'GET /api/libraries': () => json(200, [personal]),
       'GET /api/libraries/shared/invitations': () => json(200, []),
       'GET /api/devices': () => json(200, []),
+      'GET /api/me/notice-settings': () => json(200, { trashed: true }),
       'GET /api/auth/oidc/providers': () => json(200, []),
       'GET /api/me/sign-in-methods': () => json(200, { password: true, identities: [] }),
     })

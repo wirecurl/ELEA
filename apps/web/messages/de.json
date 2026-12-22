@@ -925,5 +925,9 @@
   "trash_notice_filter": "Hier siehst du nur, worum es in einer Benachrichtigung geht.",
   "trash_notice_show_all": "Ganzen Papierkorb zeigen",
   "trash_notice_empty_title": "Nichts davon liegt noch im Papierkorb",
-  "trash_notice_empty_description": "Es wurde wiederhergestellt oder endgültig gelöscht."
+  "trash_notice_empty_description": "Es wurde wiederhergestellt oder endgültig gelöscht.",
+  "notice_settings_title": "Benachrichtigungen",
+  "notice_settings_description": "Worüber dich die Glocke oben informiert. Schaltest du etwas aus, gilt auch das bereits Gemeldete als gesehen.",
+  "notice_settings_trashed": "Andere legen meine Fotos in den Papierkorb",
+  "notice_settings_trashed_description": "Wenn ein anderes Mitglied ein Foto, das du zur geteilten Mediathek hinzugefügt hast, in den Papierkorb legt."
 }

@@ -50,6 +50,7 @@ async function openAccount(handlers: Handlers = {}) {
   const calls = mockApi({
     'GET /api/me': () => json(200, me),
     'GET /api/devices': () => json(200, []),
+    'GET /api/me/notice-settings': () => json(200, { trashed: true }),
     'GET /api/libraries': () => json(200, [personal, shared]),
     'GET /api/libraries/shared/invitations': () => json(200, []),
     'GET /api/users': () => json(200, [self, ben, carla, dora]),
@@ -159,6 +160,7 @@ describe('the invitation notice', () => {
       'GET /api/libraries': () => json(200, [personal]),
       'GET /api/libraries/shared/invitations': () => json(200, [received]),
       'GET /api/devices': () => json(200, []),
+      'GET /api/me/notice-settings': () => json(200, { trashed: true }),
       ...albums,
     })
     const { router, user } = renderApp('/albums')

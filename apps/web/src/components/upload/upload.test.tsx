@@ -60,6 +60,7 @@ function photosApi() {
     'GET /api/libraries/shared/invitations': () => json(200, []),
     'GET /api/timeline/buckets?scope=all': () => json(200, []),
     'GET /api/devices': () => json(200, []),
+    'GET /api/me/notice-settings': () => json(200, { trashed: true }),
     'POST /api/uploads/check': () => json(200, { items: [{ localId: 'web', role: 'photo', found: null }] }),
   })
 }

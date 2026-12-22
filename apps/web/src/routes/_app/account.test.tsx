@@ -44,6 +44,7 @@ const outside = {
   'GET /api/libraries': () => json(200, [personal]),
   'GET /api/libraries/shared/invitations': () => json(200, []),
   'GET /api/devices': () => json(200, []),
+  'GET /api/me/notice-settings': () => json(200, { trashed: true }),
   'GET /api/me/sign-in-methods': () => json(200, { password: true, identities: [] }),
   'GET /api/auth/oidc/providers': () => json(200, []),
 }
@@ -74,6 +75,36 @@ describe('account', () => {
 
     expect(await accountShown()).toBeTruthy()
     expect(router.state.location.pathname).toBe('/account')
+  })
+})
+
+describe('notifications', () => {
+  const trashedSwitch = () => screen.findByRole('switch', { name: m.notice_settings_trashed() })
+
+  it('turns telling of trashed photos off for every client', async () => {
+    let trashed = true
+    const { calls, user } = await openAccount({
+      'GET /api/me/notice-settings': () => json(200, { trashed }),
+      'PUT /api/me/notice-settings': (call) => {
+        trashed = false
+        return json(200, call.body)
+      },
+    })
+
+    expect((await trashedSwitch()).getAttribute('aria-checked')).toBe('true')
+    await user.click(await trashedSwitch())
+
+    expect(calls.filter((call) => call.method === 'PUT').map((call) => call.body)).toEqual([{ trashed: false }])
+    await waitFor(async () => expect((await trashedSwitch()).getAttribute('aria-checked')).toBe('false'))
+  })
+
+  it('keeps the setting when saving it fails and says why', async () => {
+    const { user } = await openAccount({ 'PUT /api/me/notice-settings': () => apiError(500, 'internal') })
+
+    await user.click(await trashedSwitch())
+
+    expect(await screen.findByText(m.error_internal())).toBeTruthy()
+    expect((await trashedSwitch()).getAttribute('aria-checked')).toBe('true')
   })
 })
 

@@ -2,6 +2,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 
 import { DevicesSection } from '@/components/account/devices-section'
+import { NoticeSettingsSection } from '@/components/account/notice-settings-section'
 import { OidcSection } from '@/components/account/oidc-section'
 import { PasskeySection } from '@/components/account/passkey-section'
 import { PasswordSection } from '@/components/account/password-section'
@@ -25,6 +26,7 @@ function Account() {
   return (
     <SectionPage>
       <SharedLibrarySection />
+      <NoticeSettingsSection />
       <PasswordSection username={me.username} />
       <PasskeySection username={me.username} />
       <OidcSection username={me.username} />
