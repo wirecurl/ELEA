@@ -52,7 +52,9 @@ function albumsApi(overrides: Record<string, Parameters<typeof mockApi>[0][strin
   })
 }
 
-const card = async (name: string) => (await screen.findByText(name)).closest('li') ?? document.body
+/** The album's card on the page, not its entry in the sidebar. */
+const card = async (name: string) =>
+  (await within(await screen.findByRole('main')).findByText(name)).closest('li') ?? document.body
 const dialog = () => screen.findByRole('dialog')
 
 describe('albums', () => {

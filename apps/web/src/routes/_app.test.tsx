@@ -77,7 +77,7 @@ describe('app shell', () => {
     await heading(m.nav_albums())
 
     const current = screen.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page')
-    expect(current.map((link) => link.textContent)).toEqual([m.nav_albums()])
+    expect(current.map((link) => link.textContent)).toEqual([m.nav_all_albums()])
   })
 
   it('moves between destinations', async () => {
@@ -153,7 +153,7 @@ describe('administration', () => {
     await user.click(screen.getByRole('link', { name: m.nav_admin() }))
 
     expect(await heading(m.nav_users())).toBeTruthy()
-    expect(screen.queryByRole('link', { name: m.nav_albums() })).toBeNull()
+    expect(screen.queryByRole('link', { name: m.nav_all_albums() })).toBeNull()
     expect(screen.queryByRole('link', { name: m.nav_admin() })).toBeNull()
     for (const name of adminLinks()) expect(screen.getByRole('link', { name })).toBeTruthy()
     expect(screen.getByText(m.nav_admin_people())).toBeTruthy()
@@ -163,7 +163,7 @@ describe('administration', () => {
 
     expect(await heading(m.nav_photos())).toBeTruthy()
     expect(router.state.location.pathname).toBe('/')
-    expect(screen.getByRole('link', { name: m.nav_albums() })).toBeTruthy()
+    expect(screen.getByRole('link', { name: m.nav_all_albums() })).toBeTruthy()
     expect(screen.queryByRole('link', { name: m.nav_sign_in() })).toBeNull()
   })
 

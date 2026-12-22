@@ -1,0 +1,198 @@
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import type { Album } from '@/lib/api/schema.gen'
+import { m } from '@/paraglide/messages'
+import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
+import { me, renderApp, shellApi } from '@/test/app'
+import { FakeEventSource } from '@/test/event-source'
+import { personal } from '@/test/timeline'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  localStorage.clear()
+  document.cookie = 'sidebar_state=; path=/; max-age=0'
+})
+
+const summer: Album = {
+  id: '01890a5d-ac96-774b-bcce-b302099a8100',
+  name: 'Summer at the lake with the whole family and the neighbours',
+  assetCount: 3,
+  coverAssetId: 'c',
+  createdAt: '2026-02-01T00:00:00Z',
+}
+const empty: Album = {
+  id: '01890a5d-ac96-774b-bcce-b302099a8101',
+  name: 'Empty',
+  assetCount: 0,
+  coverAssetId: null,
+  createdAt: '2026-01-01T00:00:00Z',
+}
+
+type Handlers = Parameters<typeof mockApi>[0]
+
+/** Signs in on the trash, a page that shows no albums itself, with `albums` in the sidebar. */
+function signedIn(albums: Handlers[string] = () => json(200, [summer, empty]), handlers: Handlers = {}) {
+  return mockApi({
+    'GET /api/me': () => json(200, me),
+    'GET /api/libraries': () => json(200, [personal]),
+    ...shellApi(),
+    'GET /api/albums': albums,
+    'GET /api/trash?offset=0&limit=200': () => json(200, { assets: [], hasMore: false }),
+    [`GET /api/albums/${summer.id}/assets?offset=0&limit=200`]: () => json(200, { assets: [], hasMore: false }),
+    [`GET /api/albums/${empty.id}/assets?offset=0&limit=200`]: () => json(200, { assets: [], hasMore: false }),
+    ...handlers,
+  })
+}
+
+const trigger = () => screen.findByRole('button', { name: m.nav_albums() })
+
+async function group(): Promise<HTMLElement> {
+  const element = (await trigger()).closest<HTMLElement>('[data-slot="sidebar-group"]')
+  if (!element) throw new Error('no albums group in the sidebar')
+  return element
+}
+
+const albumLinks = async () => within(await group()).queryAllByRole('link')
+const linkNames = async () => (await albumLinks()).map((link) => link.textContent)
+const current = async () =>
+  (await albumLinks()).filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent)
+
+describe('the albums in the sidebar', () => {
+  it('lists every album in the order of the albums page, each with its cover, leading to its page', async () => {
+    signedIn()
+    const { router, user } = renderApp('/trash')
+
+    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums(), summer.name, empty.name]))
+    const [all, first, second] = await albumLinks()
+    expect(all?.getAttribute('href')).toBe('/albums')
+    expect(first?.getAttribute('href')).toBe(`/albums/${summer.id}`)
+    expect(first?.querySelector('img')?.getAttribute('src')).toBe('/api/assets/c/thumbnail')
+    expect(second?.querySelector('img')).toBeNull()
+    expect(second?.querySelector('svg')).toBeTruthy()
+
+    if (!first) throw new Error('no link to the first album')
+    await user.click(first)
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${summer.id}`))
+  })
+
+  it('marks the open album, and the way to all albums only on the albums page', async () => {
+    signedIn()
+    const { user } = renderApp(`/albums/${summer.id}`)
+
+    await waitFor(async () => expect(await current()).toEqual([summer.name]))
+
+    await user.click(screen.getByRole('link', { name: m.nav_all_albums() }))
+    await waitFor(async () => expect(await current()).toEqual([m.nav_all_albums()]))
+  })
+
+  it('marks the way to all albums for an open album while collapsed to icons, which list no albums', async () => {
+    document.cookie = 'sidebar_state=false; path=/'
+    signedIn()
+    renderApp(`/albums/${summer.id}`)
+
+    await waitFor(async () => expect(await current()).toEqual([m.nav_all_albums(), summer.name]))
+  })
+
+  it('keeps only the way to all albums without albums', async () => {
+    signedIn(() => json(200, []))
+    renderApp('/trash')
+
+    expect(await screen.findByRole('heading', { level: 1, name: m.nav_trash() })).toBeTruthy()
+    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums()]))
+    expect(within(await group()).queryByRole('status')).toBeNull()
+  })
+
+  it('shows skeletons while loading', async () => {
+    signedIn(() => new Promise<Response>(() => {}))
+    renderApp('/trash')
+
+    expect(await within(await group()).findByRole('status', { name: m.ui_loading() })).toBeTruthy()
+    expect(await linkNames()).toEqual([m.nav_all_albums()])
+  })
+
+  it('says so quietly when the albums cannot be loaded, and tries again', async () => {
+    let calls = 0
+    signedIn(() => (++calls === 1 ? apiError(403, 'forbidden') : json(200, [empty])))
+    const { user } = renderApp('/trash')
+
+    const sidebar = await group()
+    expect(await within(sidebar).findByText(m.nav_albums_failed())).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    await user.click(within(sidebar).getByRole('button', { name: m.error_retry() }))
+
+    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums(), empty.name]))
+    expect(within(sidebar).queryByText(m.nav_albums_failed())).toBeNull()
+  })
+
+  it('folds the albums away and keeps them folded across reloads', async () => {
+    signedIn()
+    const { user } = renderApp('/trash')
+    await waitFor(async () => expect(await linkNames()).toHaveLength(3))
+    expect((await trigger()).getAttribute('aria-expanded')).toBe('true')
+
+    await user.click(await trigger())
+
+    expect((await trigger()).getAttribute('aria-expanded')).toBe('false')
+    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums()]))
+
+    cleanup()
+    signedIn()
+    const reloaded = renderApp('/trash')
+    expect((await trigger()).getAttribute('aria-expanded')).toBe('false')
+    expect(await linkNames()).toEqual([m.nav_all_albums()])
+
+    ;(await trigger()).focus()
+    await reloaded.user.keyboard('{Enter}')
+    await waitFor(async () => expect(await linkNames()).toHaveLength(3))
+    expect(localStorage.length).toBe(0)
+  })
+
+  it('drops an album deleted on the albums page without a reload', async () => {
+    let albums = [summer, empty]
+    const calls = signedIn(() => json(200, albums), { 'POST /api/commands': applied })
+    const { user } = renderApp('/albums')
+    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums(), summer.name, empty.name]))
+
+    const card = (await within(await screen.findByRole('main')).findByText(empty.name)).closest('li')
+    if (!card) throw new Error('no card for the empty album')
+    await user.click(within(card).getByRole('button', { name: m.album_actions() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.album_delete() }))
+    albums = [summer]
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.album_delete() }))
+
+    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums(), summer.name]))
+    expect(commandsIn(calls)).toEqual([{ type: 'deleteAlbum', albumId: empty.id }])
+  })
+
+  it('shows an album another device created without a reload', async () => {
+    let albums = [summer]
+    signedIn(() => json(200, albums))
+    renderApp('/trash')
+    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums(), summer.name]))
+
+    act(() => FakeEventSource.opened[0]?.change(1))
+    albums = [empty, summer]
+    act(() => FakeEventSource.opened[0]?.change(2))
+
+    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums(), empty.name, summer.name]))
+  })
+
+  it('closes the sheet on a phone once an album is chosen', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 767px)',
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    signedIn()
+    const { router, user } = renderApp('/trash')
+
+    await user.click(await screen.findByRole('button', { name: m.ui_sidebar_toggle() }))
+    const sheet = await screen.findByRole('dialog')
+    await user.click(await within(sheet).findByRole('link', { name: empty.name }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${empty.id}`))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+})

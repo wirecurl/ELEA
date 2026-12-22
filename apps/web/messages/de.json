@@ -177,6 +177,8 @@
   "nav_library": "Mediathek",
   "nav_photos": "Fotos",
   "nav_albums": "Alben",
+  "nav_all_albums": "Alle Alben",
+  "nav_albums_failed": "Alben konnten nicht geladen werden.",
   "nav_favourites": "Favoriten",
   "nav_duplicates": "Duplikate",
   "nav_trash": "Papierkorb",

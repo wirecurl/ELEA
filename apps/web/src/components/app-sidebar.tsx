@@ -14,12 +14,12 @@ import {
   ScanSearchIcon,
   SettingsIcon,
   ShieldCheckIcon,
-  SquareLibraryIcon,
   Trash2Icon,
   UsersIcon,
 } from 'lucide-react'
 import { useState } from 'react'
 
+import { SidebarAlbums } from '@/components/albums/sidebar-albums'
 import {
   Sidebar,
   SidebarContent,
@@ -50,7 +50,6 @@ interface DestinationGroup {
 
 const LIBRARY: Destination[] = [
   { to: '/', label: m.nav_photos, icon: ImagesIcon },
-  { to: '/albums', label: m.nav_albums, icon: SquareLibraryIcon },
   { to: '/places', label: m.nav_places, icon: MapPinIcon },
   { to: '/favourites', label: m.nav_favourites, icon: HeartIcon },
   { to: '/archive', label: m.nav_archive, icon: ArchiveIcon },
@@ -127,6 +126,7 @@ function LibraryNavigation({ isAdmin }: { isAdmin: boolean }) {
       </SidebarHeader>
       <SidebarContent>
         <NavGroup label={m.nav_library} destinations={LIBRARY} />
+        <SidebarAlbums />
       </SidebarContent>
       {isAdmin && (
         <SidebarFooter>

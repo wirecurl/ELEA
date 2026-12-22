@@ -177,6 +177,8 @@
   "nav_library": "Library",
   "nav_photos": "Photos",
   "nav_albums": "Albums",
+  "nav_all_albums": "All albums",
+  "nav_albums_failed": "Albums could not be loaded.",
   "nav_favourites": "Favourites",
   "nav_duplicates": "Duplicates",
   "nav_trash": "Trash",
