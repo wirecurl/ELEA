@@ -9,14 +9,14 @@ export const personal: Library = {
   members: [{ id: me.id, name: me.name }],
 }
 
+/** Another member of the shared library. */
+export const ben = { id: '01890a5d-ac96-774b-bcce-b302099a8060', name: 'Ben' }
+
 export const shared: Library = {
   id: '01890a5d-ac96-774b-bcce-b302099a8059',
   kind: 'shared',
   name: 'Family',
-  members: [
-    { id: me.id, name: me.name },
-    { id: '01890a5d-ac96-774b-bcce-b302099a8060', name: 'Ben' },
-  ],
+  members: [{ id: me.id, name: me.name }, ben],
 }
 
 /** A timeline entry taken on `day` of `month` (`YYYY-MM`) at noon. */
@@ -24,6 +24,7 @@ export function entry(id: string, month: string, day = 1, extra: Partial<Timelin
   return {
     id,
     libraryId: personal.id,
+    contributorId: me.id,
     kind: 'image',
     aspectRatio: 1.5,
     thumbhash: null,
@@ -45,7 +46,7 @@ export function detail(timeline: TimelineAsset, extra: Partial<Asset> = {}): Ass
   return {
     id: timeline.id,
     libraryId: timeline.libraryId,
-    contributor: { id: me.id, name: me.name },
+    contributor: timeline.contributorId === ben.id ? ben : { id: me.id, name: me.name },
     kind: timeline.kind,
     capture: timeline.capture,
     camera: null,

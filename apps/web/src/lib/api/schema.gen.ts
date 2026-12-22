@@ -1548,6 +1548,11 @@ export interface components {
              */
             aspectRatio: number;
             capture?: components["schemas"]["Capture"] | null;
+            /**
+             * Format: uuid
+             * @description Who brought it into the library.
+             */
+            contributorId: string;
             /** Format: int64 */
             durationMs?: number | null;
             favourite: boolean;
@@ -1587,6 +1592,11 @@ export interface components {
              */
             size: number;
         };
+        /**
+         * @description Which assets a timeline shows.
+         * @enum {string}
+         */
+        TimelineView: "library" | "favourites" | "archive";
         /** @description Something that disappeared for the user. */
         Tombstone: (components["schemas"]["Gone"] & {
             /** @enum {string} */
@@ -1792,6 +1802,7 @@ export type TimelineAsset = components['schemas']['TimelineAsset'];
 export type TimelineBucket = components['schemas']['TimelineBucket'];
 export type TimelineScope = components['schemas']['TimelineScope'];
 export type TimelineStack = components['schemas']['TimelineStack'];
+export type TimelineView = components['schemas']['TimelineView'];
 export type Tombstone = components['schemas']['Tombstone'];
 export type TrashPage = components['schemas']['TrashPage'];
 export type TrashedAsset = components['schemas']['TrashedAsset'];
@@ -4305,6 +4316,8 @@ export interface operations {
         parameters: {
             query: {
                 scope: components["schemas"]["TimelineScope"];
+                /** @description `library` when left out. */
+                view?: components["schemas"]["TimelineView"];
                 /** @description `YYYY-MM`. */
                 month: string;
             };
@@ -4314,7 +4327,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The assets of the month in the scope, newest first */
+            /** @description The assets of the month in the scope and view, newest first */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4347,6 +4360,8 @@ export interface operations {
         parameters: {
             query: {
                 scope: components["schemas"]["TimelineScope"];
+                /** @description `library` when left out. */
+                view?: components["schemas"]["TimelineView"];
             };
             header?: never;
             path?: never;
@@ -4354,7 +4369,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The months with assets in the scope, newest first */
+            /** @description The months with assets in the scope and view, newest first */
             200: {
                 headers: {
                     [name: string]: unknown;

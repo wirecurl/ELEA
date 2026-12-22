@@ -1,5 +1,5 @@
 use axum::extract::State;
-use elea_protocol::{ErrorBody, TimelineAsset, TimelineBucket, TimelineScope};
+use elea_protocol::{ErrorBody, TimelineAsset, TimelineBucket, TimelineScope, TimelineView};
 use serde::Deserialize;
 use time::Month;
 use utoipa::IntoParams;
@@ -16,6 +16,10 @@ use crate::state::AppState;
 #[into_params(parameter_in = Query)]
 pub(super) struct BucketsQuery {
     scope: TimelineScope,
+    /// `library` when left out.
+    #[serde(default)]
+    #[param(required = false)]
+    view: TimelineView,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -23,6 +27,10 @@ pub(super) struct BucketsQuery {
 #[into_params(parameter_in = Query)]
 pub(super) struct MonthQuery {
     scope: TimelineScope,
+    /// `library` when left out.
+    #[serde(default)]
+    #[param(required = false)]
+    view: TimelineView,
     /// `YYYY-MM`.
     month: String,
 }
@@ -35,7 +43,7 @@ pub(super) struct MonthQuery {
     security(("session" = []), ("device" = [])),
     params(BucketsQuery),
     responses(
-        (status = OK, description = "The months with assets in the scope, newest first", body = [TimelineBucket]),
+        (status = OK, description = "The months with assets in the scope and view, newest first", body = [TimelineBucket]),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
     )
@@ -49,7 +57,7 @@ pub(super) async fn buckets(
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            Ok::<_, Error>(db::timeline::buckets(conn, libraries)?)
+            Ok::<_, Error>(db::timeline::buckets(conn, libraries, query.view)?)
         })
         .await?;
     Ok(axum::Json(buckets))
@@ -63,7 +71,7 @@ pub(super) async fn buckets(
     security(("session" = []), ("device" = [])),
     params(MonthQuery),
     responses(
-        (status = OK, description = "The assets of the month in the scope, newest first", body = [TimelineAsset]),
+        (status = OK, description = "The assets of the month in the scope and view, newest first", body = [TimelineAsset]),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
     )
@@ -78,7 +86,7 @@ pub(super) async fn month(
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            Ok::<_, Error>(db::timeline::month(conn, libraries, year, month)?)
+            Ok::<_, Error>(db::timeline::month(conn, libraries, query.view, year, month)?)
         })
         .await?;
     Ok(axum::Json(assets))
@@ -167,7 +175,11 @@ mod tests {
     }
 
     async fn ids(app: &TestApp, session: &Session, scope: &str, month: &str) -> Vec<Uuid> {
-        let assets = get(app, session, &format!("/api/timeline?scope={scope}&month={month}")).await;
+        ids_in(app, session, &format!("/api/timeline?scope={scope}&month={month}")).await
+    }
+
+    async fn ids_in(app: &TestApp, session: &Session, uri: &str) -> Vec<Uuid> {
+        let assets = get(app, session, uri).await;
         assets
             .as_array()
             .expect("a list")
@@ -228,6 +240,7 @@ mod tests {
             json!({
                 "id": video,
                 "libraryId": personal,
+                "contributorId": anna.id,
                 "kind": "video",
                 "aspectRatio": 1920.0 / 1080.0,
                 "thumbhash": "AQL/",
@@ -264,6 +277,64 @@ mod tests {
             get(&app, &anna, "/api/timeline/buckets?scope=all").await,
             json!([{ "month": "2024-05", "count": 1 }])
         );
+    }
+
+    #[tokio::test]
+    async fn the_favourites_and_the_archive_are_views_of_their_own() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let plain = add(&app, &anna, "personal", 1, Some(MAY)).await;
+        let favourite = add(&app, &anna, "personal", 2, Some(MAY + 1)).await;
+        let archived = add(&app, &anna, "personal", 3, Some(MAY + 2)).await;
+        let both = add(&app, &anna, "personal", 4, Some(MAY + 3)).await;
+        let trashed = add(&app, &anna, "personal", 5, Some(MAY + 4)).await;
+        let earlier = add(&app, &anna, "personal", 6, Some(MAY - 10 * DAY)).await;
+        for asset in [favourite, both, trashed, earlier] {
+            set(&app, "UPDATE assets SET favourite = 1 WHERE id = ?1", asset).await;
+        }
+        for asset in [archived, both] {
+            set(&app, "UPDATE assets SET archived = 1 WHERE id = ?1", asset).await;
+        }
+        app.sql(
+            "UPDATE assets SET trashed_at = 1, trashed_by = ?1 WHERE id = ?2",
+            [anna.id.clone(), trashed.to_string()],
+        )
+        .await;
+
+        let month = |view: &str| format!("/api/timeline?scope=all&month=2024-05&view={view}");
+        assert_eq!(ids_in(&app, &anna, &month("library")).await, [favourite, plain, earlier]);
+        assert_eq!(ids(&app, &anna, "all", "2024-05").await, [favourite, plain, earlier]);
+        assert_eq!(ids_in(&app, &anna, &month("favourites")).await, [favourite, earlier]);
+        assert_eq!(ids_in(&app, &anna, &month("archive")).await, [both, archived]);
+        assert_eq!(
+            get(&app, &anna, "/api/timeline/buckets?scope=all&view=favourites").await,
+            json!([{ "month": "2024-05", "count": 2 }])
+        );
+        assert_eq!(
+            get(&app, &anna, "/api/timeline/buckets?scope=personal&view=archive").await,
+            json!([{ "month": "2024-05", "count": 2 }])
+        );
+        assert_eq!(get(&app, &anna, "/api/timeline/buckets?scope=shared&view=archive").await, json!([]));
+    }
+
+    #[tokio::test]
+    async fn a_stack_shows_in_a_view_as_its_first_asset_in_that_view() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let early = add(&app, &anna, "personal", 1, Some(MAY)).await;
+        let key = add(&app, &anna, "personal", 2, Some(MAY + 1)).await;
+        let late = add(&app, &anna, "personal", 3, Some(MAY + 2)).await;
+        stack(&app, &[early, key, late], key).await;
+        set(&app, "UPDATE assets SET favourite = 1 WHERE id = ?1", late).await;
+        set(&app, "UPDATE assets SET archived = 1 WHERE id = ?1", early).await;
+
+        let favourites = get(&app, &anna, "/api/timeline?scope=all&month=2024-05&view=favourites").await;
+        assert_eq!(ids_in(&app, &anna, "/api/timeline?scope=all&month=2024-05&view=favourites").await, [late]);
+        assert_eq!(favourites[0]["stack"]["size"], 1);
+        let archive = get(&app, &anna, "/api/timeline?scope=all&month=2024-05&view=archive").await;
+        assert_eq!(ids_in(&app, &anna, "/api/timeline?scope=all&month=2024-05&view=archive").await, [early]);
+        assert_eq!(archive[0]["stack"]["size"], 1);
+        assert_eq!(ids(&app, &anna, "all", "2024-05").await, [key]);
     }
 
     #[tokio::test]
@@ -309,6 +380,13 @@ mod tests {
         assert_eq!(ids(&app, &anna, "shared", "2024-05").await, [pair, shared]);
         assert_eq!(get(&app, &anna, "/api/timeline/buckets?scope=all").await[0]["count"], 3);
 
+        // A view compares with what the shared library shows in the same view.
+        let favourites = "/api/timeline?scope=all&month=2024-05&view=favourites";
+        set(&app, "UPDATE assets SET favourite = 1 WHERE id = ?1", personal).await;
+        assert_eq!(ids_in(&app, &anna, favourites).await, [personal]);
+        set(&app, "UPDATE assets SET favourite = 1 WHERE id = ?1", shared).await;
+        assert_eq!(ids_in(&app, &anna, favourites).await, [shared]);
+
         // Once the shared one is no longer shown, the personal copy is.
         app.sql(
             "UPDATE assets SET trashed_at = 1, trashed_by = ?1 WHERE id = ?2",
@@ -349,6 +427,8 @@ mod tests {
             "/api/timeline/buckets",
             "/api/timeline/buckets?scope=everything",
             "/api/timeline/buckets?scope=all&extra=1",
+            "/api/timeline/buckets?scope=all&view=trash",
+            "/api/timeline?scope=all&month=2024-05&view=Favourites",
             "/api/timeline?scope=all",
             "/api/timeline?month=2024-05",
             "/api/timeline?scope=all&month=2024-13",

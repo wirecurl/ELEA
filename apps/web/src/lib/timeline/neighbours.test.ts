@@ -7,6 +7,7 @@ import { monthOf, neighbours } from './neighbours'
 const asset = (id: string): TimelineAsset => ({
   id,
   libraryId: 'library',
+  contributorId: 'user',
   kind: 'image',
   aspectRatio: 1,
   favourite: false,

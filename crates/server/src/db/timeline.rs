@@ -1,11 +1,12 @@
 //! The timeline: the assets a user sees, by month of their local capture date.
 //!
-//! It leaves out what is in the trash, archived or still missing its primary resource. A stack shows as its key
-//! asset, or as its earliest asset the timeline would show when the key is left out. In the view of both libraries a
-//! personal asset is left out when its primary file is in an asset the shared library shows.
+//! It leaves out what is in the trash or still missing its primary resource, and shows the library outside the
+//! archive, its favourites outside the archive, or the archive. A stack shows as its key asset, or as its earliest
+//! asset the timeline would show when the key is left out. In the view of both libraries a personal asset is left out
+//! when its primary file is in an asset the shared library shows.
 
 use base64ct::{Base64, Encoding};
-use elea_protocol::{AssetKind, TimelineAsset, TimelineBucket, TimelineScope, TimelineStack};
+use elea_protocol::{AssetKind, TimelineAsset, TimelineBucket, TimelineScope, TimelineStack, TimelineView};
 use rusqlite::{Connection, OptionalExtension, Row, named_params};
 use time::{Date, Month};
 use uuid::Uuid;
@@ -50,16 +51,27 @@ impl Libraries {
 /// `assets_timeline` is on this expression.
 const PLACED: &str = "coalesce(a.captured_local, a.created_at)";
 
+/// Whether `view` takes asset `x` in, apart from the trash and its library.
+fn in_view(x: &str, view: TimelineView) -> String {
+    match view {
+        TimelineView::Library => format!("{x}.archived = 0"),
+        TimelineView::Favourites => format!("{x}.archived = 0 AND {x}.favourite = 1"),
+        TimelineView::Archive => format!("{x}.archived = 1"),
+    }
+}
+
 /// Whether the timeline would show asset `x` if it were not in a stack. Takes `:personal` and `:shared`.
-fn eligible(x: &str) -> String {
+fn eligible(x: &str, view: TimelineView) -> String {
     format!(
         "{x}.library_id IN (:personal, :shared) AND {x}.primary_resource_id IS NOT NULL \
-         AND {x}.trashed_at IS NULL AND {x}.archived = 0 \
+         AND {x}.trashed_at IS NULL AND {x_view} \
          AND NOT ({x}.library_id IS :personal AND EXISTS (\
            SELECT 1 FROM resources p JOIN resources r ON r.blob_sha256 = p.blob_sha256 \
            JOIN assets s ON s.id = r.asset_id \
            WHERE p.id = {x}.primary_resource_id AND s.library_id IS :shared AND s.primary_resource_id IS NOT NULL \
-             AND s.trashed_at IS NULL AND s.archived = 0))"
+             AND s.trashed_at IS NULL AND {s_view}))",
+        x_view = in_view(x, view),
+        s_view = in_view("s", view),
     )
 }
 
@@ -69,25 +81,25 @@ fn stack_order(x: &str) -> String {
 }
 
 /// Whether the timeline shows asset `a`: it is eligible, and no other eligible asset of its stack comes first.
-fn shown() -> String {
+fn shown(view: TimelineView) -> String {
     format!(
         "{a} AND (a.stack_id IS NULL OR NOT EXISTS (\
            SELECT 1 FROM assets o JOIN stacks k ON k.id = o.stack_id \
            WHERE o.stack_id = a.stack_id AND o.id <> a.id AND {o} \
              AND (o.id = k.key_asset_id OR (a.id <> k.key_asset_id AND {o_order} < {a_order}))))",
-        a = eligible("a"),
-        o = eligible("o"),
+        a = eligible("a", view),
+        o = eligible("o", view),
         o_order = stack_order("o"),
         a_order = stack_order("a"),
     )
 }
 
 /// The months with assets, newest first.
-pub fn buckets(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Vec<TimelineBucket>> {
+pub fn buckets(conn: &Connection, libraries: Libraries, view: TimelineView) -> rusqlite::Result<Vec<TimelineBucket>> {
     let sql = format!(
         "SELECT strftime('%Y-%m', {PLACED}, 'unixepoch') AS month, count(*) FROM assets a WHERE {shown} \
          GROUP BY month ORDER BY month DESC",
-        shown = shown(),
+        shown = shown(view),
     );
     let mut statement = conn.prepare(&sql)?;
     statement
@@ -98,7 +110,13 @@ pub fn buckets(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Vec<
 }
 
 /// The assets of one month, newest first.
-pub fn month(conn: &Connection, libraries: Libraries, year: i32, month: Month) -> rusqlite::Result<Vec<TimelineAsset>> {
+pub fn month(
+    conn: &Connection,
+    libraries: Libraries,
+    view: TimelineView,
+    year: i32,
+    month: Month,
+) -> rusqlite::Result<Vec<TimelineAsset>> {
     let from = Date::from_calendar_date(year, month, 1)
         .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?
         .midnight()
@@ -106,7 +124,7 @@ pub fn month(conn: &Connection, libraries: Libraries, year: i32, month: Month) -
         .unix_timestamp();
     let to = from + i64::from(month.length(year)) * 86_400;
     let sql = format!(
-        "SELECT a.id, a.library_id, a.kind, a.width, a.height, a.thumbhash, a.captured_local, a.captured_nanos, \
+        "SELECT a.id, a.library_id, a.contributor_id, a.kind, a.width, a.height, a.thumbhash, a.captured_local, a.captured_nanos, \
            a.captured_offset, a.capture_source, a.duration_ms, a.favourite, \
            EXISTS (SELECT 1 FROM resources r WHERE r.asset_id = a.id AND r.camera_raw = 1 \
              AND r.role IN ('photo', 'alternate_photo')), \
@@ -114,8 +132,8 @@ pub fn month(conn: &Connection, libraries: Libraries, year: i32, month: Month) -
              (SELECT count(*) FROM assets o WHERE o.stack_id = a.stack_id AND {o}) END \
          FROM assets a WHERE {PLACED} >= :from AND {PLACED} < :to AND {shown} \
          ORDER BY {PLACED} DESC, coalesce(a.captured_nanos, 0) DESC, a.id DESC",
-        o = eligible("o"),
-        shown = shown(),
+        o = eligible("o", view),
+        shown = shown(view),
     );
     let mut statement = conn.prepare(&sql)?;
     statement
@@ -132,17 +150,18 @@ pub fn month(conn: &Connection, libraries: Libraries, year: i32, month: Month) -
 }
 
 fn timeline_asset(row: &Row<'_>) -> rusqlite::Result<TimelineAsset> {
-    let width: Option<u32> = row.get(3)?;
-    let height: Option<u32> = row.get(4)?;
-    let thumbhash: Option<Vec<u8>> = row.get(5)?;
-    let stack = match row.get::<_, Option<String>>(13)? {
-        Some(_) => Some(TimelineStack { id: uuid(row, 13)?, size: row.get(14)? }),
+    let width: Option<u32> = row.get(4)?;
+    let height: Option<u32> = row.get(5)?;
+    let thumbhash: Option<Vec<u8>> = row.get(6)?;
+    let stack = match row.get::<_, Option<String>>(14)? {
+        Some(_) => Some(TimelineStack { id: uuid(row, 14)?, size: row.get(15)? }),
         None => None,
     };
     Ok(TimelineAsset {
         id: uuid(row, 0)?,
         library_id: uuid(row, 1)?,
-        kind: match super::assets::kind(row, 2)? {
+        contributor_id: uuid(row, 2)?,
+        kind: match super::assets::kind(row, 3)? {
             elea_media::MediaKind::Image => AssetKind::Image,
             elea_media::MediaKind::Video => AssetKind::Video,
         },
@@ -151,10 +170,10 @@ fn timeline_asset(row: &Row<'_>) -> rusqlite::Result<TimelineAsset> {
             _ => 1.0,
         },
         thumbhash: thumbhash.map(|bytes| Base64::encode_string(&bytes)),
-        capture: super::assets::capture(row, 6)?,
-        duration_ms: row.get::<_, Option<i64>>(10)?.map(|value| unsigned(10, value)).transpose()?,
-        favourite: row.get(11)?,
-        raw: row.get(12)?,
+        capture: super::assets::capture(row, 7)?,
+        duration_ms: row.get::<_, Option<i64>>(11)?.map(|value| unsigned(11, value)).transpose()?,
+        favourite: row.get(12)?,
+        raw: row.get(13)?,
         stack,
     })
 }

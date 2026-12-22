@@ -675,6 +675,19 @@ pub enum TimelineScope {
     Shared,
 }
 
+/// Which assets a timeline shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum TimelineView {
+    /// Everything outside the archive.
+    #[default]
+    Library,
+    /// The favourites outside the archive.
+    Favourites,
+    /// The archive.
+    Archive,
+}
+
 /// A month of the timeline.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -700,6 +713,8 @@ pub struct TimelineStack {
 pub struct TimelineAsset {
     pub id: Uuid,
     pub library_id: Uuid,
+    /// Who brought it into the library.
+    pub contributor_id: Uuid,
     pub kind: AssetKind,
     /// Width over height as displayed; 1 when the size is unknown.
     pub aspect_ratio: f64,

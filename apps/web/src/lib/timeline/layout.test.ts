@@ -9,6 +9,7 @@ const metrics: Metrics = { width: 1000, rowHeight: 200, gap: 4, headerHeight: 10
 const asset = (id: string, aspectRatio = 1.5): TimelineAsset => ({
   id,
   libraryId: 'library',
+  contributorId: 'user',
   kind: 'image',
   aspectRatio,
   thumbhash: null,

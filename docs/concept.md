@@ -427,7 +427,8 @@ Choices made when building stage 1, with the reason for each.
 - **Timeline:** months by local capture date, an asset without one by when it arrived. It leaves out the trash,
   the archive and assets still missing their primary resource. A stack shows as its key photo, or its earliest shown
   asset when the key is left out. In the combined view a personal asset is left out while the shared library shows
-  an asset holding its primary file.
+  an asset holding its primary file. The favourites outside the archive and the archive itself are views of the same
+  timeline, with the same months and stacks.
 - **Originals** are served as stored, with ranges, cached for good. Only photos, videos and audio
   keep their media type; anything else is plain bytes, and a sandboxing content security policy
   keeps a file from running as a page of the server.

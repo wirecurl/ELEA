@@ -3254,6 +3254,15 @@
             }
           },
           {
+            "name": "view",
+            "in": "query",
+            "description": "`library` when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineView"
+            }
+          },
+          {
             "name": "month",
             "in": "query",
             "description": "`YYYY-MM`.",
@@ -3265,7 +3274,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The assets of the month in the scope, newest first",
+            "description": "The assets of the month in the scope and view, newest first",
             "content": {
               "application/json": {
                 "schema": {
@@ -3322,11 +3331,20 @@
             "schema": {
               "$ref": "#/components/schemas/TimelineScope"
             }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "description": "`library` when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineView"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The months with assets in the scope, newest first",
+            "description": "The months with assets in the scope and view, newest first",
             "content": {
               "application/json": {
                 "schema": {
@@ -6390,6 +6408,7 @@
         "required": [
           "id",
           "libraryId",
+          "contributorId",
           "kind",
           "aspectRatio",
           "favourite",
@@ -6411,6 +6430,11 @@
                 "type": "null"
               }
             ]
+          },
+          "contributorId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Who brought it into the library."
           },
           "durationMs": {
             "type": [
@@ -6506,6 +6530,15 @@
             "minimum": 0
           }
         }
+      },
+      "TimelineView": {
+        "type": "string",
+        "description": "Which assets a timeline shows.",
+        "enum": [
+          "library",
+          "favourites",
+          "archive"
+        ]
       },
       "Tombstone": {
         "oneOf": [

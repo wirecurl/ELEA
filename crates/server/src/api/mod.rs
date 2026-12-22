@@ -6,7 +6,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware;
 use axum::routing::{any, get};
 use elea_protocol::Paging;
-use elea_protocol::TimelineScope;
+use elea_protocol::{TimelineScope, TimelineView};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
@@ -54,7 +54,7 @@ const BODY_LIMIT: usize = 64 * 1024;
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Elea", description = "The HTTP API of the Elea photo server."),
-    components(schemas(TimelineScope)),
+    components(schemas(TimelineScope, TimelineView)),
     modifiers(&Security)
 )]
 struct ApiDoc;
