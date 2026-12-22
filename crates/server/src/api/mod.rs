@@ -102,6 +102,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(timeline::buckets))
         .routes(routes!(timeline::month))
         .routes(routes!(uploads::upload))
+        .routes(routes!(uploads::check::check))
 }
 
 /// The OpenAPI document of the API.

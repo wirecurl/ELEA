@@ -147,7 +147,8 @@ fn keys(uploader: Uploader, facts: &ClientFacts) -> Result<Vec<Key>, Error> {
     Ok(keys)
 }
 
-fn key(value: &str) -> Result<String, Error> {
+/// Checks a key's value: 1 to 512 bytes without control characters.
+pub fn key(value: &str) -> Result<String, Error> {
     if (1..=MAX_KEY).contains(&value.len()) && !value.chars().any(char::is_control) {
         Ok(value.to_owned())
     } else {

@@ -131,6 +131,15 @@ pub fn has_blob(conn: &Connection, asset: Uuid, sha256: Sha256) -> rusqlite::Res
     )
 }
 
+/// Whether `asset` has a resource in this role.
+pub fn has_role(conn: &Connection, asset: Uuid, role: ResourceRole) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM resources WHERE asset_id = ?1 AND role = ?2)",
+        (asset.to_string(), role_name(role)),
+        |row| row.get(0),
+    )
+}
+
 /// An asset in one of `user`'s libraries that has these bytes, preferring what the user contributed, then the oldest.
 pub fn asset_with_blob(conn: &Connection, user: Uuid, sha256: Sha256) -> rusqlite::Result<Option<Uuid>> {
     conn.query_row(

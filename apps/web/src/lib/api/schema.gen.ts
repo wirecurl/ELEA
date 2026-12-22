@@ -532,6 +532,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/uploads/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["check_uploads"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -992,6 +1008,33 @@ export interface components {
              */
             size: number;
         };
+        /** @description Asking which files the server holds already. */
+        UploadCheck: {
+            /** @description 1 to 200 files. */
+            items: components["schemas"]["UploadCheckItem"][];
+        };
+        /** @description A file the client is about to upload. */
+        UploadCheckItem: {
+            /** @description The asset's id on the device, 1 to 512 bytes without control characters. */
+            localId: string;
+            role: components["schemas"]["ResourceRole"];
+            /** @description The SHA-256 of the file in lowercase hex, when the client knows it. */
+            sha256?: string | null;
+        };
+        /** @description The answer for one file, in the order asked. */
+        UploadCheckResult: {
+            found?: components["schemas"]["UploadFound"] | null;
+            localId: string;
+            role: components["schemas"]["ResourceRole"];
+        };
+        UploadChecked: {
+            items: components["schemas"]["UploadCheckResult"][];
+        };
+        /**
+         * @description How the server knows a file.
+         * @enum {string}
+         */
+        UploadFound: "key" | "sha256";
         /**
          * @description What an upload did to the library.
          * @enum {string}
@@ -1078,6 +1121,11 @@ export type TimelineAsset = components['schemas']['TimelineAsset'];
 export type TimelineBucket = components['schemas']['TimelineBucket'];
 export type TimelineScope = components['schemas']['TimelineScope'];
 export type TimelineStack = components['schemas']['TimelineStack'];
+export type UploadCheck = components['schemas']['UploadCheck'];
+export type UploadCheckItem = components['schemas']['UploadCheckItem'];
+export type UploadCheckResult = components['schemas']['UploadCheckResult'];
+export type UploadChecked = components['schemas']['UploadChecked'];
+export type UploadFound = components['schemas']['UploadFound'];
 export type UploadOutcome = components['schemas']['UploadOutcome'];
 export type Uploaded = components['schemas']['Uploaded'];
 export type User = components['schemas']['User'];
@@ -3212,6 +3260,57 @@ export interface operations {
             };
             /** @description `unsupported_media`: the file is no photo or video the server reads; `unsupported_media_type` for a `Content-Encoding` */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    check_uploads: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadCheck"];
+            };
+        };
+        responses: {
+            /** @description For each file, in the order asked, whether the server holds it already: by the device's local id and role (only with a device token), or by its bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadChecked"];
+                };
+            };
+            /** @description `invalid_request`, or `invalid_asset_key` for a malformed local id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

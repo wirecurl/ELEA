@@ -182,3 +182,73 @@ async fn needs_a_signed_in_user_from_the_servers_own_page() {
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
     assert_eq!((foreign.status, foreign.error()), (StatusCode::FORBIDDEN, "origin_not_allowed".to_owned()));
 }
+
+async fn check(app: &TestApp, who: As<'_>, items: Value) -> TestResponse {
+    app.send(who.on(request(Method::POST, "/api/uploads/check")).json(&json!({ "items": items }))).await
+}
+
+fn found(response: &TestResponse) -> Vec<Value> {
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    response.json()["items"].as_array().expect("items").iter().map(|item| item["found"].clone()).collect()
+}
+
+#[tokio::test]
+async fn the_check_finds_a_devices_keys_by_role_and_visible_bytes() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    app.sign_up("ben", false).await;
+    let (_, annas_phone) = app.device("anna").await;
+    let (_, annas_tablet) = app.device("anna").await;
+    let (_, bens_phone) = app.device("ben").await;
+    let bytes = picture(0);
+    let sha256 = crate::storage::Sha256::of(&bytes).to_string();
+    let uploaded =
+        plain(&app, As::App(&annas_phone), &[("Elea-Resource-Role", "photo"), ("Elea-Local-Id", "L1")], bytes).await;
+    assert_eq!(uploaded.status, StatusCode::CREATED);
+    let unknown = "0".repeat(64);
+    let items = json!([
+        { "localId": "L1", "role": "photo" },
+        { "localId": "L1", "role": "pairedVideo" },
+        { "localId": "L2", "role": "photo", "sha256": sha256 },
+        { "localId": "L3", "role": "video", "sha256": unknown },
+    ]);
+
+    let phone = check(&app, As::App(&annas_phone), items.clone()).await;
+    let tablet = check(&app, As::App(&annas_tablet), items.clone()).await;
+    let browser = check(&app, As::Browser(&anna), items.clone()).await;
+    let other_user = check(&app, As::App(&bens_phone), items).await;
+
+    assert_eq!(found(&phone), [json!("key"), Value::Null, json!("sha256"), Value::Null]);
+    assert_eq!(phone.json()["items"][1], json!({ "localId": "L1", "role": "pairedVideo", "found": null }));
+    assert_eq!(
+        found(&tablet),
+        [Value::Null, Value::Null, json!("sha256"), Value::Null],
+        "local ids belong to one device"
+    );
+    assert_eq!(found(&browser), [Value::Null, Value::Null, json!("sha256"), Value::Null], "a browser has no local ids");
+    assert_eq!(found(&other_user), [const { Value::Null }; 4], "another user's bytes stay unknown");
+}
+
+#[tokio::test]
+async fn the_check_rejects_malformed_batches() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let too_many: Vec<Value> =
+        (0..201).map(|index| json!({ "localId": format!("L{index}"), "role": "photo" })).collect();
+
+    for (items, code) in [
+        (json!([]), "invalid_request"),
+        (json!(too_many), "invalid_request"),
+        (json!([{ "localId": "L1", "role": "photo", "sha256": "A".repeat(64) }]), "invalid_request"),
+        (json!([{ "localId": "L1", "role": "photo", "sha256": "ab" }]), "invalid_request"),
+        (json!([{ "localId": "L1", "role": "selfie" }]), "invalid_request"),
+        (json!([{ "localId": "L1", "role": "photo", "device": "x" }]), "invalid_request"),
+        (json!([{ "localId": "", "role": "photo" }]), "invalid_asset_key"),
+        (json!([{ "localId": "a\nb", "role": "photo" }]), "invalid_asset_key"),
+    ] {
+        let response = check(&app, As::Browser(&anna), items.clone()).await;
+        assert_eq!((response.status, response.error()), (StatusCode::BAD_REQUEST, code.to_owned()), "{items}");
+    }
+    let exactly_200 = check(&app, As::Browser(&anna), json!(&too_many[..200])).await;
+    assert_eq!(found(&exactly_200).len(), 200);
+}

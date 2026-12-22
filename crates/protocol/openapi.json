@@ -2815,6 +2815,74 @@
           }
         ]
       }
+    },
+    "/api/uploads/check": {
+      "post": {
+        "tags": [
+          "uploads"
+        ],
+        "operationId": "check_uploads",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "For each file, in the order asked, whether the server holds it already: by the device's local id and role (only with a device token), or by its bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadChecked"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, or `invalid_asset_key` for a malformed local id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -4028,6 +4096,97 @@
             "minimum": 0
           }
         }
+      },
+      "UploadCheck": {
+        "type": "object",
+        "description": "Asking which files the server holds already.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UploadCheckItem"
+            },
+            "description": "1 to 200 files."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UploadCheckItem": {
+        "type": "object",
+        "description": "A file the client is about to upload.",
+        "required": [
+          "localId",
+          "role"
+        ],
+        "properties": {
+          "localId": {
+            "type": "string",
+            "description": "The asset's id on the device, 1 to 512 bytes without control characters."
+          },
+          "role": {
+            "$ref": "#/components/schemas/ResourceRole"
+          },
+          "sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The SHA-256 of the file in lowercase hex, when the client knows it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UploadCheckResult": {
+        "type": "object",
+        "description": "The answer for one file, in the order asked.",
+        "required": [
+          "localId",
+          "role"
+        ],
+        "properties": {
+          "found": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UploadFound",
+                "description": "Set when the client may skip the upload; `null` when it must upload the file."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "localId": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ResourceRole"
+          }
+        }
+      },
+      "UploadChecked": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UploadCheckResult"
+            }
+          }
+        }
+      },
+      "UploadFound": {
+        "type": "string",
+        "description": "How the server knows a file.",
+        "enum": [
+          "key",
+          "sha256"
+        ]
       },
       "UploadOutcome": {
         "type": "string",

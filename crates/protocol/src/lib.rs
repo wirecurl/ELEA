@@ -678,6 +678,52 @@ pub struct Uploaded {
     pub outcome: UploadOutcome,
 }
 
+/// A file the client is about to upload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UploadCheckItem {
+    /// The asset's id on the device, 1 to 512 bytes without control characters.
+    pub local_id: String,
+    pub role: ResourceRole,
+    /// The SHA-256 of the file in lowercase hex, when the client knows it.
+    #[serde(default)]
+    pub sha256: Option<String>,
+}
+
+/// Asking which files the server holds already.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UploadCheck {
+    /// 1 to 200 files.
+    pub items: Vec<UploadCheckItem>,
+}
+
+/// How the server knows a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum UploadFound {
+    /// An asset the user sees has a file of this role under the device's local id.
+    Key,
+    /// An asset the user sees has a file with these bytes.
+    Sha256,
+}
+
+/// The answer for one file, in the order asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadCheckResult {
+    pub local_id: String,
+    pub role: ResourceRole,
+    /// Set when the client may skip the upload; `null` when it must upload the file.
+    pub found: Option<UploadFound>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadChecked {
+    pub items: Vec<UploadCheckResult>,
+}
+
 /// A wall-clock time without offset in ISO 8601 with nanoseconds, strictly: an offset is an error, not ignored.
 mod local_date_time {
     use serde::de::Error as _;
