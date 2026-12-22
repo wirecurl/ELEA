@@ -53,8 +53,7 @@ pub(super) async fn replace(
     }
     let now = db::now();
     let rules = state
-        .store()
-        .write(move |tx| {
+        .change(move |tx| {
             db::libraries::shared_of_member(tx, auth.user)?;
             db::rules::replace(tx, auth.user, &body.rules, now)?;
             Ok::<_, Error>(db::rules::list(tx, auth.user)?)

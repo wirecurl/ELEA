@@ -226,8 +226,9 @@ Clients keep a full local store and read only from it; the server is the source 
   taking it out of an album, restoring and deleting it for good still work.
 - A server-sent event stream (`GET /api/events`) sends the highest sequence number at which
   something the user sees changed, on connecting and whenever it moves; clients then pull. That
-  includes invitations into the shared library, to the invitee and the members, and suggested
-  duplicates, to those who see them: they are not mirrored, so clients fetch them again. Changes the user cannot see send nothing, so no one
+  includes invitations into the shared library, to the invitee and the members, suggested
+  duplicates, to those who see them, and a user's contribution rules, to that user: they are not
+  mirrored, so clients fetch them again. Changes the user cannot see send nothing, so no one
   learns when others are active. A user has at most 8
   streams open. A stream ends when its session or device is signed out or its user disabled, else
   after 15 minutes, and the client reconnects.
@@ -407,8 +408,8 @@ Choices made when building stage 1, with the reason for each.
 - **Event streams** wake on every committed change and on every sign-out, then read the user's highest
   sequence number with the same queries sync uses, at most twice a second, and check that the stream's
   session or device is still live. A change to an invitation stores its sequence number on the invitee
-  and on the library, a change to a group of suggested duplicates on its library; a library's number
-  counts for its members.
+  and on the library, a change to a group of suggested duplicates on its library, new contribution rules
+  on their user; a library's number counts for its members.
 - **Purging** an asset, from the trash when its time is up or deleted for good, deletes its rows
   (resources, keys, album entries, what an import applied) and records its tombstone in one
   transaction, and queues its derived files and every original no resource needs any more. A job

@@ -37,6 +37,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0011_duplicates"),
     migration!("0012_live_updates"),
     migration!("0013_passkeys"),
+    migration!("0014_rules_seq"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.

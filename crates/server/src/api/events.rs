@@ -303,6 +303,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_users_other_devices_hear_of_new_contribution_rules_and_nobody_else() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let (_, token) = app.device("anna").await;
+        let mut annas_phone = app.open(request(Method::GET, "/api/events").bearer(&token).empty()).await.into_body();
+        assert!(next(&mut annas_phone).await.is_some());
+        let mut bens = listen(&app, &ben).await;
+        let bens_latest = app.latest(&ben).await;
+        let rules = json!({ "rules": [{ "startDate": "2024-01-01", "cameraOnly": true }] });
+        let put =
+            |body: &serde_json::Value| request(Method::PUT, "/api/me/contribution-rules").session(&anna).json(body);
+
+        assert_eq!(app.send(put(&rules)).await.status, StatusCode::OK);
+        let changed = app.query_i64("SELECT value FROM sequence", []).await;
+        assert_eq!(next(&mut annas_phone).await, Some(change(changed)));
+        assert_eq!(app.latest(&anna).await, changed);
+
+        assert_eq!(app.send(put(&rules)).await.status, StatusCode::OK);
+        assert_eq!(app.query_i64("SELECT value FROM sequence", []).await, changed, "the same rules change nothing");
+        assert!(quiet(&mut annas_phone).await);
+
+        assert_eq!(app.send(put(&json!({ "rules": [] }))).await.status, StatusCode::OK);
+        let emptied = app.query_i64("SELECT value FROM sequence", []).await;
+        assert_eq!(next(&mut annas_phone).await, Some(change(emptied)));
+
+        assert!(quiet(&mut bens).await, "ben shares the library, not anna's rules");
+        assert_eq!(app.latest(&ben).await, bens_latest);
+    }
+
+    #[tokio::test]
     async fn a_disabled_invitee_stops_listening_and_disabled_users_are_not_invited() {
         let app = TestApp::new();
         let admin = app.sign_up("admin", true).await;
