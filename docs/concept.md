@@ -244,7 +244,7 @@ Choices made when building stage 1, with the reason for each.
   memory is returned when it exits, and no C library is linked into the server. `exiftool` is the
   only reader that knows the Apple maker notes (Live Photo content id, burst id) and RAW formats.
 - **Image:** Debian trixie with its own vips 8.16, ffmpeg 7.1 and exiftool. vips reads HEIC and AVIF
-  through libheif, RAW only through ImageMagick's libraw coder: RAW files are opened with
+  through libheif, RAW only through ImageMagick's libraw coder: RAW files it decodes are opened with
   `magickload`, because vips' TIFF loader also takes TIFF-based RAWs (NEF, CR2, DNG, ARW) and
   returns only their small embedded preview. The server is cross-compiled for arm64 rather than
   built under emulation.
