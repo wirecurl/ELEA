@@ -389,7 +389,7 @@ enum RunError {
     Gone,
     Key(super::KeyError),
     Address,
-    Refused(super::guard::Refused),
+    Refused(crate::outgoing::Refused),
     AccountChanged,
     Immich(elea_immich::Error),
     Store(Error),

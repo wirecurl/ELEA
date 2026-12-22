@@ -1,7 +1,6 @@
-//! The import from Immich: the accounts an admin set up as sources, the guard for their addresses and the job that
-//! copies what is new or changed.
+//! The import from Immich: the accounts an admin set up as sources and the job that copies what is new or changed.
 //!
-//! Every client is read-only, so nothing in Immich can change, and connects only to addresses [`guard`] allowed.
+//! Every client is read-only, so nothing in Immich can change, and connects only to addresses [`outgoing`] allowed.
 
 use axum::http::StatusCode;
 use elea_immich::{Access, ApiKey, Client, User};
@@ -15,16 +14,16 @@ use crate::db::immich::Source;
 use crate::db::jobs::Status;
 use crate::error::Error;
 use crate::jobs::{self, ImmichImport, Job, Priority};
+use crate::outgoing;
 use crate::secrets::{self, Secrets};
 
-pub mod guard;
 pub mod import;
 
 /// A read-only client for the Immich at `base`, connected only to the addresses its host resolves to now.
-pub async fn connect(base: Url, key: ApiKey) -> Result<Client, guard::Refused> {
-    let addresses = guard::resolve(&base).await?;
+pub async fn connect(base: Url, key: ApiKey) -> Result<Client, outgoing::Refused> {
+    let addresses = outgoing::resolve(&base).await?;
     Client::pinned(base, key, Access::ReadOnly, &addresses)
-        .map_err(|error| guard::Refused::Unresolved(std::io::Error::other(error)))
+        .map_err(|error| outgoing::Refused::Unresolved(std::io::Error::other(error)))
 }
 
 /// The address an admin typed, normalised.
@@ -63,8 +62,8 @@ impl std::error::Error for KeyError {}
 /// Connects to the Immich at `base` with `key` and returns the account the key belongs to.
 pub async fn account(base: Url, key: ApiKey) -> Result<User, Error> {
     let client = connect(base, key).await.map_err(|refused| match refused {
-        guard::Refused::Blocked(_) => Error::bad_request("immich_address_blocked", refused.to_string()),
-        guard::Refused::Unresolved(_) => immich_unreachable(refused.to_string()),
+        outgoing::Refused::Blocked(_) => Error::bad_request("immich_address_blocked", refused.to_string()),
+        outgoing::Refused::Unresolved(_) => immich_unreachable(refused.to_string()),
     })?;
     client.version().await.map_err(client_error)?;
     client.current_user().await.map_err(client_error)

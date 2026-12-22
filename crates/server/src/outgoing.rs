@@ -1,6 +1,6 @@
-//! The addresses the server connects to for an Immich an admin configured.
+//! The addresses the server connects to for services an admin configured, such as an Immich or an OIDC provider.
 //!
-//! Immich usually runs on the local network, so private and loopback addresses are allowed. Refused are addresses
+//! They usually run on the local network, so private and loopback addresses are allowed. Refused are addresses
 //! that are not one host (unspecified, broadcast, multicast, reserved), link-local ones, where cloud metadata services
 //! answer, and the metadata services on other addresses. A host name is resolved once, every address it resolves to
 //! must pass, and the client connects only to those, so a second DNS answer cannot point it elsewhere.
