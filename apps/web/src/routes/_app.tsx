@@ -10,6 +10,7 @@ import { UserMenu } from '@/components/user-menu'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { isApiError } from '@/lib/api/client'
 import { meQuery } from '@/lib/api/endpoints'
+import { useLiveUpdates } from '@/lib/live-updates'
 import { m } from '@/paraglide/messages'
 
 /** Everything behind sign-in. Without a session it sends the user to sign-in and back here after. */
@@ -39,6 +40,7 @@ function AppShell() {
   })
   const takesUploads = useMatches({ select: (matches) => matches.some((match) => match.staticData.uploads) })
   useDocumentTitle(title)
+  useLiveUpdates()
 
   return (
     <SidebarProvider defaultOpen={sidebarWasOpen()}>

@@ -6,6 +6,7 @@ import { THEME_STORAGE_KEY } from '@/lib/theme'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
 import { me, renderApp } from '@/test/app'
+import { FakeEventSource } from '@/test/event-source'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -37,6 +38,14 @@ describe('app shell', () => {
     expect(await heading(title())).toBeTruthy()
     expect(await screen.findByText(empty())).toBeTruthy()
     expect(document.title).toBe(`${title()} – ${PRODUCT_NAME}`)
+  })
+
+  it('listens for changes while signed in', async () => {
+    mockApi({ 'GET /api/me': () => json(200, me) })
+    renderApp('/albums')
+    await heading(m.nav_albums())
+
+    expect(FakeEventSource.opened.map((source) => source.url)).toEqual(['/api/events'])
   })
 
   it('marks the current destination in the sidebar', async () => {
