@@ -16,7 +16,7 @@ pub(crate) mod events;
 mod server_tests;
 pub(crate) mod sync;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 
 /// The codes of errors that come from the server's answer, as the API names them.
 pub(crate) mod code {

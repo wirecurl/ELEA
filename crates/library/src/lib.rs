@@ -12,6 +12,7 @@ mod error;
 mod export;
 mod media;
 mod model;
+mod runtime;
 mod store;
 mod sync;
 mod video;
@@ -39,6 +40,7 @@ use account::AccountFile;
 use backend::{Backend, Download, elea_id};
 use changes::Change;
 use media::{MediaCache, MediaKind};
+use runtime::Runtime;
 use store::{Collection, Store};
 use video::VideoServer;
 
@@ -96,7 +98,7 @@ impl std::fmt::Debug for Library {
 }
 
 struct Inner {
-    runtime: tokio::runtime::Runtime,
+    runtime: Runtime,
     store: Store,
     media: MediaCache,
     paths: Paths,
@@ -130,11 +132,7 @@ impl Library {
     pub fn open(paths: Paths, secrets: Box<dyn Secrets>, events: EventSink) -> Result<Self> {
         std::fs::create_dir_all(&paths.data)?;
         std::fs::create_dir_all(&paths.cache)?;
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(4)
-            .thread_name("library")
-            .enable_all()
-            .build()?;
+        let runtime = Runtime::new()?;
         let store = Store::open(&paths.data.join("library.sqlite3"))?;
         let media = MediaCache::open(paths.cache.join("media"), MEDIA_CACHE_LIMIT)?;
 
@@ -876,4 +874,30 @@ fn update_account(inner: &Inner, account: &str, update: impl FnOnce(&mut Account
 
 fn account_path(paths: &Paths) -> PathBuf {
     paths.data.join("account.json")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use crate::elea::testing::{MemorySecrets, open, paths};
+
+    #[test]
+    fn a_task_that_holds_the_library_last_closes_it() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let (library, _events) = open(&paths(&directory), &MemorySecrets::default());
+        let (go, gone) = tokio::sync::oneshot::channel::<()>();
+        let (closed, done) = std::sync::mpsc::channel();
+        let held = library.clone();
+        library.inner.runtime.spawn(async move {
+            let _ = gone.await;
+            drop(held);
+            let _ = closed.send(());
+        });
+
+        drop(library);
+        go.send(()).expect("the task waits");
+
+        done.recv_timeout(Duration::from_secs(5)).expect("the task closed the library without panicking");
+    }
 }
