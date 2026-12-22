@@ -18,6 +18,7 @@
 #include <deque>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 using namespace Qt::StringLiterals;
@@ -273,6 +274,12 @@ public:
         frame.clear();
     }
 
+    void forgetFailed()
+    {
+        for (auto *cache : {&thumbs, &large})
+            std::erase_if(*cache, [](const auto &entry) { return entry.second.texture == nullptr; });
+    }
+
     template <typename Key>
     void evict(std::unordered_map<Key, Thumb> &cache, size_t capacity) const
     {
@@ -385,6 +392,7 @@ void TimelineItem::assetsReset()
     m_morphProgress = 1;
     m_morphFrom = {};
     m_yearMarksValid = false;
+    m_retryFailed = true;
     m_topIndex = 0;
     setSelectedIndex(-1);
     setHiddenIndex(-1);
@@ -1570,6 +1578,8 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     if (!node)
         node = new TimelineNode;
     ++node->frame_;
+    if (std::exchange(m_retryFailed, false))
+        node->forgetFailed();
 
     QQuickWindow *win = window();
     if (!m_assets || m_assets->count() == 0 || width() <= 0 || height() <= 0) {

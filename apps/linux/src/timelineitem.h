@@ -270,6 +270,8 @@ private:
     QVariantList m_dayMarks;
     QVariantList m_yearMarks;
     bool m_yearMarksValid = false;
+    // Thumbnails that failed are asked for again once the library changed: the server may have made them since.
+    bool m_retryFailed = false;
     bool m_moving = false;
     qint64 m_lastScrollNs = -1;
     std::array<qreal, 3> m_ambient{-1, 0, 0}; // negative until the first sample
