@@ -345,12 +345,12 @@ impl Library {
 
     /// The face of a person, from the cache or the server. Blocks; call it from a worker thread.
     pub fn face(&self, person_id: &str) -> Result<Image> {
-        let bytes = if let Some(bytes) = self.inner.media.read(MediaKind::Face, person_id)? {
+        let bytes = if let Some(bytes) = self.inner.media.read(MediaKind::Face, person_id, None)? {
             bytes
         } else {
             let Backend::Immich(client) = self.backend()? else { return Err(Error::Unsupported) };
             let bytes = self.inner.runtime.block_on(client.person_thumbnail(person_id))?;
-            self.inner.media.write(MediaKind::Face, person_id, &bytes)?;
+            self.inner.media.write(MediaKind::Face, person_id, None, &bytes)?;
             bytes
         };
         media::decode(&bytes, None)
@@ -364,12 +364,12 @@ impl Library {
             return Err(Error::NoPicture);
         }
         let user_id = &session.file.user_id;
-        let bytes = if let Some(bytes) = self.inner.media.read(MediaKind::Picture, user_id)? {
+        let bytes = if let Some(bytes) = self.inner.media.read(MediaKind::Picture, user_id, None)? {
             bytes
         } else {
             let Backend::Immich(client) = &session.backend else { return Err(Error::NoPicture) };
             let bytes = self.inner.runtime.block_on(client.profile_picture(user_id))?;
-            self.inner.media.write(MediaKind::Picture, user_id, &bytes)?;
+            self.inner.media.write(MediaKind::Picture, user_id, None, &bytes)?;
             bytes
         };
         media::decode(&bytes, None)
@@ -555,14 +555,14 @@ impl Library {
     /// The image of an asset in the given size, from the cache or the server. Blocks; call it
     /// from a worker thread.
     pub fn image(&self, key: i64, size: ImageSize) -> Result<Image> {
-        let id = self.asset_id(key)?;
+        let (id, version) = self.inner.store.rendition(key)?.ok_or(Error::UnknownAsset)?;
         let (kind, server_size, bound) = match size {
             ImageSize::Small => (MediaKind::Thumbnail, MediaSize::Thumbnail, Some(64)),
             ImageSize::Regular => (MediaKind::Thumbnail, MediaSize::Thumbnail, None),
             ImageSize::Large => (MediaKind::Preview, MediaSize::Preview, Some(768)),
             ImageSize::Full => (MediaKind::Preview, MediaSize::Preview, None),
         };
-        let bytes = if let Some(bytes) = self.inner.media.read(kind, &id)? {
+        let bytes = if let Some(bytes) = self.inner.media.read(kind, &id, Some(version))? {
             bytes
         } else {
             let bytes = match self.backend()? {
@@ -573,7 +573,7 @@ impl Library {
                     self.inner.noting(bytes)?
                 }
             };
-            self.inner.media.write(kind, &id, &bytes)?;
+            self.inner.media.write(kind, &id, Some(version), &bytes)?;
             bytes
         };
         media::decode(&bytes, bound)
@@ -863,7 +863,7 @@ fn update_account(inner: &Inner, account: &str, update: impl FnOnce(&mut Account
         return Ok(());
     }
     if file.picture != current.file.picture {
-        inner.media.remove(MediaKind::Picture, &file.user_id)?;
+        inner.media.remove(MediaKind::Picture, &file.user_id, None)?;
     }
     file.save(&account_path(&inner.paths))?;
     current.file = file;

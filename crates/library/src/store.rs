@@ -446,7 +446,7 @@ impl Store {
     /// all their assets.
     pub fn timeline(&self, scope: &Scope, filter: LibraryFilter, now: i64) -> Result<Vec<AssetRow>> {
         const COLUMNS: &str = "a.key, a.taken_at + a.utc_offset, a.ratio, a.color, a.is_favorite, a.is_video,
-            a.live_video_id IS NOT NULL, a.visibility = 'archive', a.is_trashed, a.duration_ms";
+            a.live_video_id IS NOT NULL, a.visibility = 'archive', a.is_trashed, a.duration_ms, a.thumbhash";
         const VISIBLE: &str = "a.visibility = 'timeline' AND a.is_trashed = 0";
         const BY_TIME: &str = "ORDER BY a.taken_at + a.utc_offset DESC, a.key DESC";
         let shown = filter.clause(true);
@@ -531,6 +531,7 @@ impl Store {
                     | flag(7, flags::ARCHIVED)?
                     | flag(8, flags::TRASHED)?,
                 duration_ms: row.get::<_, Option<u32>>(9)?.unwrap_or(0),
+                version: rendition_version(row.get_ref(10)?.as_str_or_null()?),
             })
         };
         let rows = match parameter {
@@ -545,6 +546,15 @@ impl Store {
         Ok(connection
             .prepare_cached("SELECT id FROM assets WHERE key = ?1")?
             .query_row([key], |row| row.get(0))
+            .optional()?)
+    }
+
+    /// The id of the asset and the version of its rendition.
+    pub fn rendition(&self, key: i64) -> Result<Option<(String, u32)>> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached("SELECT id, thumbhash FROM assets WHERE key = ?1")?
+            .query_row([key], |row| Ok((row.get(0)?, rendition_version(row.get_ref(1)?.as_str_or_null()?))))
             .optional()?)
     }
 
@@ -850,6 +860,15 @@ fn visibility_name(visibility: Visibility) -> &'static str {
         Visibility::Locked => "locked",
         Visibility::Unknown => "unknown",
     }
+}
+
+/// The version of an asset's thumbnail and preview. Servers compute the thumbhash from each thumbnail they make, so it
+/// changes with the file the asset shows; FNV-1a keeps it stable across runs, since cached files are named by it.
+pub(crate) fn rendition_version(thumbhash: Option<&str>) -> u32 {
+    thumbhash
+        .unwrap_or_default()
+        .bytes()
+        .fold(0x811c_9dc5, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
 }
 
 /// The average colour a thumbhash encodes, or a neutral grey without one.
@@ -1450,5 +1469,51 @@ mod tests {
         let hash = Base64::encode_string(&thumbhash::rgba_to_thumb_hash(4, 4, &red));
         let color = average_color(Some(&hash));
         assert!(color >> 16 > 0xc0, "{color:06x}");
+    }
+
+    #[test]
+    fn the_rendition_version_follows_the_thumbhash_and_stays_the_same_across_runs() {
+        assert_eq!(rendition_version(None), 0x811c_9dc5);
+        assert_eq!(rendition_version(Some("")), rendition_version(None));
+        assert_eq!(rendition_version(Some("a")), 0xe40c_292c, "file names depend on it");
+        assert_ne!(
+            rendition_version(Some("1QcSHQRnh493V4dIh4eXh1h4kJUI")),
+            rendition_version(Some("2QcSHQRnh493V4dIh4eXh1h4kJUI"))
+        );
+    }
+
+    #[test]
+    fn timeline_rows_carry_the_version_of_their_rendition() {
+        let (_directory, store) = store();
+        let mut shown = asset("a", "2026-01-01T10:00:00Z");
+        shown.thumbhash = Some("1QcSHQRnh493V4dIh4eXh1h4kJUI".to_owned());
+        store
+            .apply(
+                &Snapshot { assets: vec![shown.clone(), asset("b", "2026-01-02T10:00:00Z")], ..Snapshot::default() },
+                0,
+            )
+            .expect("apply");
+        let versions = |store: &Store| -> Vec<u32> {
+            store
+                .timeline(&Scope::Library, LibraryFilter::All, 0)
+                .expect("timeline")
+                .iter()
+                .map(|row| row.version)
+                .collect()
+        };
+        assert_eq!(versions(&store), [rendition_version(None), rendition_version(shown.thumbhash.as_deref())]);
+        let key = store.timeline(&Scope::Library, LibraryFilter::All, 0).expect("timeline")[1].key;
+        assert_eq!(store.rendition(key).expect("rendition"), Some(("a".to_owned(), versions(&store)[1])));
+
+        shown.thumbhash = Some("2QcSHQRnh493V4dIh4eXh1h4kJUI".to_owned());
+        store
+            .apply(&Snapshot { assets: vec![shown, asset("b", "2026-01-02T10:00:00Z")], ..Snapshot::default() }, 0)
+            .expect("apply");
+
+        assert_eq!(
+            store.rendition(key).expect("rendition"),
+            Some(("a".to_owned(), rendition_version(Some("2QcSHQRnh493V4dIh4eXh1h4kJUI"))))
+        );
+        assert_eq!(store.rendition(-1).expect("rendition"), None);
     }
 }

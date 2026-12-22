@@ -19,7 +19,7 @@ rust::Vec<elea::bridge::AssetRow> library(int count, qint64 firstKey = 1)
     rust::Vec<elea::bridge::AssetRow> rows;
     for (int i = 0; i < count; ++i) {
         const float ratio = std::array{1.5F, 0.66F, 1.0F, 1.78F, 0.75F}[size_t(i % 5)];
-        rows.push_back({firstKey + i, kStart - qint64(i / 3) * kDay - i, ratio, 0x808080, i % 11 == 0 ? 1U : 0U, 0});
+        rows.push_back({firstKey + i, kStart - qint64(i / 3) * kDay - i, ratio, 0x808080, i % 11 == 0 ? 1U : 0U, 0, 0});
     }
     return rows;
 }
@@ -128,7 +128,7 @@ private slots:
         // New photos arrive at the top of the library.
         rust::Vec<elea::bridge::AssetRow> rows;
         for (int i = 0; i < 7; ++i)
-            rows.push_back({10'000 + i, kStart + kDay + i, 1.0F, 0x808080, 0, 0});
+            rows.push_back({10'000 + i, kStart + kDay + i, 1.0F, 0x808080, 0, 0, 0});
         for (const auto &row : library(500))
             rows.push_back(row);
         m_assets->setRows(rows);

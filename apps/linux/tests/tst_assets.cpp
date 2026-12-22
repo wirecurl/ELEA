@@ -15,7 +15,7 @@ qint64 at(int year, int month, int day, int hour = 12, int minute = 0)
 
 elea::bridge::AssetRow row(qint64 key, qint64 localTime, quint32 flags = 0, quint32 durationMs = 0)
 {
-    return {key, localTime, 1.5F, 0x336699, flags, durationMs};
+    return {key, localTime, 1.5F, 0x336699, flags, durationMs, 0};
 }
 
 rust::Vec<elea::bridge::AssetRow> rows(std::initializer_list<elea::bridge::AssetRow> list)

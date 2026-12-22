@@ -62,8 +62,9 @@ impl MediaCache {
         })
     }
 
-    pub fn read(&self, kind: MediaKind, id: &str) -> Result<Option<Vec<u8>>> {
-        let path = self.path(kind, id)?;
+    /// The file of `id`, in the given version of its rendition when it has versions.
+    pub fn read(&self, kind: MediaKind, id: &str, version: Option<u32>) -> Result<Option<Vec<u8>>> {
+        let path = self.path(kind, id, version)?;
         match fs::read(&path) {
             Ok(bytes) => {
                 touch(&path);
@@ -74,8 +75,8 @@ impl MediaCache {
         }
     }
 
-    pub fn write(&self, kind: MediaKind, id: &str, bytes: &[u8]) -> Result<()> {
-        let path = self.path(kind, id)?;
+    pub fn write(&self, kind: MediaKind, id: &str, version: Option<u32>, bytes: &[u8]) -> Result<()> {
+        let path = self.path(kind, id, version)?;
         let directory = path.parent().unwrap_or(&self.root);
         fs::create_dir_all(directory)?;
         // Written under a temporary name and renamed, so a reader never sees half a file.
@@ -92,8 +93,8 @@ impl MediaCache {
         Ok(())
     }
 
-    pub fn remove(&self, kind: MediaKind, id: &str) -> Result<()> {
-        let path = self.path(kind, id)?;
+    pub fn remove(&self, kind: MediaKind, id: &str, version: Option<u32>) -> Result<()> {
+        let path = self.path(kind, id, version)?;
         let size = match fs::metadata(&path) {
             Ok(metadata) => metadata.len(),
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -115,12 +116,17 @@ impl MediaCache {
         Ok(())
     }
 
-    /// Ids come from the server and name files, so anything but a well-formed id is refused.
-    fn path(&self, kind: MediaKind, id: &str) -> Result<PathBuf> {
+    /// Ids come from the server and name files, so anything but a well-formed id is refused. A new version of a
+    /// rendition gets a file of its own; the old one is evicted in time like any file no longer read.
+    fn path(&self, kind: MediaKind, id: &str, version: Option<u32>) -> Result<PathBuf> {
         if !elea_immich::is_id(id) {
             return Err(Error::Server(elea_immich::Error::Malformed(format!("{id:?} is not an id"))));
         }
-        Ok(self.root.join(kind.directory()).join(&id[..2]).join(id))
+        let directory = self.root.join(kind.directory()).join(&id[..2]);
+        Ok(match version {
+            Some(version) => directory.join(format!("{id}.{version:08x}")),
+            None => directory.join(id),
+        })
     }
 
     fn evict(&self) -> Result<()> {
@@ -239,12 +245,27 @@ mod tests {
         let directory = tempfile::tempdir().expect("temp dir");
         let cache = MediaCache::open(directory.path().join("media"), 1 << 20).expect("cache");
         let id = "0b6c9a3e-8f2d-4a71-9c55-1e2f3a4b5c6d";
-        assert_eq!(cache.read(MediaKind::Thumbnail, id).expect("read"), None);
-        cache.write(MediaKind::Thumbnail, id, b"bytes").expect("write");
-        assert_eq!(cache.read(MediaKind::Thumbnail, id).expect("read").as_deref(), Some(&b"bytes"[..]));
-        assert_eq!(cache.read(MediaKind::Preview, id).expect("read"), None);
+        assert_eq!(cache.read(MediaKind::Thumbnail, id, None).expect("read"), None);
+        cache.write(MediaKind::Thumbnail, id, None, b"bytes").expect("write");
+        assert_eq!(cache.read(MediaKind::Thumbnail, id, None).expect("read").as_deref(), Some(&b"bytes"[..]));
+        assert_eq!(cache.read(MediaKind::Preview, id, None).expect("read"), None);
         cache.clear().expect("clear");
-        assert_eq!(cache.read(MediaKind::Thumbnail, id).expect("read"), None);
+        assert_eq!(cache.read(MediaKind::Thumbnail, id, None).expect("read"), None);
+    }
+
+    #[test]
+    fn keeps_each_version_of_a_rendition_apart() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let cache = MediaCache::open(directory.path().join("media"), 1 << 20).expect("cache");
+        let id = "0b6c9a3e-8f2d-4a71-9c55-1e2f3a4b5c6d";
+        cache.write(MediaKind::Thumbnail, id, Some(1), b"first").expect("write");
+
+        assert_eq!(cache.read(MediaKind::Thumbnail, id, Some(2)).expect("read"), None);
+        assert_eq!(cache.read(MediaKind::Thumbnail, id, None).expect("read"), None);
+        cache.write(MediaKind::Thumbnail, id, Some(2), b"second").expect("write");
+        assert_eq!(cache.read(MediaKind::Thumbnail, id, Some(2)).expect("read").as_deref(), Some(&b"second"[..]));
+        assert_eq!(cache.read(MediaKind::Thumbnail, id, Some(1)).expect("read").as_deref(), Some(&b"first"[..]));
+        assert_eq!(cache.used.load(Ordering::Relaxed), 11);
     }
 
     #[test]
@@ -252,8 +273,8 @@ mod tests {
         let directory = tempfile::tempdir().expect("temp dir");
         let cache = MediaCache::open(directory.path().join("media"), 1 << 20).expect("cache");
         for id in ["../../../escape", "", "ä", "0b6c9a3e-8f2d-4a71-9c55-1e2f3a4b5c6d/.."] {
-            assert!(cache.read(MediaKind::Face, id).is_err(), "{id:?}");
-            assert!(cache.write(MediaKind::Face, id, b"bytes").is_err(), "{id:?}");
+            assert!(cache.read(MediaKind::Face, id, None).is_err(), "{id:?}");
+            assert!(cache.write(MediaKind::Face, id, None, b"bytes").is_err(), "{id:?}");
         }
         assert!(!directory.path().join("escape").exists());
     }
@@ -263,8 +284,8 @@ mod tests {
         let directory = tempfile::tempdir().expect("temp dir");
         let cache = MediaCache::open(directory.path().to_owned(), 1000).expect("cache");
         let old = "aa000000-0000-0000-0000-000000000000";
-        cache.write(MediaKind::Thumbnail, old, &[0; 600]).expect("write");
-        let path = cache.path(MediaKind::Thumbnail, old).expect("path");
+        cache.write(MediaKind::Thumbnail, old, None, &[0; 600]).expect("write");
+        let path = cache.path(MediaKind::Thumbnail, old, None).expect("path");
         fs::File::options()
             .append(true)
             .open(&path)
@@ -272,10 +293,10 @@ mod tests {
             .expect("age the file");
 
         let new = "bb000000-0000-0000-0000-000000000000";
-        cache.write(MediaKind::Thumbnail, new, &[0; 600]).expect("write");
+        cache.write(MediaKind::Thumbnail, new, None, &[0; 600]).expect("write");
 
-        assert_eq!(cache.read(MediaKind::Thumbnail, old).expect("read"), None);
-        assert!(cache.read(MediaKind::Thumbnail, new).expect("read").is_some());
+        assert_eq!(cache.read(MediaKind::Thumbnail, old, None).expect("read"), None);
+        assert!(cache.read(MediaKind::Thumbnail, new, None).expect("read").is_some());
         assert_eq!(cache.used.load(Ordering::Relaxed), 600);
     }
 
@@ -286,13 +307,15 @@ mod tests {
         let id = "aa000000-0000-0000-0000-000000000000";
         std::thread::scope(|scope| {
             let writers: Vec<_> = (0..8)
-                .map(|_| scope.spawn(|| (0..50).try_for_each(|_| cache.write(MediaKind::Thumbnail, id, &[7; 4096]))))
+                .map(|_| {
+                    scope.spawn(|| (0..50).try_for_each(|_| cache.write(MediaKind::Thumbnail, id, None, &[7; 4096])))
+                })
                 .collect();
             for writer in writers {
                 writer.join().expect("writer").expect("write");
             }
         });
-        assert_eq!(cache.read(MediaKind::Thumbnail, id).expect("read"), Some(vec![7; 4096]));
+        assert_eq!(cache.read(MediaKind::Thumbnail, id, None).expect("read"), Some(vec![7; 4096]));
     }
 
     #[test]
@@ -311,7 +334,7 @@ mod tests {
             .expect("age the file");
         let cache = MediaCache::open(directory.path().to_owned(), 1000).expect("cache");
 
-        cache.write(MediaKind::Thumbnail, "cc000000-0000-0000-0000-000000000000", &[0; 600]).expect("write");
+        cache.write(MediaKind::Thumbnail, "cc000000-0000-0000-0000-000000000000", None, &[0; 600]).expect("write");
 
         assert!(writing.exists());
         assert!(!abandoned.exists());

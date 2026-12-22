@@ -12,6 +12,8 @@ mod ffi {
         color: u32,
         flags: u32,
         duration_ms: u32,
+        /// Changes when the asset's thumbnail and preview do.
+        version: u32,
     }
 
     /// RGBA pixels; empty when there is no image.
@@ -372,6 +374,7 @@ impl Library {
                 color: row.color,
                 flags: row.flags,
                 duration_ms: row.duration_ms,
+                version: row.version,
             })
             .collect())
     }

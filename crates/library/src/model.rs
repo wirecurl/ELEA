@@ -13,6 +13,8 @@ pub struct AssetRow {
     /// Combination of the `flags` constants.
     pub flags: u32,
     pub duration_ms: u32,
+    /// Changes when the server renders the asset anew, for another file to show or a new edit.
+    pub version: u32,
 }
 
 pub mod flags {

@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::testing::{MemorySecrets, PASSWORD, TestServer, User, open, paths, queue, wait_for, wait_until};
 use super::{Client, sync};
 use crate::store::Store;
-use crate::{ErrorKind, Event, Library, LibraryFilter, Scope, ServerKind, flags};
+use crate::{ErrorKind, Event, ImageSize, Library, LibraryFilter, Scope, ServerKind, flags};
 
 const DEVICE: &str = "test-host";
 
@@ -391,4 +391,33 @@ fn a_dissolved_stack_leaves_the_store() {
 
     assert_eq!(ids(&store, &Scope::Library), set(&burst[..1]));
     assert_eq!(stacks(), []);
+}
+
+/// The average of the red channel.
+fn red(image: &crate::Image) -> u64 {
+    let (pixels, _) = image.pixels.as_chunks::<4>();
+    let count = u64::try_from(pixels.len()).expect("a count");
+    pixels.iter().map(|pixel| u64::from(pixel[0])).sum::<u64>() / count.max(1)
+}
+
+#[test]
+fn shows_a_new_rendition_once_the_server_made_it() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_to(&anna, 10, "photo", "cloud-1");
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    let version = || library.timeline(&Scope::Library).expect("timeline")[0].version;
+    wait_until(&events, || library.image(key, ImageSize::Regular).is_ok());
+    let made = version();
+    for size in [ImageSize::Regular, ImageSize::Full] {
+        assert!(red(&library.image(key, size).expect("cached")) < 64);
+    }
+
+    assert_eq!(server.upload_to(&anna, 250, "fullSizePhoto", "cloud-1"), asset);
+    wait_until(&events, || version() != made);
+
+    for size in [ImageSize::Regular, ImageSize::Full] {
+        assert!(red(&library.image(key, size).expect("the edit")) > 192, "{size:?}");
+    }
 }

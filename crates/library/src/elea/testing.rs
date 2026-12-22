@@ -119,7 +119,7 @@ impl TestServer {
 
     /// Uploads a small JPEG that differs for each `seed` and returns its asset.
     pub fn upload(&self, user: &User, seed: u8) -> Uuid {
-        self.upload_file(user, jpeg(seed), "photo", &format!("IMG_{seed:04}.jpg"), "image/jpeg")
+        self.upload_file(user, jpeg(seed), "photo", &format!("IMG_{seed:04}.jpg"), "image/jpeg", None)
     }
 
     /// Uploads a photo of a burst, whose id the camera wrote into its metadata, and returns its asset.
@@ -134,7 +134,13 @@ impl TestServer {
             .expect("exiftool runs");
         assert!(status.success(), "exiftool failed");
         let bytes = std::fs::read(&path).expect("the photo");
-        self.upload_file(user, bytes, "photo", &format!("BURST_{seed:04}.jpg"), "image/jpeg")
+        self.upload_file(user, bytes, "photo", &format!("BURST_{seed:04}.jpg"), "image/jpeg", None)
+    }
+
+    /// Uploads a JPEG in `role` as a file of the asset the user's cloud library knows as `cloud_id`, and returns
+    /// the asset.
+    pub fn upload_to(&self, user: &User, seed: u8, role: &str, cloud_id: &str) -> Uuid {
+        self.upload_file(user, jpeg(seed), role, &format!("IMG_{seed:04}.jpg"), "image/jpeg", Some(cloud_id))
     }
 
     /// Uploads a second of H.264 video without sound, made with ffmpeg, which the server needs as well.
@@ -149,12 +155,20 @@ impl TestServer {
             .expect("ffmpeg runs");
         assert!(status.success(), "ffmpeg failed");
         let bytes = std::fs::read(&path).expect("the clip");
-        self.upload_file(user, bytes, "video", "CLIP.mp4", "video/mp4")
+        self.upload_file(user, bytes, "video", "CLIP.mp4", "video/mp4", None)
     }
 
-    fn upload_file(&self, user: &User, bytes: Vec<u8>, role: &str, name: &str, mime: &str) -> Uuid {
+    fn upload_file(
+        &self,
+        user: &User,
+        bytes: Vec<u8>,
+        role: &str,
+        name: &str,
+        mime: &str,
+        cloud_id: Option<&str>,
+    ) -> Uuid {
         let response = self.runtime.block_on(async {
-            let request = self
+            let mut request = self
                 .http
                 .post(format!("{}/api/uploads", self.url))
                 .header(COOKIE, &user.cookie)
@@ -163,6 +177,9 @@ impl TestServer {
                 .header("Elea-Filename", name)
                 .header(CONTENT_TYPE, mime)
                 .body(bytes);
+            if let Some(cloud_id) = cloud_id {
+                request = request.header("Elea-Cloud-Id", cloud_id);
+            }
             let response = request.send().await.expect("upload");
             assert!(response.status().is_success(), "upload: {}", response.status());
             response.json::<Value>().await.expect("json")
