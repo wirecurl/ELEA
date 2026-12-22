@@ -93,7 +93,6 @@ export function ViewerSurface({
   children: ReactNode
 }) {
   const reveal = useContext(RevealContext)
-  const urls = useMediaUrls()
   const popup = useRef<HTMLDivElement>(null)
   const [present, setPresent] = useState(false)
   const popupRef = useCallback((element: HTMLDivElement | null) => {
@@ -134,12 +133,6 @@ export function ViewerSurface({
     shownId.current = tileId
   }, [tileId])
   useEffect(() => () => reveal({ id: shownId.current }), [reveal])
-
-  useEffect(() => {
-    for (const neighbour of [previous, next]) {
-      if (neighbour) new Image().src = urls.preview(neighbour)
-    }
-  }, [previous, next, urls])
 
   const slide = useRef<number>(undefined)
   const step = (towards: 'previous' | 'next') => {
