@@ -548,6 +548,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_trash"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/uploads": {
         parameters: {
             query?: never;
@@ -697,6 +713,48 @@ export interface components {
         };
         AssetSelection: {
             assetIds: string[];
+        };
+        /** @description An asset as lists and sync carry it: its files, who trashed it and its thumbhash, but no keys. */
+        AssetSummary: {
+            archived: boolean;
+            cameraPhoto: boolean;
+            caption?: string | null;
+            capture?: components["schemas"]["Capture"] | null;
+            /**
+             * Format: uuid
+             * @description Who brought it into the library.
+             */
+            contributorId: string;
+            /** Format: date-time */
+            createdAt: string;
+            display: components["schemas"]["AssetDisplay"];
+            /** Format: int64 */
+            durationMs?: number | null;
+            favourite: boolean;
+            /** Format: int32 */
+            height?: number | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["AssetKind"];
+            /** Format: uuid */
+            libraryId: string;
+            /** Format: uuid */
+            primaryResourceId: string;
+            /** @description Oldest first. */
+            resources: components["schemas"]["AssetResource"][];
+            /** Format: uuid */
+            stackId?: string | null;
+            /** @description A tiny placeholder of the thumbnail, base64; missing until the thumbnail is made. */
+            thumbhash?: string | null;
+            /** Format: date-time */
+            trashedAt?: string | null;
+            /**
+             * Format: uuid
+             * @description Who moved it to the trash.
+             */
+            trashedBy?: string | null;
+            /** Format: int32 */
+            width?: number | null;
         };
         /** @description The camera an asset was taken with, as its metadata names it. */
         Camera: {
@@ -1122,6 +1180,28 @@ export interface components {
              */
             size: number;
         };
+        /** @description The trash of the user's libraries, most recently trashed first. */
+        TrashPage: {
+            assets: components["schemas"]["TrashedAsset"][];
+            /** @description More follow after this page. */
+            hasMore: boolean;
+        };
+        /** @description An asset in the trash. */
+        TrashedAsset: {
+            asset: components["schemas"]["AssetSummary"];
+            /**
+             * Format: int32
+             * @description Whole days until then, rounded up; 0 when it is due.
+             */
+            daysLeft: number;
+            /**
+             * Format: date-time
+             * @description When it is deleted for good, by the server's current trash setting.
+             */
+            expiresAt: string;
+            /** @description Who moved it to the trash; the contributor is told when it was someone else. */
+            trashedBy: components["schemas"]["LibraryMember"];
+        };
         /** @description Asking which files the server holds already. */
         UploadCheck: {
             /** @description 1 to 200 files. */
@@ -1217,6 +1297,7 @@ export type AssetKind = components['schemas']['AssetKind'];
 export type AssetMove = components['schemas']['AssetMove'];
 export type AssetResource = components['schemas']['AssetResource'];
 export type AssetSelection = components['schemas']['AssetSelection'];
+export type AssetSummary = components['schemas']['AssetSummary'];
 export type Camera = components['schemas']['Camera'];
 export type CaptionChange = components['schemas']['CaptionChange'];
 export type Capture = components['schemas']['Capture'];
@@ -1264,6 +1345,8 @@ export type TimelineAsset = components['schemas']['TimelineAsset'];
 export type TimelineBucket = components['schemas']['TimelineBucket'];
 export type TimelineScope = components['schemas']['TimelineScope'];
 export type TimelineStack = components['schemas']['TimelineStack'];
+export type TrashPage = components['schemas']['TrashPage'];
+export type TrashedAsset = components['schemas']['TrashedAsset'];
 export type UploadCheck = components['schemas']['UploadCheck'];
 export type UploadCheckItem = components['schemas']['UploadCheckItem'];
 export type UploadCheckResult = components['schemas']['UploadCheckResult'];
@@ -3442,6 +3525,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TimelineBucket"][];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_trash: {
+        parameters: {
+            query?: {
+                /** @description How many items to skip; none when left out. */
+                offset?: number;
+                /** @description 1 to 500; 100 when left out. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The assets in the trash of the user's libraries, most recently trashed first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashPage"];
                 };
             };
             /** @description `invalid_request` */

@@ -7,7 +7,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime, PrimitiveDateTime};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 /// The body of every error response. Clients map `error` to translated text; `message` is for logs.
@@ -740,6 +740,74 @@ pub struct UploadCheckResult {
 #[serde(rename_all = "camelCase")]
 pub struct UploadChecked {
     pub items: Vec<UploadCheckResult>,
+}
+
+/// An asset as lists and sync carry it: its files, who trashed it and its thumbhash, but no keys.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetSummary {
+    pub id: Uuid,
+    pub library_id: Uuid,
+    /// Who brought it into the library.
+    pub contributor_id: Uuid,
+    pub kind: AssetKind,
+    pub capture: Option<Capture>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+    pub camera_photo: bool,
+    pub favourite: bool,
+    pub archived: bool,
+    pub caption: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub trashed_at: Option<OffsetDateTime>,
+    /// Who moved it to the trash.
+    pub trashed_by: Option<Uuid>,
+    pub display: AssetDisplay,
+    pub primary_resource_id: Uuid,
+    pub stack_id: Option<Uuid>,
+    /// A tiny placeholder of the thumbnail, base64; missing until the thumbnail is made.
+    pub thumbhash: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// Oldest first.
+    pub resources: Vec<AssetResource>,
+}
+
+/// Which part of a list to return.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct Paging {
+    /// How many items to skip; none when left out.
+    #[serde(default)]
+    pub offset: Option<u32>,
+    /// 1 to 500; 100 when left out.
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+/// An asset in the trash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashedAsset {
+    pub asset: AssetSummary,
+    /// Who moved it to the trash; the contributor is told when it was someone else.
+    pub trashed_by: LibraryMember,
+    /// When it is deleted for good, by the server's current trash setting.
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+    /// Whole days until then, rounded up; 0 when it is due.
+    pub days_left: u16,
+}
+
+/// The trash of the user's libraries, most recently trashed first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashPage {
+    pub assets: Vec<TrashedAsset>,
+    /// More follow after this page.
+    pub has_more: bool,
 }
 
 /// A change a client asks for, under an id the client made (a UUIDv7) so that a retry is safe. Sent again with the

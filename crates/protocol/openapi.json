@@ -2818,6 +2818,78 @@
         ]
       }
     },
+    "/api/trash": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "list_trash",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many items to skip; none when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 500; 100 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The assets in the trash of the user's libraries, most recently trashed first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/uploads": {
       "post": {
         "tags": [
@@ -3780,6 +3852,137 @@
           }
         },
         "additionalProperties": false
+      },
+      "AssetSummary": {
+        "type": "object",
+        "description": "An asset as lists and sync carry it: its files, who trashed it and its thumbhash, but no keys.",
+        "required": [
+          "id",
+          "libraryId",
+          "contributorId",
+          "kind",
+          "cameraPhoto",
+          "favourite",
+          "archived",
+          "display",
+          "primaryResourceId",
+          "createdAt",
+          "resources"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "cameraPhoto": {
+            "type": "boolean"
+          },
+          "caption": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "capture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Capture"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contributorId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Who brought it into the library."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "display": {
+            "$ref": "#/components/schemas/AssetDisplay"
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "favourite": {
+            "type": "boolean"
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AssetKind"
+          },
+          "libraryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "primaryResourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetResource"
+            },
+            "description": "Oldest first."
+          },
+          "stackId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "thumbhash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A tiny placeholder of the thumbnail, base64; missing until the thumbnail is made."
+          },
+          "trashedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "trashedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who moved it to the trash."
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
       },
       "Camera": {
         "type": "object",
@@ -4958,6 +5161,56 @@
             "format": "int32",
             "description": "The stack's assets the timeline would show, this one included.",
             "minimum": 0
+          }
+        }
+      },
+      "TrashPage": {
+        "type": "object",
+        "description": "The trash of the user's libraries, most recently trashed first.",
+        "required": [
+          "assets",
+          "hasMore"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrashedAsset"
+            }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "More follow after this page."
+          }
+        }
+      },
+      "TrashedAsset": {
+        "type": "object",
+        "description": "An asset in the trash.",
+        "required": [
+          "asset",
+          "trashedBy",
+          "expiresAt",
+          "daysLeft"
+        ],
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/AssetSummary"
+          },
+          "daysLeft": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Whole days until then, rounded up; 0 when it is due.",
+            "minimum": 0
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it is deleted for good, by the server's current trash setting."
+          },
+          "trashedBy": {
+            "$ref": "#/components/schemas/LibraryMember",
+            "description": "Who moved it to the trash; the contributor is told when it was someone else."
           }
         }
       },

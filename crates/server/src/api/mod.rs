@@ -5,6 +5,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware;
 use axum::routing::{any, get};
+use elea_protocol::Paging;
 use elea_protocol::TimelineScope;
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
@@ -27,6 +28,7 @@ mod me;
 mod server;
 mod session;
 mod timeline;
+mod trash;
 mod uploads;
 mod video;
 mod web;
@@ -111,6 +113,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(uploads::resumable::offset, uploads::resumable::append_to, uploads::resumable::cancel))
         .routes(routes!(uploads::check::check))
         .routes(routes!(commands::apply))
+        .routes(routes!(trash::list))
 }
 
 /// The OpenAPI document of the API.
@@ -140,6 +143,29 @@ pub fn router(state: AppState) -> Router {
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(middleware::from_fn(log::request))
         .with_state(state)
+}
+
+/// A validated [`Paging`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Window {
+    offset: u32,
+    limit: u16,
+}
+
+impl Window {
+    const DEFAULT_LIMIT: u16 = 100;
+    const MAX_LIMIT: u16 = 500;
+
+    fn of(paging: Paging) -> Result<Self, Error> {
+        let limit = match paging.limit {
+            None => Self::DEFAULT_LIMIT,
+            Some(limit) => u16::try_from(limit)
+                .ok()
+                .filter(|limit| (1..=Self::MAX_LIMIT).contains(limit))
+                .ok_or_else(|| Error::invalid_request("limit is 1 to 500"))?,
+        };
+        Ok(Self { offset: paging.offset.unwrap_or(0), limit })
+    }
 }
 
 /// The `User-Agent` stored with a session, cut to a length that is enough to recognise a browser.

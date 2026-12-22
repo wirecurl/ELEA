@@ -1,9 +1,11 @@
 use std::collections::BTreeSet;
 
 use axum::http::StatusCode;
+use base64ct::{Base64, Encoding};
 use elea_media::MediaKind;
 use elea_protocol::{
-    Asset, AssetDisplay, AssetKind, AssetResource, Camera, Capture, CaptureSource, Coordinates, LibraryMember,
+    Asset, AssetDisplay, AssetKind, AssetResource, AssetSummary, Camera, Capture, CaptureSource, Coordinates,
+    LibraryMember,
 };
 use rusqlite::types::{ToSql, Type};
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -363,17 +365,12 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
              WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL",
             (asset.to_string(), user.to_string()),
             |row| {
-                let kind = match kind(row, 3)? {
-                    MediaKind::Image => AssetKind::Image,
-                    MediaKind::Video => AssetKind::Video,
-                };
-                let display: String = row.get(16)?;
                 let parsed = primary_metadata(row.get(20)?);
                 Ok(Asset {
                     id: asset,
                     library_id: uuid(row, 0)?,
                     contributor: LibraryMember { id: uuid(row, 1)?, name: row.get(2)? },
-                    kind,
+                    kind: asset_kind(row, 3)?,
                     capture: capture(row, 4)?,
                     camera: parsed.as_ref().and_then(|parsed| {
                         let camera = Camera {
@@ -390,19 +387,15 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                     }),
                     width: row.get(8)?,
                     height: row.get(9)?,
-                    duration_ms: row.get::<_, Option<i64>>(10)?.map(|value| unsigned(10, value)).transpose()?,
+                    duration_ms: optional_unsigned(row, 10)?,
                     camera_photo: row.get(11)?,
                     favourite: row.get(12)?,
                     archived: row.get(13)?,
                     caption: row.get(14)?,
-                    trashed_at: row.get::<_, Option<i64>>(15)?.map(|_| time(row, 15)).transpose()?,
-                    display: match display.as_str() {
-                        "processed" => AssetDisplay::Processed,
-                        "raw" => AssetDisplay::Raw,
-                        _ => return Err(super::unknown(16, &display)),
-                    },
+                    trashed_at: optional_time(row, 15)?,
+                    display: display(row, 16)?,
                     primary_resource_id: uuid(row, 17)?,
-                    stack_id: row.get::<_, Option<String>>(18)?.map(|_| uuid(row, 18)).transpose()?,
+                    stack_id: optional_uuid(row, 18)?,
                     created_at: time(row, 19)?,
                     resources: Vec::new(),
                     keys: Vec::new(),
@@ -413,12 +406,57 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
     let Some(mut found) = found else {
         return Ok(None);
     };
+    found.resources = resources_of(conn, asset)?;
+    found.keys = super::keys::own(conn, user, asset)?;
+    Ok(Some(found))
+}
+
+/// The columns of `assets a` that [`summary`] reads, in its order.
+pub const SUMMARY: &str = "a.id, a.library_id, a.contributor_id, a.kind, a.captured_local, a.captured_nanos, \
+    a.captured_offset, a.capture_source, a.width, a.height, a.duration_ms, a.camera_photo, a.favourite, a.archived, \
+    a.caption, a.trashed_at, a.trashed_by, a.display, a.primary_resource_id, a.stack_id, a.thumbhash, a.created_at";
+/// How many columns [`SUMMARY`] names; a query's further columns follow them.
+pub const SUMMARY_COLUMNS: usize = 22;
+
+/// An asset from the columns of [`SUMMARY`], without its resources; [`add_resources`] adds them.
+pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
+    Ok(AssetSummary {
+        id: uuid(row, 0)?,
+        library_id: uuid(row, 1)?,
+        contributor_id: uuid(row, 2)?,
+        kind: asset_kind(row, 3)?,
+        capture: capture(row, 4)?,
+        width: row.get(8)?,
+        height: row.get(9)?,
+        duration_ms: optional_unsigned(row, 10)?,
+        camera_photo: row.get(11)?,
+        favourite: row.get(12)?,
+        archived: row.get(13)?,
+        caption: row.get(14)?,
+        trashed_at: optional_time(row, 15)?,
+        trashed_by: optional_uuid(row, 16)?,
+        display: display(row, 17)?,
+        primary_resource_id: uuid(row, 18)?,
+        stack_id: optional_uuid(row, 19)?,
+        thumbhash: row.get::<_, Option<Vec<u8>>>(20)?.map(|bytes| Base64::encode_string(&bytes)),
+        created_at: time(row, 21)?,
+        resources: Vec::new(),
+    })
+}
+
+pub fn add_resources(conn: &Connection, asset: &mut AssetSummary) -> rusqlite::Result<()> {
+    asset.resources = resources_of(conn, asset.id)?;
+    Ok(())
+}
+
+/// The asset's resources, oldest first.
+fn resources_of(conn: &Connection, asset: Uuid) -> rusqlite::Result<Vec<AssetResource>> {
     let mut statement = conn.prepare(
         "SELECT r.id, r.role, r.blob_sha256, b.size, r.original_filename, r.mime_type, r.width, r.height, \
            r.duration_ms, r.camera_raw, r.created_at \
          FROM resources r JOIN blobs b ON b.sha256 = r.blob_sha256 WHERE r.asset_id = ?1 ORDER BY r.id",
     )?;
-    found.resources = statement
+    statement
         .query_map([asset.to_string()], |row| {
             Ok(AssetResource {
                 id: uuid(row, 0)?,
@@ -429,14 +467,40 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                 mime_type: row.get(5)?,
                 width: row.get(6)?,
                 height: row.get(7)?,
-                duration_ms: row.get::<_, Option<i64>>(8)?.map(|value| unsigned(8, value)).transpose()?,
+                duration_ms: optional_unsigned(row, 8)?,
                 camera_raw: row.get(9)?,
                 created_at: time(row, 10)?,
             })
         })?
-        .collect::<rusqlite::Result<_>>()?;
-    found.keys = super::keys::own(conn, user, asset)?;
-    Ok(Some(found))
+        .collect()
+}
+
+fn asset_kind(row: &Row<'_>, index: usize) -> rusqlite::Result<AssetKind> {
+    Ok(match kind(row, index)? {
+        MediaKind::Image => AssetKind::Image,
+        MediaKind::Video => AssetKind::Video,
+    })
+}
+
+fn display(row: &Row<'_>, index: usize) -> rusqlite::Result<AssetDisplay> {
+    let display: String = row.get(index)?;
+    match display.as_str() {
+        "processed" => Ok(AssetDisplay::Processed),
+        "raw" => Ok(AssetDisplay::Raw),
+        _ => Err(super::unknown(index, &display)),
+    }
+}
+
+fn optional_unsigned(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<u64>> {
+    row.get::<_, Option<i64>>(index)?.map(|value| unsigned(index, value)).transpose()
+}
+
+fn optional_time(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<OffsetDateTime>> {
+    row.get::<_, Option<i64>>(index)?.map(|_| time(row, index)).transpose()
+}
+
+fn optional_uuid(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Uuid>> {
+    row.get::<_, Option<String>>(index)?.map(|_| uuid(row, index)).transpose()
 }
 
 /// The parsed metadata of a primary resource; `None` without metadata or when it no longer parses.

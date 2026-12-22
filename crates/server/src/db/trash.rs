@@ -2,11 +2,13 @@
 //! the asset's rows at once and queues its files for removal (see [`super::removals`]).
 
 use axum::http::StatusCode;
+use elea_protocol::{LibraryMember, TrashedAsset};
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
+use super::assets::{SUMMARY, SUMMARY_COLUMNS};
 use super::removals::{self, Removal};
-use super::{next_seq, uuid};
+use super::{next_seq, time, uuid};
 use crate::error::Error;
 
 const DAY: i64 = 24 * 60 * 60;
@@ -94,9 +96,48 @@ pub fn delete_permanently(conn: &Connection, user: Uuid, assets: &[Uuid], now: i
     Ok(())
 }
 
+/// Up to `limit` assets in the trash of `user`'s libraries after skipping `offset`, most recently trashed first, and
+/// whether more follow.
+pub fn list(
+    conn: &Connection,
+    user: Uuid,
+    offset: u32,
+    limit: u16,
+    now: i64,
+) -> rusqlite::Result<(Vec<TrashedAsset>, bool)> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT {SUMMARY}, u.id, u.name, a.trashed_at + ?4 FROM assets a \
+         JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
+         JOIN users u ON u.id = a.trashed_by \
+         WHERE a.trashed_at IS NOT NULL AND a.primary_resource_id IS NOT NULL \
+         ORDER BY a.trashed_at DESC, a.id DESC LIMIT ?2 OFFSET ?3"
+    ))?;
+    let mut trashed = statement
+        .query_map((user.to_string(), i64::from(limit) + 1, offset, trash_days(conn)? * DAY), |row| {
+            let expires_at: i64 = row.get(SUMMARY_COLUMNS + 2)?;
+            Ok(TrashedAsset {
+                asset: super::assets::summary(row)?,
+                trashed_by: LibraryMember { id: uuid(row, SUMMARY_COLUMNS)?, name: row.get(SUMMARY_COLUMNS + 1)? },
+                expires_at: time(row, SUMMARY_COLUMNS + 2)?,
+                days_left: u16::try_from(((expires_at - now).max(0) + DAY - 1) / DAY).unwrap_or(u16::MAX),
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let has_more = trashed.len() > usize::from(limit);
+    trashed.truncate(usize::from(limit));
+    for item in &mut trashed {
+        super::assets::add_resources(conn, &mut item.asset)?;
+    }
+    Ok((trashed, has_more))
+}
+
+fn trash_days(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row("SELECT trash_days FROM settings WHERE id = 1", [], |row| row.get(0))
+}
+
 /// Purges up to `limit` assets whose time in the trash ran out and returns how many.
 pub fn purge_expired(conn: &Connection, now: i64, limit: u32) -> rusqlite::Result<usize> {
-    let days: i64 = conn.query_row("SELECT trash_days FROM settings WHERE id = 1", [], |row| row.get(0))?;
+    let days = trash_days(conn)?;
     let mut statement = conn.prepare(
         "SELECT id FROM assets WHERE trashed_at IS NOT NULL AND trashed_at <= ?1 ORDER BY trashed_at LIMIT ?2",
     )?;
