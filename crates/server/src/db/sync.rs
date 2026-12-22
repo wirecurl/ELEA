@@ -321,8 +321,9 @@ fn assets(
     Ok(())
 }
 
-/// The highest sequence number at which anything changed for `user`, 0 before anything did. It moves exactly when a
-/// sync of the user would return something new, and never for changes the user cannot see.
+/// The highest sequence number at which anything changed for `user`, 0 before anything did. It moves when a sync of the
+/// user would return something new or the invitations or duplicate suggestions they see changed, which are not synced,
+/// and never for changes the user cannot see.
 pub fn latest(conn: &Connection, user: Uuid) -> rusqlite::Result<i64> {
     // One snapshot, so a change committed between the queries cannot be half counted.
     let tx = conn.unchecked_transaction()?;
@@ -338,6 +339,16 @@ pub fn latest(conn: &Connection, user: Uuid) -> rusqlite::Result<i64> {
         };
         latest = latest.max(seq.unwrap_or(0));
     }
+    let unsynced: Option<i64> = tx
+        .query_row(
+            "SELECT max(u.invitations_seq, coalesce((SELECT max(max(l.invitations_seq, l.duplicates_seq)) \
+               FROM libraries l JOIN library_members m ON m.library_id = l.id AND m.user_id = u.id), 0)) \
+             FROM users u WHERE u.id = ?1",
+            [&user],
+            |row| row.get(0),
+        )
+        .optional()?;
+    latest = latest.max(unsynced.unwrap_or(0));
     // An asset older than the membership counts at the membership's number, which its library row covers already.
     let mut memberships = tx.prepare("SELECT library_id FROM library_members WHERE user_id = ?1")?;
     let libraries: Vec<String> = memberships.query_map([&user], |row| row.get(0))?.collect::<Result<_, _>>()?;

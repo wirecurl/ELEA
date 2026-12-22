@@ -113,8 +113,7 @@ pub(super) async fn invite(
 ) -> Result<(StatusCode, axum::Json<SharedLibraryInvitation>), Error> {
     let now = db::now();
     let invitation = state
-        .store()
-        .write(move |tx| {
+        .change(move |tx| {
             let library = db::libraries::shared_of_member(tx, auth.user)?;
             let id = db::libraries::invite(tx, library, body.user_id, auth.user, now)?;
             db::libraries::invitation_of(tx, id)?.ok_or_else(|| Error::internal("the invitation vanished"))
@@ -197,7 +196,7 @@ pub(super) async fn decline(
     auth: Auth,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, Error> {
-    state.store().write(move |tx| db::libraries::take_invitation(tx, id, auth.user)).await?;
+    state.change(move |tx| db::libraries::take_invitation(tx, id, auth.user)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

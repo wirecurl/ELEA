@@ -225,8 +225,10 @@ Clients keep a full local store and read only from it; the server is the source 
   edit: an asset in the trash refuses edits with `409 asset_trashed` until it is restored, while
   taking it out of an album, restoring and deleting it for good still work.
 - A server-sent event stream (`GET /api/events`) sends the highest sequence number at which
-  something the user sees changed, on connecting and whenever it moves; clients then pull. Changes
-  the user cannot see send nothing, so no one learns when others are active. A user has at most 8
+  something the user sees changed, on connecting and whenever it moves; clients then pull. That
+  includes invitations into the shared library, to the invitee and the members: they are not
+  mirrored, so clients fetch them again. Changes the user cannot see send nothing, so no one
+  learns when others are active. A user has at most 8
   streams open. A stream ends when its session or device is signed out or its user disabled, else
   after 15 minutes, and the client reconnects.
 
@@ -400,7 +402,8 @@ Choices made when building stage 1, with the reason for each.
   come in id order at the membership's number, newer ones from the `(library, seq, id)` index.
 - **Event streams** wake on every committed change and on every sign-out, then read the user's highest
   sequence number with the same queries sync uses, at most twice a second, and check that the stream's
-  session or device is still live.
+  session or device is still live. A change to an invitation stores its sequence number on the invitee
+  and on the library, which counts for its members.
 - **Purging** an asset, from the trash when its time is up or deleted for good, deletes its rows
   (resources, keys, album entries, what an import applied) and records its tombstone in one
   transaction, and queues its derived files and every original no resource needs any more. A job

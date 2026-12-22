@@ -156,12 +156,17 @@ pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now:
 }
 
 /// The last member, `user`, leaves the shared library: its assets move into their personal library, then the library,
-/// its invitations and every contribution rule are deleted.
+/// its invitations, which their invitees hear of, and every contribution rule are deleted.
 pub fn dissolve(conn: &Connection, library: Uuid, user: Uuid, now: i64) -> rusqlite::Result<()> {
     let mut statement = conn.prepare("SELECT id FROM assets WHERE library_id = ?1")?;
     let assets: Vec<Uuid> =
         statement.query_map([library.to_string()], |row| uuid(row, 0))?.collect::<Result<_, _>>()?;
     super::assets::move_into(conn, &assets, personal(conn, user)?, now)?;
+    conn.execute(
+        "UPDATE users SET invitations_seq = ?1 \
+         WHERE id IN (SELECT user_id FROM library_invitations WHERE library_id = ?2)",
+        (next_seq(conn)?, library.to_string()),
+    )?;
     conn.execute("DELETE FROM library_invitations WHERE library_id = ?1", [library.to_string()])?;
     conn.execute("DELETE FROM contribution_rules", [])?;
     remove_member(conn, library, user, now)?;
@@ -216,7 +221,16 @@ pub fn invite(conn: &Connection, library: Uuid, user: Uuid, invited_by: Uuid, no
     if added == 0 {
         return Err(Error::conflict("already_invited", "the user has a pending invitation"));
     }
+    invitations_changed(conn, library, user)?;
     Ok(id)
+}
+
+/// Marks the invitations of `library` and those `user` received as changed, so the members and the invitee hear of it.
+fn invitations_changed(conn: &Connection, library: Uuid, user: Uuid) -> rusqlite::Result<()> {
+    let seq = next_seq(conn)?;
+    conn.execute("UPDATE libraries SET invitations_seq = ?1 WHERE id = ?2", (seq, library.to_string()))?;
+    conn.execute("UPDATE users SET invitations_seq = ?1 WHERE id = ?2", (seq, user.to_string()))?;
+    Ok(())
 }
 
 const INVITATION: &str = "SELECT i.id, u.id, u.name, b.id, b.name, i.created_at FROM library_invitations i \
@@ -246,11 +260,14 @@ pub fn invitation_of(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<Sha
 
 /// Removes an invitation addressed to `user` and returns its library; `library_invitation_not_found` when there is none.
 pub fn take_invitation(conn: &Connection, id: Uuid, user: Uuid) -> Result<Uuid, Error> {
-    conn.query_row(
-        "DELETE FROM library_invitations WHERE id = ?1 AND user_id = ?2 RETURNING library_id",
-        (id.to_string(), user.to_string()),
-        |row| uuid(row, 0),
-    )
-    .optional()?
-    .ok_or_else(|| Error::not_found("library_invitation_not_found"))
+    let library = conn
+        .query_row(
+            "DELETE FROM library_invitations WHERE id = ?1 AND user_id = ?2 RETURNING library_id",
+            (id.to_string(), user.to_string()),
+            |row| uuid(row, 0),
+        )
+        .optional()?
+        .ok_or_else(|| Error::not_found("library_invitation_not_found"))?;
+    invitations_changed(conn, library, user)?;
+    Ok(library)
 }

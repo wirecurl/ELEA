@@ -176,7 +176,7 @@ mod tests {
     use super::STREAMS_PER_USER;
     use crate::api::assets::tests::{asset, move_to};
     use crate::api::commands::tests::command;
-    use crate::api::libraries::tests::shared_with;
+    use crate::api::libraries::tests::{answer, invite, leave, shared_with};
     use crate::testing::{PASSWORD, Session, TestApp, request};
 
     async fn open(app: &TestApp, session: &Session) -> Response<Body> {
@@ -260,6 +260,99 @@ mod tests {
         let current = app.query_i64("SELECT value FROM sequence", []).await;
 
         assert_eq!(next(&mut body).await, Some(change(current)));
+    }
+
+    /// A stream of the user, past the event it starts with.
+    async fn listen(app: &TestApp, session: &Session) -> Body {
+        let mut body = open(app, session).await.into_body();
+        assert!(next(&mut body).await.is_some());
+        body
+    }
+
+    async fn quiet(body: &mut Body) -> bool {
+        tokio::time::timeout(Duration::from_secs(1), body.frame()).await.is_err()
+    }
+
+    #[tokio::test]
+    async fn the_invitee_and_the_members_hear_of_an_invitation_and_its_answer_and_nobody_else() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let cleo = app.sign_up("cleo", false).await;
+        let dora = app.sign_up("dora", false).await;
+        shared_with(&app, &anna, &[&cleo]).await;
+        let (mut annas, mut bens, mut cleos) =
+            (listen(&app, &anna).await, listen(&app, &ben).await, listen(&app, &cleo).await);
+        let mut doras = listen(&app, &dora).await;
+        let doras_latest = app.latest(&dora).await;
+
+        let invitation = invite(&app, &anna, &ben.id).await.json()["id"].as_str().expect("id").to_owned();
+        let invited = app.query_i64("SELECT value FROM sequence", []).await;
+        for body in [&mut annas, &mut bens, &mut cleos] {
+            assert_eq!(next(body).await, Some(change(invited)));
+        }
+
+        assert_eq!(answer(&app, &ben, &invitation, "decline").await.status, StatusCode::NO_CONTENT);
+        let declined = app.query_i64("SELECT value FROM sequence", []).await;
+        for body in [&mut annas, &mut bens, &mut cleos] {
+            assert_eq!(next(body).await, Some(change(declined)));
+        }
+
+        assert!(quiet(&mut doras).await, "dora is neither invited nor a member");
+        assert_eq!(app.latest(&dora).await, doras_latest);
+    }
+
+    #[tokio::test]
+    async fn a_disabled_invitee_stops_listening_and_disabled_users_are_not_invited() {
+        let app = TestApp::new();
+        let admin = app.sign_up("admin", true).await;
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[]).await;
+        assert_eq!(invite(&app, &anna, &ben.id).await.status, StatusCode::CREATED);
+        let mut bens = listen(&app, &ben).await;
+
+        let url = format!("/api/admin/users/{}", ben.id);
+        let disabled = app.send(request(Method::PATCH, &url).session(&admin).json(&json!({ "disabled": true }))).await;
+        assert_eq!(disabled.status, StatusCode::OK);
+        assert_eq!(next(&mut bens).await, None, "the stream ends without an event");
+
+        let cleo = app.sign_up("cleo", false).await;
+        let url = format!("/api/admin/users/{}", cleo.id);
+        app.send(request(Method::PATCH, &url).session(&admin).json(&json!({ "disabled": true }))).await;
+        let seq = app.query_i64("SELECT value FROM sequence", []).await;
+        let latest = (app.latest(&anna).await, app.latest(&cleo).await);
+        let refused = invite(&app, &anna, &cleo.id).await;
+
+        assert_eq!((refused.status, refused.error()), (StatusCode::NOT_FOUND, "user_not_found".to_owned()));
+        assert_eq!(app.query_i64("SELECT value FROM sequence", []).await, seq, "a refused invitation changes nothing");
+        assert_eq!((app.latest(&anna).await, app.latest(&cleo).await), latest);
+        let reopened = app.send(request(Method::GET, "/api/events").session(&ben).empty()).await;
+        assert_eq!(reopened.status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn an_invitee_hears_that_the_library_dissolved_and_can_no_longer_decline() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[]).await;
+        let invitation = invite(&app, &anna, &ben.id).await.json()["id"].as_str().expect("id").to_owned();
+        let mut bens = listen(&app, &ben).await;
+        let before = app.latest(&ben).await;
+
+        assert_eq!(leave(&app, &anna, "everything").await.status, StatusCode::NO_CONTENT);
+        let dissolved = seq_of(&next(&mut bens).await.expect("an event"));
+        assert!(dissolved > before);
+        assert_eq!(dissolved, app.latest(&ben).await);
+
+        let declined = answer(&app, &ben, &invitation, "decline").await;
+        assert_eq!(
+            (declined.status, declined.error()),
+            (StatusCode::NOT_FOUND, "library_invitation_not_found".to_owned())
+        );
+        assert!(quiet(&mut bens).await, "a refused answer changes nothing");
+        assert_eq!(app.latest(&ben).await, dissolved);
     }
 
     #[tokio::test]
