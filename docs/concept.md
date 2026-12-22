@@ -39,6 +39,15 @@ from it.
 - **Moving back:** only the contributor can move an asset from the shared library to their
   personal library. Deleting removes it for everyone; the contributor is told and is the only one
   who can delete it from the trash for good.
+- **Notices** tell a contributor, while still a member, that others put their assets in the
+  trash; their own deletions tell them nothing. What arrives while they have a notice not yet seen
+  joins it, from any member at any time, so it reads "Ben and Cleo put 14 of your photos in the
+  trash" and the badge counts notices, not photos. Once seen, the next deletion starts a new notice.
+  Restoring takes an asset out of its notice and an empty notice goes; deleting for good keeps
+  telling of it. Each user turns each kind of notice off or on, for every client; off marks the open
+  ones seen and records nothing, and on does not catch up. Leaving drops the leaver's notices of the
+  library and dissolving all of them. Notices are account data (`/api/me/notices`), not synced;
+  seen ones are forgotten after the trash period.
 - A move of several assets happens for all of them or none; assets in the trash are not moved. An
   asset whose file the target library already holds is moved anyway and left to the duplicates
   review.
@@ -237,8 +246,8 @@ Clients keep a full local store and read only from it; the server is the source 
 - A server-sent event stream (`GET /api/events`) sends the highest sequence number at which
   something the user sees changed, on connecting and whenever it moves; clients then pull. That
   includes invitations into the shared library, to the invitee and the members, suggested
-  duplicates, to those who see them, and a user's contribution rules and album links, to that
-  user: they are not mirrored, so clients fetch them again. Changes the user cannot see send nothing, so no one
+  duplicates, to those who see them, and a user's contribution rules, album links and notices, to
+  that user: they are not mirrored, so clients fetch them again. Changes the user cannot see send nothing, so no one
   learns when others are active. A user has at most 8
   streams open. A stream ends when its session or device is signed out or its user disabled, else
   after 15 minutes, and the client reconnects.
@@ -458,8 +467,8 @@ Choices made when building stage 1, with the reason for each.
   not suggested together again. A merge that changes the capture time marks it fixed, so reading
   the files again does not undo it; a location it takes over is stored on the asset and wins over
   the GPS in the metadata, also in an export.
-- **Maintenance** is queued hourly at backlog priority: forgetting old commands and tombstones,
-  purging the trash, removing files and looking for duplicates.
+- **Maintenance** is queued hourly at backlog priority: forgetting old commands, tombstones and
+  seen notices, purging the trash, removing files and looking for duplicates.
 - **Timeline:** months by local capture date, an asset without one by when it arrived. It leaves out the trash,
   the archive and assets still missing their primary resource. A stack shows as its key photo, or its earliest shown
   asset when the key is left out. In the combined view a personal asset is left out while the shared library shows
