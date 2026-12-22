@@ -116,10 +116,10 @@ function LibraryNavigation({ isAdmin }: { isAdmin: boolean }) {
   return (
     <>
       <SidebarHeader>
-        <div className="flex h-12 items-center gap-3 px-1.5">
+        <div className="flex h-12 items-center gap-3 px-1 group-data-[collapsible=icon]:px-0">
           <span
             aria-hidden
-            className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary font-semibold text-primary-foreground"
+            className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary font-semibold text-primary-foreground"
           >
             {PRODUCT_NAME.slice(0, 1)}
           </span>
