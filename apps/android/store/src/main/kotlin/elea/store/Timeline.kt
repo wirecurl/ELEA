@@ -1,6 +1,7 @@
 package elea.store
 
 import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteStatement
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneOffset
@@ -33,6 +34,16 @@ public data class Month(
     val places: List<String>,
     val morePlaces: Int,
 )
+
+/** Which of the libraries the user sees. */
+public enum class Scope(
+    /** As the server calls it. */
+    public val key: String,
+) {
+    ALL("all"),
+    PERSONAL("personal"),
+    SHARED("shared"),
+}
 
 /**
  * Everything a timeline draws of its assets, the newest first unless it is [oldestFirst], as the store held it at one
@@ -112,47 +123,63 @@ internal fun versionOf(
 /** Places a month names; it counts the others. */
 private const val NAMED_PLACES = 2
 
+internal fun sharedLibrary(connection: SQLiteConnection): String? =
+    connection.query("SELECT id FROM libraries WHERE kind = 'shared'") { it.getText(0) }.firstOrNull()
+
+/** The condition for what [view] shows of [scope]; `?1` is the shared library, null without one, `?2` an album. */
+internal fun shownIn(
+    view: TimelineView,
+    scope: Scope,
+): String {
+    val libraries =
+        when (scope) {
+            Scope.PERSONAL -> "AND a.library_id IS NOT ?1"
+            Scope.SHARED -> "AND a.library_id = ?1"
+            Scope.ALL -> if (view.once) ONCE else ""
+        }
+    return "${view.shown} $libraries"
+}
+
+/** Shown once: a personal asset steps back while the shared library shows its file. */
+private const val ONCE =
+    """
+    AND (?1 IS NULL OR a.library_id = ?1 OR NOT EXISTS (
+        SELECT 1 FROM resources p JOIN resources r ON r.sha256 = p.sha256 JOIN assets s ON s.key = r.asset_key
+        WHERE p.id = a.primary_resource_id AND s.library_id = ?1 AND s.archived = 0 AND s.trashed = 0))
+    """
+
+/** What [TimelineRows] reads of an asset `a`; `?1` is the shared library. */
+internal const val TIMELINE_COLUMNS =
+    """
+    a.key, a.taken_at, a.width, a.height,
+    a.is_video * ${Timeline.VIDEO} + a.favourite * ${Timeline.FAVOURITE}
+        + (a.library_id IS ?1) * ${Timeline.SHARED} + a.archived * ${Timeline.ARCHIVED},
+    ifnull(a.duration_ms, -1), a.thumbhash, ifnull(a.place_id, -1)
+    """
+
+/** The timeline of a [view], of only one [place] unless that is null. */
 internal fun readTimeline(
     connection: SQLiteConnection,
     view: TimelineView,
+    scope: Scope = Scope.ALL,
+    place: Long? = null,
 ): Timeline {
-    val shared = connection.query("SELECT id FROM libraries WHERE kind = 'shared'") { it.getText(0) }.firstOrNull()
-    // Shown once: a personal asset steps back while the shared library shows its file.
-    val once =
-        """
-        AND (a.library_id = ?1 OR NOT EXISTS (
-            SELECT 1 FROM resources p JOIN resources r ON r.sha256 = p.sha256 JOIN assets s ON s.key = r.asset_key
-            WHERE p.id = a.primary_resource_id AND s.library_id = ?1 AND s.archived = 0 AND s.trashed = 0))
-        """
-    val dedupes = view.once && shared != null
     val album = view as? TimelineView.Album
     val order = if (album == null) "DESC" else "ASC"
     val sql =
         """
-        SELECT a.key, a.taken_at, a.width, a.height,
-            a.is_video * ${Timeline.VIDEO} + a.favourite * ${Timeline.FAVOURITE}
-                + (a.library_id IS ?1) * ${Timeline.SHARED} + a.archived * ${Timeline.ARCHIVED},
-            ifnull(a.duration_ms, -1), a.thumbhash, ifnull(a.place_id, -1)
-        FROM assets a WHERE ${view.shown} ${if (dedupes) once else ""}
+        SELECT $TIMELINE_COLUMNS FROM assets a
+        WHERE (?3 IS NULL OR a.place_id = ?3) AND ${shownIn(view, scope)}
         ORDER BY a.taken_at $order, a.id $order
         """
-    val capacity = connection.query("SELECT count(*) FROM assets") { it.getLong(0).toInt() }.single()
+    val capacity =
+        connection
+            .query("SELECT count(*) FROM assets WHERE ?1 IS NULL OR place_id = ?1", place) { it.getLong(0).toInt() }
+            .single()
     val rows = TimelineRows(capacity)
     connection.prepare(sql).use { row ->
-        if (album == null) row.bind(shared) else row.bind(shared, album.id)
-        while (row.step()) {
-            val width = row.getLong(2)
-            val height = row.getLong(3)
-            rows.add(
-                key = row.getLong(0),
-                takenAt = row.getLong(1),
-                ratio = if (width > 0 && height > 0) width.toFloat() / height else 1f,
-                flags = row.getLong(4).toInt(),
-                durationMs = row.getLong(5).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                thumbhash = if (row.isNull(6)) null else row.getBlob(6),
-                place = row.getLong(7),
-            )
-        }
+        row.bind(sharedLibrary(connection), album?.id, place)
+        while (row.step()) rows.add(row)
     }
     val cities = HashMap<Long, String>()
     connection.query("SELECT DISTINCT place_id, city FROM assets WHERE place_id IS NOT NULL") {
@@ -162,7 +189,7 @@ internal fun readTimeline(
 }
 
 /** Gathers the rows of a timeline, in order of time, and the months they fall into. */
-private class TimelineRows(
+internal class TimelineRows(
     capacity: Int,
 ) {
     private val keys = LongArray(capacity)
@@ -183,7 +210,22 @@ private class TimelineRows(
     private val months = ArrayList<Gathered>()
     private var lastMonth = LongRange.EMPTY
 
-    fun add(
+    /** Adds a row that begins with [TIMELINE_COLUMNS]. */
+    fun add(row: SQLiteStatement) {
+        val width = row.longOrNull(2) ?: 0
+        val height = row.longOrNull(3) ?: 0
+        add(
+            key = row.getLong(0),
+            takenAt = row.getLong(1),
+            ratio = if (width > 0 && height > 0) width.toFloat() / height else 1f,
+            flags = row.getLong(4).toInt(),
+            durationMs = row.getLong(5).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            thumbhash = if (row.isNull(6)) null else row.getBlob(6),
+            place = row.getLong(7),
+        )
+    }
+
+    private fun add(
         key: Long,
         takenAt: Long,
         ratio: Float,

@@ -158,6 +158,35 @@ class TimelineTest {
     }
 
     @Test
+    fun `a scope shows its library, a photo in both as well`() {
+        val file = "ab".repeat(32)
+        apply(asset(1, sha256 = file), asset(2, sha256 = file, library = SHARED), asset(3))
+
+        fun shown(scope: Scope) = database.scan { readTimeline(it, TimelineView.LIBRARY, scope) }.size
+        assertEquals(listOf(2, 2, 1), listOf(Scope.ALL, Scope.PERSONAL, Scope.SHARED).map(::shown))
+    }
+
+    @Test
+    fun `without a shared library its scope is empty and the personal one is everything`() {
+        Mirror(database).apply(parsed(page(libraries = listOf(library()), assets = listOf(asset(1)))), sync = 1)
+
+        fun shown(scope: Scope) = database.scan { readTimeline(it, TimelineView.LIBRARY, scope) }.size
+        assertEquals(listOf(1, 1, 0), listOf(Scope.ALL, Scope.PERSONAL, Scope.SHARED).map(::shown))
+    }
+
+    @Test
+    fun `a place shows only what was taken there`() {
+        apply(asset(1, city = "Köln"), asset(2, city = "Bonn"), asset(3), asset(4, city = "Köln", archived = true))
+
+        fun taken(city: String) =
+            database.scan { readTimeline(it, TimelineView.LIBRARY, place = placeOf(city)) }.months.map {
+                it.count to it.places
+            }
+        assertEquals(listOf(1 to listOf("Köln")), taken("Köln"))
+        assertEquals(emptyList<Any>(), taken("Aachen"))
+    }
+
+    @Test
     fun `packs what a tile draws`() {
         apply(
             asset(1, taken = "2024-05-04T00:00:00", kind = "video", durationMs = 65_000, size = 1920 to 1080),

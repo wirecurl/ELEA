@@ -61,10 +61,13 @@ internal fun asset(
      "width":${size?.first},"height":${size?.second},"durationMs":$durationMs,"stackId":${quoted(stack?.let(::id))},
      "capture":${taken?.let { """{"local":"$it","offsetSeconds":7200,"source":"offset"}""" }},
      "place":${city?.let {
-    """{"id":${it.hashCode() and 0xffff},"city":"$it","countryCode":"DE","latitude":1,"longitude":2}"""
+    """{"id":${placeOf(it)},"city":"$it","countryCode":"DE","latitude":1,"longitude":2}"""
 }},
      "resources":$resources}
     """
+
+/** The id of a place by its name. */
+internal fun placeOf(city: String) = (city.hashCode() and 0xffff).toLong()
 
 internal fun resource(
     number: Int,

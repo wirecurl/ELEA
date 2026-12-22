@@ -100,8 +100,15 @@ public class Library private constructor(
         scope.launch { send() }
     }
 
-    /** What [view] shows, and again whenever that may have changed. */
-    public fun timeline(view: TimelineView): Flow<Timeline> = following { readTimeline(it, view) }
+    /** What [view] shows of [scope], or only of the [place] with this id, and again whenever that may have changed. */
+    public fun timeline(
+        view: TimelineView,
+        scope: Scope = Scope.ALL,
+        place: Long? = null,
+    ): Flow<Timeline> = following { readTimeline(it, view, scope, place) }
+
+    /** The places of what the library shows of [scope], and again whenever they may have changed. */
+    public fun places(scope: Scope): Flow<List<PlaceSummary>> = following { readPlaces(it, scope) }
 
     /** The user's albums, the newest first, and again whenever something about them changed. */
     public fun albums(): Flow<List<Album>> = following(::readAlbums).distinctUntilChanged()
@@ -115,6 +122,13 @@ public class Library private constructor(
                 // A first sync changes the store many times a second, and a large timeline takes a while to read.
                 delay(maxOf(LEAST_PAUSE, started.elapsedNow() * 2))
             }.flowOn(Dispatchers.IO)
+
+    /** Whether the user is a member of the shared library. */
+    public val hasSharedLibrary: Flow<Boolean> =
+        revision
+            .map { database.look { connection -> sharedLibrary(connection) != null } }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
 
     /** The asset with this key, and again whenever something about it changed; null while the store has none. */
     public fun asset(key: Long): Flow<Asset?> =

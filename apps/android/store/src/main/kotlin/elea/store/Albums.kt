@@ -12,7 +12,7 @@ public data class Album(
     val cover: Cover?,
 )
 
-/** The photo that stands for an album. */
+/** The photo that stands for an album or a place. */
 public class Cover(
     public val key: Long,
     /** The bytes of its placeholder; null until the server has made its thumbnail. */
