@@ -977,6 +977,15 @@ pub struct OidcSignIn {
     pub redirect: Option<String>,
 }
 
+/// Starting to confirm the session at a provider the account is linked to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OidcConfirmationStart {
+    /// The path of the web app to go back to, such as `/app-sign-in?request=…`; the account page when left out.
+    #[serde(default)]
+    pub redirect: Option<String>,
+}
+
 /// Starting to accept an invitation with a provider: the new account's username and display name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

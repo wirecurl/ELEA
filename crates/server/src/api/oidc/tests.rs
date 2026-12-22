@@ -88,8 +88,12 @@ async fn confirm_password(app: &TestApp, session: &Session) -> TestResponse {
 }
 
 async fn start_confirmation(app: &TestApp, provider: &str, session: &Session) -> TestResponse {
+    start_confirmation_back_to(app, provider, session, &json!({})).await
+}
+
+async fn start_confirmation_back_to(app: &TestApp, provider: &str, session: &Session, body: &Value) -> TestResponse {
     let uri = format!("/api/me/oidc-identities/{provider}/confirmation");
-    app.send(request(Method::POST, &uri).session(session).empty()).await
+    app.send(request(Method::POST, &uri).session(session).json(body)).await
 }
 
 /// The browser coming back from the provider with `query`, sending `cookies`.
@@ -716,8 +720,33 @@ async fn a_confirmation_needs_the_linked_identity_this_session_and_a_fresh_sign_
 
     assert_error(&set_first_password(&setup.app, &anna).await, StatusCode::FORBIDDEN, "confirmation_required");
     let uri = format!("/api/me/oidc-identities/{}/confirmation", setup.id);
-    let response = setup.app.send(request(Method::POST, &uri).bearer(&device).empty()).await;
+    let response = setup.app.send(request(Method::POST, &uri).bearer(&device).json(&json!({}))).await;
     assert_error(&response, StatusCode::FORBIDDEN, "session_required");
+}
+
+#[tokio::test]
+async fn a_confirmation_goes_back_to_the_page_it_came_from() {
+    let setup = setup().await;
+    link(&setup, &setup.anna, "anna-at-provider").await;
+    let anna = unconfirmed_session(&setup).await;
+    let back = json!({ "redirect": "/app-sign-in?request=abc" });
+
+    let flow = started(&start_confirmation_back_to(&setup.app, &setup.id, &anna, &back).await);
+    let response = come_back(&setup, &flow, "ben-at-provider", &anna.cookie).await;
+    assert_eq!(location(&response), "/app-sign-in?request=abc&oidcError=oidc_identity_mismatch");
+
+    let flow = started(&start_confirmation_back_to(&setup.app, &setup.id, &anna, &back).await);
+    let mut claims = setup.provider.claims("anna-at-provider", &flow.nonce());
+    claims["auth_time"] = json!(now());
+    setup.provider.issue(&setup.provider.key.sign(&claims));
+    let cookies = format!("{}; {}", flow.cookie, anna.cookie);
+    let response = callback(&setup.app, &format!("state={}&code=c", flow.state()), &cookies).await;
+    assert_eq!(location(&response), "/app-sign-in?request=abc&oidc=confirmed");
+
+    for redirect in ["https://evil.example/", "//evil.example", "/api/me"] {
+        let response = start_confirmation_back_to(&setup.app, &setup.id, &anna, &json!({ "redirect": redirect })).await;
+        assert_error(&response, StatusCode::BAD_REQUEST, "invalid_request");
+    }
 }
 
 #[tokio::test]

@@ -10,7 +10,10 @@ use std::time::Instant;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use elea_protocol::{ErrorBody, OidcAuthorization, OidcInvitationAccept, OidcProviderName, OidcSignIn, SignInMethods};
+use elea_protocol::{
+    ErrorBody, OidcAuthorization, OidcConfirmationStart, OidcInvitationAccept, OidcProviderName, OidcSignIn,
+    SignInMethods,
+};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -131,13 +134,14 @@ pub(super) async fn start_link(
     tag = "account",
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "A provider the account is linked to")),
+    request_body = OidcConfirmationStart,
     responses(
         (status = OK, description = "Open the URL to sign in again at the provider; when it sends the browser back with \
           the identity linked to the account, this session may add a passkey, link an identity or set a first password \
           for five minutes",
           body = OidcAuthorization),
-        (status = BAD_REQUEST, description = "`oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported`",
-          body = ErrorBody),
+        (status = BAD_REQUEST, description = "`invalid_request`, `oidc_issuer_blocked`, `oidc_issuer_mismatch` or \
+          `oidc_unsupported`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`, or `session_required`: apps confirm with the password",
           body = ErrorBody),
@@ -151,13 +155,15 @@ pub(super) async fn start_confirmation(
     State(state): State<AppState>,
     auth: Auth,
     Path(id): Path<Uuid>,
+    Json(body): Json<OidcConfirmationStart>,
 ) -> Result<WithCookie<axum::Json<OidcAuthorization>>, Error> {
     let session = web_session(&auth)?;
+    let redirect = body.redirect.map(|redirect| redirect_path(&redirect)).transpose()?;
     let user = auth.user;
     if !state.store().read(move |conn| Ok::<_, Error>(db::oidc::is_linked(conn, user, id)?)).await? {
         return Err(identity_not_found());
     }
-    start(&state, id, Purpose::Confirm { user, session }).await
+    start(&state, id, Purpose::Confirm { user, session, redirect }).await
 }
 
 /// The web session of the request: flows at a provider run in a browser.
@@ -244,6 +250,19 @@ fn redirect_path(value: &str) -> Result<String, Error> {
     if valid { Ok(value.to_owned()) } else { Err(Error::invalid_request("the redirect must be a path of the web app")) }
 }
 
+/// `path`, a path of the web app, with the query parameter `name` added.
+fn with_parameter(path: &str, name: &str, value: &str) -> String {
+    let base = url::Url::parse("http://web.app").and_then(|base| base.join(path));
+    match base {
+        Ok(mut url) => {
+            url.query_pairs_mut().append_pair(name, value);
+            url[url::Position::BeforePath..].to_owned()
+        }
+        // Paths come from `redirect_path` or are fixed, so they always join.
+        Err(error) => unreachable!("not a path of the web app: {error}"),
+    }
+}
+
 fn flow_cookie(value: &str, max_age: u64, public_url: &PublicUrl) -> HeaderValue {
     let secure = if public_url.is_secure() { "; Secure" } else { "" };
     let cookie = format!(
@@ -309,7 +328,9 @@ pub(super) async fn callback(
             response
         }
         Ok(Landing::Linked) => see_other("/account?oidc=linked"),
-        Ok(Landing::Confirmed) => see_other("/account?oidc=confirmed"),
+        Ok(Landing::Confirmed { redirect }) => {
+            see_other(&with_parameter(redirect.as_deref().unwrap_or("/account"), "oidc", "confirmed"))
+        }
         Err(error) => {
             let code = match &error {
                 Error::Client { code, message, .. } => {
@@ -344,7 +365,7 @@ fn see_other(location: &str) -> Response {
 enum Landing {
     SignedIn { redirect: Option<String>, session: Token },
     Linked,
-    Confirmed,
+    Confirmed { redirect: Option<String> },
 }
 
 /// The page that shows why a flow failed.
@@ -353,6 +374,10 @@ enum Back {
         redirect: Option<String>,
     },
     Account,
+    /// The page a confirmation came from.
+    Confirmation {
+        redirect: Option<String>,
+    },
     /// The invitation page, with the form filled in again.
     Invitation {
         token: Token,
@@ -365,7 +390,8 @@ impl Back {
     fn of(purpose: &Purpose) -> Self {
         match purpose {
             Purpose::SignIn { redirect } => Self::SignIn { redirect: redirect.clone() },
-            Purpose::Link { .. } | Purpose::Confirm { .. } => Self::Account,
+            Purpose::Link { .. } => Self::Account,
+            Purpose::Confirm { redirect, .. } => Self::Confirmation { redirect: redirect.clone() },
             Purpose::Invitation { token, username, name } => {
                 Self::Invitation { token: token.clone(), username: username.clone(), name: name.clone() }
             }
@@ -381,6 +407,9 @@ impl Back {
             }
             Self::SignIn { redirect: None } => format!("/sign-in?{}", query(&[("oidcError", code)])),
             Self::Account => format!("/account?{}", query(&[("oidcError", code)])),
+            Self::Confirmation { redirect } => {
+                with_parameter(redirect.as_deref().unwrap_or("/account"), "oidcError", code)
+            }
             Self::Invitation { token, username, name } => format!(
                 "/invite/{}?{}",
                 token.as_str(),
@@ -477,7 +506,8 @@ async fn complete(state: &AppState, headers: &HeaderMap, answer: Answer, flow: &
                 .await?;
             Ok(Landing::SignedIn { redirect: None, session })
         }
-        &Purpose::Confirm { user, session } => {
+        Purpose::Confirm { user, session, redirect } => {
+            let (user, session) = (*user, *session);
             let current = auth::session_cookie(headers).map(|token| token.hash());
             state
                 .store()
@@ -494,7 +524,7 @@ async fn complete(state: &AppState, headers: &HeaderMap, answer: Answer, flow: &
                 })
                 .await?;
             state.confirmations().confirm(session, Instant::now());
-            Ok(Landing::Confirmed)
+            Ok(Landing::Confirmed { redirect: redirect.clone() })
         }
     }
 }

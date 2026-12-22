@@ -2036,6 +2036,11 @@ export interface components {
         OidcAuthorization: {
             url: string;
         };
+        /** @description Starting to confirm the session at a provider the account is linked to. */
+        OidcConfirmationStart: {
+            /** @description The path of the web app to go back to, such as `/app-sign-in?request=…`; the account page when left out. */
+            redirect?: string | null;
+        };
         /** @description An identity at a provider that signs in as the user. */
         OidcIdentity: {
             /** Format: date-time */
@@ -2764,6 +2769,7 @@ export type NoticePage = components['schemas']['NoticePage'];
 export type NoticeSettings = components['schemas']['NoticeSettings'];
 export type NoticesSeen = components['schemas']['NoticesSeen'];
 export type OidcAuthorization = components['schemas']['OidcAuthorization'];
+export type OidcConfirmationStart = components['schemas']['OidcConfirmationStart'];
 export type OidcIdentity = components['schemas']['OidcIdentity'];
 export type OidcInvitationAccept = components['schemas']['OidcInvitationAccept'];
 export type OidcProvider = components['schemas']['OidcProvider'];
@@ -6623,7 +6629,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OidcConfirmationStart"];
+            };
+        };
         responses: {
             /** @description Open the URL to sign in again at the provider; when it sends the browser back with the identity linked to the account, this session may add a passkey, link an identity or set a first password for five minutes */
             200: {
@@ -6634,7 +6644,7 @@ export interface operations {
                     "application/json": components["schemas"]["OidcAuthorization"];
                 };
             };
-            /** @description `oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported` */
+            /** @description `invalid_request`, `oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported` */
             400: {
                 headers: {
                     [name: string]: unknown;

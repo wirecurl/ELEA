@@ -26,8 +26,8 @@ pub enum Purpose {
     /// Accept the invitation with `token` as a new account with the identity and no password.
     Invitation { token: Token, username: String, name: String },
     /// Confirm the web session of `user` that started the flow: the person signed in again with the identity linked
-    /// to the account.
-    Confirm { user: Uuid, session: Uuid },
+    /// to the account. Then open `redirect`, a path of the web app, or the account page.
+    Confirm { user: Uuid, session: Uuid, redirect: Option<String> },
 }
 
 impl Purpose {

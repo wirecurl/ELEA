@@ -4921,6 +4921,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OidcConfirmationStart"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Open the URL to sign in again at the provider; when it sends the browser back with the identity linked to the account, this session may add a passkey, link an identity or set a first password for five minutes",
@@ -4933,7 +4943,7 @@
             }
           },
           "400": {
-            "description": "`oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported`",
+            "description": "`invalid_request`, `oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported`",
             "content": {
               "application/json": {
                 "schema": {
@@ -9427,6 +9437,20 @@
             "type": "string"
           }
         }
+      },
+      "OidcConfirmationStart": {
+        "type": "object",
+        "description": "Starting to confirm the session at a provider the account is linked to.",
+        "properties": {
+          "redirect": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path of the web app to go back to, such as `/app-sign-in?request=…`; the account page when left out."
+          }
+        },
+        "additionalProperties": false
       },
       "OidcIdentity": {
         "type": "object",

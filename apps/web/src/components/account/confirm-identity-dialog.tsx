@@ -71,7 +71,7 @@ export function ConfirmIdentityDialog({
     },
   })
   const reauthenticate = useMutation({
-    mutationFn: (provider: OidcProviderName) => startOidcConfirmation(provider.id),
+    mutationFn: (provider: OidcProviderName) => startOidcConfirmation(provider.id, {}),
     onSuccess: ({ url }) => window.location.assign(url),
   })
   const withPasskey = useMutation({
