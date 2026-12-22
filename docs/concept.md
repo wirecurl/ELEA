@@ -21,7 +21,8 @@ The data model starts from ownership, because everything else (sharing, sync, de
 from it.
 
 - Every user has a **personal library**. A server has at most one **shared library**; its members
-  are some or all of the users.
+  are some or all of the users. Any user creates it while there is none and is its first member;
+  members invite other users, who join only by accepting; any member renames it.
 - An asset is in exactly one library at a time. Moving it changes that library, never copies it.
   The asset remembers its **contributor**, the user who brought it in.
 - In the shared library every member may edit, favourite, caption, add to albums and delete.
@@ -29,15 +30,23 @@ from it.
 - **Contributing:** per user a set of rules applied as assets arrive: everything, or everything
   taken from a start date, each optionally limited to camera photos. Without a rule nothing is
   shared automatically; manual moves work in both directions at any time. Rules by person in the
-  photo follow once faces exist.
+  photo follow once faces exist. Only members set rules, and a rule is checked once, when an asset
+  arrives: it matches when it has no start date or the asset's local capture date is on or after
+  it, and, if camera-only, the asset is a camera photo.
 - **Camera photos** are those the device reports as taken with its camera (not a screenshot, saved
   image or download). Without a report from the device, an asset counts as a camera photo when its
   metadata names a camera.
 - **Moving back:** only the contributor can move an asset from the shared library to their
   personal library. Deleting removes it for everyone; the contributor is told and is the only one
   who can delete it from the trash for good.
+- A move of several assets happens for all of them or none; assets in the trash are not moved. An
+  asset whose file the target library already holds is moved anyway and left to the duplicates
+  review.
 - **Leaving:** a member who leaves chooses to keep a copy of everything or only of what they
-  contributed. Copies share the stored original; only the metadata is duplicated.
+  contributed. Copies share the stored original; only the metadata is duplicated. The copies are
+  the leaver's contributions, leave out what is in the trash and take over the leaver's own keys.
+  The leaver's contribution rules end. When the last member leaves, every asset of the shared
+  library moves into their personal library, and the library, its invitations and all rules go.
 - Clients show both libraries together by default, with a switch for one of them, as Apple Photos
   does.
 - **Trash:** deleted assets stay in their library's trash for 30 days, configurable per server.
@@ -58,7 +67,18 @@ choice above is ours.
   stored once, however many assets or libraries refer to them.
 - **Capture time** is stored as local wall-clock time plus the UTC offset when the file has one.
   Without an offset, the time zone is looked up from the GPS position; without a position the
-  time stays local and is marked as such. The desktop store already sorts by local time.
+  time stays local and is marked as such. Without any time in the file, the device's creation time
+  of the file stands in, in UTC, marked as coming from the client. The desktop store already sorts
+  by local time.
+- **Roles** of resources follow `PHAssetResourceType`: `photo`, `video`, `audio`,
+  `alternatePhoto` (the RAW of a pair), `fullSizePhoto` and `fullSizeVideo` (edits),
+  `pairedVideo` and `fullSizePairedVideo` (Live Photo), `adjustmentData`, the three
+  `adjustmentBase…` roles and `photoProxy`, plus `sidecar` for metadata files. Cameras, the desktop
+  and Immich send `photo` or `video`; a file in any other role needs a key to find its asset.
+- The **primary resource** is the asset's photo, else its video; a processed photo comes before a
+  RAW, else the earliest. An asset is visible once its primary resource is there.
+- An asset **shows** its RAW when the user chose so, else its newest edit, else its newest
+  processed original, else its primary resource. Thumbnails and previews are made from that file.
 - Metadata read from the files (EXIF, QuickTime, XMP) is kept raw next to the parsed fields, so a
   better parser later can rerun without the originals leaving the disk.
 
@@ -72,12 +92,18 @@ holds for every way in: phone, folder import on the desktop, the Immich import.
   resources. iOS already delivers them grouped; everything else is matched on arrival.
 - Camera files are paired by camera body (serial number or model), capture time including
   subseconds and, where present, image number or unique id, never by filename alone: the JPEG may
-  arrive from the phone over the camera's Wi-Fi and the RAW days later from the desktop.
+  arrive from the phone over the camera's Wi-Fi and the RAW days later from the desktop. A RAW
+  pairs with a processed file of the same make and model taken at the same second and subsecond,
+  among the uploader's own assets they still see, when the subseconds are not zero or image
+  number or unique id agree, and no serial, image number or unique id differs. It takes exactly
+  one such asset still missing that half; otherwise the file becomes an asset of its own. A Live
+  Photo's photo and video pair by their content identifier the same way.
 - A pair shows the processed image (JPEG or HEIC) by default, with a RAW badge. The user can switch
   the asset to show the RAW and export either file.
 - **Stacks** are separate exposures that belong together: bursts and exposure brackets. Each stays
   its own asset; the stack is shown as one with its key photo and opens to the rest. Bursts are
-  stacked automatically from the burst id the camera writes.
+  stacked automatically from the burst id the camera writes, per library. The key photo is the
+  earliest, since the metadata read does not tell which one the camera picked.
 - A RAW and a JPEG that are two assets in Immich become one asset on import, by the same matching.
 
 ### Duplicates
@@ -92,7 +118,8 @@ without the user unless no information can be lost.
    iCloud identifier that stays the same across a person's Apple devices, and the Immich id. A known
    key with new bytes (an edit, a newer rendition) adds a resource to the existing asset. A phone
    skips an upload only on proof, a known key or a known hash, never because something looks
-   similar.
+   similar. A key of an asset the uploader cannot see is ignored, so it never reveals another
+   user's asset, and a client is shown only its user's own keys.
 3. **The same photo in a different file** (recompressed by a messenger, exported with changed
    metadata, HEIC and its compatible JPEG, a Google Takeout copy) is found by a perceptual hash of
    the pixels together with capture time and aspect ratio; videos by duration and frame hashes.
@@ -151,6 +178,9 @@ cases, false positives first: bursts, brackets and near-identical shots must nev
 - On import the server applies the uploader's contribution rules, extracts metadata and queues
   thumbnails. The asset is visible to the uploader as soon as it is stored, with a placeholder
   until its thumbnail exists.
+- Every way in ends in the same import, which finds a file's asset in this order: by key, by
+  identical bytes in an asset the uploader sees, by pairing, else it makes a new asset in the
+  library the uploader's rules choose.
 
 ## Sync
 
@@ -249,7 +279,23 @@ Choices made when building stage 1, with the reason for each.
   returns only their small embedded preview. The server is cross-compiled for arm64 rather than
   built under emulation.
 - **Derived files:** thumbnails fit 512 px, previews 2048 px, both JPEG, which every client decodes
-  fastest. Transcodes are H.264 and AAC in MP4, at most 1080p.
+  fastest. Transcodes are H.264 and AAC in MP4, at most 1080p. They live at
+  `assets/<last two hex digits of the asset id>/<asset id>/`. A missing one is queued again when a
+  client asks for it.
+- **Storage:** an incoming file is staged in `tmp/` beside the originals, hashed while it streams
+  and `fsync`ed; `tmp/` is emptied at start-up. Moving into place never replaces a file, and every
+  decision of an import runs in the one write transaction, so two uploads of the same file at
+  once make one blob and one asset.
+- **Jobs:** rows in a table with kind, typed payload, priority and attempts; the same work is queued
+  once. Uploads come first, the backlog (the copies a leaving member keeps) after; backlog work a
+  client waits for moves up. A failed job is retried after 30 seconds, four times as long each
+  time, and fails for good after five attempts. Jobs running at a crash or shutdown run again; a
+  shutdown gives running jobs five seconds.
+- **Tombstones:** an asset that leaves a library records the library and the sequence number, and
+  so does a member who leaves.
+- **Originals** are served as stored, with ranges, cached for good. Only photos, videos and audio
+  keep their media type; anything else is plain bytes, and a sandboxing content security policy
+  keeps a file from running as a page of the server.
 - **Perceptual hash:** a 64-bit DCT hash of a 32 x 32 greyscale rendering; time zones from GPS
   through an offline boundary dataset.
 - **Media:** metadata is read with `exiftool -json -n -G1 -a`, and that object is the raw metadata
