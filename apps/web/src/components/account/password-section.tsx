@@ -3,6 +3,7 @@ import { CircleAlertIcon } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { toast } from 'sonner'
 
+import { ConfirmIdentityDialog } from '@/components/account/confirm-identity-dialog'
 import { Section } from '@/components/section'
 import { TextField } from '@/components/text-field'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -40,6 +41,7 @@ export function PasswordSection({ username }: { username: string }) {
   const hasPassword = methods.data?.password !== false
   const [input, setInput] = useState(EMPTY)
   const [errors, setErrors] = useState<PasswordChangeErrors>({})
+  const [confirming, setConfirming] = useState(false)
 
   const mutation = useMutation({
     mutationFn: changePassword,
@@ -49,6 +51,7 @@ export function PasswordSection({ username }: { username: string }) {
       await queryClient.invalidateQueries({ queryKey: signInMethodsQuery.queryKey })
     },
     onError: (error) => {
+      if (isApiError(error, 'confirmation_required')) setConfirming(true)
       const field = fieldOf(error)
       if (field !== undefined) setErrors({ [field]: errorMessage(error) })
     },
@@ -63,14 +66,19 @@ export function PasswordSection({ username }: { username: string }) {
       setInput((current) => ({ ...current, [key]: event.target.value })),
   })
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
+  const send = () => {
     const result = validatePasswordChange(input, hasPassword)
     setErrors(result.errors ?? {})
     if (result.request) mutation.mutate(result.request)
   }
 
-  const formError = mutation.isError && fieldOf(mutation.error) === undefined
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    send()
+  }
+
+  const formError =
+    mutation.isError && fieldOf(mutation.error) === undefined && !isApiError(mutation.error, 'confirmation_required')
 
   return (
     <Section
@@ -110,6 +118,16 @@ export function PasswordSection({ username }: { username: string }) {
           </form>
         </CardContent>
       </Card>
+      <ConfirmIdentityDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        username={username}
+        reason={m.confirm_reason_password()}
+        onConfirmed={() => {
+          setConfirming(false)
+          send()
+        }}
+      />
     </Section>
   )
 }

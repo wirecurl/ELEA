@@ -74,6 +74,10 @@ export const signInMethodsQuery = queryOptions({
 /** Answers with the provider's address; the identity is linked when the browser comes back. */
 export const startOidcLink = (id: string) => request('post', '/api/me/oidc-identities/{id}', { params: { id } })
 
+/** Signing in again at a provider the account is linked to, which confirms this session for a few minutes. */
+export const startOidcConfirmation = (id: string) =>
+  request('post', '/api/me/oidc-identities/{id}/confirmation', { params: { id } })
+
 /** Refused when it is the account's last way to sign in. */
 export const unlinkOidcIdentity = (id: string) => request('delete', '/api/me/oidc-identities/{id}', { params: { id } })
 

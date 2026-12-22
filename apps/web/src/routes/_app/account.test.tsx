@@ -326,9 +326,9 @@ describe('passkeys', () => {
 
     await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText(m.passkeys_confirm_title())).toBeTruthy()
+    expect(within(dialog).getByText(m.confirm_title())).toBeTruthy()
     await user.type(within(dialog).getByLabelText(m.field_password()), 'correct horse')
-    await user.click(within(dialog).getByRole('button', { name: m.passkeys_confirm_submit() }))
+    await user.click(within(dialog).getByRole('button', { name: m.confirm_submit() }))
 
     expect(await screen.findByText(m.passkeys_added({ name: added.name }))).toBeTruthy()
     expect(await screen.findByText(added.name)).toBeTruthy()
@@ -356,11 +356,11 @@ describe('passkeys', () => {
 
     await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))
     const dialog = await screen.findByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: m.passkeys_confirm_submit() }))
+    await user.click(within(dialog).getByRole('button', { name: m.confirm_submit() }))
     expect(within(dialog).getByText(m.sign_in_password_missing())).toBeTruthy()
 
     await user.type(within(dialog).getByLabelText(m.field_password()), 'wrong')
-    await user.click(within(dialog).getByRole('button', { name: m.passkeys_confirm_submit() }))
+    await user.click(within(dialog).getByRole('button', { name: m.confirm_submit() }))
 
     expect(await within(dialog).findByText(m.error_wrong_password())).toBeTruthy()
     expect(within(dialog).getByLabelText(m.field_password()).getAttribute('aria-invalid')).toBe('true')

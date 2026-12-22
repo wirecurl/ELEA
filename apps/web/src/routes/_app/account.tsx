@@ -13,8 +13,8 @@ import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/account')({
   staticData: { title: m.nav_account },
-  validateSearch: (search): { oidc?: 'linked'; oidcError?: string } => ({
-    oidc: search.oidc === 'linked' ? 'linked' : undefined,
+  validateSearch: (search): { oidc?: 'linked' | 'confirmed'; oidcError?: string } => ({
+    oidc: search.oidc === 'linked' || search.oidc === 'confirmed' ? search.oidc : undefined,
     oidcError: errorCode(search.oidcError),
   }),
   component: Account,
@@ -27,7 +27,7 @@ function Account() {
       <SharedLibrarySection />
       <PasswordSection username={me.username} />
       <PasskeySection username={me.username} />
-      <OidcSection />
+      <OidcSection username={me.username} />
       <DevicesSection />
     </SectionPage>
   )

@@ -4,6 +4,7 @@ import { CircleAlertIcon, LinkIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
+import { ConfirmIdentityDialog } from '@/components/account/confirm-identity-dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { LoadError } from '@/components/load-error'
 import { Section } from '@/components/section'
@@ -26,10 +27,11 @@ interface Row {
 }
 
 /**
- * The providers the user may connect their account to, and the ones it is connected to. A connection comes back to
- * the account page with its outcome in the URL, which is shown once and then taken out.
+ * The providers the user may connect their account to, and the ones it is connected to. A connection, or signing in
+ * again to confirm it is them, comes back to the account page with its outcome in the URL, which is shown once and
+ * then taken out. `username` lets password managers fill the confirmation.
  */
-export function OidcSection() {
+export function OidcSection({ username }: { username: string }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const { oidc, oidcError } = useSearch({ from: '/_app/account' })
@@ -38,16 +40,21 @@ export function OidcSection() {
     if (oidc === undefined && oidcError === undefined) return
     // The id keeps a second run of this effect from showing the toast twice.
     if (oidc === 'linked') toast.success(m.oidc_account_linked(), { id: 'oidc-linked' })
+    if (oidc === 'confirmed') toast.success(m.oidc_account_confirmed(), { id: 'oidc-confirmed' })
     void navigate({ to: '/account', search: {}, replace: true })
   }, [oidc, oidcError, navigate])
   const providers = useQuery(oidcSignInProvidersQuery)
   const methods = useQuery(signInMethodsQuery)
   const [unlinking, setUnlinking] = useState<Row>()
   const [confirming, setConfirming] = useState(false)
+  const [confirmingLink, setConfirmingLink] = useState<Row>()
 
   const link = useMutation({
     mutationFn: (row: Row) => startOidcLink(row.id),
     onSuccess: ({ url }) => window.location.assign(url),
+    onError: (error, row) => {
+      if (isApiError(error, 'confirmation_required')) setConfirmingLink(row)
+    },
   })
 
   const unlink = useMutation({
@@ -78,7 +85,8 @@ export function OidcSection() {
   ]
 
   if (providers.isSuccess && methods.isSuccess && rows.length === 0) return null
-  const error = link.isError ? errorMessage(link.error) : failure !== undefined ? codeMessage(failure) : undefined
+  const linkFailed = link.isError && !isApiError(link.error, 'confirmation_required')
+  const error = linkFailed ? errorMessage(link.error) : failure !== undefined ? codeMessage(failure) : undefined
   return (
     <Section title={m.oidc_account_title()} description={m.oidc_account_description()}>
       {error !== undefined && (
@@ -149,6 +157,18 @@ export function OidcSection() {
             destructive: true,
           }
         }
+      />
+      <ConfirmIdentityDialog
+        open={confirmingLink !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setConfirmingLink(undefined)
+        }}
+        username={username}
+        reason={m.confirm_reason_link({ name: confirmingLink?.name ?? '' })}
+        onConfirmed={() => {
+          if (confirmingLink !== undefined) link.mutate(confirmingLink)
+          setConfirmingLink(undefined)
+        }}
       />
     </Section>
   )

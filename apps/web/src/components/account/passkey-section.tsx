@@ -1,24 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleAlertIcon, EllipsisIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 
+import { ConfirmIdentityDialog } from '@/components/account/confirm-identity-dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { LoadError } from '@/components/load-error'
 import { NameDialog } from '@/components/name-dialog'
 import { Section } from '@/components/section'
-import { TextField } from '@/components/text-field'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item'
@@ -26,7 +17,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { isApiError } from '@/lib/api/client'
 import {
-  confirmPassword,
   deletePasskey,
   passkeysQuery,
   registerPasskey,
@@ -35,7 +25,6 @@ import {
   signInMethodsQuery,
   startPasskeyRegistration,
 } from '@/lib/api/endpoints'
-import { errorMessage } from '@/lib/api/errors'
 import type { Passkey } from '@/lib/api/schema.gen'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { createPasskey, defaultPasskeyName, passkeyFailure, passkeysSupported } from '@/lib/passkeys'
@@ -118,10 +107,11 @@ function Passkeys({ username }: { username: string }) {
           {full && <p className="text-sm text-muted-foreground">{m.passkeys_limit()}</p>}
         </>
       )}
-      <ConfirmPasswordDialog
+      <ConfirmIdentityDialog
         open={confirming}
         onOpenChange={setConfirming}
         username={username}
+        reason={m.confirm_reason_passkey()}
         onConfirmed={() => {
           setConfirming(false)
           add.mutate()
@@ -219,92 +209,5 @@ function PasskeyItem({ passkey }: { passkey: Passkey }) {
         }}
       />
     </Item>
-  )
-}
-
-/** Asks for the password before a passkey is added; the server then allows adding for a few minutes. */
-function ConfirmPasswordDialog({
-  open,
-  onOpenChange,
-  username,
-  onConfirmed,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  username: string
-  onConfirmed: () => void
-}) {
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState<string>()
-  const confirm = useMutation({
-    mutationFn: confirmPassword,
-    onSuccess: () => {
-      setPassword('')
-      onConfirmed()
-    },
-    onError: (failure) => {
-      if (isApiError(failure, 'wrong_password')) setError(errorMessage(failure))
-    },
-  })
-  const formError = confirm.isError && !isApiError(confirm.error, 'wrong_password')
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const missing = password === '' ? m.sign_in_password_missing() : undefined
-    setError(missing)
-    if (missing === undefined) confirm.mutate(password)
-  }
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (confirm.isPending) return
-        if (!next) {
-          setPassword('')
-          setError(undefined)
-          confirm.reset()
-        }
-        onOpenChange(next)
-      }}
-    >
-      <DialogContent>
-        <form noValidate onSubmit={submit} className="flex flex-col gap-6">
-          <DialogHeader>
-            <DialogTitle>{m.passkeys_confirm_title()}</DialogTitle>
-            <DialogDescription>{m.passkeys_confirm_description()}</DialogDescription>
-          </DialogHeader>
-          {formError && (
-            <Alert variant="destructive">
-              <CircleAlertIcon />
-              <AlertDescription>{errorMessage(confirm.error)}</AlertDescription>
-            </Alert>
-          )}
-          <input type="text" name="username" autoComplete="username" value={username} hidden readOnly />
-          <TextField
-            label={m.field_password()}
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            autoFocus
-            value={password}
-            error={error}
-            onChange={(event) => {
-              setPassword(event.target.value)
-              setError(undefined)
-            }}
-          />
-          <DialogFooter>
-            <DialogClose render={<Button variant="outline" disabled={confirm.isPending} />}>
-              {m.ui_cancel()}
-            </DialogClose>
-            <Button type="submit" disabled={confirm.isPending}>
-              {confirm.isPending && <Spinner data-icon="inline-start" />}
-              {m.passkeys_confirm_submit()}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   )
 }

@@ -110,6 +110,58 @@ describe('sign-in providers on the account page', () => {
     expect(screen.getByText(m.error_oidc_identity_taken())).toBeTruthy()
   })
 
+  it('asks to confirm before connecting, then connects', async () => {
+    let confirmed = false
+    const { calls, assign, user } = await openAccount('/account', {
+      [`POST /api/me/oidc-identities/${POCKET}`]: () =>
+        confirmed ? json(200, { url: 'https://pocket.example.org/authorize' }) : apiError(403, 'confirmation_required'),
+      'POST /api/me/confirmation': () => {
+        confirmed = true
+        return empty()
+      },
+    })
+
+    await user.click(within(await row('Pocket ID')).getByRole('button', { name: m.oidc_account_connect() }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(m.confirm_reason_link({ name: 'Pocket ID' }))).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: m.confirm_with_provider({ name: 'Authentik' }) })).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: m.confirm_with_provider({ name: 'Pocket ID' }) })).toBeNull()
+    await user.type(within(dialog).getByLabelText(m.field_password()), 'correct horse')
+    await user.click(within(dialog).getByRole('button', { name: m.confirm_submit() }))
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('https://pocket.example.org/authorize'))
+    expect(calls.find((call) => call.path === '/api/me/confirmation')?.body).toEqual({ password: 'correct horse' })
+    expect(screen.queryByText(m.error_confirmation_required())).toBeNull()
+  })
+
+  it('confirms by signing in again at a connected provider', async () => {
+    const { calls, assign, user } = await openAccount('/account', {
+      [`POST /api/me/oidc-identities/${POCKET}`]: () => apiError(403, 'confirmation_required'),
+      [`POST /api/me/oidc-identities/${AUTHENTIK}/confirmation`]: () =>
+        json(200, { url: 'https://authentik.example.org/authorize?prompt=login' }),
+    })
+
+    await user.click(within(await row('Pocket ID')).getByRole('button', { name: m.oidc_account_connect() }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: m.confirm_with_provider({ name: 'Authentik' }) }))
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('https://authentik.example.org/authorize?prompt=login'))
+    expect(calls.some((call) => call.path === '/api/me/confirmation')).toBe(false)
+  })
+
+  it('says once that the confirmation worked', async () => {
+    const { router } = await openAccount('/account?oidc=confirmed')
+
+    expect(await screen.findByText(m.oidc_account_confirmed())).toBeTruthy()
+    await waitFor(() => expect(router.state.location.search).toEqual({}))
+  })
+
+  it('says why a confirmation failed', async () => {
+    await openAccount('/account?oidcError=oidc_identity_mismatch')
+
+    expect(await screen.findByText(m.error_oidc_identity_mismatch())).toBeTruthy()
+  })
+
   it('shows nothing when no provider is set up and nothing is connected', async () => {
     mockApi({
       'GET /api/server': () => json(200, { version: '0.1.0', needsSetup: false, passkeys: false }),
@@ -148,5 +200,51 @@ describe('an account without a password', () => {
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ newPassword: 'correct horse' })
     expect(await screen.findByRole('heading', { name: m.password_title() })).toBeTruthy()
     expect(screen.getByLabelText(m.field_current_password())).toBeTruthy()
+  })
+})
+
+describe('confirming without a password', () => {
+  it('offers only the connected providers that are on', async () => {
+    const { calls, assign, user } = await openAccount('/account', {
+      'GET /api/me/sign-in-methods': () =>
+        json(200, { password: false, identities: [identity(AUTHENTIK, 'Authentik'), identity(OLD, 'Old login')] }),
+      'POST /api/me/password': () => apiError(403, 'confirmation_required'),
+      [`POST /api/me/oidc-identities/${AUTHENTIK}/confirmation`]: () =>
+        json(200, { url: 'https://authentik.example.org/authorize' }),
+    })
+
+    await screen.findByRole('heading', { name: m.password_set_title() })
+    await user.type(screen.getByLabelText(m.field_changed_password()), 'correct horse')
+    await user.type(screen.getByLabelText(m.field_changed_password_confirmation()), 'correct horse')
+    await user.click(screen.getByRole('button', { name: m.password_set_submit() }))
+    const dialog = await screen.findByRole('dialog')
+
+    expect(within(dialog).getByText(m.confirm_reason_password())).toBeTruthy()
+    expect(within(dialog).queryByLabelText(m.field_password())).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: m.confirm_submit() })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: m.confirm_with_provider({ name: 'Old login' }) })).toBeNull()
+    expect(within(dialog).getByText(m.confirm_provider_hint())).toBeTruthy()
+    expect(screen.queryByText(m.error_confirmation_required())).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: m.confirm_with_provider({ name: 'Authentik' }) }))
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('https://authentik.example.org/authorize'))
+    expect(calls.filter((call) => call.path === '/api/me/password')).toHaveLength(1)
+  })
+
+  it('says when there is no way to confirm', async () => {
+    const { user } = await openAccount('/account', {
+      'GET /api/me/sign-in-methods': () => json(200, { password: false, identities: [identity(OLD, 'Old login')] }),
+      'POST /api/me/password': () => apiError(403, 'confirmation_required'),
+    })
+
+    await screen.findByRole('heading', { name: m.password_set_title() })
+    await user.type(screen.getByLabelText(m.field_changed_password()), 'correct horse')
+    await user.type(screen.getByLabelText(m.field_changed_password_confirmation()), 'correct horse')
+    await user.click(screen.getByRole('button', { name: m.password_set_submit() }))
+    const dialog = await screen.findByRole('dialog')
+
+    expect(within(dialog).getByText(m.confirm_unavailable())).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: m.confirm_submit() })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: m.confirm_with_provider({ name: 'Old login' }) })).toBeNull()
   })
 })
