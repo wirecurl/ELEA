@@ -6,12 +6,16 @@
 //! of the source's user, so pairs, duplicates and contribution rules work as for any upload. Then favourite, archive
 //! state and caption are copied, each only while the Elea asset still has the value the import last set.
 //!
-//! A failing asset is recorded and tried again in the next run; it does not stop the run.
+//! Then the albums the account owns become albums of the user. Assets are only ever added, each once, so one the user
+//! took out stays out; the name follows Immich while the album still has the name the import gave it, and an album
+//! the user deleted is not made again.
+//!
+//! A failing asset or album is recorded and tried again in the next run; it does not stop the run.
 
 use std::fmt;
 use std::io;
 
-use elea_immich::{AssetKind, Client, OwnedAsset, Visibility};
+use elea_immich::{Album, AssetKind, Client, OwnedAsset, Visibility};
 use elea_protocol::ResourceRole;
 use rusqlite::Connection;
 use time::OffsetDateTime;
@@ -20,13 +24,14 @@ use url::Url;
 use uuid::Uuid;
 
 use crate::db;
-use crate::db::immich::{Counts, Fields, Imported, Source};
+use crate::db::immich::{CopiedAlbum, Counts, Fields, Imported, Source};
 use crate::db::keys::{Key, KeyKind};
 use crate::error::Error;
 use crate::ingest::{ClientFacts, ImmichKey, Uploader, ingest};
 use crate::jobs::{JobError, Priority};
 use crate::state::AppState;
 use crate::storage::{StageError, StagedFile};
+use crate::validate;
 
 /// The largest original the import takes.
 const MAX_ORIGINAL: u64 = 64 << 30;
@@ -59,7 +64,7 @@ struct Run<'a> {
     state: &'a AppState,
     source: Source,
     counts: Counts,
-    /// The last asset that failed, with why.
+    /// The last asset or album that failed, with why.
     last_error: Option<String>,
 }
 
@@ -81,7 +86,51 @@ impl Run<'_> {
             self.save(self.last_error.clone(), None).await?;
             page = found.next;
         }
+        match client.albums().await {
+            Ok(albums) => {
+                for album in albums.iter().filter(|album| album.owner_id.as_deref() == Some(account.id.as_str())) {
+                    self.album(&client, album).await?;
+                }
+            }
+            Err(error) => self.album_failed("albums", &error),
+        }
         Ok(())
+    }
+
+    async fn album(&mut self, client: &Client, album: &Album) -> Result<(), RunError> {
+        let mut members = Vec::new();
+        let mut page = Some(1);
+        while let Some(number) = page {
+            match client.album_assets_page(&album.id, number).await {
+                Ok(found) => {
+                    members.extend(found.assets.into_iter().map(|asset| asset.id));
+                    page = found.next;
+                }
+                Err(error) => {
+                    self.album_failed(&format!("album {}", album.id), &error);
+                    return Ok(());
+                }
+            }
+        }
+        let name = validate::display_name(&album.name, "invalid_album_name").ok();
+        let (source, user, immich_id, now) = (self.source.id, self.source.user, album.id.clone(), db::now());
+        let copied = self
+            .state
+            .change(move |tx| copy_album(tx, source, user, &immich_id, name.as_deref(), &members, now))
+            .await?;
+        match copied {
+            Copied::Done => Ok(()),
+            Copied::Gone => Err(RunError::Gone),
+            Copied::Unnamed => {
+                self.album_failed(&format!("album {}", album.id), &"its name is empty or too long");
+                Ok(())
+            }
+        }
+    }
+
+    fn album_failed(&mut self, what: &str, error: &dyn fmt::Display) {
+        tracing::warn!(source = %self.source.id, what, %error, "an Immich album could not be copied");
+        self.last_error = Some(format!("{what}: {error}"));
     }
 
     async fn asset(&mut self, client: &Client, asset: &OwnedAsset) -> Result<(), RunError> {
@@ -238,6 +287,66 @@ fn apply(conn: &Connection, source: Uuid, user: Uuid, immich_id: &str) -> Result
         db::immich::set_applied(conn, source, asset, &owned)?;
     }
     Ok(())
+}
+
+enum Copied {
+    Done,
+    /// The source was deleted.
+    Gone,
+    /// The album is new and its name not one Elea takes.
+    Unnamed,
+}
+
+/// Copies the album with the Immich ids of its assets into the user's album, which it makes the first time.
+fn copy_album(
+    conn: &Connection,
+    source: Uuid,
+    user: Uuid,
+    immich_id: &str,
+    name: Option<&str>,
+    members: &[String],
+    now: i64,
+) -> Result<Copied, Error> {
+    if db::immich::owner(conn, source)?.is_none() {
+        return Ok(Copied::Gone);
+    }
+    let album = match db::immich::album(conn, source, immich_id)? {
+        Some(CopiedAlbum { album: None, .. }) => return Ok(Copied::Done),
+        Some(CopiedAlbum { album: Some(album), name: applied }) => {
+            if let Some(name) = name
+                && name != applied
+                && db::albums::name(conn, album)?.is_some_and(|current| current == applied || current == name)
+            {
+                db::albums::rename(conn, album, name)?;
+                db::immich::record_album(conn, source, immich_id, album, name)?;
+            }
+            album
+        }
+        None => {
+            let Some(name) = name else {
+                return Ok(Copied::Unnamed);
+            };
+            let album = Uuid::now_v7();
+            db::albums::create(conn, user, album, name, now)?;
+            db::immich::record_album(conn, source, immich_id, album, name)?;
+            album
+        }
+    };
+    for member in members {
+        if db::immich::album_took(conn, source, immich_id, member)? {
+            continue;
+        }
+        // An asset not imported yet, or one the user deleted, is looked for again in the next run.
+        let Some((asset, true)) = db::keys::find(conn, user, &immich_key(source, member))? else {
+            continue;
+        };
+        // The RAW and the JPEG of a pair are one asset; once it went in, the user may have taken it out.
+        if !db::immich::album_took_asset(conn, source, immich_id, asset)? {
+            db::albums::add(conn, album, &[asset], now)?;
+        }
+        db::immich::record_album_asset(conn, source, immich_id, member)?;
+    }
+    Ok(Copied::Done)
 }
 
 /// The fields of one Elea asset that stands for several Immich assets: a favourite if any is, archived if all are,

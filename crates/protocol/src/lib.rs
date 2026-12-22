@@ -555,7 +555,7 @@ pub struct ImmichImport {
     pub skipped: u64,
     /// Assets of the last run that failed; they are tried again in the next run.
     pub failed: u64,
-    /// Why the last run stopped, or else the last asset that failed, in English.
+    /// Why the last run stopped, or else the last asset or album that failed, in English.
     pub last_error: Option<String>,
 }
 

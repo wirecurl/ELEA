@@ -77,6 +77,11 @@ async fn serve(immich: &MockServer, account: &str, assets: &[Remote], per_page: 
         )
         .mount(immich)
         .await;
+    Mock::given(method("GET"))
+        .and(path("/api/albums"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(immich)
+        .await;
     let pages: Vec<&[Remote]> = if assets.is_empty() { vec![&[]] } else { assets.chunks(per_page).collect() };
     for (index, page) in pages.iter().enumerate() {
         let number = index + 1;
@@ -100,6 +105,61 @@ async fn serve(immich: &MockServer, account: &str, assets: &[Remote], per_page: 
         Mock::given(method("GET"))
             .and(path(format!("/api/assets/{}", asset.id)))
             .respond_with(ResponseTemplate::new(200).set_body_json(asset.json()))
+            .mount(immich)
+            .await;
+    }
+}
+
+/// An album as the mock Immich has it.
+#[derive(Clone)]
+struct RemoteAlbum {
+    id: String,
+    name: &'static str,
+    owner: &'static str,
+    assets: Vec<Remote>,
+    /// The status its assets are served with.
+    status: u16,
+}
+
+fn album(n: u8, name: &'static str, assets: &[&Remote]) -> RemoteAlbum {
+    RemoteAlbum {
+        id: format!("aaaaaaaa-0000-4000-8000-0000000000{n:02x}"),
+        name,
+        owner: OWNER,
+        assets: assets.iter().map(|&asset| asset.clone()).collect(),
+        status: 200,
+    }
+}
+
+/// Serves `albums` on top of what [`serve`] serves, in place of its empty list.
+async fn serve_albums(immich: &MockServer, albums: &[RemoteAlbum]) {
+    let listed: Vec<Value> = albums
+        .iter()
+        .map(|album| {
+            json!({
+                "id": album.id, "albumName": album.name, "description": "", "albumThumbnailAssetId": null,
+                "assetCount": album.assets.len(), "startDate": null, "endDate": null,
+                "updatedAt": "2024-06-10T08:15:30.000Z", "shared": album.owner != OWNER,
+                "albumUsers": [{ "user": { "id": album.owner, "name": "Owner", "email": "o@home" }, "role": "owner" }],
+            })
+        })
+        .collect();
+    Mock::given(method("GET"))
+        .and(path("/api/albums"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(listed))
+        .with_priority(1)
+        .mount(immich)
+        .await;
+    for album in albums {
+        let items: Vec<Value> = album.assets.iter().map(Remote::json).collect();
+        Mock::given(method("POST"))
+            .and(path("/api/search/metadata"))
+            .and(body_partial_json(json!({ "albumIds": [album.id], "page": 1 })))
+            .respond_with(
+                ResponseTemplate::new(album.status)
+                    .set_body_json(json!({ "assets": { "items": items, "nextPage": null } })),
+            )
+            .with_priority(1)
             .mount(immich)
             .await;
     }
@@ -188,6 +248,30 @@ impl Setup {
 
     async fn count(&self, sql: &'static str) -> i64 {
         self.app.query_i64(sql, []).await
+    }
+
+    /// `name: file file` for each of Anna's albums, by name, with the files of its assets.
+    async fn albums(&self) -> String {
+        self.text(
+            "SELECT coalesce(group_concat(entry, ' | '), '') FROM (SELECT al.name || ':' || coalesce((SELECT \
+               group_concat(original_filename, ' ') FROM (SELECT r.original_filename FROM album_assets e \
+               JOIN resources r ON r.asset_id = e.asset_id AND r.role = 'photo' WHERE e.album_id = al.id \
+               ORDER BY r.original_filename)), '') AS entry FROM albums al WHERE al.user_id = ?1 ORDER BY al.name)",
+            &self.anna,
+        )
+        .await
+    }
+
+    /// The Elea album the import made for an Immich album.
+    async fn album(&self, immich_id: &str) -> Uuid {
+        self.text("SELECT album_id FROM immich_albums WHERE immich_id = ?1", immich_id).await.parse().expect("an album")
+    }
+
+    async fn change<F>(&self, f: F)
+    where
+        F: FnOnce(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
+    {
+        self.app.store().write(move |tx| Ok::<_, crate::error::Error>(f(tx)?)).await.expect("change");
     }
 
     /// How often the original of an Immich asset was downloaded.
@@ -386,10 +470,12 @@ async fn a_raw_and_a_jpeg_of_one_exposure_become_one_asset() {
     raw.visibility = "archive";
     jpeg.description = Some("Pair");
     serve(&setup.immich, OWNER, &[raw.clone(), jpeg.clone()], 1000).await;
+    serve_albums(&setup.immich, &[album(1, "Pairs", &[&raw, &jpeg])]).await;
 
     setup.run().await;
 
     assert_eq!(setup.count("SELECT count(*) FROM assets").await, 1);
+    assert_eq!(setup.count("SELECT count(*) FROM album_assets").await, 1, "the pair is one entry");
     let asset = setup.asset(&jpeg.id).await;
     assert_eq!(setup.asset(&raw.id).await, asset);
     assert_eq!(
@@ -463,7 +549,7 @@ fn a_field_is_the_imports_while_it_has_the_value_last_set_or_immichs() {
     assert_eq!((next, owned), (fields(true, None), fields(true, None)), "agreeing values belong to the import again");
 }
 
-/// Imports Ben's account that `scripts/test-immich.sh` seeds, twice.
+/// Imports Ben's account that `scripts/test-immich.sh` seeds, with its album, twice.
 #[tokio::test]
 #[ignore = "needs a throwaway server: mise run test:immich"]
 async fn imports_the_seeded_account_of_a_real_immich() {
@@ -510,8 +596,153 @@ async fn imports_the_seeded_account_of_a_real_immich() {
         "DSCF0001.JPG 0 0 - | IMG_0002.JPG 0 0 - | IMG_0003.JPG 1 0 Snow on the hills | IMG_0004.JPG 0 1 -"
     );
 
+    let albums = "SELECT group_concat(entry, ' | ') FROM (SELECT al.name || ':' || (SELECT group_concat(name, ' ') \
+                  FROM (SELECT r.original_filename AS name FROM album_assets e JOIN resources r \
+                  ON r.asset_id = e.asset_id AND r.role = 'photo' WHERE e.album_id = al.id ORDER BY name)) AS entry \
+                  FROM albums al ORDER BY al.name)";
+    assert_eq!(app.query_text(albums).await, "Trip:IMG_0003.JPG IMG_0004.JPG");
+
     run(app.state(), source).await.expect("second run");
 
     assert_eq!(app.query_text(counts).await, "0 5 0 -");
     assert_eq!(app.query_i64("SELECT count(*) FROM resources", []).await, 6);
+    assert_eq!(app.query_text(albums).await, "Trip:IMG_0003.JPG IMG_0004.JPG");
+}
+
+#[tokio::test]
+async fn albums_of_the_account_become_albums_of_the_user_and_reruns_add_what_is_new() {
+    let setup = setup().await;
+    let a = remote(1, &fixtures::picture(setup.dir.path(), "a.jpg", 0));
+    let b = remote(2, &fixtures::picture(setup.dir.path(), "b.jpg", 90));
+    let c = remote(3, &fixtures::picture(setup.dir.path(), "c.jpg", 180));
+    let assets = [a.clone(), b.clone(), c.clone()];
+    let mut trip = album(1, "  Trip ", &[&a, &b]);
+    let mut shared = album(2, "Partner's", &[&c]);
+    shared.owner = "22222222-2222-4222-8222-222222222222";
+    serve(&setup.immich, OWNER, &assets, 1000).await;
+    serve_albums(&setup.immich, &[trip.clone(), shared.clone()]).await;
+
+    setup.run().await;
+
+    assert_eq!(setup.albums().await, "Trip:a.jpg b.jpg", "only albums the account owns, named as Elea names");
+    assert_eq!(setup.counts().await, (3, 0, 0, None));
+
+    trip.assets.push(c.clone());
+    serve(&setup.immich, OWNER, &assets, 1000).await;
+    serve_albums(&setup.immich, &[trip, shared]).await;
+    setup.run().await;
+
+    assert_eq!(setup.albums().await, "Trip:a.jpg b.jpg c.jpg");
+    assert_eq!(setup.count("SELECT count(*) FROM albums").await, 1);
+
+    let source = setup.source;
+    setup.change(move |tx| crate::db::immich::delete(tx, source).map(drop)).await;
+    assert_eq!(setup.albums().await, "Trip:a.jpg b.jpg c.jpg", "deleting the source keeps its albums");
+    assert_eq!(setup.count("SELECT count(*) FROM immich_albums").await, 0);
+}
+
+#[tokio::test]
+async fn an_album_keeps_what_the_user_changed_in_elea() {
+    let setup = setup().await;
+    let a = remote(1, &fixtures::picture(setup.dir.path(), "a.jpg", 0));
+    let b = remote(2, &fixtures::picture(setup.dir.path(), "b.jpg", 90));
+    let mut renamed = album(1, "Trip", &[&a, &b]);
+    let mut followed = album(2, "Garden", &[&a]);
+    serve(&setup.immich, OWNER, &[a.clone(), b.clone()], 1000).await;
+    serve_albums(&setup.immich, &[renamed.clone(), followed.clone()]).await;
+    setup.run().await;
+    let (trip, user, asset) =
+        (setup.album(&renamed.id).await, setup.anna.parse().expect("id"), setup.asset(&b.id).await);
+    let asset = asset.parse().expect("id");
+    setup
+        .change(move |tx| {
+            crate::db::albums::rename(tx, trip, "Holiday")?;
+            crate::db::albums::remove(tx, user, trip, &[asset], 0)
+        })
+        .await;
+
+    renamed.name = "Trip 2024";
+    followed.name = "Garden 2024";
+    serve(&setup.immich, OWNER, &[a.clone(), b.clone()], 1000).await;
+    serve_albums(&setup.immich, &[renamed.clone(), followed.clone()]).await;
+    setup.run().await;
+
+    assert_eq!(setup.albums().await, "Garden 2024:a.jpg | Holiday:a.jpg");
+
+    setup.change(move |tx| crate::db::albums::rename(tx, trip, "Trip 2025")).await;
+    renamed.name = "Trip 2025";
+    serve(&setup.immich, OWNER, &[a.clone(), b.clone()], 1000).await;
+    serve_albums(&setup.immich, &[renamed.clone(), followed.clone()]).await;
+    setup.run().await;
+    renamed.name = "Trip 2026";
+    serve(&setup.immich, OWNER, &[a.clone(), b.clone()], 1000).await;
+    serve_albums(&setup.immich, &[renamed, followed]).await;
+    setup.run().await;
+
+    assert_eq!(setup.albums().await, "Garden 2024:a.jpg | Trip 2026:a.jpg", "a name that agrees is the import's again");
+}
+
+#[tokio::test]
+async fn an_album_deleted_in_elea_is_not_made_again() {
+    let setup = setup().await;
+    let a = remote(1, &fixtures::picture(setup.dir.path(), "a.jpg", 0));
+    let trip = album(1, "Trip", &[&a]);
+    serve(&setup.immich, OWNER, std::slice::from_ref(&a), 1000).await;
+    serve_albums(&setup.immich, std::slice::from_ref(&trip)).await;
+    setup.run().await;
+    let (album, user) = (setup.album(&trip.id).await, setup.anna.parse().expect("id"));
+    setup.change(move |tx| crate::db::albums::delete(tx, user, album, 0)).await;
+
+    setup.run().await;
+
+    assert_eq!(setup.count("SELECT count(*) FROM albums").await, 0);
+    assert_eq!(setup.count("SELECT count(*) FROM immich_albums WHERE album_id IS NULL").await, 1);
+    assert_eq!(setup.counts().await, (0, 1, 0, None));
+}
+
+#[tokio::test]
+async fn an_album_that_cannot_be_copied_is_tried_again_in_the_next_run() {
+    let setup = setup().await;
+    let a = remote(1, &fixtures::picture(setup.dir.path(), "a.jpg", 0));
+    let mut broken = album(1, "Trip", &[&a]);
+    broken.status = 500;
+    let mut unnamed = album(2, " ", &[&a]);
+    serve(&setup.immich, OWNER, std::slice::from_ref(&a), 1000).await;
+    serve_albums(&setup.immich, &[broken.clone(), unnamed.clone()]).await;
+
+    setup.run().await;
+
+    let (imported, _, failed, error) = setup.counts().await;
+    assert_eq!((imported, failed), (1, 0), "albums count no assets");
+    let error = error.expect("an error");
+    assert!(error.starts_with(&format!("album {}: ", unnamed.id)), "{error}");
+    assert_eq!(setup.albums().await, "");
+
+    broken.status = 200;
+    unnamed.name = "Garden";
+    serve(&setup.immich, OWNER, std::slice::from_ref(&a), 1000).await;
+    serve_albums(&setup.immich, &[broken, unnamed]).await;
+    setup.run().await;
+
+    assert_eq!(setup.albums().await, "Garden:a.jpg | Trip:a.jpg");
+    assert_eq!(setup.counts().await, (0, 1, 0, None));
+}
+
+#[tokio::test]
+async fn a_failing_album_list_leaves_the_assets_imported() {
+    let setup = setup().await;
+    let a = remote(1, &fixtures::picture(setup.dir.path(), "a.jpg", 0));
+    serve(&setup.immich, OWNER, std::slice::from_ref(&a), 1000).await;
+    Mock::given(method("GET"))
+        .and(path("/api/albums"))
+        .respond_with(ResponseTemplate::new(503))
+        .with_priority(1)
+        .mount(&setup.immich)
+        .await;
+
+    setup.run().await;
+
+    let (imported, _, _, error) = setup.counts().await;
+    assert_eq!(imported, 1);
+    assert!(error.expect("an error").starts_with("albums: "));
 }

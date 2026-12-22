@@ -94,9 +94,11 @@ pub fn update(
     Ok(changed > 0)
 }
 
-/// Deletes the source with what the import recorded and the Immich ids it gave assets. The assets stay.
+/// Deletes the source with what the import recorded and the Immich ids it gave assets. Assets and albums stay.
 pub fn delete(conn: &Connection, id: Uuid) -> rusqlite::Result<bool> {
     let id = id.to_string();
+    conn.execute("DELETE FROM immich_album_assets WHERE source_id = ?1", [&id])?;
+    conn.execute("DELETE FROM immich_albums WHERE source_id = ?1", [&id])?;
     conn.execute("DELETE FROM immich_applied WHERE source_id = ?1", [&id])?;
     conn.execute("DELETE FROM immich_assets WHERE source_id = ?1", [&id])?;
     conn.execute("DELETE FROM asset_keys WHERE kind = 'immich' AND scope = ?1", [&id])?;
@@ -285,6 +287,74 @@ pub fn set_fields(conn: &Connection, asset: Uuid, fields: &Fields) -> rusqlite::
     conn.execute(
         "UPDATE assets SET favourite = ?2, archived = ?3, caption = ?4, seq = ?5 WHERE id = ?1",
         (asset.to_string(), fields.favourite, fields.archived, &fields.caption, next_seq(conn)?),
+    )?;
+    Ok(())
+}
+
+/// An Immich album as the import of a source copied it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopiedAlbum {
+    /// The Elea album; empty once the user deleted it.
+    pub album: Option<Uuid>,
+    /// The name the import last gave it.
+    pub name: String,
+}
+
+pub fn album(conn: &Connection, source: Uuid, immich_id: &str) -> rusqlite::Result<Option<CopiedAlbum>> {
+    conn.query_row(
+        "SELECT album_id, name FROM immich_albums WHERE source_id = ?1 AND immich_id = ?2",
+        (source.to_string(), immich_id),
+        |row| {
+            Ok(CopiedAlbum {
+                album: row.get::<_, Option<String>>(0)?.map(|_| uuid(row, 0)).transpose()?,
+                name: row.get(1)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// Records the Elea album an Immich album was copied to, with the name the import gave it.
+pub fn record_album(conn: &Connection, source: Uuid, immich_id: &str, album: Uuid, name: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO immich_albums (source_id, immich_id, album_id, name) VALUES (?1, ?2, ?3, ?4) \
+         ON CONFLICT DO UPDATE SET album_id = excluded.album_id, name = excluded.name",
+        (source.to_string(), immich_id, album.to_string(), name),
+    )?;
+    Ok(())
+}
+
+/// Whether the import put the asset with this Immich id into the album's copy before.
+pub fn album_took(conn: &Connection, source: Uuid, album_immich_id: &str, immich_id: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM immich_album_assets \
+           WHERE source_id = ?1 AND album_immich_id = ?2 AND immich_id = ?3)",
+        (source.to_string(), album_immich_id, immich_id),
+        |row| row.get(0),
+    )
+}
+
+/// Whether the import put `asset` into the album's copy before, by any of the Immich ids behind it.
+pub fn album_took_asset(conn: &Connection, source: Uuid, album_immich_id: &str, asset: Uuid) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM immich_album_assets e \
+           JOIN asset_keys k ON k.kind = 'immich' AND k.scope = e.source_id AND k.key = e.immich_id \
+           WHERE e.source_id = ?1 AND e.album_immich_id = ?2 AND k.asset_id = ?3)",
+        (source.to_string(), album_immich_id, asset.to_string()),
+        |row| row.get(0),
+    )
+}
+
+pub fn record_album_asset(
+    conn: &Connection,
+    source: Uuid,
+    album_immich_id: &str,
+    immich_id: &str,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO immich_album_assets (source_id, album_immich_id, immich_id) VALUES (?1, ?2, ?3) \
+         ON CONFLICT DO NOTHING",
+        (source.to_string(), album_immich_id, immich_id),
     )?;
     Ok(())
 }

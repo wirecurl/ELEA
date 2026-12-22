@@ -5084,7 +5084,7 @@
               "string",
               "null"
             ],
-            "description": "Why the last run stopped, or else the last asset that failed, in English."
+            "description": "Why the last run stopped, or else the last asset or album that failed, in English."
           },
           "skipped": {
             "type": "integer",

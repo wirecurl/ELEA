@@ -2,7 +2,7 @@
 //! no longer sees; their entries stay, so an asset that becomes visible again is back in its albums.
 
 use elea_protocol::{Album, AssetSummary};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
 use super::assets::SUMMARY;
@@ -39,6 +39,10 @@ pub fn check_owned(conn: &Connection, user: Uuid, album: Uuid) -> Result<(), Err
     if owned { Ok(()) } else { Err(Error::not_found("album_not_found")) }
 }
 
+pub fn name(conn: &Connection, album: Uuid) -> rusqlite::Result<Option<String>> {
+    conn.query_row("SELECT name FROM albums WHERE id = ?1", [album.to_string()], |row| row.get(0)).optional()
+}
+
 pub fn rename(conn: &Connection, album: Uuid, name: &str) -> rusqlite::Result<()> {
     conn.execute(
         "UPDATE albums SET name = ?1, seq = ?2 WHERE id = ?3 AND name IS NOT ?1",
@@ -47,9 +51,10 @@ pub fn rename(conn: &Connection, album: Uuid, name: &str) -> rusqlite::Result<()
     Ok(())
 }
 
-/// Deletes the album with its entries and records the deletion for sync.
+/// Deletes the album with its entries and records the deletion for sync. An album copied from Immich stays deleted.
 pub fn delete(conn: &Connection, user: Uuid, album: Uuid, now: i64) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM album_assets WHERE album_id = ?1", [album.to_string()])?;
+    conn.execute("UPDATE immich_albums SET album_id = NULL WHERE album_id = ?1", [album.to_string()])?;
     conn.execute("DELETE FROM albums WHERE id = ?1", [album.to_string()])?;
     conn.execute(
         "INSERT INTO album_deletions (album_id, user_id, seq, created_at) VALUES (?1, ?2, ?3, ?4)",

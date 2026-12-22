@@ -1072,7 +1072,7 @@ export interface components {
              * @description Assets of the last run whose files were imported.
              */
             imported: number;
-            /** @description Why the last run stopped, or else the last asset that failed, in English. */
+            /** @description Why the last run stopped, or else the last asset or album that failed, in English. */
             lastError?: string | null;
             /**
              * Format: int64

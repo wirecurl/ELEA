@@ -51,7 +51,7 @@ change() {
 }
 
 # Gives Ben an account with what the import has to handle and prints an API key for it: a RAW and a JPEG of one
-# exposure, a Live Photo, a favourite with a description and an archived photo.
+# exposure, a Live Photo, a favourite with a description, an archived photo and an album with the last two.
 seed_import() {
   local token=$1 admin_key=$2 scratch=$3 email=ben@example.com password=throwaway key
   api POST admin/users --header "Authorization: Bearer $token" \
@@ -82,6 +82,8 @@ seed_import() {
   change "$key" "$still" "{\"livePhotoVideoId\":\"$video\"}"
   change "$key" "$favourite" '{"isFavorite":true,"description":"Snow on the hills"}'
   change "$key" "$archived" '{"visibility":"archive"}'
+  api POST albums --header "x-api-key: $key" \
+    --json "{\"albumName\":\"Trip\",\"assetIds\":[\"$favourite\",\"$archived\"]}" >/dev/null
   settle "$admin_key"
   printf '%s\n' "$key"
 }
