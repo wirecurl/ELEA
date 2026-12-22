@@ -1048,5 +1048,18 @@
   "place_empty_title": "Nothing from this place",
   "place_empty_description": "There are no photos or videos from here in this library.",
   "place_not_found_title": "Place not found",
-  "place_not_found_description": "This address does not lead to a place."
+  "place_not_found_description": "This address does not lead to a place.",
+  "nav_smart_search": "Smart search",
+  "smart_search_description": "Finds photos and videos by what they show, described in English, German or many other languages. The model runs on this server; photos and searches never leave it.",
+  "smart_search_enabled": "Use smart search",
+  "smart_search_enabled_description": "When off, nothing new is looked at and searching is not available. What was looked at is kept.",
+  "smart_search_model_missing": "The model is not on this server yet.",
+  "smart_search_model_downloading": "Downloading the model: {done} of {total}",
+  "smart_search_model_ready": "The model is ready.",
+  "smart_search_model_failed": "The model could not be set up.",
+  "smart_search_model_size": "It is about 600 MB and is downloaded once.",
+  "smart_search_download": "Download the model",
+  "smart_search_import": "On a server without internet access, put the model files in a folder and import them:",
+  "smart_search_indexed": "{indexed} of {total} photos and videos looked at",
+  "smart_search_runtime_error": "The model process stopped"
 }

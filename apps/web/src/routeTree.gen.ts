@@ -29,6 +29,7 @@ import { Route as AppAdminImmichRouteImport } from './routes/_app/admin/immich'
 import { Route as AppAdminIntegrityRouteImport } from './routes/_app/admin/integrity'
 import { Route as AppAdminSettingsRouteImport } from './routes/_app/admin/settings'
 import { Route as AppAdminSignInRouteImport } from './routes/_app/admin/sign-in'
+import { Route as AppAdminSmartSearchRouteImport } from './routes/_app/admin/smart-search'
 import { Route as AppAdminTrashRouteImport } from './routes/_app/admin/trash'
 import { Route as AppAdminUsersRouteImport } from './routes/_app/admin/users'
 import { Route as AppAlbumsIndexRouteImport } from './routes/_app/albums/index'
@@ -142,6 +143,11 @@ const AppAdminSignInRoute = AppAdminSignInRouteImport.update({
   path: '/sign-in',
   getParentRoute: () => AppAdminRoute,
 } as any)
+const AppAdminSmartSearchRoute = AppAdminSmartSearchRouteImport.update({
+  id: '/smart-search',
+  path: '/smart-search',
+  getParentRoute: () => AppAdminRoute,
+} as any)
 const AppAdminTrashRoute = AppAdminTrashRouteImport.update({
   id: '/trash',
   path: '/trash',
@@ -231,6 +237,7 @@ export interface FileRoutesByFullPath {
   '/admin/integrity': typeof AppAdminIntegrityRoute
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/sign-in': typeof AppAdminSignInRoute
+  '/admin/smart-search': typeof AppAdminSmartSearchRoute
   '/admin/trash': typeof AppAdminTrashRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
@@ -262,6 +269,7 @@ export interface FileRoutesByTo {
   '/admin/integrity': typeof AppAdminIntegrityRoute
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/sign-in': typeof AppAdminSignInRoute
+  '/admin/smart-search': typeof AppAdminSmartSearchRoute
   '/admin/trash': typeof AppAdminTrashRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
@@ -298,6 +306,7 @@ export interface FileRoutesById {
   '/_app/admin/integrity': typeof AppAdminIntegrityRoute
   '/_app/admin/settings': typeof AppAdminSettingsRoute
   '/_app/admin/sign-in': typeof AppAdminSignInRoute
+  '/_app/admin/smart-search': typeof AppAdminSmartSearchRoute
   '/_app/admin/trash': typeof AppAdminTrashRoute
   '/_app/admin/users': typeof AppAdminUsersRoute
   '/_app/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
@@ -335,6 +344,7 @@ export interface FileRouteTypes {
     | '/admin/integrity'
     | '/admin/settings'
     | '/admin/sign-in'
+    | '/admin/smart-search'
     | '/admin/trash'
     | '/admin/users'
     | '/albums/$albumId'
@@ -366,6 +376,7 @@ export interface FileRouteTypes {
     | '/admin/integrity'
     | '/admin/settings'
     | '/admin/sign-in'
+    | '/admin/smart-search'
     | '/admin/trash'
     | '/admin/users'
     | '/albums/$albumId'
@@ -401,6 +412,7 @@ export interface FileRouteTypes {
     | '/_app/admin/integrity'
     | '/_app/admin/settings'
     | '/_app/admin/sign-in'
+    | '/_app/admin/smart-search'
     | '/_app/admin/trash'
     | '/_app/admin/users'
     | '/_app/albums/$albumId'
@@ -570,6 +582,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminSignInRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/_app/admin/smart-search': {
+      id: '/_app/admin/smart-search'
+      path: '/smart-search'
+      fullPath: '/admin/smart-search'
+      preLoaderRoute: typeof AppAdminSmartSearchRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
     '/_app/admin/trash': {
       id: '/_app/admin/trash'
       path: '/trash'
@@ -691,6 +710,7 @@ interface AppAdminRouteChildren {
   AppAdminIntegrityRoute: typeof AppAdminIntegrityRoute
   AppAdminSettingsRoute: typeof AppAdminSettingsRoute
   AppAdminSignInRoute: typeof AppAdminSignInRoute
+  AppAdminSmartSearchRoute: typeof AppAdminSmartSearchRoute
   AppAdminTrashRoute: typeof AppAdminTrashRoute
   AppAdminUsersRoute: typeof AppAdminUsersRoute
   AppAdminIndexRoute: typeof AppAdminIndexRoute
@@ -702,6 +722,7 @@ const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminIntegrityRoute: AppAdminIntegrityRoute,
   AppAdminSettingsRoute: AppAdminSettingsRoute,
   AppAdminSignInRoute: AppAdminSignInRoute,
+  AppAdminSmartSearchRoute: AppAdminSmartSearchRoute,
   AppAdminTrashRoute: AppAdminTrashRoute,
   AppAdminUsersRoute: AppAdminUsersRoute,
   AppAdminIndexRoute: AppAdminIndexRoute,

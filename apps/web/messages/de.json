@@ -1057,5 +1057,18 @@
   "place_empty_title": "Nichts von diesem Ort",
   "place_empty_description": "In dieser Mediathek gibt es keine Fotos oder Videos von hier.",
   "place_not_found_title": "Ort nicht gefunden",
-  "place_not_found_description": "Diese Adresse führt zu keinem Ort."
+  "place_not_found_description": "Diese Adresse führt zu keinem Ort.",
+  "nav_smart_search": "Intelligente Suche",
+  "smart_search_description": "Findet Fotos und Videos nach dem, was sie zeigen, beschrieben auf Deutsch, Englisch oder in vielen anderen Sprachen. Das Modell läuft auf diesem Server; Fotos und Suchen verlassen ihn nie.",
+  "smart_search_enabled": "Intelligente Suche verwenden",
+  "smart_search_enabled_description": "Ausgeschaltet wird nichts Neues erfasst und die Suche ist nicht verfügbar. Bereits Erfasstes bleibt erhalten.",
+  "smart_search_model_missing": "Das Modell ist noch nicht auf diesem Server.",
+  "smart_search_model_downloading": "Das Modell wird heruntergeladen: {done} von {total}",
+  "smart_search_model_ready": "Das Modell ist bereit.",
+  "smart_search_model_failed": "Das Modell konnte nicht eingerichtet werden.",
+  "smart_search_model_size": "Es ist etwa 600 MB groß und wird einmal heruntergeladen.",
+  "smart_search_download": "Modell herunterladen",
+  "smart_search_import": "Auf einem Server ohne Internetzugang legst du die Modelldateien in einen Ordner und importierst sie:",
+  "smart_search_indexed": "{indexed} von {total} Fotos und Videos erfasst",
+  "smart_search_runtime_error": "Der Modellprozess wurde beendet"
 }

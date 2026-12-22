@@ -24,6 +24,7 @@ import type {
   PasswordChange,
   SessionCreate,
   SettingsUpdate,
+  SmartSearchUpdate,
   TimelineScope,
   UserUpdate,
 } from './schema.gen'
@@ -146,6 +147,17 @@ export const settingsQuery = queryOptions({
 })
 
 export const updateSettings = (body: SettingsUpdate) => request('patch', '/api/admin/settings', { body })
+
+export const smartSearchQuery = queryOptions({
+  queryKey: ['admin', 'smart-search'],
+  queryFn: ({ signal }) => request('get', '/api/admin/smart-search', { signal }),
+})
+
+/** Turning it on fetches the model when it is not there yet. */
+export const updateSmartSearch = (body: SmartSearchUpdate) => request('patch', '/api/admin/smart-search', { body })
+
+/** Fetches the model again, such as after a failed download. */
+export const downloadSearchModel = () => request('post', '/api/admin/smart-search/download')
 
 export const snapshotsQuery = queryOptions({
   queryKey: ['admin', 'snapshots'],
