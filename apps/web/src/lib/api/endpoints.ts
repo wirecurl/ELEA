@@ -12,6 +12,8 @@ import type {
   InvitationAccept,
   InvitationCreate,
   LeaveKeep,
+  OidcProviderCreate,
+  OidcProviderUpdate,
   PasskeyCreate,
   PasskeySignIn,
   PasswordChange,
@@ -117,6 +119,21 @@ export const deleteImmichSource = (id: string) =>
 
 /** Queues a run unless one is queued or running; answers with the source. */
 export const runImmichSource = (id: string) => request('post', '/api/admin/immich-sources/{id}/run', { params: { id } })
+
+export const oidcProvidersQuery = queryOptions({
+  queryKey: ['admin', 'oidc-providers'],
+  queryFn: ({ signal }) => request('get', '/api/admin/oidc-providers', { signal }),
+})
+
+/** The server reads the provider's discovery document before it saves it. */
+export const createOidcProvider = (body: OidcProviderCreate) => request('post', '/api/admin/oidc-providers', { body })
+
+export const updateOidcProvider = (id: string, body: OidcProviderUpdate) =>
+  request('patch', '/api/admin/oidc-providers/{id}', { params: { id }, body })
+
+/** Refused while it is the only way someone signs in. */
+export const deleteOidcProvider = (id: string) =>
+  request('delete', '/api/admin/oidc-providers/{id}', { params: { id } })
 
 export const usersQuery = queryOptions({
   queryKey: ['admin', 'users'],

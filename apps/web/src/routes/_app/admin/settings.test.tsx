@@ -25,6 +25,7 @@ async function openSettings(patch?: (call: ApiCall) => Response | Promise<Respon
     'GET /api/admin/settings': () => json(200, saved),
     'GET /api/admin/snapshots': () => json(200, []),
     'GET /api/admin/integrity': () => json(200, intact),
+    'GET /api/admin/oidc-providers': () => json(200, { redirectUri: null, providers: [] }),
     ...(patch && { 'PATCH /api/admin/settings': patch }),
     ...handlers,
   })

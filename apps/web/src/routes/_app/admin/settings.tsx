@@ -4,6 +4,7 @@ import { type FormEvent, useId, useState } from 'react'
 import { toast } from 'sonner'
 
 import { IntegritySection } from '@/components/admin/integrity-section'
+import { OidcProvidersSection } from '@/components/admin/oidc-providers-section'
 import { SnapshotsCard } from '@/components/admin/snapshots-card'
 import { LoadError } from '@/components/load-error'
 import { NumberField } from '@/components/number-field'
@@ -123,6 +124,7 @@ function SettingsForm({ saved }: { saved: Settings }) {
           {m.settings_save()}
         </Button>
       </form>
+      <OidcProvidersSection />
       <IntegritySection />
     </SectionPage>
   )
