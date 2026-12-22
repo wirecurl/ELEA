@@ -36,7 +36,7 @@ export function InfoPanel({ asset, onClose }: { asset: Asset | undefined; onClos
   return (
     <aside
       aria-label={m.viewer_info()}
-      className="relative flex max-h-[55%] shrink-0 animate-in flex-col overflow-y-auto overscroll-contain rounded-t-3xl border-t border-glass-border bg-popover/85 text-popover-foreground shadow-2xl backdrop-blur-2xl backdrop-saturate-150 duration-200 fade-in slide-in-from-bottom-8 md:m-3 md:ml-0 md:max-h-none md:w-80 md:rounded-3xl md:border md:slide-in-from-bottom-0 md:slide-in-from-right-8 lg:w-96"
+      className="relative flex min-h-0 animate-in flex-col overflow-y-auto overscroll-contain rounded-t-3xl border-t border-glass-border bg-popover/85 text-popover-foreground shadow-2xl backdrop-blur-2xl backdrop-saturate-150 duration-200 fade-in slide-in-from-bottom-8 md:m-3 md:ml-0 md:w-80 md:flex-1 md:rounded-3xl md:border md:slide-in-from-bottom-0 md:slide-in-from-right-8 lg:w-96"
     >
       <div className="flex items-center justify-between gap-2 px-5 pt-4 pb-2">
         <h2 className="text-headline">{m.viewer_info()}</h2>

@@ -13,6 +13,8 @@ export interface MovingParts {
   photo: RefObject<HTMLElement | null>
   ground: RefObject<HTMLElement | null>
   controls: RefObject<HTMLElement | null>
+  /** Beside the photo, such as the info; it goes with the ground. */
+  panel: RefObject<HTMLElement | null>
 }
 
 /** The grid lays out this many frames at most before the revealed tile is in place. */
@@ -27,8 +29,8 @@ const relativeTo = (stage: HTMLElement, rect: { left: number; top: number; width
   return { x: rect.left - origin.left, y: rect.top - origin.top, width: rect.width, height: rect.height }
 }
 
-const screenOf = (stage: HTMLElement) =>
-  relativeTo(stage, { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight })
+/** Where the photo can be seen: the stage, which ends where a panel beside it begins. */
+const boundsOf = (stage: HTMLElement) => relativeTo(stage, stage.getBoundingClientRect())
 
 /** Ends what is moving and puts the tile and the photo's box back as they were. */
 function settle(
@@ -83,13 +85,14 @@ export function useTileMotion(
     opening: boolean,
     morph?: { from: Rect; to: Rect; photo: Rect; tile: HTMLElement },
   ): Promise<boolean> => {
-    const { frame, photo, ground, controls } = parts
+    const { frame, photo, ground, controls, panel } = parts
     const duration = morph ? (opening ? OPEN_MS : CLOSE_MS) : FADE_MS
     const fill = opening ? 'backwards' : 'forwards'
     // Going, they leave from wherever a swipe down left them.
     const appearing = opening ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0 }]
     const started: (Animation | undefined)[] = [
       ground.current?.animate(appearing, { duration: opening ? 260 : 280, easing: 'ease-out', fill }),
+      panel.current?.animate(appearing, { duration: opening ? 260 : 280, easing: 'ease-out', fill }),
       controls.current?.animate(appearing, {
         duration: opening ? 200 : 120,
         delay: opening ? duration / 2 : 0,
@@ -131,7 +134,7 @@ export function useTileMotion(
     const box = latest.current.photo
     const tile = tileOf(latest.current.tileId)
     const tileBox = tile && relativeTo(stage, tile.getBoundingClientRect())
-    const transition = box ? transitionFor(tileBox, box, screenOf(stage), reducedMotion()) : 'fade'
+    const transition = box ? transitionFor(tileBox, box, boundsOf(stage), reducedMotion()) : 'fade'
     if (transition === 'none') return
     const morph =
       transition === 'morph' && box && tile && tileBox ? { from: tileBox, to: box, photo: box, tile } : undefined
@@ -156,7 +159,7 @@ export function useTileMotion(
       const box = latest.current.photo
       const tile = tileOf(id)
       const tileBox = tile && relativeTo(stage, tile.getBoundingClientRect())
-      if (box && tile && tileBox && transitionFor(tileBox, box, screenOf(stage), false) === 'morph')
+      if (box && tile && tileBox && transitionFor(tileBox, box, boundsOf(stage), false) === 'morph')
         morph = { from: from ?? box, to: tileBox, photo: box, tile }
     }
     if (!parts.stage.current) return

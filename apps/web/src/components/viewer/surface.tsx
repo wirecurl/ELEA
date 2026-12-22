@@ -107,6 +107,7 @@ export function ViewerSurface({
   const photo = useRef<HTMLDivElement>(null)
   const groundLayer = useRef<HTMLDivElement>(null)
   const overlay = useRef<HTMLDivElement>(null)
+  const panelLayer = useRef<HTMLDivElement>(null)
   const box = useSize(stage, present)
   const loaded = useLoadedAspect(frame, assetId, present)
   const shape = aspect ?? loaded
@@ -118,7 +119,7 @@ export function ViewerSurface({
     original && zoomFrame && needsOriginal(zoom.view, zoomFrame, original, window.devicePixelRatio || 1),
   )
   const leave = useTileMotion(
-    { stage, frame, photo, ground: groundLayer, controls: overlay },
+    { stage, frame, photo, ground: groundLayer, controls: overlay, panel: panelLayer },
     { tileId, photo: photoBox, present, onClose },
   )
 
@@ -353,7 +354,11 @@ export function ViewerSurface({
               )}
             </div>
           </div>
-          {panel}
+          {panel && (
+            <div ref={panelLayer} className="flex max-h-[55%] min-h-0 shrink-0 flex-col md:max-h-none">
+              {panel}
+            </div>
+          )}
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

@@ -178,13 +178,16 @@ describe('viewer', () => {
 })
 
 describe('opening and closing', () => {
-  /** A screen of 1000 by 800 pixels with the tile of b at 100, 200, as happy-dom lays nothing out. */
-  function withScreen() {
+  /**
+   * A screen of 1000 by 800 pixels with the tile of b at `tileX`, 200, and the stage `stageWidth` wide beside a
+   * panel, as happy-dom lays nothing out.
+   */
+  function withScreen({ tileX = 100, stageWidth = 1000 } = {}) {
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-      return this.matches('[data-asset-id="b"]')
-        ? DOMRect.fromRect({ x: 100, y: 200, width: 200, height: 200 })
-        : DOMRect.fromRect({ x: 0, y: 0, width: 1000, height: 800 })
+      if (this.matches('[data-asset-id="b"]')) return DOMRect.fromRect({ x: tileX, y: 200, width: 200, height: 200 })
+      if (this.matches('[data-viewer-stage]')) return DOMRect.fromRect({ x: 0, y: 0, width: stageWidth, height: 800 })
+      return DOMRect.fromRect({ x: 0, y: 0, width: 1000, height: 800 })
     })
   }
   const frameOf = (viewer: HTMLElement) => viewer.querySelector<HTMLElement>('[data-viewer-stage] > div > div')
@@ -220,6 +223,37 @@ describe('opening and closing', () => {
     withScreen()
     const viewer = await dialog()
     expect(firstFrame(frameOf(viewer))).toMatchObject({ opacity: '0' })
+  })
+
+  it('fades the info out with the ground as it shrinks the photo into its tile', async () => {
+    viewerApi()
+    const { router, user } = renderApp('/')
+    await waitFor(() => expect(document.querySelector('[data-asset-id="b"]')).toBeTruthy())
+    withScreen({ stageWidth: 680 })
+    await user.click(document.querySelector<HTMLElement>('[data-asset-id="b"]') ?? document.body)
+    const viewer = await dialog()
+    await user.keyboard('i')
+    const info = await within(viewer).findByRole('complementary', { name: m.viewer_info() })
+
+    await user.click(within(viewer).getAllByRole('button', { name: m.ui_close() })[0] ?? viewer)
+    await waitFor(() => expect(firstFrame(info.parentElement)).toMatchObject({ opacity: '0' }))
+    expect(firstFrame(frameOf(viewer))?.transform).toMatch(/^translate\(/)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  })
+
+  it('fades out instead when the info hides the tile', async () => {
+    viewerApi()
+    const { router, user } = renderApp('/')
+    await waitFor(() => expect(document.querySelector('[data-asset-id="b"]')).toBeTruthy())
+    withScreen({ tileX: 750, stageWidth: 680 })
+    await user.click(document.querySelector<HTMLElement>('[data-asset-id="b"]') ?? document.body)
+    const viewer = await dialog()
+    await user.keyboard('i')
+    await within(viewer).findByRole('complementary', { name: m.viewer_info() })
+
+    await user.click(within(viewer).getAllByRole('button', { name: m.ui_close() })[0] ?? viewer)
+    await waitFor(() => expect(firstFrame(frameOf(viewer))).toMatchObject({ opacity: '0' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
   })
 
   it('neither grows nor fades for those who asked for less motion', async () => {
