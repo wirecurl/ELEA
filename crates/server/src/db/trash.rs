@@ -107,10 +107,11 @@ pub fn delete_permanently(conn: &Connection, user: Uuid, assets: &[Uuid], now: i
 }
 
 /// Up to `limit` assets in the trash of `user`'s libraries after skipping `offset`, most recently trashed first, and
-/// whether more follow.
+/// whether more follow. With a notice, only those it names.
 pub fn list(
     conn: &Connection,
     user: Uuid,
+    notice: Option<Uuid>,
     offset: u32,
     limit: u16,
     now: i64,
@@ -120,10 +121,13 @@ pub fn list(
          JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
          JOIN users u ON u.id = a.trashed_by \
          WHERE a.trashed_at IS NOT NULL AND a.primary_resource_id IS NOT NULL \
+           AND (?5 IS NULL OR a.id IN (SELECT asset_id FROM trash_notice_assets WHERE notice_id = ?5)) \
          ORDER BY a.trashed_at DESC, a.id DESC LIMIT ?2 OFFSET ?3"
     ))?;
+    let params =
+        (user.to_string(), i64::from(limit) + 1, offset, trash_days(conn)? * DAY, notice.map(|id| id.to_string()));
     let mut trashed = statement
-        .query_map((user.to_string(), i64::from(limit) + 1, offset, trash_days(conn)? * DAY), |row| {
+        .query_map(params, |row| {
             let expires_at: i64 = row.get(SUMMARY_COLUMNS + 2)?;
             Ok(TrashedAsset {
                 asset: super::assets::summary(row)?,

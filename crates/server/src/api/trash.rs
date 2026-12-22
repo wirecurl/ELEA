@@ -1,5 +1,5 @@
 use axum::extract::State;
-use elea_protocol::{ErrorBody, Paging, TrashPage};
+use elea_protocol::{ErrorBody, Paging, TrashPage, TrashQuery};
 
 use super::Window;
 use crate::auth::Auth;
@@ -14,22 +14,32 @@ use crate::state::AppState;
     path = "/api/trash",
     tag = "assets",
     security(("session" = []), ("device" = [])),
-    params(Paging),
+    params(TrashQuery),
     responses(
         (status = OK, description = "The assets in the trash of the user's libraries, most recently trashed first", body = TrashPage),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`notice_not_found` when the notice is not the user's", body = ErrorBody),
     )
 )]
 pub(super) async fn list(
     State(state): State<AppState>,
     auth: Auth,
-    Query(paging): Query<Paging>,
+    Query(query): Query<TrashQuery>,
 ) -> Result<axum::Json<TrashPage>, Error> {
-    let Window { offset, limit } = Window::of(paging)?;
+    let Window { offset, limit } = Window::of(Paging { offset: query.offset, limit: query.limit })?;
     let now = db::now();
-    let (assets, has_more) =
-        state.store().read(move |conn| Ok::<_, Error>(db::trash::list(conn, auth.user, offset, limit, now)?)).await?;
+    let (assets, has_more) = state
+        .store()
+        .read(move |conn| {
+            if let Some(notice) = query.notice
+                && !db::notices::is_own(conn, auth.user, notice)?
+            {
+                return Err(Error::not_found("notice_not_found"));
+            }
+            Ok(db::trash::list(conn, auth.user, query.notice, offset, limit, now)?)
+        })
+        .await?;
     Ok(axum::Json(TrashPage { assets, has_more }))
 }
 
@@ -41,6 +51,7 @@ mod tests {
     use crate::api::assets::tests::{asset, move_to};
     use crate::api::commands::tests::command;
     use crate::api::libraries::tests::shared_with;
+    use crate::api::{notices, shared_assets};
     use crate::db;
     use crate::testing::{Session, TestApp, request};
 
@@ -84,6 +95,29 @@ mod tests {
         assert_eq!(item["daysLeft"], 20, "30 days less 10 days and a minute, rounded up");
         assert_eq!(annas["assets"][0]["daysLeft"], 30);
         assert!(ids(&annas).iter().all(|id| *id != json!(kept)));
+    }
+
+    #[tokio::test]
+    async fn shows_only_what_a_notice_names_that_is_still_in_the_trash() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let annas = shared_assets(&app, &anna, 3).await;
+        command(&app, &ben, &json!({ "type": "trash", "assetIds": [annas[0], annas[1]] })).await;
+        command(&app, &ben, &json!({ "type": "trash", "assetIds": [annas[2]] })).await;
+        command(&app, &ben, &json!({ "type": "restore", "assetIds": [annas[1]] })).await;
+        let older = notices(&app, &anna).await["notices"][1]["id"].as_str().expect("id").to_owned();
+
+        let page = trash(&app, &anna, &format!("?notice={older}")).await;
+
+        let ids: Vec<&Value> =
+            page["assets"].as_array().expect("list").iter().map(|item| &item["asset"]["id"]).collect();
+        assert_eq!(ids, [&json!(annas[0])]);
+        let refused = app.send(request(Method::GET, &format!("/api/trash?notice={older}")).session(&ben).empty()).await;
+        assert_eq!((refused.status, refused.error()), (StatusCode::NOT_FOUND, "notice_not_found".to_owned()));
+        let malformed = app.send(request(Method::GET, "/api/trash?notice=nope").session(&anna).empty()).await;
+        assert_eq!(malformed.status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

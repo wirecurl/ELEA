@@ -1282,6 +1282,22 @@ pub struct TrashPage {
     pub has_more: bool,
 }
 
+/// Which part of the trash to return.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct TrashQuery {
+    /// How many items to skip; none when left out.
+    #[serde(default)]
+    pub offset: Option<u32>,
+    /// 1 to 500; 100 when left out.
+    #[serde(default)]
+    pub limit: Option<u32>,
+    /// Only the assets one of the user's notices names that are still in the trash.
+    #[serde(default)]
+    pub notice: Option<Uuid>,
+}
+
 /// Another member put assets the user contributed to the shared library in the trash, with one command.
 ///
 /// It asks for attention while it is not seen and not every asset was restored. Assets deleted for good are

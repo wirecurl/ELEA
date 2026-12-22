@@ -7645,6 +7645,8 @@ export interface operations {
                 offset?: number;
                 /** @description 1 to 500; 100 when left out. */
                 limit?: number;
+                /** @description Only the assets one of the user's notices names that are still in the trash. */
+                notice?: string;
             };
             header?: never;
             path?: never;
@@ -7672,6 +7674,15 @@ export interface operations {
             };
             /** @description `unauthenticated` */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `notice_not_found` when the notice is not the user's */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -6351,6 +6351,16 @@
               "format": "int32",
               "minimum": 0
             }
+          },
+          {
+            "name": "notice",
+            "in": "query",
+            "description": "Only the assets one of the user's notices names that are still in the trash.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -6376,6 +6386,16 @@
           },
           "401": {
             "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notice_not_found` when the notice is not the user's",
             "content": {
               "application/json": {
                 "schema": {
