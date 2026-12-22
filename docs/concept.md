@@ -511,6 +511,16 @@ Choices made when building stage 1, with the reason for each.
   one. City and region keep the dataset's names; clients name the country in the user's language. Sync carries an
   asset's place, album links never. `GET /api/places` lists the places of the timeline of a scope with count and
   cover, and the timeline filters by place.
+- **Map:** the web app's places open on a map, as the desktop app's do, with a switch to the grid that each browser
+  remembers. Places are pinned at their own position, not at the photos'; places whose markers would overlap share one
+  with the cover and count of the most photographed, and choosing it zooms in until they part. The view is kept in the
+  address, so going into a place and back returns to it. The map is Leaflet (BSD-2-Clause), loaded only with the map.
+  Its tiles are OpenStreetMap's standard map; a household's use stays well within the tile usage policy. The browser
+  never asks OpenStreetMap for them, which would tell it who looks at which areas: `GET /api/map/tiles/{z}/{x}/{y}`
+  serves signed-in users and apps, album links never. The server fetches each tile with a User-Agent naming the app,
+  four at a time at most, and keeps it in the derived directory for a week, the policy's minimum, before asking again
+  with `If-Modified-Since`; while OpenStreetMap cannot be reached, a stale copy is served. The cache holds at most 256
+  MiB and forgets the least recently shown tiles first. The tile server is one constant, not configuration.
 - **Timeline:** months by local capture date, an asset without one by when it arrived. It leaves out the trash,
   the archive and assets still missing their primary resource. A stack shows as its key photo, or its earliest shown
   asset when the key is left out. In the combined view a personal asset is left out while the shared library shows
@@ -665,5 +675,3 @@ not put the clients under the AGPL.
 
 - **Model licences.** The face models Immich uses are licensed for non-commercial research only;
   the choice of models is made in stage 4.
-- **Map on the web.** The web app lists places without a map. Map tiles from OpenStreetMap's servers would tell
-  them which areas a user looks at, so whether to show one, and from which tile server, is open.
