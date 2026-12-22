@@ -90,37 +90,101 @@ describe('app shell', () => {
     expect(router.state.location.pathname).toBe('/trash')
   })
 
-  it('shows administration only to admins', async () => {
-    signedIn()
+  it('shows the error page when the user cannot be loaded', async () => {
+    mockApi({ 'GET /api/me': () => new Response('<html></html>', { status: 200 }) })
     renderApp('/')
+
+    expect(await screen.findByText(m.error_invalid_response())).toBeTruthy()
+  })
+})
+
+describe('administration', () => {
+  /** Answers what every administration page asks for, all empty. */
+  const adminPages = {
+    'GET /api/admin/users': () => json(200, []),
+    'GET /api/admin/invitations': () => json(200, []),
+    'GET /api/admin/oidc-providers': () => json(200, { redirectUri: null, providers: [] }),
+    'GET /api/admin/settings': () => json(200, { snapshotsEnabled: true, trashDays: 30 }),
+    'GET /api/admin/snapshots': () => json(200, []),
+    'GET /api/admin/integrity': () => json(200, { originals: 0, checked: 0, lastCheckedAt: null, problems: [] }),
+    'GET /api/admin/immich-sources': () => json(200, []),
+  }
+  const adminLinks = () => [
+    m.nav_users(),
+    m.nav_sign_in(),
+    m.nav_backups(),
+    m.nav_trash(),
+    m.nav_integrity(),
+    m.nav_immich(),
+  ]
+  const openMenu = async (user: ReturnType<typeof renderApp>['user']) => {
+    await user.click(screen.getByRole('button', { name: m.user_menu_label() }))
+    return screen.findByRole('menu')
+  }
+
+  it('is not offered to others', async () => {
+    signedIn()
+    const { user } = renderApp('/')
     await heading(m.nav_photos())
 
-    expect(screen.queryByText(m.nav_admin())).toBeNull()
-    expect(screen.queryByRole('link', { name: m.nav_users() })).toBeNull()
+    expect(screen.queryByRole('link', { name: m.nav_admin() })).toBeNull()
+    const menu = await openMenu(user)
+    expect(within(menu).queryByRole('menuitem', { name: m.nav_admin() })).toBeNull()
   })
 
-  it('offers administration to admins', async () => {
-    signedIn(admin)
-    renderApp('/')
+  it('is offered to admins in the user menu', async () => {
+    signedIn(admin, adminPages)
+    const { router, user } = renderApp('/albums')
+    await heading(m.nav_albums())
+
+    const menu = await openMenu(user)
+    await user.click(within(menu).getByRole('menuitem', { name: m.nav_admin() }))
+
+    expect(await heading(m.nav_users())).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/admin/users')
+  })
+
+  it('replaces the library sidebar with its own and leads back', async () => {
+    signedIn(admin, adminPages)
+    const { router, user } = renderApp('/')
     await heading(m.nav_photos())
 
-    expect(screen.getByRole('link', { name: m.nav_users() })).toBeTruthy()
-    expect(screen.getByRole('link', { name: m.nav_backups() })).toBeTruthy()
-  })
+    await user.click(screen.getByRole('link', { name: m.nav_admin() }))
 
-  it('sends others away from administration', async () => {
-    signedIn()
-    const { router } = renderApp('/admin/settings')
+    expect(await heading(m.nav_users())).toBeTruthy()
+    expect(screen.queryByRole('link', { name: m.nav_albums() })).toBeNull()
+    expect(screen.queryByRole('link', { name: m.nav_admin() })).toBeNull()
+    for (const name of adminLinks()) expect(screen.getByRole('link', { name })).toBeTruthy()
+    expect(screen.getByText(m.nav_admin_people())).toBeTruthy()
+    expect(screen.getByText(m.nav_admin_data())).toBeTruthy()
+
+    await user.click(screen.getByRole('link', { name: m.nav_back_to_library() }))
 
     expect(await heading(m.nav_photos())).toBeTruthy()
     expect(router.state.location.pathname).toBe('/')
+    expect(screen.getByRole('link', { name: m.nav_albums() })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: m.nav_sign_in() })).toBeNull()
   })
 
-  it('opens the first administration page for /admin', async () => {
-    signedIn(admin, {
-      'GET /api/admin/users': () => json(200, []),
-      'GET /api/admin/invitations': () => json(200, []),
-    })
+  it.each([
+    ['/admin/users', m.nav_users],
+    ['/admin/sign-in', m.nav_sign_in],
+    ['/admin/backups', m.nav_backups],
+    ['/admin/trash', m.nav_trash],
+    ['/admin/integrity', m.nav_integrity],
+    ['/admin/immich', m.nav_immich],
+  ])('shows %s with its title and marks it in the sidebar', async (path, title) => {
+    signedIn(admin, adminPages)
+    renderApp(path)
+
+    expect(await heading(title())).toBeTruthy()
+    expect(document.title).toBe(`${title()} – ${PRODUCT_NAME}`)
+    const current = screen.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page')
+    expect(current.map((link) => link.textContent)).toEqual([title()])
+  })
+
+  it('opens its first page for /admin', async () => {
+    signedIn(admin, adminPages)
     const { router } = renderApp('/admin')
 
     expect(await heading(m.nav_users())).toBeTruthy()
@@ -128,21 +192,66 @@ describe('app shell', () => {
   })
 
   it('sends a bookmark of the former settings page to the backups', async () => {
-    signedIn(admin, {
-      'GET /api/admin/settings': () => json(200, { snapshotsEnabled: true, trashDays: 30 }),
-      'GET /api/admin/snapshots': () => json(200, []),
-    })
+    signedIn(admin, adminPages)
     const { router } = renderApp('/admin/settings')
 
     expect(await heading(m.nav_backups())).toBeTruthy()
     expect(router.state.location.pathname).toBe('/admin/backups')
   })
 
-  it('shows the error page when the user cannot be loaded', async () => {
-    mockApi({ 'GET /api/me': () => new Response('<html></html>', { status: 200 }) })
-    renderApp('/')
+  it.each([
+    '/admin',
+    '/admin/users',
+    '/admin/sign-in',
+    '/admin/backups',
+    '/admin/trash',
+    '/admin/integrity',
+    '/admin/immich',
+    '/admin/settings',
+  ])('sends others away from %s', async (path) => {
+    signedIn()
+    const { router } = renderApp(path)
 
-    expect(await screen.findByText(m.error_invalid_response())).toBeTruthy()
+    expect(await heading(m.nav_photos())).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/')
+    expect(screen.queryByRole('link', { name: m.nav_back_to_library() })).toBeNull()
+  })
+
+  it('is left with Escape', async () => {
+    signedIn(admin, adminPages)
+    const { router, user } = renderApp('/admin/backups')
+    await heading(m.nav_backups())
+
+    await user.keyboard('{Escape}')
+
+    expect(await heading(m.nav_photos())).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/')
+  })
+
+  it('leaves Escape to a field', async () => {
+    signedIn(admin, adminPages)
+    const { router, user } = renderApp('/admin/trash')
+
+    await user.click(await screen.findByLabelText(m.settings_trash_days_label()))
+    await user.keyboard('{Escape}')
+
+    expect(router.state.location.pathname).toBe('/admin/trash')
+  })
+
+  it.each([
+    ['a menu', () => screen.getByRole('button', { name: m.user_menu_label() }), 'menu'],
+    ['a dialog', () => screen.getByRole('button', { name: m.invitations_create() }), 'dialog'],
+  ] as const)('leaves Escape to %s, which it closes', async (_, opener, role) => {
+    signedIn(admin, adminPages)
+    const { router, user } = renderApp('/admin/users')
+    await heading(m.nav_users())
+
+    await user.click(opener())
+    await screen.findByRole(role)
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => expect(screen.queryByRole(role)).toBeNull())
+    expect(router.state.location.pathname).toBe('/admin/users')
   })
 })
 

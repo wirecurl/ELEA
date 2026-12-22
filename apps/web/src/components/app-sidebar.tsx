@@ -1,6 +1,8 @@
 import { Link, type LinkProps, useMatchRoute } from '@tanstack/react-router'
+import { cn } from 'cn'
 import {
   ArchiveIcon,
+  ArrowLeftIcon,
   CopyIcon,
   DatabaseBackupIcon,
   HeartIcon,
@@ -9,15 +11,18 @@ import {
   KeyRoundIcon,
   type LucideIcon,
   MapPinIcon,
+  SettingsIcon,
   ShieldCheckIcon,
   SquareLibraryIcon,
   Trash2Icon,
   UsersIcon,
 } from 'lucide-react'
+import { useState } from 'react'
 
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -37,6 +42,11 @@ interface Destination {
   icon: LucideIcon
 }
 
+interface DestinationGroup {
+  label: () => string
+  destinations: Destination[]
+}
+
 const LIBRARY: Destination[] = [
   { to: '/', label: m.nav_photos, icon: ImagesIcon },
   { to: '/albums', label: m.nav_albums, icon: SquareLibraryIcon },
@@ -47,13 +57,23 @@ const LIBRARY: Destination[] = [
   { to: '/trash', label: m.nav_trash, icon: Trash2Icon },
 ]
 
-const ADMIN: Destination[] = [
-  { to: '/admin/users', label: m.nav_users, icon: UsersIcon },
-  { to: '/admin/sign-in', label: m.nav_sign_in, icon: KeyRoundIcon },
-  { to: '/admin/backups', label: m.nav_backups, icon: DatabaseBackupIcon },
-  { to: '/admin/trash', label: m.nav_trash, icon: Trash2Icon },
-  { to: '/admin/integrity', label: m.nav_integrity, icon: ShieldCheckIcon },
-  { to: '/admin/immich', label: m.nav_immich, icon: ImportIcon },
+const ADMIN: DestinationGroup[] = [
+  {
+    label: m.nav_admin_people,
+    destinations: [
+      { to: '/admin/users', label: m.nav_users, icon: UsersIcon },
+      { to: '/admin/sign-in', label: m.nav_sign_in, icon: KeyRoundIcon },
+    ],
+  },
+  {
+    label: m.nav_admin_data,
+    destinations: [
+      { to: '/admin/backups', label: m.nav_backups, icon: DatabaseBackupIcon },
+      { to: '/admin/trash', label: m.nav_trash, icon: Trash2Icon },
+      { to: '/admin/integrity', label: m.nav_integrity, icon: ShieldCheckIcon },
+      { to: '/admin/immich', label: m.nav_immich, icon: ImportIcon },
+    ],
+  },
 ]
 
 function NavItem({ to, label, icon: Icon }: Destination) {
@@ -74,10 +94,10 @@ function NavItem({ to, label, icon: Icon }: Destination) {
   )
 }
 
-function NavGroup({ label, destinations }: { label: string; destinations: Destination[] }) {
+function NavGroup({ label, destinations }: DestinationGroup) {
   return (
     <SidebarGroup>
-      <SidebarGroupLabel>{label}</SidebarGroupLabel>
+      <SidebarGroupLabel>{label()}</SidebarGroupLabel>
       <SidebarGroupContent>
         <SidebarMenu>
           {destinations.map((destination) => (
@@ -89,9 +109,9 @@ function NavGroup({ label, destinations }: { label: string; destinations: Destin
   )
 }
 
-export function AppSidebar({ isAdmin }: { isAdmin: boolean }) {
+function LibraryNavigation({ isAdmin }: { isAdmin: boolean }) {
   return (
-    <Sidebar collapsible="icon" variant="inset">
+    <>
       <SidebarHeader>
         <div className="flex h-12 items-center gap-3 px-1.5">
           <span
@@ -104,9 +124,58 @@ export function AppSidebar({ isAdmin }: { isAdmin: boolean }) {
         </div>
       </SidebarHeader>
       <SidebarContent>
-        <NavGroup label={m.nav_library()} destinations={LIBRARY} />
-        {isAdmin && <NavGroup label={m.nav_admin()} destinations={ADMIN} />}
+        <NavGroup label={m.nav_library} destinations={LIBRARY} />
       </SidebarContent>
+      {isAdmin && (
+        <SidebarFooter>
+          <SidebarMenu>
+            <NavItem to="/admin" label={m.nav_admin} icon={SettingsIcon} />
+          </SidebarMenu>
+        </SidebarFooter>
+      )}
+    </>
+  )
+}
+
+function AdminNavigation() {
+  return (
+    <>
+      <SidebarHeader>
+        <SidebarMenu className="h-12 justify-center">
+          <NavItem to="/" label={m.nav_back_to_library} icon={ArrowLeftIcon} />
+        </SidebarMenu>
+        <p className="truncate px-2 text-headline group-data-[collapsible=icon]:hidden">{m.nav_admin()}</p>
+      </SidebarHeader>
+      <SidebarContent>
+        {ADMIN.map((group) => (
+          <NavGroup key={group.label()} {...group} />
+        ))}
+      </SidebarContent>
+    </>
+  )
+}
+
+/** The library's navigation, or inside `/admin` the administration's, which replaces it. */
+export function AppSidebar({ isAdmin }: { isAdmin: boolean }) {
+  const matchRoute = useMatchRoute()
+  const view = matchRoute({ to: '/admin', fuzzy: true }) ? 'admin' : 'library'
+  // Only a switch between the two slides in; the first page of a visit shows the sidebar as it is.
+  const [shown, setShown] = useState({ view, switched: false })
+  if (shown.view !== view) setShown({ view, switched: true })
+
+  return (
+    <Sidebar collapsible="icon" variant="inset">
+      <div
+        key={view}
+        className={cn(
+          'flex min-h-0 flex-1 flex-col',
+          shown.switched && 'ease-standard motion-safe:animate-in motion-safe:fade-in-0',
+          shown.switched &&
+            (view === 'admin' ? 'motion-safe:slide-in-from-right-4' : 'motion-safe:slide-in-from-left-4'),
+        )}
+      >
+        {view === 'admin' ? <AdminNavigation /> : <LibraryNavigation isAdmin={isAdmin} />}
+      </div>
       <SidebarRail />
     </Sidebar>
   )
