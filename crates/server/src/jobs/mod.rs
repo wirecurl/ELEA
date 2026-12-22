@@ -20,6 +20,7 @@ use crate::error::Error;
 use crate::state::AppState;
 
 mod derive;
+mod expire_upload;
 
 /// The error a handler fails with; its text is kept with the job.
 pub type JobError = Box<dyn std::error::Error + Send + Sync>;
@@ -40,6 +41,8 @@ pub enum Job {
     Derive(Derive),
     /// Import what is new or changed in the Immich account of a source.
     ImmichImport(ImmichImport),
+    /// Remove a resumable upload once it expired, or look again when it was used meanwhile.
+    ExpireUpload(ExpireUpload),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,11 +57,18 @@ pub struct ImmichImport {
     pub source: Uuid,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExpireUpload {
+    pub upload: Uuid,
+}
+
 impl Job {
     fn kind(&self) -> &'static str {
         match self {
             Self::Derive(_) => "derive",
             Self::ImmichImport(_) => "immich_import",
+            Self::ExpireUpload(_) => "expire_upload",
         }
     }
 
@@ -66,6 +76,7 @@ impl Job {
         match self {
             Self::Derive(payload) => serde_json::to_string(payload),
             Self::ImmichImport(payload) => serde_json::to_string(payload),
+            Self::ExpireUpload(payload) => serde_json::to_string(payload),
         }
     }
 
@@ -73,6 +84,7 @@ impl Job {
         match kind {
             "derive" => Ok(Self::Derive(serde_json::from_str(payload)?)),
             "immich_import" => Ok(Self::ImmichImport(serde_json::from_str(payload)?)),
+            "expire_upload" => Ok(Self::ExpireUpload(serde_json::from_str(payload)?)),
             _ => Err(format!("unknown job kind {kind}").into()),
         }
     }
@@ -98,8 +110,15 @@ impl Priority {
 
 /// Queues `job` in the caller's transaction. Call [`AppState::jobs_queued`] once it is committed.
 pub fn enqueue(conn: &Connection, job: &Job, priority: Priority) -> Result<(), Error> {
+    let now = db::now();
+    enqueue_at(conn, job, priority, now)
+}
+
+/// Queues `job` to run from `run_after`, in Unix seconds, in the caller's transaction. Call
+/// [`AppState::jobs_queued`] once it is committed, so the runner looks at its next start again.
+pub fn enqueue_at(conn: &Connection, job: &Job, priority: Priority, run_after: i64) -> Result<(), Error> {
     let payload = job.payload().map_err(Error::internal)?;
-    db::jobs::enqueue(conn, job.kind(), &payload, priority.value(), db::now())?;
+    db::jobs::enqueue(conn, job.kind(), &payload, priority.value(), run_after, db::now())?;
     Ok(())
 }
 
@@ -138,6 +157,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
     match job {
         Job::Derive(Derive { asset }) => derive::run(&state, asset).await,
         Job::ImmichImport(ImmichImport { source }) => crate::immich::import::run(&state, source).await,
+        Job::ExpireUpload(ExpireUpload { upload }) => expire_upload::run(&state, upload).await,
     }
 }
 
@@ -334,7 +354,7 @@ mod tests {
     fn asset_of(job: &Job) -> Uuid {
         match job {
             Job::Derive(Derive { asset }) => *asset,
-            Job::ImmichImport(_) => panic!("only derive jobs are queued here"),
+            Job::ImmichImport(_) | Job::ExpireUpload(_) => panic!("only derive jobs are queued here"),
         }
     }
 

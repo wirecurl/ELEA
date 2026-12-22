@@ -1,15 +1,33 @@
-//! Exclusive access to a resumable upload. The newest request for an upload wins: one still writing is asked to stop
+//! Resumable uploads apart from HTTP: exclusive access and removal.
+//!
+//! The newest request for an upload wins: one still writing is asked to stop
 //! and one still waiting gives up, because a client only sends a new request once it has given up the old one, and a
 //! connection that died unnoticed would otherwise hold the upload until a TCP timeout.
 
 use std::collections::HashMap;
+use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::sync::{OwnedMutexGuard, watch};
 use uuid::Uuid;
 
+use crate::db;
+use crate::error::Error;
+use crate::state::AppState;
+
 /// An upload expires this long after its last request, finished or not.
 pub const LIFETIME: i64 = 24 * 60 * 60;
+
+/// Removes an upload and its bytes; the caller holds it.
+pub async fn discard(state: &AppState, id: Uuid) -> Result<(), Error> {
+    // The file goes first: a row left without its file is noticed and removed, a file without its row would not be.
+    match tokio::fs::remove_file(state.storage().upload_path(id)).await {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(Error::internal(error)),
+    }
+    state.store().write(move |tx| Ok::<_, Error>(db::uploads::delete(tx, id)?)).await
+}
 
 /// The uploads requests are working on.
 #[derive(Debug, Default)]

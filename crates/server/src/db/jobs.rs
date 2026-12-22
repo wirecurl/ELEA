@@ -13,15 +13,23 @@ pub struct Claimed {
     pub attempts: u32,
 }
 
-/// Queues a job unless the same one is queued already; then it keeps the more urgent priority and earlier start.
-pub fn enqueue(conn: &Connection, kind: &str, payload: &str, priority: i64, now: i64) -> rusqlite::Result<()> {
+/// Queues a job to run from `run_after` unless the same one is queued already; then it keeps the more urgent priority
+/// and earlier start.
+pub fn enqueue(
+    conn: &Connection,
+    kind: &str,
+    payload: &str,
+    priority: i64,
+    run_after: i64,
+    now: i64,
+) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO jobs (id, kind, payload, priority, state, run_after, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, 'queued', ?5, ?5, ?5) \
+         VALUES (?1, ?2, ?3, ?4, 'queued', ?5, ?6, ?6) \
          ON CONFLICT (kind, payload) WHERE state = 'queued' DO UPDATE SET \
          priority = min(priority, excluded.priority), run_after = min(run_after, excluded.run_after), \
          updated_at = excluded.updated_at",
-        (Uuid::now_v7().to_string(), kind, payload, priority, now),
+        (Uuid::now_v7().to_string(), kind, payload, priority, run_after, now),
     )?;
     Ok(())
 }

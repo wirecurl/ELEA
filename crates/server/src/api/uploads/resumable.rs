@@ -23,9 +23,9 @@ use crate::db::uploads::Upload;
 use crate::error::Error;
 use crate::extract::Path;
 use crate::ingest::{self, ClientFacts, Uploader};
-use crate::jobs::Priority;
+use crate::jobs::{self, ExpireUpload, Job, Priority};
 use crate::state::AppState;
-use crate::uploads::{Held, LIFETIME};
+use crate::uploads::{self, Held, LIFETIME};
 
 const UPLOAD_COMPLETE: &str = "upload-complete";
 const UPLOAD_OFFSET: &str = "upload-offset";
@@ -178,7 +178,15 @@ pub(super) async fn create(state: &AppState, auth: Auth, headers: &HeaderMap, bo
         finished: None,
         expires_at: now + LIFETIME,
     };
-    state.store().write(move |tx| Ok::<_, Error>(db::uploads::create(tx, &upload, now)?)).await?;
+    let expires_at = upload.expires_at;
+    state
+        .store()
+        .write(move |tx| {
+            db::uploads::create(tx, &upload, now)?;
+            jobs::enqueue_at(tx, &Job::ExpireUpload(ExpireUpload { upload: id }), Priority::Backlog, expires_at)
+        })
+        .await?;
+    state.jobs_queued();
     if let Err(error) = tokio::fs::File::create_new(state.storage().upload_path(id)).await {
         state.store().write(move |tx| Ok::<_, Error>(db::uploads::delete(tx, id)?)).await?;
         return Err(internal(error));
@@ -413,16 +421,8 @@ async fn load(state: &AppState, auth: Auth, id: Uuid) -> Result<Upload, Error> {
         .ok_or_else(not_found)
 }
 
-/// Removes an upload and its bytes.
 async fn discard(state: &AppState, id: Uuid) -> Result<(), Failure> {
-    // The file goes first: a row without its file is noticed and removed, a file without its row is not.
-    match tokio::fs::remove_file(state.storage().upload_path(id)).await {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(internal(error)),
-    }
-    state.store().write(move |tx| Ok::<_, Error>(db::uploads::delete(tx, id)?)).await?;
-    Ok(())
+    Ok(uploads::discard(state, id).await?)
 }
 
 /// Appends the body at `from` and records how far it got, also when the client went away or a newer request took
