@@ -23,9 +23,10 @@ internal class Database(
     private val lookups = Guarded(file)
 
     /** Runs [block] in a transaction, which an exception rolls back. */
-    fun <T> write(block: (SQLiteConnection) -> T): T = writer.use { it.transaction(block) }
+    fun <T> write(block: (SQLiteConnection) -> T): T = writer.use { it.transaction("IMMEDIATE", block) }
 
-    fun <T> scan(block: (SQLiteConnection) -> T): T = timelines.use(block)
+    /** Runs [block], which reads the store as it is at one moment, whatever is written meanwhile. */
+    fun <T> scan(block: (SQLiteConnection) -> T): T = timelines.use { it.transaction("DEFERRED", block) }
 
     fun <T> look(block: (SQLiteConnection) -> T): T = lookups.use(block)
 
@@ -71,15 +72,18 @@ private fun migrate(
     val version = connection.query("PRAGMA user_version") { it.getLong(0).toInt() }.single()
     check(version <= migrations.size) { "the store was written by a newer version of the app" }
     migrations.drop(version).forEachIndexed { index, migration ->
-        connection.transaction {
+        connection.transaction("IMMEDIATE") {
             migration.split(";").filter { it.isNotBlank() }.forEach(it::execSQL)
             it.execSQL("PRAGMA user_version = ${version + index + 1}")
         }
     }
 }
 
-private inline fun <T> SQLiteConnection.transaction(block: (SQLiteConnection) -> T): T {
-    execSQL("BEGIN IMMEDIATE")
+private inline fun <T> SQLiteConnection.transaction(
+    mode: String,
+    block: (SQLiteConnection) -> T,
+): T {
+    execSQL("BEGIN $mode")
     try {
         return block(this).also { execSQL("COMMIT") }
     } catch (e: Throwable) {

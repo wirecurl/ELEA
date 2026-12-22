@@ -110,6 +110,21 @@ class DatabaseTest {
     }
 
     @Test
+    fun `a scan reads one moment, whatever is written meanwhile`() {
+        Database(file, listOf("CREATE TABLE numbers (n INTEGER)")).use { database ->
+            val seen =
+                database.scan { connection ->
+                    fun count() = connection.query("SELECT count(*) FROM numbers") { it.getLong(0) }.single()
+                    val before = count()
+                    database.write { it.execSQL("INSERT INTO numbers VALUES (1)") }
+                    before to count()
+                }
+            assertEquals(0L to 0L, seen)
+            assertEquals(1, database.scan { it.query("SELECT n FROM numbers") { row -> row.getLong(0) } }.size)
+        }
+    }
+
+    @Test
     fun `whoever comes after it is closed is cancelled`() {
         val database = Database(file)
         database.close()
