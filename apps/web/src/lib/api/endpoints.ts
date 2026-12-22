@@ -12,8 +12,10 @@ import type {
   InvitationAccept,
   InvitationCreate,
   LeaveKeep,
+  OidcInvitationAccept,
   OidcProviderCreate,
   OidcProviderUpdate,
+  OidcSignIn,
   PasskeyCreate,
   PasskeySignIn,
   PasswordChange,
@@ -49,6 +51,31 @@ export const signOut = () => request('delete', '/api/auth/session')
 /** Creates the account and signs it in; answers with the new user. */
 export const acceptInvitation = (token: string, body: InvitationAccept) =>
   request('post', '/api/invitations/{token}/accept', { params: { token }, body })
+
+/** The providers people may sign in with; none when the server has no public address. */
+export const oidcSignInProvidersQuery = queryOptions({
+  queryKey: ['oidc-providers'],
+  queryFn: ({ signal }) => request('get', '/api/auth/oidc/providers', { signal }),
+})
+
+/** Answers with the provider's address to send the browser to; it comes back to the server, then to `redirect`. */
+export const startOidcSignIn = (id: string, body: OidcSignIn) =>
+  request('post', '/api/auth/oidc/providers/{id}/sign-in', { params: { id }, body })
+
+/** Like `startOidcSignIn`; the account is created when the browser comes back from the provider. */
+export const startOidcInvitation = (token: string, body: OidcInvitationAccept) =>
+  request('post', '/api/invitations/{token}/oidc', { params: { token }, body })
+
+export const signInMethodsQuery = queryOptions({
+  queryKey: ['sign-in-methods'],
+  queryFn: ({ signal }) => request('get', '/api/me/sign-in-methods', { signal }),
+})
+
+/** Answers with the provider's address; the identity is linked when the browser comes back. */
+export const startOidcLink = (id: string) => request('post', '/api/me/oidc-identities/{id}', { params: { id } })
+
+/** Refused when it is the account's last way to sign in. */
+export const unlinkOidcIdentity = (id: string) => request('delete', '/api/me/oidc-identities/{id}', { params: { id } })
 
 export const devicesQuery = queryOptions({
   queryKey: ['devices'],

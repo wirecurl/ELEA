@@ -4,20 +4,25 @@ import { CircleAlertIcon } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 
 import { AuthLayout } from '@/components/auth-layout'
+import { OidcButtons } from '@/components/oidc-buttons'
 import { PasskeySignIn } from '@/components/passkey-sign-in'
 import { TextField } from '@/components/text-field'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { FieldGroup } from '@/components/ui/field'
+import { FieldGroup, FieldSeparator } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
-import { meQuery, serverInfoQuery, signIn } from '@/lib/api/endpoints'
-import { errorMessage } from '@/lib/api/errors'
+import { meQuery, serverInfoQuery, signIn, startOidcSignIn } from '@/lib/api/endpoints'
+import { codeMessage, errorMessage } from '@/lib/api/errors'
+import { errorCode } from '@/lib/error-code'
 import { safeRedirect } from '@/lib/redirect'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/sign-in')({
-  validateSearch: (search): { redirect?: string } => ({ redirect: safeRedirect(search.redirect) }),
+  validateSearch: (search): { redirect?: string; oidcError?: string } => ({
+    redirect: safeRedirect(search.redirect),
+    oidcError: errorCode(search.oidcError),
+  }),
   beforeLoad: async ({ context: { queryClient } }) => {
     const server = await queryClient.ensureQueryData(serverInfoQuery)
     if (server.needsSetup) throw redirect({ to: '/setup' })
@@ -31,7 +36,7 @@ interface Errors {
 }
 
 function SignIn() {
-  const { redirect: target } = Route.useSearch()
+  const { redirect: target, oidcError } = Route.useSearch()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [username, setUsername] = useState('')
@@ -60,6 +65,20 @@ function SignIn() {
     <AuthLayout title={m.sign_in_title()} description={m.sign_in_description()}>
       <Card>
         <CardContent className="flex flex-col gap-6">
+          {oidcError !== undefined && !mutation.isError && (
+            <Alert variant="destructive">
+              <CircleAlertIcon />
+              <AlertDescription>{codeMessage(oidcError)}</AlertDescription>
+            </Alert>
+          )}
+          <OidcButtons
+            start={(provider) => startOidcSignIn(provider.id, { redirect: target })}
+            after={
+              <FieldSeparator className="*:data-[slot=field-separator-content]:bg-card">
+                {m.sign_in_or()}
+              </FieldSeparator>
+            }
+          />
           <form noValidate onSubmit={submit} className="flex flex-col gap-6">
             {mutation.isError && (
               <Alert variant="destructive">

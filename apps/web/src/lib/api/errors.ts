@@ -110,10 +110,19 @@ const messages = new Map<string, () => string>([
   ['oidc_already_linked', m.error_oidc_already_linked],
   ['oidc_identity_not_found', m.error_oidc_identity_not_found],
   ['last_sign_in_method', m.error_last_sign_in_method],
+  ['oidc_flow_expired', m.error_oidc_flow_expired],
+  ['oidc_denied', m.error_oidc_denied],
+  ['oidc_failed', m.error_oidc_failed],
+  ['oidc_identity_unknown', m.error_oidc_identity_unknown],
+  ['oidc_identity_taken', m.error_oidc_identity_taken],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */
 export function errorMessage(error: unknown): string {
-  const message = error instanceof ApiError ? messages.get(error.code) : undefined
-  return (message ?? m.error_unexpected)()
+  return error instanceof ApiError ? codeMessage(error.code) : m.error_unexpected()
+}
+
+/** The translated text for an error code the server put into a URL it sent the browser to. */
+export function codeMessage(code: string): string {
+  return (messages.get(code) ?? m.error_unexpected)()
 }
