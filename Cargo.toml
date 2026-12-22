@@ -23,6 +23,7 @@ serde_json = "1.0"
 sha2 = "0.11"
 tempfile = "3.27"
 thiserror = "2.0"
+thumbhash = "0.1"
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["fs", "set-header"] }

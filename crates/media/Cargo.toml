@@ -10,12 +10,11 @@ publish.workspace = true
 [dependencies]
 jiff.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
+thumbhash.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "process", "sync", "time"] }
 tzf-rs.workspace = true
-
-[dev-dependencies]
-tempfile.workspace = true
 
 [lints]
 workspace = true

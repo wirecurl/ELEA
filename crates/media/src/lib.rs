@@ -11,7 +11,10 @@ mod exiftool;
 mod files;
 mod limits;
 mod metadata;
+mod netpbm;
+mod phash;
 mod process;
+mod render;
 
 use std::path::{Path, PathBuf};
 
@@ -19,6 +22,8 @@ pub use capture_time::{CaptureTime, CaptureTimeSource};
 pub use error::{Error, Tool};
 pub use limits::Limits;
 pub use metadata::{Gps, MediaKind, Metadata, Orientation, Parsed, VideoFields, parse};
+pub use phash::PerceptualHash;
+pub use render::{Rendered, Renditions};
 
 use crate::exiftool::ExifTool;
 
@@ -41,6 +46,7 @@ impl Default for Tools {
 /// to its share of the processors.
 #[derive(Debug)]
 pub struct Media {
+    tools: Tools,
     limits: Limits,
     exiftool: ExifTool,
 }
@@ -48,7 +54,8 @@ pub struct Media {
 impl Media {
     #[must_use]
     pub fn new(tools: Tools, limits: Limits) -> Self {
-        Self { limits, exiftool: ExifTool::new(tools.exiftool) }
+        let exiftool = ExifTool::new(tools.exiftool.clone());
+        Self { tools, limits, exiftool }
     }
 
     #[must_use]

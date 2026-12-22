@@ -6,9 +6,10 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use elea_media::{CaptureTimeSource, Error, Limits, Media, MediaKind, Tool, Tools};
+use elea_media::{CaptureTimeSource, Error, Limits, Media, MediaKind, Orientation, Renditions, Tool, Tools};
 use jiff::civil::date;
 use jiff::tz::Offset;
+use tempfile::TempDir;
 
 fn media() -> Media {
     Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN.saturating_add(1)))
@@ -39,6 +40,38 @@ fn write_tags(path: &Path, tags: &[&str]) {
             .chain(tags.iter().map(OsStr::new))
             .chain([path.as_os_str()]),
     );
+}
+
+struct Out {
+    dir: TempDir,
+    thumbnail: PathBuf,
+    preview: PathBuf,
+}
+
+impl Out {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        Self { thumbnail: dir.path().join("thumbnail.jpg"), preview: dir.path().join("preview.jpg"), dir }
+    }
+
+    fn renditions(&self) -> Renditions<'_> {
+        Renditions { thumbnail: &self.thumbnail, preview: &self.preview }
+    }
+
+    /// The temporary files beside the outputs must be gone after every call.
+    fn leftovers(&self) -> Vec<PathBuf> {
+        std::fs::read_dir(self.dir.path())
+            .expect("readable")
+            .map(|entry| entry.expect("an entry").path())
+            .filter(|path| path != &self.thumbnail && path != &self.preview)
+            .collect()
+    }
+}
+
+async fn size(media: &Media, path: &Path) -> (Option<u32>, Option<u32>) {
+    let parsed = media.read(path).await.expect("the output is readable").parsed;
+    assert_eq!((parsed.mime_type.as_str(), parsed.orientation), ("image/jpeg", Orientation::Normal));
+    (parsed.width, parsed.height)
 }
 
 #[tokio::test]
@@ -110,6 +143,106 @@ async fn a_jpeg_without_offset_or_position_keeps_local_time() {
 }
 
 #[tokio::test]
+async fn a_rotated_image_is_rendered_upright() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let rotated = picture(dir.path(), "rotated.jpg", 600, 400);
+    let upright = dir.path().join("upright.jpg");
+    tool("vips", [OsStr::new("rot"), rotated.as_os_str(), upright.as_os_str(), OsStr::new("d90")]);
+    write_tags(&rotated, &["-Orientation#=6"]);
+
+    let media = media();
+    let metadata = media.read(&rotated).await.expect("readable");
+    assert_eq!(metadata.parsed.orientation, Orientation::Rotate90);
+    assert_eq!((metadata.parsed.width, metadata.parsed.height), (Some(400), Some(600)));
+
+    let out = Out::new();
+    let from_exif = media.render_image(&rotated, out.renditions()).await.expect("renders");
+    assert_eq!(size(&media, &out.preview).await, (Some(400), Some(600)), "never enlarged");
+    assert_eq!(size(&media, &out.thumbnail).await, (Some(341), Some(512)));
+    assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
+
+    let other = Out::new();
+    let from_pixels = media.render_image(&upright, other.renditions()).await.expect("renders");
+    assert!(from_exif.perceptual_hash.distance(from_pixels.perceptual_hash) <= 4);
+    assert_eq!(from_exif.thumbhash.len(), from_pixels.thumbhash.len());
+
+    let plain = picture(dir.path(), "plain.jpg", 600, 400);
+    let unrotated = Out::new();
+    let from_plain = media.render_image(&plain, unrotated.renditions()).await.expect("renders");
+    assert!(from_exif.perceptual_hash.distance(from_plain.perceptual_hash) > 10);
+}
+
+#[tokio::test]
+async fn a_large_png_without_metadata_is_shrunk_and_flattened() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = dir.path().join("alpha.png");
+    let args = ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=3000x1000", "-frames:v", "1"];
+    let alpha = ["-vf", "format=rgba,colorchannelmixer=aa=0.5", "-update", "1"];
+    tool("ffmpeg", args.iter().chain(&alpha).map(OsStr::new).chain([path.as_os_str()]));
+
+    let media = media();
+    let metadata = media.read(&path).await.expect("readable");
+    assert_eq!((metadata.parsed.mime_type.as_str(), metadata.parsed.capture_time), ("image/png", None));
+    assert!(!metadata.parsed.names_camera());
+    let out = Out::new();
+    let rendered = media.render_image(&path, out.renditions()).await.expect("renders");
+    assert_eq!(size(&media, &out.preview).await, (Some(2048), Some(683)));
+    assert_eq!(size(&media, &out.thumbnail).await, (Some(512), Some(171)));
+    let aspect = thumbhash::thumb_hash_to_approximate_aspect_ratio(&rendered.thumbhash).expect("a valid thumbhash");
+    assert!(aspect > 2.5, "a thumbhash keeps the 3:1 shape roughly: {aspect}");
+}
+
+#[tokio::test]
+async fn heic_and_avif_render() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let source = picture(dir.path(), "source.png", 640, 480);
+    let media = media();
+    for (name, mime_type) in [("image.heic", "image/heic"), ("image.avif", "image/avif")] {
+        let path = dir.path().join(name);
+        tool("vips", [OsStr::new("copy"), source.as_os_str(), path.as_os_str()]);
+        let metadata = media.read(&path).await.expect("readable");
+        assert_eq!(metadata.parsed.mime_type, mime_type);
+        let out = Out::new();
+        media.render_image(&path, out.renditions()).await.expect("renders");
+        assert_eq!(size(&media, &out.preview).await, (Some(640), Some(480)), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn hostile_file_names_stay_file_names() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    // vips would read `[shrink=8]` as load options, every tool a leading `-` as an option.
+    let path = picture(dir.path(), "picture.jpg", 800, 600);
+    let hostile = dir.path().join("-o concat:x [shrink=8].jpg");
+    std::fs::rename(&path, &hostile).expect("renamed");
+    let media = media();
+    assert!(media.read(&hostile).await.is_ok());
+    let out = Out::new();
+    media.render_image(&hostile, out.renditions()).await.expect("renders");
+    assert_eq!(size(&media, &out.preview).await, (Some(800), Some(600)));
+
+    let unloadable = dir.path().join("picture [shrink=8]");
+    std::fs::rename(&hostile, &unloadable).expect("renamed");
+    let result = media.render_image(&unloadable, out.renditions()).await;
+    assert!(matches!(result, Err(Error::UnsafePath { .. })), "{result:?}");
+}
+
+#[tokio::test]
+async fn a_truncated_jpeg_fails_to_render_with_a_typed_error() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = picture(dir.path(), "whole.jpg", 1600, 1200);
+    let bytes = std::fs::read(&path).expect("readable");
+    std::fs::write(&path, &bytes[..bytes.len() / 2]).expect("writable");
+    let media = media();
+    assert!(media.read(&path).await.is_ok(), "the header is still readable");
+    let out = Out::new();
+    let result = media.render_image(&path, out.renditions()).await;
+    assert!(matches!(result, Err(Error::Failed { tool: Tool::Vips, .. })), "{result:?}");
+    assert!(!out.preview.exists() && !out.thumbnail.exists());
+    assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
+}
+
+#[tokio::test]
 async fn files_that_are_not_media_fail_with_typed_errors() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let media = media();
@@ -144,10 +277,13 @@ async fn files_that_are_not_media_fail_with_typed_errors() {
 }
 
 #[tokio::test]
-async fn a_missing_exiftool_is_reported_by_name() {
+async fn missing_tools_are_reported_by_name() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let picture = picture(dir.path(), "picture.jpg", 64, 64);
-    let tools = Tools { exiftool: dir.path().join("nowhere"), ..Tools::default() };
-    let absent = Media::new(tools, media().limits());
+    let nowhere = dir.path().join("nowhere");
+    let absent = Media::new(Tools { exiftool: nowhere.clone(), vips: nowhere, ..Tools::default() }, media().limits());
     assert!(matches!(absent.read(&picture).await, Err(Error::ToolMissing { tool: Tool::ExifTool, .. })));
+    let out = Out::new();
+    let result = absent.render_image(&picture, out.renditions()).await;
+    assert!(matches!(result, Err(Error::ToolMissing { tool: Tool::Vips, .. })));
 }
