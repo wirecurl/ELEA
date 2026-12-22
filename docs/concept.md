@@ -584,7 +584,7 @@ not put the clients under the AGPL.
    uploads, storage, metadata, thumbnails, sync, snapshots, restore and export, the nightly Immich
    import, the Docker image, and the desktop client on the new server. The Immich mobile apps keep
    backing up during this stage and the import carries their uploads across.
-2. **Web app:** browsing and managing the library in the browser, album links for people without an
+2. **Web app** (done): browsing and managing the library in the browser, album links for people without an
    account, passkeys and OIDC.
 3. **Mobile apps:** iOS and Android, gallery and background upload. From here on Immich is no
    longer needed for backups.
