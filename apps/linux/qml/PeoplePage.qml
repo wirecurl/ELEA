@@ -15,7 +15,8 @@ CollectionPage {
     subtitle: qsTr("%Ln person(s)", "", named.length)
     minimumCardWidth: 150
     model: showUnnamed ? Library.people : named
-    emptyText: qsTr("Name people in Immich to find them here.")
+    emptyText: Library.backend === Library.Backend.Elea ? qsTr("%1 does not recognise people yet.").arg(Application.displayName)
+                                                        : qsTr("Name people in Immich to find them here.")
 
     delegate: Card {
         id: person

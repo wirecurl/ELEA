@@ -369,7 +369,9 @@ LibraryPage {
             visible: !Library.refreshing
             text: Library.problem !== Library.Problem.None
                   ? Library.describe(Library.problem)
-                  : root.scope === Assets.Library ? qsTr("Photos and videos uploaded to Immich appear here.") : ""
+                  : root.scope !== Assets.Library ? ""
+                  : Library.backend === Library.Backend.Elea ? qsTr("Photos and videos uploaded to %1 appear here.").arg(Application.displayName)
+                  : qsTr("Photos and videos uploaded to Immich appear here.")
             color: Theme.secondaryText
             font.pixelSize: 14
         }

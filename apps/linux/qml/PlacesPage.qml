@@ -13,7 +13,8 @@ CollectionPage {
     model: Library.places
     gridVisible: !root.showsMap
     underHeader: root.showsMap ? map : null
-    emptyText: qsTr("Photos with a location appear here by city.")
+    emptyText: Library.backend === Library.Backend.Elea ? qsTr("%1 does not sort photos by place yet.").arg(Application.displayName)
+                                                        : qsTr("Photos with a location appear here by city.")
 
     tools: SegmentedControl {
         visible: map.located

@@ -21,7 +21,8 @@ CollectionPage {
     minimumCardWidth: 300
     pictureRatio: 0.75
     model: Library.memories
-    emptyText: qsTr("Memories appear here when Immich creates them.")
+    emptyText: Library.backend === Library.Backend.Elea ? qsTr("%1 does not create memories yet.").arg(Application.displayName)
+                                                        : qsTr("Memories appear here when Immich creates them.")
 
     delegate: Card {
         id: memory

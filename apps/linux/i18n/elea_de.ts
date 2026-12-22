@@ -218,6 +218,10 @@
         <translation>Rückblicke</translation>
     </message>
     <message>
+        <source>%1 does not create memories yet.</source>
+        <translation>Rückblicke erstellt %1 noch nicht.</translation>
+    </message>
+    <message>
         <source>Memories appear here when Immich creates them.</source>
         <translation>Rückblicke erscheinen hier, sobald Immich sie erstellt.</translation>
     </message>
@@ -251,6 +255,10 @@
             <numerusform>%Ln Person</numerusform>
             <numerusform>%Ln Personen</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>%1 does not recognise people yet.</source>
+        <translation>Personen erkennt %1 noch nicht.</translation>
     </message>
     <message>
         <source>Name people in Immich to find them here.</source>
@@ -383,6 +391,10 @@
             <numerusform>%Ln Ort</numerusform>
             <numerusform>%Ln Orte</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>%1 does not sort photos by place yet.</source>
+        <translation>Nach Orten ordnet %1 Fotos noch nicht.</translation>
     </message>
     <message>
         <source>Photos with a location appear here by city.</source>
@@ -697,6 +709,10 @@
     <message>
         <source>Nothing here</source>
         <translation>Hier ist nichts</translation>
+    </message>
+    <message>
+        <source>Photos and videos uploaded to %1 appear here.</source>
+        <translation>Fotos und Videos, die du in %1 hochlädst, erscheinen hier.</translation>
     </message>
     <message>
         <source>Photos and videos uploaded to Immich appear here.</source>
