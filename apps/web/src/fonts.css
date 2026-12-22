@@ -1,11 +1,16 @@
 /* Only latin and latin-ext. The package's per-subset stylesheets carry no unicode-range, so both would claim every
-   character; with it, a browser loads latin-ext only for the characters it adds. */
+   character; with it, a browser loads latin-ext only for the characters it adds.
+
+   The overrides centre capitals on the icon beside them. With the font's own 93.5 % and 26.5 % they sit up to a
+   pixel too high once browsers round to whole pixels; these values hold at 12 to 20 px and every common scale. */
 
 @font-face {
   font-family: 'Fira Sans';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
+  ascent-override: 100%;
+  descent-override: 26%;
   src: url('@fontsource/fira-sans/files/fira-sans-latin-400-normal.woff2') format('woff2');
   unicode-range:
     U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
@@ -17,6 +22,8 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
+  ascent-override: 100%;
+  descent-override: 26%;
   src: url('@fontsource/fira-sans/files/fira-sans-latin-ext-400-normal.woff2') format('woff2');
   unicode-range:
     U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
@@ -28,6 +35,8 @@
   font-style: normal;
   font-weight: 500;
   font-display: swap;
+  ascent-override: 100%;
+  descent-override: 26%;
   src: url('@fontsource/fira-sans/files/fira-sans-latin-500-normal.woff2') format('woff2');
   unicode-range:
     U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
@@ -39,6 +48,8 @@
   font-style: normal;
   font-weight: 500;
   font-display: swap;
+  ascent-override: 100%;
+  descent-override: 26%;
   src: url('@fontsource/fira-sans/files/fira-sans-latin-ext-500-normal.woff2') format('woff2');
   unicode-range:
     U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
@@ -50,6 +61,8 @@
   font-style: normal;
   font-weight: 600;
   font-display: swap;
+  ascent-override: 100%;
+  descent-override: 26%;
   src: url('@fontsource/fira-sans/files/fira-sans-latin-600-normal.woff2') format('woff2');
   unicode-range:
     U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
@@ -61,6 +74,8 @@
   font-style: normal;
   font-weight: 600;
   font-display: swap;
+  ascent-override: 100%;
+  descent-override: 26%;
   src: url('@fontsource/fira-sans/files/fira-sans-latin-ext-600-normal.woff2') format('woff2');
   unicode-range:
     U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
@@ -72,6 +87,8 @@
   font-style: normal;
   font-weight: 700;
   font-display: swap;
+  ascent-override: 100%;
+  descent-override: 26%;
   src: url('@fontsource/fira-sans/files/fira-sans-latin-700-normal.woff2') format('woff2');
   unicode-range:
     U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
@@ -83,6 +100,8 @@
   font-style: normal;
   font-weight: 700;
   font-display: swap;
+  ascent-override: 100%;
+  descent-override: 26%;
   src: url('@fontsource/fira-sans/files/fira-sans-latin-ext-700-normal.woff2') format('woff2');
   unicode-range:
     U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
