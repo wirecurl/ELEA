@@ -54,6 +54,14 @@ export const settingsQuery = queryOptions({
 
 export const updateSettings = (body: SettingsUpdate) => request('patch', '/api/admin/settings', { body })
 
+export const snapshotsQuery = queryOptions({
+  queryKey: ['admin', 'snapshots'],
+  queryFn: ({ signal }) => request('get', '/api/admin/snapshots', { signal }),
+})
+
+/** Answers once the snapshot is written, which takes a while for a large library. */
+export const createSnapshot = () => request('post', '/api/admin/snapshots')
+
 export const usersQuery = queryOptions({
   queryKey: ['admin', 'users'],
   queryFn: ({ signal }) => request('get', '/api/admin/users', { signal }),

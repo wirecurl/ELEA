@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { type FormEvent, useId, useState } from 'react'
 import { toast } from 'sonner'
 
+import { SnapshotsCard } from '@/components/admin/snapshots-card'
 import { LoadError } from '@/components/load-error'
 import { NumberField } from '@/components/number-field'
 import { Section, SectionPage } from '@/components/section'
@@ -96,6 +97,7 @@ function SettingsForm({ saved }: { saved: Settings }) {
               </Field>
             </CardContent>
           </Card>
+          <SnapshotsCard />
         </Section>
         <Section title={m.settings_trash_title()}>
           <Card>
