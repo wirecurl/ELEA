@@ -20,6 +20,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class ApiClientTest {
@@ -187,6 +191,48 @@ class ApiClientTest {
                 request.cancelAndJoin()
             }
         }
+
+    @Test
+    fun `cancelling stops an answer that is being read`() =
+        runBlocking {
+            server.enqueue(
+                MockResponse
+                    .Builder()
+                    .body("first\nsecond\n")
+                    .throttleBody(6, 1, TimeUnit.HOURS)
+                    .build(),
+            )
+            val reading = CompletableDeferred<Unit>()
+            val ended = CompletableDeferred<IOException>()
+            val request =
+                launch {
+                    client().exchange(Request.Builder().url(client().url("api/events")).build(), silence = 1.hours) {
+                        val source = it.body.source()
+                        source.readUtf8Line()
+                        reading.complete(Unit)
+                        try {
+                            source.readUtf8Line()
+                        } catch (e: IOException) {
+                            ended.complete(e)
+                            throw e
+                        }
+                    }
+                }
+            withTimeout(5.seconds) {
+                reading.await()
+                request.cancelAndJoin()
+                ended.await()
+            }
+            Unit
+        }
+
+    @Test
+    fun `waits for the server no longer than asked`() {
+        server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.Stall).build())
+        val request = Request.Builder().url(client().url("api/events")).build()
+
+        failure<ApiException.Unreachable> { client().exchange(request, silence = 50.milliseconds) {} }
+    }
 
     @Test
     fun `an address keeps its port and path`() {

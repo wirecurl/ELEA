@@ -1,8 +1,6 @@
 package elea.core
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -19,8 +17,8 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -86,10 +84,12 @@ public class ApiClient(
 
     /**
      * Sends [request] with the token and hands an answer in the 200s to [read] on a thread that may block; the answer
-     * is closed afterwards. Cancelling the coroutine cancels the request.
+     * is closed afterwards. Cancelling the coroutine cancels the request, also while the answer is being read.
+     * [silence] is how long the server may send nothing, for answers such as an event stream.
      */
     public suspend fun <T> exchange(
         request: Request,
+        silence: Duration? = null,
         read: (Response) -> T,
     ): T {
         val url = request.url
@@ -97,21 +97,10 @@ public class ApiClient(
             "the token is only for the server it was made by"
         }
         val signed = request.newBuilder().apply { token?.let { header("Authorization", "Bearer $it") } }.build()
-        val response =
-            try {
-                http.newCall(signed).await()
-            } catch (e: IOException) {
-                throw ApiException.Unreachable(e)
-            }
-        return withContext(Dispatchers.IO) {
-            response.use {
-                try {
-                    if (!it.isSuccessful) throw refusal(it).also(::notice)
-                    read(it)
-                } catch (e: IOException) {
-                    throw ApiException.Unreachable(e)
-                }
-            }
+        val client = silence?.let { http.newBuilder().readTimeout(it).build() } ?: http
+        return client.newCall(signed).answer { response ->
+            if (!response.isSuccessful) throw refusal(response).also(::notice)
+            read(response)
         }
     }
 
@@ -174,7 +163,8 @@ public class ApiClient(
     }
 }
 
-private suspend fun Call.await(): Response =
+/** Sends the call and hands the answer to [read] on one of OkHttp's threads. */
+private suspend fun <T> Call.answer(read: (Response) -> T): T =
     suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation { cancel() }
         enqueue(
@@ -182,12 +172,20 @@ private suspend fun Call.await(): Response =
                 override fun onFailure(
                     call: Call,
                     e: IOException,
-                ) = continuation.resumeWithException(e)
+                ) = continuation.resumeWithException(ApiException.Unreachable(e))
 
                 override fun onResponse(
                     call: Call,
                     response: Response,
-                ) = continuation.resume(response) { _, unread, _ -> unread.close() }
+                ) = continuation.resumeWith(
+                    runCatching {
+                        try {
+                            response.use(read)
+                        } catch (e: IOException) {
+                            throw ApiException.Unreachable(e)
+                        }
+                    },
+                )
             },
         )
     }
