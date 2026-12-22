@@ -229,6 +229,6 @@ internal class GridPainter(
 
     private companion object {
         val CIRCLE = 24.dp
-        val HEADING_INSET = 16.dp
+        val HEADING_INSET = 20.dp
     }
 }

@@ -56,7 +56,7 @@ internal val Components =
         Component("AndroidX, Jetpack Compose", Licence.Apache, "androidx."),
         Component("Kotlin, kotlinx.coroutines, kotlinx.serialization", Licence.Apache, "org.jetbrains."),
         Component("OkHttp, Okio", Licence.Apache, "com.squareup."),
-        Component("ListenableFuture, JSpecify", Licence.Apache, "com.google.guava", "org.jspecify"),
+        Component("Guava, JSpecify", Licence.Apache, "com.google.guava", "org.jspecify"),
         Component("Haze", Licence.Apache, "dev.chrisbanes.haze"),
         Component("Lucide", Licence.Isc),
         Component("Fira Sans", Licence.Ofl),

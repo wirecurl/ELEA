@@ -7,28 +7,34 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.retain.RetainObserver
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,12 +43,20 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
+import elea.android.ui.Nav
+import elea.android.ui.PhotosRoute
+import elea.android.ui.components.Page
+import elea.android.ui.components.PageScroll
 import elea.android.ui.photos.viewer.Viewer
 import elea.android.ui.photos.viewer.ViewerState
+import elea.android.ui.theme.Motion
 import elea.store.Change
 import elea.store.Library
 import elea.store.RefusedChange
@@ -54,51 +68,47 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
-import java.time.YearMonth
 
-/** What the bars that float over a [PhotosScreen] need to know of it. */
+/** What a [PhotosPage] shows and what the user does with it; outlasts the end of the process. */
 @Stable
-public class PhotosState internal constructor(
-    internal val grid: GridState,
-    internal val selection: Selection,
-    internal val viewer: ViewerState,
+internal class PhotosState(
+    val grid: GridState,
+    val selection: Selection,
+    val viewer: ViewerState,
+    /** Of what stands in place of photos where there are none. */
+    val empty: ScrollState,
 ) {
-    /** A photo is open and covers everything; bars around the photos hide. */
-    public val viewing: Boolean get() = viewer.key != null
+    /** A photo is open and covers everything. */
+    val views: Boolean get() = viewer.key != null
 
-    /** Photos are picked, and a bar of their own takes the place of others at the bottom. */
-    public val selecting: Boolean get() = !selection.isEmpty
+    /** Something of the page takes the place of the tab bar: an open photo or the bar for picked ones. */
+    val coversTabBar: Boolean get() = (views && !viewer.closing) || !selection.isEmpty
 
-    /** The month at the top. */
-    public val month: YearMonth?
-        get() = grid.month?.let { grid.timeline?.months?.getOrNull(it) }?.month
-
-    public val isAtTop: Boolean get() = !grid.canScrollBackward
-
-    public val isScrolling: Boolean get() = grid.isScrollInProgress
-
-    public suspend fun scrollToTop(): Unit = grid.scrollToTop()
+    val isEmpty: Boolean get() = grid.timeline?.size == 0
 }
 
 @Composable
-public fun rememberPhotosState(): PhotosState {
+internal fun rememberPhotosState(): PhotosState {
     val grid = rememberSaveable(saver = GridState.Saver) { GridState() }
     val selection = rememberSaveable(saver = Selection.Saver) { Selection() }
     val viewer = rememberSaveable(saver = ViewerState.Saver) { ViewerState() }
-    return remember(grid, selection, viewer) { PhotosState(grid, selection, viewer) }
+    val empty = rememberScrollState()
+    return remember(grid, selection, viewer, empty) { PhotosState(grid, selection, viewer, empty) }
 }
 
-/** What outlasts a rotation: the timeline and the images in memory. */
-private class Shown(
+/** The photos and videos of a [view] of [library]: what outlasts a rotation, which is the timeline and the images. */
+@Stable
+class Photos internal constructor(
     context: Context,
-    private val library: Library,
-    private val view: TimelineView,
+    internal val library: Library,
+    internal val view: TimelineView,
 ) : RetainObserver {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    val images = thumbnails(context, library, scope)
-    var timeline: Timeline? by mutableStateOf(null)
+    internal val images = thumbnails(context, library, scope)
+    internal var timeline: Timeline? by mutableStateOf(null)
         private set
 
     override fun onRetained() {
@@ -114,89 +124,136 @@ private class Shown(
     override fun onUnused() = scope.cancel()
 }
 
-/**
- * The photos and videos of [view], month by month, in what [library] keeps on the phone. They run from edge to edge;
- * [contentPadding] is what floats over them.
- */
 @Composable
-public fun PhotosScreen(
+fun rememberPhotos(
     library: Library,
-    modifier: Modifier = Modifier,
-    view: TimelineView = TimelineView.LIBRARY,
-    state: PhotosState = rememberPhotosState(),
-    contentPadding: PaddingValues = PaddingValues(),
-) {
+    view: TimelineView,
+): Photos {
     val context = LocalContext.current.applicationContext
-    val shown = retain(library, view) { Shown(context, library, view) }
+    return retain(library, view) { Photos(context, library, view) }
+}
+
+/** The tab with all photos. [onCover] tells whether something of it takes the place of the tab bar. */
+@Composable
+fun PhotosTab(
+    photos: Photos,
+    nav: Nav,
+    onCover: (Boolean) -> Unit,
+) {
+    val state = rememberPhotosState()
+    val cover by rememberUpdatedState(onCover)
+    LaunchedEffect(nav, state) {
+        nav.reselected.filter { it == PhotosRoute }.collect { state.grid.scrollToTop() }
+    }
+    LaunchedEffect(state) { snapshotFlow { state.coversTabBar }.collect { cover(it) } }
+    DisposableEffect(state) { onDispose { cover(false) } }
+    PhotosPage(photos, stringResource(R.string.photos), state)
+}
+
+/** The favourites, the archive or the trash. */
+@Composable
+fun CollectionPage(
+    library: Library,
+    view: TimelineView,
+    title: String,
+    onBack: () -> Unit,
+) = PhotosPage(rememberPhotos(library, view), title, rememberPhotosState(), onBack)
+
+/** Photos and videos month by month from edge to edge, and the one that is open above everything. */
+@Composable
+private fun PhotosPage(
+    photos: Photos,
+    title: String,
+    state: PhotosState,
+    onBack: (() -> Unit)? = null,
+) {
+    val (library, view) = photos.library to photos.view
     val grid = state.grid
-    val selection = state.selection
-    val status by library.status.collectAsState()
+    val status by library.status.collectAsStateWithLifecycle()
     val labels = rememberLabels()
     val scope = rememberCoroutineScope()
 
     // The timeline that outlasted a rotation is there in the first frame.
-    if (grid.timeline == null) shown.timeline?.let { grid.place(it) }
-    LaunchedEffect(grid, shown) {
-        snapshotFlow { shown.timeline }.filterNotNull().collectLatest {
-            selection.retain(it)
+    if (grid.timeline == null) photos.timeline?.let { grid.place(it) }
+    LaunchedEffect(grid, photos) {
+        snapshotFlow { photos.timeline }.filterNotNull().collectLatest {
+            state.selection.retain(it)
             grid.show(it)
-            shown.images.retry()
+            photos.images.retry()
         }
     }
-    LaunchedEffect(shown, status.problem) { if (status.problem == null) shown.images.retry() }
+    LaunchedEffect(photos, status.problem) { if (status.problem == null) photos.images.retry() }
 
-    val viewer = state.viewer
-    val open: (Long) -> Unit = { key ->
+    Box(Modifier.fillMaxSize()) {
+        Page(
+            title,
+            remember(state) { PageScroll { if (state.isEmpty) state.empty.value else grid.offset } },
+            // A screen reader must not wander through what the viewer covers.
+            if (state.views) Modifier.clearAndSetSemantics {} else Modifier,
+            onBack,
+        ) { covered ->
+            Timeline(photos, state, status, labels, covered.withRoomForBar()) { key ->
+                val timeline = grid.timeline
+                val index = timeline?.indexOf(key) ?: -1
+                if (timeline != null && index >= 0) scope.launch { state.viewer.open(timeline, index) }
+            }
+        }
+        Selected(state, view, labels) { change, keys -> scope.launch { library.change(change, keys) } }
         val timeline = grid.timeline
-        val index = timeline?.indexOf(key) ?: -1
-        if (timeline != null && index >= 0) scope.launch { viewer.open(timeline, index) }
-    }
-
-    Box(modifier.fillMaxSize()) {
-        Timeline(library, view, state, shown, status, labels, open, contentPadding)
-        val timeline = grid.timeline
-        if (timeline != null && state.viewing) {
+        if (timeline != null && state.views) {
             Viewer(
-                viewer,
+                state.viewer,
                 grid,
                 timeline,
                 view,
                 library,
-                shown.images,
+                photos.images,
                 labels,
                 online = status.problem == null,
                 onChange = { change, key -> scope.launch { library.change(change, longArrayOf(key)) } },
             )
         }
-        Refusals(library, Modifier.align(Alignment.BottomCenter).padding(contentPadding).padding(bottom = 64.dp))
+        Refusals(library, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = BarRoom))
     }
+}
+
+/** What a bar that floats at the bottom takes, with some air above it. */
+private val BarRoom = 84.dp
+
+/** Pages without the tab bar need the room for the bar for picked photos, or the last ones could not be picked. */
+@Composable
+private fun PaddingValues.withRoomForBar(): PaddingValues {
+    val direction = LocalLayoutDirection.current
+    val window = WindowInsets.safeDrawing.asPaddingValues()
+    return PaddingValues(
+        start = calculateStartPadding(direction),
+        top = calculateTopPadding(),
+        end = calculateEndPadding(direction),
+        bottom = calculateBottomPadding().coerceAtLeast(window.calculateBottomPadding() + BarRoom),
+    )
 }
 
 /** The grid with what floats over it. */
 @Composable
 private fun Timeline(
-    library: Library,
-    view: TimelineView,
+    photos: Photos,
     state: PhotosState,
-    shown: Shown,
     status: SyncStatus,
     labels: Labels,
-    onOpen: (Long) -> Unit,
     contentPadding: PaddingValues,
+    onOpen: (Long) -> Unit,
 ) {
     val grid = state.grid
+    val library = photos.library
     val scope = rememberCoroutineScope()
-    // A screen reader must not wander through what the viewer covers.
-    Box(Modifier.fillMaxSize().then(if (state.viewing) Modifier.clearAndSetSemantics {} else Modifier)) {
-        val timeline = grid.timeline
-        val empty = timeline != null && timeline.size == 0
+    Box(Modifier.fillMaxSize()) {
         Refreshing(library, contentPadding) {
-            if (empty) {
-                EmptyTimeline(view, status, Modifier.padding(contentPadding)) { scope.launch { library.refresh() } }
+            if (state.isEmpty) {
+                EmptyTimeline(photos.view, status, state.empty, contentPadding) { scope.launch { library.refresh() } }
             } else {
                 PhotoGrid(
                     grid,
-                    shown.images,
+                    photos.images,
                     state.selection,
                     labels,
                     absent = { state.viewer.key },
@@ -206,16 +263,16 @@ private fun Timeline(
                 )
             }
         }
-        if (timeline != null && !empty) {
+        val timeline = grid.timeline
+        if (timeline != null && !state.isEmpty) {
             Scrubber(grid, labels, Modifier.align(Alignment.TopEnd).padding(contentPadding))
             StatusPill(
                 status,
                 timeline.size,
                 labels,
-                Modifier.align(Alignment.TopCenter).padding(contentPadding).padding(8.dp),
+                Modifier.align(Alignment.BottomCenter).padding(contentPadding),
             )
         }
-        Selected(state, view, labels) { change, keys -> scope.launch { library.change(change, keys) } }
     }
 }
 
@@ -278,11 +335,11 @@ private fun BoxScope.Selected(
         modifier =
             Modifier
                 .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(8.dp)
+                .safeDrawingPadding()
+                .padding(12.dp)
                 .widthIn(max = 480.dp),
-        enter = fadeIn() + slideInVertically { it / 2 },
-        exit = fadeOut() + slideOutVertically { it / 2 },
+        enter = fadeIn(Motion.control()) + slideInVertically(Motion.control()) { it / 2 },
+        exit = fadeOut(Motion.control()) + slideOutVertically(Motion.control()) { it / 2 },
     ) {
         last?.let { shown ->
             SelectionBar(shown, view, labels, onClear = selection::clear, onChange = {

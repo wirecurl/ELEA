@@ -688,12 +688,12 @@ Choices made when building stage 1, with the reason for each.
   progress. Files up to 64 MiB are hashed first, asked about with the upload check and sent in one
   request; larger ones skip the hash and go as a resumable upload in 16 MiB parts that survives a
   lost connection or a server restart.
-- **Android store:** `apps/android/store` mirrors the library as the desktop does (see
-  [Desktop app](desktop.md#sync)), in a database of its own per user, so nobody sees what another one had. It is
-  plain SQL through the SQLite that `androidx.sqlite` bundles: a timeline of 100,000 assets is read into packed
-  arrays, where Room would make an object per row, and the same SQLite runs in the tests and on every Android
-  version. Assets have a key of the store's own, not only the server's id, so that photos that are only on the phone
-  can join the timeline later, matched by the local id the backup sends.
+- **Android store:** `apps/android/store` mirrors the library as the desktop does (see [Desktop
+  app](desktop.md#sync)), in a database of its own per user, so nobody sees what another one had; signing out deletes
+  it, being signed out by the server does not. It is plain SQL through the SQLite that `androidx.sqlite` bundles: a
+  timeline of 100,000 assets is read into packed arrays, where Room would make an object per row, and the same SQLite
+  runs in the tests and on every Android version. Assets have a key of the store's own, not only the server's id, so
+  that photos that are only on the phone can join the timeline later, matched by the local id the backup sends.
 - **Android timeline and viewer:** one Compose canvas draws the grid, with the web's layout and a scroll and zoom
   state of its own: a dense level shows hundreds of tiles, too many for a node each. TalkBack gets nodes for the
   tiles on screen while it runs. Images are loaded by little code of our own instead of an image library, because the

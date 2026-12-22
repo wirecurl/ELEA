@@ -16,9 +16,7 @@
     <string name="sync_server_text">Auf dem Server ist etwas schiefgelaufen. Versuche es später noch einmal.</string>
     <string name="sync_storage">Kein Platz auf diesem Telefon</string>
     <string name="sync_storage_text">Gib etwas Speicher frei, damit deine Mediathek aktuell werden kann.</string>
-    <string name="sync_signed_out">Vom Server abgemeldet</string>
-    <string name="sync_signed_out_text">Melde dich erneut an, damit deine Mediathek aktuell wird.</string>
-    <string name="sync_retry">Erneut versuchen</string>
+    <string name="try_again">Erneut versuchen</string>
     <string name="timeline">Zeitleiste</string>
     <string name="timeline_scrubber">Zu einem Monat springen</string>
     <string name="timeline_zoom_in">Fotos größer zeigen</string>
@@ -38,7 +36,6 @@
     <string name="action_unarchive">Aus dem Archiv holen</string>
     <string name="action_trash">In den Papierkorb</string>
     <string name="action_restore">Wiederherstellen</string>
-    <string name="action_cancel">Abbrechen</string>
     <string name="trash_confirm_personal">Was im Papierkorb liegt, lässt sich wiederherstellen, bis es endgültig gelöscht wird.</string>
     <string name="trash_confirm_shared">Objekte der geteilten Mediathek verschwinden für alle Mitglieder. Jedes Mitglied kann wiederherstellen, was im Papierkorb liegt, bis es endgültig gelöscht wird.</string>
     <string name="refused_trashed">Nicht geändert: Was im Papierkorb liegt, muss erst wiederhergestellt werden.</string>

@@ -16,9 +16,7 @@
     <string name="sync_server_text">Something is wrong on the server. Try again later.</string>
     <string name="sync_storage">No room on this phone</string>
     <string name="sync_storage_text">Free up some storage, so that your library can be brought up to date.</string>
-    <string name="sync_signed_out">Signed out by the server</string>
-    <string name="sync_signed_out_text">Sign in again to bring your library up to date.</string>
-    <string name="sync_retry">Try again</string>
+    <string name="try_again">Try again</string>
     <string name="timeline">Timeline</string>
     <string name="timeline_scrubber">Jump to a month</string>
     <string name="timeline_zoom_in">Larger photos</string>
@@ -38,7 +36,6 @@
     <string name="action_unarchive">Take out of the archive</string>
     <string name="action_trash">Move to trash</string>
     <string name="action_restore">Restore</string>
-    <string name="action_cancel">Cancel</string>
     <string name="trash_confirm_personal">Items in the trash can be restored until they are deleted for good.</string>
     <string name="trash_confirm_shared">Items of the shared library disappear for every member. Any member can restore what is in the trash until it is deleted for good.</string>
     <string name="refused_trashed">Not changed: what is in the trash has to be restored first.</string>

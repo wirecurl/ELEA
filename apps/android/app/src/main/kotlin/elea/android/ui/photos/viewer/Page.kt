@@ -4,14 +4,16 @@ import android.graphics.Bitmap
 import android.view.Surface
 import androidx.compose.foundation.AndroidEmbeddedExternalSurface
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -23,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -33,7 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import elea.android.R
-import elea.android.ui.photos.FloatingBar
+import elea.android.ui.components.EleaIcon
 import elea.android.ui.photos.Labels
 import elea.store.Library
 import elea.store.Timeline
@@ -114,11 +115,7 @@ private fun PlayButton(onPlay: () -> Unit) {
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painterResource(R.drawable.lucide_play_filled),
-                stringResource(R.string.video_play),
-                Modifier.size(32.dp),
-            )
+            EleaIcon(R.drawable.lucide_play_filled, stringResource(R.string.video_play), size = 32.dp)
         }
     }
 }
@@ -137,21 +134,37 @@ private fun Progress(playback: Playback) {
         }
 
         Playback.Phase.FAILED -> {
-            FloatingBar(Modifier.padding(24.dp)) {
+            Plate {
                 Text(
                     stringResource(R.string.video_failed),
                     Modifier.weight(1f, fill = false).padding(start = 12.dp),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                TextButton(playback::retry) { Text(stringResource(R.string.sync_retry)) }
+                TextButton(playback::retry) { Text(stringResource(R.string.try_again)) }
             }
         }
     }
 }
 
+/** Holds what is said within a page. Not of glass, which cannot see the page it lies in. */
+@Composable
+private fun Plate(content: @Composable RowScope.() -> Unit) {
+    Surface(
+        Modifier.padding(24.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
+    ) {
+        Row(
+            Modifier.heightIn(min = 56.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
+}
+
 @Composable
 private fun Note(text: String) {
-    FloatingBar(Modifier.padding(24.dp)) {
+    Plate {
         Text(
             text,
             Modifier.weight(1f, fill = false).padding(horizontal = 16.dp, vertical = 12.dp),

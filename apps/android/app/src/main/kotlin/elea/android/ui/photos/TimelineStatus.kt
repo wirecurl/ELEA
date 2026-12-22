@@ -1,20 +1,24 @@
 package elea.android.ui.photos
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -26,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -35,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import elea.android.R
+import elea.android.ui.components.EleaIcon
 import elea.store.Problem
 import elea.store.SyncStatus
 import elea.store.TimelineView
@@ -47,15 +51,11 @@ private data class Trouble(
 
 private val SyncStatus.trouble: Trouble?
     get() =
-        if (signedOut) {
-            Trouble(R.string.sync_signed_out, R.string.sync_signed_out_text)
-        } else {
-            when (problem) {
-                Problem.OFFLINE -> Trouble(R.string.sync_offline, R.string.sync_offline_text)
-                Problem.SERVER -> Trouble(R.string.sync_server, R.string.sync_server_text)
-                Problem.STORAGE -> Trouble(R.string.sync_storage, R.string.sync_storage_text)
-                null -> null
-            }
+        when (problem) {
+            Problem.OFFLINE -> Trouble(R.string.sync_offline, R.string.sync_offline_text)
+            Problem.SERVER -> Trouble(R.string.sync_server, R.string.sync_server_text)
+            Problem.STORAGE -> Trouble(R.string.sync_storage, R.string.sync_storage_text)
+            null -> null
         }
 
 /** Tells over the photos what keeps them from being up to date, or how far the first sync is. */
@@ -89,15 +89,15 @@ internal fun StatusPill(
         Surface(
             Modifier.semantics { if (trouble != null) liveRegion = LiveRegionMode.Polite },
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.onBackground,
-            contentColor = MaterialTheme.colorScheme.background,
+            color = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
         ) {
             Row(
                 Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                 Arrangement.spacedBy(8.dp),
                 Alignment.CenterVertically,
             ) {
-                if (trouble != null) Icon(painterResource(R.drawable.lucide_cloud_off), null, Modifier.size(16.dp))
+                if (trouble != null) EleaIcon(R.drawable.lucide_cloud_off, null, size = 16.dp)
                 Text(last.joinToString(" · "), style = MaterialTheme.typography.labelLarge)
             }
         }
@@ -109,52 +109,85 @@ internal fun StatusPill(
 internal fun EmptyTimeline(
     view: TimelineView,
     status: SyncStatus,
-    modifier: Modifier = Modifier,
+    scroll: ScrollState,
+    contentPadding: PaddingValues,
     onRetry: () -> Unit,
 ) {
     val trouble = status.trouble.takeIf { !status.complete }
-    val (title, text) =
+    val (icon, title, text) =
         when {
             trouble != null -> {
-                trouble.title to trouble.text
+                Triple(R.drawable.lucide_cloud_off, trouble.title, trouble.text)
             }
 
             !status.complete -> {
-                R.string.sync_first to R.string.sync_first_text
+                Triple(null, R.string.sync_first, R.string.sync_first_text)
             }
 
             else -> {
                 when (view) {
-                    TimelineView.LIBRARY -> R.string.photos_empty_title to R.string.photos_empty_text
-                    TimelineView.FAVOURITES -> R.string.favourites_empty_title to R.string.favourites_empty_text
-                    TimelineView.ARCHIVE -> R.string.archive_empty_title to R.string.archive_empty_text
-                    TimelineView.TRASH -> R.string.trash_empty_title to R.string.trash_empty_text
+                    TimelineView.LIBRARY -> {
+                        Triple(R.drawable.lucide_images, R.string.photos_empty_title, R.string.photos_empty_text)
+                    }
+
+                    TimelineView.FAVOURITES -> {
+                        Triple(R.drawable.lucide_heart, R.string.favourites_empty_title, R.string.favourites_empty_text)
+                    }
+
+                    TimelineView.ARCHIVE -> {
+                        Triple(R.drawable.lucide_archive, R.string.archive_empty_title, R.string.archive_empty_text)
+                    }
+
+                    TimelineView.TRASH -> {
+                        Triple(R.drawable.lucide_trash, R.string.trash_empty_title, R.string.trash_empty_text)
+                    }
                 }
             }
         }
+    Statement(icon, title, text, scroll, contentPadding) {
+        if (trouble != null) OutlinedButton(onRetry) { Text(stringResource(R.string.try_again)) }
+    }
+}
+
+/** Says that the phone cannot even open the store of the library, which is tried again and again meanwhile. */
+@Composable
+fun StoreTrouble() =
+    Statement(
+        R.drawable.lucide_cloud_off,
+        R.string.sync_storage,
+        R.string.sync_storage_text,
+        rememberScrollState(),
+        WindowInsets.safeDrawing.asPaddingValues(),
+    )
+
+/** A few words in the middle of a page; without an [icon] something is still going on. */
+@Composable
+private fun Statement(
+    @DrawableRes icon: Int?,
+    @StringRes title: Int,
+    @StringRes text: Int,
+    scroll: ScrollState,
+    contentPadding: PaddingValues,
+    action: @Composable () -> Unit = {},
+) {
     Column(
         // Scrolls so that large text fits, and so that it can be pulled to refresh.
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(scroll)
+            .padding(contentPadding)
+            .padding(horizontal = 40.dp, vertical = 32.dp),
         Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         Alignment.CenterHorizontally,
     ) {
-        if (trouble == null && !status.complete) {
+        if (icon == null) {
             CircularProgressIndicator()
         } else {
-            val icon =
-                when {
-                    trouble != null -> R.drawable.lucide_cloud_off
-                    view == TimelineView.FAVOURITES -> R.drawable.lucide_heart
-                    view == TimelineView.ARCHIVE -> R.drawable.lucide_archive
-                    view == TimelineView.TRASH -> R.drawable.lucide_trash
-                    else -> R.drawable.lucide_image
-                }
-            Icon(painterResource(icon), null, Modifier.size(40.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+            EleaIcon(icon, null, size = 36.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(
             stringResource(title),
             Modifier.semantics { heading() },
-            color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.titleLarge,
         )
@@ -162,10 +195,8 @@ internal fun EmptyTimeline(
             stringResource(text),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyLarge,
         )
-        if (trouble != null && !status.signedOut) {
-            OutlinedButton(onRetry) { Text(stringResource(R.string.sync_retry)) }
-        }
+        action()
     }
 }

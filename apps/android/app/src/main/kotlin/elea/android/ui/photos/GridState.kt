@@ -1,7 +1,6 @@
 package elea.android.ui.photos
 
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.ScrollableState
@@ -17,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import elea.android.ui.theme.Motion
 import elea.store.Timeline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -70,6 +70,9 @@ internal class Stage(
     val viewport: Viewport,
 ) {
     val moving: Boolean get() = from !== to
+
+    /** Where the top of the screen is in the content, also between two layouts. */
+    val scroll: Double get() = fromScroll + (toScroll - fromScroll) * share
 
     /** The tiles that may be on the screen, and [reach] pixels above and below it. */
     fun tiles(
@@ -364,6 +367,14 @@ internal class GridState(
         return moved
     }
 
+    /** How far the content is scrolled, in pixels from its top. */
+    val offset: Int
+        get() {
+            if (morph == null) return scroll.roundToInt()
+            val stage = stage() ?: return 0
+            return (stage.scroll + viewport.top).roundToInt()
+        }
+
     /** How far down the timeline it is, from 0 to 1. */
     val progress: Float
         get() {
@@ -490,7 +501,7 @@ internal class GridState(
     }
 
     private suspend fun rest(level: Int) {
-        animate(zoom, level.toFloat(), animationSpec = tween(SETTLE_MS, easing = StandardEasing)) { value, _ ->
+        animate(zoom, level.toFloat(), animationSpec = Motion.control()) { value, _ ->
             if (morph != null) zoom = value
         }
         if (morph == null) return
@@ -507,8 +518,6 @@ internal class GridState(
                     GridState(Position(key as Long?, takenAt as Long, shift as Float, zoom as Int))
                 },
             )
-
-        private const val SETTLE_MS = 250
 
         /** The share of a level the fingers must go for the next one. */
         private const val ENOUGH = 0.25f

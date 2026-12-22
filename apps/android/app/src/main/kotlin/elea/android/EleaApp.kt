@@ -10,10 +10,12 @@ import elea.core.Problem
 import elea.core.Session
 import elea.core.SessionFiles
 import elea.core.checkServer
+import elea.store.Libraries
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import java.time.Duration
@@ -24,6 +26,8 @@ class EleaApp : Application() {
     private val http by lazy {
         OkHttpClient
             .Builder()
+            // The event stream holds one request for good; the default of five would leave little for photos.
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = 16 })
             .connectTimeout(Duration.ofSeconds(10))
             .readTimeout(Duration.ofSeconds(60))
             .build()
@@ -31,6 +35,7 @@ class EleaApp : Application() {
     private val sessionFiles by lazy { SessionFiles(noBackupFilesDir.resolve("session"), KeystoreBox("session")) }
 
     val appearance by lazy { Appearance(this) }
+    val libraries by lazy { Libraries(noBackupFilesDir, cacheDir) }
     val session by lazy { Session(http, sessionFiles, scope) }
     val browserSignIn by lazy {
         BrowserSignIn(http, session, sessionFiles, scope, ::browserPages) {
@@ -45,6 +50,7 @@ class EleaApp : Application() {
             session.restore()
             browserSignIn.resume()
         }
+        scope.launch { libraries.follow(session.state) }
     }
 
     suspend fun checkServer(server: HttpUrl): Problem? = ApiClient(http, server, token = null).checkServer()

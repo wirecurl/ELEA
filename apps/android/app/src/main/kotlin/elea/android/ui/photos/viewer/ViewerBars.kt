@@ -83,7 +83,7 @@ internal fun BoxScope.ViewerBars(
         Modifier
             .align(Alignment.TopCenter)
             .windowInsetsPadding(insets)
-            .padding(8.dp)
+            .padding(12.dp)
             .widthIn(max = 480.dp),
         enter = fadeIn(),
         exit = fadeOut(),
@@ -98,7 +98,7 @@ internal fun BoxScope.ViewerBars(
         Modifier
             .align(Alignment.BottomCenter)
             .windowInsetsPadding(insets)
-            .padding(8.dp)
+            .padding(12.dp)
             .widthIn(max = 480.dp),
         enter = fadeIn(),
         exit = fadeOut(),

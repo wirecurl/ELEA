@@ -23,7 +23,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -36,12 +39,19 @@ import elea.android.ui.components.GlassGround
 import elea.android.ui.components.LocalTabBarHeight
 import elea.android.ui.components.TabItem
 import elea.android.ui.library.LibraryPage
+import elea.android.ui.photos.CollectionPage
+import elea.android.ui.photos.PhotosTab
+import elea.android.ui.photos.StoreTrouble
+import elea.android.ui.photos.rememberPhotos
 import elea.android.ui.settings.LicencePage
 import elea.android.ui.settings.LicencesPage
 import elea.android.ui.settings.SettingsPage
 import elea.android.ui.signin.SignInFlow
 import elea.android.ui.theme.Motion
 import elea.core.SessionState
+import elea.store.Library
+import elea.store.TimelineView
+import elea.store.networks
 
 /** Shows the library to who is signed in and the sign-in to everyone else. */
 @Composable
@@ -71,10 +81,30 @@ fun AppRoot(app: EleaApp) {
 
                     is SessionState.Expired -> SignInFlow(app, state)
 
-                    is SessionState.SignedIn -> SignedInApp(app, state)
+                    is SessionState.SignedIn -> WithLibrary(app, state) { SignedInApp(app, state, it) }
                 }
             }
         }
+    }
+}
+
+/** Shows [content] with the library of the [account] once it is open, and until the account is gone. */
+@Composable
+private fun WithLibrary(
+    app: EleaApp,
+    account: SessionState.SignedIn,
+    content: @Composable (Library) -> Unit,
+) {
+    val current by app.libraries.current.collectAsStateWithLifecycle()
+    val fails by app.libraries.fails.collectAsStateWithLifecycle()
+    // A closed one shows on while the page fades out.
+    var library by remember { mutableStateOf<Library?>(null) }
+    current?.let { if (it.userId == account.me.id) library = it }
+    val shown = library
+    if (shown != null) {
+        content(shown)
+    } else if (fails) {
+        StoreTrouble()
     }
 }
 
@@ -93,6 +123,7 @@ private enum class Tab(
 private fun SignedInApp(
     app: EleaApp,
     account: SessionState.SignedIn,
+    library: Library,
 ) {
     val controller = rememberNavController()
     val nav = remember(controller) { Nav(controller) }
@@ -103,19 +134,35 @@ private fun SignedInApp(
     val localNetwork = rememberLocalNetworkAccess()
     LaunchedEffect(account.api) { localNetwork.ensure(account.api.server) }
 
+    // Follows the server while the app is in front.
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(library, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { library.follow(networks(app)) }
+    }
+
+    // Here, so that the photos stay in memory while another tab is open.
+    val photos = rememberPhotos(library, TimelineView.LIBRARY)
+    var covered by remember { mutableStateOf(false) }
+
     // The bar floats over the pages and takes no room from them, so nothing moves when it comes or goes.
     var barHeight by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalTabBarHeight provides barHeight) {
             PageHost(controller, PhotosRoute, Tab.entries.map { it.route::class }) {
-                composable<PhotosRoute> { ComingPage(R.string.photos, R.drawable.lucide_images) }
+                composable<PhotosRoute> { PhotosTab(photos, nav, onCover = { covered = it }) }
                 composable<AlbumsRoute> { ComingPage(R.string.albums, R.drawable.lucide_square_library) }
                 composable<SearchRoute> { ComingPage(R.string.search, R.drawable.lucide_search) }
                 composable<LibraryRoute> { LibraryPage(account, nav) }
-                composable<FavouritesRoute> { ComingPage(R.string.favourites, R.drawable.lucide_heart, nav::back) }
-                composable<ArchiveRoute> { ComingPage(R.string.archive, R.drawable.lucide_archive, nav::back) }
-                composable<TrashRoute> { ComingPage(R.string.trash, R.drawable.lucide_trash, nav::back) }
+                composable<FavouritesRoute> {
+                    CollectionPage(library, TimelineView.FAVOURITES, stringResource(R.string.favourites), nav::back)
+                }
+                composable<ArchiveRoute> {
+                    CollectionPage(library, TimelineView.ARCHIVE, stringResource(R.string.archive), nav::back)
+                }
+                composable<TrashRoute> {
+                    CollectionPage(library, TimelineView.TRASH, stringResource(R.string.trash), nav::back)
+                }
                 composable<PlacesRoute> { ComingPage(R.string.places, R.drawable.lucide_map_pin, nav::back) }
                 composable<SettingsRoute> { SettingsPage(app, account, nav) }
                 composable<LicencesRoute> { LicencesPage(nav) }
@@ -124,7 +171,7 @@ private fun SignedInApp(
         }
         FloatingTabBar(
             Tab.entries.map { TabItem(stringResource(it.label), it.icon) },
-            selected = current?.ordinal,
+            selected = current?.ordinal?.takeUnless { covered },
             onSelect = { nav.tab(Tab.entries[it].route, isOpen = it == current?.ordinal) },
             Modifier
                 .align(Alignment.BottomCenter)

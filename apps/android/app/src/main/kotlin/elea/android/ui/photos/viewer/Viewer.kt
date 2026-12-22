@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
+import elea.android.ui.components.glassSource
 import elea.android.ui.photos.GridState
 import elea.android.ui.photos.ImageLoader
 import elea.android.ui.photos.Labels
@@ -101,37 +102,39 @@ internal fun Viewer(
             layout(placeable.width, placeable.height) { placeable.place(0, 0) }
         },
     ) {
-        Ground(state, timeline, pager, placeholders)
-        HorizontalPager(
-            pager,
-            Modifier.fillMaxSize().flies(state, tile),
-            // Those next to it would only hold up the first frames of its way out of the tile.
-            beyondViewportPageCount = if (state.isOpen) 1 else 0,
-            pageSpacing = 32.dp,
-            userScrollEnabled = state.turns,
-            key = timeline::key,
-        ) { page ->
-            val isCurrent = page == index
-            Page(
-                state,
-                timeline,
-                page,
-                library,
-                labels,
-                online,
-                stand = {
-                    thumbnails.arrivals.let { _ -> thumbnails[timeline.key(page)] ?: placeholders[timeline, page] }
-                },
-                playback = playback.takeIf { isCurrent },
-                isCurrent = isCurrent,
-                onPlay = { plays = true },
-                // Those next to it would come into view when it shrinks.
-                Modifier
-                    .drawWithContent { if (isCurrent || state.turns) drawContent() }
-                    .photoGestures(state, scope, zooms = !timeline.isVideo(page)) {
-                        pager.currentPageOffsetFraction != 0f
+        Box(Modifier.glassSource(depth = 1f)) {
+            Ground(state, timeline, pager, placeholders)
+            HorizontalPager(
+                pager,
+                Modifier.fillMaxSize().flies(state, tile),
+                // Those next to it would only hold up the first frames of its way out of the tile.
+                beyondViewportPageCount = if (state.isOpen) 1 else 0,
+                pageSpacing = 32.dp,
+                userScrollEnabled = state.turns,
+                key = timeline::key,
+            ) { page ->
+                val isCurrent = page == index
+                Page(
+                    state,
+                    timeline,
+                    page,
+                    library,
+                    labels,
+                    online,
+                    stand = {
+                        thumbnails.arrivals.let { _ -> thumbnails[timeline.key(page)] ?: placeholders[timeline, page] }
                     },
-            )
+                    playback = playback.takeIf { isCurrent },
+                    isCurrent = isCurrent,
+                    onPlay = { plays = true },
+                    // Those next to it would come into view when it shrinks.
+                    Modifier
+                        .drawWithContent { if (isCurrent || state.turns) drawContent() }
+                        .photoGestures(state, scope, zooms = !timeline.isVideo(page)) {
+                            pager.currentPageOffsetFraction != 0f
+                        },
+                )
+            }
         }
         ViewerBars(state, timeline, index, view, library, labels, playback, onChange)
     }

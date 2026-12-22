@@ -1,23 +1,18 @@
 package elea.android.ui.photos
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -25,6 +20,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import elea.android.R
+import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.floatingGlass
 import elea.store.Change
 import elea.store.Timeline
 import elea.store.TimelineView
@@ -35,20 +32,11 @@ internal fun FloatingBar(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    Surface(
-        modifier,
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 3.dp,
-    ) {
-        Row(
-            Modifier.heightIn(min = 56.dp).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
-    }
+    Row(
+        modifier.floatingGlass().heightIn(min = 60.dp).padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
 }
 
 /** What a picked photo is, as far as the actions depend on it. */
@@ -98,7 +86,7 @@ internal fun ChangeButton(
             Change.FAVOURITE -> R.drawable.lucide_heart to R.string.action_favourite
             Change.UNFAVOURITE -> R.drawable.lucide_heart_off to R.string.action_unfavourite
             Change.ARCHIVE -> R.drawable.lucide_archive to R.string.action_archive
-            Change.UNARCHIVE -> R.drawable.lucide_archive_restore to R.string.action_unarchive
+            Change.UNARCHIVE -> R.drawable.lucide_archive_arrow_up to R.string.action_unarchive
             Change.TRASH -> R.drawable.lucide_trash to R.string.action_trash
             Change.RESTORE -> R.drawable.lucide_rotate_ccw to R.string.action_restore
         }
@@ -111,7 +99,7 @@ internal fun BarButton(
     label: String,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick) { Icon(painterResource(icon), label) }
+    IconButton(onClick) { EleaIcon(icon, label) }
 }
 
 /** The bar for picked photos: how many there are, and what can be done with them. */
@@ -155,6 +143,6 @@ internal fun TrashDialog(
             )
         },
         confirmButton = { TextButton(onConfirm) { Text(stringResource(R.string.action_trash)) } },
-        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

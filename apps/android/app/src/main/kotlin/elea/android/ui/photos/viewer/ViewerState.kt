@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector2D
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.splineBasedDecay
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.runtime.Stable
@@ -20,8 +19,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.unit.Density
-import elea.android.ui.photos.StandardEasing
 import elea.android.ui.photos.indexNear
+import elea.android.ui.theme.Motion
 import elea.store.Timeline
 
 /** What the viewer shows and how: which asset, enlarged how far, and whether it is on its way in or out. */
@@ -91,7 +90,7 @@ internal class ViewerState(
         pull = Pull()
         opened = 0f
         moves.mutate {
-            animate(0f, 1f, animationSpec = tween(OPEN_MS, easing = StandardEasing)) { value, _ -> opened = value }
+            animate(0f, 1f, animationSpec = Motion.page()) { value, _ -> opened = value }
         }
     }
 
@@ -99,8 +98,7 @@ internal class ViewerState(
         if (key == null || closing) return
         closing = true
         moves.mutate {
-            val spec = tween<Float>(CLOSE_MS, easing = StandardEasing)
-            animate(opened, 0f, animationSpec = spec) { value, _ -> opened = value }
+            animate(opened, 0f, animationSpec = Motion.page()) { value, _ -> opened = value }
         }
         key = null
         closing = false
@@ -137,7 +135,7 @@ internal class ViewerState(
             val target = frame.toggle(zoom, point)
             val to = frame.place(target)
             // Between two places on the screen, which is a zoom around one point; between two scales it is not.
-            animate(0f, 1f, animationSpec = tween(ZOOM_MS, easing = StandardEasing)) { value, _ ->
+            animate(0f, 1f, animationSpec = Motion.control()) { value, _ ->
                 zoom = frame.zoomOf(lerp(from, to, value))
             }
             zoom = target
@@ -164,7 +162,7 @@ internal class ViewerState(
     suspend fun release() =
         moves.mutate {
             val from = pull
-            animate(1f, 0f, animationSpec = tween(RELEASE_MS, easing = StandardEasing)) { value, _ ->
+            animate(1f, 0f, animationSpec = Motion.control()) { value, _ ->
                 pull = Pull(from.offset * value, from.share * value)
             }
             // An offset of -0.0 is not equal to none.
@@ -172,11 +170,6 @@ internal class ViewerState(
         }
 
     companion object {
-        private const val OPEN_MS = 380
-        private const val CLOSE_MS = 340
-        private const val ZOOM_MS = 240
-        private const val RELEASE_MS = 240
-
         val Saver: Saver<ViewerState, Any> =
             listSaver(
                 save = { state -> listOf(state.key.takeUnless { state.closing }, state.takenAt, state.controls) },
