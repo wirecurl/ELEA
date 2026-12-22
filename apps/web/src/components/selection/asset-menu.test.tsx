@@ -162,6 +162,42 @@ describe('the context menu of a tile', () => {
     expect(await item(m.menu_open())).toBeTruthy()
   })
 
+  it('opens one menu on a long press, also where the browser sends its own context menu, and keeps the lift from opening the asset', async () => {
+    gridApi()
+    const { router, user } = await ready()
+    const touch = { clientX: 10, clientY: 10 }
+
+    fireEvent.touchStart(tile('b'), { touches: [touch] })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)))
+    expect(await item(m.menu_open())).toBeTruthy()
+    // Android sends its context menu event while the finger is still down, and a click when it lifts.
+    fireEvent.contextMenu(tile('b'), touch)
+    fireEvent.touchEnd(tile('b'), { changedTouches: [touch] })
+    fireEvent.click(tile('b'), touch)
+
+    expect(screen.getAllByRole('menu')).toHaveLength(1)
+    expect(router.state.location.pathname).toBe('/')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await user.click(tile('b'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/b'))
+  })
+
+  it('acts on the first tap in the menu after a long press whose lift sent no click', async () => {
+    gridApi()
+    const { router } = await ready()
+    const touch = { clientX: 10, clientY: 10 }
+
+    fireEvent.touchStart(tile('b'), { touches: [touch] })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)))
+    fireEvent.touchEnd(tile('b'), { changedTouches: [touch] })
+    const open = await item(m.menu_open())
+    fireEvent.pointerDown(open)
+    fireEvent.click(open)
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/b'))
+  })
+
   it('gives the focus back to the tile when the menu closes, and to the next tile once the action took it away', async () => {
     const trashed = new Set<string>()
     const left = () => june.filter((asset) => !trashed.has(asset.id))

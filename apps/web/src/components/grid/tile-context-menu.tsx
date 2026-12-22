@@ -42,6 +42,8 @@ export function TileContextMenu({
   const [target, setTarget] = useState<MenuTarget>()
   const [anchor, setAnchor] = useState<Anchor>()
   const trigger = useRef<HTMLDivElement>(null)
+  const touching = useRef(false)
+  const pressed = useRef(false)
   const assetAt = (element: EventTarget | null) => (element instanceof Element ? assetOf(element) : undefined)
 
   useEffect(() => {
@@ -73,6 +75,27 @@ export function TileContextMenu({
     }
   }, [anchor])
 
+  useEffect(() => {
+    // Lifting the finger of a long press may send a click, which must not open the asset or pick a menu item.
+    const swallow = (event: MouseEvent) => {
+      if (!pressed.current) return
+      pressed.current = false
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    const done = () => {
+      pressed.current = false
+    }
+    document.addEventListener('click', swallow, true)
+    document.addEventListener('pointerdown', done, true)
+    document.addEventListener('keydown', done, true)
+    return () => {
+      document.removeEventListener('click', swallow, true)
+      document.removeEventListener('pointerdown', done, true)
+      document.removeEventListener('keydown', done, true)
+    }
+  }, [])
+
   return (
     <ContextMenu
       onOpenChange={(open, details) => {
@@ -82,6 +105,7 @@ export function TileContextMenu({
           details.cancel()
           return
         }
+        pressed.current = touching.current
         setTarget(picked.includes(id) ? { id, ids: picked, selection: true } : { id, ids: [id], selection: false })
         const tiles = trigger.current?.querySelectorAll<HTMLElement>('[data-asset-id]') ?? []
         setAnchor({ id, order: [...tiles].flatMap((tile) => tile.dataset.assetId ?? []) })
@@ -98,7 +122,14 @@ export function TileContextMenu({
           event.stopPropagation()
         }}
         onTouchStart={(event) => {
+          touching.current = true
           if (assetAt(event.target) === undefined) event.preventBaseUIHandler()
+        }}
+        onTouchEnd={() => {
+          touching.current = false
+        }}
+        onTouchCancel={() => {
+          touching.current = false
         }}
         onKeyDown={(event) => {
           if (!isMenuKey(event) || !(event.target instanceof Element) || assetAt(event.target) === undefined) return
