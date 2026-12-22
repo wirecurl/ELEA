@@ -2,7 +2,6 @@ package elea.android.ui.photos
 
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -34,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import elea.android.R
 import elea.android.ui.theme.EleaTheme
 import elea.android.ui.theme.Motion
@@ -232,15 +233,21 @@ private fun Tick(
         }
     }
     Box(Modifier.offset { IntOffset(0, (state.progress * track).roundToInt()) }, Alignment.CenterEnd) {
-        // Beside the finger, not under it.
-        val end by animateDpAsState(if (dragging) 64.dp else 17.dp, Motion.control())
-        val width by animateDpAsState(if (dragging) 5.dp else 3.dp, Motion.control())
+        val held by animateFloatAsState(if (dragging) 1f else 0f, Motion.lift())
         Text(
             title,
             Modifier
-                .padding(end = end)
-                .graphicsLayer { this.alpha = alpha.value }
-                .background(colours.onBackground, CircleShape)
+                .graphicsLayer {
+                    this.alpha = alpha.value
+                    // Beside the finger, not under it.
+                    translationX = -lerp(17.dp, 72.dp, held).toPx()
+                    transformOrigin = TransformOrigin(1f, 0.5f)
+                    // Large text needs less of it, and has no room for more.
+                    scaleX = 1 + 0.45f * held / fontScale
+                    scaleY = scaleX
+                    shadowElevation = (8.dp * held.coerceIn(0f, 1f)).toPx()
+                    shape = CircleShape
+                }.background(colours.onBackground, CircleShape)
                 .padding(horizontal = 10.dp, vertical = 5.dp)
                 .clearAndSetSemantics {},
             color = colours.background,
@@ -274,7 +281,15 @@ private fun Tick(
                 }.wrapContentSize(Alignment.CenterEnd)
                 .padding(end = 6.dp),
         ) {
-            Spacer(Modifier.size(width, 22.dp).background(colours.onBackground, CircleShape))
+            Spacer(
+                Modifier
+                    .size(3.dp, 22.dp)
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(1f, 0.5f)
+                        scaleX = 1 + held
+                        scaleY = 1 + 0.5f * held
+                    }.background(colours.onBackground, CircleShape),
+            )
         }
     }
 }
