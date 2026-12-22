@@ -89,7 +89,8 @@ export function TileContextMenu({
     >
       <ContextMenuTrigger
         ref={trigger}
-        className="contents"
+        // The trigger's select-none would reach the headings and notes of the whole grid; the tiles set it themselves.
+        className="contents select-auto"
         onContextMenu={(event) => {
           if (assetAt(event.target) !== undefined) return
           // Kept from the trigger and from its listener on the document, so the browser shows its own menu.

@@ -170,11 +170,13 @@ describe('the context menu of a tile', () => {
     expect(document.activeElement).toBe(tile('a'))
   })
 
-  it('leaves the browser its own menu outside the tiles', async () => {
+  it('leaves the browser its own menu and the text selection outside the tiles', async () => {
     gridApi()
     await ready()
     const heading = screen.getByRole('heading', { level: 2 })
 
+    expect(heading.closest('.select-none')).toBeNull()
+    expect(tile('a').classList.contains('select-none')).toBe(true)
     expect(fireEvent.contextMenu(heading)).toBe(true)
     expect(fireEvent.contextMenu(tile('a'))).toBe(false)
     expect(await menu()).toBeTruthy()

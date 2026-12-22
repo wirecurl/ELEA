@@ -81,7 +81,7 @@ export const GridBlock = memo(function GridBlock({
         tabIndex={index === tabbable ? 0 : -1}
         aria-label={assetLabel(asset, selected, undefined)}
         className={cn(
-          'absolute overflow-hidden bg-muted bg-cover bg-center outline-none focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+          'absolute overflow-hidden bg-muted bg-cover bg-center outline-none select-none focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
           pickable ? 'inset-0' : 'origin-top-left',
         )}
         style={pickable ? background(asset, placeholders) : { ...position, ...background(asset, placeholders) }}

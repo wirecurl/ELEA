@@ -68,7 +68,7 @@ export function Tile({
     onKeyDown,
     onClick,
     className:
-      'absolute inset-0 overflow-hidden bg-muted bg-cover bg-center outline-none focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+      'absolute inset-0 overflow-hidden bg-muted bg-cover bg-center outline-none select-none focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
     style: { backgroundImage: placeholder ? `url(${placeholder})` : undefined },
   }
   const content = (
