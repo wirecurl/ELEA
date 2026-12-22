@@ -310,6 +310,16 @@ describe('comparison', () => {
     expect(location?.textContent).toContain('47.5°, 7.5°')
   })
 
+  it('offers a splitter and a toggle for the fields', async () => {
+    const rendered = await openDuplicates([similar])
+    const dialog = await open(rendered)
+
+    const toggle = within(dialog).getByRole('button', { name: m.duplicates_facts_toggle() })
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(toggle.getAttribute('aria-keyshortcuts')).toBe('I')
+    expect(within(dialog).getByRole('separator', { name: m.duplicates_facts_resize() })).toBeTruthy()
+  })
+
   it('opens the group the address names and closes back to the list', async () => {
     const rendered = await openDuplicates([similar], {}, `/duplicates?group=${similar.id}`)
 

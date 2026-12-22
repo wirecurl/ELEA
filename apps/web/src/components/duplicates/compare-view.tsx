@@ -7,11 +7,13 @@ import {
   ColumnsIcon,
   KeyboardIcon,
   MinusIcon,
+  PanelBottomIcon,
   PlusIcon,
   SquareIcon,
   XIcon,
 } from 'lucide-react'
 import { type KeyboardEvent, useCallback, useRef, useState } from 'react'
+import { type PanelSize, useDefaultLayout, usePanelRef } from 'react-resizable-panels'
 import { toast } from 'sonner'
 
 import { Media } from '@/components/viewer/media'
@@ -21,6 +23,7 @@ import { MediaBadge } from '@/components/media-badge'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useIsMobile } from '@/hooks/use-mobile'
@@ -40,6 +43,10 @@ import { ZoomPane } from './zoom-pane'
 type Mode = 'side' | 'flip'
 
 const COLUMNS: readonly (0 | 1)[] = [0, 1]
+
+/** The fields' share of the height at first, and their smallest height in pixels before they collapse. */
+const FACTS_DEFAULT = '25%'
+const FACTS_MIN = 96
 
 /**
  * A group of suggested duplicates on the whole screen: two of its assets side by side, or in one place to flip
@@ -87,6 +94,19 @@ export function CompareView({
   const [showAll, setShowAll] = useState(false)
   const [help, setHelp] = useState(false)
   const onFrame = useCallback((next: Frame) => setFrame(next), [])
+  // The split between the photos and the fields is kept between visits, collapsed or not.
+  const layout = useDefaultLayout({ id: 'duplicates-compare', storage: localStorage })
+  const factsPanel = usePanelRef()
+  const [factsShown, setFactsShown] = useState(true)
+  const onFactsResize = useCallback((size: PanelSize) => setFactsShown(size.asPercentage > 0), [])
+  const toggleFacts = () => {
+    const panel = factsPanel.current
+    if (!panel) return
+    if (!panel.isCollapsed()) return panel.collapse()
+    panel.expand()
+    // Collapsed when the comparison opened, it has no earlier size to return to and would open at its smallest.
+    if (panel.getSize().inPixels <= FACTS_MIN) panel.resize(FACTS_DEFAULT)
+  }
 
   const byId = (id: string) => group.assets.find((asset) => asset.id === id)
   const left = byId(keep)
@@ -140,6 +160,9 @@ export function CompareView({
       case 'zoomOut':
         zoom(1 / STEP)
         return
+      case 'toggleFacts':
+        toggleFacts()
+        return
       case 'zoomReset':
         setView(FIT)
         return
@@ -158,8 +181,11 @@ export function CompareView({
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.target instanceof HTMLMediaElement) return
-    // Keys in a field, a menu or a list belong to it; a focused button or radio takes Space for itself.
-    if (event.target instanceof Element && event.target.closest('input, textarea, [role="menu"], [role="listbox"]'))
+    // Keys in a field, a menu, a list or the splitter belong to it; a focused button or radio takes Space for itself.
+    if (
+      event.target instanceof Element &&
+      event.target.closest('input, textarea, [role="menu"], [role="listbox"], [role="separator"]')
+    )
       return
     if (event.key === ' ' && event.target instanceof Element && event.target.closest('button, [role="radio"]')) return
     const action = actionOf(event)
@@ -268,12 +294,27 @@ export function CompareView({
                 </ToolbarButton>
               </div>
             )}
+            <ToolbarButton
+              label={m.duplicates_facts_toggle()}
+              shortcut={{ key: 'I', hint: 'I' }}
+              pressed={factsShown}
+              onClick={toggleFacts}
+            >
+              <PanelBottomIcon />
+            </ToolbarButton>
             <Shortcuts open={help} onOpenChange={setHelp} />
           </header>
 
-          <div className="flex min-h-0 flex-1 flex-col">
-            <div
-              className={cn('grid min-h-0 flex-1 gap-px bg-border', mode === 'side' ? 'grid-cols-2' : 'grid-cols-1')}
+          <ResizablePanelGroup
+            orientation="vertical"
+            defaultLayout={layout.defaultLayout}
+            onLayoutChanged={layout.onLayoutChanged}
+            className="min-h-0 flex-1"
+          >
+            <ResizablePanel
+              id="photos"
+              minSize="30%"
+              className={cn('grid gap-px bg-border', mode === 'side' ? 'grid-cols-2' : 'grid-cols-1')}
             >
               {COLUMNS.map((column) => {
                 const asset = pair[column]
@@ -349,20 +390,30 @@ export function CompareView({
                   </section>
                 )
               })}
-            </div>
-
-            <div className="max-h-[38%] shrink-0 overflow-y-auto border-t px-2 py-3 sm:px-4">
-              <FactTable
-                facts={rows}
-                headings={headings}
-                preferred={preferred}
-                reason={reason}
-                showAll={showAll}
-                onShowAll={setShowAll}
-                shown={mode === 'flip' ? flipped : undefined}
-              />
-            </div>
-          </div>
+            </ResizablePanel>
+            <ResizableHandle withHandle aria-label={m.duplicates_facts_resize()} />
+            <ResizablePanel
+              id="facts"
+              panelRef={factsPanel}
+              defaultSize={FACTS_DEFAULT}
+              minSize={FACTS_MIN}
+              maxSize="70%"
+              collapsible
+              onResize={onFactsResize}
+            >
+              <div className="h-full overflow-y-auto px-2 py-3 sm:px-4">
+                <FactTable
+                  facts={rows}
+                  headings={headings}
+                  preferred={preferred}
+                  reason={reason}
+                  showAll={showAll}
+                  onShowAll={setShowAll}
+                  shown={mode === 'flip' ? flipped : undefined}
+                />
+              </div>
+            </ResizablePanel>
+          </ResizablePanelGroup>
 
           <footer className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t px-3 py-2 sm:px-4">
             <RadioGroup
@@ -515,6 +566,7 @@ const SHORTCUTS: [string, () => string][] = [
   ['Space', m.duplicates_key_flip],
   ['F', m.duplicates_key_mode],
   ['+ − 0', m.duplicates_key_zoom],
+  ['I', m.duplicates_key_facts],
   ['M', m.duplicates_merge],
   ['D', m.duplicates_dismiss],
   ['Esc', m.ui_close],

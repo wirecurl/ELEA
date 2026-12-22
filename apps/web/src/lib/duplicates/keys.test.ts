@@ -26,6 +26,7 @@ describe('actionOf', () => {
     for (const key of ['f', 'F']) expect(actionOf(press(key))).toEqual({ type: 'toggleMode' })
     for (const key of ['m', 'M']) expect(actionOf(press(key))).toEqual({ type: 'merge' })
     for (const key of ['d', 'D']) expect(actionOf(press(key))).toEqual({ type: 'dismiss' })
+    for (const key of ['i', 'I']) expect(actionOf(press(key))).toEqual({ type: 'toggleFacts' })
     for (const key of ['+', '=']) expect(actionOf(press(key))).toEqual({ type: 'zoomIn' })
   })
 
