@@ -48,7 +48,9 @@ LibraryPage {
     property int periodFocus: 0
 
     readonly property bool canChange: !Library.readOnly
-    readonly property bool inTrash: root.scope === Assets.Trash
+    readonly property bool inTrash: root.scope === Assets.Trash || root.inNotice
+    // The trash, narrowed to what one notice names.
+    readonly property bool inNotice: root.scope === Assets.Notice
     readonly property bool inArchive: root.scope === Assets.Archive
     readonly property bool inAlbum: root.scope === Assets.Album
     // Albums, people, memories and searches show what they hold, whichever library it is in.
@@ -134,6 +136,11 @@ LibraryPage {
     function exportOriginal(index = viewer.index) {
         exportDialog.key = libraryAssets.assetKey(index)
         exportDialog.open()
+    }
+
+    function showWholeTrash() {
+        root.scope = Assets.Trash
+        root.scopeId = ""
     }
 
     function showPeriod(period, index) {
@@ -357,7 +364,10 @@ LibraryPage {
         Label {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
-            text: Library.refreshing ? qsTr("Loading your library…") : root.scope === Assets.Library ? qsTr("No photos yet") : qsTr("Nothing here")
+            text: Library.refreshing ? qsTr("Loading your library…")
+                  : root.scope === Assets.Library ? qsTr("No photos yet")
+                  : root.inNotice ? qsTr("None of these are in the trash any more")
+                  : qsTr("Nothing here")
             color: Theme.text
             font.pixelSize: 20
             font.weight: Font.Bold
@@ -369,11 +379,20 @@ LibraryPage {
             visible: !Library.refreshing
             text: Library.problem !== Library.Problem.None
                   ? Library.describe(Library.problem)
+                  : root.inNotice ? qsTr("They were restored or deleted permanently.")
                   : root.scope !== Assets.Library ? ""
                   : Library.backend === Library.Backend.Elea ? qsTr("Photos and videos uploaded to %1 appear here.").arg(Application.displayName)
                   : qsTr("Photos and videos uploaded to Immich appear here.")
             color: Theme.secondaryText
             font.pixelSize: 14
+        }
+        IconButton {
+            anchors.horizontalCenter: parent.horizontalCenter
+            height: 36
+            visible: root.inNotice && !Library.refreshing
+            text: qsTr("Show Whole Trash")
+            fill: Theme.control
+            onClicked: root.showWholeTrash()
         }
     }
 
@@ -660,7 +679,7 @@ LibraryPage {
 
         LibraryFilterButton {
             anchors.right: selectRow.visible ? selectRow.left : parent.right
-            anchors.rightMargin: selectRow.visible ? 8 : Theme.margin + Theme.accountSpace
+            anchors.rightMargin: selectRow.visible ? 8 : Theme.margin + root.accountSpace
             anchors.verticalCenter: parent.verticalCenter
             opacity: viewer.active ? 0 : 1
             visible: opacity > 0 && root.libraryFiltered && Library.hasSharedLibrary
@@ -670,7 +689,7 @@ LibraryPage {
         Row {
             id: selectRow
             anchors.right: parent.right
-            anchors.rightMargin: Theme.margin + Theme.accountSpace
+            anchors.rightMargin: Theme.margin + root.accountSpace
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
             opacity: viewer.active ? 0 : 1
@@ -687,11 +706,18 @@ LibraryPage {
             }
             IconButton {
                 height: 36
-                visible: root.inTrash && !picked.active
+                visible: root.inTrash && !root.inNotice && !picked.active
                 enabled: root.canChange
                 text: qsTr("Empty Trash…")
                 fill: Theme.control
                 onClicked: emptyTrashDialog.open()
+            }
+            IconButton {
+                height: 36
+                visible: root.inNotice && !picked.active
+                text: qsTr("Show Whole Trash")
+                fill: Theme.control
+                onClicked: root.showWholeTrash()
             }
             IconButton {
                 height: 36

@@ -129,13 +129,30 @@ FocusScope {
         textureSize: Qt.size(Math.ceil(scene.width / 2), Math.ceil(scene.height / 2))
     }
 
-    AccountButton {
+    Row {
         anchors.right: parent.right
         anchors.rightMargin: Theme.margin
         y: (Theme.headerHeight - height) / 2
+        spacing: Theme.noticesSpace - 44
         opacity: root.viewing ? 0 : 1
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+
+        NoticesButton {
+            visible: Library.hasSharedLibrary
+            backdrop: scene
+            blur: blurredScene
+            tint: root.frostTint
+            notices: Library.notices
+            unseen: Library.unseenNotices
+            saving: Library.savingNotices
+            canChange: !Library.readOnly && !Library.expired
+            onMarkSeen: id => Library.markNoticeSeen(id)
+            onRestore: keys => Library.restore(keys)
+            onShowInTrash: id => root.open(Assets.Notice, id, qsTr("Trash"))
+        }
+
+        AccountButton {}
     }
 
     Frost {

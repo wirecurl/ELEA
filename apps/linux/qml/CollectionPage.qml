@@ -66,7 +66,7 @@ LibraryPage {
         Row {
             id: tools
             anchors.right: parent.right
-            anchors.rightMargin: Theme.margin + Theme.accountSpace
+            anchors.rightMargin: Theme.margin + root.accountSpace
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
         }

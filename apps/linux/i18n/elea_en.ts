@@ -73,6 +73,52 @@
     </message>
 </context>
 <context>
+    <name>NoticesButton</name>
+    <message numerus="yes">
+        <source>Notifications, %Ln new</source>
+        <translation>
+            <numerusform>Notifications, %Ln new</numerusform>
+            <numerusform>Notifications, %Ln new</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 put %Ln of your photo(s) in the trash</source>
+        <comment>several people</comment>
+        <translation>
+            <numerusform>%1 put one of your photos in the trash</numerusform>
+            <numerusform>%1 put %Ln of your photos in the trash</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 put %Ln of your photo(s) in the trash</source>
+        <translation>
+            <numerusform>%1 put one of your photos in the trash</numerusform>
+            <numerusform>%1 put %Ln of your photos in the trash</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln still in the trash</source>
+        <translation>
+            <numerusform>%Ln still in the trash</numerusform>
+            <numerusform>%Ln still in the trash</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln deleted permanently</source>
+        <translation>
+            <numerusform>%Ln deleted permanently</numerusform>
+            <numerusform>%Ln deleted permanently</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln more</source>
+        <translation>
+            <numerusform>%Ln more</numerusform>
+            <numerusform>%Ln more</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>PeoplePage</name>
     <message numerus="yes">
         <source>%Ln person(s)</source>

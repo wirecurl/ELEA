@@ -33,6 +33,7 @@ ToolButton {
         id: menu
         y: root.height + 10
         x: root.width - width
+        width: Math.max(implicitWidth, trashNotices.implicitWidth + leftPadding + rightPadding)
 
         // Who is signed in; not a choice.
         Row {
@@ -98,6 +99,24 @@ ToolButton {
                 implicitHeight: 1
                 color: Theme.hairline
             }
+        }
+
+        // A switch inside a menu takes no keyboard focus there, so the setting is a checkable row.
+        AppMenuItem {
+            id: trashNotices
+            visible: Library.backend === Library.Backend.Elea
+            text: qsTr("Trash notifications")
+            checkable: true
+            checked: Library.trashNotices
+            enabled: Library.noticeSettingsKnown && !Library.savingNotices && !Library.expired
+            onTriggered: {
+                Library.setTrashNotices(checked)
+                // Toggling replaced the binding; the row shows the setting as the server keeps it.
+                checked = Qt.binding(() => Library.trashNotices)
+            }
+        }
+        AppMenuSeparator {
+            visible: Library.backend === Library.Backend.Elea
         }
 
         AppMenuItem {

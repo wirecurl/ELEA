@@ -26,6 +26,10 @@
         </translation>
     </message>
     <message>
+        <source>Trash notifications</source>
+        <translation>Papierkorb-Benachrichtigungen</translation>
+    </message>
+    <message>
         <source>Sync now</source>
         <translation>Jetzt synchronisieren</translation>
     </message>
@@ -241,6 +245,84 @@
             <numerusform>%Ln Objekt</numerusform>
             <numerusform>%Ln Objekte</numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>NoticesButton</name>
+    <message numerus="yes">
+        <source>Notifications, %Ln new</source>
+        <translation>
+            <numerusform>Benachrichtigungen, %Ln neue</numerusform>
+            <numerusform>Benachrichtigungen, %Ln neue</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Notifications</source>
+        <translation>Benachrichtigungen</translation>
+    </message>
+    <message>
+        <source>No notifications</source>
+        <translation>Keine Benachrichtigungen</translation>
+    </message>
+    <message>
+        <source>When someone else puts a photo you added to the shared library in the trash, you’ll see it here.</source>
+        <translation>Wenn jemand anderes ein Foto, das du zur geteilten Mediathek hinzugefügt hast, in den Papierkorb legt, siehst du es hier.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 put %Ln of your photo(s) in the trash</source>
+        <comment>several people</comment>
+        <translation>
+            <numerusform>%1 haben eines deiner Fotos in den Papierkorb gelegt</numerusform>
+            <numerusform>%1 haben %Ln deiner Fotos in den Papierkorb gelegt</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 put %Ln of your photo(s) in the trash</source>
+        <translation>
+            <numerusform>%1 hat eines deiner Fotos in den Papierkorb gelegt</numerusform>
+            <numerusform>%1 hat %Ln deiner Fotos in den Papierkorb gelegt</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>New</source>
+        <translation>Neu</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln still in the trash</source>
+        <translation>
+            <numerusform>%Ln noch im Papierkorb</numerusform>
+            <numerusform>%Ln noch im Papierkorb</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln deleted permanently</source>
+        <translation>
+            <numerusform>%Ln endgültig gelöscht</numerusform>
+            <numerusform>%Ln endgültig gelöscht</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln more</source>
+        <translation>
+            <numerusform>%Ln weiteres</numerusform>
+            <numerusform>%Ln weitere</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>+%L1</source>
+        <translation>+%L1</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Wiederherstellen</translation>
+    </message>
+    <message>
+        <source>Show in Trash</source>
+        <translation>Im Papierkorb zeigen</translation>
+    </message>
+    <message>
+        <source>Mark as Seen</source>
+        <translation>Als gesehen markieren</translation>
     </message>
 </context>
 <context>
@@ -485,6 +567,10 @@
         <translation>Suchen</translation>
     </message>
     <message>
+        <source>Trash</source>
+        <translation>Papierkorb</translation>
+    </message>
+    <message>
         <source>%1 (%2)</source>
         <translation>%1 (%2)</translation>
     </message>
@@ -707,8 +793,16 @@
         <translation>Noch keine Fotos</translation>
     </message>
     <message>
+        <source>None of these are in the trash any more</source>
+        <translation>Nichts davon liegt noch im Papierkorb</translation>
+    </message>
+    <message>
         <source>Nothing here</source>
         <translation>Hier ist nichts</translation>
+    </message>
+    <message>
+        <source>They were restored or deleted permanently.</source>
+        <translation>Es wurde wiederhergestellt oder endgültig gelöscht.</translation>
     </message>
     <message>
         <source>Photos and videos uploaded to %1 appear here.</source>
@@ -717,6 +811,10 @@
     <message>
         <source>Photos and videos uploaded to Immich appear here.</source>
         <translation>Fotos und Videos, die du in Immich hochlädst, erscheinen hier.</translation>
+    </message>
+    <message>
+        <source>Show Whole Trash</source>
+        <translation>Ganzen Papierkorb zeigen</translation>
     </message>
     <message>
         <source>Search is not available</source>

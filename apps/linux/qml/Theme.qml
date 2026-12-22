@@ -20,8 +20,9 @@ QtObject {
     readonly property real headerHeight: 76
     // Corners of the pictures on cards; the timeline's tiles stay square.
     readonly property real pictureRadius: 12
-    // Room the account button takes at the right end of every page header.
+    // Room the account button takes at the right end of every page header, and the bell beside it.
     readonly property real accountSpace: 58
+    readonly property real noticesSpace: 50
     readonly property int fast: 180
     readonly property int slow: 260
 
