@@ -1,12 +1,13 @@
 mod common;
 
-use std::sync::mpsc::Receiver;
+use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, channel};
 
 use common::{MemorySecrets, open, paths, wait_for, wait_for_queue};
 use elea_library::{Event, ImageSize, Library, Scope};
 use serde_json::json;
 use wiremock::matchers::{body_json, header, method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 const ASSET: &str = "0b6c9a3e-8f2d-4a71-9c55-1e2f3a4b5c6d";
 const USER: &str = "5e2f3a4b-1c7d-4b82-8d66-0b6c9a3e8f2d";
@@ -388,9 +389,16 @@ fn favorite_request() -> wiremock::MockBuilder {
 #[test]
 fn changes_show_at_once_and_reach_the_server() {
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    // The server answers only once the test has looked, or it could take the change back first.
+    let (look, looked) = channel();
+    let looked = Mutex::new(looked);
     let server = runtime.block_on(async {
         let server = server().await;
-        favorite_request().respond_with(ResponseTemplate::new(204)).expect(1).mount(&server).await;
+        let answer = move |_: &Request| {
+            let _ = looked.lock().expect("lock").recv();
+            ResponseTemplate::new(204)
+        };
+        favorite_request().respond_with(answer).expect(1).mount(&server).await;
         server
     });
     let directory = tempfile::tempdir().expect("temp dir");
@@ -399,6 +407,7 @@ fn changes_show_at_once_and_reach_the_server() {
 
     library.set_favorite(&[key], true).expect("favorite");
     assert_eq!(library.timeline(&Scope::Favorites).expect("favorites").len(), 1);
+    look.send(()).expect("the server waits");
     library.set_favorite(&[], true).expect("nothing to do");
     wait_for_queue(&library, &events, |queue| queue.pending == 0);
     // Once the queue is empty a refresh confirms the change; this server never takes it in.
