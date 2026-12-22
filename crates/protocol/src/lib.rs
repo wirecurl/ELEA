@@ -227,3 +227,24 @@ pub struct UserUpdate {
     #[serde(default)]
     pub disabled: Option<bool>,
 }
+
+/// Server-wide settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    /// Whether the database is snapshotted every night.
+    pub snapshots_enabled: bool,
+    /// How many days deleted assets stay in the trash.
+    pub trash_days: u16,
+}
+
+/// An admin changing settings. Fields left out stay as they are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SettingsUpdate {
+    #[serde(default)]
+    pub snapshots_enabled: Option<bool>,
+    /// 1 to 365.
+    #[serde(default)]
+    pub trash_days: Option<u16>,
+}

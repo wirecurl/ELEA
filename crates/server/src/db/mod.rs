@@ -9,6 +9,7 @@ use uuid::Uuid;
 pub mod devices;
 pub mod invitations;
 pub mod sessions;
+pub mod settings;
 pub mod users;
 
 /// The current time as stored.
