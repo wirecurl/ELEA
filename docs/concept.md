@@ -736,6 +736,16 @@ Choices made when building stage 1, with the reason for each.
   refusal takes back only its own change; when the server refuses an album, what was queued for it goes with it, told
   once. Photos the server does not take into an album are left out and the rest is sent again. Links are made, listed
   and revoked online only, and the address of a new one is never written to the store.
+- **Android search:** the server searches; the app maps its ids to the assets of the store and shows them in the
+  grid of the timeline, in the order of the server and without months. What the store does not have yet is counted
+  above them and asks for a sync. The pages go by offset, so each begins with the last result of the one before: when
+  another stands there, the library changed meanwhile and the app asks again from the start. The last 20 texts are
+  kept in the store and go with it.
+- **Android map:** the places come from the store, so the list works offline. The map is drawn by little code of our
+  own: projection, gestures and markers around the image loader of the timeline, which gets the tiles from the server
+  with the device token. A library would earn too little: MapLibre is made for vector tiles and adds a native renderer
+  of many megabytes, osmdroid is archived. Tiles are kept in the media cache and count towards its limit; after a day
+  the app asks the server again and shows the old one while it cannot be reached.
 
 ## Layout
 
