@@ -10,6 +10,9 @@
 use std::io;
 use std::path::Path;
 
+use rusqlite::Connection;
+use uuid::Uuid;
+
 use super::{JobError, Priority};
 use crate::db;
 use crate::db::removals::Removal;
@@ -68,6 +71,18 @@ pub(super) async fn remove_files(state: &AppState) -> Result<(), JobError> {
             })
             .await?;
     }
+}
+
+/// Queues the removal of `asset`'s derived files when the asset is gone, and returns whether it is. Jobs that write
+/// derived files call this in a write transaction after writing them: a purge committed before is seen here, a later
+/// one queues the removal itself, so no file outlives its asset.
+pub(super) fn remove_derived_if_gone(tx: &Connection, asset: Uuid) -> Result<bool, Error> {
+    if db::assets::exists(tx, asset)? {
+        return Ok(false);
+    }
+    db::removals::queue(tx, Removal::Derived(asset), db::now())?;
+    super::enqueue(tx, &super::Job::RemoveFiles, Priority::Backlog)?;
+    Ok(true)
 }
 
 /// Removes a file or directory; one that is gone already counts as removed.

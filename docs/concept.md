@@ -396,7 +396,9 @@ Choices made when building stage 1, with the reason for each.
   transaction, and queues its derived files and every original no resource needs any more. A job
   removes them, checking again in a write transaction that no blob row came back for an original,
   and an import checks that its original is still there in the transaction that uses it. A crash
-  leaves at most a queued removal, never a row without its file. An original goes a day after its
+  leaves at most a queued removal, never a row without its file. A job that writes derived files
+  checks after writing, in a write transaction, that its asset still exists, and else queues their
+  removal again, so files finished after a purge do not stay. An original goes a day after its
   last asset, so a file backup taken within a day of a database snapshot holds every original the
   snapshot refers to.
 - **Maintenance** is queued hourly at backlog priority: forgetting old commands and tombstones,

@@ -1,19 +1,22 @@
 //! Thumbnail, preview, thumbhash and perceptual hash of an asset, from the resource it displays.
 
-use elea_media::{MediaKind, Metadata, Renditions};
+use elea_media::{MediaKind, Metadata, Rendered, Renditions};
 use uuid::Uuid;
 
-use super::JobError;
+use super::{JobError, trash};
 use crate::db;
 use crate::derived::Rendition;
 use crate::error::Error;
 use crate::state::AppState;
 
 pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
-    // An asset that is gone or still waits for its primary resource has nothing to show yet; its next resource
-    // queues this job again.
+    // An asset that still waits for its primary resource has nothing to show yet; its next resource queues this job
+    // again. One that is gone may hold files from an attempt that failed.
     let Some(source) = state.store().read(move |conn| Ok::<_, Error>(db::assets::display_source(conn, asset)?)).await?
     else {
+        if state.store().write(move |tx| trash::remove_derived_if_gone(tx, asset)).await? {
+            state.jobs_queued();
+        }
         return Ok(());
     };
     let original = state.storage().original_path(source.sha256);
@@ -32,8 +35,24 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
             state.media().render_video(&original, &probe, out).await?
         }
     };
+    record(state, asset, rendered).await
+}
+
+/// Records the hashes of renditions written to disk, unless the asset was purged meanwhile.
+async fn record(state: &AppState, asset: Uuid, rendered: Rendered) -> Result<(), JobError> {
     let phash = rendered.perceptual_hash.0;
-    state.change(move |tx| Ok(db::assets::set_hashes(tx, asset, &rendered.thumbhash, phash)?)).await?;
+    let gone = state
+        .change(move |tx| {
+            let gone = trash::remove_derived_if_gone(tx, asset)?;
+            if !gone {
+                db::assets::set_hashes(tx, asset, &rendered.thumbhash, phash)?;
+            }
+            Ok(gone)
+        })
+        .await?;
+    if gone {
+        state.jobs_queued();
+    }
     Ok(())
 }
 
@@ -43,8 +62,11 @@ mod tests {
 
     use uuid::Uuid;
 
-    use super::run;
+    use elea_media::Rendered;
+
+    use super::{record, run};
     use crate::derived::Rendition;
+    use crate::jobs::trash::remove_files;
     use crate::testing::{Session, TestApp, fixtures};
 
     /// Stores `file` as the only resource of a new asset in the user's personal library.
@@ -131,6 +153,40 @@ mod tests {
         run(app.state(), Uuid::now_v7()).await.expect("an unknown asset");
 
         assert!(!app.state().derived().path(asset, Rendition::Thumbnail).exists());
+    }
+
+    #[tokio::test]
+    async fn renditions_finished_after_their_asset_was_purged_are_removed() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let asset = stored(&app, &anna, &fixtures::picture(dir.path(), "a.jpg", 0), true).await;
+        run(app.state(), asset).await.expect("derive");
+        app.sql("UPDATE assets SET primary_resource_id = NULL", []).await;
+        app.sql("DELETE FROM resources", []).await;
+        app.sql("DELETE FROM assets", []).await;
+
+        let rendered = Rendered { thumbhash: vec![1], perceptual_hash: elea_media::PerceptualHash(1) };
+        record(app.state(), asset, rendered).await.expect("record");
+        assert!(app.state().derived().path(asset, Rendition::Thumbnail).exists(), "removed by the removal job");
+        remove_files(app.state()).await.expect("remove");
+
+        assert!(!app.state().derived().asset_dir(asset).exists());
+        assert_eq!(app.query_i64("SELECT count(*) FROM file_removals", []).await, 0);
+    }
+
+    #[tokio::test]
+    async fn files_of_a_failed_attempt_go_once_the_asset_is_gone() {
+        let app = TestApp::new();
+        let asset = Uuid::now_v7();
+        let thumbnail = app.state().derived().path(asset, Rendition::Thumbnail);
+        std::fs::create_dir_all(app.state().derived().asset_dir(asset)).expect("directory");
+        std::fs::write(&thumbnail, b"half a jpeg").expect("thumbnail");
+
+        run(app.state(), asset).await.expect("nothing to derive");
+        remove_files(app.state()).await.expect("remove");
+
+        assert!(!app.state().derived().asset_dir(asset).exists());
     }
 
     #[tokio::test]

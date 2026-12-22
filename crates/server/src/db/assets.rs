@@ -325,6 +325,10 @@ pub struct DisplaySource {
     pub mime_type: Option<String>,
 }
 
+pub fn exists(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT EXISTS (SELECT 1 FROM assets WHERE id = ?1)", [asset.to_string()], |row| row.get(0))
+}
+
 /// The resource a visible asset shows: its RAW when the user chose that, else its newest edited rendition, else
 /// its newest processed original, else its primary resource.
 pub fn display_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<DisplaySource>> {

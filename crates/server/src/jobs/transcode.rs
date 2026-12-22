@@ -2,7 +2,7 @@
 
 use uuid::Uuid;
 
-use super::JobError;
+use super::{JobError, trash};
 use crate::db;
 use crate::error::Error;
 use crate::state::AppState;
@@ -10,6 +10,10 @@ use crate::state::AppState;
 pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
     let Some(source) = state.store().read(move |conn| Ok::<_, Error>(db::assets::video_source(conn, asset)?)).await?
     else {
+        // One that is gone may hold a transcode of an attempt that failed.
+        if state.store().write(move |tx| trash::remove_derived_if_gone(tx, asset)).await? {
+            state.jobs_queued();
+        }
         return Ok(());
     };
     let destination = state.derived().transcode_path(asset, source.sha256);
@@ -22,6 +26,9 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
     tokio::fs::create_dir_all(state.derived().asset_dir(asset)).await?;
     state.media().transcode(&original, &probe, &destination).await?;
     state.derived().remove_other_transcodes(asset, &destination).await?;
+    if state.store().write(move |tx| trash::remove_derived_if_gone(tx, asset)).await? {
+        state.jobs_queued();
+    }
     Ok(())
 }
 
@@ -31,6 +38,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::run;
+    use crate::jobs::trash::remove_files;
     use crate::storage::Sha256;
     use crate::testing::{Session, TestApp, fixtures, request};
 
@@ -96,6 +104,20 @@ mod tests {
             .expect("hash");
         let probe = app.state().media().probe(&app.state().derived().transcode_path(asset, sha256)).await;
         assert_eq!(probe.expect("transcode").video_codec, elea_media::VideoCodec::H264);
+    }
+
+    #[tokio::test]
+    async fn a_transcode_left_by_a_failed_attempt_goes_once_the_asset_is_gone() {
+        let app = TestApp::new();
+        let asset = Uuid::now_v7();
+        let transcode = app.state().derived().transcode_path(asset, Sha256::of(b"video"));
+        std::fs::create_dir_all(app.state().derived().asset_dir(asset)).expect("directory");
+        std::fs::write(&transcode, b"half an mp4").expect("transcode");
+
+        run(app.state(), asset).await.expect("nothing to transcode");
+        remove_files(app.state()).await.expect("remove");
+
+        assert!(!app.state().derived().asset_dir(asset).exists());
     }
 
     #[tokio::test]
