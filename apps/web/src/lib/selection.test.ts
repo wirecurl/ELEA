@@ -29,6 +29,27 @@ describe('selection', () => {
     expect(ids(extend(toggle(EMPTY_SELECTION, 'gone'), 'c', order))).toEqual(['c', 'gone'])
   })
 
+  it('replaces the last range from the same anchor, so moving back shrinks it', () => {
+    const start = toggle(toggle(EMPTY_SELECTION, 'e'), 'b')
+    const longer = extend(start, 'd', order)
+    expect(ids(longer)).toEqual(['b', 'c', 'd', 'e'])
+    const shorter = extend(longer, 'c', order)
+    expect(ids(shorter)).toEqual(['b', 'c', 'e'])
+    const across = extend(shorter, 'a', order)
+    expect(ids(across)).toEqual(['a', 'b', 'e'])
+    expect(across.anchor).toBe('b')
+
+    const fresh = extend(toggle(across, 'd'), 'e', order)
+    expect(ids(fresh)).toEqual(['a', 'b', 'd', 'e'])
+  })
+
+  it('starts a range at the given asset when there is no anchor', () => {
+    const range = extend(EMPTY_SELECTION, 'd', order, 'b')
+    expect(ids(range)).toEqual(['b', 'c', 'd'])
+    expect(range.anchor).toBe('b')
+    expect(ids(extend(range, 'c', order, 'd'))).toEqual(['b', 'c'])
+  })
+
   it('drops assets the grid no longer shows', () => {
     const picked = extend(toggle(EMPTY_SELECTION, 'a'), 'c', order)
     expect(keepShown(picked, () => true)).toBe(picked)
@@ -36,5 +57,6 @@ describe('selection', () => {
     const kept = keepShown(picked, (id) => id !== 'a')
     expect(ids(kept)).toEqual(['b', 'c'])
     expect(kept.anchor).toBeUndefined()
+    expect([...(kept.range ?? [])].sort()).toEqual(['b', 'c'])
   })
 })

@@ -13,7 +13,8 @@ const ARROWS: Partial<Record<string, Direction>> = {
 
 /**
  * The keyboard in a virtual grid of tiles: one tile is reached with Tab, the arrow keys move between tiles, scrolling
- * them into view, and Space picks the focused one (Shift for a range). A new `reveal` focuses its tile.
+ * them into view, and Space picks the focused one. With Shift, Space and the arrow keys pick a range. A new `reveal`
+ * focuses its tile.
  */
 export function useGridKeys({
   grid,
@@ -26,7 +27,7 @@ export function useGridKeys({
   virtualizer: Virtualizer<Window, Element>
   container: RefObject<HTMLElement | null>
   reveal?: RevealRequest
-  pick: (id: string, range: boolean) => void
+  pick: (id: string, range: boolean, from?: string) => void
 }) {
   const [focusId, setFocusId] = useState<string>()
   // A tile to focus once it is rendered; moving to a row out of view scrolls there first.
@@ -67,10 +68,12 @@ export function useGridKeys({
       return
     }
     const direction = ARROWS[event.key]
-    if (!direction || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (!direction || event.altKey || event.ctrlKey || event.metaKey) return
     event.preventDefault()
     const target = neighbour(grid, id, direction)
-    if (target) moveTo(target)
+    if (!target) return
+    moveTo(target)
+    if (event.shiftKey) pick(target, true, id)
   }
 
   const rendered = virtualizer.getVirtualItems().flatMap(({ index }) => {

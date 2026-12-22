@@ -13,9 +13,10 @@ export function useSelection(order: readonly string[]) {
     setSelection(keepShown(selection, (id) => shown.has(id)))
   }
   const clear = useCallback(() => setSelection(EMPTY_SELECTION), [])
+  /** Picks `id`, or with `range` everything from the anchor to it; `from` stands in for a missing anchor. */
   const pick = useCallback(
-    (id: string, range: boolean) =>
-      setSelection((current) => (range ? extend(current, id, order) : toggle(current, id))),
+    (id: string, range: boolean, from?: string) =>
+      setSelection((current) => (range ? extend(current, id, order, from) : toggle(current, id))),
     [order],
   )
   return { selection, pick, clear }

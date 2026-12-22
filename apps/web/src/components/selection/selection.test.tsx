@@ -87,6 +87,21 @@ describe('selection', () => {
     expect(within(await bar()).getByText(count(3))).toBeTruthy()
   })
 
+  it('extends a range with Shift and the arrow keys, and shrinks it again', async () => {
+    gridApi()
+    const { user } = renderApp('/')
+    await ready()
+
+    tile('a').focus()
+    await user.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}')
+    expect(within(await bar()).getByText(count(3))).toBeTruthy()
+    expect(document.activeElement).toBe(tile('c'))
+
+    await user.keyboard('{Shift>}{ArrowLeft}{/Shift}')
+    expect(within(await bar()).getByText(count(2))).toBeTruthy()
+    expect(tile('c').getAttribute('aria-label')).not.toContain(m.tile_selected())
+  })
+
   it('favourites what is picked at once, and with F', async () => {
     const favourites = new Set(['a'])
     const calls = gridApi({
