@@ -1,0 +1,249 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import { ApiError, NETWORK_ERROR } from '@/lib/api/client'
+import type { Uploaded } from '@/lib/api/schema.gen'
+
+import type { ResumableCallbacks } from './api'
+import { summarize, type UploadItem, UploadQueue, type UploadTransport } from './queue'
+
+const LARGE = 1000
+
+interface Pending {
+  file: File
+  signal: AbortSignal
+  callbacks?: ResumableCallbacks
+  resolve: (uploaded: Uploaded) => void
+  reject: (error: unknown) => void
+}
+
+/** A transport whose uploads wait until the test settles them. */
+function fakeTransport() {
+  const pending: Pending[] = []
+  const wait = (file: File, signal: AbortSignal, callbacks?: ResumableCallbacks) =>
+    new Promise<Uploaded>((resolve, reject) => {
+      pending.push({ file, signal, callbacks, resolve, reject })
+      signal.addEventListener('abort', () => reject(signal.reason))
+    })
+  const transport = {
+    sha256: vi.fn<UploadTransport['sha256']>(async (file) => `hash-of-${file.name}`),
+    isKnown: vi.fn<UploadTransport['isKnown']>(async () => false),
+    uploadPlain: vi.fn<UploadTransport['uploadPlain']>(async (file, _onProgress, signal) => wait(file, signal)),
+    uploadInParts: vi.fn<UploadTransport['uploadInParts']>(async (file, callbacks) =>
+      wait(file, callbacks.signal, callbacks),
+    ),
+    cancelUpload: vi.fn<UploadTransport['cancelUpload']>(async () => undefined),
+  } satisfies UploadTransport
+  return { transport, pending }
+}
+
+const file = (name: string, size = 10) => new File([new Uint8Array(size)], name, { type: 'image/jpeg' })
+const created = (assetId: string): Uploaded => ({ assetId, outcome: 'created' })
+
+function setup(concurrency = 3) {
+  const { transport, pending } = fakeTransport()
+  const queue = new UploadQueue({ transport, concurrency, largeFileBytes: LARGE })
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
+  const statuses = () => queue.items().map((item) => `${item.name}:${item.status}`)
+  return { queue, transport, pending, settled, statuses }
+}
+
+describe('UploadQueue', () => {
+  it('runs at most as many uploads at once as it may, and starts the next as one finishes', async () => {
+    const { queue, pending, settled, statuses } = setup(3)
+    queue.add(['a', 'b', 'c', 'd', 'e'].map((name) => file(name)))
+    await settled()
+
+    expect(pending.map((call) => call.file.name)).toEqual(['a', 'b', 'c'])
+    expect(statuses()).toEqual(['a:uploading', 'b:uploading', 'c:uploading', 'd:waiting', 'e:waiting'])
+
+    pending[1]?.resolve(created('B'))
+    await settled()
+
+    expect(pending.map((call) => call.file.name)).toEqual(['a', 'b', 'c', 'd'])
+    expect(statuses()).toEqual(['a:uploading', 'b:added', 'c:uploading', 'd:uploading', 'e:waiting'])
+  })
+
+  it('skips a file the server holds already', async () => {
+    const { queue, transport, settled, statuses } = setup()
+    transport.isKnown.mockResolvedValue(true)
+
+    queue.add([file('a')])
+    await settled()
+
+    expect(transport.isKnown).toHaveBeenCalledWith(expect.objectContaining({ name: 'a' }), 'hash-of-a')
+    expect(transport.uploadPlain).not.toHaveBeenCalled()
+    expect(statuses()).toEqual(['a:present'])
+    expect(queue.items()[0]?.sent).toBe(10)
+  })
+
+  it('uploads without the check where the browser cannot hash', async () => {
+    const { queue, transport, pending, settled } = setup()
+    transport.sha256.mockResolvedValue(undefined)
+
+    queue.add([file('a')])
+    await settled()
+
+    expect(transport.isKnown).not.toHaveBeenCalled()
+    expect(pending).toHaveLength(1)
+  })
+
+  it('sends a large file in resumable parts without hashing it', async () => {
+    const { queue, transport, pending, settled, statuses } = setup()
+
+    queue.add([file('big.mov', LARGE + 1)])
+    await settled()
+    pending[0]?.callbacks?.onProgress(400)
+
+    expect(transport.sha256).not.toHaveBeenCalled()
+    expect(transport.uploadInParts).toHaveBeenCalledTimes(1)
+    expect(queue.items()[0]?.sent).toBe(400)
+    pending[0]?.callbacks?.onRetry()
+    expect(statuses()).toEqual(['big.mov:resuming'])
+  })
+
+  it('reports files that were added, not those the library held already', async () => {
+    const { queue, pending, settled, statuses } = setup()
+    const listener = vi.fn<(uploaded: Uploaded) => void>()
+    queue.onUploaded(listener)
+
+    queue.add([file('a'), file('b'), file('c')])
+    await settled()
+    pending[0]?.resolve(created('A'))
+    pending[1]?.resolve({ assetId: 'B', outcome: 'extended' })
+    pending[2]?.resolve({ assetId: 'C', outcome: 'alreadyPresent' })
+    await settled()
+
+    expect(listener.mock.calls.map(([uploaded]) => uploaded.assetId)).toEqual(['A', 'B'])
+    expect(statuses()).toEqual(['a:added', 'b:added', 'c:present'])
+  })
+
+  it('keeps a failed upload with its error and tries it again on request, continuing a resumable one', async () => {
+    const { queue, transport, pending, settled, statuses } = setup()
+    queue.add([file('big.mov', LARGE + 1)])
+    await settled()
+    pending[0]?.callbacks?.onLocation('/api/uploads/u1')
+    const failure = new ApiError(0, NETWORK_ERROR, 'no answer')
+    pending[0]?.reject(failure)
+    await settled()
+
+    expect(statuses()).toEqual(['big.mov:failed'])
+    expect(queue.items()[0]?.error).toBe(failure)
+
+    queue.retry(queue.items()[0]?.id ?? '')
+    await settled()
+
+    expect(transport.uploadInParts).toHaveBeenCalledTimes(2)
+    expect(pending[1]?.callbacks?.location).toBe('/api/uploads/u1')
+    pending[1]?.resolve(created('A'))
+    await settled()
+    expect(statuses()).toEqual(['big.mov:added'])
+  })
+
+  it('starts a resumable upload over when the server cannot continue it', async () => {
+    const { queue, pending, settled } = setup()
+    queue.add([file('big.mov', LARGE + 1)])
+    await settled()
+    pending[0]?.callbacks?.onLocation('/api/uploads/u1')
+    pending[0]?.reject(new ApiError(404, 'upload_not_found', 'gone'))
+    await settled()
+
+    queue.retry(queue.items()[0]?.id ?? '')
+    await settled()
+
+    expect(pending[1]?.callbacks?.location).toBeUndefined()
+  })
+
+  it('cancels a running upload: stops it, drops it on the server and starts the next', async () => {
+    const { queue, transport, pending, settled, statuses } = setup(1)
+    queue.add([file('big.mov', LARGE + 1), file('b')])
+    await settled()
+    pending[0]?.callbacks?.onLocation('/api/uploads/u1')
+
+    queue.cancel(queue.items()[0]?.id ?? '')
+    await settled()
+
+    expect(pending[0]?.signal.aborted).toBe(true)
+    expect(transport.cancelUpload).toHaveBeenCalledWith('/api/uploads/u1')
+    expect(statuses()).toEqual(['b:uploading'])
+  })
+
+  it('cancels a waiting upload before it starts', async () => {
+    const { queue, transport, settled, statuses } = setup(1)
+    queue.add([file('a'), file('b')])
+    await settled()
+
+    queue.cancel(queue.items()[1]?.id ?? '')
+    await settled()
+
+    expect(statuses()).toEqual(['a:uploading'])
+    expect(transport.uploadPlain).toHaveBeenCalledTimes(1)
+    expect(transport.cancelUpload).not.toHaveBeenCalled()
+  })
+
+  it('ignores a retry of an upload that has not failed', async () => {
+    const { queue, transport, settled } = setup()
+    queue.add([file('a')])
+    await settled()
+
+    queue.retry(queue.items()[0]?.id ?? '')
+    queue.retry('unknown')
+    await settled()
+
+    expect(transport.uploadPlain).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears the finished uploads and cancels all others', async () => {
+    const { queue, pending, settled, statuses } = setup(2)
+    queue.add([file('a'), file('b'), file('c'), file('d')])
+    await settled()
+    pending[0]?.resolve(created('A'))
+    pending[1]?.reject(new ApiError(415, 'unsupported_media', 'no'))
+    await settled()
+
+    queue.clearFinished()
+    expect(statuses()).toEqual(['b:failed', 'c:uploading', 'd:uploading'])
+
+    queue.cancelAll()
+    await settled()
+    expect(statuses()).toEqual([])
+  })
+
+  it('tells subscribers about every change with a new list, until they unsubscribe', async () => {
+    const { queue, settled } = setup()
+    const listener = vi.fn()
+    const unsubscribe = queue.subscribe(listener)
+    const before = queue.items()
+
+    queue.add([])
+    expect(listener).not.toHaveBeenCalled()
+    queue.add([file('a')])
+    expect(listener).toHaveBeenCalled()
+    expect(queue.items()).not.toBe(before)
+
+    unsubscribe()
+    listener.mockClear()
+    queue.add([file('b')])
+    await settled()
+    expect(listener).not.toHaveBeenCalled()
+  })
+})
+
+describe('summarize', () => {
+  const item = (status: UploadItem['status'], size: number, sent = 0): UploadItem => ({
+    id: status,
+    name: status,
+    size,
+    status,
+    sent,
+  })
+
+  it('counts by outcome and measures progress by bytes, leaving failed files out', () => {
+    expect(
+      summarize([item('added', 100), item('present', 100), item('uploading', 200, 50), item('failed', 1000, 10)]),
+    ).toEqual({ total: 4, finished: 2, present: 1, failed: 1, active: 1, progress: 250 / 400 })
+  })
+
+  it('is complete for nothing to upload', () => {
+    expect(summarize([]).progress).toBe(1)
+  })
+})

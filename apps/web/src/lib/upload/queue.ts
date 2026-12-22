@@ -1,0 +1,227 @@
+import type { Uploaded } from '@/lib/api/schema.gen'
+
+import type { ResumableCallbacks } from './api'
+import { recoverable } from './resumable'
+
+export type UploadStatus = 'waiting' | 'checking' | 'uploading' | 'resuming' | 'added' | 'present' | 'failed'
+
+export interface UploadItem {
+  readonly id: string
+  readonly name: string
+  readonly size: number
+  readonly status: UploadStatus
+  /** Bytes the server holds or is receiving. */
+  readonly sent: number
+  /** Why the upload failed. */
+  readonly error?: unknown
+}
+
+/** What the queue needs from the server; the browser's is in `./api`, tests pass their own. */
+export interface UploadTransport {
+  sha256: (file: File) => Promise<string | undefined>
+  isKnown: (file: File, sha256: string) => Promise<boolean>
+  uploadPlain: (file: File, onProgress: (sent: number) => void, signal: AbortSignal) => Promise<Uploaded>
+  uploadInParts: (file: File, callbacks: ResumableCallbacks) => Promise<Uploaded>
+  cancelUpload: (location: string) => Promise<void>
+}
+
+export interface UploadQueueOptions {
+  transport: UploadTransport
+  /** Uploads that run at once. */
+  concurrency?: number
+  /** Larger files go up in resumable parts and skip the check, since hashing them needs the whole file in memory. */
+  largeFileBytes?: number
+}
+
+export const DEFAULT_CONCURRENCY = 3
+export const LARGE_FILE_BYTES = 64 * 1024 * 1024
+
+const ACTIVE: ReadonlySet<UploadStatus> = new Set(['waiting', 'checking', 'uploading', 'resuming'])
+const FINISHED: ReadonlySet<UploadStatus> = new Set(['added', 'present'])
+
+export const isActive = (item: UploadItem) => ACTIVE.has(item.status)
+export const isFinished = (item: UploadItem) => FINISHED.has(item.status)
+
+interface Job {
+  file: File
+  /** The resumable upload on the server, kept so a retry continues it. */
+  location?: string
+  controller?: AbortController
+}
+
+/**
+ * Files waiting for, going through or done with their upload. It lives outside React, so uploads go on while the
+ * user moves around the app; components read it through `subscribe` and `items`.
+ */
+export class UploadQueue {
+  #items: readonly UploadItem[] = []
+  readonly #jobs = new Map<string, Job>()
+  readonly #listeners = new Set<() => void>()
+  readonly #uploadListeners = new Set<(uploaded: Uploaded) => void>()
+  readonly #transport: UploadTransport
+  readonly #concurrency: number
+  readonly #largeFileBytes: number
+  #running = 0
+  #nextId = 0
+
+  constructor({ transport, concurrency = DEFAULT_CONCURRENCY, largeFileBytes = LARGE_FILE_BYTES }: UploadQueueOptions) {
+    this.#transport = transport
+    this.#concurrency = concurrency
+    this.#largeFileBytes = largeFileBytes
+  }
+
+  /** The current list; a new array after every change, so it can serve as a React snapshot. */
+  readonly items = (): readonly UploadItem[] => this.#items
+
+  readonly subscribe = (listener: () => void) => {
+    this.#listeners.add(listener)
+    return () => void this.#listeners.delete(listener)
+  }
+
+  /** Called for every file that added to the library, not for those it held already. */
+  onUploaded(listener: (uploaded: Uploaded) => void) {
+    this.#uploadListeners.add(listener)
+    return () => void this.#uploadListeners.delete(listener)
+  }
+
+  add(files: Iterable<File>) {
+    const added: UploadItem[] = []
+    for (const file of files) {
+      this.#nextId += 1
+      const id = `upload-${this.#nextId}`
+      this.#jobs.set(id, { file })
+      added.push({ id, name: file.name, size: file.size, status: 'waiting', sent: 0 })
+    }
+    if (added.length === 0) return
+    this.#set([...this.#items, ...added])
+    this.#pump()
+  }
+
+  retry(id: string) {
+    if (this.#find(id)?.status !== 'failed') return
+    this.#update(id, { status: 'waiting', error: undefined })
+    this.#pump()
+  }
+
+  /** Stops the upload if it runs, drops what the server has of it and takes it off the list. */
+  cancel(id: string) {
+    const job = this.#jobs.get(id)
+    this.#jobs.delete(id)
+    this.#set(this.#items.filter((item) => item.id !== id))
+    if (!job) return
+    job.controller?.abort()
+    // The server removes an abandoned upload a day after its last request anyway.
+    if (job.location) this.#transport.cancelUpload(job.location).catch(() => undefined)
+  }
+
+  cancelAll() {
+    for (const item of this.#items) if (isActive(item) || item.status === 'failed') this.cancel(item.id)
+  }
+
+  clearFinished() {
+    this.#set(this.#items.filter((item) => !isFinished(item)))
+  }
+
+  #find(id: string) {
+    return this.#items.find((item) => item.id === id)
+  }
+
+  #set(items: readonly UploadItem[]) {
+    this.#items = items
+    for (const listener of this.#listeners) listener()
+  }
+
+  #update(id: string, change: Partial<UploadItem>) {
+    if (!this.#find(id)) return
+    this.#set(this.#items.map((item) => (item.id === id ? { ...item, ...change } : item)))
+  }
+
+  #pump() {
+    while (this.#running < this.#concurrency) {
+      const next = this.#items.find((item) => item.status === 'waiting')
+      if (!next) return
+      this.#running += 1
+      this.#update(next.id, { status: 'checking', sent: 0 })
+      void this.#run(next.id).finally(() => {
+        this.#running -= 1
+        this.#pump()
+      })
+    }
+  }
+
+  async #run(id: string) {
+    const job = this.#jobs.get(id)
+    if (!job) return
+    const controller = new AbortController()
+    job.controller = controller
+    const { signal } = controller
+    const { file } = job
+    try {
+      const uploaded =
+        file.size > this.#largeFileBytes ? await this.#inParts(id, job, signal) : await this.#plain(id, file, signal)
+      this.#jobs.delete(id)
+      if (!uploaded) {
+        this.#update(id, { status: 'present', sent: file.size })
+        return
+      }
+      this.#update(id, { status: uploaded.outcome === 'alreadyPresent' ? 'present' : 'added', sent: file.size })
+      if (uploaded.outcome !== 'alreadyPresent') for (const listener of this.#uploadListeners) listener(uploaded)
+    } catch (error) {
+      if (signal.aborted) return
+      if (!recoverable(error)) job.location = undefined
+      this.#update(id, { status: 'failed', error })
+    } finally {
+      job.controller = undefined
+    }
+  }
+
+  /** `undefined` when the check found the file on the server. */
+  async #plain(id: string, file: File, signal: AbortSignal): Promise<Uploaded | undefined> {
+    const hash = await this.#transport.sha256(file)
+    signal.throwIfAborted()
+    if (hash && (await this.#transport.isKnown(file, hash))) return undefined
+    signal.throwIfAborted()
+    this.#update(id, { status: 'uploading' })
+    return this.#transport.uploadPlain(file, (sent) => this.#update(id, { sent }), signal)
+  }
+
+  #inParts(id: string, job: Job, signal: AbortSignal): Promise<Uploaded> {
+    this.#update(id, { status: 'uploading' })
+    return this.#transport.uploadInParts(job.file, {
+      location: job.location,
+      onLocation: (location) => {
+        job.location = location
+      },
+      onProgress: (sent) => this.#update(id, { status: 'uploading', sent }),
+      onRetry: () => this.#update(id, { status: 'resuming' }),
+      signal,
+    })
+  }
+}
+
+export interface UploadSummary {
+  total: number
+  /** Added, or held by the server already. */
+  finished: number
+  present: number
+  failed: number
+  active: number
+  /** Overall progress from 0 to 1, by bytes, of the files that have not failed. */
+  progress: number
+}
+
+export function summarize(items: readonly UploadItem[]): UploadSummary {
+  let [finished, present, failed, active, size, sent] = [0, 0, 0, 0, 0, 0]
+  for (const item of items) {
+    if (item.status === 'failed') {
+      failed += 1
+      continue
+    }
+    if (isFinished(item)) finished += 1
+    if (item.status === 'present') present += 1
+    if (isActive(item)) active += 1
+    size += item.size
+    sent += isFinished(item) ? item.size : item.sent
+  }
+  return { total: items.length, finished, present, failed, active, progress: size > 0 ? sent / size : 1 }
+}

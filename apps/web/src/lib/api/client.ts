@@ -109,11 +109,15 @@ async function send(method: Method, url: string, { body, signal }: UntypedOption
   return response
 }
 
-async function errorFrom(url: string, response: Response): Promise<ApiError> {
-  const body: unknown = await response.json().catch(() => undefined)
+/** The error of a failed answer from its parsed body, which is `undefined` when it had none. */
+export function apiErrorOf(url: string, status: number, body: unknown): ApiError {
   if (typeof body === 'object' && body !== null && 'error' in body && 'message' in body) {
     const { error, message } = body
-    if (typeof error === 'string' && typeof message === 'string') return new ApiError(response.status, error, message)
+    if (typeof error === 'string' && typeof message === 'string') return new ApiError(status, error, message)
   }
-  return new ApiError(response.status, INVALID_RESPONSE, `${url}: HTTP ${response.status} without an error body`)
+  return new ApiError(status, INVALID_RESPONSE, `${url}: HTTP ${status} without an error body`)
+}
+
+async function errorFrom(url: string, response: Response): Promise<ApiError> {
+  return apiErrorOf(url, response.status, await response.json().catch(() => undefined))
 }

@@ -453,6 +453,10 @@ Choices made when building stage 1, with the reason for each.
   not per account, and can be changed before sign-in too. A route guard asks `/api/me`, sends a
   visitor without a session to sign-in and back to the page they wanted; a request that finds the
   session gone does the same.
+- **Browser uploads:** three files at a time over XHR, the only browser API that reports upload
+  progress. Files up to 64 MiB are hashed first, asked about with the upload check and sent in one
+  request; larger ones skip the hash and go as a resumable upload in 16 MiB parts that survives a
+  lost connection or a server restart.
 
 ## Layout
 

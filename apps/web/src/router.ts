@@ -26,5 +26,7 @@ declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
     /** The page title in the header and the browser tab. */
     title?: () => string
+    /** The page takes uploads: the header shows the upload button. */
+    uploads?: boolean
   }
 }

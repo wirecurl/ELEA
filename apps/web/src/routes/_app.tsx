@@ -3,6 +3,9 @@ import { createFileRoute, Outlet, redirect, useMatches } from '@tanstack/react-r
 
 import { AppSidebar } from '@/components/app-sidebar'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
+import { UploadButton } from '@/components/upload/upload-button'
+import { UploadPanel } from '@/components/upload/upload-panel'
+import { UploadSync } from '@/components/upload/upload-sync'
 import { UserMenu } from '@/components/user-menu'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { isApiError } from '@/lib/api/client'
@@ -34,6 +37,7 @@ function AppShell() {
   const title = useMatches({
     select: (matches) => matches.findLast((match) => match.staticData.title)?.staticData.title?.(),
   })
+  const takesUploads = useMatches({ select: (matches) => matches.some((match) => match.staticData.uploads) })
   useDocumentTitle(title)
 
   return (
@@ -44,11 +48,14 @@ function AppShell() {
       >
         {m.skip_to_content()}
       </a>
+      <UploadSync />
       <AppSidebar isAdmin={me.isAdmin} />
       <SidebarInset id="main" tabIndex={-1} className="outline-none">
         <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 bg-frosted px-3 backdrop-blur-xl backdrop-saturate-150 sm:px-6 md:h-20 md:rounded-t-2xl md:px-8 lg:px-12">
           <SidebarTrigger className="md:-ml-2" />
           <h1 className="min-w-0 flex-1 truncate text-headline md:text-title">{title}</h1>
+          {takesUploads && <UploadButton />}
+          <UploadPanel />
           <UserMenu me={me} />
         </header>
         <div className="flex flex-1 flex-col px-4 pb-12 sm:px-6 md:px-8 lg:px-12">
