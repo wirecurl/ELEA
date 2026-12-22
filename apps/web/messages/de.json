@@ -1115,5 +1115,8 @@
   "menu_album_other": "Anderes Album …",
   "menu_album_new": "Neues Album …",
   "menu_trash": "In den Papierkorb …",
-  "menu_delete_permanently": "Endgültig löschen …"
+  "menu_delete_permanently": "Endgültig löschen …",
+  "menu_album_rename": "Umbenennen …",
+  "menu_album_share": "Link teilen …",
+  "menu_album_delete": "Album löschen …"
 }

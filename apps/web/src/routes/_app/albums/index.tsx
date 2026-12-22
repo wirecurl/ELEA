@@ -3,7 +3,9 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { PlusIcon, SquareLibraryIcon } from 'lucide-react'
 import { useState } from 'react'
 
+import { AlbumContextMenu } from '@/components/albums/album-context-menu'
 import { AlbumMenu } from '@/components/albums/album-menu'
+import { useAlbumActions } from '@/components/albums/use-album-actions'
 import { NameDialog } from '@/components/name-dialog'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
@@ -83,38 +85,42 @@ function Albums() {
 }
 
 function AlbumCard({ album }: { album: Album }) {
+  const actions = useAlbumActions(album)
   return (
-    <li className="group relative">
-      <Link
-        to="/albums/$albumId"
-        params={{ albumId: album.id }}
-        className="flex flex-col gap-2 rounded-2xl outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-      >
-        <span className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl bg-muted">
-          {album.coverAssetId ? (
-            <img
-              src={thumbnailUrl(album.coverAssetId)}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-              className="size-full object-cover"
-            />
-          ) : (
-            <SquareLibraryIcon aria-hidden className="size-10 text-muted-foreground" />
-          )}
-        </span>
-        <span className="flex min-w-0 flex-col px-1">
-          <span className="truncate font-medium">{album.name}</span>
-          <span className="text-sm text-muted-foreground">
-            {m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) })}
+    <>
+      <AlbumContextMenu album={album} actions={actions} render={<li className="group relative" />}>
+        <Link
+          to="/albums/$albumId"
+          params={{ albumId: album.id }}
+          className="flex flex-col gap-2 rounded-2xl outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        >
+          <span className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl bg-muted">
+            {album.coverAssetId ? (
+              <img
+                src={thumbnailUrl(album.coverAssetId)}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                draggable={false}
+                className="size-full object-cover"
+              />
+            ) : (
+              <SquareLibraryIcon aria-hidden className="size-10 text-muted-foreground" />
+            )}
           </span>
-        </span>
-      </Link>
-      <AlbumMenu
-        album={album}
-        className="absolute top-2 right-2 rounded-full bg-background/70 backdrop-blur-md md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 data-popup-open:opacity-100"
-      />
-    </li>
+          <span className="flex min-w-0 flex-col px-1">
+            <span className="truncate font-medium">{album.name}</span>
+            <span className="text-sm text-muted-foreground">
+              {m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) })}
+            </span>
+          </span>
+        </Link>
+        <AlbumMenu
+          actions={actions}
+          className="absolute top-2 right-2 rounded-full bg-background/70 backdrop-blur-md md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 data-popup-open:opacity-100"
+        />
+      </AlbumContextMenu>
+      {actions.dialogs}
+    </>
   )
 }

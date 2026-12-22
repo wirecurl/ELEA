@@ -1106,5 +1106,8 @@
   "menu_album_other": "Other album…",
   "menu_album_new": "New album…",
   "menu_trash": "Move to trash…",
-  "menu_delete_permanently": "Delete permanently…"
+  "menu_delete_permanently": "Delete permanently…",
+  "menu_album_rename": "Rename…",
+  "menu_album_share": "Share link…",
+  "menu_album_delete": "Delete album…"
 }

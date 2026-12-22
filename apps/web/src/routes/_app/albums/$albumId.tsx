@@ -4,8 +4,8 @@ import { ChevronLeftIcon, ImageMinusIcon, ImagesIcon, Link2Icon, SquareLibraryIc
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { AlbumLinksDialog } from '@/components/albums/album-links-dialog'
 import { AlbumMenu } from '@/components/albums/album-menu'
+import { useAlbumActions } from '@/components/albums/use-album-actions'
 import { AssetGrid } from '@/components/grid/asset-grid'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
@@ -38,7 +38,6 @@ function AlbumPage() {
   const albums = useQuery(albumsQuery)
   const assets = useInfiniteQuery(albumAssetsQuery(albumId))
   const [reveal, setReveal] = useState<RevealRequest>()
-  const [sharing, setSharing] = useState(false)
   const album = albums.data?.find((entry) => entry.id === albumId)
   const gone = (albums.isSuccess && !album) || isApiError(assets.error, 'album_not_found')
 
@@ -93,27 +92,32 @@ function AlbumPage() {
             </TooltipTrigger>
             <TooltipContent>{m.album_back()}</TooltipContent>
           </Tooltip>
-          {album && (
-            <>
-              <div className="min-w-0 flex-1">
-                <h2 className="truncate text-headline">{album.name}</h2>
-                <p className="text-sm text-muted-foreground">
-                  {m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) })}
-                </p>
-              </div>
-              <Button variant="outline" onClick={() => setSharing(true)}>
-                <Link2Icon data-icon="inline-start" />
-                <span className="max-sm:sr-only">{m.album_share()}</span>
-              </Button>
-              <AlbumMenu album={album} onDeleted={() => void navigate({ to: '/albums' })} />
-              <AlbumLinksDialog album={album} open={sharing} onOpenChange={setSharing} />
-            </>
-          )}
+          {album && <AlbumHeading album={album} onDeleted={() => void navigate({ to: '/albums' })} />}
         </div>
         {content}
       </div>
       <Outlet />
     </RevealContext>
+  )
+}
+
+function AlbumHeading({ album, onDeleted }: { album: Album; onDeleted: () => void }) {
+  const actions = useAlbumActions(album, onDeleted)
+  return (
+    <>
+      <div className="min-w-0 flex-1">
+        <h2 className="truncate text-headline">{album.name}</h2>
+        <p className="text-sm text-muted-foreground">
+          {m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) })}
+        </p>
+      </div>
+      <Button variant="outline" onClick={actions.share}>
+        <Link2Icon data-icon="inline-start" />
+        <span className="max-sm:sr-only">{m.album_share()}</span>
+      </Button>
+      <AlbumMenu actions={actions} />
+      {actions.dialogs}
+    </>
   )
 }
 

@@ -112,6 +112,37 @@ describe('albums', () => {
     ])
   })
 
+  it('renames and, once confirmed, deletes an album from its context menu', async () => {
+    const calls = albumsApi()
+    const { user } = renderApp('/albums')
+
+    await user.pointer({ keys: '[MouseRight]', target: await card('Summer') })
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_album_rename() }))
+    const name = within(await dialog()).getByLabelText(m.name())
+    await user.clear(name)
+    await user.type(name, 'Summer 2024{Enter}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    await user.pointer({ keys: '[MouseRight]', target: await card('Summer') })
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_album_delete() }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.ui_cancel() }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(commandsIn(calls)).toEqual([{ type: 'renameAlbum', albumId: summer.id, name: 'Summer 2024' }])
+
+    within(await card('Summer'))
+      .getByRole('link')
+      .focus()
+    await user.keyboard('{Shift>}{F10}{/Shift}')
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_album_delete() }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.album_delete() }))
+
+    expect(await screen.findByText(m.album_deleted())).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([
+      { type: 'renameAlbum', albumId: summer.id, name: 'Summer 2024' },
+      { type: 'deleteAlbum', albumId: summer.id },
+    ])
+  })
+
   it('keeps a rename dialog open with the reason when the name is taken', async () => {
     albumsApi({ 'POST /api/commands': () => apiError(409, 'album_exists') })
     const { user } = renderApp('/albums')

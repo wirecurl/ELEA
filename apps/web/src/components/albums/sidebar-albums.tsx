@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, useMatchRoute } from '@tanstack/react-router'
+import { Link, useMatchRoute, useNavigate } from '@tanstack/react-router'
 import { ChevronRightIcon, RotateCwIcon, SquareLibraryIcon } from 'lucide-react'
 import { useState } from 'react'
 
+import { AlbumContextMenu } from '@/components/albums/album-context-menu'
+import { useAlbumActions } from '@/components/albums/use-album-actions'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
   SidebarGroup,
@@ -93,29 +95,37 @@ function AlbumList({ onNavigate }: { onNavigate: () => void }) {
 
 function AlbumItem({ album, onNavigate }: { album: Album; onNavigate: () => void }) {
   const matchRoute = useMatchRoute()
+  const navigate = useNavigate()
+  const open = Boolean(matchRoute({ to: '/albums/$albumId', params: { albumId: album.id }, fuzzy: true }))
+  const actions = useAlbumActions(album, () => {
+    if (open) void navigate({ to: '/albums' })
+  })
   return (
-    <SidebarMenuItem>
-      <SidebarMenuButton
-        isActive={Boolean(matchRoute({ to: '/albums/$albumId', params: { albumId: album.id }, fuzzy: true }))}
-        className="px-2"
-        render={<Link to="/albums/$albumId" params={{ albumId: album.id }} onClick={onNavigate} />}
-      >
-        {album.coverAssetId ? (
-          <img
-            src={thumbnailUrl(album.coverAssetId)}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            draggable={false}
-            className="size-6 shrink-0 rounded-sm bg-sidebar-accent object-cover"
-          />
-        ) : (
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-sidebar-accent text-sidebar-foreground/70">
-            <SquareLibraryIcon aria-hidden />
-          </span>
-        )}
-        <span>{album.name}</span>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
+    <>
+      <AlbumContextMenu album={album} actions={actions} render={<SidebarMenuItem />}>
+        <SidebarMenuButton
+          isActive={open}
+          className="px-2"
+          render={<Link to="/albums/$albumId" params={{ albumId: album.id }} onClick={onNavigate} />}
+        >
+          {album.coverAssetId ? (
+            <img
+              src={thumbnailUrl(album.coverAssetId)}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+              className="size-6 shrink-0 rounded-sm bg-sidebar-accent object-cover"
+            />
+          ) : (
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-sidebar-accent text-sidebar-foreground/70">
+              <SquareLibraryIcon aria-hidden />
+            </span>
+          )}
+          <span>{album.name}</span>
+        </SidebarMenuButton>
+      </AlbumContextMenu>
+      {actions.dialogs}
+    </>
   )
 }

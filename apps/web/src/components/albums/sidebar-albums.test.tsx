@@ -154,6 +154,30 @@ describe('the albums in the sidebar', () => {
     expect(commandsIn(calls)).toEqual([{ type: 'deleteAlbum', albumId: empty.id }])
   })
 
+  it('deletes the open album from its context menu once confirmed, and leaves for the albums page', async () => {
+    let albums = [summer, empty]
+    const calls = signedIn(() => json(200, albums), { 'POST /api/commands': applied })
+    const { router, user } = renderApp(`/albums/${empty.id}`)
+    await waitFor(async () => expect(await linkNames()).toEqual([summer.name, empty.name]))
+    const link = (await albumLinks())[1]
+    if (!link) throw new Error('no link to the empty album')
+
+    link.focus()
+    await user.keyboard('{ContextMenu}')
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_album_delete() }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.ui_cancel() }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(commandsIn(calls)).toEqual([])
+
+    await user.pointer({ keys: '[MouseRight]', target: link })
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_album_delete() }))
+    albums = [summer]
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.album_delete() }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/albums'))
+    expect(commandsIn(calls)).toEqual([{ type: 'deleteAlbum', albumId: empty.id }])
+  })
+
   it('shows an album another device created without a reload', async () => {
     let albums = [summer]
     signedIn(() => json(200, albums))
