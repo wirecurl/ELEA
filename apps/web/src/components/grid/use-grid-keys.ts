@@ -78,7 +78,7 @@ export function useGridKeys({
 
   const rendered = virtualizer.getVirtualItems().flatMap(({ index }) => {
     const item = grid.items[index]
-    return item?.kind === 'row' ? item.row.tiles.map((tile) => tile.asset.id) : []
+    return item ? item.row.tiles.map((tile) => tile.asset.id) : []
   })
   const tabbable = focusId && rendered.includes(focusId) ? focusId : rendered[0]
 

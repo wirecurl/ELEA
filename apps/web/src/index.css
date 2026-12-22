@@ -71,6 +71,8 @@
 :root {
   color-scheme: light;
   --radius: 0.625rem;
+  /* How long the tiles of a timeline glide to their places after a zoom. */
+  --duration-morph: 360ms;
 
   --background: oklch(0.975 0 0);
   --foreground: oklch(0.2 0 0);

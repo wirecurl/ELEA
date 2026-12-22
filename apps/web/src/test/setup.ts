@@ -4,6 +4,7 @@ import { afterEach, beforeEach, vi } from 'vitest'
 
 import { takeUnanswered } from './api'
 import { FakeEventSource } from './event-source'
+import { InlineWorker } from './inline-worker'
 
 // Routes load their code on first visit, which takes over a second while the whole check runs at once.
 configure({ asyncUtilTimeout: 5000 })
@@ -27,3 +28,6 @@ beforeEach(() => {
   FakeEventSource.opened = []
   vi.stubGlobal('EventSource', FakeEventSource)
 })
+
+// happy-dom has no workers; the timeline decodes its placeholders in one.
+beforeEach(() => vi.stubGlobal('Worker', InlineWorker))

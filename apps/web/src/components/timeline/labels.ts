@@ -1,4 +1,5 @@
-import { formatCount, formatWallClock } from '@/lib/format'
+import type { TimelineBucket } from '@/lib/api/schema.gen'
+import { formatCount, formatList, formatWallClock } from '@/lib/format'
 import type { GridAsset } from '@/lib/timeline/layout'
 import { m } from '@/paraglide/messages'
 
@@ -16,4 +17,15 @@ export function assetLabel(asset: GridAsset, selected: boolean, note: string | u
   ]
     .filter(Boolean)
     .join(', ')
+}
+
+/** What a month holds, such as "Lisbon, Porto and 2 more places · 312 items". */
+export function monthDetail({ count, places, morePlaces }: TimelineBucket, withPlaces = true): string {
+  const where = [
+    ...places,
+    ...(morePlaces > 0 ? [m.timeline_more_places({ count: morePlaces, shown: formatCount(morePlaces) })] : []),
+  ]
+  return [withPlaces && where.length > 0 && formatList(where), m.timeline_count({ count, shown: formatCount(count) })]
+    .filter(Boolean)
+    .join(' · ')
 }

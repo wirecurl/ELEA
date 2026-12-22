@@ -210,6 +210,19 @@
     }
   ],
   "timeline_month_error": "Dieser Monat konnte nicht geladen werden.",
+  "timeline_more_places": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} weiterer Ort",
+        "category=*": "{shown} weitere Orte"
+      }
+    }
+  ],
+  "timeline_span": "{from} – {to}",
+  "timeline_zoom_in": "Vergrößern",
+  "timeline_zoom_out": "Verkleinern",
   "tile_photo": "Foto",
   "tile_video": "Video",
   "tile_favourite": "Favorit",

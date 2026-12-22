@@ -76,7 +76,7 @@ export function AssetGrid<A extends GridAsset>({
       {selectionBar && picked.length > 0 && selectionBar(picked, clear)}
       {virtualItems.map((virtualItem) => {
         const item = grid.items[virtualItem.index]
-        if (item?.kind !== 'row') return null
+        if (!item) return null
         return (
           <div
             key={virtualItem.key}

@@ -1,20 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import type { TimelineAsset } from '@/lib/api/schema.gen'
-import { bucket } from '@/test/timeline'
 
-import {
-  estimateHeight,
-  flatLayout,
-  justify,
-  layout,
-  type Metrics,
-  metricsFor,
-  type MonthState,
-  neighbour,
-} from './layout'
+import { flatLayout, justify, type Metrics, metricsFor, neighbour } from './layout'
 
-const metrics: Metrics = { width: 1000, rowHeight: 200, gap: 4, headerHeight: 100, labelHeight: 60 }
+const metrics: Metrics = { width: 1000, rowHeight: 200, gap: 4 }
 
 const asset = (id: string, aspectRatio = 1.5): TimelineAsset => ({
   id,
@@ -75,67 +65,10 @@ describe('justify', () => {
   })
 })
 
-describe('estimateHeight', () => {
-  it('comes close to the height of typical assets', () => {
-    const assets = Array.from({ length: 50 }, (_, index) => asset(String(index), index % 2 ? 4 / 3 : 3 / 2))
-    const actual = justify(assets, metrics).reduce((sum, row) => sum + row.height + metrics.gap, 0)
-
-    expect(Math.abs(estimateHeight(50, metrics) - actual) / actual).toBeLessThan(0.1)
-  })
-
-  it('is zero for nothing and keeps at least one tile per row when narrow', () => {
-    expect(estimateHeight(0, metrics)).toBe(0)
-    expect(estimateHeight(3, { ...metrics, width: 100 })).toBeGreaterThan(0)
-  })
-})
-
 describe('metricsFor', () => {
   it('uses smaller rows on narrow screens', () => {
     expect(metricsFor(390).rowHeight).toBeLessThan(metricsFor(1024).rowHeight)
     expect(metricsFor(1024).rowHeight).toBeLessThan(metricsFor(1600).rowHeight)
-  })
-})
-
-const months: Record<string, MonthState> = {
-  '2024-06': { status: 'loaded', assets: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => asset(id)) },
-  '2024-05': { status: 'pending' },
-  '2024-04': { status: 'error' },
-  '2024-03': { status: 'loaded', assets: [asset('x'), asset('y')] },
-}
-const state = (month: string): MonthState => months[month] ?? { status: 'pending' }
-const buckets = [bucket('2024-06', 6), bucket('2024-05', 20), bucket('2024-04', 3), bucket('2024-03', 2)]
-
-describe('layout', () => {
-  it('heads each month and shows rows, a placeholder sized like its assets or an error by its state', () => {
-    const { items, positions } = layout(buckets, state, metrics)
-
-    expect(items.map((item) => item.key)).toEqual([
-      'header:2024-06',
-      'row:2024-06:0',
-      'row:2024-06:1',
-      'header:2024-05',
-      'rest:2024-05',
-      'header:2024-04',
-      'rest:2024-04',
-      'header:2024-03',
-      'row:2024-03:0',
-    ])
-    expect(items.map((item) => item.kind)).toEqual([
-      'header',
-      'row',
-      'row',
-      'header',
-      'placeholder',
-      'header',
-      'error',
-      'header',
-      'row',
-    ])
-    expect(items[0]).toMatchObject({ count: 6, size: 100 })
-    expect(items[4]?.size).toBe(estimateHeight(20, metrics))
-    expect(items[6]?.size).toBe(200)
-    expect(positions.get('e')).toEqual({ item: 2, tile: 0 })
-    expect(positions.get('y')).toEqual({ item: 8, tile: 1 })
   })
 })
 
@@ -146,7 +79,7 @@ describe('flatLayout', () => {
       metrics,
     )
 
-    expect(grid.items.map((item) => item.kind)).toEqual(['row', 'row'])
+    expect(grid.items.map((item) => item.key)).toEqual(['row:0', 'row:1'])
     expect(grid.positions.get('e')).toEqual({ item: 1, tile: 0 })
     expect(neighbour(grid, 'd', 'right')).toBe('e')
     expect(neighbour(grid, 'b', 'down')).toBe('f')
@@ -158,41 +91,29 @@ describe('flatLayout', () => {
 })
 
 describe('neighbour', () => {
-  const twoMonths = layout(
-    [bucket('2024-06', 6), bucket('2024-05', 3)],
-    (month) =>
-      month === '2024-06'
-        ? { status: 'loaded', assets: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => asset(id)) }
-        : { status: 'loaded', assets: [asset('x', 3), asset('y'), asset('z')] },
-    metrics,
-  )
+  const grid = flatLayout([...['a', 'b', 'c', 'd', 'e', 'f'].map((id) => asset(id)), asset('x', 3)], metrics)
 
-  it('moves along the reading order across rows and months', () => {
-    expect(neighbour(twoMonths, 'a', 'right')).toBe('b')
-    expect(neighbour(twoMonths, 'd', 'right')).toBe('e')
-    expect(neighbour(twoMonths, 'e', 'left')).toBe('d')
-    expect(neighbour(twoMonths, 'f', 'right')).toBe('x')
-    expect(neighbour(twoMonths, 'x', 'left')).toBe('f')
+  it('moves along the reading order across rows', () => {
+    expect(neighbour(grid, 'a', 'right')).toBe('b')
+    expect(neighbour(grid, 'd', 'right')).toBe('e')
+    expect(neighbour(grid, 'e', 'left')).toBe('d')
+    expect(neighbour(grid, 'f', 'right')).toBe('x')
+    expect(neighbour(grid, 'x', 'left')).toBe('f')
   })
 
   it('moves up and down to the tile nearest the middle', () => {
-    expect(neighbour(twoMonths, 'a', 'down')).toBe('e')
-    expect(neighbour(twoMonths, 'b', 'down')).toBe('f')
-    expect(neighbour(twoMonths, 'd', 'down')).toBe('f')
-    expect(neighbour(twoMonths, 'f', 'up')).toBe('b')
-    expect(neighbour(twoMonths, 'e', 'up')).toBe('a')
-    expect(neighbour(twoMonths, 'e', 'down')).toBe('x')
+    expect(neighbour(grid, 'a', 'down')).toBe('e')
+    expect(neighbour(grid, 'b', 'down')).toBe('f')
+    expect(neighbour(grid, 'd', 'down')).toBe('x')
+    expect(neighbour(grid, 'f', 'up')).toBe('b')
+    expect(neighbour(grid, 'x', 'up')).toBe('d')
   })
 
-  it('stops at the ends, at unknown assets and before months that are not loaded', () => {
-    expect(neighbour(twoMonths, 'a', 'left')).toBeUndefined()
-    expect(neighbour(twoMonths, 'a', 'up')).toBeUndefined()
-    expect(neighbour(twoMonths, 'z', 'right')).toBeUndefined()
-    expect(neighbour(twoMonths, 'unknown', 'right')).toBeUndefined()
-
-    const gap = layout(buckets, state, metrics)
-    expect(neighbour(gap, 'f', 'right')).toBeUndefined()
-    expect(neighbour(gap, 'e', 'down')).toBeUndefined()
-    expect(neighbour(gap, 'x', 'up')).toBeUndefined()
+  it('stops at the ends and at unknown assets', () => {
+    expect(neighbour(grid, 'a', 'left')).toBeUndefined()
+    expect(neighbour(grid, 'a', 'up')).toBeUndefined()
+    expect(neighbour(grid, 'x', 'right')).toBeUndefined()
+    expect(neighbour(grid, 'e', 'down')).toBeUndefined()
+    expect(neighbour(grid, 'unknown', 'right')).toBeUndefined()
   })
 })

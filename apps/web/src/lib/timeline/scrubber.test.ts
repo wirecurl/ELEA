@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { TimelineBucket } from '@/lib/api/schema.gen'
 import { bucket } from '@/test/timeline'
 
-import { layout, metricsFor, type MonthState } from './layout'
+import { defaultLevel, gridLayout, gridMetrics } from './grid'
 import { yearMarks } from './scrubber'
 
 /** Every month from December of `newest` back to January of `oldest`, newest first, sharing `assets` evenly. */
@@ -52,20 +52,19 @@ describe('year marks', () => {
 
 describe('a timeline of 100,000 assets', () => {
   const buckets = generated(2026, 1977, 100_000)
-  const pending = (): MonthState => ({ status: 'pending' })
 
   it('lays out its months and marks its years in a few milliseconds', () => {
-    const metrics = metricsFor(1200)
     const started = performance.now()
-    const timeline = layout(buckets, pending, metrics)
+    const grid = gridLayout(buckets, gridMetrics(1200, defaultLevel(1200)))
     const marks = yearMarks(buckets, 900, 18)
     const elapsed = performance.now() - started
 
     expect(buckets).toHaveLength(600)
     expect(buckets.reduce((sum, bucket) => sum + bucket.count, 0)).toBe(100_000)
-    expect(timeline.items).toHaveLength(1200)
+    expect(grid.months).toHaveLength(600)
+    expect(grid.x).toHaveLength(100_000)
     expect(marks.length).toBeGreaterThan(30)
-    // Generous for a loaded machine; the work is linear in the months, not the assets.
+    // Generous for a loaded machine.
     expect(elapsed).toBeLessThan(250)
   })
 })

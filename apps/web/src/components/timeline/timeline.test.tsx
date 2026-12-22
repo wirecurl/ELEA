@@ -1,7 +1,7 @@
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { formatMonth } from '@/lib/format'
+import { formatList, formatMonth } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
@@ -31,6 +31,13 @@ function timelineApi(overrides: Record<string, () => Response> = {}) {
     'GET /api/timeline?scope=all&month=2024-05': () => json(200, may),
     ...overrides,
   })
+}
+
+/** A turn of the wheel; happy-dom leaves out the modifier keys of wheel events. */
+function wheel(deltaY: number, ctrlKey: boolean) {
+  const event = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'ctrlKey', { value: ctrlKey })
+  return event
 }
 
 const tile = (id: string) => document.querySelector<HTMLElement>(`[data-asset-id="${id}"]`)
@@ -152,6 +159,52 @@ describe('timeline', () => {
     await waitFor(() => expect(router.state.location.search).toEqual({ scope: 'shared' }))
     expect(router.state.location.pathname).toBe('/favourites')
     expect(await screen.findByText(m.favourites_empty_title())).toBeTruthy()
+  })
+
+  it('names the places of a month under its heading and the month in view in the header', async () => {
+    timelineApi({
+      'GET /api/timeline/buckets?scope=all': () =>
+        json(200, [bucket('2024-06', 3, { places: ['Lisbon', 'Porto'], morePlaces: 2 }), bucket('2024-05', 2)]),
+    })
+    renderApp('/')
+    const places = formatList(['Lisbon', 'Porto', m.timeline_more_places({ count: 2, shown: '2' })])
+
+    expect(await screen.findByText(`${places} · ${m.timeline_count({ count: 3, shown: '3' })}`)).toBeTruthy()
+    expect(screen.getByText(m.timeline_count({ count: 2, shown: '2' }))).toBeTruthy()
+    expect(document.querySelector('[data-header-title]')).toBeNull()
+
+    window.scrollTo(0, 100)
+    window.dispatchEvent(new Event('scroll'))
+
+    await waitFor(() =>
+      expect(document.querySelector('[data-header-title]')?.textContent).toBe(
+        `${formatMonth('2024-06')}${places} · ${m.timeline_count({ count: 3, shown: '3' })}`,
+      ),
+    )
+    window.scrollTo(0, 0)
+  })
+
+  it('zooms with the buttons, the keys and Ctrl with the wheel', async () => {
+    timelineApi()
+    const { user } = renderApp('/')
+    await waitFor(() => expect(tile('e')).toBeTruthy())
+    const size = () => Number.parseFloat(tile('e')?.closest<HTMLElement>('[data-index]')?.style.width ?? '')
+    const start = size()
+
+    await user.click(screen.getByRole('button', { name: m.timeline_zoom_out() }))
+    await waitFor(() => expect(size()).toBeLessThan(start))
+    const smaller = size()
+    tile('a')?.focus()
+    await user.keyboard('-')
+    await waitFor(() => expect(size()).toBeLessThan(smaller))
+    tile('a')?.focus()
+    await user.keyboard('=')
+    await waitFor(() => expect(size()).toBe(smaller))
+    fireEvent(tile('a') ?? document.body, wheel(-100, true))
+    await waitFor(() => expect(size()).toBe(start))
+    fireEvent(tile('a') ?? document.body, wheel(-100, false))
+    expect(size()).toBe(start)
+    expect(tile('a')).toBeTruthy()
   })
 
   it('takes picked assets out of the archive', async () => {

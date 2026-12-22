@@ -1,7 +1,10 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, Outlet, redirect, useMatches } from '@tanstack/react-router'
 
+import { useMemo, useState } from 'react'
+
 import { AppSidebar } from '@/components/app-sidebar'
+import { HeaderSlotsContext } from '@/components/header-slots'
 import { NoticesMenu } from '@/components/notices/notices-menu'
 import { SearchField } from '@/components/search/search-field'
 import { InvitationNotice } from '@/components/shared-library/invitation-notice'
@@ -44,6 +47,10 @@ function AppShell() {
   const takesUploads = useMatches({ select: (matches) => matches.some((match) => match.staticData.uploads) })
   useDocumentTitle(title)
   useLiveUpdates()
+  const [header, setHeader] = useState<HTMLElement | null>(null)
+  const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null)
+  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null)
+  const slots = useMemo(() => ({ header, title: titleSlot, actions: actionsSlot }), [header, titleSlot, actionsSlot])
 
   return (
     <SidebarProvider defaultOpen={sidebarWasOpen()}>
@@ -56,9 +63,18 @@ function AppShell() {
       <UploadSync user={me.id} />
       <AppSidebar isAdmin={me.isAdmin} />
       <SidebarInset id="main" tabIndex={-1} className="outline-none">
-        <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 bg-frosted px-3 backdrop-blur-xl backdrop-saturate-150 sm:px-6 md:h-20 md:rounded-t-2xl md:px-8 lg:px-12">
+        <header
+          ref={setHeader}
+          className="group/header sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 bg-frosted px-3 backdrop-blur-xl backdrop-saturate-150 sm:px-6 md:h-20 md:rounded-t-2xl md:px-8 lg:px-12"
+        >
           <SidebarTrigger className="md:-ml-2" />
-          <h1 className="min-w-0 flex-1 truncate text-headline md:text-title">{title}</h1>
+          <div className="relative flex min-w-0 flex-1 items-center self-stretch">
+            <h1 className="truncate text-headline transition-opacity group-has-[[data-header-title]]/header:opacity-0 md:text-title">
+              {title}
+            </h1>
+            <div ref={setTitleSlot} className="absolute inset-0 flex items-center" />
+          </div>
+          <div ref={setActionsSlot} className="contents" />
           <SearchField />
           {takesUploads && <UploadButton />}
           <UploadPanel />
@@ -67,7 +83,9 @@ function AppShell() {
         </header>
         <div className="flex flex-1 flex-col px-4 pb-12 sm:px-6 md:px-8 lg:px-12">
           <InvitationNotice />
-          <Outlet />
+          <HeaderSlotsContext value={slots}>
+            <Outlet />
+          </HeaderSlotsContext>
         </div>
       </SidebarInset>
     </SidebarProvider>
