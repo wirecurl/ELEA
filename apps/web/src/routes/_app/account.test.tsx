@@ -1,11 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import type { Passkey } from '@/lib/api/schema.gen'
 import { formatDate, formatDateTime } from '@/lib/format'
+import { defaultPasskeyName } from '@/lib/passkeys'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
 import { me, renderApp } from '@/test/app'
 import { personal } from '@/test/timeline'
+import { attestation, creationOptions, encoded, fakeWebAuthn, refusal } from '@/test/webauthn'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -26,7 +29,10 @@ type User = ReturnType<typeof renderApp>['user']
 // The first visit loads the account's code, which takes over a second while the whole check runs at once.
 const accountShown = () => screen.findByRole('heading', { level: 1, name: m.nav_account() }, { timeout: 5000 })
 
+const server = (passkeys: boolean) => () => json(200, { version: '0.1.0', needsSetup: false, passkeys })
+
 const outside = {
+  'GET /api/server': server(false),
   'GET /api/me': () => json(200, me),
   'GET /api/libraries': () => json(200, [personal]),
   'GET /api/libraries/shared/invitations': () => json(200, []),
@@ -223,5 +229,253 @@ describe('devices', () => {
 
     expect(await screen.findByText(m.error_network())).toBeTruthy()
     expect(screen.getByText(phone.name)).toBeTruthy()
+  })
+})
+
+const lastUsedAt = '2026-12-21T19:30:00Z'
+const fingerprint: Passkey = {
+  id: '01890a5d-ac96-774b-bcce-b302099a8201',
+  name: 'Firefox on Linux',
+  createdAt: '2026-11-02T08:00:00Z',
+  lastUsedAt,
+}
+const phoneKey: Passkey = {
+  ...fingerprint,
+  id: '01890a5d-ac96-774b-bcce-b302099a8202',
+  name: 'Phone',
+  lastUsedAt: null,
+}
+
+const registration = () => json(200, { challengeId: '01890a5d-ac96-774b-bcce-b302099a8301', options: creationOptions })
+
+/** The account page of a server that offers passkeys, with `passkeys` registered. */
+function openPasskeys(passkeys: Passkey[], handlers: Parameters<typeof mockApi>[0] = {}) {
+  return openAccount({
+    'GET /api/server': server(true),
+    'GET /api/me/passkeys': () => json(200, passkeys),
+    ...handlers,
+  })
+}
+
+const passkeyActions = (name: string) => screen.findByRole('button', { name: m.passkeys_actions({ name }) })
+
+describe('passkeys', () => {
+  it('stay hidden when the server does not offer them', async () => {
+    fakeWebAuthn()
+    const { calls } = await openAccount()
+
+    expect(screen.queryByText(m.passkeys_title())).toBeNull()
+    expect(calls.some((call) => call.path === '/api/me/passkeys')).toBe(false)
+  })
+
+  it('are listed with when they were added and last used', async () => {
+    fakeWebAuthn()
+    await openPasskeys([fingerprint, phoneKey])
+
+    const section = await screen.findByRole('region', { name: m.passkeys_title() })
+    const items = await within(section).findAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    const [first, second] = items
+    if (!first || !second) throw new Error('expected two passkeys')
+    expect(within(first).getByText(fingerprint.name)).toBeTruthy()
+    const lastUsed = m.passkeys_last_used({ date: formatDateTime(lastUsedAt) })
+    expect(within(first).getByText(lastUsed, { exact: false })).toBeTruthy()
+    const created = m.passkeys_created({ date: formatDate(fingerprint.createdAt) })
+    expect(within(first).getByText(created, { exact: false })).toBeTruthy()
+    expect(within(second).getByText(phoneKey.name)).toBeTruthy()
+    expect(within(second).getByText(m.passkeys_never_used(), { exact: false })).toBeTruthy()
+  })
+
+  it('say when there are none', async () => {
+    fakeWebAuthn()
+    await openPasskeys([])
+
+    expect(await screen.findByText(m.passkeys_empty_title())).toBeTruthy()
+  })
+
+  it('are added after the password is confirmed, named after the browser', async () => {
+    const { create } = fakeWebAuthn()
+    create.mockResolvedValueOnce(attestation('new key'))
+    let confirmed = false
+    let passkeys: Passkey[] = []
+    const added = { ...fingerprint, name: defaultPasskeyName(navigator.userAgent), lastUsedAt: null }
+    const { calls, user } = await openPasskeys([], {
+      'GET /api/me/passkeys': () => json(200, passkeys),
+      'POST /api/me/passkeys/registration': () =>
+        confirmed ? registration() : apiError(403, 'password_confirmation_required'),
+      'POST /api/me/passkeys/confirmation': () => {
+        confirmed = true
+        return empty()
+      },
+      'POST /api/me/passkeys': () => {
+        passkeys = [added]
+        return json(201, added)
+      },
+    })
+
+    await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(m.passkeys_confirm_title())).toBeTruthy()
+    await user.type(within(dialog).getByLabelText(m.field_password()), 'correct horse')
+    await user.click(within(dialog).getByRole('button', { name: m.passkeys_confirm_submit() }))
+
+    expect(await screen.findByText(m.passkeys_added({ name: added.name }))).toBeTruthy()
+    expect(await screen.findByText(added.name)).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(calls.find((call) => call.path === '/api/me/passkeys/confirmation')?.body).toEqual({
+      password: 'correct horse',
+    })
+    expect(calls.find((call) => call.method === 'POST' && call.path === '/api/me/passkeys')?.body).toEqual({
+      challengeId: '01890a5d-ac96-774b-bcce-b302099a8301',
+      name: added.name,
+      credential: {
+        id: encoded('new key'),
+        clientDataJSON: encoded('client data'),
+        attestationObject: encoded('attestation object'),
+      },
+    })
+  })
+
+  it('mark a wrong password at its field and add nothing', async () => {
+    const { create } = fakeWebAuthn()
+    const { user } = await openPasskeys([], {
+      'POST /api/me/passkeys/registration': () => apiError(403, 'password_confirmation_required'),
+      'POST /api/me/passkeys/confirmation': () => apiError(403, 'wrong_password'),
+    })
+
+    await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: m.passkeys_confirm_submit() }))
+    expect(within(dialog).getByText(m.sign_in_password_missing())).toBeTruthy()
+
+    await user.type(within(dialog).getByLabelText(m.field_password()), 'wrong')
+    await user.click(within(dialog).getByRole('button', { name: m.passkeys_confirm_submit() }))
+
+    expect(await within(dialog).findByText(m.error_wrong_password())).toBeTruthy()
+    expect(within(dialog).getByLabelText(m.field_password()).getAttribute('aria-invalid')).toBe('true')
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('say nothing when the browser prompt was cancelled', async () => {
+    fakeWebAuthn()
+    const { calls, user } = await openPasskeys([], { 'POST /api/me/passkeys/registration': registration })
+
+    await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: m.passkeys_add() }).hasAttribute('disabled')).toBe(false),
+    )
+    expect(calls.some((call) => call.method === 'POST' && call.path === '/api/me/passkeys')).toBe(false)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText(m.passkeys_empty_title())).toBeTruthy()
+  })
+
+  it('explain when the device already has one for the account', async () => {
+    const { create } = fakeWebAuthn()
+    create.mockRejectedValueOnce(refusal('InvalidStateError'))
+    const { user } = await openPasskeys([fingerprint], { 'POST /api/me/passkeys/registration': registration })
+
+    await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))
+
+    expect(await screen.findByText(m.passkey_error_exists_here())).toBeTruthy()
+  })
+
+  it('explain when the server refuses the new one', async () => {
+    const { create } = fakeWebAuthn()
+    create.mockResolvedValueOnce(attestation())
+    const { user } = await openPasskeys([], {
+      'POST /api/me/passkeys/registration': registration,
+      'POST /api/me/passkeys': () => apiError(400, 'passkey_rejected'),
+    })
+
+    await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))
+
+    expect(await screen.findByText(m.error_passkey_rejected())).toBeTruthy()
+  })
+
+  it('cannot be added beyond ten', async () => {
+    fakeWebAuthn()
+    const ten = Array.from({ length: 10 }, (_, index) => ({
+      ...phoneKey,
+      id: `${phoneKey.id.slice(0, -2)}${10 + index}`,
+    }))
+    await openPasskeys(ten)
+
+    expect(await screen.findByText(m.passkeys_limit())).toBeTruthy()
+    expect(screen.getByRole('button', { name: m.passkeys_add() }).hasAttribute('disabled')).toBe(true)
+  })
+
+  it('cannot be added in a browser without them', async () => {
+    await openPasskeys([fingerprint])
+
+    expect(await screen.findByText(m.passkeys_unsupported())).toBeTruthy()
+    expect(screen.getByRole('button', { name: m.passkeys_add() }).hasAttribute('disabled')).toBe(true)
+    expect(await screen.findByText(fingerprint.name)).toBeTruthy()
+  })
+
+  it('are renamed', async () => {
+    fakeWebAuthn()
+    let passkeys = [fingerprint]
+    const { calls, user } = await openPasskeys([], {
+      'GET /api/me/passkeys': () => json(200, passkeys),
+      [`PATCH /api/me/passkeys/${fingerprint.id}`]: () => {
+        passkeys = [{ ...fingerprint, name: 'Laptop' }]
+        return json(200, passkeys[0])
+      },
+    })
+
+    await user.click(await passkeyActions(fingerprint.name))
+    await user.click(await screen.findByRole('menuitem', { name: m.passkeys_rename() }))
+    const dialog = await screen.findByRole('dialog')
+    const name = within(dialog).getByLabelText(m.name())
+    await user.clear(name)
+    await user.type(name, 'Laptop')
+    await user.click(within(dialog).getByRole('button', { name: m.passkeys_rename() }))
+
+    expect(await screen.findByText('Laptop')).toBeTruthy()
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ name: 'Laptop' })
+  })
+
+  it('are deleted after asking', async () => {
+    fakeWebAuthn()
+    let passkeys = [fingerprint, phoneKey]
+    const { calls, user } = await openPasskeys([], {
+      'GET /api/me/passkeys': () => json(200, passkeys),
+      [`DELETE /api/me/passkeys/${fingerprint.id}`]: () => {
+        passkeys = [phoneKey]
+        return empty()
+      },
+    })
+
+    await user.click(await passkeyActions(fingerprint.name))
+    await user.click(await screen.findByRole('menuitem', { name: m.passkeys_delete() }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText(m.passkeys_delete_title({ name: fingerprint.name }))).toBeTruthy()
+    await user.click(within(dialog).getByRole('button', { name: m.passkeys_delete() }))
+
+    expect(await screen.findByText(m.passkeys_deleted({ name: fingerprint.name }))).toBeTruthy()
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: m.passkeys_actions({ name: fingerprint.name }) })).toBeNull(),
+    )
+    expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(1)
+  })
+
+  it('update the list when one was already deleted', async () => {
+    fakeWebAuthn()
+    let passkeys = [fingerprint]
+    const { user } = await openPasskeys([], {
+      'GET /api/me/passkeys': () => json(200, passkeys),
+      [`DELETE /api/me/passkeys/${fingerprint.id}`]: () => {
+        passkeys = []
+        return apiError(404, 'passkey_not_found')
+      },
+    })
+
+    await user.click(await passkeyActions(fingerprint.name))
+    await user.click(await screen.findByRole('menuitem', { name: m.passkeys_delete() }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.passkeys_delete() }))
+
+    expect(await screen.findByText(m.error_passkey_not_found())).toBeTruthy()
+    expect(await screen.findByText(m.passkeys_empty_title())).toBeTruthy()
   })
 })

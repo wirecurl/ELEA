@@ -143,7 +143,8 @@ describe('uploading from the Photos page', () => {
   it('offers no upload button on pages that take none', async () => {
     photosApi()
     renderApp('/account')
-    await screen.findByRole('heading', { name: m.nav_account() })
+    // The first visit loads the account's code, which takes over a second while the whole check runs at once.
+    await screen.findByRole('heading', { name: m.nav_account() }, { timeout: 5000 })
     expect(screen.queryByRole('button', { name: m.upload_add() })).toBeNull()
   })
 })

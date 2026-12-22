@@ -9,6 +9,7 @@ import type {
   InvitationAccept,
   InvitationCreate,
   LeaveKeep,
+  PasskeyCreate,
   PasswordChange,
   SessionCreate,
   SettingsUpdate,
@@ -52,6 +53,24 @@ export const revokeDevice = (id: string) => request('delete', '/api/devices/{id}
 
 /** Signs out the user's other web sessions; devices stay signed in. */
 export const changePassword = (body: PasswordChange) => request('post', '/api/me/password', { body })
+
+export const passkeysQuery = queryOptions({
+  queryKey: ['passkeys'],
+  queryFn: ({ signal }) => request('get', '/api/me/passkeys', { signal }),
+})
+
+/** Lets this session start registering passkeys for a few minutes. */
+export const confirmPasswordForPasskeys = (password: string) =>
+  request('post', '/api/me/passkeys/confirmation', { body: { password } })
+
+export const startPasskeyRegistration = () => request('post', '/api/me/passkeys/registration')
+
+export const registerPasskey = (body: PasskeyCreate) => request('post', '/api/me/passkeys', { body })
+
+export const renamePasskey = (id: string, name: string) =>
+  request('patch', '/api/me/passkeys/{id}', { params: { id }, body: { name } })
+
+export const deletePasskey = (id: string) => request('delete', '/api/me/passkeys/{id}', { params: { id } })
 
 export const settingsQuery = queryOptions({
   queryKey: ['admin', 'settings'],
