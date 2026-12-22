@@ -372,6 +372,37 @@ async fn pages_through_the_assets_of_the_account() {
 }
 
 #[tokio::test]
+async fn counts_the_assets_on_the_timeline_and_in_the_archive() {
+    let server = MockServer::start().await;
+    for (visibility, total) in [("timeline", 1200), ("archive", 34)] {
+        Mock::given(method("GET"))
+            .and(path("/api/assets/statistics"))
+            .and(query_param("visibility", visibility))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "images": total - 4, "videos": 4, "total": total })),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+
+    assert_eq!(client(&server, Access::ReadOnly).visible_asset_count().await.expect("count"), 1234);
+}
+
+#[tokio::test]
+async fn a_count_without_its_total_is_malformed() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/assets/statistics"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "images": 1, "videos": 0, "total": -1 })))
+        .mount(&server)
+        .await;
+
+    let counted = client(&server, Access::ReadOnly).visible_asset_count().await;
+    assert!(matches!(counted, Err(Error::Malformed(_))), "{counted:?}");
+}
+
+#[tokio::test]
 async fn rejects_a_page_that_does_not_say_where_to_go_on() {
     let server = MockServer::start().await;
     Mock::given(path("/api/search/metadata"))

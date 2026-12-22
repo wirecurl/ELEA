@@ -41,6 +41,7 @@ async fn a_read_only_client_changes_nothing() {
     let reader = client(Access::ReadOnly);
     let ids = timeline_ids(&reader).await;
     assert!(!ids.is_empty(), "the server has photos");
+    assert_eq!(reader.visible_asset_count().await.expect("count"), u64::try_from(ids.len()).expect("small"));
     assert!(reader.features().await.expect("features").trash);
     let favorite = AssetChanges { is_favorite: Some(true), ..AssetChanges::default() };
 

@@ -10,9 +10,9 @@ use url::{Host, Url};
 
 use crate::Error;
 use crate::model::{
-    Access, Album, AlbumDto, ApiKey, AssetChanges, AssetDetails, AssetDto, AssetPage, BucketColumns, BucketDto,
-    BucketFilter, MediaSize, Memory, MemoryDto, PeoplePageDto, Person, SearchDto, ServerFeatures, ServerVersion,
-    TimeBucket, TimelineAsset, User,
+    Access, Album, AlbumDto, ApiKey, AssetChanges, AssetDetails, AssetDto, AssetPage, AssetStatistics, BucketColumns,
+    BucketDto, BucketFilter, MediaSize, Memory, MemoryDto, PeoplePageDto, Person, SearchDto, ServerFeatures,
+    ServerVersion, TimeBucket, TimelineAsset, User,
 };
 
 /// The oldest server version the client has been verified against.
@@ -110,6 +110,18 @@ impl Client {
         query.push(("timeBucket", month.to_string()));
         let columns: BucketColumns = self.get_json("timeline/bucket", &query).await?;
         columns.into_assets()
+    }
+
+    /// How many of the account's assets are on its timeline or in its archive: those not in the trash, not locked
+    /// and not hidden like the videos of Live Photos.
+    pub async fn visible_asset_count(&self) -> Result<u64, Error> {
+        let mut total = 0;
+        for visibility in ["timeline", "archive"] {
+            let stats: AssetStatistics =
+                self.get_json("assets/statistics", &[("visibility", visibility.to_owned())]).await?;
+            total += stats.total;
+        }
+        Ok(total)
     }
 
     /// One page of the account's assets that are not in the trash, oldest first, counting from 1. Hidden assets,

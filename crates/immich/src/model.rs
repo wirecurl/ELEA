@@ -357,6 +357,11 @@ pub struct OwnedAsset {
     pub live_video_id: Option<String>,
 }
 
+#[derive(Deserialize)]
+pub(crate) struct AssetStatistics {
+    pub total: u64,
+}
+
 /// One page of the metadata search.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AssetPage {
