@@ -882,5 +882,48 @@
   "upload_folder_unreadable": "Der Ordner ließ sich nicht lesen. Prüfe, ob du ihn öffnen darfst, und versuche es noch einmal.",
   "upload_interrupted_title": "Unterbrochene Uploads",
   "upload_interrupted_description": "Die Seite wurde geschlossen, bevor diese fertig waren. Wähle dieselben Dateien noch einmal aus, um dort weiterzumachen, wo sie aufgehört haben.",
-  "upload_interrupted_discard": "Verwerfen"
+  "upload_interrupted_discard": "Verwerfen",
+  "notices_title": "Benachrichtigungen",
+  "notices_label_unseen": "Benachrichtigungen, {shown} neue",
+  "notices_empty": "Keine Benachrichtigungen",
+  "notices_empty_description": "Wenn jemand anderes ein Foto, das du zur geteilten Mediathek hinzugefügt hast, in den Papierkorb legt, siehst du es hier.",
+  "notices_trashed": [
+    {
+      "declarations": [
+        "input count",
+        "input shown",
+        "input names",
+        "input people",
+        "local category = count: plural",
+        "local peopleCategory = people: plural"
+      ],
+      "selectors": ["peopleCategory", "category"],
+      "match": {
+        "peopleCategory=one, category=one": "{names} hat eines deiner Fotos in den Papierkorb gelegt",
+        "peopleCategory=one, category=*": "{names} hat {shown} deiner Fotos in den Papierkorb gelegt",
+        "peopleCategory=*, category=one": "{names} haben eines deiner Fotos in den Papierkorb gelegt",
+        "peopleCategory=*, category=*": "{names} haben {shown} deiner Fotos in den Papierkorb gelegt"
+      }
+    }
+  ],
+  "notices_new": "Neu",
+  "notices_in_trash": "{shown} noch im Papierkorb",
+  "notices_deleted": "{shown} endgültig gelöscht",
+  "notices_more_previews": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} weiteres",
+        "category=*": "{shown} weitere"
+      }
+    }
+  ],
+  "notices_show_in_trash": "Im Papierkorb zeigen",
+  "notices_mark_seen": "Als gesehen markieren",
+  "notices_more": "Mehr anzeigen",
+  "trash_notice_filter": "Hier siehst du nur, worum es in einer Benachrichtigung geht.",
+  "trash_notice_show_all": "Ganzen Papierkorb zeigen",
+  "trash_notice_empty_title": "Nichts davon liegt noch im Papierkorb",
+  "trash_notice_empty_description": "Es wurde wiederhergestellt oder endgültig gelöscht."
 }

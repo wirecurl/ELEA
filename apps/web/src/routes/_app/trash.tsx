@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
-import { RotateCcwIcon, Trash2Icon } from 'lucide-react'
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { BellIcon, RotateCcwIcon, Trash2Icon } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -10,6 +10,8 @@ import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { ActionButton } from '@/components/selection/action-button'
 import { SelectionBar } from '@/components/selection/selection-bar'
+import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAccess } from '@/hooks/use-access'
 import { trashQuery } from '@/lib/api/endpoints'
@@ -22,11 +24,14 @@ import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/trash')({
   staticData: { title: m.nav_trash },
+  /** `notice` narrows the trash to what one of the user's notices names. */
+  validateSearch: (search): { notice?: string } => (typeof search.notice === 'string' ? { notice: search.notice } : {}),
   component: Trash,
 })
 
 function Trash() {
-  const trash = useInfiniteQuery(trashQuery)
+  const { notice } = Route.useSearch()
+  const trash = useInfiniteQuery(trashQuery(notice))
   const access = useAccess()
 
   let content
@@ -35,7 +40,13 @@ function Trash() {
   } else if (!trash.data || !access) {
     content = <Skeleton role="status" aria-label={m.ui_loading()} className="h-48" />
   } else if (trash.data.pages[0]?.assets.length === 0) {
-    content = (
+    content = notice ? (
+      <PagePlaceholder
+        icon={Trash2Icon}
+        title={m.trash_notice_empty_title()}
+        description={m.trash_notice_empty_description()}
+      />
+    ) : (
       <PagePlaceholder icon={Trash2Icon} title={m.trash_empty_title()} description={m.trash_empty_description()} />
     )
   } else {
@@ -52,7 +63,22 @@ function Trash() {
       </>
     )
   }
-  return <div className="flex flex-1 flex-col gap-4 pt-1">{content}</div>
+  return (
+    <div className="flex flex-1 flex-col gap-4 pt-1">
+      {notice && (
+        <Alert>
+          <BellIcon />
+          <AlertDescription>{m.trash_notice_filter()}</AlertDescription>
+          <AlertAction>
+            <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/trash" />}>
+              {m.trash_notice_show_all()}
+            </Button>
+          </AlertAction>
+        </Alert>
+      )}
+      {content}
+    </div>
+  )
 }
 
 function TrashGrid({

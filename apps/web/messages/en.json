@@ -882,5 +882,39 @@
   "upload_folder_unreadable": "The folder couldn't be read. Check that you may open it and try again.",
   "upload_interrupted_title": "Interrupted uploads",
   "upload_interrupted_description": "The page was closed before these were done. Choose the same files again to continue where they stopped.",
-  "upload_interrupted_discard": "Discard"
+  "upload_interrupted_discard": "Discard",
+  "notices_title": "Notifications",
+  "notices_label_unseen": "Notifications, {shown} new",
+  "notices_empty": "No notifications",
+  "notices_empty_description": "When someone else puts a photo you added to the shared library in the trash, you'll see it here.",
+  "notices_trashed": [
+    {
+      "declarations": ["input count", "input shown", "input names", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{names} put one of your photos in the trash",
+        "category=*": "{names} put {shown} of your photos in the trash"
+      }
+    }
+  ],
+  "notices_new": "New",
+  "notices_in_trash": "{shown} still in the trash",
+  "notices_deleted": "{shown} deleted permanently",
+  "notices_more_previews": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} more",
+        "category=*": "{shown} more"
+      }
+    }
+  ],
+  "notices_show_in_trash": "Show in trash",
+  "notices_mark_seen": "Mark as seen",
+  "notices_more": "Show more",
+  "trash_notice_filter": "Showing only what one notification is about.",
+  "trash_notice_show_all": "Show whole trash",
+  "trash_notice_empty_title": "None of these are in the trash any more",
+  "trash_notice_empty_description": "They were restored or deleted permanently."
 }

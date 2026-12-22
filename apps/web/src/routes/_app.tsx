@@ -2,6 +2,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, Outlet, redirect, useMatches } from '@tanstack/react-router'
 
 import { AppSidebar } from '@/components/app-sidebar'
+import { NoticesMenu } from '@/components/notices/notices-menu'
 import { InvitationNotice } from '@/components/shared-library/invitation-notice'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { UploadButton } from '@/components/upload/upload-button'
@@ -59,6 +60,7 @@ function AppShell() {
           <h1 className="min-w-0 flex-1 truncate text-headline md:text-title">{title}</h1>
           {takesUploads && <UploadButton />}
           <UploadPanel />
+          <NoticesMenu />
           <UserMenu me={me} />
         </header>
         <div className="flex flex-1 flex-col px-4 pb-12 sm:px-6 md:px-8 lg:px-12">

@@ -88,9 +88,16 @@ function affected(command: Command): QueryKey[] {
     case 'trash':
     case 'restore':
     case 'deletePermanently':
-      return [['timeline'], ['albums'], ['trash'], ...command.assetIds.map((id) => ['assets', id])]
+      return [['timeline'], ['albums'], ['trash'], ['notices'], ...command.assetIds.map((id) => ['assets', id])]
     case 'mergeDuplicates':
-      return [['timeline'], ['albums'], ['trash'], ['duplicates'], ...command.assetIds.map((id) => ['assets', id])]
+      return [
+        ['timeline'],
+        ['albums'],
+        ['trash'],
+        ['duplicates'],
+        ['notices'],
+        ...command.assetIds.map((id) => ['assets', id]),
+      ]
     case 'createAlbum':
     case 'renameAlbum':
     case 'deleteAlbum':

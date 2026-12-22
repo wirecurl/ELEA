@@ -9,6 +9,7 @@ import {
   formatDateTime,
   formatDay,
   formatDuration,
+  formatList,
   formatMonth,
   formatOffset,
   formatWallClock,
@@ -36,6 +37,14 @@ describe('format', () => {
     overwriteGetLocale(() => 'en')
     expect(formatDateTime(iso)).toBe(expected('en', { dateStyle: 'medium', timeStyle: 'short' }))
     expect(formatDateTime(iso)).not.toBe(formatDate(iso))
+  })
+
+  it('joins names in the interface language', () => {
+    overwriteGetLocale(() => 'de')
+    expect(formatList(['Ben'])).toBe('Ben')
+    expect(formatList(['Ben', 'Cleo', 'Dora'])).toBe('Ben, Cleo und Dora')
+    overwriteGetLocale(() => 'en')
+    expect(formatList(['Ben', 'Cleo'])).toBe('Ben and Cleo')
   })
 })
 

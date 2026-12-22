@@ -27,6 +27,7 @@ function setup() {
     ['duplicates'],
     ['libraries', 'invitations'],
     ['libraries', 'rules'],
+    ['notices'],
     ['me'],
     ['devices'],
   ]) {
@@ -65,17 +66,18 @@ describe('useLiveUpdates', () => {
     expect([stale(['me']), stale(['devices'])]).toEqual([false, false])
   })
 
-  it('fetches suggested duplicates, invitations and contribution rules again too', async () => {
+  it('fetches suggested duplicates, invitations, contribution rules and notices again too', async () => {
     const { stale } = setup()
     act(() => latest()?.change(7))
     act(() => latest()?.change(8))
     await act(() => vi.advanceTimersByTimeAsync(1_000))
 
-    expect([stale(['duplicates']), stale(['libraries', 'invitations']), stale(['libraries', 'rules'])]).toEqual([
-      true,
-      true,
-      true,
-    ])
+    expect([
+      stale(['duplicates']),
+      stale(['libraries', 'invitations']),
+      stale(['libraries', 'rules']),
+      stale(['notices']),
+    ]).toEqual([true, true, true, true])
   })
 
   it('leaves reconnecting to the browser while it does so itself', async () => {

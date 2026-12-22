@@ -81,6 +81,7 @@ describe('invalidateAfter', () => {
     const queryClient = seeded()
     queryClient.setQueryData(['albums'], [])
     queryClient.setQueryData(['trash'], [])
+    queryClient.setQueryData(['notices'], [])
     queryClient.setQueryData(['assets', 'b'], detail(entry('b', '2024-06')))
 
     await invalidateAfter(queryClient, { type: 'setCaption', assetId: 'a', caption: 'Lake' })
@@ -89,13 +90,15 @@ describe('invalidateAfter', () => {
 
     await invalidateAfter(queryClient, { type: 'renameAlbum', albumId: 'x', name: 'Summer' })
     expect([stale(queryClient, ['albums']), stale(queryClient, ['trash'])]).toEqual([true, false])
+    expect(stale(queryClient, ['notices'])).toBe(false)
 
-    await invalidateAfter(queryClient, { type: 'trash', assetIds: ['b'] })
+    await invalidateAfter(queryClient, { type: 'restore', assetIds: ['b'] })
     expect([
       stale(queryClient, ['trash']),
+      stale(queryClient, ['notices']),
       stale(queryClient, month('archive')),
       stale(queryClient, ['assets', 'b']),
-    ]).toEqual([true, true, true])
+    ]).toEqual([true, true, true, true])
   })
 
   it('refetches the duplicates and the trash after a merge', async () => {

@@ -64,3 +64,7 @@ export function formatCoordinates(latitude: number, longitude: number): string {
 
 /** A count in the interface language, such as "1,234". */
 export const formatCount = (count: number) => new Intl.NumberFormat(getLocale()).format(count)
+
+/** Names such as "Ben, Cleo and Dora" in the interface language. */
+export const formatList = (names: readonly string[]) =>
+  new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(names)

@@ -382,11 +382,28 @@ export const linkMediaUrls = (token: string) => ({
 /** The original of a link's asset, as a download; only when the link allows downloads. */
 export const linkOriginalUrl = (token: string, id: string) => `${linkAssetPath(token, id)}/original`
 
-/** The trash of the user's libraries, most recently trashed first. */
-export const trashQuery = infiniteQueryOptions({
-  queryKey: ['trash'],
+/** The trash of the user's libraries, most recently trashed first; with a notice, only what it names. */
+export const trashQuery = (notice?: string) =>
+  infiniteQueryOptions({
+    queryKey: ['trash', notice ?? 'all'],
+    queryFn: ({ pageParam, signal }) =>
+      request('get', '/api/trash', { query: { offset: pageParam, limit: PAGE_SIZE, notice }, signal }),
+    initialPageParam: 0,
+    getNextPageParam: nextOffset,
+  })
+
+/** Notices are read a few at a time; most users have none. */
+const NOTICE_PAGE_SIZE = 20
+
+/** What others put in the trash of the user's contributions, newest first, with how many ask for attention. */
+export const noticesQuery = infiniteQueryOptions({
+  queryKey: ['notices'],
   queryFn: ({ pageParam, signal }) =>
-    request('get', '/api/trash', { query: { offset: pageParam, limit: PAGE_SIZE }, signal }),
+    request('get', '/api/me/notices', { query: { offset: pageParam, limit: NOTICE_PAGE_SIZE }, signal }),
   initialPageParam: 0,
-  getNextPageParam: nextOffset,
+  getNextPageParam: (last: { hasMore: boolean }, pages: readonly unknown[]) =>
+    last.hasMore ? pages.length * NOTICE_PAGE_SIZE : undefined,
 })
+
+export const markNoticesSeen = (noticeIds: readonly string[]) =>
+  request('post', '/api/me/notices/seen', { body: { noticeIds: [...noticeIds] } })
