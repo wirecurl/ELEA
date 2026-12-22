@@ -44,6 +44,7 @@
   "error_library_invitation_not_found": "This invitation is no longer open.",
   "error_invalid_contribution_rules": "Set at most 16 rules, each with a valid start date.",
   "error_move_forbidden": "Some items can't be moved there. Only whoever added an item to the shared library can take it back.",
+  "error_resource_not_found": "This file no longer belongs to the photo or video. Reload the page.",
   "not_found_title": "This page doesn't exist.",
   "not_found_home": "Go to your photos",
   "preferences_label": "Appearance and language",

@@ -254,6 +254,24 @@ pub fn role(row: &Row<'_>, index: usize) -> rusqlite::Result<ResourceRole> {
     })
 }
 
+/// What serving the bytes of a resource needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Original {
+    pub sha256: Sha256,
+    pub mime_type: Option<String>,
+    pub filename: Option<String>,
+}
+
+/// The original of `resource` when it belongs to `asset`.
+pub fn original(conn: &Connection, asset: Uuid, resource: Uuid) -> rusqlite::Result<Option<Original>> {
+    conn.query_row(
+        "SELECT blob_sha256, mime_type, original_filename FROM resources WHERE id = ?1 AND asset_id = ?2",
+        (resource.to_string(), asset.to_string()),
+        |row| Ok(Original { sha256: super::assets::sha256(row, 0)?, mime_type: row.get(1)?, filename: row.get(2)? }),
+    )
+    .optional()
+}
+
 pub fn role_name(role: ResourceRole) -> &'static str {
     match role {
         ResourceRole::Photo => "photo",

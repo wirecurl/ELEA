@@ -44,6 +44,7 @@
   "error_library_invitation_not_found": "Diese Einladung ist nicht mehr offen.",
   "error_invalid_contribution_rules": "Lege höchstens 16 Regeln an, jede mit einem gültigen Startdatum.",
   "error_move_forbidden": "Einige Objekte lassen sich nicht dorthin verschieben. Nur wer ein Objekt in die geteilte Mediathek gebracht hat, kann es zurücknehmen.",
+  "error_resource_not_found": "Diese Datei gehört nicht mehr zu dem Foto oder Video. Lade die Seite neu.",
   "not_found_title": "Diese Seite gibt es nicht.",
   "not_found_home": "Zu deinen Fotos",
   "preferences_label": "Darstellung und Sprache",

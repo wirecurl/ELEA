@@ -106,8 +106,8 @@ async fn rendition(
             jobs::status(conn, &checked)
         })
         .await?;
-    let path = state.derived().path(asset, rendition);
-    if let Some(response) = serve(&path, request).await? {
+    if let Some(mut response) = serve(&state.derived().path(asset, rendition), request).await {
+        response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
         return Ok(response);
     }
     match status {
@@ -130,18 +130,90 @@ fn not_ready() -> Error {
     Error::client(StatusCode::NOT_FOUND, "not_ready", "the rendition is not made yet")
 }
 
-/// Serves a derived file with support for conditional requests; `None` when the file does not exist.
-async fn serve(path: &FilePath, request: Request) -> Result<Option<Response>, Error> {
+/// Serves a file with support for conditional and range requests; `None` when the file does not exist.
+async fn serve(path: &FilePath, request: Request) -> Option<Response> {
     let response = match ServeFile::new(path).oneshot(request).await {
         Ok(response) => response,
         Err(never) => match never {},
     };
-    if response.status() == StatusCode::NOT_FOUND {
-        return Ok(None);
+    (response.status() != StatusCode::NOT_FOUND).then(|| response.map(Body::new))
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "asset_original",
+    path = "/api/assets/{id}/resources/{resourceId}/original",
+    tag = "assets",
+    security(("session" = []), ("device" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The asset"),
+        ("resourceId" = Uuid, Path, description = "One of its resources"),
+    ),
+    responses(
+        (status = OK, description = "The file as it arrived; it never changes. Photos, videos and audio come with their media type, anything else as `application/octet-stream`. `Range` and conditional requests are supported", content_type = "application/octet-stream"),
+        (status = PARTIAL_CONTENT, description = "The requested range"),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found` or `resource_not_found`", body = ErrorBody),
+        (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
+    )
+)]
+pub(super) async fn original(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path((asset, resource)): Path<(Uuid, Uuid)>,
+    request: Request,
+) -> Result<Response, Error> {
+    let user = auth.user;
+    let original = state
+        .store()
+        .read(move |conn| {
+            if !db::assets::is_visible(conn, user, asset)? {
+                return Err(Error::not_found("asset_not_found"));
+            }
+            db::resources::original(conn, asset, resource)?.ok_or_else(|| Error::not_found("resource_not_found"))
+        })
+        .await?;
+    let Some(mut response) = serve(&state.storage().original_path(original.sha256), request).await else {
+        return Err(Error::internal(format!("the original {} is missing", original.sha256)));
+    };
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, media_type(original.mime_type.as_deref()));
+    headers.insert(header::CONTENT_DISPOSITION, content_disposition(original.filename.as_deref())?);
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000, immutable"));
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    // An original opened in the browser must not run as a page of this origin, whatever it holds.
+    headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
+    Ok(response)
+}
+
+/// The stored media type of photos, videos and audio; anything else goes out as plain bytes.
+fn media_type(mime_type: Option<&str>) -> HeaderValue {
+    mime_type
+        .filter(|mime_type| ["image/", "video/", "audio/"].iter().any(|prefix| mime_type.starts_with(prefix)))
+        .and_then(|mime_type| HeaderValue::from_str(mime_type).ok())
+        .unwrap_or(HeaderValue::from_static("application/octet-stream"))
+}
+
+/// `inline` with the file name: plain ASCII in `filename` for old clients, in full as RFC 8187 `filename*`.
+fn content_disposition(filename: Option<&str>) -> Result<HeaderValue, Error> {
+    let Some(filename) = filename else {
+        return Ok(HeaderValue::from_static("inline"));
+    };
+    let ascii: String = filename
+        .chars()
+        .map(|c| if c == ' ' || (c.is_ascii_graphic() && c != '"' && c != '\\') { c } else { '_' })
+        .collect();
+    let mut encoded = String::new();
+    for byte in filename.bytes() {
+        if byte.is_ascii_alphanumeric() || b"!#$&+-.^_`|~".contains(&byte) {
+            encoded.push(char::from(byte));
+        } else {
+            const HEX: &[u8; 16] = b"0123456789ABCDEF";
+            encoded.extend(['%', char::from(HEX[usize::from(byte >> 4)]), char::from(HEX[usize::from(byte & 15)])]);
+        }
     }
-    let mut response = response.map(Body::new);
-    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
-    Ok(Some(response))
+    HeaderValue::from_str(&format!("inline; filename=\"{ascii}\"; filename*=UTF-8''{encoded}")).map_err(Error::internal)
 }
 
 const MAX_MOVED: usize = 1000;
@@ -621,5 +693,103 @@ pub(crate) mod tests {
         assert_eq!(app.send(get("/api/assets/nope", &anna)).await.error(), "invalid_request");
         let own = app.send(get(&format!("/api/assets/{id}"), &anna)).await.json();
         assert_eq!((&own["capture"], &own["keys"]), (&Value::Null, &json!([])));
+    }
+
+    /// Stores `bytes` as the original of the asset's only resource, with the given name and media type.
+    async fn original_of(app: &TestApp, asset: Uuid, bytes: &[u8], name: Option<&str>, mime: Option<&str>) -> String {
+        let sha = "a".repeat(64);
+        let path = app.state().storage().original_path(sha.parse().expect("hash"));
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+        std::fs::write(&path, bytes).expect("original");
+        app.sql(
+            "UPDATE resources SET original_filename = ?1, mime_type = ?2 WHERE asset_id = ?3",
+            (name.map(str::to_owned), mime.map(str::to_owned), asset.to_string()),
+        )
+        .await;
+        let uri = format!("/api/assets/{asset}/resources/{{}}/original");
+        let resource = app.query_text("SELECT id FROM resources").await;
+        uri.replace("{}", &resource)
+    }
+
+    #[tokio::test]
+    async fn serves_an_original_with_its_type_name_and_ranges() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let id = asset(&app, &anna).await;
+        let uri = original_of(&app, id, b"original bytes", Some("Ferien \"Süd\".heic"), Some("image/heic")).await;
+
+        let whole = app.send(get(&uri, &anna)).await;
+        let part = app.send(request(Method::GET, &uri).session(&anna).header(header::RANGE, "bytes=9-").empty()).await;
+        let outside =
+            app.send(request(Method::GET, &uri).session(&anna).header(header::RANGE, "bytes=99-").empty()).await;
+
+        assert_eq!((whole.status, &whole.body[..]), (StatusCode::OK, &b"original bytes"[..]));
+        let headers = &whole.headers;
+        assert_eq!(headers[header::CONTENT_TYPE], "image/heic");
+        assert_eq!(
+            headers[header::CONTENT_DISPOSITION],
+            "inline; filename=\"Ferien _S_d_.heic\"; filename*=UTF-8''Ferien%20%22S%C3%BCd%22.heic"
+        );
+        assert_eq!(headers[header::CACHE_CONTROL], "private, max-age=31536000, immutable");
+        assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(headers[header::CONTENT_SECURITY_POLICY], "default-src 'none'; sandbox");
+        assert_eq!((part.status, &part.body[..]), (StatusCode::PARTIAL_CONTENT, &b"bytes"[..]));
+        assert_eq!(part.headers[header::CONTENT_RANGE], "bytes 9-13/14");
+        assert_eq!(outside.status, StatusCode::RANGE_NOT_SATISFIABLE);
+    }
+
+    #[tokio::test]
+    async fn anything_but_media_goes_out_as_plain_bytes() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let id = asset(&app, &anna).await;
+
+        for (mime, name, expected_type, expected_name) in [
+            (
+                Some("text/html"),
+                Some("page.html"),
+                "application/octet-stream",
+                r#"inline; filename="page.html"; filename*=UTF-8''page.html"#,
+            ),
+            (None, None, "application/octet-stream", "inline"),
+            (
+                Some("video/quicktime"),
+                Some("a\\b"),
+                "video/quicktime",
+                "inline; filename=\"a_b\"; filename*=UTF-8''a%5Cb",
+            ),
+        ] {
+            let uri = original_of(&app, id, b"<script>", name, mime).await;
+            let response = app.send(get(&uri, &anna)).await;
+            assert_eq!(response.headers[header::CONTENT_TYPE], expected_type);
+            assert_eq!(response.headers[header::CONTENT_DISPOSITION], expected_name);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_original_is_found_only_through_a_visible_asset_it_belongs_to() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let id = asset(&app, &anna).await;
+        let uri = original_of(&app, id, b"bytes", None, None).await;
+        let other = asset(&app, &anna).await;
+        let resource = app.query_text("SELECT id FROM resources ORDER BY id LIMIT 1").await;
+        let error = |response: TestResponse| (response.status, response.error());
+
+        assert_eq!(error(app.send(get(&uri, &ben)).await), (StatusCode::NOT_FOUND, "asset_not_found".to_owned()));
+        let wrong_asset = format!("/api/assets/{other}/resources/{resource}/original");
+        assert_eq!(
+            error(app.send(get(&wrong_asset, &anna)).await),
+            (StatusCode::NOT_FOUND, "resource_not_found".to_owned())
+        );
+        let malformed = format!("/api/assets/{id}/resources/nope/original");
+        assert_eq!(
+            error(app.send(get(&malformed, &anna)).await),
+            (StatusCode::BAD_REQUEST, "invalid_request".to_owned())
+        );
+        std::fs::remove_file(app.state().storage().original_path("a".repeat(64).parse().expect("hash")))
+            .expect("removed");
+        assert_eq!(error(app.send(get(&uri, &anna)).await), (StatusCode::INTERNAL_SERVER_ERROR, "internal".to_owned()));
     }
 }

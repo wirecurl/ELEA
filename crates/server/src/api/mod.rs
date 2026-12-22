@@ -84,6 +84,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::leave))
         .routes(routes!(assets::move_assets))
         .routes(routes!(assets::show))
+        .routes(routes!(assets::original))
         .routes(routes!(assets::thumbnail))
         .routes(routes!(assets::preview))
 }
