@@ -323,7 +323,7 @@ export function ViewerSurface({
                   shortcut={{ key: 'ArrowLeft', hint: '←' }}
                   disabled={!previous}
                   onClick={() => step('previous')}
-                  className={GLASS}
+                  className={`${GLASS} disabled:opacity-0`}
                 >
                   <ChevronLeftIcon />
                 </ToolbarButton>
@@ -334,7 +334,7 @@ export function ViewerSurface({
                   shortcut={{ key: 'ArrowRight', hint: '→' }}
                   disabled={!next}
                   onClick={() => step('next')}
-                  className={GLASS}
+                  className={`${GLASS} disabled:opacity-0`}
                 >
                   <ChevronRightIcon />
                 </ToolbarButton>

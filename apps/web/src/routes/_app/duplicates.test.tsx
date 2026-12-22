@@ -320,6 +320,17 @@ describe('comparison', () => {
     expect(within(dialog).getByRole('separator', { name: m.duplicates_facts_resize() })).toBeTruthy()
   })
 
+  it('keeps the buttons it cannot use in sight, only disabled', async () => {
+    const rendered = await openDuplicates([similar])
+    const dialog = await open(rendered)
+
+    for (const name of [m.duplicates_zoom_out(), m.duplicates_previous_group(), m.duplicates_next_group()]) {
+      const button = within(dialog).getByRole('button', { name })
+      expect(button.hasAttribute('disabled')).toBe(true)
+      expect(button.className).not.toMatch(/disabled:opacity-0/)
+    }
+  })
+
   it('opens the group the address names and closes back to the list', async () => {
     const rendered = await openDuplicates([similar], {}, `/duplicates?group=${similar.id}`)
 

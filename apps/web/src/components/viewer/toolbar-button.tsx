@@ -36,7 +36,7 @@ export function ToolbarButton({
             aria-label={label}
             aria-keyshortcuts={shortcut?.key}
             aria-pressed={pressed}
-            className={cn(TOOLBAR_BUTTON, 'disabled:opacity-0', className)}
+            className={cn(TOOLBAR_BUTTON, className)}
             {...props}
           />
         }

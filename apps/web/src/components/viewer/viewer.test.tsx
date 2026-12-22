@@ -97,6 +97,8 @@ describe('viewer', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: m.viewer_next() }).hasAttribute('disabled')).toBe(true),
     )
+    // At an end, the button towards it leaves the photo alone.
+    expect(screen.getByRole('button', { name: m.viewer_next() }).className).toMatch(/disabled:opacity-0/)
     await user.click(screen.getByRole('button', { name: m.viewer_previous() }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/photos/b'))
     await user.keyboard('{ArrowLeft}')
