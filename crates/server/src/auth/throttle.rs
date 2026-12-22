@@ -25,6 +25,18 @@ pub enum Key {
 }
 
 impl Key {
+    /// The key of a client address. IPv6 counts per /64, the smallest network a household usually gets, so an
+    /// attacker cannot hop between the addresses of their own network.
+    pub fn address(ip: IpAddr) -> Self {
+        match ip.to_canonical() {
+            IpAddr::V6(v6) => {
+                let network = u128::from(v6) & !u128::from(u64::MAX);
+                Self::Address(IpAddr::V6(network.into()))
+            }
+            v4 @ IpAddr::V4(_) => Self::Address(v4),
+        }
+    }
+
     fn free_attempts(&self) -> u32 {
         match self {
             Self::Username(_) => FREE_PER_USERNAME,
@@ -112,7 +124,7 @@ impl Throttle {
 
 #[cfg(test)]
 mod tests {
-    use std::net::{IpAddr, Ipv4Addr};
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
     use std::time::{Duration, Instant};
 
     use super::{FORGET_AFTER, FREE_PER_ADDRESS, FREE_PER_USERNAME, Key, LONGEST_WAIT, MOST_KEYS, Throttle};
@@ -211,6 +223,20 @@ mod tests {
 
         assert_eq!(throttle.attempt(&[anna()], now + FORGET_AFTER), Ok(()));
         assert_eq!(throttle.entries.lock().expect("lock")[&anna()].attempts, 1);
+    }
+
+    #[test]
+    fn ipv6_addresses_count_per_network() {
+        let ip = |text: &str| text.parse::<IpAddr>().expect("an address");
+
+        assert_eq!(Key::address(ip("2001:db8:1:2:aaaa::1")), Key::address(ip("2001:db8:1:2:bbbb::2")));
+        assert_ne!(Key::address(ip("2001:db8:1:2::1")), Key::address(ip("2001:db8:1:3::1")));
+        assert_eq!(
+            Key::address(ip("2001:db8:1:2:aaaa::1")),
+            Key::Address(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 1, 2, 0, 0, 0, 0)))
+        );
+        assert_eq!(Key::address(ip("::ffff:192.168.1.10")), address(10));
+        assert_eq!(Key::address(ip("192.168.1.10")), address(10));
     }
 
     #[test]

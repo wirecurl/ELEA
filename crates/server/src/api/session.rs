@@ -84,7 +84,7 @@ pub(super) async fn check_password(
     peer: SocketAddr,
 ) -> Result<Uuid, Error> {
     let username = validate::username(username).ok();
-    let mut keys = vec![Key::Address(peer.ip())];
+    let mut keys = vec![Key::address(peer.ip())];
     keys.extend(username.clone().map(Key::Username));
     state.throttle().attempt(&keys, Instant::now()).map_err(|retry_after| Error::TooManyAttempts { retry_after })?;
     let Some(username) = username.filter(|_| validate::password(&password).is_ok()) else {
