@@ -243,6 +243,15 @@ pub mod fixtures {
         path
     }
 
+    /// A DNG with the camera and capture time given as exiftool tags, which pairs with a JPEG tagged the same.
+    pub fn raw(dir: &Path, name: &str, seed: u32, tags: &[&str]) -> PathBuf {
+        let tiff = picture(dir, &format!("{name}.tif"), seed);
+        let path = dir.join(name);
+        std::fs::rename(&tiff, &path).expect("rename the TIFF");
+        tag(&path, &[&["-DNGVersion=1.4.0.0"], tags].concat());
+        path
+    }
+
     /// A two-second MP4.
     pub fn video(dir: &Path, name: &str) -> PathBuf {
         let path = dir.join(name);

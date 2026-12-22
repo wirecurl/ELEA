@@ -92,6 +92,12 @@ pub fn raise(conn: &Connection, kind: &str, payload: &str, priority: i64) -> rus
     Ok(())
 }
 
+/// Removes the given work from the queue; a running copy finishes.
+pub fn delete_queued(conn: &Connection, kind: &str, payload: &str) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM jobs WHERE kind = ?1 AND payload = ?2 AND state = 'queued'", (kind, payload))?;
+    Ok(())
+}
+
 /// Records a failed run: queued again from `retry_at`, or failed for good without one. When the same job was queued
 /// again meanwhile, that one stands for the retry and this run is dropped.
 pub fn fail(conn: &Connection, id: Uuid, error: &str, retry_at: Option<i64>, now: i64) -> rusqlite::Result<()> {

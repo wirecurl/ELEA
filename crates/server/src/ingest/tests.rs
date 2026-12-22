@@ -741,7 +741,7 @@ async fn checks_the_keys_a_client_gives() {
         ClientFacts { cloud_id: Some("x".repeat(513)), ..facts(ResourceRole::Photo) },
         ClientFacts { cloud_id: Some("a\nb".to_owned()), ..facts(ResourceRole::Photo) },
         ClientFacts {
-            immich: Some(ImmichKey { source: String::new(), id: "I1".to_owned() }),
+            immich: Some(ImmichKey { source: Uuid::now_v7(), id: "I1".to_owned() }),
             ..facts(ResourceRole::Photo)
         },
     ] {

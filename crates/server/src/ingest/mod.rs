@@ -48,8 +48,8 @@ pub struct ClientFacts {
 /// An asset's id on an Immich server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImmichKey {
-    /// Which Immich server and account the id belongs to.
-    pub source: String,
+    /// The import source, which names the Immich account and the user it imports for; it must be the uploader's.
+    pub source: Uuid,
     pub id: String,
 }
 
@@ -84,6 +84,13 @@ pub async fn ingest(
     priority: Priority,
 ) -> Result<Ingested, Error> {
     let keys = keys(uploader, &facts)?;
+    if let Some(immich) = &facts.immich {
+        let source = immich.source;
+        let owner = state.store().read(move |conn| Ok::<_, Error>(db::immich::owner(conn, source)?)).await?;
+        if owner != Some(uploader.user) {
+            return Err(Error::bad_request("invalid_asset_key", "an Immich id needs an import source of the uploader"));
+        }
+    }
     let media = if is_media(facts.role) {
         let metadata = state.media().read(staged.path()).await.map_err(|error| match error {
             elea_media::Error::Unsupported { .. } | elea_media::Error::Unreadable { .. } => {
@@ -130,7 +137,7 @@ fn keys(uploader: Uploader, facts: &ClientFacts) -> Result<Vec<Key>, Error> {
         keys.push(Key { kind: KeyKind::Cloud, scope: uploader.user.to_string(), value: key(cloud_id)? });
     }
     if let Some(immich) = &facts.immich {
-        keys.push(Key { kind: KeyKind::Immich, scope: key(&immich.source)?, value: key(&immich.id)? });
+        keys.push(Key { kind: KeyKind::Immich, scope: immich.source.to_string(), value: key(&immich.id)? });
     }
     Ok(keys)
 }

@@ -177,7 +177,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The source",
+            "description": "The source with the state of its import",
             "content": {
               "application/json": {
                 "schema": {
@@ -255,7 +255,7 @@
         ],
         "responses": {
           "204": {
-            "description": "The source is gone"
+            "description": "The source is gone, with what its import recorded. Imported assets stay; a run in progress stops"
           },
           "400": {
             "description": "`invalid_request`",
@@ -397,6 +397,86 @@
           },
           "502": {
             "description": "`immich_unreachable`: no Immich answered at the address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/admin/immich-sources/{id}/run": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "run_immich_source",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The source",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "A run is queued, unless one was queued or running already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImmichSource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`immich_source_not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2914,6 +2994,70 @@
           }
         }
       },
+      "ImmichImport": {
+        "type": "object",
+        "description": "Where the import of a source stands, and how its last run went.",
+        "required": [
+          "state",
+          "imported",
+          "skipped",
+          "failed"
+        ],
+        "properties": {
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Assets of the last run that failed; they are tried again in the next run.",
+            "minimum": 0
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the last run ended; empty while it runs."
+          },
+          "imported": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Assets of the last run whose files were imported.",
+            "minimum": 0
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last run stopped, or else the last asset that failed, in English."
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Assets of the last run that had nothing new to fetch.",
+            "minimum": 0
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the last run started; empty before the first."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ImmichImportState"
+          }
+        }
+      },
+      "ImmichImportState": {
+        "type": "string",
+        "enum": [
+          "idle",
+          "queued",
+          "running"
+        ]
+      },
       "ImmichSource": {
         "type": "object",
         "description": "An Immich account whose assets are imported into the personal library of an Elea user. Its API key is stored\nencrypted and never returned.",
@@ -2922,7 +3066,8 @@
           "baseUrl",
           "user",
           "immichUserName",
-          "createdAt"
+          "createdAt",
+          "import"
         ],
         "properties": {
           "baseUrl": {
@@ -2940,6 +3085,9 @@
           "immichUserName": {
             "type": "string",
             "description": "The name of the Immich account the API key belongs to."
+          },
+          "import": {
+            "$ref": "#/components/schemas/ImmichImport"
           },
           "user": {
             "$ref": "#/components/schemas/LibraryMember",

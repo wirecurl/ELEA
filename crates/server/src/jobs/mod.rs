@@ -38,6 +38,8 @@ const STORE_RETRY: Duration = Duration::from_secs(1);
 pub enum Job {
     /// Render an asset's thumbnail and preview and compute its thumbhash and perceptual hash.
     Derive(Derive),
+    /// Import what is new or changed in the Immich account of a source.
+    ImmichImport(ImmichImport),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,22 +48,31 @@ pub struct Derive {
     pub asset: Uuid,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ImmichImport {
+    pub source: Uuid,
+}
+
 impl Job {
     fn kind(&self) -> &'static str {
         match self {
             Self::Derive(_) => "derive",
+            Self::ImmichImport(_) => "immich_import",
         }
     }
 
     fn payload(&self) -> serde_json::Result<String> {
         match self {
             Self::Derive(payload) => serde_json::to_string(payload),
+            Self::ImmichImport(payload) => serde_json::to_string(payload),
         }
     }
 
     fn parse(kind: &str, payload: &str) -> Result<Self, JobError> {
         match kind {
             "derive" => Ok(Self::Derive(serde_json::from_str(payload)?)),
+            "immich_import" => Ok(Self::ImmichImport(serde_json::from_str(payload)?)),
             _ => Err(format!("unknown job kind {kind}").into()),
         }
     }
@@ -72,7 +83,7 @@ impl Job {
 pub enum Priority {
     /// For what a user just added or is looking at.
     Upload,
-    /// For work nobody waits for, such as the copies a member keeps when leaving the shared library.
+    /// For work nobody waits for, such as the copies a member keeps when leaving the shared library, or an import.
     Backlog,
 }
 
@@ -98,6 +109,13 @@ pub fn status(conn: &Connection, job: &Job) -> Result<db::jobs::Status, Error> {
     Ok(db::jobs::status(conn, job.kind(), &payload)?)
 }
 
+/// Takes `job` out of the queue; a run in progress finishes.
+pub fn cancel(conn: &Connection, job: &Job) -> Result<(), Error> {
+    let payload = job.payload().map_err(Error::internal)?;
+    db::jobs::delete_queued(conn, job.kind(), &payload)?;
+    Ok(())
+}
+
 /// Moves `job` up to `priority` when it is queued at a lower one.
 pub fn raise(conn: &Connection, job: &Job, priority: Priority) -> Result<(), Error> {
     let payload = job.payload().map_err(Error::internal)?;
@@ -119,6 +137,7 @@ pub async fn run(state: AppState, shutdown: impl Future<Output = ()>) {
 async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
     match job {
         Job::Derive(Derive { asset }) => derive::run(&state, asset).await,
+        Job::ImmichImport(ImmichImport { source }) => crate::immich::import::run(&state, source).await,
     }
 }
 
@@ -315,6 +334,7 @@ mod tests {
     fn asset_of(job: &Job) -> Uuid {
         match job {
             Job::Derive(Derive { asset }) => *asset,
+            Job::ImmichImport(_) => panic!("only derive jobs are queued here"),
         }
     }
 

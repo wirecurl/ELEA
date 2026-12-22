@@ -36,6 +36,22 @@ export interface paths {
         patch: operations["update_immich_source"];
         trace?: never;
     };
+    "/api/admin/immich-sources/{id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["run_immich_source"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/invitations": {
         parameters: {
             query?: never;
@@ -641,6 +657,39 @@ export interface components {
             status: string;
             version: string;
         };
+        /** @description Where the import of a source stands, and how its last run went. */
+        ImmichImport: {
+            /**
+             * Format: int64
+             * @description Assets of the last run that failed; they are tried again in the next run.
+             */
+            failed: number;
+            /**
+             * Format: date-time
+             * @description When the last run ended; empty while it runs.
+             */
+            finishedAt?: string | null;
+            /**
+             * Format: int64
+             * @description Assets of the last run whose files were imported.
+             */
+            imported: number;
+            /** @description Why the last run stopped, or else the last asset that failed, in English. */
+            lastError?: string | null;
+            /**
+             * Format: int64
+             * @description Assets of the last run that had nothing new to fetch.
+             */
+            skipped: number;
+            /**
+             * Format: date-time
+             * @description When the last run started; empty before the first.
+             */
+            startedAt?: string | null;
+            state: components["schemas"]["ImmichImportState"];
+        };
+        /** @enum {string} */
+        ImmichImportState: "idle" | "queued" | "running";
         /**
          * @description An Immich account whose assets are imported into the personal library of an Elea user. Its API key is stored
          *     encrypted and never returned.
@@ -654,6 +703,7 @@ export interface components {
             id: string;
             /** @description The name of the Immich account the API key belongs to. */
             immichUserName: string;
+            import: components["schemas"]["ImmichImport"];
             /** @description The user whose personal library the assets go to. */
             user: components["schemas"]["LibraryMember"];
         };
@@ -868,6 +918,8 @@ export type DeviceCreated = components['schemas']['DeviceCreated'];
 export type DevicePlatform = components['schemas']['DevicePlatform'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type Health = components['schemas']['Health'];
+export type ImmichImport = components['schemas']['ImmichImport'];
+export type ImmichImportState = components['schemas']['ImmichImportState'];
 export type ImmichSource = components['schemas']['ImmichSource'];
 export type ImmichSourceCreate = components['schemas']['ImmichSourceCreate'];
 export type ImmichSourceUpdate = components['schemas']['ImmichSourceUpdate'];
@@ -1023,7 +1075,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The source */
+            /** @description The source with the state of its import */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1082,7 +1134,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The source is gone */
+            /** @description The source is gone, with what its import recorded. Imported assets stay; a run in progress stops */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1199,6 +1251,65 @@ export interface operations {
             };
             /** @description `immich_unreachable`: no Immich answered at the address */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    run_immich_source: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The source */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A run is queued, unless one was queued or running already */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImmichSource"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `immich_source_not_found` */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

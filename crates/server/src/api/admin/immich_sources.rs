@@ -31,7 +31,7 @@ pub(in crate::api) async fn list(
     State(state): State<AppState>,
     _: Admin,
 ) -> Result<axum::Json<Vec<ImmichSource>>, Error> {
-    Ok(axum::Json(state.store().read(|conn| Ok::<_, Error>(db::immich::summaries(conn)?)).await?))
+    Ok(axum::Json(state.store().read(immich::describe_all).await?))
 }
 
 #[utoipa::path(
@@ -83,7 +83,7 @@ pub(in crate::api) async fn create(
                 immich_user_name: &account.name,
             };
             db::immich::insert(tx, &source, now)?;
-            db::immich::summary(tx, id)?.ok_or_else(|| Error::internal("the new source disappeared"))
+            immich::describe(tx, id)?.ok_or_else(|| Error::internal("the new source disappeared"))
         })
         .await?;
     Ok((StatusCode::CREATED, axum::Json(source)))
@@ -108,7 +108,7 @@ fn may_add(conn: &rusqlite::Connection, user: Uuid) -> Result<(), Error> {
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "The source")),
     responses(
-        (status = OK, description = "The source", body = ImmichSource),
+        (status = OK, description = "The source with the state of its import", body = ImmichSource),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`forbidden`", body = ErrorBody),
@@ -120,7 +120,7 @@ pub(in crate::api) async fn show(
     _: Admin,
     Path(id): Path<Uuid>,
 ) -> Result<axum::Json<ImmichSource>, Error> {
-    let source = state.store().read(move |conn| Ok::<_, Error>(db::immich::summary(conn, id)?)).await?;
+    let source = state.store().read(move |conn| immich::describe(conn, id)).await?;
     Ok(axum::Json(source.ok_or_else(source_not_found)?))
 }
 
@@ -153,7 +153,7 @@ pub(in crate::api) async fn update(
     let base = body.base_url.as_deref().map(immich::address).transpose()?;
     let key = body.api_key.as_deref().map(immich::api_key).transpose()?;
     if base.is_none() && key.is_none() {
-        let source = state.store().read(move |conn| Ok::<_, Error>(db::immich::summary(conn, id)?)).await?;
+        let source = state.store().read(move |conn| immich::describe(conn, id)).await?;
         return Ok(axum::Json(source.ok_or_else(source_not_found)?));
     }
     let source = state.store().read(move |conn| Ok::<_, Error>(db::immich::get(conn, id)?)).await?;
@@ -185,7 +185,7 @@ pub(in crate::api) async fn update(
             if !db::immich::update(tx, id, base.as_str(), &sealed, &account.name, now)? {
                 return Err(source_not_found());
             }
-            db::immich::summary(tx, id)?.ok_or_else(source_not_found)
+            immich::describe(tx, id)?.ok_or_else(source_not_found)
         })
         .await?;
     Ok(axum::Json(source))
@@ -199,7 +199,8 @@ pub(in crate::api) async fn update(
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "The source")),
     responses(
-        (status = NO_CONTENT, description = "The source is gone"),
+        (status = NO_CONTENT, description = "The source is gone, with what its import recorded. Imported assets stay; \
+          a run in progress stops"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`forbidden` or `origin_not_allowed`", body = ErrorBody),
@@ -217,10 +218,44 @@ pub(in crate::api) async fn delete(
             if !db::immich::delete(tx, id)? {
                 return Err(source_not_found());
             }
-            Ok(())
+            crate::jobs::cancel(tx, &immich::job(id))
         })
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/admin/immich-sources/{id}/run",
+    operation_id = "run_immich_source",
+    tag = "admin",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The source")),
+    responses(
+        (status = ACCEPTED, description = "A run is queued, unless one was queued or running already", body = ImmichSource),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`forbidden` or `origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`immich_source_not_found`", body = ErrorBody),
+    )
+)]
+pub(in crate::api) async fn run(
+    State(state): State<AppState>,
+    _: Admin,
+    Path(id): Path<Uuid>,
+) -> Result<(StatusCode, axum::Json<ImmichSource>), Error> {
+    let source = state
+        .store()
+        .write(move |tx| {
+            if db::immich::get(tx, id)?.is_none() {
+                return Err(source_not_found());
+            }
+            immich::request_run(tx, id)?;
+            immich::describe(tx, id)?.ok_or_else(source_not_found)
+        })
+        .await?;
+    state.jobs_queued();
+    Ok((StatusCode::ACCEPTED, axum::Json(source)))
 }
 
 #[cfg(test)]

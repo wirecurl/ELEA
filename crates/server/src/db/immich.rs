@@ -1,8 +1,8 @@
-use elea_protocol::{ImmichSource, LibraryMember};
+use elea_protocol::{ImmichImport, ImmichImportState, ImmichSource, LibraryMember};
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
-use super::{time, uuid};
+use super::{next_seq, time, unsigned, uuid};
 
 /// A source as the import uses it.
 #[derive(Clone, PartialEq, Eq)]
@@ -55,6 +55,12 @@ pub fn of_user(conn: &Connection, user: Uuid) -> rusqlite::Result<Option<Uuid>> 
         .optional()
 }
 
+/// The user whose library the source with this id, as an asset key's scope, imports into.
+pub fn owner(conn: &Connection, source: Uuid) -> rusqlite::Result<Option<Uuid>> {
+    conn.query_row("SELECT user_id FROM immich_sources WHERE id = ?1", [source.to_string()], |row| uuid(row, 0))
+        .optional()
+}
+
 pub fn get(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<Source>> {
     conn.query_row(
         "SELECT id, user_id, base_url, api_key, immich_user_id FROM immich_sources WHERE id = ?1",
@@ -88,14 +94,20 @@ pub fn update(
     Ok(changed > 0)
 }
 
+/// Deletes the source with what the import recorded and the Immich ids it gave assets. The assets stay.
 pub fn delete(conn: &Connection, id: Uuid) -> rusqlite::Result<bool> {
-    Ok(conn.execute("DELETE FROM immich_sources WHERE id = ?1", [id.to_string()])? > 0)
+    let id = id.to_string();
+    conn.execute("DELETE FROM immich_applied WHERE source_id = ?1", [&id])?;
+    conn.execute("DELETE FROM immich_assets WHERE source_id = ?1", [&id])?;
+    conn.execute("DELETE FROM asset_keys WHERE kind = 'immich' AND scope = ?1", [&id])?;
+    Ok(conn.execute("DELETE FROM immich_sources WHERE id = ?1", [&id])? > 0)
 }
 
-const SUMMARY: &str = "SELECT s.id, s.base_url, s.user_id, u.name, s.immich_user_name, s.created_at \
+const SUMMARY: &str = "SELECT s.id, s.base_url, s.user_id, u.name, s.immich_user_name, s.created_at, s.run_started_at, \
+                       s.run_finished_at, s.imported, s.skipped, s.failed, s.last_error \
                        FROM immich_sources s JOIN users u ON u.id = s.user_id";
 
-/// The source as admins see it.
+/// The source as admins see it; its import is `idle` until the caller fills in the state of its job.
 pub fn summary(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<ImmichSource>> {
     conn.query_row(&format!("{SUMMARY} WHERE s.id = ?1"), [id.to_string()], summary_row).optional()
 }
@@ -107,11 +119,172 @@ pub fn summaries(conn: &Connection) -> rusqlite::Result<Vec<ImmichSource>> {
 }
 
 fn summary_row(row: &Row<'_>) -> rusqlite::Result<ImmichSource> {
+    let optional_time = |index| row.get::<_, Option<i64>>(index)?.map(|_| time(row, index)).transpose();
     Ok(ImmichSource {
         id: uuid(row, 0)?,
         base_url: row.get(1)?,
         user: LibraryMember { id: uuid(row, 2)?, name: row.get(3)? },
         immich_user_name: row.get(4)?,
         created_at: time(row, 5)?,
+        import: ImmichImport {
+            state: ImmichImportState::Idle,
+            started_at: optional_time(6)?,
+            finished_at: optional_time(7)?,
+            imported: unsigned(8, row.get(8)?)?,
+            skipped: unsigned(9, row.get(9)?)?,
+            failed: unsigned(10, row.get(10)?)?,
+            last_error: row.get(11)?,
+        },
     })
+}
+
+/// What a run has done so far.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub imported: u64,
+    pub skipped: u64,
+    pub failed: u64,
+}
+
+/// Marks a run as started, with nothing done yet. Returns whether the source exists.
+pub fn start_run(conn: &Connection, id: Uuid, now: i64) -> rusqlite::Result<bool> {
+    let changed = conn.execute(
+        "UPDATE immich_sources SET run_started_at = ?2, run_finished_at = NULL, imported = 0, skipped = 0, \
+         failed = 0, last_error = NULL WHERE id = ?1",
+        (id.to_string(), now),
+    )?;
+    Ok(changed > 0)
+}
+
+/// Records the progress of the running run, and its end when `finished_at` is given.
+pub fn record_run(
+    conn: &Connection,
+    id: Uuid,
+    counts: Counts,
+    last_error: Option<&str>,
+    finished_at: Option<i64>,
+) -> rusqlite::Result<()> {
+    let count =
+        |value: u64| i64::try_from(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()));
+    conn.execute(
+        "UPDATE immich_sources SET imported = ?2, skipped = ?3, failed = ?4, last_error = ?5, run_finished_at = ?6 \
+         WHERE id = ?1",
+        (
+            id.to_string(),
+            count(counts.imported)?,
+            count(counts.skipped)?,
+            count(counts.failed)?,
+            last_error,
+            finished_at,
+        ),
+    )?;
+    Ok(())
+}
+
+/// The files the import took from an Immich asset.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Imported {
+    /// The Immich checksum of the original.
+    pub checksum: Option<String>,
+    /// The Immich id of the Live Photo video.
+    pub live_video_id: Option<String>,
+}
+
+pub fn imported(conn: &Connection, source: Uuid, immich_id: &str) -> rusqlite::Result<Imported> {
+    Ok(conn
+        .query_row(
+            "SELECT checksum, live_video_id FROM immich_assets WHERE source_id = ?1 AND immich_id = ?2",
+            (source.to_string(), immich_id),
+            |row| Ok(Imported { checksum: row.get(0)?, live_video_id: row.get(1)? }),
+        )
+        .optional()?
+        .unwrap_or_default())
+}
+
+/// The fields of an asset the import copies.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Fields {
+    pub favourite: bool,
+    pub archived: bool,
+    pub caption: Option<String>,
+}
+
+/// Records what the import took from an Immich asset, what Immich has for its fields, and why the last attempt
+/// failed. Returns `false`, and records nothing, when the source is gone.
+pub fn record_asset(
+    conn: &Connection,
+    source: Uuid,
+    immich_id: &str,
+    imported: &Imported,
+    fields: &Fields,
+    error: Option<&str>,
+) -> rusqlite::Result<bool> {
+    let added = conn.execute(
+        "INSERT INTO immich_assets (source_id, immich_id, checksum, live_video_id, favourite, archived, caption, error) \
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM immich_sources WHERE id = ?1) \
+         ON CONFLICT DO UPDATE SET checksum = excluded.checksum, live_video_id = excluded.live_video_id, \
+         favourite = excluded.favourite, archived = excluded.archived, caption = excluded.caption, error = excluded.error",
+        (
+            source.to_string(),
+            immich_id,
+            &imported.checksum,
+            &imported.live_video_id,
+            fields.favourite,
+            fields.archived,
+            &fields.caption,
+            error,
+        ),
+    )?;
+    Ok(added > 0)
+}
+
+/// What Immich has for the fields of the source's assets behind `asset`, in the order of their Immich ids. One asset
+/// can stand for several, such as the RAW and the JPEG of a pair.
+pub fn wanted(conn: &Connection, source: Uuid, asset: Uuid) -> rusqlite::Result<Vec<Fields>> {
+    let mut statement = conn.prepare(
+        "SELECT i.favourite, i.archived, i.caption FROM immich_assets i \
+         JOIN asset_keys k ON k.kind = 'immich' AND k.scope = i.source_id AND k.key = i.immich_id \
+         WHERE i.source_id = ?1 AND k.asset_id = ?2 ORDER BY i.immich_id",
+    )?;
+    statement
+        .query_map((source.to_string(), asset.to_string()), |row| {
+            Ok(Fields { favourite: row.get(0)?, archived: row.get(1)?, caption: row.get(2)? })
+        })?
+        .collect()
+}
+
+/// The fields as the source's import last set them on `asset`.
+pub fn applied(conn: &Connection, source: Uuid, asset: Uuid) -> rusqlite::Result<Option<Fields>> {
+    conn.query_row(
+        "SELECT favourite, archived, caption FROM immich_applied WHERE source_id = ?1 AND asset_id = ?2",
+        (source.to_string(), asset.to_string()),
+        |row| Ok(Fields { favourite: row.get(0)?, archived: row.get(1)?, caption: row.get(2)? }),
+    )
+    .optional()
+}
+
+pub fn set_applied(conn: &Connection, source: Uuid, asset: Uuid, fields: &Fields) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO immich_applied (source_id, asset_id, favourite, archived, caption) VALUES (?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT DO UPDATE SET favourite = excluded.favourite, archived = excluded.archived, \
+         caption = excluded.caption",
+        (source.to_string(), asset.to_string(), fields.favourite, fields.archived, &fields.caption),
+    )?;
+    Ok(())
+}
+
+/// The asset's fields as they are in Elea.
+pub fn fields(conn: &Connection, asset: Uuid) -> rusqlite::Result<Fields> {
+    conn.query_row("SELECT favourite, archived, caption FROM assets WHERE id = ?1", [asset.to_string()], |row| {
+        Ok(Fields { favourite: row.get(0)?, archived: row.get(1)?, caption: row.get(2)? })
+    })
+}
+
+/// Changes the asset's fields, as a change clients mirror.
+pub fn set_fields(conn: &Connection, asset: Uuid, fields: &Fields) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE assets SET favourite = ?2, archived = ?3, caption = ?4, seq = ?5 WHERE id = ?1",
+        (asset.to_string(), fields.favourite, fields.archived, &fields.caption, next_seq(conn)?),
+    )?;
+    Ok(())
 }

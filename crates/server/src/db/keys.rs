@@ -8,7 +8,8 @@ use super::uuid;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Key {
     pub kind: KeyKind,
-    /// The device id for a device's local id, the user id for a cloud id, the Immich source for an Immich id.
+    /// The device id for a device's local id, the user id for a cloud id, the import source for an Immich id; each
+    /// belongs to one user.
     pub scope: String,
     pub value: String,
 }

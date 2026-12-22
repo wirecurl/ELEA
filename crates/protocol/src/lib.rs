@@ -512,6 +512,37 @@ pub struct ImmichSource {
     pub immich_user_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    pub import: ImmichImport,
+}
+
+/// Where the import of a source stands, and how its last run went.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImmichImport {
+    pub state: ImmichImportState,
+    /// When the last run started; empty before the first.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub started_at: Option<OffsetDateTime>,
+    /// When the last run ended; empty while it runs.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub finished_at: Option<OffsetDateTime>,
+    /// Assets of the last run whose files were imported.
+    pub imported: u64,
+    /// Assets of the last run that had nothing new to fetch.
+    pub skipped: u64,
+    /// Assets of the last run that failed; they are tried again in the next run.
+    pub failed: u64,
+    /// Why the last run stopped, or else the last asset that failed, in English.
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ImmichImportState {
+    Idle,
+    /// A run is waiting for its turn.
+    Queued,
+    Running,
 }
 
 /// An admin setting up the import of an Immich account.

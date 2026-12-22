@@ -80,6 +80,11 @@ async fn creates_a_source_after_reading_the_account_and_never_returns_the_key() 
     assert_eq!(source["baseUrl"], format!("{}/", immich.uri()));
     assert_eq!(source["user"], json!({ "id": setup.anna, "name": "anna" }));
     assert_eq!(source["immichUserName"], "Anna");
+    assert_eq!(
+        source["import"],
+        json!({ "state": "idle", "startedAt": null, "finishedAt": null, "imported": 0, "skipped": 0, "failed": 0,
+                "lastError": null })
+    );
     let id = source["id"].as_str().expect("id");
     let shown = setup.send(Method::GET, &format!("/api/admin/immich-sources/{id}"), None).await;
     assert_eq!(shown.json(), source);
@@ -202,20 +207,39 @@ async fn changes_the_address_or_key_of_the_same_account_only() {
 }
 
 #[tokio::test]
-async fn deleting_takes_the_source() {
+async fn a_run_is_queued_once_and_deleting_takes_the_source_with_its_records() {
     let setup = household().await;
     let immich = immich(KEY, ACCOUNT).await;
     let id = setup.create(&immich.uri(), KEY, &setup.anna).await.json()["id"].as_str().expect("id").to_owned();
     let uri = format!("/api/admin/immich-sources/{id}");
 
+    let first = setup.send(Method::POST, &format!("{uri}/run"), None).await;
+    assert_eq!((first.status, &first.json()["import"]["state"]), (StatusCode::ACCEPTED, &json!("queued")));
+    setup.send(Method::POST, &format!("{uri}/run"), None).await;
+    assert_eq!(setup.app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'immich_import'", []).await, 1);
+    setup.app.sql("UPDATE jobs SET state = 'running'", []).await;
+    let running = setup.send(Method::POST, &format!("{uri}/run"), None).await;
+    assert_eq!(running.json()["import"]["state"], "running");
+    assert_eq!(setup.app.query_i64("SELECT count(*) FROM jobs", []).await, 1, "no second run while one runs");
+    setup.app.sql("UPDATE jobs SET state = 'queued'", []).await;
+
+    setup
+        .app
+        .sql(
+            "INSERT INTO immich_assets (source_id, immich_id, favourite, archived) VALUES (?1, 'x', 0, 0)",
+            [id.clone()],
+        )
+        .await;
     let deleted = setup.send(Method::DELETE, &uri, None).await;
 
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
-    assert_eq!(setup.app.query_i64("SELECT count(*) FROM immich_sources", []).await, 0);
+    let left = "SELECT (SELECT count(*) FROM immich_sources) + (SELECT count(*) FROM immich_assets) \
+                + (SELECT count(*) FROM jobs)";
+    assert_eq!(setup.app.query_i64(left, []).await, 0);
     assert_error(&setup.send(Method::GET, &uri, None).await, StatusCode::NOT_FOUND, "immich_source_not_found");
     assert_error(&setup.send(Method::DELETE, &uri, None).await, StatusCode::NOT_FOUND, "immich_source_not_found");
-    let again = setup.create(&immich.uri(), KEY, &setup.anna).await;
-    assert_eq!(again.status, StatusCode::CREATED, "the user may have a source again");
+    let run = setup.send(Method::POST, &format!("{uri}/run"), None).await;
+    assert_error(&run, StatusCode::NOT_FOUND, "immich_source_not_found");
 }
 
 #[tokio::test]
@@ -231,6 +255,7 @@ async fn only_admins_manage_sources() {
         (Method::GET, format!("/api/admin/immich-sources/{id}")),
         (Method::PATCH, format!("/api/admin/immich-sources/{id}")),
         (Method::DELETE, format!("/api/admin/immich-sources/{id}")),
+        (Method::POST, format!("/api/admin/immich-sources/{id}/run")),
     ] {
         let response = setup.app.send(request(method.clone(), &uri).session(&anna).json(&json!({}))).await;
         assert_error(&response, StatusCode::FORBIDDEN, "forbidden");
@@ -277,13 +302,14 @@ async fn the_key_never_reaches_the_log() {
     let captured = captured();
     let setup = household().await;
     let immich = immich(KEY, ACCOUNT).await;
+    Mock::given(path("/api/search/metadata")).respond_with(ResponseTemplate::new(500)).mount(&immich).await;
 
     setup.create(&immich.uri(), "wrong-key", &setup.anna).await;
-    let id = setup.create(&immich.uri(), KEY, &setup.anna).await.json()["id"].as_str().expect("id").to_owned();
-    let uri = format!("/api/admin/immich-sources/{id}");
-    setup.send(Method::PATCH, &uri, Some(json!({ "baseUrl": immich.uri() }))).await;
-    setup.send(Method::PATCH, &uri, Some(json!({ "apiKey": "wrong-key" }))).await;
+    let id =
+        setup.create(&immich.uri(), KEY, &setup.anna).await.json()["id"].as_str().expect("id").parse().expect("id");
+    let failed = crate::immich::import::run(setup.app.state(), id).await;
 
+    assert!(failed.is_err(), "the search failed");
     let logged = String::from_utf8(captured.0.lock().unwrap_or_else(PoisonError::into_inner).clone()).expect("UTF-8");
     assert!(logged.contains("immich-sources"), "the requests were logged: {logged}");
     assert!(!logged.contains(KEY) && !logged.contains("wrong-key"), "{logged}");

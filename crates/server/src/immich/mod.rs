@@ -1,16 +1,24 @@
-//! The import from Immich: the accounts an admin set up as sources and the guard for their addresses.
+//! The import from Immich: the accounts an admin set up as sources, the guard for their addresses and the job that
+//! copies what is new or changed.
 //!
 //! Every client is read-only, so nothing in Immich can change, and connects only to addresses [`guard`] allowed.
 
 use axum::http::StatusCode;
 use elea_immich::{Access, ApiKey, Client, User};
+use elea_protocol::{ImmichImportState, ImmichSource};
+use rusqlite::Connection;
 use url::Url;
+use uuid::Uuid;
 
+use crate::db;
 use crate::db::immich::Source;
+use crate::db::jobs::Status;
 use crate::error::Error;
+use crate::jobs::{self, ImmichImport, Job, Priority};
 use crate::secrets::{self, Secrets};
 
 pub mod guard;
+pub mod import;
 
 /// A read-only client for the Immich at `base`, connected only to the addresses its host resolves to now.
 pub async fn connect(base: Url, key: ApiKey) -> Result<Client, guard::Refused> {
@@ -75,4 +83,45 @@ fn client_error(error: elea_immich::Error) -> Error {
 
 fn immich_unreachable(message: String) -> Error {
     Error::client(StatusCode::BAD_GATEWAY, "immich_unreachable", message)
+}
+
+/// The job that imports the source.
+pub fn job(source: Uuid) -> Job {
+    Job::ImmichImport(ImmichImport { source })
+}
+
+/// Queues a run of the source's import unless one is queued or running already, so a source never runs twice at
+/// once. Call [`crate::state::AppState::jobs_queued`] once it is committed.
+pub fn request_run(conn: &Connection, source: Uuid) -> Result<(), Error> {
+    let job = job(source);
+    if !matches!(jobs::status(conn, &job)?, Status::Queued { .. } | Status::Running) {
+        jobs::enqueue(conn, &job, Priority::Backlog)?;
+    }
+    Ok(())
+}
+
+/// The source as admins see it, with the state of its import.
+pub fn describe(conn: &Connection, source: Uuid) -> Result<Option<ImmichSource>, Error> {
+    let Some(mut summary) = db::immich::summary(conn, source)? else {
+        return Ok(None);
+    };
+    summary.import.state = state(conn, source)?;
+    Ok(Some(summary))
+}
+
+/// Every source as admins see them.
+pub fn describe_all(conn: &Connection) -> Result<Vec<ImmichSource>, Error> {
+    let mut sources = db::immich::summaries(conn)?;
+    for source in &mut sources {
+        source.import.state = state(conn, source.id)?;
+    }
+    Ok(sources)
+}
+
+fn state(conn: &Connection, source: Uuid) -> Result<ImmichImportState, Error> {
+    Ok(match jobs::status(conn, &job(source))? {
+        Status::Queued { .. } => ImmichImportState::Queued,
+        Status::Running => ImmichImportState::Running,
+        Status::Failed | Status::Absent => ImmichImportState::Idle,
+    })
 }

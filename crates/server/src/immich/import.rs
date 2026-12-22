@@ -1,0 +1,346 @@
+//! One run of a source's import.
+//!
+//! A run lists every asset of the Immich account, since Immich does not move an asset's `updatedAt` when its
+//! description changes. It downloads only what it has not imported yet: an original whose Immich checksum is new, a
+//! Live Photo video it has not seen. Files go through [`ingest`] with the Immich id as key into the personal library
+//! of the source's user, so pairs, duplicates and contribution rules work as for any upload. Then favourite, archive
+//! state and caption are copied, each only while the Elea asset still has the value the import last set.
+//!
+//! A failing asset is recorded and tried again in the next run; it does not stop the run.
+
+use std::fmt;
+use std::io;
+
+use elea_immich::{AssetKind, Client, OwnedAsset, Visibility};
+use elea_protocol::ResourceRole;
+use rusqlite::Connection;
+use time::OffsetDateTime;
+use tokio::io::AsyncWriteExt;
+use url::Url;
+use uuid::Uuid;
+
+use crate::db;
+use crate::db::immich::{Counts, Fields, Imported, Source};
+use crate::db::keys::{Key, KeyKind};
+use crate::error::Error;
+use crate::ingest::{ClientFacts, ImmichKey, Uploader, ingest};
+use crate::jobs::{JobError, Priority};
+use crate::state::AppState;
+use crate::storage::{StageError, StagedFile};
+
+/// The largest original the import takes.
+const MAX_ORIGINAL: u64 = 64 << 30;
+/// How far a download may run ahead of staging, in bytes.
+const PIPE: usize = 256 * 1024;
+
+/// Runs the import of `source`. A source deleted before or during the run ends it without an error.
+pub async fn run(state: &AppState, source: Uuid) -> Result<(), JobError> {
+    let Some(source) = state.store().read(move |conn| Ok::<_, Error>(db::immich::get(conn, source)?)).await? else {
+        return Ok(());
+    };
+    let (id, now) = (source.id, db::now());
+    if !state.store().write(move |tx| Ok::<_, Error>(db::immich::start_run(tx, id, now)?)).await? {
+        return Ok(());
+    }
+    let mut run = Run { state, source, counts: Counts::default(), last_error: None };
+    let result = run.all().await;
+    if matches!(result, Err(RunError::Gone)) {
+        return Ok(());
+    }
+    let last_error = match &result {
+        Err(error) => Some(error.to_string()),
+        Ok(()) => run.last_error.take(),
+    };
+    run.save(last_error, Some(db::now())).await?;
+    result.map_err(JobError::from)
+}
+
+struct Run<'a> {
+    state: &'a AppState,
+    source: Source,
+    counts: Counts,
+    /// The last asset that failed, with why.
+    last_error: Option<String>,
+}
+
+impl Run<'_> {
+    async fn all(&mut self) -> Result<(), RunError> {
+        let key = super::stored_key(self.state.secrets(), &self.source).await.map_err(RunError::Key)?;
+        let base = Url::parse(&self.source.base_url).map_err(|_| RunError::Address)?;
+        let client = super::connect(base, key).await.map_err(RunError::Refused)?;
+        let account = client.current_user().await?;
+        if account.id != self.source.immich_user_id {
+            return Err(RunError::AccountChanged);
+        }
+        let mut page = Some(1);
+        while let Some(number) = page {
+            let found = client.assets_page(number).await?;
+            for asset in found.assets.iter().filter(|asset| asset.owner_id == account.id) {
+                self.asset(&client, asset).await?;
+            }
+            self.save(self.last_error.clone(), None).await?;
+            page = found.next;
+        }
+        Ok(())
+    }
+
+    async fn asset(&mut self, client: &Client, asset: &OwnedAsset) -> Result<(), RunError> {
+        // Hidden assets are the videos of Live Photos, which come with their photo; locked ones are kept private.
+        if !matches!(asset.visibility, Visibility::Timeline | Visibility::Archive) {
+            return Ok(());
+        }
+        let (source, user, immich_id) = (self.source.id, self.source.user, asset.id.clone());
+        let id = immich_id.clone();
+        let before =
+            self.state.store().read(move |conn| Ok::<_, Error>(db::immich::imported(conn, source, &id)?)).await?;
+        let mut imported = before.clone();
+        let error = match self.fetch(client, asset, &mut imported).await {
+            Ok(true) => {
+                self.counts.imported += 1;
+                None
+            }
+            Ok(false) => {
+                self.counts.skipped += 1;
+                None
+            }
+            Err(error) => {
+                self.counts.failed += 1;
+                tracing::warn!(source = %source, immich_id, %error, "an Immich asset could not be imported");
+                self.last_error = Some(format!("asset {immich_id}: {error}"));
+                Some(error.to_string())
+            }
+        };
+        let fields = Fields {
+            favourite: asset.is_favorite,
+            archived: asset.visibility == Visibility::Archive,
+            caption: asset.description.clone(),
+        };
+        let recorded = self
+            .state
+            .change(move |tx| {
+                if !db::immich::record_asset(tx, source, &immich_id, &imported, &fields, error.as_deref())? {
+                    return Ok(false);
+                }
+                apply(tx, source, user, &immich_id)?;
+                Ok(true)
+            })
+            .await?;
+        if recorded { Ok(()) } else { Err(RunError::Gone) }
+    }
+
+    /// Imports the asset's files that `imported` lacks and notes each in it. Returns whether anything was imported.
+    async fn fetch(&self, client: &Client, asset: &OwnedAsset, imported: &mut Imported) -> Result<bool, AssetError> {
+        let mut fetched = false;
+        if imported.checksum.as_deref() != Some(&asset.checksum) {
+            let role = match asset.kind {
+                Some(AssetKind::Image) => ResourceRole::Photo,
+                Some(AssetKind::Video) => ResourceRole::Video,
+                None => return Err(AssetError::NotMedia),
+            };
+            let created_at = OffsetDateTime::from_unix_timestamp(asset.file_created_at.as_second()).ok();
+            self.ingest(client, &asset.id, &asset.id, role, asset.file_name.clone(), created_at).await?;
+            imported.checksum = Some(asset.checksum.clone());
+            fetched = true;
+        }
+        if let Some(video) = &asset.live_video_id
+            && imported.live_video_id.as_ref() != Some(video)
+        {
+            // Without the photo's asset, which the user may have deleted, the video would make an invisible one.
+            if self.has_asset(&asset.id).await? {
+                let file_name = client.asset(video).await?.file_name;
+                self.ingest(client, video, &asset.id, ResourceRole::PairedVideo, file_name, None).await?;
+                fetched = true;
+            }
+            imported.live_video_id = Some(video.clone());
+        }
+        Ok(fetched)
+    }
+
+    /// Downloads the original of Immich asset `id` and ingests it under the key of Immich asset `key`.
+    async fn ingest(
+        &self,
+        client: &Client,
+        id: &str,
+        key: &str,
+        role: ResourceRole,
+        file_name: String,
+        created_at: Option<OffsetDateTime>,
+    ) -> Result<(), AssetError> {
+        let staged = self.download(client, id).await?;
+        let facts = ClientFacts {
+            role,
+            original_filename: Some(file_name),
+            created_at,
+            device_local_id: None,
+            cloud_id: None,
+            immich: Some(ImmichKey { source: self.source.id, id: key.to_owned() }),
+            camera_photo: None,
+        };
+        let uploader = Uploader { user: self.source.user, device: None };
+        ingest(self.state, staged, uploader, facts, Priority::Backlog).await.map_err(AssetError::Ingest)?;
+        Ok(())
+    }
+
+    /// Streams the original into staging. A download that breaks off is an error, never a shorter file.
+    async fn download(&self, client: &Client, id: &str) -> Result<StagedFile, AssetError> {
+        let mut download = client.original(id).await?;
+        let (mut writer, reader) = tokio::io::duplex(PIPE);
+        let pump = async move {
+            while let Some(chunk) = download.chunk().await? {
+                writer.write_all(&chunk).await.map_err(AssetError::Io)?;
+            }
+            writer.shutdown().await.map_err(AssetError::Io)
+        };
+        let (staged, pumped) = tokio::join!(self.state.storage().stage(reader, MAX_ORIGINAL), pump);
+        // Staging stops reading at the limit, which breaks the pump's pipe, so its error comes first.
+        let staged = staged.map_err(AssetError::Stage)?;
+        pumped?;
+        Ok(staged)
+    }
+
+    async fn has_asset(&self, immich_id: &str) -> Result<bool, AssetError> {
+        let key = immich_key(self.source.id, immich_id);
+        let user = self.source.user;
+        let found = self.state.store().read(move |conn| Ok::<_, Error>(db::keys::find(conn, user, &key)?)).await;
+        Ok(matches!(found.map_err(AssetError::Ingest)?, Some((_, true))))
+    }
+
+    async fn save(&self, last_error: Option<String>, finished_at: Option<i64>) -> Result<(), Error> {
+        let (id, counts) = (self.source.id, self.counts);
+        self.state
+            .store()
+            .write(move |tx| {
+                Ok::<_, Error>(db::immich::record_run(tx, id, counts, last_error.as_deref(), finished_at)?)
+            })
+            .await
+    }
+}
+
+fn immich_key(source: Uuid, immich_id: &str) -> Key {
+    Key { kind: KeyKind::Immich, scope: source.to_string(), value: immich_id.to_owned() }
+}
+
+/// Copies Immich's fields onto the Elea asset behind `immich_id`, field by field while the import owns it.
+fn apply(conn: &Connection, source: Uuid, user: Uuid, immich_id: &str) -> Result<(), Error> {
+    let Some((asset, true)) = db::keys::find(conn, user, &immich_key(source, immich_id))? else {
+        return Ok(());
+    };
+    let Some(wanted) = combine(db::immich::wanted(conn, source, asset)?) else {
+        return Ok(());
+    };
+    let applied = db::immich::applied(conn, source, asset)?;
+    let current = db::immich::fields(conn, asset)?;
+    let (next, owned) = merge(&current, &applied.clone().unwrap_or_default(), &wanted);
+    if next != current {
+        db::immich::set_fields(conn, asset, &next)?;
+    }
+    if applied.as_ref() != Some(&owned) {
+        db::immich::set_applied(conn, source, asset, &owned)?;
+    }
+    Ok(())
+}
+
+/// The fields of one Elea asset that stands for several Immich assets: a favourite if any is, archived if all are,
+/// the first caption.
+fn combine(fields: Vec<Fields>) -> Option<Fields> {
+    if fields.is_empty() {
+        return None;
+    }
+    let archived = fields.iter().all(|fields| fields.archived);
+    let favourite = fields.iter().any(|fields| fields.favourite);
+    let caption = fields.into_iter().find_map(|fields| fields.caption);
+    Some(Fields { favourite, archived, caption })
+}
+
+/// The asset's fields after the import, and what the import then owns. A field takes Immich's value while it is
+/// still what the import last set (the default before it set anything) or already equal to it; otherwise the user
+/// changed it in Elea, and it stays.
+fn merge(current: &Fields, applied: &Fields, wanted: &Fields) -> (Fields, Fields) {
+    let (favourite, owned_favourite) = take(&current.favourite, &applied.favourite, &wanted.favourite);
+    let (archived, owned_archived) = take(&current.archived, &applied.archived, &wanted.archived);
+    let (caption, owned_caption) = take(&current.caption, &applied.caption, &wanted.caption);
+    (
+        Fields { favourite, archived, caption },
+        Fields { favourite: owned_favourite, archived: owned_archived, caption: owned_caption },
+    )
+}
+
+fn take<T: PartialEq + Clone>(current: &T, applied: &T, wanted: &T) -> (T, T) {
+    if current == applied || current == wanted {
+        (wanted.clone(), wanted.clone())
+    } else {
+        (current.clone(), applied.clone())
+    }
+}
+
+/// Why a run stopped.
+#[derive(Debug)]
+enum RunError {
+    /// The source was deleted while the run went on.
+    Gone,
+    Key(super::KeyError),
+    Address,
+    Refused(super::guard::Refused),
+    AccountChanged,
+    Immich(elea_immich::Error),
+    Store(Error),
+}
+
+impl fmt::Display for RunError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Gone => f.write_str("the source was deleted"),
+            Self::Key(error) => error.fmt(f),
+            Self::Address => f.write_str("the stored address is malformed"),
+            Self::Refused(error) => error.fmt(f),
+            Self::AccountChanged => f.write_str("the API key belongs to another Immich account than before"),
+            Self::Immich(error) => error.fmt(f),
+            Self::Store(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for RunError {}
+
+impl From<elea_immich::Error> for RunError {
+    fn from(error: elea_immich::Error) -> Self {
+        Self::Immich(error)
+    }
+}
+
+impl From<Error> for RunError {
+    fn from(error: Error) -> Self {
+        Self::Store(error)
+    }
+}
+
+/// Why one asset could not be imported.
+#[derive(Debug)]
+enum AssetError {
+    NotMedia,
+    Immich(elea_immich::Error),
+    Io(io::Error),
+    Stage(StageError),
+    Ingest(Error),
+}
+
+impl fmt::Display for AssetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotMedia => f.write_str("it is neither a photo nor a video"),
+            Self::Immich(error) => error.fmt(f),
+            Self::Io(error) => write!(f, "the download broke off: {error}"),
+            Self::Stage(error) => error.fmt(f),
+            Self::Ingest(error) => error.fmt(f),
+        }
+    }
+}
+
+impl From<elea_immich::Error> for AssetError {
+    fn from(error: elea_immich::Error) -> Self {
+        Self::Immich(error)
+    }
+}
+
+#[cfg(test)]
+mod tests;
