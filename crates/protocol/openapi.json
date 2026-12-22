@@ -810,6 +810,103 @@
         ]
       }
     },
+    "/api/admin/snapshots": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "list_snapshots",
+        "responses": {
+          "200": {
+            "description": "The snapshots of the database, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Snapshot"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "create_snapshot",
+        "responses": {
+          "201": {
+            "description": "The new snapshot; the oldest beyond the newest 14 were deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/admin/users": {
       "get": {
         "tags": [
@@ -5587,6 +5684,32 @@
           }
         },
         "additionalProperties": false
+      },
+      "Snapshot": {
+        "type": "object",
+        "description": "A snapshot of the database in the data directory's `snapshots` folder.",
+        "required": [
+          "name",
+          "createdAt",
+          "size"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was started."
+          },
+          "name": {
+            "type": "string",
+            "description": "The file name, `elea-<UTC time>.sqlite`."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In bytes.",
+            "minimum": 0
+          }
+        }
       },
       "Stack": {
         "type": "object",

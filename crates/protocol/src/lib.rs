@@ -252,6 +252,19 @@ pub struct SettingsUpdate {
     pub trash_days: Option<u16>,
 }
 
+/// A snapshot of the database in the data directory's `snapshots` folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    /// The file name, `elea-<UTC time>.sqlite`.
+    pub name: String,
+    /// When it was started.
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// In bytes.
+    pub size: u64,
+}
+
 /// What a file is to its asset. The values follow `PHAssetResourceType` on iOS; files from cameras, the desktop and
 /// Immich are `photo` or `video`, the Live Photo video of an Immich asset `pairedVideo`, metadata files `sidecar`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]

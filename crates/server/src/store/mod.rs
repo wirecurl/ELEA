@@ -5,17 +5,22 @@
 //! blocking pool through [`Store::read`] and [`Store::write`].
 
 use std::fmt;
+use std::fs::File;
 use std::panic::{self, AssertUnwindSafe};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
+use rusqlite::backup::{Backup, StepResult};
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 
 mod migrate;
 
 const READERS: usize = 4;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+/// A backup copies this many pages (4 MiB at the default page size) and then pauses, so it shares the disk.
+const BACKUP_PAGES: i32 = 1024;
+const BACKUP_PAUSE: Duration = Duration::from_millis(10);
 
 /// A handle to the database, cheap to clone.
 #[derive(Clone)]
@@ -24,6 +29,7 @@ pub struct Store {
 }
 
 struct Inner {
+    path: PathBuf,
     writer: Mutex<Connection>,
     readers: Readers,
 }
@@ -47,19 +53,11 @@ impl Store {
         configure(&writer)?;
         migrate::migrate_to(&mut writer, migrate::MIGRATIONS, migrate::MIGRATIONS.len())?;
 
-        let readers = (0..READERS)
-            .map(|_| {
-                let reader = Connection::open_with_flags(
-                    path,
-                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-                )?;
-                configure(&reader)?;
-                Ok(reader)
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
+        let readers = (0..READERS).map(|_| open_reader(path)).collect::<Result<Vec<_>, Error>>()?;
 
         Ok(Self {
             inner: Arc::new(Inner {
+                path: path.to_owned(),
                 writer: Mutex::new(writer),
                 readers: Readers { idle: Mutex::new(readers), returned: Condvar::new() },
             }),
@@ -96,6 +94,37 @@ impl Store {
         .await
         .map_err(|_| Error::Panicked)?
     }
+
+    /// Copies the database into a new file at `destination` with SQLite's online backup and `fsync`s it. Blocks.
+    ///
+    /// The copy reads in one transaction on a connection of its own, so it is one consistent state and, in WAL mode,
+    /// never holds up writers. The copy is a single file in rollback-journal mode.
+    pub fn backup_to(&self, destination: &Path) -> Result<(), Error> {
+        let source = open_reader(&self.inner.path)?;
+        // One read transaction for all steps: a backup whose source changes between steps would start over.
+        source.execute_batch("BEGIN")?;
+        source.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))?;
+        let mut copy = Connection::open(destination)?;
+        {
+            let backup = Backup::new(&source, &mut copy)?;
+            while backup.step(BACKUP_PAGES)? != StepResult::Done {
+                std::thread::sleep(BACKUP_PAUSE);
+            }
+        }
+        copy.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))?;
+        copy.close().map_err(|(_, error)| error)?;
+        source.execute_batch("COMMIT")?;
+        File::open(destination).and_then(|file| file.sync_all()).map_err(Error::Io)
+    }
+}
+
+fn open_reader(path: &Path) -> Result<Connection, Error> {
+    let reader = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    configure(&reader)?;
+    Ok(reader)
 }
 
 fn configure(conn: &Connection) -> Result<(), Error> {
@@ -146,6 +175,8 @@ pub enum Error {
     },
     /// `PRAGMA user_version` holds a value no version of the server writes.
     UnknownVersion(i64),
+    /// Reading or writing a file beside the database failed.
+    Io(std::io::Error),
     /// A database call panicked.
     Panicked,
 }
@@ -162,6 +193,7 @@ impl fmt::Display for Error {
                  it was used by a newer server"
             ),
             Self::UnknownVersion(version) => write!(f, "the database has an unknown schema version {version}"),
+            Self::Io(error) => write!(f, "file error: {error}"),
             Self::Panicked => f.write_str("a database call panicked"),
         }
     }
@@ -171,6 +203,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Sqlite(source) | Self::Migration { source, .. } => Some(source),
+            Self::Io(source) => Some(source),
             _ => None,
         }
     }
@@ -299,6 +332,48 @@ mod tests {
         assert_eq!(count(&store).await, 0);
         store.write(|tx| Ok::<_, Error>(tx.execute(INSERT_INVITATION, ["a"])?)).await.expect("insert");
         assert_eq!(count(&store).await, 1);
+    }
+
+    #[tokio::test]
+    async fn backs_up_a_consistent_copy_while_writes_go_on() {
+        let (dir, store) = open();
+        // Big rows, so the copy takes several steps.
+        let big = "INSERT INTO invitations (id, token_hash, is_admin, created_at, expires_at) \
+                   VALUES (?1, randomblob(1000000), 0, 0, 0)";
+        for id in 0..6 {
+            store.write(move |tx| Ok::<_, Error>(tx.execute(big, [id.to_string()])?)).await.expect("insert");
+        }
+        let copy = dir.path().join("copy.sqlite");
+
+        let backup = {
+            let (store, copy) = (store.clone(), copy.clone());
+            tokio::task::spawn_blocking(move || store.backup_to(&copy))
+        };
+        for id in 6..26 {
+            store
+                .write(move |tx| Ok::<_, Error>(tx.execute(INSERT_INVITATION, [id.to_string()])?))
+                .await
+                .expect("insert");
+        }
+        backup.await.expect("task").expect("backup");
+
+        let copy = rusqlite::Connection::open(&copy).expect("open the copy");
+        let rows: i64 = copy.query_row("SELECT count(*) FROM invitations", [], |row| row.get(0)).expect("count");
+        assert!((6..=26).contains(&rows), "{rows} rows");
+        let check: String = copy.query_row("PRAGMA integrity_check", [], |row| row.get(0)).expect("check");
+        assert_eq!(check, "ok");
+        let mode: String = copy.query_row("PRAGMA journal_mode", [], |row| row.get(0)).expect("mode");
+        assert_eq!(mode, "delete");
+        assert_eq!(count(&store).await, 26);
+    }
+
+    #[tokio::test]
+    async fn a_backup_into_a_missing_directory_fails() {
+        let (dir, store) = open();
+
+        let result = store.backup_to(&dir.path().join("missing/copy.sqlite"));
+
+        assert!(matches!(result, Err(Error::Sqlite(_))));
     }
 
     #[tokio::test]

@@ -343,6 +343,11 @@ Choices made when building stage 1, with the reason for each.
   client waits for moves up. A failed job is retried after 30 seconds, four times as long each
   time, and fails for good after five attempts. Jobs running at a crash or shutdown run again; a
   shutdown gives running jobs five seconds.
+- **Snapshots** use SQLite's online backup from a connection of their own, in one read transaction (a consistent
+  state that never holds up writers in WAL mode), 4 MiB per step with a short pause. The copy is written to a
+  hidden temporary file in `<data>/snapshots/`, switched to rollback-journal mode so it is one self-contained file,
+  `fsync`ed and renamed to `elea-<UTC time>.sqlite`. Only after that are snapshots beyond the newest 14 deleted. An
+  admin can list them and make one at any time.
 - **Commands** are one tagged union on one endpoint. Each is validated, applied and recorded with a
   hash of its parsed content in one write transaction, which takes one sequence number for every row
   it changes; only rows whose value changes get it.

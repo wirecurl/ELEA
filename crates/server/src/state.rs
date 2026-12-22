@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use elea_media::Media;
 use rusqlite::Transaction;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Mutex, MutexGuard, Notify, watch};
 
 use crate::api::Streams;
 use crate::auth::password::Passwords;
@@ -41,6 +41,7 @@ struct Inner {
     changes: watch::Sender<i64>,
     streams: Streams,
     stopping: watch::Sender<bool>,
+    snapshot: Mutex<()>,
 }
 
 impl AppState {
@@ -73,6 +74,7 @@ impl AppState {
                 changes: watch::Sender::new(0),
                 streams: Streams::default(),
                 stopping: watch::Sender::new(false),
+                snapshot: Mutex::new(()),
             }),
         }
     }
@@ -143,6 +145,11 @@ impl AppState {
 
     pub(crate) fn streams(&self) -> &Streams {
         &self.inner.streams
+    }
+
+    /// Held while a snapshot of the database is written, so only one is written at a time.
+    pub(crate) async fn snapshot_lock(&self) -> MutexGuard<'_, ()> {
+        self.inner.snapshot.lock().await
     }
 
     /// Wakes the job runner after jobs were queued.

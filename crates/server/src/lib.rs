@@ -12,6 +12,7 @@ mod immich;
 mod ingest;
 mod jobs;
 mod secrets;
+mod snapshots;
 mod state;
 mod storage;
 mod store;
