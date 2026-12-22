@@ -100,6 +100,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/oidc-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_oidc_providers"];
+        put?: never;
+        post: operations["create_oidc_provider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/oidc-providers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["delete_oidc_provider"];
+        options?: never;
+        head?: never;
+        patch: operations["update_oidc_provider"];
+        trace?: never;
+    };
     "/api/admin/settings": {
         parameters: {
             query?: never;
@@ -334,6 +366,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["create_device"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finish_oidc"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/oidc/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_oidc_sign_in_providers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/oidc/providers/{id}/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["start_oidc_sign_in"];
         delete?: never;
         options?: never;
         head?: never;
@@ -692,6 +772,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/oidc-identities/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["start_oidc_link"];
+        delete: operations["unlink_oidc_identity"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/passkeys": {
         parameters: {
             query?: never;
@@ -766,6 +862,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["change_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/sign-in-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_sign_in_methods"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1784,6 +1896,79 @@ export interface components {
             personalLibraryId: string;
             username: string;
         };
+        /** @description Where to send the browser to continue at the provider. */
+        OidcAuthorization: {
+            url: string;
+        };
+        /** @description An identity at a provider that signs in as the user. */
+        OidcIdentity: {
+            /** Format: date-time */
+            linkedAt: string;
+            /** Format: uuid */
+            providerId: string;
+            providerName: string;
+        };
+        /** @description An OIDC provider people sign in with, as admins see it. The client secret is never returned. */
+        OidcProvider: {
+            clientId: string;
+            /** Format: date-time */
+            createdAt: string;
+            enabled: boolean;
+            /** Format: uuid */
+            id: string;
+            /** @description The issuer URL as the provider names it in its tokens. It cannot change once saved. */
+            issuer: string;
+            /**
+             * Format: int64
+             * @description How many accounts have an identity at the provider.
+             */
+            linkedUsers: number;
+            /** @description The name on the sign-in button, such as "Authentik". */
+            name: string;
+        };
+        /** @description An admin adding an OIDC provider. */
+        OidcProviderCreate: {
+            /** @description 1 to 255 characters. */
+            clientId: string;
+            /** @description 1 to 1024 characters. */
+            clientSecret: string;
+            /** @description Needs `ELEA_PUBLIC_URL`. */
+            enabled: boolean;
+            /**
+             * @description The issuer URL, such as `https://auth.example.org/application/o/elea/`. HTTPS; plain HTTP only on the local
+             *     network.
+             */
+            issuer: string;
+            /** @description 1 to 100 characters after trimming. */
+            name: string;
+        };
+        /** @description A provider people can sign in with. */
+        OidcProviderName: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /** @description An admin changing a provider. Fields left out stay as they are; the issuer cannot change. */
+        OidcProviderUpdate: {
+            clientId?: string | null;
+            clientSecret?: string | null;
+            enabled?: boolean | null;
+            name?: string | null;
+        };
+        /** @description The OIDC providers and what to register at each. */
+        OidcProviders: {
+            providers: components["schemas"]["OidcProvider"][];
+            /**
+             * @description The redirect URI to register at a provider, `<ELEA_PUBLIC_URL>/api/auth/oidc/callback`. Empty without
+             *     `ELEA_PUBLIC_URL`, and then no provider can be enabled.
+             */
+            redirectUri?: string | null;
+        };
+        /** @description Starting a sign-in with a provider. */
+        OidcSignIn: {
+            /** @description The path of the web app to open after signing in, such as `/albums`; the start page when left out. */
+            redirect?: string | null;
+        };
         /**
          * @description What the scrub found wrong with a stored original.
          * @enum {string}
@@ -1937,9 +2122,10 @@ export interface components {
             id: string;
             name: string;
         };
-        /** @description Changing the signed-in user's password. */
+        /** @description Changing the signed-in user's password, or setting the first one of an account that signs in with a provider. */
         PasswordChange: {
-            currentPassword: string;
+            /** @description Required when the account has a password, left out when it has none. */
+            currentPassword?: string | null;
             /** @description 10 to 1024 bytes. */
             newPassword: string;
         };
@@ -2040,6 +2226,12 @@ export interface components {
         SharedLibraryName: {
             /** @description 1 to 100 characters after trimming. */
             name: string;
+        };
+        /** @description How the signed-in user can sign in. */
+        SignInMethods: {
+            identities: components["schemas"]["OidcIdentity"][];
+            /** @description The account has a password. */
+            password: boolean;
         };
         /** @description A snapshot of the database in the data directory's `snapshots` folder. */
         Snapshot: {
@@ -2367,6 +2559,14 @@ export type LibraryKind = components['schemas']['LibraryKind'];
 export type LibraryMember = components['schemas']['LibraryMember'];
 export type LinkUnlock = components['schemas']['LinkUnlock'];
 export type Me = components['schemas']['Me'];
+export type OidcAuthorization = components['schemas']['OidcAuthorization'];
+export type OidcIdentity = components['schemas']['OidcIdentity'];
+export type OidcProvider = components['schemas']['OidcProvider'];
+export type OidcProviderCreate = components['schemas']['OidcProviderCreate'];
+export type OidcProviderName = components['schemas']['OidcProviderName'];
+export type OidcProviderUpdate = components['schemas']['OidcProviderUpdate'];
+export type OidcProviders = components['schemas']['OidcProviders'];
+export type OidcSignIn = components['schemas']['OidcSignIn'];
 export type OriginalProblem = components['schemas']['OriginalProblem'];
 export type Passkey = components['schemas']['Passkey'];
 export type PasskeyAlgorithm = components['schemas']['PasskeyAlgorithm'];
@@ -2402,6 +2602,7 @@ export type SharedLibraryInvitation = components['schemas']['SharedLibraryInvita
 export type SharedLibraryInvitationCreate = components['schemas']['SharedLibraryInvitationCreate'];
 export type SharedLibraryLeave = components['schemas']['SharedLibraryLeave'];
 export type SharedLibraryName = components['schemas']['SharedLibraryName'];
+export type SignInMethods = components['schemas']['SignInMethods'];
 export type Snapshot = components['schemas']['Snapshot'];
 export type Stack = components['schemas']['Stack'];
 export type StackAssets = components['schemas']['StackAssets'];
@@ -2985,6 +3186,251 @@ export interface operations {
             };
             /** @description `invitation_not_found`: unknown or already used */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_oidc_providers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every provider, oldest first, and the redirect URI to register */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcProviders"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_oidc_provider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OidcProviderCreate"];
+            };
+        };
+        responses: {
+            /** @description The new provider. The server read its discovery document and keys first */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcProvider"];
+                };
+            };
+            /** @description `invalid_request`, `invalid_oidc_name`, `invalid_oidc_issuer`, `invalid_oidc_client`, `oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_provider_exists`: a provider has this issuer already, or `oidc_public_url_missing`: enabling needs `ELEA_PUBLIC_URL` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_unreachable`: no provider answered at the issuer URL */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_oidc_provider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The provider */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The provider is gone, with the identities linked to it */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_provider_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_provider_in_use`: an account signs in only with this provider; disable it instead, or let the account set a password first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_oidc_provider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The provider */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OidcProviderUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changed provider */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcProvider"];
+                };
+            };
+            /** @description `invalid_request`, `invalid_oidc_name` or `invalid_oidc_client` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_provider_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_public_url_missing`: enabling needs `ELEA_PUBLIC_URL` */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3962,6 +4408,125 @@ export interface operations {
             };
             /** @description `too_many_attempts`; `Retry-After` says when to try again */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    finish_oidc: {
+        parameters: {
+            query?: {
+                /** @description Names the flow. */
+                state?: string;
+                /** @description The authorization code, when the person signed in. */
+                code?: string;
+                /** @description Why the provider did not sign the person in. */
+                error?: string;
+                /** @description The issuer, from providers that send it (RFC 9207). */
+                iss?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Back to the web app. Signed in: to the page the sign-in asked for with the session cookie set; linked: to `/account?oidc=linked`. Otherwise to the sign-in or account page with `oidcError` set to `oidc_flow_expired`, `oidc_denied`, `oidc_failed`, `oidc_identity_unknown`, `oidc_identity_taken`, `oidc_already_linked`, `oidc_provider_not_found`, `oidc_unreachable`, `unauthenticated`, `too_many_attempts` or `internal` */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_oidc_sign_in_providers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The enabled providers by name; none without `ELEA_PUBLIC_URL` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcProviderName"][];
+                };
+            };
+        };
+    };
+    start_oidc_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The provider */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OidcSignIn"];
+            };
+        };
+        responses: {
+            /** @description Open the URL to sign in at the provider, which sends the browser back to `/api/auth/oidc/callback`; a cookie binds the flow to this browser */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcAuthorization"];
+                };
+            };
+            /** @description `invalid_request`, `oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_provider_not_found`: unknown or disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_public_url_missing` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_unreachable` */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5254,6 +5819,149 @@ export interface operations {
             };
         };
     };
+    start_oidc_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The provider */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open the URL to sign in at the provider; the identity is linked when it sends the browser back */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcAuthorization"];
+                };
+            };
+            /** @description `invalid_request`, `oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed`, or `session_required`: apps cannot link */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_provider_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_already_linked` or `oidc_public_url_missing` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_unreachable` */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    unlink_oidc_identity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The provider */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The identity no longer signs in as the user */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_identity_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `last_sign_in_method`: the account could not sign in without it; set a password first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_passkeys: {
         parameters: {
             query?: never;
@@ -5617,7 +6325,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Changed; the user's other web sessions are signed out, devices stay */
+            /** @description Changed, or set for an account that had none; the user's other web sessions are signed out, devices stay */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -5653,6 +6361,35 @@ export interface operations {
             };
             /** @description `too_many_attempts`; `Retry-After` says when to try again */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_sign_in_methods: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the account has a password, and its identities at providers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInMethods"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

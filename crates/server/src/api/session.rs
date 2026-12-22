@@ -94,7 +94,8 @@ pub(super) async fn check_password(
         return Err(Error::invalid_credentials());
     };
     let found = state.store().read(move |conn| Ok::<_, Error>(db::users::credentials(conn, &username)?)).await?;
-    let matches = state.passwords().verify(password, found.as_ref().map(|user| user.password_hash.clone())).await?;
+    let matches =
+        state.passwords().verify(password, found.as_ref().and_then(|user| user.password_hash.clone())).await?;
     match found {
         Some(user) if matches && !user.disabled => {
             state.throttle().succeeded(&keys);

@@ -32,6 +32,7 @@ mod invitations;
 mod libraries;
 mod log;
 mod me;
+mod oidc;
 mod passkeys;
 mod public;
 mod server;
@@ -102,6 +103,11 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(server::info))
         .routes(routes!(session::create, session::delete))
         .routes(routes!(devices::create))
+        .routes(routes!(oidc::providers))
+        .routes(routes!(oidc::start_sign_in))
+        .routes(routes!(oidc::callback))
+        .routes(routes!(oidc::sign_in_methods))
+        .routes(routes!(oidc::start_link, oidc::unlink))
         .routes(routes!(me::show))
         .routes(routes!(me::change_password))
         .routes(routes!(passkeys::confirm))
@@ -119,6 +125,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(admin::users::list))
         .routes(routes!(admin::users::update))
         .routes(routes!(admin::settings::show, admin::settings::update))
+        .routes(routes!(admin::oidc_providers::list, admin::oidc_providers::create))
+        .routes(routes!(admin::oidc_providers::update, admin::oidc_providers::delete))
         .routes(routes!(admin::immich_sources::list, admin::immich_sources::create))
         .routes(routes!(admin::immich_sources::show, admin::immich_sources::update, admin::immich_sources::delete))
         .routes(routes!(admin::immich_sources::run))

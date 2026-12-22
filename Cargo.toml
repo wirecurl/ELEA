@@ -9,6 +9,7 @@ publish = false
 
 [workspace.dependencies]
 argon2 = "0.6"
+aws-lc-rs = "1.20"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
 base64ct = { version = "1.8", features = ["alloc"] }
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
@@ -28,6 +29,7 @@ hyper = { version = "1.9", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "webp"] }
 jiff = "1.1"
+jsonwebtoken = { version = "12.0", default-features = false, features = ["aws_lc_rs"] }
 oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
 p256 = "0.14"
 reqwest = { version = "0.13", default-features = false, features = ["http2", "json", "query", "rustls", "stream"] }

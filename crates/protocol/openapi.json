@@ -744,6 +744,321 @@
         ]
       }
     },
+    "/api/admin/oidc-providers": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "list_oidc_providers",
+        "responses": {
+          "200": {
+            "description": "Every provider, oldest first, and the redirect URI to register",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcProviders"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "create_oidc_provider",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OidcProviderCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new provider. The server read its discovery document and keys first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcProvider"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, `invalid_oidc_name`, `invalid_oidc_issuer`, `invalid_oidc_client`, `oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`oidc_provider_exists`: a provider has this issuer already, or `oidc_public_url_missing`: enabling needs `ELEA_PUBLIC_URL`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`oidc_unreachable`: no provider answered at the issuer URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/admin/oidc-providers/{id}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "delete_oidc_provider",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The provider",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The provider is gone, with the identities linked to it"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`oidc_provider_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`oidc_provider_in_use`: an account signs in only with this provider; disable it instead, or let the account set a password first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_oidc_provider",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The provider",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OidcProviderUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The changed provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcProvider"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, `invalid_oidc_name` or `invalid_oidc_client`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`oidc_provider_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`oidc_public_url_missing`: enabling needs `ELEA_PUBLIC_URL`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/admin/settings": {
       "get": {
         "tags": [
@@ -2049,6 +2364,172 @@
           },
           "429": {
             "description": "`too_many_attempts`; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/oidc/callback": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "finish_oidc",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Names the flow.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "description": "The authorization code, when the person signed in.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "description": "Why the provider did not sign the person in.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iss",
+            "in": "query",
+            "description": "The issuer, from providers that send it (RFC 9207).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Back to the web app. Signed in: to the page the sign-in asked for with the session cookie set; linked: to `/account?oidc=linked`. Otherwise to the sign-in or account page with `oidcError` set to `oidc_flow_expired`, `oidc_denied`, `oidc_failed`, `oidc_identity_unknown`, `oidc_identity_taken`, `oidc_already_linked`, `oidc_provider_not_found`, `oidc_unreachable`, `unauthenticated`, `too_many_attempts` or `internal`"
+          }
+        }
+      }
+    },
+    "/api/auth/oidc/providers": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "list_oidc_sign_in_providers",
+        "responses": {
+          "200": {
+            "description": "The enabled providers by name; none without `ELEA_PUBLIC_URL`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OidcProviderName"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/oidc/providers/{id}/sign-in": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "start_oidc_sign_in",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The provider",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OidcSignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Open the URL to sign in at the provider, which sends the browser back to `/api/auth/oidc/callback`; a cookie binds the flow to this browser",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcAuthorization"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, `oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`oidc_provider_not_found`: unknown or disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`oidc_public_url_missing`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`oidc_unreachable`",
             "content": {
               "application/json": {
                 "schema": {
@@ -3676,6 +4157,184 @@
         ]
       }
     },
+    "/api/me/oidc-identities/{id}": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "start_oidc_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The provider",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Open the URL to sign in at the provider; the identity is linked when it sends the browser back",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcAuthorization"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, `oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`, or `session_required`: apps cannot link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`oidc_provider_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`oidc_already_linked` or `oidc_public_url_missing`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`oidc_unreachable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "unlink_oidc_identity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The provider",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The identity no longer signs in as the user"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`oidc_identity_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`last_sign_in_method`: the account could not sign in without it; set a password first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/me/passkeys": {
       "get": {
         "tags": [
@@ -4141,7 +4800,7 @@
         },
         "responses": {
           "204": {
-            "description": "Changed; the user's other web sessions are signed out, devices stay"
+            "description": "Changed, or set for an account that had none; the user's other web sessions are signed out, devices stay"
           },
           "400": {
             "description": "`invalid_request` or `invalid_password`",
@@ -4175,6 +4834,44 @@
           },
           "429": {
             "description": "`too_many_attempts`; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/me/sign-in-methods": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "show_sign_in_methods",
+        "responses": {
+          "200": {
+            "description": "Whether the account has a password, and its identities at providers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInMethods"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
             "content": {
               "application/json": {
                 "schema": {
@@ -8046,6 +8743,201 @@
           }
         }
       },
+      "OidcAuthorization": {
+        "type": "object",
+        "description": "Where to send the browser to continue at the provider.",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "OidcIdentity": {
+        "type": "object",
+        "description": "An identity at a provider that signs in as the user.",
+        "required": [
+          "providerId",
+          "providerName",
+          "linkedAt"
+        ],
+        "properties": {
+          "linkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "providerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "providerName": {
+            "type": "string"
+          }
+        }
+      },
+      "OidcProvider": {
+        "type": "object",
+        "description": "An OIDC provider people sign in with, as admins see it. The client secret is never returned.",
+        "required": [
+          "id",
+          "name",
+          "issuer",
+          "clientId",
+          "enabled",
+          "linkedUsers",
+          "createdAt"
+        ],
+        "properties": {
+          "clientId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issuer": {
+            "type": "string",
+            "description": "The issuer URL as the provider names it in its tokens. It cannot change once saved."
+          },
+          "linkedUsers": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many accounts have an identity at the provider.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "The name on the sign-in button, such as \"Authentik\"."
+          }
+        }
+      },
+      "OidcProviderCreate": {
+        "type": "object",
+        "description": "An admin adding an OIDC provider.",
+        "required": [
+          "name",
+          "issuer",
+          "clientId",
+          "clientSecret",
+          "enabled"
+        ],
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "description": "1 to 255 characters."
+          },
+          "clientSecret": {
+            "type": "string",
+            "description": "1 to 1024 characters."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Needs `ELEA_PUBLIC_URL`."
+          },
+          "issuer": {
+            "type": "string",
+            "description": "The issuer URL, such as `https://auth.example.org/application/o/elea/`. HTTPS; plain HTTP only on the local\nnetwork."
+          },
+          "name": {
+            "type": "string",
+            "description": "1 to 100 characters after trimming."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OidcProviderName": {
+        "type": "object",
+        "description": "A provider people can sign in with.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "OidcProviderUpdate": {
+        "type": "object",
+        "description": "An admin changing a provider. Fields left out stay as they are; the issuer cannot change.",
+        "properties": {
+          "clientId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clientSecret": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "OidcProviders": {
+        "type": "object",
+        "description": "The OIDC providers and what to register at each.",
+        "required": [
+          "providers"
+        ],
+        "properties": {
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OidcProvider"
+            }
+          },
+          "redirectUri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The redirect URI to register at a provider, `<ELEA_PUBLIC_URL>/api/auth/oidc/callback`. Empty without\n`ELEA_PUBLIC_URL`, and then no provider can be enabled."
+          }
+        }
+      },
+      "OidcSignIn": {
+        "type": "object",
+        "description": "Starting a sign-in with a provider.",
+        "properties": {
+          "redirect": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path of the web app to open after signing in, such as `/albums`; the start page when left out."
+          }
+        },
+        "additionalProperties": false
+      },
       "OriginalProblem": {
         "type": "string",
         "description": "What the scrub found wrong with a stored original.",
@@ -8465,14 +9357,17 @@
       },
       "PasswordChange": {
         "type": "object",
-        "description": "Changing the signed-in user's password.",
+        "description": "Changing the signed-in user's password, or setting the first one of an account that signs in with a provider.",
         "required": [
-          "currentPassword",
           "newPassword"
         ],
         "properties": {
           "currentPassword": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required when the account has a password, left out when it has none."
           },
           "newPassword": {
             "type": "string",
@@ -8765,6 +9660,26 @@
           }
         },
         "additionalProperties": false
+      },
+      "SignInMethods": {
+        "type": "object",
+        "description": "How the signed-in user can sign in.",
+        "required": [
+          "password",
+          "identities"
+        ],
+        "properties": {
+          "identities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OidcIdentity"
+            }
+          },
+          "password": {
+            "type": "boolean",
+            "description": "The account has a password."
+          }
+        }
       },
       "Snapshot": {
         "type": "object",

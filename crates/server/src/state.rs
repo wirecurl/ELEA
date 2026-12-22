@@ -15,6 +15,7 @@ use crate::db;
 use crate::derived::{Derived, Probes};
 use crate::downloads::Downloads;
 use crate::error::Error;
+use crate::oidc::Oidc;
 use crate::secrets::Secrets;
 use crate::storage::Storage;
 use crate::store::Store;
@@ -38,6 +39,7 @@ struct Inner {
     passkeys: Passkeys,
     secrets: Secrets,
     throttle: Throttle,
+    oidc: Oidc,
     uploads: Slots,
     downloads: Downloads,
     probes: Probes,
@@ -75,6 +77,7 @@ impl AppState {
                 passkeys,
                 secrets,
                 throttle: Throttle::default(),
+                oidc: Oidc::default(),
                 uploads: Slots::default(),
                 downloads: Downloads::default(),
                 probes: Probes::default(),
@@ -156,6 +159,11 @@ impl AppState {
 
     pub(crate) fn throttle(&self) -> &Throttle {
         &self.inner.throttle
+    }
+
+    /// Sign-ins at OIDC providers in progress, and what is known about the providers.
+    pub(crate) fn oidc(&self) -> &Oidc {
+        &self.inner.oidc
     }
 
     /// Who is working on which resumable upload.

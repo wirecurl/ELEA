@@ -15,7 +15,8 @@ pub fn any(conn: &Connection) -> rusqlite::Result<bool> {
 pub struct NewUser<'a> {
     pub username: &'a str,
     pub name: &'a str,
-    pub password_hash: &'a str,
+    /// Empty for an account that signs in with an OIDC provider.
+    pub password_hash: Option<&'a str>,
     pub is_admin: bool,
 }
 
@@ -48,7 +49,7 @@ pub fn create(conn: &Connection, user: &NewUser<'_>, now: i64) -> Result<Uuid, E
 #[derive(Debug)]
 pub struct Credentials {
     pub id: Uuid,
-    pub password_hash: String,
+    pub password_hash: Option<String>,
     pub disabled: bool,
 }
 
@@ -63,6 +64,12 @@ pub fn credentials(conn: &Connection, username: &str) -> rusqlite::Result<Option
 
 pub fn username(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<String>> {
     conn.query_row("SELECT username FROM users WHERE id = ?1", [id.to_string()], |row| row.get(0)).optional()
+}
+
+/// Whether the account has a password; empty when it does not exist.
+pub fn has_password(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<bool>> {
+    conn.query_row("SELECT password_hash IS NOT NULL FROM users WHERE id = ?1", [id.to_string()], |row| row.get(0))
+        .optional()
 }
 
 pub fn set_password_hash(conn: &Connection, id: Uuid, password_hash: &str) -> rusqlite::Result<()> {

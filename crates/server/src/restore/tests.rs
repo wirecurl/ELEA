@@ -325,3 +325,32 @@ async fn the_secret_key_check_lists_the_api_keys_it_cannot_open() {
         assert!(message.contains(reason), "{message}");
     }
 }
+
+#[tokio::test]
+async fn the_secret_key_check_lists_oidc_client_secrets_it_cannot_open() {
+    let app = TestApp::new();
+    let id = uuid::Uuid::now_v7();
+    let client_secret = app.state().secrets().seal(b"secret".to_vec(), id.as_bytes().to_vec()).await.expect("sealed");
+    let provider = db::oidc::Provider {
+        id,
+        name: "Authentik".to_owned(),
+        issuer: "https://auth.example.org/".to_owned(),
+        client_id: "elea".to_owned(),
+        client_secret,
+        enabled: true,
+    };
+    app.store()
+        .write(move |tx| Ok::<_, store::Error>(db::oidc::insert(tx, &provider, 0)?))
+        .await
+        .expect("insert the provider");
+    let elsewhere = tempfile::tempdir().expect("directory");
+    let other = elsewhere.path().join("other.key");
+    std::fs::write(&other, [7; 32]).expect("another key");
+
+    assert!(
+        check_secret_key(app.store(), app.state().config().secret_key_file.clone()).await.expect("check").is_empty()
+    );
+    let sealed = check_secret_key(app.store(), other).await.expect("check");
+    assert_eq!(sealed.len(), 1);
+    assert!(sealed[0].to_string().starts_with(&format!("OIDC provider {id}: ")), "{}", sealed[0]);
+}

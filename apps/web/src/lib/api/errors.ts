@@ -95,6 +95,21 @@ const messages = new Map<string, () => string>([
   ['download_too_large', m.error_download_too_large],
   ['download_not_found', m.error_download_not_found],
   ['too_many_downloads', m.error_too_many_downloads],
+  ['invalid_oidc_name', m.error_invalid_oidc_name],
+  ['invalid_oidc_issuer', m.error_invalid_oidc_issuer],
+  ['invalid_oidc_client', m.error_invalid_oidc_client],
+  ['oidc_issuer_blocked', m.error_oidc_issuer_blocked],
+  ['oidc_issuer_mismatch', m.error_oidc_issuer_mismatch],
+  ['oidc_unsupported', m.error_oidc_unsupported],
+  ['oidc_unreachable', m.error_oidc_unreachable],
+  ['oidc_provider_exists', m.error_oidc_provider_exists],
+  ['oidc_provider_not_found', m.error_oidc_provider_not_found],
+  ['oidc_public_url_missing', m.error_oidc_public_url_missing],
+  ['oidc_provider_in_use', m.error_oidc_provider_in_use],
+  ['session_required', m.error_session_required],
+  ['oidc_already_linked', m.error_oidc_already_linked],
+  ['oidc_identity_not_found', m.error_oidc_identity_not_found],
+  ['last_sign_in_method', m.error_last_sign_in_method],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

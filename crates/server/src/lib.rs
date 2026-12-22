@@ -16,6 +16,7 @@ mod ingest;
 mod jobs;
 mod lock;
 mod nightly;
+mod oidc;
 mod outgoing;
 mod restore;
 mod scrub;

@@ -158,11 +158,13 @@ pub struct Device {
     pub current: bool,
 }
 
-/// Changing the signed-in user's password.
+/// Changing the signed-in user's password, or setting the first one of an account that signs in with a provider.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PasswordChange {
-    pub current_password: String,
+    /// Required when the account has a password, left out when it has none.
+    #[serde(default)]
+    pub current_password: Option<String>,
     /// 10 to 1024 bytes.
     pub new_password: String,
 }
@@ -857,6 +859,139 @@ pub enum ImmichImportState {
     /// A run is waiting for its turn.
     Queued,
     Running,
+}
+
+/// An OIDC provider people sign in with, as admins see it. The client secret is never returned.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OidcProvider {
+    pub id: Uuid,
+    /// The name on the sign-in button, such as "Authentik".
+    pub name: String,
+    /// The issuer URL as the provider names it in its tokens. It cannot change once saved.
+    pub issuer: String,
+    pub client_id: String,
+    pub enabled: bool,
+    /// How many accounts have an identity at the provider.
+    pub linked_users: u64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+/// The OIDC providers and what to register at each.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OidcProviders {
+    /// The redirect URI to register at a provider, `<ELEA_PUBLIC_URL>/api/auth/oidc/callback`. Empty without
+    /// `ELEA_PUBLIC_URL`, and then no provider can be enabled.
+    pub redirect_uri: Option<String>,
+    pub providers: Vec<OidcProvider>,
+}
+
+/// An admin adding an OIDC provider.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OidcProviderCreate {
+    /// 1 to 100 characters after trimming.
+    pub name: String,
+    /// The issuer URL, such as `https://auth.example.org/application/o/elea/`. HTTPS; plain HTTP only on the local
+    /// network.
+    pub issuer: String,
+    /// 1 to 255 characters.
+    pub client_id: String,
+    /// 1 to 1024 characters.
+    pub client_secret: String,
+    /// Needs `ELEA_PUBLIC_URL`.
+    pub enabled: bool,
+}
+
+impl fmt::Debug for OidcProviderCreate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OidcProviderCreate")
+            .field("name", &self.name)
+            .field("issuer", &self.issuer)
+            .field("client_id", &self.client_id)
+            .field("enabled", &self.enabled)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An admin changing a provider. Fields left out stay as they are; the issuer cannot change.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OidcProviderUpdate {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub client_id: Option<String>,
+    #[serde(default)]
+    pub client_secret: Option<String>,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+}
+
+impl fmt::Debug for OidcProviderUpdate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OidcProviderUpdate")
+            .field("name", &self.name)
+            .field("client_id", &self.client_id)
+            .field("enabled", &self.enabled)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A provider people can sign in with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OidcProviderName {
+    pub id: Uuid,
+    pub name: String,
+}
+
+/// Starting a sign-in with a provider.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OidcSignIn {
+    /// The path of the web app to open after signing in, such as `/albums`; the start page when left out.
+    #[serde(default)]
+    pub redirect: Option<String>,
+}
+
+/// Starting to accept an invitation with a provider: the new account's username and display name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OidcInvitationAccept {
+    pub provider_id: Uuid,
+    /// As in [`InvitationAccept`].
+    pub username: String,
+    /// As in [`InvitationAccept`].
+    pub name: String,
+}
+
+/// Where to send the browser to continue at the provider.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OidcAuthorization {
+    pub url: String,
+}
+
+/// An identity at a provider that signs in as the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OidcIdentity {
+    pub provider_id: Uuid,
+    pub provider_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub linked_at: OffsetDateTime,
+}
+
+/// How the signed-in user can sign in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SignInMethods {
+    /// The account has a password.
+    pub password: bool,
+    pub identities: Vec<OidcIdentity>,
 }
 
 /// An admin setting up the import of an Immich account.
@@ -1721,7 +1856,7 @@ mod tests {
 
     use super::{
         AlbumLinkCreate, AlbumLinkUpdate, Capture, CaptureSource, Change, Command, CommandRequest, FavouriteChange,
-        ImmichSourceCreate, ImmichSourceUpdate, LinkUnlock, PublicAsset,
+        ImmichSourceCreate, ImmichSourceUpdate, LinkUnlock, OidcProviderCreate, OidcProviderUpdate, PublicAsset,
     };
 
     #[test]
@@ -1761,6 +1896,28 @@ mod tests {
             assert!(!debug.contains("secret-value"), "{debug}");
         }
         assert!(format!("{create:?}").contains("nas:2283"));
+    }
+
+    #[test]
+    fn oidc_client_secrets_never_show_up_in_debug_output() {
+        let create = OidcProviderCreate {
+            name: "Authentik".to_owned(),
+            issuer: "https://auth.example.org/".to_owned(),
+            client_id: "elea".to_owned(),
+            client_secret: "secret-value".to_owned(),
+            enabled: true,
+        };
+        let update = OidcProviderUpdate {
+            name: None,
+            client_id: None,
+            client_secret: Some("secret-value".to_owned()),
+            enabled: None,
+        };
+
+        for debug in [format!("{create:?}"), format!("{update:?}")] {
+            assert!(!debug.contains("secret-value"), "{debug}");
+        }
+        assert!(format!("{create:?}").contains("auth.example.org"));
     }
 
     #[test]

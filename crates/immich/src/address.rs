@@ -43,7 +43,10 @@ pub fn parse_server_address(input: &str) -> Result<Url, Error> {
 
 const LOCAL_SUFFIXES: [&str; 4] = [".localhost", ".local", ".lan", ".home.arpa"];
 
-fn is_local(url: &Url) -> bool {
+/// Whether the host of `url` is on the local network, where plain HTTP is allowed: a private, loopback or link-local
+/// address, a name without dots or one under a local suffix such as `.lan`.
+#[must_use]
+pub fn is_local(url: &Url) -> bool {
     match url.host() {
         Some(Host::Ipv4(ip)) => is_local_ip(IpAddr::V4(ip)),
         Some(Host::Ipv6(ip)) => is_local_ip(IpAddr::V6(ip)),

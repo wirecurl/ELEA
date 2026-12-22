@@ -19,6 +19,8 @@ elea-protocol.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
 jiff.workspace = true
+jsonwebtoken.workspace = true
+reqwest.workspace = true
 rusqlite = { workspace = true, features = ["backup"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -39,6 +41,7 @@ webauthn-rs.workspace = true
 webauthn-rs-proto.workspace = true
 
 [dev-dependencies]
+aws-lc-rs.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true
 p256.workspace = true

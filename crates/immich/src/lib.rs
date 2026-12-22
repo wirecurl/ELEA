@@ -9,7 +9,7 @@ mod client;
 mod error;
 mod model;
 
-pub use address::parse_server_address;
+pub use address::{is_local, parse_server_address};
 pub use client::{Client, Download, MINIMUM_VERSION, is_id};
 pub use error::Error;
 pub use model::{

@@ -1,12 +1,9 @@
-use std::io;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use wiremock::matchers::{header, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::testing::{Session, TestApp, TestResponse, request};
+use crate::testing::{Session, TestApp, TestResponse, captured, request};
 
 const KEY: &str = "immich-api-key-of-anna";
 const ACCOUNT: &str = "11111111-1111-4111-8111-111111111111";
@@ -264,39 +261,6 @@ async fn only_admins_manage_sources() {
     }
 }
 
-/// Everything the tests of this process log.
-#[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-
-impl io::Write for Captured {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-/// Installs the process-wide subscriber once. A subscriber for one thread does not do: tracing decides whether a log
-/// statement is wanted on the thread that reaches it first, which may be another test's.
-fn captured() -> &'static Captured {
-    static CAPTURED: OnceLock<Captured> = OnceLock::new();
-    CAPTURED.get_or_init(|| {
-        let captured = Captured::default();
-        let writer = captured.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::TRACE)
-            .with_writer(move || writer.clone())
-            .with_ansi(false)
-            .finish();
-        tracing::subscriber::set_global_default(subscriber).expect("no other global subscriber");
-        tracing::callsite::rebuild_interest_cache();
-        captured
-    })
-}
-
 #[tokio::test]
 async fn the_key_never_reaches_the_log() {
     let captured = captured();
@@ -310,7 +274,7 @@ async fn the_key_never_reaches_the_log() {
     let failed = crate::immich::import::run(setup.app.state(), id).await;
 
     assert!(failed.is_err(), "the search failed");
-    let logged = String::from_utf8(captured.0.lock().unwrap_or_else(PoisonError::into_inner).clone()).expect("UTF-8");
+    let logged = captured.text();
     assert!(logged.contains("immich-sources"), "the requests were logged: {logged}");
     assert!(!logged.contains(KEY) && !logged.contains("wrong-key"), "{logged}");
 }

@@ -35,7 +35,8 @@ pub(super) async fn show(State(state): State<AppState>, auth: Auth) -> Result<Js
     security(("session" = []), ("device" = [])),
     request_body = PasswordChange,
     responses(
-        (status = NO_CONTENT, description = "Changed; the user's other web sessions are signed out, devices stay"),
+        (status = NO_CONTENT, description = "Changed, or set for an account that had none; the user's other web \
+          sessions are signed out, devices stay"),
         (status = BAD_REQUEST, description = "`invalid_request` or `invalid_password`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`wrong_password` or `origin_not_allowed`", body = ErrorBody),
@@ -50,7 +51,17 @@ pub(super) async fn change_password(
 ) -> Result<StatusCode, Error> {
     validate::password(&body.new_password)?;
     let user = auth.user;
-    check_current_password(&state, user, body.current_password, peer).await?;
+    let has_password = state
+        .store()
+        .read(move |conn| Ok::<_, Error>(db::users::has_password(conn, user)?))
+        .await?
+        .ok_or_else(Error::unauthenticated)?;
+    match (has_password, body.current_password) {
+        (true, Some(current)) => check_current_password(&state, user, current, peer).await?,
+        (true, None) => return Err(wrong_password()),
+        (false, None) => {}
+        (false, Some(_)) => return Err(Error::invalid_request("the account has no password to give")),
+    }
     let password_hash = state.passwords().hash(body.new_password).await?;
     let keep = auth.session();
     state
@@ -81,11 +92,13 @@ pub(super) async fn check_current_password(
     // Sign-in's check, throttle included, so a stolen session cannot be used to guess the password.
     match check_password(state, &username, password, peer).await {
         Ok(id) if id == user => Ok(()),
-        Ok(_) | Err(Error::Client { code: "invalid_credentials", .. }) => {
-            Err(Error::client(StatusCode::FORBIDDEN, "wrong_password", "the current password is wrong"))
-        }
+        Ok(_) | Err(Error::Client { code: "invalid_credentials", .. }) => Err(wrong_password()),
         Err(error) => Err(error),
     }
+}
+
+fn wrong_password() -> Error {
+    Error::client(StatusCode::FORBIDDEN, "wrong_password", "the current password is wrong")
 }
 
 #[cfg(test)]
@@ -221,6 +234,24 @@ mod tests {
         assert_eq!((cross_site.status, cross_site.error()), (StatusCode::FORBIDDEN, "origin_not_allowed".to_owned()));
 
         assert_eq!(app.sign_in("anna", PASSWORD).await.status, StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn an_account_without_a_password_sets_one_without_giving_a_current_one() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let set = |request: TestRequest| app.send(request.json(&json!({ "newPassword": NEW })));
+        let missing = set(post().session(&anna)).await;
+        assert_eq!((missing.status, missing.error()), (StatusCode::FORBIDDEN, "wrong_password".to_owned()));
+        app.sql("UPDATE users SET password_hash = NULL", []).await;
+
+        let given = change(&app, post().session(&anna), PASSWORD, NEW).await;
+        assert_eq!((given.status, given.error()), (StatusCode::BAD_REQUEST, "invalid_request".to_owned()));
+        assert_eq!(set(post().session(&anna)).await.status, StatusCode::NO_CONTENT);
+
+        assert_eq!(app.sign_in("anna", NEW).await.status, StatusCode::NO_CONTENT);
+        let again = set(post().session(&anna)).await;
+        assert_eq!((again.status, again.error()), (StatusCode::FORBIDDEN, "wrong_password".to_owned()));
     }
 
     #[tokio::test]

@@ -76,7 +76,8 @@ pub(super) async fn accept(
         .store()
         .write(move |tx| {
             let (invitation, is_admin) = open(db::invitations::find(tx, hash, now)?)?;
-            let user = db::users::NewUser { username: &username, name: &name, password_hash: &password_hash, is_admin };
+            let user =
+                db::users::NewUser { username: &username, name: &name, password_hash: Some(&password_hash), is_admin };
             let id = db::users::create(tx, &user, now)?;
             db::invitations::consume(tx, invitation, id, now)?;
             db::sessions::create(tx, session_hash, id, user_agent.as_deref(), now)?;

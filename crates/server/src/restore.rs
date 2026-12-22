@@ -4,8 +4,8 @@
 //! and checks that every original it refers to is stored with the right size and SHA-256. Only then does the copy
 //! become the database; otherwise it is deleted and the data directory stays as it was.
 //!
-//! The secret key is checked apart from that: without it only the Immich API keys are lost, which an admin can enter
-//! again, so it does not stop a restore.
+//! The secret key is checked apart from that: without it only the Immich API keys and OIDC client secrets are lost,
+//! which an admin can enter again, so it does not stop a restore.
 
 use std::fmt;
 use std::fs::File;
@@ -19,7 +19,7 @@ use crate::config::DATABASE_FILE;
 use crate::db;
 use crate::immich::{self, KeyError};
 use crate::lock::{self, LockError};
-use crate::secrets::Secrets;
+use crate::secrets::{self, Secrets};
 use crate::storage::{Problem, Sha256, Storage};
 use crate::store::{self, Store};
 
@@ -97,35 +97,44 @@ pub async fn verify(
         .map_err(|_| store::Error::Panicked)
 }
 
-/// An Immich source whose stored API key cannot be opened with the secret key.
+/// A stored secret that cannot be opened with the secret key: an Immich source's API key or an OIDC provider's
+/// client secret.
 #[derive(Debug)]
-pub struct SealedKey {
-    source: Uuid,
-    error: KeyError,
+pub enum SealedKey {
+    ImmichSource { id: Uuid, error: KeyError },
+    OidcProvider { id: Uuid, error: secrets::Error },
 }
 
 impl fmt::Display for SealedKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Immich source {}: {}", self.source, self.error)
+        match self {
+            Self::ImmichSource { id, error } => write!(f, "Immich source {id}: {error}"),
+            Self::OidcProvider { id, error } => write!(f, "OIDC provider {id}: cannot open the client secret: {error}"),
+        }
     }
 }
 
-/// The Immich sources whose API key the key in `secret_key_file` cannot open. Works beside a running server.
+/// The stored secrets the key in `secret_key_file` cannot open. Works beside a running server.
 pub async fn check_secret_key(store: &Store, secret_key_file: PathBuf) -> Result<Vec<SealedKey>, store::Error> {
-    let sources = store
+    let (sources, providers) = store
         .read(|conn| {
             let mut sources = Vec::new();
             for id in db::immich::ids(conn)? {
                 sources.extend(db::immich::get(conn, id)?);
             }
-            Ok::<_, store::Error>(sources)
+            Ok::<_, store::Error>((sources, db::oidc::all(conn)?))
         })
         .await?;
     let secrets = Secrets::new(secret_key_file);
     let mut sealed = Vec::new();
     for source in sources {
         if let Err(error) = immich::stored_key(&secrets, &source).await {
-            sealed.push(SealedKey { source: source.id, error });
+            sealed.push(SealedKey::ImmichSource { id: source.id, error });
+        }
+    }
+    for provider in providers {
+        if let Err(error) = secrets.open(provider.client_secret, provider.id.as_bytes().to_vec()).await {
+            sealed.push(SealedKey::OidcProvider { id: provider.id, error });
         }
     }
     Ok(sealed)

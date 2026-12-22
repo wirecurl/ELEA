@@ -132,7 +132,7 @@ async fn restore(snapshot: PathBuf, config: Config) -> ExitCode {
                 Ok(store) => {
                     secret_key_opens_all(&store, &config).await;
                 }
-                Err(error) => eprintln!("cannot check the Immich API keys: {error}"),
+                Err(error) => eprintln!("cannot check the stored secrets: {error}"),
             }
             ExitCode::SUCCESS
         }
@@ -187,7 +187,7 @@ async fn verify(config: &Config) -> ExitCode {
     if secret_key_opens_all(&store, config).await && originals_complete { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// Prints the Immich sources whose API key the secret key cannot open; true when there are none.
+/// Prints the stored secrets the secret key cannot open; true when there are none.
 async fn secret_key_opens_all(store: &Store, config: &Config) -> bool {
     match elea_server::check_secret_key(store, config.secret_key_file.clone()).await {
         Ok(sealed) if sealed.is_empty() => true,
@@ -196,13 +196,13 @@ async fn secret_key_opens_all(store: &Store, config: &Config) -> bool {
                 eprintln!("{sealed}");
             }
             eprintln!(
-                "the secret key {} does not open these API keys; restore it from the backup or enter the keys again",
+                "the secret key {} does not open these secrets; restore it from the backup or enter them again",
                 config.secret_key_file.display()
             );
             false
         }
         Err(error) => {
-            eprintln!("cannot check the Immich API keys: {error}");
+            eprintln!("cannot check the stored secrets: {error}");
             false
         }
     }
