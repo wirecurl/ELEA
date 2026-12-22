@@ -243,13 +243,14 @@ pub struct DisplaySource {
     pub kind: MediaKind,
     /// exiftool's JSON object.
     pub metadata: String,
+    pub mime_type: Option<String>,
 }
 
 /// The resource a visible asset shows: its RAW when the user chose that, else its newest edited rendition, else
 /// its newest processed original, else its primary resource.
 pub fn display_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<DisplaySource>> {
     conn.query_row(
-        "SELECT r.blob_sha256, r.kind, r.metadata FROM assets a JOIN resources r ON r.asset_id = a.id \
+        "SELECT r.blob_sha256, r.kind, r.metadata, r.mime_type FROM assets a JOIN resources r ON r.asset_id = a.id \
          WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL AND r.metadata IS NOT NULL \
          ORDER BY CASE \
            WHEN a.display = 'raw' AND r.camera_raw = 1 AND r.role IN ('photo', 'alternate_photo') THEN 0 \
@@ -259,7 +260,14 @@ pub fn display_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option
            ELSE 4 END, r.id DESC \
          LIMIT 1",
         [asset.to_string()],
-        |row| Ok(DisplaySource { sha256: sha256(row, 0)?, kind: kind(row, 1)?, metadata: row.get(2)? }),
+        |row| {
+            Ok(DisplaySource {
+                sha256: sha256(row, 0)?,
+                kind: kind(row, 1)?,
+                metadata: row.get(2)?,
+                mime_type: row.get(3)?,
+            })
+        },
     )
     .optional()
 }

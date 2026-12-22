@@ -21,6 +21,7 @@ use crate::state::AppState;
 
 mod derive;
 mod expire_upload;
+mod transcode;
 
 /// The error a handler fails with; its text is kept with the job.
 pub type JobError = Box<dyn std::error::Error + Send + Sync>;
@@ -43,6 +44,8 @@ pub enum Job {
     ImmichImport(ImmichImport),
     /// Remove a resumable upload once it expired, or look again when it was used meanwhile.
     ExpireUpload(ExpireUpload),
+    /// Transcode the video an asset shows to H.264 and AAC, unless that transcode exists.
+    Transcode(Transcode),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,12 +66,19 @@ pub struct ExpireUpload {
     pub upload: Uuid,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Transcode {
+    pub asset: Uuid,
+}
+
 impl Job {
     fn kind(&self) -> &'static str {
         match self {
             Self::Derive(_) => "derive",
             Self::ImmichImport(_) => "immich_import",
             Self::ExpireUpload(_) => "expire_upload",
+            Self::Transcode(_) => "transcode",
         }
     }
 
@@ -77,6 +87,7 @@ impl Job {
             Self::Derive(payload) => serde_json::to_string(payload),
             Self::ImmichImport(payload) => serde_json::to_string(payload),
             Self::ExpireUpload(payload) => serde_json::to_string(payload),
+            Self::Transcode(payload) => serde_json::to_string(payload),
         }
     }
 
@@ -85,6 +96,7 @@ impl Job {
             "derive" => Ok(Self::Derive(serde_json::from_str(payload)?)),
             "immich_import" => Ok(Self::ImmichImport(serde_json::from_str(payload)?)),
             "expire_upload" => Ok(Self::ExpireUpload(serde_json::from_str(payload)?)),
+            "transcode" => Ok(Self::Transcode(serde_json::from_str(payload)?)),
             _ => Err(format!("unknown job kind {kind}").into()),
         }
     }
@@ -158,6 +170,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::Derive(Derive { asset }) => derive::run(&state, asset).await,
         Job::ImmichImport(ImmichImport { source }) => crate::immich::import::run(&state, source).await,
         Job::ExpireUpload(ExpireUpload { upload }) => expire_upload::run(&state, upload).await,
+        Job::Transcode(Transcode { asset }) => transcode::run(&state, asset).await,
     }
 }
 
@@ -354,7 +367,9 @@ mod tests {
     fn asset_of(job: &Job) -> Uuid {
         match job {
             Job::Derive(Derive { asset }) => *asset,
-            Job::ImmichImport(_) | Job::ExpireUpload(_) => panic!("only derive jobs are queued here"),
+            Job::ImmichImport(_) | Job::ExpireUpload(_) | Job::Transcode(_) => {
+                panic!("only derive jobs are queued here")
+            }
         }
     }
 

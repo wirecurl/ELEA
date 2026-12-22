@@ -294,9 +294,14 @@ Choices made when building stage 1, with the reason for each.
   returns only their small embedded preview. The server is cross-compiled for arm64 rather than
   built under emulation.
 - **Derived files:** thumbnails fit 512 px, previews 2048 px, both JPEG, which every client decodes
-  fastest. Transcodes are H.264 and AAC in MP4, at most 1080p. They live at
+  fastest. Transcodes are H.264 and AAC in MP4, at most 1080p, named by the hash of the video
+  they come from, so an edit gets its own. They live at
   `assets/<last two hex digits of the asset id>/<asset id>/`. A missing one is queued again when a
   client asks for it.
+- **Video playback:** a client names the codecs it decodes in the URL, since `<video src>` sends
+  no headers. It gets the original when it can play it, otherwise the transcode, or `202` with
+  `Retry-After` while the transcode is made: on a Raspberry Pi that takes minutes, longer than a
+  request should wait. Probes are kept in memory by hash, so range requests do not rerun ffprobe.
 - **Storage:** an incoming file is staged in `tmp/` beside the originals, hashed while it streams
   and `fsync`ed; `tmp/` is emptied at start-up. Moving into place never replaces a file, and every
   decision of an import runs in the one write transaction, so two uploads of the same file at

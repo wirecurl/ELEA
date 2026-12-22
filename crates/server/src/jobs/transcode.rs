@@ -1,0 +1,98 @@
+//! The H.264 transcode of a video asset, for clients that cannot play the original.
+
+use uuid::Uuid;
+
+use super::JobError;
+use crate::db;
+use crate::error::Error;
+use crate::state::AppState;
+
+pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
+    let Some(source) = state.store().read(move |conn| Ok::<_, Error>(db::assets::display_source(conn, asset)?)).await?
+    else {
+        return Ok(());
+    };
+    if source.kind != elea_media::MediaKind::Video {
+        return Ok(());
+    }
+    let destination = state.derived().transcode_path(asset, source.sha256);
+    // The same work queued again while it ran, or a transcode kept from before, finds the file made.
+    if tokio::fs::try_exists(&destination).await? {
+        return Ok(());
+    }
+    let original = state.storage().original_path(source.sha256);
+    let probe = state.probes().get(state.media(), source.sha256, &original).await?;
+    tokio::fs::create_dir_all(state.derived().asset_dir(asset)).await?;
+    state.media().transcode(&original, &probe, &destination).await?;
+    state.derived().remove_other_transcodes(asset, &destination).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{HeaderValue, Method, StatusCode, header};
+    use uuid::Uuid;
+
+    use super::run;
+    use crate::storage::Sha256;
+    use crate::testing::{Session, TestApp, fixtures, request};
+
+    async fn video_asset(app: &TestApp, session: &Session) -> Uuid {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        app.upload(session, "video", &fixtures::video(dir.path(), "a.mp4")).await
+    }
+
+    #[tokio::test]
+    async fn transcodes_to_h264_in_mp4_and_drops_older_transcodes() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let asset = video_asset(&app, &anna).await;
+        let older = app.state().derived().transcode_path(asset, Sha256::of(b"an earlier edit"));
+        std::fs::create_dir_all(older.parent().expect("parent")).expect("directory");
+        std::fs::write(&older, b"old").expect("older transcode");
+
+        run(app.state(), asset).await.expect("transcode");
+
+        let sha256: Sha256 = app.query_text("SELECT blob_sha256 FROM resources").await.parse().expect("hash");
+        let path = app.state().derived().transcode_path(asset, sha256);
+        let probe = app.state().media().probe(&path).await.expect("probe");
+        assert_eq!((probe.video_codec, probe.container), (elea_media::VideoCodec::H264, elea_media::Container::Mp4));
+        assert!(!older.exists());
+        let response = app
+            .send(request(Method::GET, &format!("/api/assets/{asset}/video?codecs=vp9")).session(&anna).empty())
+            .await;
+        assert_eq!(
+            (response.status, &response.headers[header::CONTENT_TYPE]),
+            (StatusCode::OK, &HeaderValue::from_static("video/mp4"))
+        );
+        assert_eq!(response.body, std::fs::read(&path).expect("transcode"));
+    }
+
+    #[tokio::test]
+    async fn a_transcode_made_before_is_kept() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let asset = video_asset(&app, &anna).await;
+        let sha256: Sha256 = app.query_text("SELECT blob_sha256 FROM resources").await.parse().expect("hash");
+        let path = app.state().derived().transcode_path(asset, sha256);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+        std::fs::write(&path, b"made before").expect("transcode");
+
+        run(app.state(), asset).await.expect("transcode");
+
+        assert_eq!(std::fs::read(&path).expect("transcode"), b"made before");
+    }
+
+    #[tokio::test]
+    async fn photos_and_gone_assets_have_nothing_to_transcode() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let photo = app.upload(&anna, "photo", &fixtures::picture(dir.path(), "a.jpg", 0)).await;
+
+        for asset in [photo, Uuid::now_v7()] {
+            run(app.state(), asset).await.expect("nothing to do");
+            assert!(!app.state().derived().asset_dir(asset).exists());
+        }
+    }
+}

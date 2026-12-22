@@ -1,15 +1,23 @@
-//! Derived files: thumbnails and previews, rebuilt from the originals whenever they are missing.
+//! Derived files: thumbnails, previews and video transcodes, rebuilt from the originals whenever they are missing.
 //!
 //! An asset's files are `<derived>/assets/<last 2 hex of the id>/<id>/`: UUIDv7 ids start with their creation time, so
 //! the random end spreads them over the directories. No path comes from client input.
 
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
+use elea_media::{Media, Probe};
 use uuid::Uuid;
+
+use crate::storage::Sha256;
 
 const THUMBNAIL: &str = "thumbnail.jpg";
 const PREVIEW: &str = "preview.jpg";
+const TRANSCODE_PREFIX: &str = "transcode-";
+/// Probes are small; this many cover the videos a household watches at once.
+const MAX_PROBES: usize = 1024;
 
 /// The directory of derived files.
 #[derive(Debug, Clone)]
@@ -48,6 +56,48 @@ impl Derived {
             Rendition::Preview => PREVIEW,
         })
     }
+
+    /// The transcode of the video with this hash, as the asset shows it. Named by the hash, so an edit that changes
+    /// the file the asset shows gets a transcode of its own.
+    #[must_use]
+    pub fn transcode_path(&self, asset: Uuid, sha256: Sha256) -> PathBuf {
+        self.asset_dir(asset).join(format!("{TRANSCODE_PREFIX}{sha256}.mp4"))
+    }
+
+    /// Removes the asset's transcodes other than `keep`.
+    pub async fn remove_other_transcodes(&self, asset: Uuid, keep: &Path) -> io::Result<()> {
+        let mut entries = tokio::fs::read_dir(self.asset_dir(asset)).await?;
+        while let Some(entry) = entries.next_entry().await? {
+            let path = entry.path();
+            let transcode = entry.file_name().to_str().is_some_and(|name| name.starts_with(TRANSCODE_PREFIX));
+            if transcode && path != keep {
+                tokio::fs::remove_file(path).await?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// ffprobe's findings by the hash of the video, so the many range requests of one playback run it once. A hash names
+/// fixed bytes, so an entry never goes stale.
+#[derive(Debug, Default)]
+pub struct Probes {
+    known: Mutex<HashMap<Sha256, Arc<Probe>>>,
+}
+
+impl Probes {
+    pub async fn get(&self, media: &Media, sha256: Sha256, path: &Path) -> Result<Arc<Probe>, elea_media::Error> {
+        if let Some(probe) = self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&sha256) {
+            return Ok(Arc::clone(probe));
+        }
+        let probe = Arc::new(media.probe(path).await?);
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        if known.len() >= MAX_PROBES {
+            known.clear();
+        }
+        known.insert(sha256, Arc::clone(&probe));
+        Ok(probe)
+    }
 }
 
 #[cfg(test)]
@@ -55,6 +105,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::{Derived, Rendition};
+    use crate::storage::Sha256;
 
     #[test]
     fn paths_follow_the_asset_id_below_an_absolute_root() {
@@ -67,5 +118,41 @@ mod tests {
         assert!(thumbnail.is_absolute());
         assert!(thumbnail.ends_with("derived/assets/ab/01936b2e-0000-7000-8000-0000000000ab/thumbnail.jpg"));
         assert_eq!(derived.path(asset, Rendition::Preview).with_file_name("thumbnail.jpg"), thumbnail);
+        let sha256 = Sha256::of(b"video");
+        assert_eq!(derived.transcode_path(asset, sha256), thumbnail.with_file_name(format!("transcode-{sha256}.mp4")));
+    }
+
+    #[tokio::test]
+    async fn probes_a_video_once_per_hash() {
+        let app = crate::testing::TestApp::new();
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let video = crate::testing::fixtures::video(dir.path(), "a.mp4");
+        let sha256 = Sha256::of(b"video");
+        let probes = super::Probes::default();
+
+        let first = probes.get(app.state().media(), sha256, &video).await.expect("probe");
+        std::fs::write(&video, b"no longer a video").expect("overwritten");
+        let again = probes.get(app.state().media(), sha256, &video).await.expect("remembered");
+
+        assert!(std::sync::Arc::ptr_eq(&first, &again));
+        assert!(probes.get(app.state().media(), Sha256::of(b"other"), &video).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn removes_only_the_other_transcodes() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let derived = Derived::open(dir.path()).expect("open");
+        let asset = Uuid::now_v7();
+        let (old, new) =
+            (derived.transcode_path(asset, Sha256::of(b"old")), derived.transcode_path(asset, Sha256::of(b"new")));
+        let thumbnail = derived.path(asset, Rendition::Thumbnail);
+        std::fs::create_dir_all(derived.asset_dir(asset)).expect("directory");
+        for path in [&old, &new, &thumbnail] {
+            std::fs::write(path, b"x").expect("file");
+        }
+
+        derived.remove_other_transcodes(asset, &new).await.expect("removed");
+
+        assert_eq!((old.exists(), new.exists(), thumbnail.exists()), (false, true, true));
     }
 }

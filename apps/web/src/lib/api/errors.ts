@@ -59,6 +59,7 @@ const messages = new Map<string, () => string>([
   ['upload_offset_mismatch', m.error_upload_offset_mismatch],
   ['upload_length_mismatch', m.error_upload_length_mismatch],
   ['upload_superseded', m.error_upload_superseded],
+  ['video_not_found', m.error_video_not_found],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

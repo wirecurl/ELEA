@@ -27,6 +27,7 @@ mod server;
 mod session;
 mod timeline;
 mod uploads;
+mod video;
 mod web;
 
 /// The largest JSON body the API accepts. Uploads take the raw body, which this limit does not touch, and stream it
@@ -101,6 +102,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::preview))
         .routes(routes!(timeline::buckets))
         .routes(routes!(timeline::month))
+        .routes(routes!(video::video))
         .routes(routes!(uploads::upload, uploads::resumable::options))
         .routes(routes!(uploads::resumable::offset, uploads::resumable::append_to, uploads::resumable::cancel))
         .routes(routes!(uploads::check::check))

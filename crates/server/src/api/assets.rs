@@ -131,7 +131,7 @@ fn not_ready() -> Error {
 }
 
 /// Serves a file with support for conditional and range requests; `None` when the file does not exist.
-async fn serve(path: &FilePath, request: Request) -> Option<Response> {
+pub(super) async fn serve(path: &FilePath, request: Request) -> Option<Response> {
     let response = match ServeFile::new(path).oneshot(request).await {
         Ok(response) => response,
         Err(never) => match never {},
@@ -188,7 +188,7 @@ pub(super) async fn original(
 }
 
 /// The stored media type of photos, videos and audio; anything else goes out as plain bytes.
-fn media_type(mime_type: Option<&str>) -> HeaderValue {
+pub(super) fn media_type(mime_type: Option<&str>) -> HeaderValue {
     mime_type
         .filter(|mime_type| ["image/", "video/", "audio/"].iter().any(|prefix| mime_type.starts_with(prefix)))
         .and_then(|mime_type| HeaderValue::from_str(mime_type).ok())

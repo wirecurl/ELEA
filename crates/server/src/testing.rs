@@ -2,6 +2,7 @@
 
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
+use std::path::Path;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
@@ -12,6 +13,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tower::ServiceExt;
+use uuid::Uuid;
 
 use crate::accounts;
 use crate::api::router;
@@ -124,6 +126,23 @@ impl TestApp {
         assert_eq!(response.status, StatusCode::CREATED, "{:?}", response.body);
         let body = response.json();
         (body["deviceId"].as_str().expect("id").to_owned(), body["token"].as_str().expect("token").to_owned())
+    }
+
+    /// Uploads the file at `path` in `role` as one of `session`'s and returns its asset.
+    pub async fn upload(&self, session: &Session, role: &str, path: &Path) -> Uuid {
+        let bytes = std::fs::read(path).expect("file to upload");
+        let length = bytes.len().to_string();
+        let response = self
+            .send(
+                request(Method::POST, "/api/uploads")
+                    .session(session)
+                    .header("Elea-Resource-Role", role)
+                    .header(header::CONTENT_LENGTH, length)
+                    .body("application/octet-stream", bytes),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::CREATED, "{:?}", response.body);
+        response.json()["assetId"].as_str().expect("asset id").parse().expect("id")
     }
 
     /// Runs SQL against the database, for preparing states the API cannot reach quickly.
