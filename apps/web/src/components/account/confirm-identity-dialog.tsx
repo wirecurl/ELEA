@@ -36,19 +36,21 @@ import { m } from '@/paraglide/messages'
  * Asks the user to prove it is them before they add a lasting way to sign in (`reason` says which): with their
  * password, one of their passkeys, or by signing in again at a provider their account is connected to. The server
  * then allows it for a few minutes. The password and a passkey call `onConfirmed`; a provider sends the browser away
- * and back to the account page.
+ * and back to `returnTo`, a path of the app, or to the account page.
  */
 export function ConfirmIdentityDialog({
   open,
   onOpenChange,
   username,
   reason,
+  returnTo,
   onConfirmed,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   username: string
   reason: string
+  returnTo?: string
   onConfirmed: () => void
 }) {
   const formId = useId()
@@ -71,7 +73,7 @@ export function ConfirmIdentityDialog({
     },
   })
   const reauthenticate = useMutation({
-    mutationFn: (provider: OidcProviderName) => startOidcConfirmation(provider.id, {}),
+    mutationFn: (provider: OidcProviderName) => startOidcConfirmation(provider.id, { redirect: returnTo }),
     onSuccess: ({ url }) => window.location.assign(url),
   })
   const withPasskey = useMutation({

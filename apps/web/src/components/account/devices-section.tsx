@@ -13,18 +13,11 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, 
 import { Skeleton } from '@/components/ui/skeleton'
 import { isApiError } from '@/lib/api/client'
 import { devicesQuery, revokeDevice } from '@/lib/api/endpoints'
-import type { Device, DevicePlatform } from '@/lib/api/schema.gen'
+import type { Device } from '@/lib/api/schema.gen'
 import { formatDate, formatDateTime } from '@/lib/format'
+import { PLATFORMS } from '@/lib/platforms'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
-
-const PLATFORMS: Record<DevicePlatform, { label: () => string; phone: boolean }> = {
-  ios: { label: m.platform_ios, phone: true },
-  android: { label: m.platform_android, phone: true },
-  macos: { label: m.platform_macos, phone: false },
-  windows: { label: m.platform_windows, phone: false },
-  linux: { label: m.platform_linux, phone: false },
-}
 
 export function DevicesSection() {
   const queryClient = useQueryClient()

@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as AppSignInRouteImport } from './routes/app-sign-in'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AppPhotosRouteImport } from './routes/_app/_photos'
@@ -38,6 +39,11 @@ import { Route as AppAlbumsAlbumIdAssetIdRouteImport } from './routes/_app/album
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppSignInRoute = AppSignInRouteImport.update({
+  id: '/app-sign-in',
+  path: '/app-sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SetupRoute = SetupRouteImport.update({
@@ -167,6 +173,7 @@ const AppAlbumsAlbumIdAssetIdRoute = AppAlbumsAlbumIdAssetIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof AppPhotosIndexRoute
+  '/app-sign-in': typeof AppSignInRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/account': typeof AppAccountRoute
@@ -193,6 +200,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof AppPhotosIndexRoute
+  '/app-sign-in': typeof AppSignInRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/account': typeof AppAccountRoute
@@ -217,6 +225,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
+  '/app-sign-in': typeof AppSignInRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/_app/_photos': typeof AppPhotosRouteWithChildren
@@ -247,6 +256,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/app-sign-in'
     | '/setup'
     | '/sign-in'
     | '/account'
@@ -273,6 +283,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/app-sign-in'
     | '/setup'
     | '/sign-in'
     | '/account'
@@ -296,6 +307,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_app'
+    | '/app-sign-in'
     | '/setup'
     | '/sign-in'
     | '/_app/_photos'
@@ -325,6 +337,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  AppSignInRoute: typeof AppSignInRoute
   SetupRoute: typeof SetupRoute
   SignInRoute: typeof SignInRoute
   InviteTokenRoute: typeof InviteTokenRoute
@@ -338,6 +351,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/app-sign-in': {
+      id: '/app-sign-in'
+      path: '/app-sign-in'
+      fullPath: '/app-sign-in'
+      preLoaderRoute: typeof AppSignInRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/setup': {
@@ -628,6 +648,7 @@ const STokenRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  AppSignInRoute: AppSignInRoute,
   SetupRoute: SetupRoute,
   SignInRoute: SignInRoute,
   InviteTokenRoute: InviteTokenRoute,

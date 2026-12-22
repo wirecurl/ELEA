@@ -87,6 +87,22 @@ export const startOidcConfirmation = (id: string, body: OidcConfirmationStart) =
 /** Refused when it is the account's last way to sign in. */
 export const unlinkOidcIdentity = (id: string) => request('delete', '/api/me/oidc-identities/{id}', { params: { id } })
 
+/** An app waiting to be signed in through this browser. */
+export const appSignInQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['app-sign-ins', id],
+    queryFn: ({ signal }) => request('get', '/api/auth/app-sign-ins/{id}', { params: { id }, signal }),
+    // Answering ends the request, so a refetch would turn the page into an error on its way back to the app.
+    staleTime: Infinity,
+  })
+
+/** Answers with the app's address and a code for it; the browser goes there next. */
+export const approveAppSignIn = (id: string) =>
+  request('post', '/api/auth/app-sign-ins/{id}/approval', { params: { id } })
+
+/** Answers with the app's address, telling it the sign-in was cancelled. */
+export const cancelAppSignIn = (id: string) => request('delete', '/api/auth/app-sign-ins/{id}', { params: { id } })
+
 export const devicesQuery = queryOptions({
   queryKey: ['devices'],
   queryFn: ({ signal }) => request('get', '/api/devices', { signal }),
