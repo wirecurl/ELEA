@@ -44,7 +44,8 @@ const bar = () => screen.findByRole('toolbar', { name: m.selection_label() })
 const count = (shown: number) => m.selection_count({ shown: String(shown) })
 
 async function ready() {
-  await waitFor(() => expect(document.querySelector('[data-asset-id="d"]')).toBeTruthy())
+  // The first render loads the app's routes, which takes over a second while the whole check runs at once.
+  await waitFor(() => expect(document.querySelector('[data-asset-id="d"]')).toBeTruthy(), { timeout: 5000 })
 }
 
 describe('selection', () => {
