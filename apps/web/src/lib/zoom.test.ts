@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  CLOSE_UP,
   FIT,
   MAX_SCALE,
   actualScale,
@@ -10,8 +11,10 @@ import {
   pan,
   placement,
   previewWidth,
+  toggleAt,
   zoomAt,
   zoomBy,
+  zoomTransform,
 } from './zoom'
 
 /** A 800 x 600 pane showing a 4:3 photo, which fills it exactly. */
@@ -96,5 +99,45 @@ describe('zoom', () => {
     expect(needsOriginal({ scale: 3, x: 0.5, y: 0.5 }, pane, large, 1)).toBe(true)
     expect(needsOriginal(FIT, pane, large, 3)).toBe(true)
     expect(needsOriginal({ scale: 8, x: 0.5, y: 0.5 }, pane, { width: 1600, height: 1200 }, 2)).toBe(false)
+  })
+})
+
+describe('a double click or tap', () => {
+  it('goes close up at the point, keeping the spot under it', () => {
+    const view = toggleAt(FIT, pane, { x: 300, y: 300 })
+    expect(view.scale).toBe(CLOSE_UP)
+    const placed = placement(view, pane)
+    expect(placed.left + (300 / 800) * placed.width).toBeCloseTo(300)
+    expect(placed.top + (300 / 600) * placed.height).toBeCloseTo(300)
+  })
+
+  it('stays within the edges at a corner', () => {
+    const view = toggleAt(FIT, pane, { x: 0, y: 0 })
+    expect(placement(view, pane)).toMatchObject({ left: 0, top: 0 })
+  })
+
+  it('goes back to fitting from any zoom', () => {
+    expect(toggleAt({ scale: 1.1, x: 0.4, y: 0.6 }, pane, { x: 10, y: 10 })).toEqual(FIT)
+  })
+})
+
+describe('the move of a fitted photo to a view', () => {
+  /** A 3:2 photo in a 1000 x 800 pane: it fits 1000 x 667, with bands above and below. */
+  const wide = { width: 1000, height: 800, aspect: 1.5 }
+
+  it('is none for fitting', () => {
+    expect(zoomTransform(FIT, wide)).toEqual({ x: 0, y: 0, scale: 1 })
+  })
+
+  it('scales from the top left corner and moves the middle back into place', () => {
+    const moved = zoomTransform({ scale: 2, x: 0.5, y: 0.5 }, wide)
+    expect(moved.scale).toBe(2)
+    expect(moved.x).toBeCloseTo(-500)
+    expect(moved.y).toBeCloseTo(-1000 / 3)
+  })
+
+  it('moves to the spot of the photo the view centres', () => {
+    const moved = zoomTransform({ scale: 2, x: 0.25, y: 0.5 }, wide)
+    expect(moved.x).toBeCloseTo(0)
   })
 })

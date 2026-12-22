@@ -14,6 +14,14 @@ export const TAP_MS = 300
 export const isTap = (down: Sample, up: Sample) =>
   Math.hypot(up.x - down.x, up.y - down.y) < TAP_SLOP && up.time - down.time < TAP_MS
 
+/** A second tap this soon after the first, in milliseconds, and this close to it, makes a double tap. */
+export const DOUBLE_TAP_MS = 280
+export const DOUBLE_TAP_SLOP = 32
+
+/** Whether `tap` follows `first` closely enough to make a double tap. */
+export const isDoubleTap = (first: Sample, tap: Sample) =>
+  tap.time - first.time < DOUBLE_TAP_MS && Math.hypot(tap.x - first.x, tap.y - first.y) < DOUBLE_TAP_SLOP
+
 /** A drag decides its direction once it has moved this far. */
 export const AXIS_SLOP = 10
 /** A swipe across this share of the width moves on to the neighbour. */

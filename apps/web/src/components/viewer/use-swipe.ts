@@ -47,23 +47,26 @@ function springBack(element: HTMLElement | null) {
 
 /**
  * Swipes with a finger on the photo: across, the photo follows and moves on to a neighbour once it went far enough;
- * down, it shrinks as it follows and closes the viewer; a tap is a tap. A second finger ends the swipe. Gestures
- * that start on a video's controls are the video's.
+ * down, it shrinks as it follows and closes the viewer; a tap is a tap. A second finger ends the swipe, and while
+ * `swipes` is off, as it is for a zoomed photo, only taps count. Gestures that start on a video's controls are the
+ * video's.
  */
 export function useSwipe(
   parts: SwipeParts,
   {
+    swipes,
     previous,
     next,
     onStep,
     onDismiss,
     onTap,
   }: {
+    swipes: boolean
     previous: boolean
     next: boolean
     onStep: (towards: 'previous' | 'next') => void
     onDismiss: () => void
-    onTap: () => void
+    onTap: (tap: Sample) => void
   },
 ) {
   const drag = useRef<Drag>(undefined)
@@ -113,7 +116,7 @@ export function useSwipe(
     const stage = parts.stage.current
     if (!first || !last || !stage) return
     if (!current.axis) {
-      if (lifted && isTap(first, last)) onTap()
+      if (lifted && isTap(first, last)) onTap(last)
       return
     }
     const outcome = lifted
@@ -151,7 +154,7 @@ export function useSwipe(
       current.samples.push(sample(event))
       if (current.samples.length > KEPT_SAMPLES) current.samples.splice(1, 1)
       const [first] = current.samples
-      if (!current.axis && first) current.axis = lockAxis(event.clientX - first.x, event.clientY - first.y)
+      if (!current.axis && first && swipes) current.axis = lockAxis(event.clientX - first.x, event.clientY - first.y)
       if (current.axis) move(current)
     },
     onPointerUp: (event: PointerEvent) => end(event, true),

@@ -25,6 +25,12 @@ export const MAX_SCALE = 32
 /** How much one press of a zoom key enlarges or shrinks. */
 export const STEP = 2
 
+/** How far a double click or tap zooms in, as the desktop app does. */
+export const CLOSE_UP = 2.5
+
+/** Formats every browser decodes in an `<img>`; HEIC and RAW files stay at their preview. */
+export const DECODED = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif'])
+
 /** The photo's size when it fits the pane. */
 export function fitted(frame: Frame): { width: number; height: number } {
   if (frame.width <= 0 || frame.height <= 0 || !(frame.aspect > 0)) return { width: 0, height: 0 }
@@ -72,6 +78,20 @@ export function zoomAt(view: View, frame: Frame, factor: number, point: { x: num
 /** Scales by `factor` around the pane's centre, as the zoom keys do. */
 export const zoomBy = (view: View, frame: Frame, factor: number) =>
   zoomAt(view, frame, factor, { x: frame.width / 2, y: frame.height / 2 })
+
+/** A double click or tap at `point`: in to {@link CLOSE_UP} there, or back out to fitting when zoomed in already. */
+export const toggleAt = (view: View, frame: Frame, point: { x: number; y: number }) =>
+  view.scale > 1 ? FIT : zoomAt(view, frame, CLOSE_UP / view.scale, point)
+
+/**
+ * How a photo laid out to fit the pane moves to show `view`: by `x`, `y` and then `scale`, from its top left
+ * corner.
+ */
+export function zoomTransform(view: View, frame: Frame): { x: number; y: number; scale: number } {
+  const fit = placement(FIT, frame)
+  const shown = placement(view, frame)
+  return { x: shown.left - fit.left, y: shown.top - fit.top, scale: view.scale }
+}
 
 /** Moves the photo by the pointer's movement in CSS pixels. */
 export function pan(view: View, frame: Frame, dx: number, dy: number): View {

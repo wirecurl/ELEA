@@ -21,7 +21,7 @@ import { m } from '@/paraglide/messages'
 import { DisplaySwitch } from './display-switch'
 import { InfoPanel } from './info-panel'
 import { LiveBadge, Media } from './media'
-import { isLivePhoto, resourceName } from './resource'
+import { isLivePhoto, resourceName, zoomOriginal } from './resource'
 import { Stage } from './stage'
 import { StackStrip } from './stack-strip'
 import { ViewerSurface } from './surface'
@@ -96,6 +96,7 @@ export function ViewerFrame({
   const label = asset.data?.capture
     ? m.viewer_title_dated({ kind, date: formatWallClock(asset.data.capture.local) })
     : kind
+  const full = asset.data && zoomOriginal(asset.data)
   const raw = listed?.raw ?? asset.data?.resources.some((resource) => resource.cameraRaw)
 
   return (
@@ -103,6 +104,8 @@ export function ViewerFrame({
       label={label}
       assetId={assetId}
       aspect={listed?.aspectRatio}
+      zoomable={(asset.data?.kind ?? listed?.kind) === 'image'}
+      original={full && { url: originalUrl(assetId, full.resourceId), width: full.width, height: full.height }}
       tileId={gridId}
       ground={ground}
       previous={previous}

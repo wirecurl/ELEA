@@ -6,8 +6,11 @@ import {
   DISMISS_SHRINK,
   dismissPlacement,
   dismissProgress,
+  DOUBLE_TAP_MS,
+  DOUBLE_TAP_SLOP,
   FLICK_DISTANCE,
   FLICK_SPEED,
+  isDoubleTap,
   isTap,
   lockAxis,
   resist,
@@ -32,6 +35,17 @@ describe('a tap', () => {
 
   it('is no tap when held too long', () => {
     expect(isTap(at(100, 100), at(100, 100, TAP_MS))).toBe(false)
+  })
+})
+
+describe('a double tap', () => {
+  it('is a second tap soon after the first and near it', () => {
+    expect(isDoubleTap(at(100, 100, 0), at(110, 105, 200))).toBe(true)
+  })
+
+  it('is no double tap once too late or too far', () => {
+    expect(isDoubleTap(at(100, 100, 0), at(100, 100, DOUBLE_TAP_MS))).toBe(false)
+    expect(isDoubleTap(at(100, 100, 0), at(100 + DOUBLE_TAP_SLOP, 100, 100))).toBe(false)
   })
 })
 

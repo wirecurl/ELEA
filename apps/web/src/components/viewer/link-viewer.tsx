@@ -50,6 +50,7 @@ export function LinkViewer({
       label={label}
       assetId={assetId}
       aspect={asset?.width && asset.height ? asset.width / asset.height : undefined}
+      zoomable={asset?.kind === 'image'}
       tileId={assetId}
       ground={ground}
       previous={previous}

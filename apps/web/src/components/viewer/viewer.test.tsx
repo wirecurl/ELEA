@@ -406,6 +406,163 @@ describe('swiping', () => {
   })
 })
 
+describe('zooming', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  const stageOf = (viewer: HTMLElement) => viewer.querySelector<HTMLElement>('[data-viewer-stage]') ?? viewer
+  /** The zoom of the photo, as the layer that scales it says. */
+  const zoomOf = (viewer: HTMLElement) =>
+    viewer.querySelector<HTMLElement>('[data-viewer-stage] [style*="scale("]')?.style.transform
+  const original = (viewer: HTMLElement) => viewer.querySelector('img[src$="/original"]')?.getAttribute('src')
+  const ready = async (viewer: HTMLElement) => {
+    await waitFor(() => expect(within(viewer).getByRole('link', { name: m.viewer_download() })).toBeTruthy())
+  }
+
+  it('zooms in and out at the centre with the keys and back to fitting with 0', async () => {
+    viewerApi()
+    const { user } = renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready(viewer)
+
+    await user.keyboard('+')
+    // The 3:2 photo fits 1000 by 667 in the 1000 by 800 stage; twice its size, its middle stays.
+    expect(zoomOf(viewer)).toBe('translate(-500px, -333.3333333333333px) scale(2)')
+    expect(stageOf(viewer).hasAttribute('data-zoomed')).toBe(true)
+    await user.keyboard('+')
+    expect(zoomOf(viewer)).toMatch(/scale\(4\)$/)
+    await user.keyboard('-')
+    expect(zoomOf(viewer)).toMatch(/scale\(2\)$/)
+    await user.keyboard('0')
+    expect(zoomOf(viewer)).toBeUndefined()
+    expect(stageOf(viewer).hasAttribute('data-zoomed')).toBe(false)
+  })
+
+  it('goes close up at a double click and back with another', async () => {
+    viewerApi()
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready(viewer)
+
+    fireEvent.doubleClick(stageOf(viewer), { clientX: 250, clientY: 400 })
+    // The spot under the pointer stays: a quarter across, and the middle down.
+    expect(zoomOf(viewer)).toMatch(/^translate\(-375px, -(500|499\.9+\d*)px\) scale\(2\.5\)$/)
+    fireEvent.doubleClick(stageOf(viewer), { clientX: 250, clientY: 400 })
+    expect(zoomOf(viewer)).toBeUndefined()
+  })
+
+  it('goes close up at a double tap, while a single tap shows or hides the controls', async () => {
+    viewerApi()
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready(viewer)
+    const tap = () => {
+      const touch = { pointerType: 'touch', isPrimary: true, pointerId: 3, clientX: 250, clientY: 400 }
+      fireEvent.pointerDown(stageOf(viewer), touch)
+      fireEvent.pointerUp(stageOf(viewer), touch)
+    }
+
+    tap()
+    tap()
+    expect(zoomOf(viewer)).toMatch(/scale\(2.5\)$/)
+    expect(viewer.dataset.controls).toBe('shown')
+    tap()
+    await waitFor(() => expect(viewer.dataset.controls).toBe('hidden'))
+    expect(zoomOf(viewer)).toMatch(/scale\(2.5\)$/)
+  })
+
+  it('zooms with the wheel at the pointer', async () => {
+    viewerApi()
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready(viewer)
+
+    fireEvent.wheel(stageOf(viewer), { deltaY: -100, clientX: 500, clientY: 400 })
+    expect(zoomOf(viewer)).toMatch(/scale\(1.22\d*\)$/)
+    fireEvent.wheel(stageOf(viewer), { deltaY: 1000, clientX: 500, clientY: 400 })
+    expect(zoomOf(viewer)).toBeUndefined()
+  })
+
+  it('pans a zoomed photo by dragging, within its edges, and does not swipe', async () => {
+    viewerApi()
+    const { router, user } = renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready(viewer)
+    await user.keyboard('+')
+    const drag = (pointerType: string, dx: number) => {
+      const pointer = { pointerType, isPrimary: true, pointerId: 4, button: 0 }
+      fireEvent.pointerDown(stageOf(viewer), { ...pointer, clientX: 500, clientY: 400 })
+      fireEvent.pointerMove(stageOf(viewer), { ...pointer, clientX: 500 + dx, clientY: 400 })
+      fireEvent.pointerUp(stageOf(viewer), { ...pointer, clientX: 500 + dx, clientY: 400 })
+    }
+
+    drag('mouse', 100)
+    expect(zoomOf(viewer)).toBe('translate(-400px, -333.3333333333333px) scale(2)')
+    drag('touch', 900)
+    expect(zoomOf(viewer)).toBe('translate(0px, -333.3333333333333px) scale(2)')
+    expect(router.state.location.pathname).toBe('/photos/b')
+  })
+
+  it('pinches with two fingers', async () => {
+    viewerApi()
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready(viewer)
+    const stage = stageOf(viewer)
+    const finger = (pointerId: number) => ({ pointerType: 'touch', isPrimary: pointerId === 1, pointerId })
+
+    fireEvent.pointerDown(stage, { ...finger(1), clientX: 400, clientY: 400 })
+    fireEvent.pointerDown(stage, { ...finger(2), clientX: 600, clientY: 400 })
+    fireEvent.pointerMove(stage, { ...finger(2), clientX: 800, clientY: 400 })
+    expect(zoomOf(viewer)).toMatch(/scale\(2\)$/)
+  })
+
+  it('starts each asset fitting', async () => {
+    viewerApi()
+    const { router, user } = renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready(viewer)
+
+    await user.keyboard('+')
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/c'))
+    expect(zoomOf(viewer)).toBeUndefined()
+  })
+
+  it('loads the original once zoomed past the preview', async () => {
+    viewerApi()
+    const { user } = renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready(viewer)
+
+    // At twice its size, the photo is 2000 pixels wide, which the preview of 2048 still covers.
+    await user.keyboard('+')
+    expect(original(viewer)).toBeUndefined()
+    await user.keyboard('+')
+    expect(original(viewer)).toBe('/api/assets/b/resources/b-r/original')
+    await user.keyboard('0')
+    expect(original(viewer)).toBe('/api/assets/b/resources/b-r/original')
+  })
+
+  it('stays at the preview of a photo the browser cannot show', async () => {
+    const heic = detail(june[1] ?? entry('b', '2024-06'))
+    viewerApi({
+      'GET /api/assets/b': () =>
+        json(200, { ...heic, resources: heic.resources.map((resource) => ({ ...resource, mimeType: 'image/heic' })) }),
+    })
+    const { user } = renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready(viewer)
+
+    await user.keyboard('++')
+    expect(zoomOf(viewer)).toMatch(/scale\(4\)$/)
+    expect(original(viewer)).toBeUndefined()
+  })
+})
+
 describe('a stack in the viewer', () => {
   const burst = { id: 'stack-1', size: 3 }
   const members = [

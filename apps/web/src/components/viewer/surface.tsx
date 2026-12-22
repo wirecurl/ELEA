@@ -1,4 +1,5 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
+import { cn } from 'cn'
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from 'lucide-react'
 import {
   type KeyboardEvent,
@@ -14,15 +15,17 @@ import {
 
 import { useMediaUrls } from '@/components/media-urls'
 import { RevealContext } from '@/components/timeline/reveal'
-import { FIT, placement } from '@/lib/zoom'
+import { FIT, needsOriginal, placement, zoomTransform } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
 
 import { type ControlsEvent, HELD_CONTROL, hidesWhenIdle, IDLE_MS, initialControls, nextControls } from './controls'
+import { DOUBLE_TAP_MS, isDoubleTap, type Sample } from './gestures'
 import { Ground } from './ground'
 import { type Rect, SLIDE_EASING, SLIDE_GAP, slideStart, STEP_MS } from './motion'
 import { GLASS, ToolbarButton } from './toolbar-button'
 import { useSwipe } from './use-swipe'
 import { useTileMotion } from './use-tile-motion'
+import { useZoom } from './use-zoom'
 
 /** A group of controls floating over the photo, which hides with the others. */
 export const CONTROL =
@@ -39,6 +42,8 @@ export function ViewerSurface({
   label,
   assetId,
   aspect,
+  zoomable = false,
+  original,
   tileId,
   ground,
   previous,
@@ -57,6 +62,10 @@ export function ViewerSurface({
   assetId: string
   /** The asset's width over its height as shown, when known before its image has loaded. */
   aspect?: number
+  /** A photo zooms; a video does not. */
+  zoomable?: boolean
+  /** The photo at its full size, in a format the browser shows, which replaces the preview once zoomed past it. */
+  original?: { url: string; width: number; height: number }
   /** The asset the grid shows for it, which the grid brings into view once the viewer closes. */
   tileId: string
   /** The image whose colours make the ground. */
@@ -99,6 +108,12 @@ export function ViewerSurface({
   const loaded = useLoadedAspect(frame, assetId)
   const shape = aspect ?? loaded
   const photoBox = shape ? boxOf(placement(FIT, { ...box, aspect: shape })) : undefined
+  const zoomFrame = zoomable && shape ? { ...box, aspect: shape } : undefined
+  const zoom = useZoom(stage, assetId, zoomFrame)
+  const zoomed = zoomTransform(zoom.view, zoomFrame ?? { ...box, aspect: 1 })
+  const detailed = Boolean(
+    original && zoomFrame && needsOriginal(zoom.view, zoomFrame, original, window.devicePixelRatio || 1),
+  )
   const close = useTileMotion(
     { stage, frame, photo, ground: groundLayer, controls: overlay },
     { tileId, photo: photoBox, present, onClose },
@@ -146,9 +161,31 @@ export function ViewerSurface({
       )
   }, [assetId])
 
+  // A tap waits to see whether a second makes it a double tap, which zooms.
+  const firstTap = useRef<Sample>(undefined)
+  const tapTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(tapTimer.current), [])
+  const onTap = (tap: Sample) => {
+    clearTimeout(tapTimer.current)
+    const first = firstTap.current
+    firstTap.current = undefined
+    if (!zoomFrame) {
+      controls.report('tap')
+    } else if (first && isDoubleTap(first, tap)) {
+      zoom.toggle({ clientX: tap.x, clientY: tap.y })
+    } else {
+      firstTap.current = tap
+      tapTimer.current = setTimeout(() => {
+        firstTap.current = undefined
+        controls.report('tap')
+      }, DOUBLE_TAP_MS)
+    }
+  }
+
   const swipe = useSwipe(
     { stage, track, frame, ground: groundLayer, controls: overlay },
     {
+      swipes: !zoom.zoomed,
       previous: previous !== undefined,
       next: next !== undefined,
       onStep: step,
@@ -156,7 +193,7 @@ export function ViewerSurface({
         const from = stage.current && frame.current && relativeTo(stage.current, frame.current)
         void close(from ?? undefined)
       },
-      onTap: () => controls.report('tap'),
+      onTap,
     },
   )
 
@@ -171,7 +208,7 @@ export function ViewerSurface({
       return
     if (event.key === 'ArrowLeft') step('previous')
     else if (event.key === 'ArrowRight') step('next')
-    else if (!onKey?.(event)) return
+    else if (!zoom.onKey(event) && !onKey?.(event)) return
     event.preventDefault()
   }
 
@@ -195,8 +232,25 @@ export function ViewerSurface({
             <div
               ref={stage}
               data-viewer-stage
-              className="group/stage absolute inset-0 touch-none data-[sliding]:overflow-hidden"
-              {...swipe}
+              data-zoomed={zoom.zoomed ? '' : undefined}
+              className="group/stage absolute inset-0 touch-none select-none data-[sliding]:overflow-hidden data-[zoomed]:cursor-grab data-[zoomed]:overflow-hidden data-[zoomed]:active:cursor-grabbing"
+              onPointerDown={(event) => {
+                zoom.onPointerDown(event)
+                swipe.onPointerDown(event)
+              }}
+              onPointerMove={(event) => {
+                zoom.onPointerMove(event)
+                swipe.onPointerMove(event)
+              }}
+              onPointerUp={(event) => {
+                zoom.onPointerEnd(event)
+                swipe.onPointerUp(event)
+              }}
+              onPointerCancel={(event) => {
+                zoom.onPointerEnd(event)
+                swipe.onPointerCancel(event)
+              }}
+              onDoubleClick={zoom.onDoubleClick}
             >
               <div ref={track} className="absolute inset-0">
                 {previous && <Neighbour assetId={previous} offset={-1} />}
@@ -208,7 +262,20 @@ export function ViewerSurface({
                   }
                 >
                   <div ref={photo} className="size-full">
-                    {children}
+                    <div
+                      className={cn(
+                        'relative size-full origin-top-left',
+                        zoom.eased && 'transition-transform duration-300',
+                      )}
+                      style={
+                        zoom.zoomed
+                          ? { transform: `translate(${zoomed.x}px, ${zoomed.y}px) scale(${zoomed.scale})` }
+                          : undefined
+                      }
+                    >
+                      {children}
+                      {original && <Original key={original.url} url={original.url} wanted={detailed} />}
+                    </div>
                   </div>
                 </div>
                 {next && <Neighbour assetId={next} offset={1} />}
@@ -281,6 +348,32 @@ export function ViewerSurface({
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
+  )
+}
+
+/** The photo at its full size over its preview, loaded once it is `wanted` and shown once decoded. */
+function Original({ url, wanted }: { url: string; wanted: boolean }) {
+  const [state, setState] = useState<'idle' | 'loading' | 'shown' | 'failed'>('idle')
+  // Once asked for, it stays, so zooming out and in again does not load it twice.
+  if (wanted && state === 'idle') setState('loading')
+  if (state === 'idle' || state === 'failed') return null
+  return (
+    <img
+      src={url}
+      alt=""
+      draggable={false}
+      decoding="async"
+      onLoad={(event) => {
+        // A large original paints blank until decoded; the preview stays under it until then.
+        void event.currentTarget.decode().then(
+          () => setState('shown'),
+          () => setState('shown'),
+        )
+      }}
+      onError={() => setState('failed')}
+      data-shown={state === 'shown' ? '' : undefined}
+      className="absolute inset-0 size-full object-contain opacity-0 data-[shown]:opacity-100"
+    />
   )
 }
 

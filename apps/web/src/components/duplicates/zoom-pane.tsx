@@ -12,6 +12,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { originalUrl, previewUrl, thumbnailUrl } from '@/lib/api/endpoints'
 import type { DuplicateAsset } from '@/lib/api/schema.gen'
 import {
+  DECODED,
   FIT,
   type Frame,
   type View,
@@ -24,9 +25,6 @@ import {
 } from '@/lib/zoom'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import { m } from '@/paraglide/messages'
-
-/** Formats every browser decodes in an `<img>`; HEIC and RAW files stay at their preview. */
-const DECODED = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif'])
 
 type Load = 'idle' | 'loading' | 'loaded' | 'failed'
 
