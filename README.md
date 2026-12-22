@@ -43,6 +43,8 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8470:8470"
+    environment:
+      TZ: Europe/Berlin
     volumes:
       - data:/data
       - derived:/derived
@@ -58,6 +60,8 @@ volumes:
 - The server runs as UID and GID 10001. A host directory mounted instead of a volume must be writable for it.
 - Elea is made to run in 4 GB of memory; `mem_limit` (or `docker run --memory 4g`) holds it to that.
 - The port is published on localhost only; put TLS in front, with a reverse proxy or Tailscale.
+- `TZ` sets the time zone the nightly jobs follow (`ELEA_NIGHTLY_AT`). The image holds the time zone database; without
+  `TZ` it runs in UTC. The log line `nightly jobs` at start-up names the zone in use.
 
 ## Configuration
 
@@ -73,7 +77,7 @@ The server reads its configuration from the environment and refuses to start whe
 | `ELEA_SECRET_KEY_FILE` | `<ELEA_DATA_DIR>/secret.key` | The key that encrypts stored secrets such as Immich API keys, created with mode `0600` when the first secret is stored. Without it they cannot be read. Kept outside the data directory, a copy of the data alone reveals no secret; back the key up separately then. |
 | `ELEA_MAX_UPLOAD_BYTES` | `53687091200` (50 GiB) | The largest file an upload may carry, in bytes. |
 | `ELEA_NIGHTLY_AT` | `03:00` | When the nightly jobs (database snapshot, scrub of the originals, Immich imports) run, as `HH:MM` in the server's time zone. |
-| `TZ` | system | The server's time zone, e.g. `Europe/Berlin`; without it the system's, in the Docker image UTC. |
+| `TZ` | system | The server's time zone, e.g. `Europe/Berlin`; without it the system's, in the Docker image UTC. An unknown zone is logged as a warning and UTC is used. |
 
 Directories are created when missing. Log verbosity follows `RUST_LOG` (default `info`).
 

@@ -40,6 +40,7 @@ RUN --mount=type=cache,id=elea-cargo-registry,target=/usr/local/cargo/registry,s
     && cp "target/$triple/release/elea-server" /elea-server
 
 FROM debian:trixie-slim
+# The server reads the zone TZ names from tzdata; without it every zone but UTC is unknown.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates ffmpeg libimage-exiftool-perl libvips-tools tzdata \
     && rm -rf /var/lib/apt/lists/*
