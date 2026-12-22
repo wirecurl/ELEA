@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 
+import { DevicesSection } from '@/components/account/devices-section'
 import { PasswordSection } from '@/components/account/password-section'
 import { SectionPage } from '@/components/section'
 import { meQuery } from '@/lib/api/endpoints'
@@ -16,6 +17,7 @@ function Account() {
   return (
     <SectionPage>
       <PasswordSection username={me.username} />
+      <DevicesSection />
     </SectionPage>
   )
 }

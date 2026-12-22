@@ -1,6 +1,7 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { formatDate, formatDateTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
 import { me, renderApp } from '@/test/app'
@@ -9,10 +10,20 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const phone = {
+  id: '01890a5d-ac96-774b-bcce-b302099a8101',
+  name: "Anna's iPhone",
+  platform: 'ios',
+  createdAt: '2026-11-02T08:00:00Z',
+  lastSeenAt: '2026-12-21T19:30:00Z',
+  current: false,
+}
+const laptop = { ...phone, id: '01890a5d-ac96-774b-bcce-b302099a8102', name: 'Work laptop', platform: 'linux' }
+
 type User = ReturnType<typeof renderApp>['user']
 
 async function openAccount(handlers: Parameters<typeof mockApi>[0] = {}) {
-  const calls = mockApi({ 'GET /api/me': () => json(200, me), ...handlers })
+  const calls = mockApi({ 'GET /api/me': () => json(200, me), 'GET /api/devices': () => json(200, []), ...handlers })
   const rendered = renderApp('/account')
   await screen.findByRole('heading', { level: 1, name: m.nav_account() })
   return { calls, ...rendered }
@@ -30,7 +41,7 @@ const passwords = {
 
 describe('account', () => {
   it('opens from the user menu', async () => {
-    mockApi({ 'GET /api/me': () => json(200, me) })
+    mockApi({ 'GET /api/me': () => json(200, me), 'GET /api/devices': () => json(200, []) })
     const { router, user } = renderApp('/')
     await user.click(await screen.findByRole('button', { name: m.user_menu_label() }))
     await user.click(await screen.findByRole('menuitem', { name: m.nav_account() }))
@@ -94,5 +105,112 @@ describe('changing the password', () => {
 
     expect(await screen.findByText(m.error_too_many_attempts())).toBeTruthy()
     expect(screen.getByLabelText(m.field_current_password()).getAttribute('aria-invalid')).toBe('false')
+  })
+})
+
+describe('devices', () => {
+  it('lists the signed-in apps with platform and times', async () => {
+    await openAccount({ 'GET /api/devices': () => json(200, [phone, { ...laptop, current: true }]) })
+
+    const section = screen.getByRole('region', { name: m.devices_title() })
+    const items = await within(section).findAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    const [first, second] = items
+    if (!first || !second) throw new Error('expected two devices')
+    expect(within(first).getByText(phone.name)).toBeTruthy()
+    expect(
+      within(first).getByText(
+        m.devices_last_seen({ platform: m.platform_ios(), date: formatDateTime(phone.lastSeenAt) }),
+        { exact: false },
+      ),
+    ).toBeTruthy()
+    expect(
+      within(first).getByText(m.devices_created({ date: formatDate(phone.createdAt) }), { exact: false }),
+    ).toBeTruthy()
+    expect(within(first).queryByText(m.devices_current())).toBeNull()
+    expect(within(second).getByText(m.platform_linux(), { exact: false })).toBeTruthy()
+    expect(within(second).getByText(m.devices_current())).toBeTruthy()
+  })
+
+  it('says when no app is signed in', async () => {
+    await openAccount()
+    expect(await screen.findByText(m.devices_empty_title())).toBeTruthy()
+  })
+
+  it('offers to try again when the list cannot be loaded', async () => {
+    let fail = true
+    const { user } = await openAccount({
+      'GET /api/devices': () => (fail ? new Response('<html></html>', { status: 200 }) : json(200, [phone])),
+    })
+
+    expect(await screen.findByText(m.error_invalid_response())).toBeTruthy()
+    fail = false
+    await user.click(screen.getByRole('button', { name: m.error_retry() }))
+
+    expect(await screen.findByText(phone.name)).toBeTruthy()
+  })
+
+  it('signs out a device after asking', async () => {
+    let devices = [phone, laptop]
+    const { calls, user } = await openAccount({
+      'GET /api/devices': () => json(200, devices),
+      [`DELETE /api/devices/${phone.id}`]: () => {
+        devices = [laptop]
+        return empty()
+      },
+    })
+
+    await user.click(await screen.findByRole('button', { name: m.devices_revoke_label({ name: phone.name }) }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText(m.devices_revoke_title({ name: phone.name }))).toBeTruthy()
+    await user.click(within(dialog).getByRole('button', { name: m.devices_revoke() }))
+
+    expect(await screen.findByText(m.devices_revoked({ name: phone.name }))).toBeTruthy()
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: m.devices_revoke_label({ name: phone.name }) })).toBeNull(),
+    )
+    expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(1)
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  })
+
+  it('leaves the device alone when the question is cancelled', async () => {
+    const { calls, user } = await openAccount({ 'GET /api/devices': () => json(200, [phone]) })
+
+    await user.click(await screen.findByRole('button', { name: m.devices_revoke_label({ name: phone.name }) }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.ui_cancel() }))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(calls.filter((call) => call.method === 'DELETE')).toEqual([])
+    expect(screen.getByText(phone.name)).toBeTruthy()
+  })
+
+  it('updates the list when the device was already signed out', async () => {
+    let devices = [phone]
+    const { user } = await openAccount({
+      'GET /api/devices': () => json(200, devices),
+      [`DELETE /api/devices/${phone.id}`]: () => {
+        devices = []
+        return apiError(404, 'device_not_found')
+      },
+    })
+
+    await user.click(await screen.findByRole('button', { name: m.devices_revoke_label({ name: phone.name }) }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.devices_revoke() }))
+
+    expect(await screen.findByText(m.error_device_not_found())).toBeTruthy()
+    expect(await screen.findByText(m.devices_empty_title())).toBeTruthy()
+  })
+
+  it('keeps the device and says why when signing it out fails', async () => {
+    const { user } = await openAccount({
+      'GET /api/devices': () => json(200, [phone]),
+      [`DELETE /api/devices/${phone.id}`]: () => Promise.reject(new TypeError('Failed to fetch')),
+    })
+
+    await user.click(await screen.findByRole('button', { name: m.devices_revoke_label({ name: phone.name }) }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.devices_revoke() }))
+
+    expect(await screen.findByText(m.error_network())).toBeTruthy()
+    expect(screen.getByText(phone.name)).toBeTruthy()
   })
 })

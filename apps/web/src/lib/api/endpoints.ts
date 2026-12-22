@@ -29,5 +29,12 @@ export const signOut = () => request('delete', '/api/auth/session')
 export const acceptInvitation = (token: string, body: InvitationAccept) =>
   request('post', '/api/invitations/{token}/accept', { params: { token }, body })
 
+export const devicesQuery = queryOptions({
+  queryKey: ['devices'],
+  queryFn: ({ signal }) => request('get', '/api/devices', { signal }),
+})
+
+export const revokeDevice = (id: string) => request('delete', '/api/devices/{id}', { params: { id } })
+
 /** Signs out the user's other web sessions; devices stay signed in. */
 export const changePassword = (body: PasswordChange) => request('post', '/api/me/password', { body })
