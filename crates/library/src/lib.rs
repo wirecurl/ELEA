@@ -18,7 +18,6 @@ mod sync;
 mod video;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Duration;
 
@@ -125,6 +124,30 @@ impl Events {
     }
 }
 
+/// Whether a refresh runs. One value for both questions, so that asking just as one ends is never missed.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Refreshing {
+    #[default]
+    No,
+    Yes,
+    /// Another was asked for meanwhile; it runs when this one is done, so no change is missed.
+    Again,
+}
+
+impl Refreshing {
+    /// Asks for a refresh; says whether the caller has to start it.
+    fn ask(&mut self) -> bool {
+        let starts = *self == Self::No;
+        *self = if starts { Self::Yes } else { Self::Again };
+        starts
+    }
+
+    /// Ends the refresh that runs; says whether another was asked for.
+    fn end(&mut self) -> bool {
+        std::mem::take(self) == Self::Again
+    }
+}
+
 struct Inner {
     runtime: Runtime,
     store: Store,
@@ -133,9 +156,7 @@ struct Inner {
     secrets: Box<dyn Secrets>,
     events: Events,
     session: RwLock<Option<Session>>,
-    refreshing: AtomicBool,
-    /// A refresh was asked for while one ran; it runs again when done, so no change is missed.
-    again: AtomicBool,
+    refreshing: Mutex<Refreshing>,
     /// Which libraries timelines show.
     filter: Mutex<LibraryFilter>,
     /// The codecs the app's player decodes, comma-separated as the Elea API names them.
@@ -190,8 +211,7 @@ impl Library {
             secrets,
             events: Events(RwLock::new(Some(events))),
             session: RwLock::new(session),
-            refreshing: AtomicBool::new(false),
-            again: AtomicBool::new(false),
+            refreshing: Mutex::default(),
             filter: Mutex::new(LibraryFilter::All),
             codecs: Mutex::new(DEFAULT_CODECS.to_owned()),
             follower: Mutex::new(None),
@@ -802,8 +822,7 @@ fn elea_details(asset: elea_protocol::Asset) -> AssetDetails {
 /// out. Asked while a refresh runs, it runs again afterwards.
 fn refresh(inner: &Arc<Inner>) {
     let Some(session) = inner.live_session() else { return };
-    if inner.refreshing.swap(true, Ordering::AcqRel) {
-        inner.again.store(true, Ordering::Release);
+    if !lock(&inner.refreshing).ask() {
         return;
     }
     let task = Arc::clone(inner);
@@ -836,7 +855,7 @@ fn refresh(inner: &Arc<Inner>) {
             }
         };
         let result = inner.noting(result);
-        inner.refreshing.store(false, Ordering::Release);
+        let again = lock(&inner.refreshing).end();
         match result {
             Ok(()) => {
                 inner.events.send(Event::Changed);
@@ -846,7 +865,7 @@ fn refresh(inner: &Arc<Inner>) {
             }
             Err(error) => inner.events.send(Event::RefreshFailed(error.kind(), error.to_string())),
         }
-        if inner.again.swap(false, Ordering::AcqRel) {
+        if again {
             refresh(&inner);
         }
     });
@@ -1092,7 +1111,21 @@ fn account_path(paths: &Paths) -> PathBuf {
 mod tests {
     use std::time::Duration;
 
+    use super::Refreshing;
     use crate::elea::testing::{MemorySecrets, open, paths};
+
+    #[test]
+    fn a_refresh_asked_for_while_one_runs_follows_it_once() {
+        let mut refreshing = Refreshing::default();
+        assert!(refreshing.ask());
+        assert!(!refreshing.ask());
+        assert!(!refreshing.ask());
+        assert!(refreshing.end());
+
+        assert!(refreshing.ask());
+        assert!(!refreshing.end());
+        assert!(refreshing.ask(), "one asked for after the end has to start");
+    }
 
     #[test]
     fn a_task_that_holds_the_library_last_closes_it() {
