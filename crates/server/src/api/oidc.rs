@@ -15,6 +15,7 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
+use super::me::last_sign_in_method;
 use super::{invitations, user_agent};
 use crate::auth::throttle::Key;
 use crate::auth::token::Token;
@@ -493,8 +494,8 @@ pub(super) async fn sign_in_methods(
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`oidc_identity_not_found`", body = ErrorBody),
-        (status = CONFLICT, description = "`last_sign_in_method`: the account could not sign in without it; set a \
-          password first", body = ErrorBody),
+        (status = CONFLICT, description = "`last_sign_in_method`: the account could not sign in without it, with \
+          no password, passkey or identity at another enabled provider", body = ErrorBody),
     )
 )]
 pub(super) async fn unlink(
@@ -506,14 +507,12 @@ pub(super) async fn unlink(
     state
         .store()
         .write(move |tx| {
-            if !db::oidc::is_linked(tx, user, id)? {
+            if !db::oidc::unlink(tx, user, id)? {
                 return Err(Error::not_found("oidc_identity_not_found"));
             }
-            let password = db::users::has_password(tx, user)?.ok_or_else(Error::unauthenticated)?;
-            if !password && db::oidc::other_identities(tx, user, id)? == 0 {
-                return Err(Error::conflict("last_sign_in_method", "the account could not sign in without it"));
+            if !db::users::can_sign_in(tx, user)? {
+                return Err(last_sign_in_method());
             }
-            db::oidc::unlink(tx, user, id)?;
             Ok(())
         })
         .await?;

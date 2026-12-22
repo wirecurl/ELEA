@@ -75,6 +75,18 @@ pub fn has_password(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<bool
         .optional()
 }
 
+/// Whether `user` can sign in: with a password, a passkey or an identity at an enabled provider.
+pub fn can_sign_in(conn: &Connection, user: Uuid) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM users WHERE id = ?1 AND password_hash IS NOT NULL) \
+         OR EXISTS (SELECT 1 FROM passkeys WHERE user_id = ?1) \
+         OR EXISTS (SELECT 1 FROM oidc_identities i JOIN oidc_providers p ON p.id = i.provider_id \
+           WHERE i.user_id = ?1 AND p.enabled = 1)",
+        [user.to_string()],
+        |row| row.get(0),
+    )
+}
+
 pub fn set_password_hash(conn: &Connection, id: Uuid, password_hash: &str) -> rusqlite::Result<()> {
     conn.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", (password_hash, id.to_string()))?;
     Ok(())

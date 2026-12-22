@@ -97,6 +97,11 @@ pub(super) async fn check_current_password(
     }
 }
 
+/// Refuses a change that would leave the account without a way to sign in; the transaction rolls it back.
+pub(super) fn last_sign_in_method() -> Error {
+    Error::conflict("last_sign_in_method", "the account could not sign in without it")
+}
+
 fn wrong_password() -> Error {
     Error::client(StatusCode::FORBIDDEN, "wrong_password", "the current password is wrong")
 }

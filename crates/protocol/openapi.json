@@ -4416,7 +4416,7 @@
             }
           },
           "409": {
-            "description": "`last_sign_in_method`: the account could not sign in without it; set a password first",
+            "description": "`last_sign_in_method`: the account could not sign in without it, with no password, passkey or identity at another enabled provider",
             "content": {
               "application/json": {
                 "schema": {
@@ -4776,6 +4776,16 @@
           },
           "404": {
             "description": "`passkey_not_found`: the user has no such passkey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`last_sign_in_method`: the account could not sign in without it, with no password, other passkey or identity at an enabled provider",
             "content": {
               "application/json": {
                 "schema": {

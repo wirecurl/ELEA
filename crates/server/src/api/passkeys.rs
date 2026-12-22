@@ -10,7 +10,7 @@ use elea_protocol::{
 use uuid::Uuid;
 use webauthn_rs::prelude::WebauthnError;
 
-use super::me::check_current_password;
+use super::me::{check_current_password, last_sign_in_method};
 use super::user_agent;
 use crate::auth::passkey::{self, MOST_PER_USER};
 use crate::auth::throttle::Key;
@@ -225,6 +225,8 @@ pub(super) async fn update(
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`passkey_not_found`: the user has no such passkey", body = ErrorBody),
+        (status = CONFLICT, description = "`last_sign_in_method`: the account could not sign in without it, with \
+          no password, other passkey or identity at an enabled provider", body = ErrorBody),
     )
 )]
 pub(super) async fn delete(
@@ -232,7 +234,16 @@ pub(super) async fn delete(
     auth: Auth,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, Error> {
-    let deleted = state.store().write(move |tx| Ok::<_, Error>(db::passkeys::delete(tx, id, auth.user)?)).await?;
+    let deleted = state
+        .store()
+        .write(move |tx| {
+            let deleted = db::passkeys::delete(tx, id, auth.user)?;
+            if deleted && !db::users::can_sign_in(tx, auth.user)? {
+                return Err(last_sign_in_method());
+            }
+            Ok(deleted)
+        })
+        .await?;
     if deleted { Ok(StatusCode::NO_CONTENT) } else { Err(not_found()) }
 }
 

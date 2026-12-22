@@ -6058,7 +6058,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `last_sign_in_method`: the account could not sign in without it; set a password first */
+            /** @description `last_sign_in_method`: the account could not sign in without it, with no password, passkey or identity at another enabled provider */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6347,6 +6347,15 @@ export interface operations {
             };
             /** @description `passkey_not_found`: the user has no such passkey */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `last_sign_in_method`: the account could not sign in without it, with no password, other passkey or identity at an enabled provider */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

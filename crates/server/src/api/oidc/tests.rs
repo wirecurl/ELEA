@@ -545,3 +545,29 @@ async fn a_failed_invitation_goes_back_to_the_filled_in_form_and_creates_nothing
     );
     assert_eq!(setup.app.query_i64("SELECT count(*) FROM oidc_identities", []).await, 1);
 }
+
+#[tokio::test]
+async fn a_passkey_is_a_way_to_sign_in_and_its_last_one_stays_too() {
+    let setup = setup().await;
+    link(&setup, &setup.anna, "anna-at-provider").await;
+    setup.app.sql("UPDATE users SET password_hash = NULL WHERE username = 'anna'", []).await;
+    setup
+        .app
+        .sql(
+            "INSERT INTO passkeys (id, user_id, credential_id, credential, name, created_at) \
+             VALUES ('0190c0de-0000-7000-8000-000000000001', ?1, x'01', '{}', 'Laptop', 0)",
+            [setup.anna.id.clone()],
+        )
+        .await;
+    let passkey = request(Method::DELETE, "/api/me/passkeys/0190c0de-0000-7000-8000-000000000001");
+
+    setup.app.sql("UPDATE oidc_providers SET enabled = 0", []).await;
+    let response = setup.app.send(passkey.session(&setup.anna).empty()).await;
+    assert_eq!((response.status, response.error()), (StatusCode::CONFLICT, "last_sign_in_method".to_owned()));
+    assert_eq!(setup.app.query_i64("SELECT count(*) FROM passkeys", []).await, 1, "rolled back");
+
+    setup.app.sql("UPDATE oidc_providers SET enabled = 1", []).await;
+    let uri = format!("/api/me/oidc-identities/{}", setup.id);
+    let response = setup.app.send(request(Method::DELETE, &uri).session(&setup.anna).empty()).await;
+    assert_eq!(response.status, StatusCode::NO_CONTENT, "{:?}", response.body);
+}

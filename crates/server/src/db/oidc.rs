@@ -126,7 +126,8 @@ pub fn sole_method_of(conn: &Connection, provider: Uuid) -> rusqlite::Result<u64
         "SELECT count(*) FROM oidc_identities i JOIN users u ON u.id = i.user_id \
          WHERE i.provider_id = ?1 AND u.password_hash IS NULL AND NOT EXISTS ( \
            SELECT 1 FROM oidc_identities o JOIN oidc_providers p ON p.id = o.provider_id \
-           WHERE o.user_id = i.user_id AND o.provider_id != ?1 AND p.enabled = 1)",
+           WHERE o.user_id = i.user_id AND o.provider_id != ?1 AND p.enabled = 1) \
+         AND NOT EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = i.user_id)",
         [provider.to_string()],
         |row| row.get(0),
     )?;
@@ -182,15 +183,4 @@ pub fn identities(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<OidcIde
             Ok(OidcIdentity { provider_id: uuid(row, 0)?, provider_name: row.get(1)?, linked_at: time(row, 2)? })
         })?
         .collect()
-}
-
-/// How many identities of `user` at enabled providers other than `except` there are.
-pub fn other_identities(conn: &Connection, user: Uuid, except: Uuid) -> rusqlite::Result<u64> {
-    let count = conn.query_row(
-        "SELECT count(*) FROM oidc_identities i JOIN oidc_providers p ON p.id = i.provider_id \
-         WHERE i.user_id = ?1 AND i.provider_id != ?2 AND p.enabled = 1",
-        (user.to_string(), except.to_string()),
-        |row| row.get(0),
-    )?;
-    unsigned(0, count)
 }

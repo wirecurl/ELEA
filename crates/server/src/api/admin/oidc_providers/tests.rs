@@ -212,8 +212,13 @@ async fn deleting_removes_identities_unless_an_account_would_be_locked_out() {
 
     assert_error(&delete(&app, &admin, &id).await, StatusCode::CONFLICT, "oidc_provider_in_use");
 
-    app.sql("UPDATE users SET password_hash = 'hash' WHERE id = ?1", [anna.id.clone()]).await;
-    assert_eq!(delete(&app, &admin, &id).await.status, StatusCode::NO_CONTENT);
+    app.sql(
+        "INSERT INTO passkeys (id, user_id, credential_id, credential, name, created_at) \
+         VALUES ('k', ?1, x'01', '{}', 'Laptop', 0)",
+        [anna.id.clone()],
+    )
+    .await;
+    assert_eq!(delete(&app, &admin, &id).await.status, StatusCode::NO_CONTENT, "a passkey signs in");
     assert_eq!(app.query_i64("SELECT count(*) FROM oidc_identities", []).await, 0);
     assert_error(&delete(&app, &admin, &id).await, StatusCode::NOT_FOUND, "oidc_provider_not_found");
 }
