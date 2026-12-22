@@ -196,7 +196,7 @@ async fn refuses_while_a_server_uses_the_data_directory() {
 #[tokio::test]
 async fn refuses_snapshots_that_are_not_complete_elea_databases() {
     let source = source().await;
-    let (root, data) = target(&source);
+    let (root, _) = target(&source);
     let snapshot = std::fs::read(&source.snapshot).expect("snapshot");
     let truncated = root.path().join("truncated.sqlite");
     std::fs::write(&truncated, &snapshot[..snapshot.len() / 2]).expect("truncated copy");
@@ -207,6 +207,8 @@ async fn refuses_snapshots_that_are_not_complete_elea_databases() {
     Connection::open(&empty).expect("empty").execute_batch("CREATE TABLE other (x)").expect("another database");
 
     for file in [truncated, text, empty, root.path().join("missing.sqlite")] {
+        // A directory of its own each time: a process forked by a parallel test briefly shares the last one's lock.
+        let (_target, data) = target(&source);
         let result = run(&file, &data);
         assert!(matches!(result, Err(RestoreError::Unreadable(_))), "{}: {result:?}", file.display());
         assert_eq!(files(&data), ["elea.lock"], "{}", file.display());

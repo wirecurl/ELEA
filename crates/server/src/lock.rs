@@ -53,6 +53,11 @@ mod tests {
         let held = lock(dir.path()).expect("lock");
         assert!(matches!(lock(dir.path()), Err(LockError::Held)));
         drop(held);
+        // A process forked by a parallel test shares the lock until it execs, so it may outlive the drop briefly.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while matches!(lock(dir.path()), Err(LockError::Held)) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         assert!(lock(dir.path()).is_ok());
     }
 
