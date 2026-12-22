@@ -60,6 +60,7 @@ export function ViewerSurface({
   info,
   footer,
   panel,
+  panelOpen = false,
   children,
 }: {
   label: string
@@ -91,8 +92,9 @@ export function ViewerSurface({
   info?: ReactNode
   /** Above the foot, such as the strip of a stack. */
   footer?: ReactNode
-  /** Beside the photo from md up, under it on phones. */
+  /** Over the photo at its side from md up, under it on phones, while `panelOpen`. */
   panel?: ReactNode
+  panelOpen?: boolean
   children: ReactNode
 }) {
   const reveal = useContext(RevealContext)
@@ -110,6 +112,7 @@ export function ViewerSurface({
   const groundLayer = useRef<HTMLDivElement>(null)
   const overlay = useRef<HTMLDivElement>(null)
   const panelLayer = useRef<HTMLDivElement>(null)
+  const panelShown = usePanel(panelLayer, panelOpen)
   const actionsSlot = useRef<HTMLDivElement>(null)
   const footerSlot = useRef<HTMLDivElement>(null)
   const box = useSize(stage, present)
@@ -239,6 +242,7 @@ export function ViewerSurface({
           onKeyDown={onKeyDown}
           onPointerMove={(event) => event.pointerType !== 'touch' && controls.report('move')}
           data-controls={controls.shown ? 'shown' : 'hidden'}
+          data-panel={panelOpen ? 'open' : undefined}
           className="group/viewer fixed inset-0 z-50 flex flex-col overflow-hidden text-foreground outline-none data-[controls=hidden]:cursor-none md:flex-row"
         >
           <Ground ref={groundLayer} image={ground} />
@@ -298,10 +302,11 @@ export function ViewerSurface({
                 {next && <Neighbour assetId={next} offset={1} />}
               </div>
             </div>
+            {/* From md up the info floats over the photo at its side; the controls keep clear of its width and insets. */}
             <div
               ref={overlay}
               onFocus={(event) => event.target.matches(':focus-visible') && controls.report('focus')}
-              className="pointer-events-none absolute inset-0 grid grid-cols-[auto_1fr_auto] grid-rows-[auto_1fr_auto_auto] gap-2 p-3 [grid-template-areas:'close_badges_info'_'previous_._next'_'footer_footer_footer'_'actions_actions_actions'] sm:grid-cols-[auto_1fr_auto_auto] sm:[grid-template-areas:'close_badges_actions_info'_'previous_._._next'_'footer_footer_footer_footer'_'._._._.']"
+              className="pointer-events-none absolute inset-0 grid grid-cols-[auto_1fr_auto] grid-rows-[auto_1fr_auto_auto] gap-2 p-3 md:group-data-[panel=open]/viewer:pr-86 lg:group-data-[panel=open]/viewer:pr-102 [grid-template-areas:'close_badges_info'_'previous_._next'_'footer_footer_footer'_'actions_actions_actions'] sm:grid-cols-[auto_1fr_auto_auto] sm:[grid-template-areas:'close_badges_actions_info'_'previous_._._next'_'footer_footer_footer_footer'_'._._._.']"
             >
               <div data-viewer-control className={`${CONTROL} flex [grid-area:close]`}>
                 <ToolbarButton label={m.ui_close()} onClick={() => void close()} className={GLASS}>
@@ -359,8 +364,11 @@ export function ViewerSurface({
               </div>
             </div>
           </div>
-          {panel && (
-            <div ref={panelLayer} className="flex max-h-[55%] min-h-0 shrink-0 flex-col md:max-h-none">
+          {panelShown && (
+            <div
+              ref={panelLayer}
+              className="flex max-h-[55%] min-h-0 shrink-0 flex-col md:pointer-events-none md:absolute md:inset-y-3 md:right-3 md:max-h-none md:w-80 lg:w-96"
+            >
               {panel}
             </div>
           )}
@@ -397,6 +405,38 @@ function Original({ url, wanted }: { url: string; wanted: boolean }) {
       className="absolute inset-0 size-full object-contain opacity-0 data-[shown]:opacity-100"
     />
   )
+}
+
+/**
+ * Whether the panel is there: while `open`, and once closed for as long as it takes to leave. It slides in from and
+ * out towards the side it is at, which is the foot on phones.
+ */
+function usePanel(layer: RefObject<HTMLElement | null>, open: boolean) {
+  const [there, setThere] = useState(open)
+  if (open && !there) setThere(true)
+  useLayoutEffect(() => {
+    const element = layer.current
+    if (!element) return
+    const motion = viewerMotion()
+    const away = getComputedStyle(element).position === 'absolute' ? 'translateX(2rem)' : 'translateY(2rem)'
+    const frames = [
+      { opacity: 0, transform: away },
+      { opacity: 1, transform: 'none' },
+    ]
+    const slide = element.animate(open ? frames : frames.toReversed(), {
+      duration: reducedMotion() ? 0 : motion.fade,
+      easing: motion.standard,
+      fill: open ? 'none' : 'forwards',
+    })
+    void slide.finished.then(
+      () => {
+        if (!open) setThere(false)
+      },
+      () => undefined,
+    )
+    return () => slide.cancel()
+  }, [layer, open])
+  return there
 }
 
 /** A neighbour beside the photo, out of sight until the photo slides. */

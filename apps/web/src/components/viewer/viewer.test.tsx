@@ -162,6 +162,74 @@ describe('viewer', () => {
     await waitFor(() => expect(screen.queryByRole('complementary', { name: m.viewer_info() })).toBeNull())
   })
 
+  describe('the info', () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    const slides = (layer: HTMLElement | null) =>
+      (layer?.getAnimations() ?? []).map((animation) => {
+        const effect = animation.effect
+        const frames = effect instanceof KeyframeEffect ? effect.getKeyframes() : []
+        return {
+          frames: frames.map(({ opacity, transform }) => ({ opacity, transform })),
+          duration: effect?.getTiming().duration,
+        }
+      })
+    const away = (transform: string) => ({ opacity: '0', transform })
+    const there = { opacity: '1', transform: 'none' }
+
+    it('comes up from the foot on phones and goes down again once it has left', async () => {
+      viewerApi()
+      const { user } = renderApp('/photos/c')
+      const viewer = await dialog()
+
+      await user.keyboard('i')
+      const layer = (await screen.findByRole('complementary', { name: m.viewer_info() })).parentElement
+      expect(slides(layer)).toEqual([{ frames: [away('translateY(2rem)'), there], duration: 200 }])
+      expect(viewer.getAttribute('data-panel')).toBe('open')
+
+      await user.keyboard('i')
+      expect(viewer.hasAttribute('data-panel')).toBe(false)
+      expect(slides(layer).at(-1)).toEqual({ frames: [there, away('translateY(2rem)')], duration: 200 })
+      expect(layer?.isConnected).toBe(true)
+      await waitFor(() => expect(layer?.isConnected).toBe(false))
+    })
+
+    it('floats in from the side over the photo on wider screens', async () => {
+      viewerApi()
+      const { user } = renderApp('/photos/c')
+      await dialog()
+      await user.keyboard('i')
+      const layer = (await screen.findByRole('complementary', { name: m.viewer_info() })).parentElement
+      // Where the stylesheet sets it from md up; happy-dom applies none.
+      layer?.style.setProperty('position', 'absolute')
+
+      await user.keyboard('i')
+      expect(slides(layer).at(-1)).toEqual({ frames: [there, away('translateX(2rem)')], duration: 200 })
+    })
+
+    it('comes and goes at once for those who asked for less motion', async () => {
+      vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        media: query,
+        onchange: null,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        dispatchEvent: () => false,
+      }))
+      viewerApi()
+      const { user } = renderApp('/photos/c')
+      await dialog()
+
+      await user.keyboard('i')
+      const layer = (await screen.findByRole('complementary', { name: m.viewer_info() })).parentElement
+      expect(slides(layer).map(({ duration }) => duration)).toEqual([0])
+      await user.keyboard('i')
+      await waitFor(() => expect(layer?.isConnected).toBe(false))
+    })
+  })
+
   it('closes with Escape to the timeline', async () => {
     viewerApi()
     const { router, user } = renderApp('/photos/b')
@@ -286,7 +354,7 @@ describe('opening and closing', () => {
     expect(firstFrame(frameOf(viewer))).toMatchObject({ opacity: '0' })
   })
 
-  it('fades the info out with the ground as it shrinks the photo into its tile', async () => {
+  it('fades the info out with the controls as it shrinks the photo into its tile', async () => {
     viewerApi()
     const { router, user } = renderApp('/')
     await waitFor(() => expect(document.querySelector('[data-asset-id="b"]')).toBeTruthy())
@@ -297,7 +365,14 @@ describe('opening and closing', () => {
     const info = await within(viewer).findByRole('complementary', { name: m.viewer_info() })
 
     await user.click(within(viewer).getAllByRole('button', { name: m.ui_close() })[0] ?? viewer)
-    await waitFor(() => expect(firstFrame(info.parentElement)).toMatchObject({ opacity: '0' }))
+    const leaving = (layer: Element | null) => {
+      const effect = layer?.getAnimations().at(-1)?.effect
+      return effect instanceof KeyframeEffect ? { frames: effect.getKeyframes(), timing: effect.getTiming() } : {}
+    }
+    await waitFor(() => expect(leaving(info.parentElement).frames).toMatchObject([{ opacity: '0' }]))
+    expect(leaving(info.parentElement).timing).toEqual(
+      leaving(viewer.querySelector('[data-viewer-control]')?.parentElement ?? null).timing,
+    )
     expect(firstFrame(frameOf(viewer))?.transform).toMatch(/^translate\(/)
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
   })

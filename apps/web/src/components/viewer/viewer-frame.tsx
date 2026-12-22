@@ -156,7 +156,8 @@ export function ViewerFrame({
         stacked.data &&
         stacked.data.assets.length > 1 && <StackStrip stack={stacked.data} assetId={assetId} onShow={onShow} />
       }
-      panel={infoOpen && <InfoPanel asset={asset.data} onClose={() => setInfoOpen(false)} />}
+      panel={<InfoPanel asset={asset.data} onClose={() => setInfoOpen(false)} />}
+      panelOpen={infoOpen}
     >
       {asset.isError ? (
         <div className="flex size-full items-center justify-center p-4">

@@ -13,7 +13,7 @@ export interface MovingParts {
   photo: RefObject<HTMLElement | null>
   ground: RefObject<HTMLElement | null>
   controls: RefObject<HTMLElement | null>
-  /** Beside the photo, such as the info; it goes with the ground. */
+  /** Beside the photo, such as the info; it goes with the controls. */
   panel: RefObject<HTMLElement | null>
 }
 
@@ -93,13 +93,14 @@ export function useTileMotion(
     const appearing = opening ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0 }]
     const started: (Animation | undefined)[] = [
       ground.current?.animate(appearing, { duration: motion.ground, easing: motion.standard, fill }),
-      panel.current?.animate(appearing, { duration: motion.ground, easing: motion.standard, fill }),
-      controls.current?.animate(appearing, {
-        duration: opening ? motion.fade : motion.leave,
-        delay: opening ? duration / 2 : 0,
-        easing: motion.standard,
-        fill,
-      }),
+      ...[controls.current, panel.current].map((layer) =>
+        layer?.animate(appearing, {
+          duration: opening ? motion.fade : motion.leave,
+          delay: opening ? duration / 2 : 0,
+          easing: motion.standard,
+          fill,
+        }),
+      ),
     ]
     if (morph) {
       const frames = morphFrames(morph.from, morph.to, morph.photo, opening ? easeOutQuint : easeOutQuart)
