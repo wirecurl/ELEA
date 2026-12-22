@@ -50,6 +50,7 @@ qt_add_qml_module(eleaui
         src/suggestions.cpp src/suggestions.h
         src/thumbnailloader.cpp src/thumbnailloader.h
         src/timelineitem.cpp src/timelineitem.h
+        src/typeface.cpp src/typeface.h
     QML_FILES
         qml/Main.qml
         qml/Shell.qml
@@ -96,6 +97,8 @@ qt_add_qml_module(eleaui
         icons/minus.svg icons/next.svg icons/pause.svg icons/people.svg icons/photos.svg icons/play.svg icons/plus.svg icons/previous.svg
         icons/sound.svg icons/sparkle.svg icons/trash.svg icons/video.svg
         icons/muted.svg icons/search.svg icons/export.svg icons/live.svg icons/bell.svg
+        fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf
+        fonts/FiraSans-Bold.ttf fonts/FiraSans-ExtraBold.ttf fonts/OFL.txt
 )
 qt_add_shaders(eleaui "shaders"
     PREFIX "/"

@@ -1,5 +1,6 @@
 #include "imageprovider.h"
 #include "photolibrary.h"
+#include "typeface.h"
 
 #include <QCommandLineParser>
 #include <QDir>
@@ -175,6 +176,7 @@ int main(int argc, char *argv[])
                                   !parser.isSet(readWriteOption));
     PhotoLibrary::setInstance(library.get());
 
+    useTypeface(u":/qt/qml/Elea/fonts"_s);
     QQuickStyle::setStyle(u"Basic"_s);
     QQmlApplicationEngine engine;
     engine.addImageProvider(u"asset"_s, new AssetImageProvider(*library));
