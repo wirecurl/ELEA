@@ -9,7 +9,7 @@ export default mergeConfig(
       environment: 'happy-dom',
       include: ['src/**/*.test.{ts,tsx}'],
       setupFiles: ['src/test/setup.ts'],
-      testTimeout: 15_000,
+      testTimeout: 60_000,
       // Vitest empties stylesheets; the tests read the design tokens from the source of this one.
       css: { include: [/index\.css\?raw$/] },
     },

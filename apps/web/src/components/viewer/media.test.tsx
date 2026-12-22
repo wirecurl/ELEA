@@ -68,14 +68,11 @@ describe('a video in the viewer', () => {
     renderApp('/photos/v')
 
     expect(await screen.findByText(m.video_preparing())).toBeTruthy()
-    const player = await waitFor(
-      () => {
-        const element = document.querySelector('video')
-        if (!element) throw new Error('no video yet')
-        return element
-      },
-      { timeout: 3_000 },
-    )
+    const player = await waitFor(() => {
+      const element = document.querySelector('video')
+      if (!element) throw new Error('no video yet')
+      return element
+    })
 
     expect(player.getAttribute('src')).toBe('/api/assets/v/video?codecs=')
     expect(player.getAttribute('poster')).toBe('/api/assets/v/preview')

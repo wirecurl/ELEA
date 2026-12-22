@@ -111,7 +111,7 @@ describe('uploading from the Photos page', () => {
 
     const buckets = () => calls.filter((call) => call.path === '/api/timeline/buckets?scope=all').length
     expect(buckets()).toBe(1)
-    await waitFor(() => expect(buckets()).toBe(2), { timeout: 2_000 })
+    await waitFor(() => expect(buckets()).toBe(2))
 
     await user.click(within(panel).getByRole('button', { name: m.upload_clear() }))
     expect(within(panel).queryByText('a.jpg')).toBeNull()

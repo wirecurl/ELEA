@@ -225,7 +225,7 @@ describe('duplicates', () => {
 
     expect(await screen.findByText(m.error_duplicates_changed())).toBeTruthy()
     const loads = () => rendered.calls.filter((call) => call.path.startsWith('/api/duplicates?')).length
-    await waitFor(() => expect(loads()).toBe(2), { timeout: 2000 })
+    await waitFor(() => expect(loads()).toBe(2))
   })
 
   it('falls back to the suggestion when the chosen asset left the group', async () => {

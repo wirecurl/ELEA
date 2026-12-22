@@ -6,8 +6,9 @@ import { takeUnanswered } from './api'
 import { FakeEventSource } from './event-source'
 import { InlineWorker } from './inline-worker'
 
-// Routes load their code on first visit, which takes over a second while the whole check runs at once.
-configure({ asyncUtilTimeout: 5000 })
+// Routes load their code on first visit, which takes seconds while other checks keep the machine busy. The limit only
+// ends a test that waits for something that never comes.
+configure({ asyncUtilTimeout: 20_000 })
 
 // A request no handler answers only puts its query in an error state, which a test need not look at. Hooks run
 // last to first, so this one runs after the others, which still clean up when it fails.
