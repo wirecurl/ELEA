@@ -63,7 +63,18 @@ internal fun Modifier.photoGestures(
             )
         }
 
-private enum class Move { UNDECIDED, PINCH, PAN, PULL, NOT_OURS }
+private enum class Move {
+    UNDECIDED,
+    PINCH,
+    PAN,
+    PULL,
+
+    /** Upwards, which does nothing and must not end as a tap. */
+    UP,
+
+    /** To the side, which turns to the next photo. */
+    NOT_OURS,
+}
 
 private suspend fun PointerInputScope.detectMoves(
     state: ViewerState,
@@ -88,6 +99,7 @@ private suspend fun PointerInputScope.detectMoves(
                 when {
                     !state.zoom.isFit -> Move.PAN
                     distance.y > abs(distance.x) -> Move.PULL
+                    -distance.y > abs(distance.x) -> Move.UP
                     else -> Move.NOT_OURS
                 }
             // The photo begins to move from where it is, not with a jump.
@@ -103,7 +115,7 @@ private suspend fun PointerInputScope.detectMoves(
                 state.pullTo(Pull.of(distance, size.height.toFloat()))
             }
 
-            Move.UNDECIDED, Move.NOT_OURS -> {}
+            Move.UNDECIDED, Move.UP, Move.NOT_OURS -> {}
         }
         if (move != Move.UNDECIDED && move != Move.NOT_OURS) {
             event.changes.firstOrNull { it.pressed }?.let(speed::addPointerInputChange)

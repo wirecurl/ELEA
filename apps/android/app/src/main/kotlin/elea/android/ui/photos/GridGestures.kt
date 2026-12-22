@@ -5,7 +5,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
@@ -15,7 +14,9 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -64,7 +65,7 @@ internal class TileGestures(
             val down = awaitFirstDown()
             val up =
                 try {
-                    withTimeout(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
+                    withTimeout(viewConfiguration.longPressTimeoutMillis) { awaitUpInPlace(down) }
                 } catch (_: PointerEventTimeoutCancellationException) {
                     longPress(down.id, down.position)
                     return@awaitEachGesture
@@ -73,6 +74,21 @@ internal class TileGestures(
                 up.consume()
                 tap(up.position)
             }
+        }
+    }
+
+    /**
+     * The end of a tap; null when the finger slid or something else took it. The grid takes only what goes up or down,
+     * so a slide to the side has to end here.
+     */
+    private suspend fun AwaitPointerEventScope.awaitUpInPlace(down: PointerInputChange): PointerInputChange? {
+        while (true) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return null
+            val slid = (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+            if (slid || change.isConsumed) return null
+            if (change.changedToUp()) return change
+            // The scrolling around the grid takes a move only after the grid has seen it.
+            if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) return null
         }
     }
 
