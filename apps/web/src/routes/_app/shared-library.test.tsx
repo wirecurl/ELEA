@@ -6,7 +6,7 @@ import type { ContributionRule, Library, SharedLibraryInvitation } from '@/lib/a
 import { formatDate, formatDay } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
-import { me, renderApp } from '@/test/app'
+import { me, renderApp, shellApi } from '@/test/app'
 import { ben, personal, shared } from '@/test/timeline'
 
 afterEach(() => {
@@ -46,13 +46,21 @@ function changing(before: unknown, after: unknown) {
   }
 }
 
+/** What the account page asks for besides the shared library, for a user who has set nothing up. */
+const accountPage = {
+  'GET /api/server': () => json(200, { version: '0.1.0', needsSetup: false, passkeys: false }),
+  'GET /api/devices': () => json(200, []),
+  'GET /api/me/notice-settings': () => json(200, { trashed: true }),
+  'GET /api/me/sign-in-methods': () => json(200, { password: true, identities: [] }),
+  'GET /api/auth/oidc/providers': () => json(200, []),
+}
+
 async function openAccount(handlers: Handlers = {}) {
   const calls = mockApi({
     'GET /api/me': () => json(200, me),
-    'GET /api/devices': () => json(200, []),
-    'GET /api/me/notice-settings': () => json(200, { trashed: true }),
+    ...accountPage,
     'GET /api/libraries': () => json(200, [personal, shared]),
-    'GET /api/libraries/shared/invitations': () => json(200, []),
+    ...shellApi(),
     'GET /api/users': () => json(200, [self, ben, carla, dora]),
     'GET /api/me/contribution-rules': () => json(200, { rules: [] }),
     ...handlers,
@@ -159,8 +167,7 @@ describe('the invitation notice', () => {
       'GET /api/me': () => json(200, me),
       'GET /api/libraries': () => json(200, [personal]),
       'GET /api/libraries/shared/invitations': () => json(200, [received]),
-      'GET /api/devices': () => json(200, []),
-      'GET /api/me/notice-settings': () => json(200, { trashed: true }),
+      ...accountPage,
       ...albums,
     })
     const { router, user } = renderApp('/albums')
@@ -179,6 +186,7 @@ describe('the invitation notice', () => {
     const calls = mockApi({
       'GET /api/me': () => json(200, me),
       'GET /api/libraries': () => json(200, [personal, shared]),
+      ...shellApi(),
       ...albums,
     })
     renderApp('/albums')

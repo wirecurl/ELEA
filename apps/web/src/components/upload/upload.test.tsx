@@ -5,7 +5,7 @@ import { formatBytes } from '@/lib/format'
 import { uploads } from '@/lib/upload'
 import { m } from '@/paraglide/messages'
 import { json, mockApi } from '@/test/api'
-import { me, renderApp } from '@/test/app'
+import { me, renderApp, shellApi } from '@/test/app'
 import { personal, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
@@ -53,15 +53,14 @@ function stubUploads(answers: Record<string, { status: number; body: unknown }>)
   return requests
 }
 
-function photosApi() {
+function photosApi(handlers: Parameters<typeof mockApi>[0] = {}) {
   return mockApi({
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
-    'GET /api/libraries/shared/invitations': () => json(200, []),
+    ...shellApi(),
     'GET /api/timeline/buckets?scope=all': () => json(200, []),
-    'GET /api/devices': () => json(200, []),
-    'GET /api/me/notice-settings': () => json(200, { trashed: true }),
     'POST /api/uploads/check': () => json(200, { items: [{ localId: 'web', role: 'photo', found: null }] }),
+    ...handlers,
   })
 }
 
@@ -247,7 +246,13 @@ describe('uploading from the Photos page', () => {
   })
 
   it('offers no upload button on pages that take none', async () => {
-    photosApi()
+    photosApi({
+      'GET /api/server': () => json(200, { version: '0.1.0', needsSetup: false, passkeys: false }),
+      'GET /api/devices': () => json(200, []),
+      'GET /api/me/notice-settings': () => json(200, { trashed: true }),
+      'GET /api/me/sign-in-methods': () => json(200, { password: true, identities: [] }),
+      'GET /api/auth/oidc/providers': () => json(200, []),
+    })
     renderApp('/account')
     await screen.findByRole('heading', { name: m.nav_account() })
     expect(screen.queryByRole('button', { name: m.upload_add() })).toBeNull()
