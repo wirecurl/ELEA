@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/immich", "crates/library", "crates/media", "crates/protocol", "crates/server"]
+members = ["crates/bridge", "crates/immich", "crates/library", "crates/media", "crates/protocol", "crates/server"]
 
 [workspace.package]
 edition = "2024"
@@ -12,6 +12,8 @@ argon2 = "0.6"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
 base64ct = { version = "1.8", features = ["alloc"] }
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
+cxx = "1.0"
+cxx-build = "1.0"
 elea-immich = { path = "crates/immich" }
 elea-library = { path = "crates/library" }
 elea-media = { path = "crates/media" }

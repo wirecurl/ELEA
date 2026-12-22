@@ -1,0 +1,27 @@
+[package]
+name = "elea-bridge"
+version = "0.1.0"
+description = "C++ bindings of the desktop app's local library for the Qt app"
+license = "GPL-3.0-only"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+cxx.workspace = true
+elea-library.workspace = true
+
+[build-dependencies]
+cxx-build.workspace = true
+
+[lints.rust]
+# The cxx bridge expands to unsafe glue, and the event sink is shared across threads.
+unsafe_code = "allow"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
