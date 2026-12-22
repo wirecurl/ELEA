@@ -87,10 +87,11 @@ private val LowWindow = 480.dp
  * A page whose [content] runs edge to edge under a big title, which scrolls away with it, and a compact bar of glass,
  * which takes over from there. The content gets what the title and the bars cover as padding: a list takes it as its
  * content padding, other content as it needs. With [onBack] the page lies above another one, and its bar stays; in a
- * low window it holds the title from the start. A [header] belongs to the title and scrolls away with it.
+ * low window, or when the page is [compact], it holds the title from the start. A [header] belongs to the title and
+ * scrolls away with it.
  *
- * Once the content is scrolled, the bar says what is [inView]: in place of the title on the page of a tab, which the tab
- * bar names already, and below it on any other.
+ * Once the content is scrolled, the bar says what is [inView]: in place of the title on the page of a tab, which the
+ * tab bar names already, and below it on any other.
  */
 @Composable
 fun Page(
@@ -100,6 +101,7 @@ fun Page(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     inView: () -> String? = { null },
+    compact: Boolean = false,
     header: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
@@ -108,7 +110,7 @@ fun Page(
             LocalWindowInfo.current.containerSize.height
                 .toDp()
         }
-    val titleInBar = onBack != null && height < LowWindow
+    val titleInBar = onBack != null && (compact || height < LowWindow)
     Box(modifier.fillMaxSize()) {
         Scaffold(
             Modifier.glassSource(),

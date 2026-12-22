@@ -74,6 +74,13 @@ internal class Labels(
             .build()
             .getDisplayCountry(locale)
 
+    /** Up to three names, and how many more there are. */
+    fun names(all: List<String>): String {
+        val more = all.size - NAMES
+        val shown = if (more > 0) all.take(NAMES) + count(R.plurals.timeline_more_places, more) else all
+        return ListFormatter.getInstance(locale).format(shown)
+    }
+
     /** Sorts texts as the user's language does. */
     fun sorting(): Collator = Collator.getInstance(locale)
 
@@ -126,6 +133,9 @@ internal class Labels(
             if (timeline.isFavourite(index)) resources.getString(R.string.tile_favourite) else null,
         ).joinToString()
 }
+
+/** How many names a list says before it only counts. */
+private const val NAMES = 3
 
 @Composable
 internal fun rememberLabels(): Labels {

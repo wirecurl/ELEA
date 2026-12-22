@@ -1,22 +1,18 @@
 package elea.android.ui.places
 
-import elea.store.Cover
-import elea.store.Place
-import elea.store.PlaceSummary
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.text.Collator
 import java.util.Locale
 
-internal fun placeAt(
-    id: Long,
-    latitude: Double,
-    longitude: Double,
-    count: Int = 1,
-    country: String = "DE",
-) = PlaceSummary(id, Place("City $id", null, country), latitude, longitude, count, Cover(id, null))
-
 class PlacesTest {
+    @Test
+    fun `opens with the map unless the list was chosen`() {
+        assertEquals(PlacesLayout.MAP, PlacesLayout.of(null))
+        assertEquals(PlacesLayout.MAP, PlacesLayout.of("globe"))
+        PlacesLayout.entries.forEach { assertEquals(it, PlacesLayout.of(it.key)) }
+    }
+
     @Test
     fun `countries come by their name, and their places in the order they had`() {
         val names = mapOf("AT" to "Österreich", "DE" to "Deutschland", "PT" to "Portugal")

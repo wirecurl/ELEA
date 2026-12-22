@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -22,7 +24,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +40,7 @@ import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -49,12 +54,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.Nav
 import elea.android.ui.PlaceRoute
+import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.GroupRow
 import elea.android.ui.components.Page
+import elea.android.ui.components.PageScroll
 import elea.android.ui.components.Readable
 import elea.android.ui.components.pageScroll
 import elea.android.ui.components.rowGroup
@@ -64,6 +72,7 @@ import elea.android.ui.photos.Empty
 import elea.android.ui.photos.ImageLoader
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.PhotosPage
+import elea.android.ui.photos.Pill
 import elea.android.ui.photos.Statement
 import elea.android.ui.photos.rememberLabels
 import elea.android.ui.photos.rememberPhotos
@@ -73,6 +82,7 @@ import elea.android.ui.photos.wantCovers
 import elea.store.Library
 import elea.store.Place
 import elea.store.PlaceSummary
+import elea.store.Problem
 import elea.store.Scope
 import elea.store.TimelineView
 import kotlinx.coroutines.CoroutineScope
@@ -81,7 +91,25 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-/** What outlasts a rotation of the page: the covers in memory. */
+/** How the page shows the places; [key] is what is stored. */
+internal enum class PlacesLayout(
+    val key: String,
+) {
+    MAP("map"),
+    LIST("list"),
+    ;
+
+    val other: PlacesLayout get() = if (this == MAP) LIST else MAP
+
+    companion object {
+        /** The stored choice, or the map when there is none that is known. */
+        fun of(key: String?): PlacesLayout = entries.firstOrNull { it.key == key } ?: MAP
+    }
+}
+
+private const val LAYOUT = "layout"
+
+/** What outlasts a rotation of the page: the covers and the tiles in memory. */
 @Stable
 private class PlacesImages(
     context: Context,
@@ -89,6 +117,12 @@ private class PlacesImages(
 ) : RetainObserver {
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val covers: ImageLoader<Bitmap> = thumbnails(context, library, work, most = 64L shl 20)
+    val tiles = Tiles(work, library)
+
+    fun retry() {
+        covers.retry()
+        tiles.retry()
+    }
 
     override fun onRetained() = Unit
 
@@ -103,18 +137,21 @@ private class PlacesImages(
 
 private val NoPlaces = Absence(R.drawable.lucide_map_pin, R.string.places_empty_title, R.string.places_empty_text)
 
-/** The places where photos and videos were taken. */
+/** The places where photos and videos were taken, on a map or in a list. */
 @Composable
 internal fun PlacesPage(
     library: Library,
     nav: Nav,
 ) {
     val context = LocalContext.current.applicationContext
+    val preferences = remember(context) { context.getSharedPreferences("places", Context.MODE_PRIVATE) }
+    var layout by remember(preferences) { mutableStateOf(PlacesLayout.of(preferences.getString(LAYOUT, null))) }
     var scope by rememberSaveable { mutableStateOf(Scope.ALL) }
     val shared by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
     val places by remember(library, scope) { library.places(scope) }.collectAsStateWithLifecycle(null)
     val status by library.status.collectAsStateWithLifecycle()
     val images = retain(library) { PlacesImages(context, library) }
+    val map = rememberSaveable(scope, saver = MapState.Saver) { MapState() }
     val list = rememberLazyListState()
     val empty = rememberScrollState()
     val labels = rememberLabels()
@@ -123,15 +160,31 @@ internal fun PlacesPage(
         val place = summary.place
         nav.open(PlaceRoute(summary.id, scope.key, place.city, place.region, place.countryCode))
     }
-    LaunchedEffect(images, status.problem) { if (status.problem == null) images.covers.retry() }
+    LaunchedEffect(images, status.problem) { if (status.problem == null) images.retry() }
 
     val shown = places
+    val onMap = layout == PlacesLayout.MAP && !shown.isNullOrEmpty()
     val scroll =
-        remember(shown.isNullOrEmpty()) { if (shown.isNullOrEmpty()) empty.pageScroll() else list.pageScroll() }
+        remember(onMap, shown.isNullOrEmpty()) {
+            when {
+                onMap -> PageScroll { 0 }
+                shown.isNullOrEmpty() -> empty.pageScroll()
+                else -> list.pageScroll()
+            }
+        }
     Page(
         stringResource(R.string.places),
         scroll,
         onBack = nav::back,
+        compact = onMap,
+        actions = {
+            if (!shown.isNullOrEmpty()) {
+                LayoutButton(layout.other) {
+                    layout = layout.other
+                    preferences.edit { putString(LAYOUT, layout.key) }
+                }
+            }
+        },
         header = { if (shared || scope != Scope.ALL) ScopeChips(scope) { scope = it } },
     ) { covered ->
         when {
@@ -142,10 +195,37 @@ internal fun PlacesPage(
                 Empty(NoPlaces, status, empty, covered) { work.launch { library.refresh() } }
             }
 
+            onMap -> {
+                map.places = shown
+                Box(Modifier.fillMaxSize().padding(top = covered.calculateTopPadding())) {
+                    PlacesMap(map, images.tiles, images.covers, labels, open, Modifier.fillMaxSize())
+                    MapFoot(
+                        images.tiles.problem ?: MapProblem.OFFLINE.takeIf { status.problem == Problem.OFFLINE },
+                        onRetry = {
+                            images.retry()
+                            work.launch { library.refresh() }
+                        },
+                        Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+
             else -> {
                 PlacesList(shown, images.covers, labels, list, covered, open)
             }
         }
+    }
+}
+
+/** Changes to the other way to show the places. */
+@Composable
+private fun LayoutButton(
+    to: PlacesLayout,
+    onClick: () -> Unit,
+) = IconButton(onClick) {
+    when (to) {
+        PlacesLayout.MAP -> EleaIcon(R.drawable.lucide_map, stringResource(R.string.places_show_map))
+        PlacesLayout.LIST -> EleaIcon(R.drawable.lucide_list, stringResource(R.string.places_show_list))
     }
 }
 
@@ -172,6 +252,41 @@ private fun ScopeChips(
     ) {
         Scope.entries.forEach {
             FilterChip(it == current, { onChange(it) }, label = { Text(stringResource(it.label)) })
+        }
+    }
+}
+
+/** What the map has to say at its bottom: what is wrong with it, and whose it is. */
+@Composable
+private fun MapFoot(
+    problem: MapProblem?,
+    onRetry: () -> Unit,
+    modifier: Modifier,
+) {
+    val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+    Column(
+        modifier.windowInsetsPadding(insets).padding(12.dp),
+        Arrangement.spacedBy(12.dp),
+        Alignment.CenterHorizontally,
+    ) {
+        val text =
+            when (problem) {
+                MapProblem.OFFLINE -> stringResource(R.string.places_map_offline)
+                MapProblem.UNAVAILABLE -> stringResource(R.string.places_map_unavailable)
+                null -> null
+            }
+        Pill(text, fails = true, onRetry = onRetry)
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
+        ) {
+            Credits(
+                listOf(
+                    Credit(null, stringResource(R.string.places_map_osm), "https://www.openstreetmap.org/copyright"),
+                    Credit(stringResource(R.string.places_credit), "GeoNames", "https://www.geonames.org/"),
+                ),
+                Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
         }
     }
 }
