@@ -15,8 +15,11 @@ mod netpbm;
 mod phash;
 mod process;
 mod render;
+mod video;
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub use capture_time::{CaptureTime, CaptureTimeSource};
 pub use error::{Error, Tool};
@@ -24,8 +27,11 @@ pub use limits::Limits;
 pub use metadata::{Gps, MediaKind, Metadata, Orientation, Parsed, VideoFields, parse};
 pub use phash::PerceptualHash;
 pub use render::{Rendered, Renditions};
+pub use video::{AudioCodec, Container, Hdr, Playback, Probe, VideoCodec, needs_transcode};
 
 use crate::exiftool::ExifTool;
+
+const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Where the tools are. By default their names, looked up on `PATH`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,5 +76,17 @@ impl Media {
         let raw = self.exiftool.read(&path).await?;
         let parsed = parse(&raw)?;
         Ok(Metadata { raw, parsed })
+    }
+
+    /// Probes a video's streams with ffprobe.
+    pub async fn probe(&self, path: &Path) -> Result<Probe, Error> {
+        let path = files::regular_file(path).await?;
+        let args: Vec<OsString> = ["-v", "error", "-print_format", "json", "-show_format", "-show_streams"]
+            .into_iter()
+            .map(OsString::from)
+            .chain([files::ffmpeg_file(&path)])
+            .collect();
+        let json = process::run(Tool::Ffprobe, &self.tools.ffprobe, &args, &[], PROBE_TIMEOUT).await?;
+        video::parse_probe(&json)
     }
 }

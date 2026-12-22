@@ -6,7 +6,10 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use elea_media::{CaptureTimeSource, Error, Limits, Media, MediaKind, Orientation, Renditions, Tool, Tools};
+use elea_media::{
+    AudioCodec, CaptureTimeSource, Container, Error, Hdr, Limits, Media, MediaKind, Orientation, Playback, Renditions,
+    Tool, Tools, VideoCodec, needs_transcode,
+};
 use jiff::civil::date;
 use jiff::tz::Offset;
 use tempfile::TempDir;
@@ -40,6 +43,15 @@ fn write_tags(path: &Path, tags: &[&str]) {
             .chain(tags.iter().map(OsStr::new))
             .chain([path.as_os_str()]),
     );
+}
+
+fn video(dir: &Path, name: &str, codec_args: &[&str]) -> PathBuf {
+    let path = dir.join(name);
+    let mut args = vec!["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30"];
+    args.extend(["-f", "lavfi", "-i", "sine=frequency=440", "-t", "2"]);
+    args.extend(codec_args);
+    tool("ffmpeg", args.iter().map(OsStr::new).chain([path.as_os_str()]));
+    path
 }
 
 struct Out {
@@ -227,6 +239,77 @@ async fn hostile_file_names_stay_file_names() {
     std::fs::rename(&hostile, &unloadable).expect("renamed");
     let result = media.render_image(&unloadable, &metadata, out.renditions()).await;
     assert!(matches!(result, Err(Error::UnsafePath { .. })), "{result:?}");
+
+    let clip = video(dir.path(), "clip.mp4", &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
+    let hostile_clip = dir.path().join("-i concat:a.mp4 [1]");
+    std::fs::rename(&clip, &hostile_clip).expect("renamed");
+    let probe = media.probe(&hostile_clip).await.expect("probes");
+    let out = Out::new();
+    media.render_video(&hostile_clip, &probe, out.renditions()).await.expect("renders");
+}
+
+#[tokio::test]
+async fn a_rotated_video_is_probed_rendered_and_transcoded() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = video(dir.path(), "rotated.mp4", &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
+    write_tags(&path, &["-Rotation=90"]);
+    let media = media();
+
+    let metadata = media.read(&path).await.expect("readable");
+    assert_eq!((metadata.parsed.kind, metadata.parsed.orientation), (MediaKind::Video, Orientation::Rotate90));
+    assert_eq!((metadata.parsed.width, metadata.parsed.height), (Some(240), Some(320)));
+    let fields = metadata.parsed.video.expect("video fields");
+    assert_eq!(fields.codec.as_deref(), Some("avc1"));
+    assert!(fields.duration.is_some_and(|duration| duration.as_secs_f64() > 1.9));
+
+    let probe = media.probe(&path).await.expect("probes");
+    assert_eq!((probe.width, probe.height, probe.rotation), (240, 320, 90));
+    assert_eq!(
+        (&probe.video_codec, &probe.audio_codec, &probe.container),
+        (&VideoCodec::H264, &Some(AudioCodec::Aac), &Container::Mp4)
+    );
+    let browser = Playback { video: vec![VideoCodec::H264], audio: vec![AudioCodec::Aac] };
+    assert!(!needs_transcode(&probe, &browser));
+
+    let out = Out::new();
+    media.render_video(&path, &probe, out.renditions()).await.expect("renders");
+    assert_eq!(size(&media, &out.preview).await, (Some(240), Some(320)));
+    assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
+
+    let transcode = dir.path().join("transcode.mp4");
+    media.transcode(&path, &probe, &transcode).await.expect("transcodes");
+    let result = media.probe(&transcode).await.expect("probes");
+    assert_eq!((result.width, result.height, result.rotation), (240, 320, 0));
+    assert_eq!((&result.video_codec, &result.audio_codec), (&VideoCodec::H264, &Some(AudioCodec::Aac)));
+}
+
+#[tokio::test]
+async fn an_hdr_video_is_tone_mapped() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = video(
+        dir.path(),
+        "hdr.mov",
+        &[
+            "-c:v",
+            "libx265",
+            "-pix_fmt",
+            "yuv420p10le",
+            "-x265-params",
+            "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc",
+            "-c:a",
+            "aac",
+        ],
+    );
+    let media = media();
+    let probe = media.probe(&path).await.expect("probes");
+    assert_eq!((probe.hdr, &probe.video_codec), (Some(Hdr::Hlg), &VideoCodec::Hevc));
+    assert!(needs_transcode(&probe, &Playback { video: vec![VideoCodec::H264], audio: vec![AudioCodec::Aac] }));
+    let out = Out::new();
+    media.render_video(&path, &probe, out.renditions()).await.expect("renders");
+    let transcode = dir.path().join("transcode.mp4");
+    media.transcode(&path, &probe, &transcode).await.expect("transcodes");
+    let result = media.probe(&transcode).await.expect("probes");
+    assert_eq!((result.hdr, &result.video_codec), (None, &VideoCodec::H264));
 }
 
 #[tokio::test]
@@ -289,6 +372,7 @@ async fn files_that_are_not_media_fail_with_typed_errors() {
         .collect();
     std::fs::write(&noise, bytes).expect("writable");
     assert!(matches!(media.read(&noise).await, Err(Error::Unreadable { .. })));
+    assert!(matches!(media.probe(&noise).await, Err(Error::Failed { tool: Tool::Ffprobe, .. })));
 
     let missing = dir.path().join("missing.jpg");
     assert!(
@@ -297,6 +381,11 @@ async fn files_that_are_not_media_fail_with_typed_errors() {
     assert!(matches!(media.read(dir.path()).await, Err(Error::NotAFile { .. })));
 
     let still = picture(dir.path(), "still.jpg", 64, 64);
+    assert!(matches!(media.probe(&still).await, Ok(probe) if probe.video_codec == VideoCodec::Other("mjpeg".into())));
+    let audio = dir.path().join("tone.m4a");
+    let args = ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "1", "-c:a", "aac"];
+    tool("ffmpeg", args.iter().map(OsStr::new).chain([audio.as_os_str()]));
+    assert!(matches!(media.probe(&audio).await, Err(Error::NoVideoStream)));
     // The process survives failures and keeps answering.
     assert!(media.read(&still).await.is_ok());
 }
@@ -305,11 +394,24 @@ async fn files_that_are_not_media_fail_with_typed_errors() {
 async fn missing_tools_are_reported_by_name() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let picture = picture(dir.path(), "picture.jpg", 64, 64);
+    let clip = video(dir.path(), "clip.mp4", &["-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+    let present = media();
+    let metadata = present.read(&picture).await.expect("readable");
+    let probe = present.probe(&clip).await.expect("probes");
+
     let nowhere = dir.path().join("nowhere");
-    let absent = Media::new(Tools { exiftool: nowhere.clone(), vips: nowhere, ..Tools::default() }, media().limits());
-    assert!(matches!(absent.read(&picture).await, Err(Error::ToolMissing { tool: Tool::ExifTool, .. })));
+    let absent = Media::new(
+        Tools { exiftool: nowhere.clone(), vips: nowhere.clone(), ffmpeg: nowhere.clone(), ffprobe: nowhere },
+        present.limits(),
+    );
+    let missing = |result: Result<_, Error>| match result {
+        Err(Error::ToolMissing { tool, .. }) => Some(tool),
+        _ => None,
+    };
+    assert_eq!(missing(absent.read(&picture).await.map(drop)), Some(Tool::ExifTool));
+    assert_eq!(missing(absent.probe(&clip).await.map(drop)), Some(Tool::Ffprobe));
     let out = Out::new();
-    let metadata = media().read(&picture).await.expect("readable");
-    let result = absent.render_image(&picture, &metadata, out.renditions()).await;
-    assert!(matches!(result, Err(Error::ToolMissing { tool: Tool::Vips, .. })));
+    assert_eq!(missing(absent.render_image(&picture, &metadata, out.renditions()).await.map(drop)), Some(Tool::Vips));
+    let transcode = dir.path().join("transcode.mp4");
+    assert_eq!(missing(absent.transcode(&clip, &probe, &transcode).await), Some(Tool::Ffmpeg));
 }

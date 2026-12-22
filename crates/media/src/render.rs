@@ -1,4 +1,4 @@
-//! Thumbnails, previews and hashes.
+//! Thumbnails, previews, hashes, video posters and transcodes.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -8,16 +8,18 @@ use serde_json::{Map, Value};
 
 use crate::Media;
 use crate::error::{Error, Tool};
-use crate::files::{persist, regular_file, temp_beside, vips_input, work_dir_beside};
+use crate::files::{ffmpeg_file, persist, regular_file, temp_beside, vips_input, work_dir_beside};
 use crate::metadata::{Metadata, Parsed, Tags};
 use crate::netpbm::{self, Pixels};
 use crate::phash::{self, PerceptualHash};
 use crate::process::run;
+use crate::video::{Probe, tone_map, transcode_size};
 
 const VIPS_TIMEOUT: Duration = Duration::from_secs(120);
 /// A full RAW decode through `ImageMagick` takes seconds even on fast machines.
 const RAW_DECODE_TIMEOUT: Duration = Duration::from_secs(600);
 const EXTRACT_TIMEOUT: Duration = Duration::from_secs(60);
+const POSTER_TIMEOUT: Duration = Duration::from_secs(120);
 
 struct Size {
     edge: u32,
@@ -68,6 +70,54 @@ impl Media {
         let work = work_dir_beside(out.preview)?;
         let input = self.raw_input(&source, metadata, work.path()).await?;
         self.render_from(&input, out).await
+    }
+
+    /// Renders a video's poster frame as thumbnail and preview, and hashes it.
+    pub async fn render_video(&self, source: &Path, probe: &Probe, out: Renditions<'_>) -> Result<Rendered, Error> {
+        let source = regular_file(source).await?;
+        let work = work_dir_beside(out.preview)?;
+        let poster = work.path().join("poster.jpg");
+        // A second in, past fades from black, but within very short clips.
+        let seek = probe.duration.map_or(0.0, |duration| (duration.as_secs_f64() / 2.0).min(1.0));
+        match self.poster(&source, probe, &poster, seek).await {
+            Err(Error::Failed { .. }) if seek > 0.0 => self.poster(&source, probe, &poster, 0.0).await?,
+            result => result?,
+        }
+        if tokio::fs::metadata(&poster).await.map_or(0, |file| file.len()) == 0 {
+            return Err(Error::Output { tool: Tool::Ffmpeg, message: "no frame was decoded".into() });
+        }
+        self.render_from(&poster, out).await
+    }
+
+    /// Transcodes a video to H.264 and AAC in MP4, at most 1080p and tone-mapped to SDR, for
+    /// clients that cannot play the original.
+    pub async fn transcode(&self, source: &Path, probe: &Probe, destination: &Path) -> Result<(), Error> {
+        let source = regular_file(source).await?;
+        let output = temp_beside(destination, ".mp4")?;
+        let (width, height) = transcode_size(probe.width, probe.height);
+        let scale = format!("scale={width}:{height}");
+        let filter = match probe.hdr {
+            Some(hdr) => format!("{},{scale}", tone_map(hdr, false)),
+            None => scale,
+        };
+        let mut args = strings(&["-nostdin", "-hide_banner", "-loglevel", "error", "-i"]);
+        args.push(ffmpeg_file(&source));
+        args.extend(strings(&["-map", "0:V:0", "-map", "0:a:0?", "-vf"]));
+        args.push(filter.into());
+        args.extend(strings(&["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"]));
+        if probe.hdr.is_some() {
+            args.extend(strings(&["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]));
+        }
+        args.extend(strings(&["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-threads"]));
+        args.push(self.limits.threads_per_job.to_string().into());
+        args.extend(strings(&["-y", "-f", "mp4"]));
+        args.push(ffmpeg_file(&output));
+        // Generous for a Raspberry Pi's CPU; a stuck encode still ends.
+        let timeout = probe.duration.map_or(Duration::from_secs(3600), |duration| {
+            Duration::from_secs(60).saturating_add(duration.saturating_mul(10))
+        });
+        run(Tool::Ffmpeg, &self.tools.ffmpeg, &args, &[], timeout).await?;
+        persist(output, destination).await
     }
 
     async fn render_from(&self, input: &Path, out: Renditions<'_>) -> Result<Rendered, Error> {
@@ -148,6 +198,21 @@ impl Media {
         let output = work.join("decoded.v");
         self.vips(&[OsString::from("magickload"), input, output.clone().into()], RAW_DECODE_TIMEOUT).await?;
         Ok(output)
+    }
+
+    async fn poster(&self, source: &Path, probe: &Probe, poster: &Path, seek: f64) -> Result<(), Error> {
+        let mut args = strings(&["-nostdin", "-hide_banner", "-loglevel", "error", "-ss"]);
+        args.push(format!("{seek:.3}").into());
+        args.push("-i".into());
+        args.push(ffmpeg_file(source));
+        args.extend(strings(&["-map", "0:V:0", "-frames:v", "1"]));
+        if let Some(hdr) = probe.hdr {
+            args.push("-vf".into());
+            args.push(tone_map(hdr, true).into());
+        }
+        args.extend(strings(&["-q:v", "2", "-update", "1", "-y", "-f", "image2"]));
+        args.push(ffmpeg_file(poster));
+        run(Tool::Ffmpeg, &self.tools.ffmpeg, &args, &[], POSTER_TIMEOUT).await.map(drop)
     }
 }
 

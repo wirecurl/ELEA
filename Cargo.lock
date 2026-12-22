@@ -200,6 +200,7 @@ name = "elea-media"
 version = "0.1.0"
 dependencies = [
  "jiff",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror",

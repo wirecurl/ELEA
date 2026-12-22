@@ -25,6 +25,13 @@ pub(crate) fn vips_input(path: &Path) -> Result<OsString, Error> {
     Ok(arg)
 }
 
+/// The argument for ffmpeg and ffprobe, which otherwise treat a `name:` prefix as a protocol.
+pub(crate) fn ffmpeg_file(path: &Path) -> OsString {
+    let mut arg = OsString::from("file:");
+    arg.push(path);
+    arg
+}
+
 /// A temporary file next to `destination`, removed again unless it is persisted.
 pub(crate) fn temp_beside(destination: &Path, suffix: &str) -> Result<TempPath, Error> {
     let directory = parent(destination)?;
