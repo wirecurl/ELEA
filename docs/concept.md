@@ -694,6 +694,13 @@ Choices made when building stage 1, with the reason for each.
   arrays, where Room would make an object per row, and the same SQLite runs in the tests and on every Android
   version. Assets have a key of the store's own, not only the server's id, so that photos that are only on the phone
   can join the timeline later, matched by the local id the backup sends.
+- **Android timeline and viewer:** one Compose canvas draws the grid, with the web's layout and a scroll and zoom
+  state of its own: a dense level shows hundreds of tiles, too many for a node each. TalkBack gets nodes for the
+  tiles on screen while it runs. Images are loaded by little code of our own instead of an image library, because the
+  order matters: what is on screen first, files on the phone apart from requests, and nothing for photos that fly
+  past. The viewer decodes the original once the preview's pixels run out, up to 100 MB in memory, beyond which it is
+  sampled down. Video plays through Media3 with the device token; when the phone fails to decode what it said it
+  could, the app asks once more for H.264 and AAC.
 
 ## Layout
 
