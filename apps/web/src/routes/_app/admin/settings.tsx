@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { type FormEvent, useId, useState } from 'react'
 import { toast } from 'sonner'
 
+import { IntegritySection } from '@/components/admin/integrity-section'
 import { SnapshotsCard } from '@/components/admin/snapshots-card'
 import { LoadError } from '@/components/load-error'
 import { NumberField } from '@/components/number-field'
@@ -122,6 +123,7 @@ function SettingsForm({ saved }: { saved: Settings }) {
           {m.settings_save()}
         </Button>
       </form>
+      <IntegritySection />
     </SectionPage>
   )
 }

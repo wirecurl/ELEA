@@ -245,6 +245,40 @@
   "snapshots_create": "Make a snapshot now",
   "snapshots_creating": "Making a snapshot…",
   "snapshots_created": "Snapshot made.",
+  "integrity_title": "Integrity of the originals",
+  "integrity_description": "Every night the server reads part of the originals and compares them with their checksums, so each one is checked about once a month. It reports problems and never repairs anything.",
+  "integrity_ok": "No problems found",
+  "integrity_last_checked": "Last checked: {date}",
+  "integrity_never_checked": "Nothing checked yet; the first check runs tonight.",
+  "integrity_progress": "Checked so far: {checked} of {originals} originals.",
+  "integrity_problems": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "One original is missing or damaged.",
+        "category=*": "{shown} originals are missing or damaged."
+      }
+    }
+  ],
+  "integrity_problems_hint": "Restore each file from your backup to the same place in the data directory: originals/, then the first two and the next two characters of its checksum as folders, then the checksum as the file name. The next check that reads it intact clears the problem. The backup guide in the documentation shows how.",
+  "integrity_problem_missing": "Missing",
+  "integrity_problem_wrong_size": "Wrong size",
+  "integrity_problem_wrong_hash": "Damaged",
+  "integrity_problem_unreadable": "Unreadable",
+  "integrity_found": "Found: {date}",
+  "integrity_intact_last": "Last intact: {date}",
+  "integrity_never_intact": "Never read intact",
+  "integrity_more": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "One more is not listed.",
+        "category=*": "{shown} more are not listed."
+      }
+    }
+  ],
   "users_title": "Accounts",
   "users_description": "Everyone who can sign in to this server.",
   "users_admin": "Administrator",

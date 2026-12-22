@@ -245,6 +245,40 @@
   "snapshots_create": "Jetzt einen Snapshot erstellen",
   "snapshots_creating": "Snapshot wird erstellt …",
   "snapshots_created": "Snapshot erstellt.",
+  "integrity_title": "Integrität der Originale",
+  "integrity_description": "Jede Nacht liest der Server einen Teil der Originale und vergleicht sie mit ihren Prüfsummen, so wird jedes etwa einmal im Monat geprüft. Er meldet Probleme und repariert nichts.",
+  "integrity_ok": "Keine Probleme gefunden",
+  "integrity_last_checked": "Zuletzt geprüft: {date}",
+  "integrity_never_checked": "Noch nichts geprüft; die erste Prüfung läuft heute Nacht.",
+  "integrity_progress": "Bisher geprüft: {checked} von {originals} Originalen.",
+  "integrity_problems": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Ein Original fehlt oder ist beschädigt.",
+        "category=*": "{shown} Originale fehlen oder sind beschädigt."
+      }
+    }
+  ],
+  "integrity_problems_hint": "Stelle jede Datei aus deiner Sicherung an derselben Stelle im Datenverzeichnis wieder her: originals/, dann die ersten zwei und die nächsten zwei Zeichen ihrer Prüfsumme als Ordner, dann die Prüfsumme als Dateiname. Die nächste Prüfung, die sie unversehrt liest, hebt das Problem auf. Wie das geht, zeigt die Anleitung zu Sicherungen in der Dokumentation.",
+  "integrity_problem_missing": "Fehlt",
+  "integrity_problem_wrong_size": "Falsche Größe",
+  "integrity_problem_wrong_hash": "Beschädigt",
+  "integrity_problem_unreadable": "Nicht lesbar",
+  "integrity_found": "Festgestellt: {date}",
+  "integrity_intact_last": "Zuletzt unversehrt: {date}",
+  "integrity_never_intact": "Nie unversehrt gelesen",
+  "integrity_more": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Ein weiteres ist nicht aufgeführt.",
+        "category=*": "{shown} weitere sind nicht aufgeführt."
+      }
+    }
+  ],
   "users_title": "Konten",
   "users_description": "Alle, die sich bei diesem Server anmelden können.",
   "users_admin": "Administrator",
