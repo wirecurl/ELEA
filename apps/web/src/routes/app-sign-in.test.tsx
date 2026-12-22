@@ -22,6 +22,8 @@ function open(path: string, handlers: Parameters<typeof mockApi>[0] = {}) {
     'GET /api/server': () => json(200, { version: '0.1.0', needsSetup: false, passkeys: false }),
     'GET /api/me': () => json(200, me),
     [`GET ${API}`]: () => json(200, LAPTOP),
+    'GET /api/me/sign-in-methods': () => json(200, { password: true, identities: [] }),
+    'GET /api/auth/oidc/providers': () => json(200, []),
     ...handlers,
   })
   const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined)
@@ -47,6 +49,7 @@ describe('app sign-in', () => {
     mockApi({
       'GET /api/server': () => json(200, { version: '0.1.0', needsSetup: false, passkeys: false }),
       'GET /api/me': () => apiError(401, 'unauthenticated'),
+      'GET /api/auth/oidc/providers': () => json(200, []),
     })
     const { router } = renderApp(PAGE)
 
@@ -59,8 +62,6 @@ describe('app sign-in', () => {
     const { calls, assign, user } = open(PAGE, {
       [`POST ${API}/approval`]: () =>
         confirmed ? json(200, { url: `${BACK}?code=c&state=s` }) : apiError(403, 'confirmation_required'),
-      'GET /api/me/sign-in-methods': () => json(200, { password: true, identities: [] }),
-      'GET /api/auth/oidc/providers': () => json(200, []),
       'POST /api/me/confirmation': () => {
         confirmed = true
         return empty()
