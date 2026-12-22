@@ -20,16 +20,13 @@ import { loadAlbumsShown, saveAlbumsShown } from '@/lib/sidebar-albums'
 import { m } from '@/paraglide/messages'
 
 /**
- * The user's albums in the order of the albums page, below the way to that page. The list folds away, and the
- * sidebar collapsed to icons keeps only the way to the albums page.
+ * The user's albums in the order of the albums page. The list folds away; the sidebar collapsed to icons leaves it
+ * out, as the library's albums entry leads to them.
  */
 export function SidebarAlbums() {
-  const { isMobile, state, setOpenMobile } = useSidebar()
-  const matchRoute = useMatchRoute()
+  const { isMobile, setOpenMobile } = useSidebar()
   const [shown, setShown] = useState(loadAlbumsShown)
   const onNavigate = () => isMobile && setOpenMobile(false)
-  const iconsOnly = state === 'collapsed' && !isMobile
-  const allAlbums = m.nav_all_albums()
 
   return (
     <Collapsible
@@ -39,29 +36,16 @@ export function SidebarAlbums() {
         saveAlbumsShown(open)
       }}
     >
-      <SidebarGroup>
+      <SidebarGroup className="group-data-[collapsible=icon]:hidden">
         <SidebarGroupLabel
           render={<CollapsibleTrigger />}
-          className="w-full text-left group-data-[collapsible=icon]:invisible hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          className="w-full text-left hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
         >
           {m.nav_albums()}
           <ChevronRightIcon className="ms-auto transition-transform in-data-panel-open:rotate-90" />
         </SidebarGroupLabel>
         <SidebarGroupContent>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                // Collapsed to icons the albums are not listed, so this stands for whichever one is open.
-                isActive={Boolean(matchRoute({ to: '/albums', fuzzy: iconsOnly }))}
-                tooltip={allAlbums}
-                render={<Link to="/albums" activeOptions={{ exact: !iconsOnly }} onClick={onNavigate} />}
-              >
-                <SquareLibraryIcon />
-                <span>{allAlbums}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-          <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
+          <CollapsibleContent>
             <AlbumList onNavigate={onNavigate} />
           </CollapsibleContent>
         </SidebarGroupContent>

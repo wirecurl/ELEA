@@ -63,9 +63,8 @@ describe('the albums in the sidebar', () => {
     signedIn()
     const { router, user } = renderApp('/trash')
 
-    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums(), summer.name, empty.name]))
-    const [all, first, second] = await albumLinks()
-    expect(all?.getAttribute('href')).toBe('/albums')
+    await waitFor(async () => expect(await linkNames()).toEqual([summer.name, empty.name]))
+    const [first, second] = await albumLinks()
     expect(first?.getAttribute('href')).toBe(`/albums/${summer.id}`)
     expect(first?.querySelector('img')?.getAttribute('src')).toBe('/api/assets/c/thumbnail')
     expect(second?.querySelector('img')).toBeNull()
@@ -76,30 +75,19 @@ describe('the albums in the sidebar', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${summer.id}`))
   })
 
-  it('marks the open album, and the way to all albums only on the albums page', async () => {
-    signedIn()
-    const { user } = renderApp(`/albums/${summer.id}`)
-
-    await waitFor(async () => expect(await current()).toEqual([summer.name]))
-
-    await user.click(screen.getByRole('link', { name: m.nav_all_albums() }))
-    await waitFor(async () => expect(await current()).toEqual([m.nav_all_albums()]))
-  })
-
-  it('marks the way to all albums for an open album while collapsed to icons, which list no albums', async () => {
-    document.cookie = 'sidebar_state=false; path=/'
+  it('marks the open album', async () => {
     signedIn()
     renderApp(`/albums/${summer.id}`)
 
-    await waitFor(async () => expect(await current()).toEqual([m.nav_all_albums(), summer.name]))
+    await waitFor(async () => expect(await current()).toEqual([summer.name]))
   })
 
-  it('keeps only the way to all albums without albums', async () => {
+  it('lists nothing without albums', async () => {
     signedIn(() => json(200, []))
     renderApp('/trash')
 
     expect(await screen.findByRole('heading', { level: 1, name: m.nav_trash() })).toBeTruthy()
-    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums()]))
+    await waitFor(async () => expect(await linkNames()).toEqual([]))
     expect(within(await group()).queryByRole('status')).toBeNull()
   })
 
@@ -108,7 +96,7 @@ describe('the albums in the sidebar', () => {
     renderApp('/trash')
 
     expect(await within(await group()).findByRole('status', { name: m.ui_loading() })).toBeTruthy()
-    expect(await linkNames()).toEqual([m.nav_all_albums()])
+    expect(await linkNames()).toEqual([])
   })
 
   it('says so quietly when the albums cannot be loaded, and tries again', async () => {
@@ -122,30 +110,30 @@ describe('the albums in the sidebar', () => {
 
     await user.click(within(sidebar).getByRole('button', { name: m.error_retry() }))
 
-    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums(), empty.name]))
+    await waitFor(async () => expect(await linkNames()).toEqual([empty.name]))
     expect(within(sidebar).queryByText(m.nav_albums_failed())).toBeNull()
   })
 
   it('folds the albums away and keeps them folded across reloads', async () => {
     signedIn()
     const { user } = renderApp('/trash')
-    await waitFor(async () => expect(await linkNames()).toHaveLength(3))
+    await waitFor(async () => expect(await linkNames()).toHaveLength(2))
     expect((await trigger()).getAttribute('aria-expanded')).toBe('true')
 
     await user.click(await trigger())
 
     expect((await trigger()).getAttribute('aria-expanded')).toBe('false')
-    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums()]))
+    await waitFor(async () => expect(await linkNames()).toEqual([]))
 
     cleanup()
     signedIn()
     const reloaded = renderApp('/trash')
     expect((await trigger()).getAttribute('aria-expanded')).toBe('false')
-    expect(await linkNames()).toEqual([m.nav_all_albums()])
+    expect(await linkNames()).toEqual([])
 
     ;(await trigger()).focus()
     await reloaded.user.keyboard('{Enter}')
-    await waitFor(async () => expect(await linkNames()).toHaveLength(3))
+    await waitFor(async () => expect(await linkNames()).toHaveLength(2))
     expect(localStorage.length).toBe(0)
   })
 
@@ -153,7 +141,7 @@ describe('the albums in the sidebar', () => {
     let albums = [summer, empty]
     const calls = signedIn(() => json(200, albums), { 'POST /api/commands': applied })
     const { user } = renderApp('/albums')
-    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums(), summer.name, empty.name]))
+    await waitFor(async () => expect(await linkNames()).toEqual([summer.name, empty.name]))
 
     const card = (await within(await screen.findByRole('main')).findByText(empty.name)).closest('li')
     if (!card) throw new Error('no card for the empty album')
@@ -162,7 +150,7 @@ describe('the albums in the sidebar', () => {
     albums = [summer]
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.album_delete() }))
 
-    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums(), summer.name]))
+    await waitFor(async () => expect(await linkNames()).toEqual([summer.name]))
     expect(commandsIn(calls)).toEqual([{ type: 'deleteAlbum', albumId: empty.id }])
   })
 
@@ -170,13 +158,13 @@ describe('the albums in the sidebar', () => {
     let albums = [summer]
     signedIn(() => json(200, albums))
     renderApp('/trash')
-    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums(), summer.name]))
+    await waitFor(async () => expect(await linkNames()).toEqual([summer.name]))
 
     act(() => FakeEventSource.opened[0]?.change(1))
     albums = [empty, summer]
     act(() => FakeEventSource.opened[0]?.change(2))
 
-    await waitFor(async () => expect(await linkNames()).toEqual([m.nav_all_albums(), empty.name, summer.name]))
+    await waitFor(async () => expect(await linkNames()).toEqual([empty.name, summer.name]))
   })
 
   it('closes the sheet on a phone once an album is chosen', async () => {
