@@ -34,6 +34,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0008_immich_albums"),
     migration!("0009_nightly"),
     migration!("0010_scrub"),
+    migration!("0011_duplicates"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
