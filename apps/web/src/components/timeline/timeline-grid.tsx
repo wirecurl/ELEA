@@ -544,6 +544,8 @@ export function TimelineGrid({
     open(tile.id)
   }
   const onKeyDown = (event: KeyboardEvent) => {
+    // Keys typed into the selection bar's dialogs reach the grid through their portal.
+    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return
     const plain = !event.altKey && !event.ctrlKey && !event.metaKey
     if (plain && (event.key === '+' || event.key === '=' || event.key === '-')) {
       event.preventDefault()

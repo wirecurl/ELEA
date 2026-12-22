@@ -297,7 +297,7 @@ describe('selection', () => {
     )
   })
 
-  it('adds to an album, or to a new one under an id it made', async () => {
+  it('adds to an album, or to a new one under an id it made, whatever keys its name takes', async () => {
     const calls = gridApi({
       'GET /api/albums': () =>
         json(200, [
@@ -325,12 +325,12 @@ describe('selection', () => {
     await user.click(within(dialog).getByRole('button', { name: m.album_new() }))
     await user.click(within(dialog).getByRole('button', { name: m.album_create_and_add() }))
     expect(within(dialog).getByText(m.name_missing())).toBeTruthy()
-    await user.type(within(dialog).getByLabelText(m.album_new_name()), '  Lake  ')
+    await user.type(within(dialog).getByLabelText(m.album_new_name()), '  Lake-side +2  ')
     await user.click(within(dialog).getByRole('button', { name: m.album_create_and_add() }))
 
     await waitFor(() => expect(commandsIn(calls)).toHaveLength(3))
     const [create, add] = commandsIn(calls).slice(1)
-    expect(create).toMatchObject({ type: 'createAlbum', name: 'Lake' })
+    expect(create).toMatchObject({ type: 'createAlbum', name: 'Lake-side +2' })
     expect(add).toEqual({
       type: 'addToAlbum',
       albumId: create?.type === 'createAlbum' ? create.albumId : '',
