@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use elea_protocol::{
     AppSignInStart, AppSignInStarted, Asset, CommandRequest, CommandResult, DeviceCodeExchange, DeviceCreate,
-    DeviceCreated, DevicePlatform, ErrorBody, Me, NoticePage, NoticeSettings, NoticesSeen, SyncPage,
+    DeviceCreated, DevicePlatform, ErrorBody, Me, NoticePage, NoticeSettings, NoticesSeen, SearchQuery, SearchResults,
+    SyncPage, TimelineScope,
 };
 use reqwest::header::{AUTHORIZATION, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
@@ -28,6 +29,9 @@ pub(crate) mod code {
     pub const RESYNC_REQUIRED: &str = "resync_required";
     pub const ASSET_TRASHED: &str = "asset_trashed";
     pub const DELETE_FORBIDDEN: &str = "delete_forbidden";
+    pub const SEARCH_DISABLED: &str = "search_disabled";
+    pub const SEARCH_NOT_READY: &str = "search_not_ready";
+    pub const SEARCH_UNAVAILABLE: &str = "search_unavailable";
 }
 
 /// Everything that can go wrong when talking to an Elea server.
@@ -164,6 +168,23 @@ impl Client {
     /// Answers with the settings now in force.
     pub async fn set_notice_settings(&self, settings: NoticeSettings) -> Result<NoticeSettings> {
         json(self.send(self.request(Method::PUT, "me/notice-settings").json(&settings)).await?).await
+    }
+
+    /// The best matches of a description in both libraries, the best first.
+    pub async fn search(&self, text: &str, limit: u32) -> Result<SearchResults> {
+        let body = SearchQuery {
+            text: text.to_owned(),
+            scope: TimelineScope::All,
+            kind: None,
+            favourites: false,
+            archived: false,
+            place: None,
+            from: None,
+            to: None,
+            offset: None,
+            limit: Some(limit),
+        };
+        json(self.send(self.request(Method::POST, "search").json(&body)).await?).await
     }
 
     pub async fn asset(&self, id: Uuid) -> Result<Asset> {

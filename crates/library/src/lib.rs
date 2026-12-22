@@ -57,6 +57,8 @@ const MAX_COMMAND_ASSETS: usize = 1000;
 
 /// The codecs a player decodes, as the Elea API names them, until the app names its own.
 const DEFAULT_CODECS: &str = "h264,aac";
+/// How many matches a search on an Elea server keeps; the server answers at most 500.
+const SEARCH_RESULTS: u32 = 250;
 
 /// Where the library keeps its files.
 #[derive(Debug, Clone)]
@@ -667,8 +669,14 @@ impl Library {
     /// [`Scope::Search`]. `language` is the ISO 639-1 code of the query. Blocks; call it from a
     /// worker thread.
     pub fn search(&self, query: &str, language: &str) -> Result<()> {
-        let Backend::Immich(client) = self.backend()? else { return Err(Error::Unsupported) };
-        let ids = self.inner.runtime.block_on(client.smart_search(query, language))?;
+        let ids = match self.backend()? {
+            Backend::Immich(client) => self.inner.runtime.block_on(client.smart_search(query, language))?,
+            // The server's model reads the query in any language.
+            Backend::Elea(client) => {
+                let found = self.inner.runtime.block_on(client.search(query, SEARCH_RESULTS))?;
+                found.assets.into_iter().map(|asset| asset.id.to_string()).collect()
+            }
+        };
         self.inner.store.set_search_results(query, &ids, jiff::Timestamp::now().as_second())
     }
 

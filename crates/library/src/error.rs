@@ -59,6 +59,8 @@ pub enum ErrorKind {
     Cancelled,
     /// The browser did not bring the sign-in back in time.
     TimedOut,
+    /// The server's smart search is turned off, still getting its model ready, or cannot run it.
+    SearchUnavailable,
     Other,
 }
 
@@ -81,6 +83,9 @@ impl Error {
                 Some(code::TOO_MANY_ATTEMPTS) => ErrorKind::TooManyAttempts,
                 Some(code::ASSET_TRASHED) => ErrorKind::AssetTrashed,
                 Some(code::DELETE_FORBIDDEN) => ErrorKind::NotContributor,
+                Some(code::SEARCH_DISABLED | code::SEARCH_NOT_READY | code::SEARCH_UNAVAILABLE) => {
+                    ErrorKind::SearchUnavailable
+                }
                 _ if error.is_transient() => ErrorKind::Offline,
                 _ => ErrorKind::Other,
             },
@@ -143,6 +148,10 @@ mod tests {
         assert_eq!(api(429, code::TOO_MANY_ATTEMPTS).kind(), ErrorKind::TooManyAttempts);
         assert_eq!(api(409, code::ASSET_TRASHED).kind(), ErrorKind::AssetTrashed);
         assert_eq!(api(403, code::DELETE_FORBIDDEN).kind(), ErrorKind::NotContributor);
+        assert_eq!(api(409, code::SEARCH_DISABLED).kind(), ErrorKind::SearchUnavailable);
+        assert_eq!(api(409, code::SEARCH_NOT_READY).kind(), ErrorKind::SearchUnavailable);
+        // Not offline: the server is there, its model is not.
+        assert_eq!(api(503, code::SEARCH_UNAVAILABLE).kind(), ErrorKind::SearchUnavailable);
         assert_eq!(api(503, "unavailable").kind(), ErrorKind::Offline);
         assert_eq!(api(409, "command_conflict").kind(), ErrorKind::Other);
         assert_eq!(Error::Elea(Elea::Malformed("x".into())).kind(), ErrorKind::Other);

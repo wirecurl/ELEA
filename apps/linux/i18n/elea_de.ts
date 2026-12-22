@@ -443,6 +443,10 @@
         <translation>Der Browser hat nicht rechtzeitig geantwortet. Versuche es noch einmal.</translation>
     </message>
     <message>
+        <source>Smart search is turned off on the server or isn’t ready yet. An admin can check it in the administration of the web app.</source>
+        <translation>Die intelligente Suche ist auf dem Server ausgeschaltet oder noch nicht bereit. Ein Admin kann das in der Verwaltung der Web-App prüfen.</translation>
+    </message>
+    <message>
         <source>Something went wrong.</source>
         <translation>Etwas ist schiefgelaufen.</translation>
     </message>

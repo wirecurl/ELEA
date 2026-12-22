@@ -99,6 +99,7 @@ public:
         Unsupported,
         Cancelled,
         TimedOut,
+        SearchUnavailable,
         Other
     };
     Q_ENUM(Problem)

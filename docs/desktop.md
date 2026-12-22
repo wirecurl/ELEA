@@ -80,7 +80,9 @@ and album entries, as `GET /api/sync` delivers them (see [Concept](concept.md#sy
   for Immich. The map shows an asset where its place is, since the sync does not carry its exact position. The
   server names the country by its ISO code, which the app names in the user's language through ICU. The store
   update that added the code syncs once from the start.
-- Search, people, faces and memories are Immich features; on an Elea account they stay empty.
+- **Search** asks the server's smart search for the 250 best matches across both libraries, without the archive.
+  While it is turned off or its model is not ready, the app says so and points to the web app's administration.
+- People, faces and memories are Immich features; on an Elea account they stay empty.
 
 ### Immich
 

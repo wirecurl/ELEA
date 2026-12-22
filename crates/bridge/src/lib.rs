@@ -190,6 +190,7 @@ mod ffi {
         Unsupported,
         Cancelled,
         TimedOut,
+        SearchUnavailable,
         Other,
     }
 
@@ -823,6 +824,7 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::Unsupported => ffi::ErrorKind::Unsupported,
         elea_library::ErrorKind::Cancelled => ffi::ErrorKind::Cancelled,
         elea_library::ErrorKind::TimedOut => ffi::ErrorKind::TimedOut,
+        elea_library::ErrorKind::SearchUnavailable => ffi::ErrorKind::SearchUnavailable,
         elea_library::ErrorKind::Other => ffi::ErrorKind::Other,
     }
 }

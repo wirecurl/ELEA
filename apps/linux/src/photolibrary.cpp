@@ -137,6 +137,8 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::Cancelled;
     case elea::bridge::ErrorKind::TimedOut:
         return PhotoLibrary::Problem::TimedOut;
+    case elea::bridge::ErrorKind::SearchUnavailable:
+        return PhotoLibrary::Problem::SearchUnavailable;
     case ErrorKind::Other:
         break;
     }
@@ -766,6 +768,8 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("The sign-in was cancelled in the browser.");
     case Problem::TimedOut:
         return tr("The browser didn’t answer in time. Try again.");
+    case Problem::SearchUnavailable:
+        return tr("Smart search is turned off on the server or isn’t ready yet. An admin can check it in the administration of the web app.");
     case Problem::Other:
         break;
     }
