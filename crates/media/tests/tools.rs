@@ -156,19 +156,21 @@ async fn a_rotated_image_is_rendered_upright() {
     assert_eq!((metadata.parsed.width, metadata.parsed.height), (Some(400), Some(600)));
 
     let out = Out::new();
-    let from_exif = media.render_image(&rotated, out.renditions()).await.expect("renders");
+    let from_exif = media.render_image(&rotated, &metadata, out.renditions()).await.expect("renders");
     assert_eq!(size(&media, &out.preview).await, (Some(400), Some(600)), "never enlarged");
     assert_eq!(size(&media, &out.thumbnail).await, (Some(341), Some(512)));
     assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
 
+    let upright_metadata = media.read(&upright).await.expect("readable");
     let other = Out::new();
-    let from_pixels = media.render_image(&upright, other.renditions()).await.expect("renders");
+    let from_pixels = media.render_image(&upright, &upright_metadata, other.renditions()).await.expect("renders");
     assert!(from_exif.perceptual_hash.distance(from_pixels.perceptual_hash) <= 4);
     assert_eq!(from_exif.thumbhash.len(), from_pixels.thumbhash.len());
 
     let plain = picture(dir.path(), "plain.jpg", 600, 400);
+    let plain_metadata = media.read(&plain).await.expect("readable");
     let unrotated = Out::new();
-    let from_plain = media.render_image(&plain, unrotated.renditions()).await.expect("renders");
+    let from_plain = media.render_image(&plain, &plain_metadata, unrotated.renditions()).await.expect("renders");
     assert!(from_exif.perceptual_hash.distance(from_plain.perceptual_hash) > 10);
 }
 
@@ -185,7 +187,7 @@ async fn a_large_png_without_metadata_is_shrunk_and_flattened() {
     assert_eq!((metadata.parsed.mime_type.as_str(), metadata.parsed.capture_time), ("image/png", None));
     assert!(!metadata.parsed.names_camera());
     let out = Out::new();
-    let rendered = media.render_image(&path, out.renditions()).await.expect("renders");
+    let rendered = media.render_image(&path, &metadata, out.renditions()).await.expect("renders");
     assert_eq!(size(&media, &out.preview).await, (Some(2048), Some(683)));
     assert_eq!(size(&media, &out.thumbnail).await, (Some(512), Some(171)));
     let aspect = thumbhash::thumb_hash_to_approximate_aspect_ratio(&rendered.thumbhash).expect("a valid thumbhash");
@@ -203,7 +205,7 @@ async fn heic_and_avif_render() {
         let metadata = media.read(&path).await.expect("readable");
         assert_eq!(metadata.parsed.mime_type, mime_type);
         let out = Out::new();
-        media.render_image(&path, out.renditions()).await.expect("renders");
+        media.render_image(&path, &metadata, out.renditions()).await.expect("renders");
         assert_eq!(size(&media, &out.preview).await, (Some(640), Some(480)), "{name}");
     }
 }
@@ -216,14 +218,14 @@ async fn hostile_file_names_stay_file_names() {
     let hostile = dir.path().join("-o concat:x [shrink=8].jpg");
     std::fs::rename(&path, &hostile).expect("renamed");
     let media = media();
-    assert!(media.read(&hostile).await.is_ok());
+    let metadata = media.read(&hostile).await.expect("readable");
     let out = Out::new();
-    media.render_image(&hostile, out.renditions()).await.expect("renders");
+    media.render_image(&hostile, &metadata, out.renditions()).await.expect("renders");
     assert_eq!(size(&media, &out.preview).await, (Some(800), Some(600)));
 
     let unloadable = dir.path().join("picture [shrink=8]");
     std::fs::rename(&hostile, &unloadable).expect("renamed");
-    let result = media.render_image(&unloadable, out.renditions()).await;
+    let result = media.render_image(&unloadable, &metadata, out.renditions()).await;
     assert!(matches!(result, Err(Error::UnsafePath { .. })), "{result:?}");
 }
 
@@ -234,11 +236,34 @@ async fn a_truncated_jpeg_fails_to_render_with_a_typed_error() {
     let bytes = std::fs::read(&path).expect("readable");
     std::fs::write(&path, &bytes[..bytes.len() / 2]).expect("writable");
     let media = media();
-    assert!(media.read(&path).await.is_ok(), "the header is still readable");
+    let metadata = media.read(&path).await.expect("the header is still readable");
     let out = Out::new();
-    let result = media.render_image(&path, out.renditions()).await;
+    let result = media.render_image(&path, &metadata, out.renditions()).await;
     assert!(matches!(result, Err(Error::Failed { tool: Tool::Vips, .. })), "{result:?}");
     assert!(!out.preview.exists() && !out.thumbnail.exists());
+    assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
+}
+
+#[tokio::test]
+async fn a_raw_without_a_usable_embedded_jpeg_is_decoded() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let source = picture(dir.path(), "source.png", 300, 200);
+    // A TIFF that exiftool takes for a DNG: no embedded JPEG, and no RAW data a decoder accepts.
+    let tiff = dir.path().join("fake.tif");
+    tool("vips", [OsStr::new("copy"), source.as_os_str(), tiff.as_os_str()]);
+    let path = dir.path().join("fake");
+    std::fs::rename(&tiff, &path).expect("renamed");
+    write_tags(&path, &["-DNGVersion=1.4.0.0", "-Make=Elea"]);
+    let media = media();
+    let metadata = media.read(&path).await.expect("readable");
+    assert!(metadata.parsed.camera_raw);
+    assert_eq!(metadata.parsed.mime_type, "image/x-adobe-dng");
+    let out = Out::new();
+    let result = media.render_image(&path, &metadata, out.renditions()).await;
+    assert!(
+        matches!(&result, Err(Error::Failed { tool: Tool::Vips, stderr, .. }) if stderr.contains("magickload")),
+        "{result:?}"
+    );
     assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
 }
 
@@ -284,6 +309,7 @@ async fn missing_tools_are_reported_by_name() {
     let absent = Media::new(Tools { exiftool: nowhere.clone(), vips: nowhere, ..Tools::default() }, media().limits());
     assert!(matches!(absent.read(&picture).await, Err(Error::ToolMissing { tool: Tool::ExifTool, .. })));
     let out = Out::new();
-    let result = absent.render_image(&picture, out.renditions()).await;
+    let metadata = media().read(&picture).await.expect("readable");
+    let result = absent.render_image(&picture, &metadata, out.renditions()).await;
     assert!(matches!(result, Err(Error::ToolMissing { tool: Tool::Vips, .. })));
 }

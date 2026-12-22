@@ -50,6 +50,22 @@ impl ExifTool {
         single_object(&response)
     }
 
+    /// Sets the EXIF orientation of a file Elea wrote itself.
+    pub async fn write_orientation(&self, path: &Path, orientation: u8) -> Result<(), Error> {
+        let path = argument(path)?;
+        let tag = format!("-IFD0:Orientation={orientation}");
+        let response = self.execute(&["-n", "-overwrite_original", &tag, path]).await?;
+        if String::from_utf8_lossy(&response.stdout).contains("1 image files updated") {
+            Ok(())
+        } else {
+            Err(Error::Failed {
+                tool: Tool::ExifTool,
+                status: "no file updated".into(),
+                stderr: stderr_tail(&response.stderr),
+            })
+        }
+    }
+
     /// Runs one command in the long-lived process, starting it first if it is not running.
     async fn execute(&self, args: &[&str]) -> Result<Response, Error> {
         let mut state = self.state.lock().await;
@@ -222,5 +238,26 @@ mod tests {
         let second = exiftool.read(&file).await.expect("a new process answers");
         assert_eq!(first, second);
         assert_eq!(second.get("File:MIMEType").and_then(Value::as_str), Some("text/plain"));
+    }
+
+    #[tokio::test]
+    async fn the_orientation_is_written_only_into_images() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let jpeg = dir.path().join("embedded.jpg");
+        let status = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x48", "-frames:v", "1", "-update", "1"])
+            .arg(&jpeg)
+            .status()
+            .expect("ffmpeg runs");
+        assert!(status.success());
+        let exiftool = ExifTool::new("exiftool".into());
+        exiftool.write_orientation(&jpeg, 6).await.expect("the orientation is written");
+        let object = exiftool.read(&jpeg).await.expect("readable");
+        assert_eq!(object.get("IFD0:Orientation").and_then(Value::as_u64), Some(6));
+
+        let text = dir.path().join("notes.txt");
+        std::fs::write(&text, "text\n").expect("writable");
+        let result = exiftool.write_orientation(&text, 6).await;
+        assert!(matches!(result, Err(Error::Failed { tool: Tool::ExifTool, .. })), "{result:?}");
     }
 }

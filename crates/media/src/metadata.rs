@@ -307,6 +307,14 @@ impl<'a> Tags<'a> {
             (group.starts_with("Track") && tag == "HandlerType" && value.as_str() == Some("vide")).then_some(group)
         })
     }
+
+    /// Keys whose tag is one of `tags`, with their values.
+    pub fn with_tags(&self, tags: &'a [&'a str]) -> impl Iterator<Item = (&'a str, &'a Value)> {
+        self.0.iter().filter_map(move |(key, value)| {
+            let (_, tag) = key.rsplit_once(':')?;
+            tags.contains(&tag).then_some((key.as_str(), value))
+        })
+    }
 }
 
 #[cfg(test)]

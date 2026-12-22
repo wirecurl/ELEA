@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use tempfile::TempPath;
+use tempfile::{TempDir, TempPath};
 
 use crate::error::Error;
 
@@ -29,6 +29,12 @@ pub(crate) fn vips_input(path: &Path) -> Result<OsString, Error> {
 pub(crate) fn temp_beside(destination: &Path, suffix: &str) -> Result<TempPath, Error> {
     let directory = parent(destination)?;
     Ok(tempfile::Builder::new().prefix(".elea-").suffix(suffix).tempfile_in(directory)?.into_temp_path())
+}
+
+/// A scratch directory next to `destination` for intermediate files, removed with everything in it.
+pub(crate) fn work_dir_beside(destination: &Path) -> Result<TempDir, Error> {
+    let directory = parent(destination)?;
+    Ok(tempfile::Builder::new().prefix(".elea-").tempdir_in(directory)?)
 }
 
 /// Flushes a finished temporary file to disk and renames it onto `destination`.
