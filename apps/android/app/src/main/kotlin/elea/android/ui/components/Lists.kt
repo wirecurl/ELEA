@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
@@ -33,7 +35,8 @@ import elea.android.R
 /** Rows and forms stay this narrow on a tablet, where wider ones are hard to read across. */
 private val ReadableWidth = 640.dp
 
-private val GroupShape = RoundedCornerShape(24.dp)
+private val GroupCorner = 24.dp
+private val GroupShape = RoundedCornerShape(GroupCorner)
 private val RowShape = RoundedCornerShape(6.dp)
 
 /** Centres what does not use the width of a tablet. */
@@ -56,15 +59,34 @@ fun RowGroup(
 ) {
     Readable(modifier) {
         Column(Modifier.padding(horizontal = 12.dp)) {
-            label?.let {
-                Text(
-                    it,
-                    Modifier.padding(start = 16.dp, top = 24.dp, end = 16.dp, bottom = 10.dp).semantics { heading() },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.titleSmall,
-                )
-            }
+            label?.let { GroupLabel(it) }
             Column(Modifier.clip(GroupShape), Arrangement.spacedBy(2.dp)) { rows() }
+        }
+    }
+}
+
+@Composable
+private fun GroupLabel(label: String) =
+    Text(
+        label,
+        Modifier.padding(start = 16.dp, top = 24.dp, end = 16.dp, bottom = 10.dp).semantics { heading() },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.titleSmall,
+    )
+
+/** A [RowGroup] whose rows are made as they come into view, one for each of [items], which [key] tells apart. */
+fun <T> LazyListScope.rowGroup(
+    label: String,
+    items: List<T>,
+    key: (T) -> Any,
+    row: @Composable (T) -> Unit,
+) {
+    item { Readable { Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { GroupLabel(label) } } }
+    itemsIndexed(items, { _, item -> key(item) }) { index, item ->
+        val top = if (index == 0) GroupCorner else 0.dp
+        val bottom = if (index == items.lastIndex) GroupCorner else 0.dp
+        Readable(Modifier.padding(horizontal = 12.dp).padding(bottom = 2.dp)) {
+            Box(Modifier.clip(RoundedCornerShape(top, top, bottom, bottom))) { row(item) }
         }
     }
 }

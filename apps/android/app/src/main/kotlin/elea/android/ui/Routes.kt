@@ -32,6 +32,16 @@ data object TrashRoute : Route
 @Serializable
 data object PlacesRoute : Route
 
+/** The photos of a place, by its id, in the libraries of a scope, by its key; the rest is what the page says of it. */
+@Serializable
+data class PlaceRoute(
+    val id: Long,
+    val scope: String,
+    val city: String,
+    val region: String?,
+    val countryCode: String,
+) : Route
+
 @Serializable
 data class AlbumRoute(
     val id: String,

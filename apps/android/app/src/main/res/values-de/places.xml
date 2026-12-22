@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="places_empty_title">Noch keine Orte</string>
+    <string name="places_empty_text">Fotos und Videos, die wissen, wo sie aufgenommen wurden, erscheinen hier nach Ort.</string>
+    <string name="places_credit">Ortsnamen von</string>
+    <string name="scope_all">Alle</string>
+    <string name="place_empty_title">Nichts von diesem Ort</string>
+    <string name="place_empty_text">In dieser Mediathek gibt es keine Fotos oder Videos von hier.</string>
+</resources>

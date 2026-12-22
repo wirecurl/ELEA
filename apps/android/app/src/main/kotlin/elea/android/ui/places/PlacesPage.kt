@@ -1,0 +1,307 @@
+package elea.android.ui.places
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.annotation.StringRes
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.retain.RetainObserver
+import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import elea.android.R
+import elea.android.ui.Nav
+import elea.android.ui.PlaceRoute
+import elea.android.ui.components.GroupRow
+import elea.android.ui.components.Page
+import elea.android.ui.components.Readable
+import elea.android.ui.components.pageScroll
+import elea.android.ui.components.rowGroup
+import elea.android.ui.photos.Absence
+import elea.android.ui.photos.CoverImage
+import elea.android.ui.photos.Empty
+import elea.android.ui.photos.ImageLoader
+import elea.android.ui.photos.Labels
+import elea.android.ui.photos.PhotosPage
+import elea.android.ui.photos.Statement
+import elea.android.ui.photos.rememberLabels
+import elea.android.ui.photos.rememberPhotos
+import elea.android.ui.photos.rememberPhotosState
+import elea.android.ui.photos.thumbnails
+import elea.android.ui.photos.wantCovers
+import elea.store.Library
+import elea.store.Place
+import elea.store.PlaceSummary
+import elea.store.Scope
+import elea.store.TimelineView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+/** What outlasts a rotation of the page: the covers in memory. */
+@Stable
+private class PlacesImages(
+    context: Context,
+    library: Library,
+) : RetainObserver {
+    private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    val covers: ImageLoader<Bitmap> = thumbnails(context, library, work, most = 64L shl 20)
+
+    override fun onRetained() = Unit
+
+    override fun onEnteredComposition() = Unit
+
+    override fun onExitedComposition() = Unit
+
+    override fun onRetired() = work.cancel()
+
+    override fun onUnused() = work.cancel()
+}
+
+private val NoPlaces = Absence(R.drawable.lucide_map_pin, R.string.places_empty_title, R.string.places_empty_text)
+
+/** The places where photos and videos were taken. */
+@Composable
+internal fun PlacesPage(
+    library: Library,
+    nav: Nav,
+) {
+    val context = LocalContext.current.applicationContext
+    var scope by rememberSaveable { mutableStateOf(Scope.ALL) }
+    val shared by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
+    val places by remember(library, scope) { library.places(scope) }.collectAsStateWithLifecycle(null)
+    val status by library.status.collectAsStateWithLifecycle()
+    val images = retain(library) { PlacesImages(context, library) }
+    val list = rememberLazyListState()
+    val empty = rememberScrollState()
+    val labels = rememberLabels()
+    val work = rememberCoroutineScope()
+    val open = { summary: PlaceSummary ->
+        val place = summary.place
+        nav.open(PlaceRoute(summary.id, scope.key, place.city, place.region, place.countryCode))
+    }
+    LaunchedEffect(images, status.problem) { if (status.problem == null) images.covers.retry() }
+
+    val shown = places
+    val scroll =
+        remember(shown.isNullOrEmpty()) { if (shown.isNullOrEmpty()) empty.pageScroll() else list.pageScroll() }
+    Page(
+        stringResource(R.string.places),
+        scroll,
+        onBack = nav::back,
+        header = { if (shared || scope != Scope.ALL) ScopeChips(scope) { scope = it } },
+    ) { covered ->
+        when {
+            // Reading the store takes less than the page takes to come in; a spinner would only flash.
+            shown == null -> {}
+
+            shown.isEmpty() -> {
+                Empty(NoPlaces, status, empty, covered) { work.launch { library.refresh() } }
+            }
+
+            else -> {
+                PlacesList(shown, images.covers, labels, list, covered, open)
+            }
+        }
+    }
+}
+
+private val Scope.label: Int
+    @StringRes get() =
+        when (this) {
+            Scope.ALL -> R.string.scope_all
+            Scope.PERSONAL -> R.string.scope_personal
+            Scope.SHARED -> R.string.scope_shared
+        }
+
+@Composable
+private fun ScopeChips(
+    current: Scope,
+    onChange: (Scope) -> Unit,
+) {
+    Row(
+        Modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        Arrangement.spacedBy(8.dp),
+    ) {
+        Scope.entries.forEach {
+            FilterChip(it == current, { onChange(it) }, label = { Text(stringResource(it.label)) })
+        }
+    }
+}
+
+/** [name] leads to [link]; [before] says what comes from there. */
+private class Credit(
+    val before: String?,
+    val name: String,
+    val link: String,
+)
+
+@Composable
+private fun Credits(
+    credits: List<Credit>,
+    modifier: Modifier = Modifier,
+) {
+    val style = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))
+    val text =
+        buildAnnotatedString {
+            credits.forEachIndexed { index, credit ->
+                if (index > 0) append(" · ")
+                credit.before?.let { append("$it ") }
+                withLink(LinkAnnotation.Url(credit.link, style)) { append(credit.name) }
+            }
+        }
+    Text(text, modifier, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+}
+
+/** The places by country, the countries by name; each keeps its order, the place with the most photos first. */
+internal fun byCountry(
+    places: List<PlaceSummary>,
+    name: (String) -> String,
+    order: Comparator<in String>,
+): List<Pair<String, List<PlaceSummary>>> =
+    places
+        .groupBy { it.place.countryCode }
+        .map { (code, all) -> name(code) to all }
+        .sortedWith { a, b -> order.compare(a.first, b.first) }
+
+private val CoverSize = 56.dp
+
+@Composable
+private fun PlacesList(
+    places: List<PlaceSummary>,
+    covers: ImageLoader<Bitmap>,
+    labels: Labels,
+    state: LazyListState,
+    contentPadding: PaddingValues,
+    onOpen: (PlaceSummary) -> Unit,
+) {
+    val pixels = with(LocalDensity.current) { CoverSize.roundToPx() }
+    val countries = remember(places, labels) { byCountry(places, labels::country, labels.sorting()) }
+    LaunchedEffect(places, covers, state, pixels) {
+        val byId = places.associateBy { it.id }
+        snapshotFlow { state.layoutInfo.visibleItemsInfo.mapNotNull { byId[it.key] } }
+            .collect { inView -> covers.wantCovers(inView.map { it.cover }, pixels) }
+    }
+    LazyColumn(Modifier.fillMaxSize(), state, contentPadding) {
+        countries.forEach { (country, inCountry) ->
+            rowGroup(country, inCountry, { it.id }) { summary ->
+                GroupRow(
+                    summary.place.city,
+                    summary =
+                        listOfNotNull(
+                            labels.region(summary.place),
+                            labels.count(R.plurals.timeline_count, summary.count),
+                        ).joinToString(" · "),
+                    leading = {
+                        CoverImage(summary.cover, covers, Modifier.size(CoverSize).clip(RoundedCornerShape(12.dp)))
+                    },
+                ) { onOpen(summary) }
+            }
+        }
+        item {
+            Readable {
+                Credits(
+                    listOf(
+                        Credit(stringResource(R.string.places_credit), "GeoNames", "https://www.geonames.org/"),
+                        Credit(null, "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
+                    ),
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp),
+                )
+            }
+        }
+    }
+}
+
+/** The photos and videos from one place. */
+@Composable
+internal fun PlacePage(
+    library: Library,
+    route: PlaceRoute,
+    onBack: () -> Unit,
+) {
+    val scope = Scope.entries.firstOrNull { it.key == route.scope } ?: Scope.ALL
+    val photos = rememberPhotos(library, TimelineView.LIBRARY, scope, route.id)
+    val state = rememberPhotosState()
+    val labels = rememberLabels()
+    val place = Place(route.city, route.region, route.countryCode)
+    val count = photos.timeline?.size
+    val nothing: (@Composable (PaddingValues) -> Unit)? =
+        if (count == 0) {
+            { covered ->
+                Statement(
+                    R.drawable.lucide_map_pin,
+                    R.string.place_empty_title,
+                    R.string.place_empty_text,
+                    state.empty,
+                    covered,
+                )
+            }
+        } else {
+            null
+        }
+    PhotosPage(
+        photos,
+        place.city,
+        state,
+        onBack,
+        header = {
+            val area = listOfNotNull(labels.region(place), labels.country(place.countryCode)).joinToString()
+            Text(
+                listOfNotNull(area, count?.let { labels.count(R.plurals.timeline_count, it) }).joinToString(" · "),
+                Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        instead = nothing,
+    )
+}

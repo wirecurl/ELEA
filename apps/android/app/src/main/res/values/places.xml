@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="places_empty_title">No places yet</string>
+    <string name="places_empty_text">Photos and videos that know where they were taken appear here by place.</string>
+    <string name="places_credit">Place names from</string>
+    <string name="scope_all">All</string>
+    <string name="place_empty_title">Nothing from this place</string>
+    <string name="place_empty_text">There are no photos or videos from here in this library.</string>
+</resources>

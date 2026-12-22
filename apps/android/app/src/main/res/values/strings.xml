@@ -16,8 +16,6 @@
     <string name="archive">Archive</string>
     <string name="trash">Trash</string>
     <string name="places">Places</string>
-    <string name="coming_title">Not in the app yet</string>
-    <string name="coming_text">Until it is, use %1$s in your browser for this.</string>
 
     <string name="server_title">Welcome to %1$s</string>
     <string name="server_text">Your photos stay on your own server. Enter its address, the one you also open in your browser.</string>

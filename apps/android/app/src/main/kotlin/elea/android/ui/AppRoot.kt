@@ -52,6 +52,8 @@ import elea.android.ui.photos.CollectionPage
 import elea.android.ui.photos.PhotosTab
 import elea.android.ui.photos.StoreTrouble
 import elea.android.ui.photos.rememberPhotos
+import elea.android.ui.places.PlacePage
+import elea.android.ui.places.PlacesPage
 import elea.android.ui.search.SearchTab
 import elea.android.ui.search.rememberSearch
 import elea.android.ui.settings.LicencePage
@@ -181,7 +183,8 @@ private fun SignedInApp(
                 composable<TrashRoute> {
                     CollectionPage(library, TimelineView.TRASH, stringResource(R.string.trash), nav::back)
                 }
-                composable<PlacesRoute> { ComingPage(R.string.places, R.drawable.lucide_map_pin, nav::back) }
+                composable<PlacesRoute> { PlacesPage(library, nav) }
+                composable<PlaceRoute> { PlacePage(library, it.toRoute<PlaceRoute>(), nav::back) }
                 composable<SettingsRoute> { SettingsPage(app, account, nav) }
                 composable<BackupRoute> { BackupPage(app.backup, account, nav) }
                 composable<BackupSetupRoute> { BackupSetup(app.backup, nav) }

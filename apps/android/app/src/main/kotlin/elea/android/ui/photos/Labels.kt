@@ -18,6 +18,7 @@ import elea.android.R
 import elea.store.Month
 import elea.store.Place
 import elea.store.Timeline
+import java.text.Collator
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -59,17 +60,22 @@ internal class Labels(
         longitude: Double,
     ): String = "${degrees.format(latitude)}°, ${degrees.format(longitude)}°"
 
-    /** A place such as "Munich, Bavaria, Germany", without a region that bears the city's name. */
+    /** A place such as "Munich, Bavaria, Germany". */
     fun place(place: Place): String =
-        listOfNotNull(
-            place.city,
-            place.region?.takeUnless { it.equals(place.city, ignoreCase = true) },
-            Locale
-                .Builder()
-                .setRegion(place.countryCode)
-                .build()
-                .getDisplayCountry(locale),
-        ).joinToString()
+        listOfNotNull(place.city, region(place), country(place.countryCode)).joinToString()
+
+    /** The region of a place, unless it bears the city's name. */
+    fun region(place: Place): String? = place.region?.takeUnless { it.equals(place.city, ignoreCase = true) }
+
+    fun country(code: String): String =
+        Locale
+            .Builder()
+            .setRegion(code)
+            .build()
+            .getDisplayCountry(locale)
+
+    /** Sorts texts as the user's language does. */
+    fun sorting(): Collator = Collator.getInstance(locale)
 
     /** A day in a few characters, such as "31 May 2024". */
     fun shortDay(day: LocalDate): String = shortDays.format(day)
