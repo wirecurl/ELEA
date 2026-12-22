@@ -688,6 +688,12 @@ Choices made when building stage 1, with the reason for each.
   progress. Files up to 64 MiB are hashed first, asked about with the upload check and sent in one
   request; larger ones skip the hash and go as a resumable upload in 16 MiB parts that survives a
   lost connection or a server restart.
+- **Android store:** `apps/android/store` mirrors the library as the desktop does (see
+  [Desktop app](desktop.md#sync)), in a database of its own per user, so nobody sees what another one had. It is
+  plain SQL through the SQLite that `androidx.sqlite` bundles: a timeline of 100,000 assets is read into packed
+  arrays, where Room would make an object per row, and the same SQLite runs in the tests and on every Android
+  version. Assets have a key of the store's own, not only the server's id, so that photos that are only on the phone
+  can join the timeline later, matched by the local id the backup sends.
 
 ## Layout
 
@@ -703,6 +709,7 @@ Choices made when building stage 1, with the reason for each.
 | `crates/bridge` | `elea-bridge`: C++ bindings of the local library for the desktop app (`cxx`) |
 | `apps/web` | Web app |
 | `apps/linux` | Desktop app: Qt Quick and C++ on `crates/library` |
+| `apps/android` | Android app: Kotlin and Compose |
 
 `crates/server`, and `crates/ml` and `crates/ml-protocol`, which only the server runs, are AGPL-3.0. The other
 crates stay GPL-3.0 like the clients, so linking them does not put the clients under the AGPL.

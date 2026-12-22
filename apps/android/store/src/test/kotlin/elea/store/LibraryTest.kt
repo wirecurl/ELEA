@@ -1,0 +1,300 @@
+package elea.store
+
+import elea.core.ApiClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import kotlin.time.Duration.Companion.seconds
+
+class LibraryTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val server = MockWebServer()
+
+    /** The cursors asked for, in order; null for a sync from the start. */
+    private val asked = CopyOnWriteArrayList<String?>()
+
+    /** Answers a sync from a cursor. */
+    @Volatile
+    private var sync: (String?) -> MockResponse = { answer(page()) }
+
+    @Volatile
+    private var events: () -> MockResponse = { answer("event: change\ndata: {\"seq\":1}\n\n") }
+
+    @Before
+    fun start() {
+        server.dispatcher =
+            object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    when (request.url.encodedPath) {
+                        "/api/sync" -> {
+                            val cursor = request.url.queryParameter("after")
+                            asked += cursor
+                            sync(cursor)
+                        }
+
+                        "/api/events" -> {
+                            events()
+                        }
+
+                        else -> {
+                            refusal(404, "not_found")
+                        }
+                    }
+            }
+        server.start()
+    }
+
+    @After
+    fun stop() = server.close()
+
+    private fun answer(body: String) = MockResponse.Builder().body(body).build()
+
+    private fun refusal(
+        status: Int,
+        code: String,
+    ) = MockResponse
+        .Builder()
+        .code(status)
+        .body("""{"error":"$code","message":""}""")
+        .build()
+
+    private fun test(
+        user: String = ME,
+        block: suspend (Library) -> Unit,
+    ) = runBlocking {
+        val api = ApiClient(OkHttpClient(), server.url("/"), "secret")
+        Library.open(folder.root, user, api).use { withTimeout(20.seconds) { block(it) } }
+    }
+
+    private suspend fun Library.count() = timeline(TimelineView.LIBRARY).first().size
+
+    @Test
+    fun `a first sync applies page after page`() =
+        test { library ->
+            sync = { cursor ->
+                when (cursor) {
+                    null -> answer(page(assets = listOf(asset(1)), cursor = "1", hasMore = true))
+                    "1" -> answer(page(cursor = "2", hasMore = true))
+                    else -> answer(page(assets = listOf(asset(2)), cursor = "3"))
+                }
+            }
+            assertFalse(library.status.value.complete)
+
+            library.refresh()
+
+            assertEquals(2, library.count())
+            assertEquals(SyncStatus(complete = true), library.status.value)
+            library.refresh()
+            assertEquals(listOf(null, "1", "2", "3"), asked)
+        }
+
+    @Test
+    fun `a sync that broke off goes on from the last page applied, also after a restart`() {
+        test { library ->
+            sync = { cursor ->
+                if (cursor ==
+                    null
+                ) {
+                    answer(page(assets = listOf(asset(1)), cursor = "1", hasMore = true))
+                } else {
+                    refusal(500, "internal")
+                }
+            }
+            library.refresh()
+
+            assertEquals(1, library.count())
+            assertEquals(SyncStatus(problem = Problem.SERVER), library.status.value)
+        }
+        test { library ->
+            sync = { answer(page(assets = listOf(asset(2)), cursor = "2")) }
+            assertFalse(library.status.value.complete)
+            library.refresh()
+            assertEquals(2, library.count())
+        }
+        test { library -> assertTrue(library.status.value.complete) }
+        assertEquals(listOf(null, "1", "1"), asked)
+    }
+
+    @Test
+    fun `a cursor the server cannot go on from starts a resync`() =
+        test { library ->
+            sync = { answer(page(assets = listOf(asset(1), asset(2)), cursor = "old")) }
+            library.refresh()
+
+            sync = { cursor ->
+                if (cursor ==
+                    "old"
+                ) {
+                    refusal(410, "resync_required")
+                } else {
+                    answer(page(assets = listOf(asset(2)), cursor = "new"))
+                }
+            }
+            library.refresh()
+
+            assertEquals(1, library.count())
+            assertEquals(listOf(null, "old", null), asked)
+        }
+
+    @Test
+    fun `a server that refuses even a sync from the start is a problem, not a loop`() =
+        test { library ->
+            sync = { refusal(410, "resync_required") }
+            library.refresh()
+            assertEquals(Problem.SERVER, library.status.value.problem)
+            assertEquals(listOf(null), asked)
+        }
+
+    @Test
+    fun `an answer that is not from Elea changes nothing`() =
+        test { library ->
+            sync = { answer("<html>Sign in to the Wi-Fi</html>") }
+            library.refresh()
+            assertEquals(Problem.SERVER, library.status.value.problem)
+
+            sync = { answer(page(assets = listOf(asset(1, taken = "yesterday")))) }
+            library.refresh()
+            assertEquals(Problem.SERVER, library.status.value.problem)
+            assertEquals(0, library.count())
+        }
+
+    @Test
+    fun `offline keeps what is there and says so`() =
+        test { library ->
+            sync = { answer(page(assets = listOf(asset(1)))) }
+            library.refresh()
+            server.close()
+            library.refresh()
+            assertEquals(SyncStatus(complete = true, problem = Problem.OFFLINE), library.status.value)
+            assertEquals(1, library.count())
+        }
+
+    @Test
+    fun `being signed out stops the sync for good and keeps what is there`() =
+        test { library ->
+            sync = { answer(page(assets = listOf(asset(1)))) }
+            library.refresh()
+            sync = { refusal(401, "unauthenticated") }
+
+            library.refresh()
+            library.refresh()
+
+            assertTrue(library.status.value.signedOut)
+            assertEquals(2, asked.size)
+            assertEquals(1, library.count())
+            // Nothing to follow any more, so this returns.
+            library.follow(flowOf(Unit))
+        }
+
+    @Test
+    fun `only one sync runs at a time, and one asked for meanwhile runs after it`() =
+        test { library ->
+            val arrived = CountDownLatch(1)
+            val go = CountDownLatch(1)
+            sync = {
+                arrived.countDown()
+                go.await()
+                answer(page(cursor = "1"))
+            }
+            val first = inBackground { library.refresh() }
+            arrived.await()
+            val others = List(5) { inBackground { library.refresh() } }
+            Thread.sleep(200)
+            assertEquals(1, asked.size)
+            go.countDown()
+            (others + first).forEach { it.join() }
+
+            assertEquals(2, asked.size)
+        }
+
+    private fun inBackground(block: suspend () -> Unit) = Thread { runBlocking { block() } }.apply { start() }
+
+    @Test
+    fun `a change on the server arrives while the library is followed`() =
+        test { library ->
+            sync = { answer(page(assets = listOf(asset(1)), cursor = "1")) }
+            events = {
+                sync = { answer(page(assets = listOf(asset(2)), cursor = "2")) }
+                answer("event: change\ndata: {\"seq\":2}\n\n")
+            }
+            runBlocking(Dispatchers.Default) {
+                val following = launch { library.follow(flowOf(Unit)) }
+                library.timeline(TimelineView.LIBRARY).first { it.size == 2 }
+                following.cancel()
+            }
+        }
+
+    @Test
+    fun `another network is worth a new try at once`() =
+        test { library ->
+            sync = { refusal(503, "unavailable") }
+            events = { refusal(503, "unavailable") }
+            val networks = MutableStateFlow(0)
+            runBlocking(Dispatchers.Default) {
+                val following = launch { library.follow(networks) }
+                library.status.first { it.problem != null && !it.syncing }
+                // Long enough into the backoff that only the network explains a sync now.
+                while (server.requestCount < 6) delay(20)
+                sync = { answer(page(assets = listOf(asset(1)))) }
+                networks.value = 1
+                withTimeout(1.seconds) { library.status.first { it.complete } }
+                following.cancel()
+            }
+        }
+
+    @Test
+    fun `following ends when the server signs the device out`() =
+        test { library ->
+            events = { refusal(401, "unauthenticated") }
+            library.follow(flowOf(Unit))
+            assertTrue(library.status.value.signedOut)
+        }
+
+    @Test
+    fun `no user ever sees what another one had`() {
+        sync = { answer(page(assets = listOf(asset(1)))) }
+        test(ME) { it.refresh() }
+
+        val other = id(9)
+        test(other) { library ->
+            assertEquals(0, library.count())
+            assertFalse(library.status.value.complete)
+            library.refresh()
+        }
+        assertEquals("the other one starts without a cursor", listOf(null, null), asked)
+
+        runBlocking { Library.delete(folder.root, other) }
+        test(ME) { assertEquals(1, it.count()) }
+        test(other) { assertEquals(0, it.count()) }
+    }
+
+    @Test
+    fun `a user id that is none names no directory`() {
+        listOf("../../elsewhere", "", "me").forEach { user ->
+            assertThrows(user, IllegalArgumentException::class.java) { test(user) {} }
+        }
+    }
+}

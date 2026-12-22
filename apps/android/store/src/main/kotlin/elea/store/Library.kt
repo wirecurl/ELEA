@@ -1,0 +1,242 @@
+package elea.store
+
+import androidx.sqlite.SQLiteException
+import elea.core.ApiClient
+import elea.core.ApiException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+
+/** Why the library is not up to date. */
+public enum class Problem {
+    /** The server cannot be reached. */
+    OFFLINE,
+
+    /** The server, or something in its place, answers but not as it should. */
+    SERVER,
+
+    /** The phone cannot keep what arrived, most likely because it is full. */
+    STORAGE,
+}
+
+/** Where the library stands with the server. */
+public data class SyncStatus(
+    val syncing: Boolean = false,
+    /** Whether everything the server has arrived at least once; until then the timeline is still filling. */
+    val complete: Boolean = false,
+    /** What went wrong last, until something works again. */
+    val problem: Problem? = null,
+    /** The server signed this device out. Nothing is synced or sent any more; what the store holds stays. */
+    val signedOut: Boolean = false,
+)
+
+/**
+ * What a signed-in user sees of the server, kept on the phone. The interface reads only from here; [follow] keeps it
+ * up to date.
+ */
+public class Library private constructor(
+    private val database: Database,
+    private val api: ApiClient,
+) : AutoCloseable {
+    private val mirror = Mirror(database)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Counts what changed in the store, for those who read from it. */
+    private val revision = MutableStateFlow(0L)
+    private val mutableStatus = MutableStateFlow(SyncStatus(complete = mirror.isComplete()))
+
+    public val status: StateFlow<SyncStatus> = mutableStatus.asStateFlow()
+
+    /** What [view] shows, and again whenever that may have changed. */
+    public fun timeline(view: TimelineView): Flow<Timeline> =
+        revision
+            .transform {
+                val started = TimeSource.Monotonic.markNow()
+                emit(database.scan { connection -> readTimeline(connection, view) })
+                // A first sync changes the store many times a second, and a large timeline takes a while to read.
+                delay(maxOf(LEAST_PAUSE, started.elapsedNow() * 2))
+            }.flowOn(Dispatchers.IO)
+
+    /**
+     * Keeps the library in step with the server for as long as it runs, which is while the app is in front: it syncs,
+     * and again on every change the server tells of. [networks] emits when the phone gets another network, which is
+     * worth a new try at once. Returns only when the server signs the device out.
+     */
+    public suspend fun follow(networks: Flow<Any?>) {
+        coroutineScope {
+            val wanted = Channel<Unit>(Channel.CONFLATED)
+            val following =
+                launch {
+                    launch { keepSynced(wanted) }
+                    networks.collectLatest {
+                        wanted.trySend(Unit)
+                        followEvents { wanted.trySend(Unit) }
+                    }
+                }
+            status.first { it.signedOut }
+            following.cancel()
+        }
+    }
+
+    private suspend fun keepSynced(wanted: Channel<Unit>) {
+        var failures = 0
+        while (true) {
+            refresh()
+            if (status.value.problem == null) {
+                failures = 0
+                wanted.receive()
+            } else {
+                failures += 1
+                withTimeoutOrNull(backoff(failures)) { wanted.receive() }
+            }
+        }
+    }
+
+    private suspend fun followEvents(changed: () -> Unit) {
+        var failures = 0
+        while (true) {
+            val opened = TimeSource.Monotonic.markNow()
+            var connected = false
+            try {
+                api.changeEvents {
+                    connected = true
+                    changed()
+                }
+            } catch (e: ApiException) {
+                // A stream that breaks off says nothing yet; the next try shows whether the server is still there.
+                if (!connected) report(e)
+            }
+            if (opened.elapsedNow() >= HEALTHY) failures = 0
+            failures += 1
+            delay(backoff(failures))
+        }
+    }
+
+    private val requested = AtomicLong()
+    private val syncing = Mutex()
+    private var covered = 0L
+
+    /**
+     * Brings the store up to date; [status] tells how that went. Only one sync runs at a time: whoever asks meanwhile
+     * waits for one that begins after they asked.
+     */
+    public suspend fun refresh() {
+        val request = requested.incrementAndGet()
+        syncing.withLock {
+            if (covered >= request || status.value.signedOut) return
+            val covers = requested.get()
+            mutableStatus.update { it.copy(syncing = true) }
+            try {
+                pull()
+                mutableStatus.update { it.copy(complete = true, problem = null) }
+            } catch (e: ApiException) {
+                report(e)
+            } catch (_: SQLiteException) {
+                mutableStatus.update { it.copy(problem = Problem.STORAGE) }
+            } finally {
+                mutableStatus.update { it.copy(syncing = false) }
+            }
+            covered = covers
+        }
+    }
+
+    /** Applies page after page. Each is applied with its cursor, so a sync that stops goes on from there. */
+    private suspend fun pull() {
+        while (true) {
+            val cursor = withContext(Dispatchers.IO) { mirror.cursor() }
+            val page =
+                try {
+                    api.get<SyncPage>("api/sync", buildMap { cursor?.let { put("after", it) } })
+                } catch (e: ApiException.Refused) {
+                    // Without a cursor the server has nothing to refuse, so then it is an error like any other.
+                    if (e.code != "resync_required" || cursor == null) throw e
+                    withContext(Dispatchers.IO) { mirror.beginResync() }
+                    continue
+                }
+            withContext(Dispatchers.IO) { mirror.apply(page) }
+            revision.update { it + 1 }
+            if (!page.hasMore) return
+        }
+    }
+
+    private fun report(e: ApiException) {
+        mutableStatus.update {
+            when {
+                e is ApiException.Refused && e.code == "unauthenticated" -> it.copy(signedOut = true)
+
+                e is ApiException.Unreachable -> it.copy(problem = Problem.OFFLINE)
+
+                // Not a problem: the user has as many streams open as the server allows.
+                e is ApiException.Refused && e.code == "too_many_streams" -> it
+
+                else -> it.copy(problem = Problem.SERVER)
+            }
+        }
+    }
+
+    /** Stops everything. The files stay for the next time the user is signed in. */
+    override fun close() {
+        scope.cancel()
+        database.close()
+    }
+
+    public companion object {
+        private val LEAST_PAUSE = 200.milliseconds
+
+        /** A stream that stayed open this long worked, so the next try waits no longer than after the first failure. */
+        private val HEALTHY = 60.seconds
+
+        /**
+         * Opens what the phone keeps for the user [userId], in a directory of their own below [files]. No one else
+         * who signs in on this phone ever reads or writes there.
+         */
+        public suspend fun open(
+            files: File,
+            userId: String,
+            api: ApiClient,
+        ): Library =
+            withContext(Dispatchers.IO) {
+                val directory = directory(files, userId)
+                directory.mkdirs()
+                Library(Database(directory.resolve("library.sqlite")), api)
+            }
+
+        /** Deletes everything the phone keeps for the user, once nothing has it open any more. */
+        public suspend fun delete(
+            files: File,
+            userId: String,
+        ) {
+            withContext(Dispatchers.IO) { directory(files, userId).deleteRecursively() }
+        }
+
+        /** The id comes from the server and names a directory, so it must be one. */
+        private fun directory(
+            files: File,
+            userId: String,
+        ) = files.resolve("libraries").resolve(UUID.fromString(userId).toString())
+    }
+}

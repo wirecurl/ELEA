@@ -1,0 +1,94 @@
+package elea.store
+
+import kotlinx.serialization.json.Json
+
+// Sync pages as the server writes them.
+
+internal const val ME = "0190a000-0000-7000-8000-0000000000aa"
+internal const val PERSONAL = "0190a000-0000-7000-8000-0000000000b1"
+internal const val SHARED = "0190a000-0000-7000-8000-0000000000b2"
+
+/** The id of the thing numbered [number]. */
+internal fun id(number: Int) = "0190a000-0000-7000-8000-%012x".format(number)
+
+internal fun page(
+    assets: List<String> = emptyList(),
+    libraries: List<String> = emptyList(),
+    users: List<String> = emptyList(),
+    stacks: List<String> = emptyList(),
+    albums: List<String> = emptyList(),
+    albumAssets: List<String> = emptyList(),
+    tombstones: List<String> = emptyList(),
+    cursor: String = "end",
+    hasMore: Boolean = false,
+) = """
+    {"users":$users,"libraries":$libraries,"stacks":$stacks,"assets":$assets,"albums":$albums,
+     "albumAssets":$albumAssets,"tombstones":$tombstones,"cursor":"$cursor","hasMore":$hasMore,"trashDays":30}
+    """
+
+internal fun user(
+    id: String = ME,
+    name: String = "Anna",
+) = """{"id":"$id","name":"$name"}"""
+
+internal fun library(
+    id: String = PERSONAL,
+    kind: String = "personal",
+    members: List<String> = listOf(user()),
+) = """{"id":"$id","kind":"$kind","name":null,"members":$members}"""
+
+internal fun asset(
+    number: Int,
+    taken: String? = "2024-05-01T12:00:00",
+    library: String = PERSONAL,
+    kind: String = "image",
+    size: Pair<Int, Int>? = 4 to 3,
+    sha256: String = "%064x".format(number),
+    favourite: Boolean = false,
+    archived: Boolean = false,
+    trashedAt: String? = null,
+    thumbhash: String? = "3OcRJYB4d3h/iIeHeEh3eIhw+j3A",
+    city: String? = null,
+    durationMs: Long? = null,
+    stack: Int? = null,
+    createdAt: String = "2024-06-01T00:00:00Z",
+) = """
+    {"id":"${id(number)}","libraryId":"$library","contributorId":"$ME","kind":"$kind","cameraPhoto":true,
+     "favourite":$favourite,"archived":$archived,"display":"processed","primaryResourceId":"${id(number + 0x1000)}",
+     "createdAt":"$createdAt","trashedAt":${quoted(trashedAt)},"thumbhash":${quoted(thumbhash)},
+     "width":${size?.first},"height":${size?.second},"durationMs":$durationMs,"stackId":${quoted(stack?.let(::id))},
+     "capture":${taken?.let { """{"local":"$it","offsetSeconds":7200,"source":"offset"}""" }},
+     "place":${city?.let {
+    """{"id":${it.hashCode() and 0xffff},"city":"$it","countryCode":"DE","latitude":1,"longitude":2}"""
+}},
+     "resources":[{"id":"${id(number + 0x1000)}","role":"photo","sha256":"$sha256","size":10,"cameraRaw":false,
+        "createdAt":"$createdAt"}]}
+    """
+
+internal fun stack(
+    number: Int,
+    keyAsset: Int,
+) = """{"id":"${id(number)}","libraryId":"$PERSONAL","kind":"burst","keyAssetId":"${id(keyAsset)}"}"""
+
+internal fun album(number: Int) = """{"id":"${id(number)}","name":"Trip","createdAt":"2024-06-01T00:00:00Z"}"""
+
+internal fun entry(
+    album: Int,
+    asset: Int,
+) = """{"albumId":"${id(album)}","assetId":"${id(asset)}","addedAt":"2024-06-01T00:00:00Z"}"""
+
+internal fun gone(
+    kind: String,
+    id: String,
+) = """{"kind":"$kind","id":"$id"}"""
+
+internal fun goneEntry(
+    album: Int,
+    asset: Int,
+) = """{"kind":"albumAsset","albumId":"${id(album)}","assetId":"${id(asset)}"}"""
+
+private fun quoted(text: String?) = text?.let { "\"$it\"" }
+
+private val JSON = Json { ignoreUnknownKeys = true }
+
+internal fun parsed(page: String): SyncPage = JSON.decodeFromString(page)

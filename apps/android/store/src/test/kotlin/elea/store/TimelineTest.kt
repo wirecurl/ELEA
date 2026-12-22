@@ -1,0 +1,149 @@
+package elea.store
+
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.time.YearMonth
+import java.util.Base64
+
+class TimelineTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private lateinit var database: Database
+
+    @Before
+    fun open() {
+        database = Database(folder.root.resolve("library.sqlite"))
+    }
+
+    @After
+    fun close() = database.close()
+
+    private fun apply(vararg assets: String) =
+        Mirror(database).apply(
+            parsed(page(libraries = listOf(library(), library(SHARED, "shared")), assets = assets.toList())),
+        )
+
+    private fun timeline(view: TimelineView = TimelineView.LIBRARY) = database.scan { readTimeline(it, view) }
+
+    private fun shown(view: TimelineView = TimelineView.LIBRARY): List<String> {
+        val timeline = timeline(view)
+        val ids =
+            database.look { it.query("SELECT key, id FROM assets") { row -> row.getLong(0) to row.getText(1) } }.toMap()
+        return (0 until timeline.size).map { ids.getValue(timeline.key(it)) }
+    }
+
+    @Test
+    fun `shows the newest first by the wall clock, then by id, whatever order it arrived in`() {
+        apply(
+            asset(1, taken = "2024-05-01T12:00:00"),
+            asset(3, taken = "2024-05-01T12:00:00.500"),
+            asset(4, taken = "2024-05-01T12:00:00"),
+            // Without a capture time, by when it arrived.
+            asset(2, taken = null, createdAt = "2024-05-02T00:00:00Z"),
+        )
+        assertEquals(listOf(id(2), id(3), id(4), id(1)), shown())
+    }
+
+    @Test
+    fun `an empty library has an empty timeline`() {
+        val timeline = timeline()
+        assertEquals(0, timeline.size)
+        assertEquals(emptyList<Month>(), timeline.months)
+    }
+
+    @Test
+    fun `each view shows its assets`() {
+        apply(
+            asset(1),
+            asset(2, favourite = true),
+            asset(3, favourite = true, archived = true),
+            asset(4, favourite = true, trashedAt = "2024-06-02T00:00:00Z"),
+            asset(5, archived = true, trashedAt = "2024-06-02T00:00:00Z"),
+        )
+        assertEquals(listOf(id(2), id(1)), shown(TimelineView.LIBRARY))
+        assertEquals(listOf(id(2)), shown(TimelineView.FAVOURITES))
+        assertEquals(listOf(id(3)), shown(TimelineView.ARCHIVE))
+        assertEquals(listOf(id(5), id(4)), shown(TimelineView.TRASH))
+    }
+
+    @Test
+    fun `a photo in both libraries is shown once, while the shared one is shown`() {
+        val file = "ab".repeat(32)
+        apply(asset(1, sha256 = file), asset(2, sha256 = file, library = SHARED), asset(3))
+        assertEquals(listOf(id(3), id(2)), shown())
+
+        apply(asset(2, sha256 = file, library = SHARED, archived = true))
+        assertEquals(listOf(id(3), id(1)), shown())
+
+        apply(asset(2, sha256 = file, library = SHARED, trashedAt = "2024-06-02T00:00:00Z"))
+        assertEquals(listOf(id(3), id(1)), shown())
+    }
+
+    @Test
+    fun `the same file twice in one library is two photos`() {
+        val file = "ab".repeat(32)
+        apply(asset(1, sha256 = file), asset(2, sha256 = file))
+        assertEquals(listOf(id(2), id(1)), shown())
+    }
+
+    @Test
+    fun `months hold their assets and name the places most were taken at`() {
+        apply(
+            asset(1, taken = "2024-05-31T23:59:59", city = "Köln"),
+            asset(2, taken = "2024-05-30T10:00:00", city = "Bonn"),
+            asset(3, taken = "2024-05-29T10:00:00", city = "Bonn"),
+            asset(4, taken = "2024-05-28T10:00:00", city = "Aachen"),
+            asset(5, taken = "2024-05-01T00:00:00"),
+            asset(6, taken = "2024-04-30T23:59:59"),
+            asset(7, taken = "1969-12-31T23:00:00"),
+        )
+        assertEquals(
+            listOf(
+                Month(YearMonth.of(2024, 5), 0, 5, listOf("Bonn", "Aachen"), 1),
+                Month(YearMonth.of(2024, 4), 5, 1, emptyList(), 0),
+                Month(YearMonth.of(1969, 12), 6, 1, emptyList(), 0),
+            ),
+            timeline().months,
+        )
+    }
+
+    @Test
+    fun `packs what a tile draws`() {
+        apply(
+            asset(1, taken = "2024-05-04T00:00:00", kind = "video", durationMs = 65_000, size = 1920 to 1080),
+            asset(2, taken = "2024-05-03T00:00:00", favourite = true, size = null, thumbhash = null),
+            asset(3, taken = "2024-05-02T00:00:00", kind = "video", size = 0 to 0),
+            asset(4, taken = "2024-05-01T00:00:00", durationMs = Long.MAX_VALUE, thumbhash = "AQID"),
+        )
+        val timeline = timeline()
+
+        assertEquals(listOf(16f / 9, 1f, 1f, 4f / 3), (0..3).map(timeline::ratio))
+        assertEquals(listOf(true, false, true, false), (0..3).map(timeline::isVideo))
+        assertEquals(listOf(false, true, false, false), (0..3).map(timeline::isFavourite))
+        assertEquals(listOf(65_000, null, null, Int.MAX_VALUE), (0..3).map(timeline::durationMs))
+        assertArrayEquals(Base64.getDecoder().decode("3OcRJYB4d3h/iIeHeEh3eIhw+j3A"), timeline.thumbhash(0))
+        assertNull(timeline.thumbhash(1))
+        assertArrayEquals(byteArrayOf(1, 2, 3), timeline.thumbhash(3))
+        assertEquals(2, timeline.indexOf(timeline.key(2)))
+        assertEquals(-1, timeline.indexOf(-5))
+    }
+
+    @Test
+    fun `a new rendition has another version`() {
+        apply(asset(1))
+        val before = timeline().version(0)
+        apply(asset(1, favourite = true))
+        assertEquals(before, timeline().version(0))
+        apply(asset(1, thumbhash = "AQID"))
+        assertNotEquals(before, timeline().version(0))
+        assertEquals(versionOf(byteArrayOf(1, 2, 3)), timeline().version(0))
+    }
+}

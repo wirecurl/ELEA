@@ -3,6 +3,7 @@
 A native Kotlin and Compose app, GPL-3.0-only. It needs Android 10 or newer.
 
 - `core`: the API client, signing in and the session, plain Kotlin without Android, so its tests run on the JVM.
+- `store`: the local copy of what the account sees, and its sync with the server.
 - `app`: the app.
 
 Building needs the Android SDK, in `~/Android/Sdk` or where `ANDROID_HOME` points; mise brings Java and ktlint.

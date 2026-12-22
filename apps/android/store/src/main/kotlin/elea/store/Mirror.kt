@@ -1,0 +1,250 @@
+package elea.store
+
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
+
+/** The store as the mirror of what the server sends, a page at a time. */
+internal class Mirror(
+    private val database: Database,
+) {
+    /** Where the next page starts; from the beginning without one. */
+    fun cursor(): String? =
+        database.look { it.query("SELECT cursor FROM sync_state") { row -> row.textOrNull(0) }.single() }
+
+    /** Whether everything the server has arrived at least once. */
+    fun isComplete(): Boolean =
+        database.look { it.query("SELECT complete FROM sync_state") { row -> row.getLong(0) }.single() == 1L }
+
+    /** Starts over from the first page. What the store holds stays until the last page shows what is gone. */
+    fun beginResync() =
+        database.write {
+            it.execSQL("UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1")
+        }
+
+    /** Applies a page in one transaction: what disappeared, then its rows, then its cursor. */
+    fun apply(page: SyncPage) =
+        database.write { connection ->
+            val generation = connection.query("SELECT generation FROM sync_state") { it.getLong(0) }.single()
+            page.tombstones.forEach { bury(connection, it) }
+            Rows(connection, generation).use { it.put(page) }
+            connection.run("UPDATE sync_state SET cursor = ?", page.cursor)
+            if (!page.hasMore) finish(connection)
+        }
+
+    private fun bury(
+        connection: SQLiteConnection,
+        gone: SyncPage.Tombstone,
+    ) {
+        when (gone.kind) {
+            "library" -> {
+                connection.run(
+                    "DELETE FROM album_assets WHERE asset_id IN (SELECT id FROM assets WHERE library_id = ?)",
+                    gone.id,
+                )
+                connection.run("DELETE FROM assets WHERE library_id = ?", gone.id)
+                connection.run("DELETE FROM stacks WHERE library_id = ?", gone.id)
+                connection.run("DELETE FROM libraries WHERE id = ?", gone.id)
+            }
+
+            "asset" -> {
+                connection.run("DELETE FROM album_assets WHERE asset_id = ?", gone.id)
+                connection.run("DELETE FROM assets WHERE id = ?", gone.id)
+            }
+
+            "stack" -> {
+                connection.run("UPDATE assets SET stack_id = NULL WHERE stack_id = ?", gone.id)
+                connection.run("DELETE FROM stacks WHERE id = ?", gone.id)
+            }
+
+            "album" -> {
+                connection.run("DELETE FROM album_assets WHERE album_id = ?", gone.id)
+                connection.run("DELETE FROM albums WHERE id = ?", gone.id)
+            }
+
+            "albumAsset" -> {
+                connection.run(
+                    "DELETE FROM album_assets WHERE album_id = ? AND asset_id = ?",
+                    gone.albumId,
+                    gone.assetId,
+                )
+            }
+        }
+    }
+
+    /** After the last page, a resync removes what its pages did not bring. */
+    private fun finish(connection: SQLiteConnection) {
+        val resyncing = connection.query("SELECT resyncing FROM sync_state") { it.getLong(0) }.single() == 1L
+        if (resyncing) {
+            listOf("users", "libraries", "stacks", "assets", "albums", "album_assets").forEach {
+                connection.execSQL("DELETE FROM $it WHERE generation < (SELECT generation FROM sync_state)")
+            }
+        }
+        connection.execSQL("UPDATE sync_state SET resyncing = 0, complete = 1")
+    }
+}
+
+/** Writes the rows of a page, each replacing what the store has under its id. */
+private class Rows(
+    private val connection: SQLiteConnection,
+    private val generation: Long,
+) : AutoCloseable {
+    private val asset =
+        connection.prepare(
+            """
+            INSERT INTO assets (id, library_id, contributor_id, is_video, taken_at, offset_seconds, capture_source,
+                created_at, width, height, duration_ms, caption, display, thumbhash, stack_id, primary_resource_id,
+                place_id, city, region, country_code, latitude, longitude, favourite, archived, trashed, trashed_at,
+                trashed_by, generation)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET library_id = excluded.library_id, contributor_id = excluded.contributor_id,
+                is_video = excluded.is_video, taken_at = excluded.taken_at, offset_seconds = excluded.offset_seconds,
+                capture_source = excluded.capture_source, created_at = excluded.created_at, width = excluded.width,
+                height = excluded.height, duration_ms = excluded.duration_ms, caption = excluded.caption,
+                display = excluded.display, thumbhash = excluded.thumbhash, stack_id = excluded.stack_id,
+                primary_resource_id = excluded.primary_resource_id, place_id = excluded.place_id,
+                city = excluded.city, region = excluded.region, country_code = excluded.country_code,
+                latitude = excluded.latitude, longitude = excluded.longitude, favourite = excluded.favourite,
+                archived = excluded.archived, trashed = excluded.trashed, trashed_at = excluded.trashed_at,
+                trashed_by = excluded.trashed_by, generation = excluded.generation
+            RETURNING key
+            """,
+        )
+    private val noResources = connection.prepare("DELETE FROM resources WHERE asset_key = ?")
+
+    // A file moves to another asset when two are merged; the asset that had it may come later.
+    private val resource =
+        connection.prepare(
+            """
+            INSERT OR REPLACE INTO resources (id, asset_key, role, sha256, size, camera_raw, mime_type,
+                original_filename, width, height)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+        )
+
+    fun put(page: SyncPage) {
+        page.users.forEach {
+            connection.run(
+                """
+                INSERT INTO users (id, name, generation) VALUES (?, ?, ?)
+                ON CONFLICT (id) DO UPDATE SET name = excluded.name, generation = excluded.generation
+                """,
+                it.id,
+                it.name,
+                generation,
+            )
+        }
+        page.libraries.forEach(::put)
+        page.stacks.forEach {
+            connection.run(
+                """
+                INSERT INTO stacks (id, library_id, kind, key_asset_id, generation) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (id) DO UPDATE SET library_id = excluded.library_id, kind = excluded.kind,
+                    key_asset_id = excluded.key_asset_id, generation = excluded.generation
+                """,
+                it.id,
+                it.libraryId,
+                it.kind,
+                it.keyAssetId,
+                generation,
+            )
+        }
+        page.assets.forEach(::put)
+        page.albums.forEach {
+            connection.run(
+                """
+                INSERT INTO albums (id, name, created_at, generation) VALUES (?, ?, ?, ?)
+                ON CONFLICT (id) DO UPDATE SET name = excluded.name, created_at = excluded.created_at,
+                    generation = excluded.generation
+                """,
+                it.id,
+                it.name,
+                it.createdAt,
+                generation,
+            )
+        }
+        page.albumAssets.forEach {
+            connection.run(
+                """
+                INSERT INTO album_assets (album_id, asset_id, added_at, generation) VALUES (?, ?, ?, ?)
+                ON CONFLICT (album_id, asset_id) DO UPDATE SET added_at = excluded.added_at,
+                    generation = excluded.generation
+                """,
+                it.albumId,
+                it.assetId,
+                it.addedAt,
+                generation,
+            )
+        }
+    }
+
+    private fun put(library: SyncPage.Library) {
+        connection.run(
+            """
+            INSERT INTO libraries (id, kind, name, generation) VALUES (?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name,
+                generation = excluded.generation
+            """,
+            library.id,
+            library.kind,
+            library.name,
+            generation,
+        )
+        connection.run("DELETE FROM library_members WHERE library_id = ?", library.id)
+        library.members.forEachIndexed { position, member ->
+            connection.run("INSERT INTO library_members VALUES (?, ?, ?)", library.id, position, member.id)
+        }
+    }
+
+    private fun put(row: SyncPage.Asset) {
+        asset.again(
+            row.id,
+            row.libraryId,
+            row.contributorId,
+            row.kind == "video",
+            // Placed by the wall clock where it was taken; without a capture time by when it arrived, in UTC.
+            row.capture?.local ?: row.createdAt,
+            row.capture?.offsetSeconds,
+            row.capture?.source,
+            row.createdAt,
+            row.width,
+            row.height,
+            row.durationMs,
+            row.caption,
+            row.display,
+            row.thumbhash,
+            row.stackId,
+            row.primaryResourceId,
+            row.place?.id,
+            row.place?.city,
+            row.place?.region,
+            row.place?.countryCode,
+            row.place?.latitude,
+            row.place?.longitude,
+            row.favourite,
+            row.archived,
+            row.trashedAt != null,
+            row.trashedAt,
+            row.trashedBy,
+            generation,
+        )
+        val key = asset.getLong(0)
+        asset.reset()
+        noResources.again(key)
+        row.resources.forEach {
+            resource.again(
+                it.id,
+                key,
+                it.role,
+                it.sha256,
+                it.size,
+                it.cameraRaw,
+                it.mimeType,
+                it.originalFilename,
+                it.width,
+                it.height,
+            )
+        }
+    }
+
+    override fun close() = listOf(asset, noResources, resource).forEach { it.close() }
+}
