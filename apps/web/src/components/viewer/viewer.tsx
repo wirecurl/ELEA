@@ -54,6 +54,7 @@ export function Viewer({ view, assetId, scope }: { view: TimelineView; assetId: 
       current={around.current}
       previous={around.previous?.id}
       next={around.next?.id}
+      leaveAfter={scope === 'all' ? ['trashed', 'archived'] : ['trashed', 'archived', 'moved']}
       onShow={(id) =>
         void navigate({
           to: VIEW_ROUTES[view].asset,

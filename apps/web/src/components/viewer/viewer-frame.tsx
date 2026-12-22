@@ -6,6 +6,7 @@ import { type KeyboardEvent, useContext, useEffect, useRef, useState } from 'rea
 
 import { LoadError } from '@/components/load-error'
 import { MediaBadge } from '@/components/media-badge'
+import { type AssetActionsHandle, type AssetChange, AssetActions } from '@/components/selection/asset-actions'
 import { RevealContext } from '@/components/timeline/reveal'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -19,9 +20,18 @@ import { formatWallClock } from '@/lib/format'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import { m } from '@/paraglide/messages'
 
+import { DisplaySwitch } from './display-switch'
 import { InfoPanel } from './info-panel'
 import { Media } from './media'
 import { isLivePhoto, resourceName } from './resource'
+
+const actionAsset = (asset: Asset) => ({
+  id: asset.id,
+  libraryId: asset.libraryId,
+  contributorId: asset.contributor.id,
+  favourite: asset.favourite,
+  archived: asset.archived,
+})
 
 /**
  * A photo or video as large as the window, over a blurred ground in its colours, with its neighbours in the grid
@@ -32,6 +42,7 @@ export function ViewerFrame({
   current,
   previous,
   next,
+  leaveAfter,
   onShow,
   onClose,
 }: {
@@ -41,6 +52,8 @@ export function ViewerFrame({
   /** The ids of the assets before and after it; absent at the ends and while they load. */
   previous?: string
   next?: string
+  /** Changes that take the asset out of the grid; after them the viewer moves on to a neighbour. */
+  leaveAfter: readonly AssetChange[]
   onShow: (id: string) => void
   onClose: () => void
 }) {
@@ -65,15 +78,29 @@ export function ViewerFrame({
     if (target) onShow(target)
   }
 
+  // The neighbours while the asset was in the grid: an archived asset leaves it before the change is confirmed.
+  const placed = useRef({ previous, next })
+  useEffect(() => {
+    if (current) placed.current = { previous, next }
+  })
+  const leave = () => {
+    const target = placed.current.next ?? placed.current.previous
+    if (target) onShow(target)
+    else onClose()
+  }
+  const actions = useRef<AssetActionsHandle>(null)
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return
     // A focused video takes the arrow keys and space for itself.
     if (event.target instanceof HTMLMediaElement) return
-    // Keys in an open menu belong to the menu.
-    if (event.target instanceof Element && event.target.closest('[role="menu"]')) return
+    // Keys in an open menu or a field belong to it.
+    if (event.target instanceof Element && event.target.closest('[role="menu"], input, textarea')) return
     if (event.key === 'ArrowLeft') show(previous)
     else if (event.key === 'ArrowRight') show(next)
     else if (event.key === 'i') setInfoOpen((open) => !open)
+    else if (event.key === 'f') actions.current?.toggleFavourite()
+    else if (event.key === 'Delete') actions.current?.askTrash()
     else return
     event.preventDefault()
   }
@@ -110,7 +137,18 @@ export function ViewerFrame({
                 <XIcon />
               </ToolbarButton>
               <div className="flex-1" />
-              {asset.data && <Download asset={asset.data} />}
+              {asset.data && (
+                <div className="flex items-center gap-0.5 sm:gap-1">
+                  <AssetActions
+                    ref={actions}
+                    assets={[actionAsset(asset.data)]}
+                    onDone={(change) => leaveAfter.includes(change) && leave()}
+                    buttonClassName={cn(TOOLBAR_BUTTON, 'max-sm:size-9')}
+                  />
+                  <DisplaySwitch asset={asset.data} className={cn(TOOLBAR_BUTTON, 'max-sm:size-9')} />
+                  <Download asset={asset.data} />
+                </div>
+              )}
               <ToolbarButton
                 label={m.viewer_info()}
                 shortcut={{ key: 'I', hint: 'I' }}

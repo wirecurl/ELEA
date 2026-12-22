@@ -575,5 +575,15 @@
       }
     }
   ],
-  "trash_delete_forbidden": "Nur wer ein Foto zur geteilten Mediathek hinzugefügt hat, kann es endgültig löschen."
+  "trash_delete_forbidden": "Nur wer ein Foto zur geteilten Mediathek hinzugefügt hat, kann es endgültig löschen.",
+  "ui_save": "Speichern",
+  "caption_add": "Bildunterschrift hinzufügen",
+  "caption_edit": "Bildunterschrift bearbeiten",
+  "caption_count": "{length} / {max}",
+  "caption_too_long": "Eine Bildunterschrift hat höchstens {max} Zeichen.",
+  "viewer_show_raw": "RAW zeigen",
+  "viewer_show_format": "{format} zeigen",
+  "viewer_show_processed": "Bearbeitetes Foto zeigen",
+  "viewer_showing_raw": "Ab jetzt wird das RAW gezeigt. Seine Vorschau wird erstellt.",
+  "viewer_showing_processed": "Ab jetzt wird das bearbeitete Foto gezeigt. Seine Vorschau wird erstellt."
 }

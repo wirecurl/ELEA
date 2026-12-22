@@ -160,6 +160,28 @@ describe('an album', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${summer.id}`))
   })
 
+  it('stays on an asset archived from the album, and moves on from one trashed', async () => {
+    const calls = albumsApi(
+      Object.fromEntries(entries.map((asset) => [`GET /api/assets/${asset.id}`, () => json(200, detail(asset))])),
+    )
+    const { router, user } = renderApp(`/albums/${summer.id}/c`)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: m.viewer_previous() }).hasAttribute('disabled')).toBe(false),
+    )
+
+    await user.click(await screen.findByRole('button', { name: m.action_archive() }))
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
+    expect(router.state.location.pathname).toBe(`/albums/${summer.id}/c`)
+
+    await user.keyboard('{Delete}')
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.action_trash() }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${summer.id}/b`))
+    expect(commandsIn(calls)).toEqual([
+      { type: 'setArchived', assetIds: ['c'], archived: true },
+      { type: 'trash', assetIds: ['c'] },
+    ])
+  })
+
   it('says so when it is empty, and when it is gone', async () => {
     albumsApi({ [`GET /api/albums/gone/assets?offset=0&limit=200`]: () => apiError(404, 'album_not_found') })
     const { router } = renderApp(`/albums/${empty.id}`)

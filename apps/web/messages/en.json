@@ -575,5 +575,15 @@
       }
     }
   ],
-  "trash_delete_forbidden": "Only the person who added a photo to the shared library can delete it permanently."
+  "trash_delete_forbidden": "Only the person who added a photo to the shared library can delete it permanently.",
+  "ui_save": "Save",
+  "caption_add": "Add a caption",
+  "caption_edit": "Edit caption",
+  "caption_count": "{length} / {max}",
+  "caption_too_long": "A caption has at most {max} characters.",
+  "viewer_show_raw": "Show RAW",
+  "viewer_show_format": "Show {format}",
+  "viewer_show_processed": "Show the processed photo",
+  "viewer_showing_raw": "The RAW shows from now on. Its preview is being made.",
+  "viewer_showing_processed": "The processed photo shows from now on. Its preview is being made."
 }

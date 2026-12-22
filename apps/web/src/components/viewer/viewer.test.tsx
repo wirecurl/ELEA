@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { formatCoordinates, formatWallClock } from '@/lib/format'
 import { m } from '@/paraglide/messages'
-import { apiError, json, mockApi } from '@/test/api'
+import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp } from '@/test/app'
 import { detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
@@ -21,7 +21,31 @@ afterEach(() => {
 const june = [entry('a', '2024-06', 20), entry('b', '2024-06', 10)]
 const may = [entry('c', '2024-05', 31, { libraryId: shared.id })]
 
-function viewerApi(overrides: Record<string, () => Response> = {}) {
+/** Asset c, a JPEG with its RAW, in the shared library. */
+const rawPair = detail(may[0] ?? entry('c', '2024-05'), {
+  contributor: { id: 'ben', name: 'Ben' },
+  camera: { make: 'FUJIFILM', model: 'X-T5', lens: 'XF16-55mmF2.8 R LM WR' },
+  location: { latitude: 47.5596, longitude: 7.5886, altitude: null },
+  caption: 'Lake',
+  resources: [
+    ...detail(entry('c', '2024-05')).resources,
+    {
+      id: 'c-raw',
+      role: 'alternatePhoto',
+      sha256: 'b'.repeat(64),
+      size: 28_000_000,
+      originalFilename: 'DSCF0001.RAF',
+      mimeType: 'image/x-fujifilm-raf',
+      width: 7728,
+      height: 5152,
+      durationMs: null,
+      cameraRaw: true,
+      createdAt: '2026-01-01T00:00:00Z',
+    },
+  ],
+})
+
+function viewerApi(overrides: Parameters<typeof mockApi>[0] = {}) {
   return mockApi({
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal, shared]),
@@ -34,32 +58,7 @@ function viewerApi(overrides: Record<string, () => Response> = {}) {
     'GET /api/timeline?scope=all&month=2024-05': () => json(200, may),
     'GET /api/assets/a': () => json(200, detail(june[0] ?? entry('a', '2024-06'))),
     'GET /api/assets/b': () => json(200, detail(june[1] ?? entry('b', '2024-06'))),
-    'GET /api/assets/c': () =>
-      json(
-        200,
-        detail(may[0] ?? entry('c', '2024-05'), {
-          contributor: { id: 'ben', name: 'Ben' },
-          camera: { make: 'FUJIFILM', model: 'X-T5', lens: 'XF16-55mmF2.8 R LM WR' },
-          location: { latitude: 47.5596, longitude: 7.5886, altitude: null },
-          caption: 'Lake',
-          resources: [
-            ...detail(entry('c', '2024-05')).resources,
-            {
-              id: 'c-raw',
-              role: 'alternatePhoto',
-              sha256: 'b'.repeat(64),
-              size: 28_000_000,
-              originalFilename: 'DSCF0001.RAF',
-              mimeType: 'image/x-fujifilm-raf',
-              width: 7728,
-              height: 5152,
-              durationMs: null,
-              cameraRaw: true,
-              createdAt: '2026-01-01T00:00:00Z',
-            },
-          ],
-        }),
-      ),
+    'GET /api/assets/c': () => json(200, rawPair),
     ...overrides,
   })
 }
@@ -161,5 +160,176 @@ describe('viewer', () => {
     const viewer = await dialog()
     expect(await within(viewer).findByText(m.error_asset_not_found())).toBeTruthy()
     expect(within(viewer).getByRole('button', { name: m.viewer_next() }).hasAttribute('disabled')).toBe(true)
+  })
+})
+
+describe('viewer actions', () => {
+  const button = (name: string) => screen.findByRole('button', { name })
+
+  it('favourites the shown asset with f', async () => {
+    const calls = viewerApi({ 'POST /api/commands': applied })
+    const { user } = renderApp('/photos/b')
+    await button(m.action_favourite())
+
+    await user.keyboard('f')
+
+    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'setFavourite', assetIds: ['b'], favourite: true }]))
+  })
+
+  it('trashes with Delete after asking, then shows the next asset', async () => {
+    const calls = viewerApi({ 'POST /api/commands': applied })
+    const { router, user } = renderApp('/photos/b')
+    await button(m.action_trash())
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: m.viewer_next() }).hasAttribute('disabled')).toBe(false),
+    )
+
+    await user.keyboard('{Delete}')
+    const confirm = await screen.findByRole('alertdialog')
+    expect(commandsIn(calls)).toEqual([])
+    await user.click(within(confirm).getByRole('button', { name: m.action_trash() }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/c'))
+    expect(commandsIn(calls)).toEqual([{ type: 'trash', assetIds: ['b'] }])
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+
+  it('shows the asset before once the last one is archived', async () => {
+    const calls = viewerApi({ 'POST /api/commands': applied })
+    const { router, user } = renderApp('/photos/c')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: m.viewer_previous() }).hasAttribute('disabled')).toBe(false),
+    )
+
+    await user.click(await button(m.action_archive()))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/b'))
+    expect(commandsIn(calls)).toEqual([{ type: 'setArchived', assetIds: ['c'], archived: true }])
+  })
+
+  it('stays on the asset when the server refuses to trash it', async () => {
+    viewerApi({ 'POST /api/commands': () => apiError(409, 'asset_trashed') })
+    const { router, user } = renderApp('/photos/b')
+    await user.click(await button(m.action_trash()))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.action_trash() }))
+
+    expect(await screen.findByText(m.error_asset_trashed())).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/photos/b')
+  })
+
+  it('adds a caption from the info panel with Control+Enter', async () => {
+    let caption: string | null = null
+    const calls = viewerApi({
+      'GET /api/assets/b': () => json(200, detail(entry('b', '2024-06', 10), { caption })),
+      'POST /api/commands': (call) => {
+        caption = 'Sunset at the lake'
+        return applied(call)
+      },
+    })
+    const { user } = renderApp('/photos/b')
+    await button(m.action_favourite())
+    await user.keyboard('i')
+
+    await user.click(await button(m.caption_add()))
+    const field = screen.getByRole('textbox', { name: m.info_caption() })
+    expect(document.activeElement).toBe(field)
+    await user.type(field, '  Sunset at the lake ')
+    expect(screen.getByText(m.caption_count({ length: '18', max: '2,000' }))).toBeTruthy()
+    await user.keyboard('{Control>}{Enter}{/Control}')
+
+    expect(await screen.findByText('Sunset at the lake')).toBeTruthy()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(commandsIn(calls)).toEqual([{ type: 'setCaption', assetId: 'b', caption: 'Sunset at the lake' }])
+  })
+
+  it('removes a caption saved empty', async () => {
+    const calls = viewerApi({ 'POST /api/commands': applied })
+    const { user } = renderApp('/photos/c')
+    await button(m.action_favourite())
+    await user.keyboard('i')
+
+    await user.click(await button(m.caption_edit()))
+    await user.clear(screen.getByRole('textbox', { name: m.info_caption() }))
+    await user.click(screen.getByRole('button', { name: m.ui_save() }))
+
+    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'setCaption', assetId: 'c', caption: null }]))
+  })
+
+  it('does not send a caption that is too long', async () => {
+    const calls = viewerApi({ 'POST /api/commands': applied })
+    const { user } = renderApp('/photos/b')
+    await button(m.action_favourite())
+    await user.keyboard('i')
+    await user.click(await button(m.caption_add()))
+
+    await user.paste('é'.repeat(2001))
+    expect(screen.getByText(m.caption_too_long({ max: '2,000' }))).toBeTruthy()
+    const save = screen.getByRole('button', { name: m.ui_save() })
+    expect(save.hasAttribute('disabled')).toBe(true)
+    await user.keyboard('{Control>}{Enter}{/Control}')
+
+    expect(commandsIn(calls)).toEqual([])
+    await user.keyboard('{Backspace}')
+    expect(save.hasAttribute('disabled')).toBe(false)
+  })
+
+  it('leaves the caption with Escape but keeps the viewer open', async () => {
+    viewerApi()
+    const { router, user } = renderApp('/photos/c')
+    await button(m.action_favourite())
+    await user.keyboard('i')
+    await user.click(await button(m.caption_edit()))
+
+    await user.keyboard(' and hills{Escape}')
+
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.getByText('Lake')).toBeTruthy()
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/photos/c')
+  })
+
+  it('keeps the caption being written when the server refuses it', async () => {
+    viewerApi({ 'POST /api/commands': () => apiError(400, 'invalid_caption') })
+    const { user } = renderApp('/photos/c')
+    await button(m.action_favourite())
+    await user.keyboard('i')
+    await user.click(await button(m.caption_edit()))
+
+    await user.keyboard(' and hills')
+    await user.click(screen.getByRole('button', { name: m.ui_save() }))
+
+    expect(await screen.findByText(m.error_invalid_caption())).toBeTruthy()
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: m.info_caption() }).value).toBe('Lake and hills')
+  })
+
+  it('switches a RAW pair between its RAW and its JPEG', async () => {
+    let display: 'processed' | 'raw' = 'processed'
+    const calls = viewerApi({
+      'GET /api/assets/c': () => json(200, { ...rawPair, display }),
+      'POST /api/commands': (call) => {
+        display = 'raw'
+        return applied(call)
+      },
+    })
+    const { user } = renderApp('/photos/c')
+
+    await user.click(await button(m.viewer_show_raw()))
+
+    expect(await button(m.viewer_show_format({ format: 'JPEG' }))).toBeTruthy()
+    expect(await screen.findByText(m.viewer_showing_raw())).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([{ type: 'setDisplay', assetIds: ['c'], display: 'raw' }])
+  })
+
+  it('offers no RAW for a photo without one, and says so when the server has none', async () => {
+    viewerApi({ 'POST /api/commands': () => apiError(409, 'no_raw') })
+    const { router, user } = renderApp('/photos/b')
+    await button(m.action_favourite())
+    expect(screen.queryByRole('button', { name: m.viewer_show_raw() })).toBeNull()
+
+    await router.navigate({ to: '/photos/$assetId', params: { assetId: 'c' } })
+    await user.click(await button(m.viewer_show_raw()))
+
+    expect(await screen.findByText(m.error_no_raw())).toBeTruthy()
+    expect(screen.getByRole('button', { name: m.viewer_show_raw() })).toBeTruthy()
   })
 })

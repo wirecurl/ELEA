@@ -33,6 +33,7 @@ function AlbumViewer() {
       current={current && tileOf(current)}
       previous={index > 0 ? list[index - 1]?.id : undefined}
       next={index >= 0 ? list[index + 1]?.id : undefined}
+      leaveAfter={['trashed']}
       onShow={(id) =>
         void navigate({
           to: '/albums/$albumId/$assetId',

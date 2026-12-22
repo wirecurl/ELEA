@@ -9,6 +9,7 @@ import type { Asset, CaptureSource } from '@/lib/api/schema.gen'
 import { formatBytes, formatCoordinates, formatDateTime, formatOffset, formatWallClock } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
+import { Caption } from './caption'
 import { resourceName, roleName } from './resource'
 
 const SOURCES: Record<CaptureSource, () => string> = {
@@ -66,79 +67,81 @@ function Details({ asset }: { asset: Asset }) {
   const camera = cameraName(asset.camera?.make, asset.camera?.model)
 
   return (
-    <dl className="flex flex-col gap-4 px-5 pt-2 pb-6 text-sm">
-      {asset.caption && <Entry term={m.info_caption()}>{asset.caption}</Entry>}
-      <Entry term={m.info_taken()}>
-        {asset.capture ? (
-          <>
-            <span>{formatWallClock(asset.capture.local)}</span>
-            <Detail>
-              {[
-                typeof asset.capture.offsetSeconds === 'number' && formatOffset(asset.capture.offsetSeconds),
-                SOURCES[asset.capture.source](),
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </Detail>
-          </>
-        ) : (
-          <>
-            <span>{m.info_no_capture_time()}</span>
-            <Detail>{m.info_added({ date: formatDateTime(asset.createdAt) })}</Detail>
-          </>
+    <div className="flex flex-col gap-4 px-5 pt-2 pb-6 text-sm">
+      <Caption asset={asset} />
+      <dl className="flex flex-col gap-4">
+        <Entry term={m.info_taken()}>
+          {asset.capture ? (
+            <>
+              <span>{formatWallClock(asset.capture.local)}</span>
+              <Detail>
+                {[
+                  typeof asset.capture.offsetSeconds === 'number' && formatOffset(asset.capture.offsetSeconds),
+                  SOURCES[asset.capture.source](),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Detail>
+            </>
+          ) : (
+            <>
+              <span>{m.info_no_capture_time()}</span>
+              <Detail>{m.info_added({ date: formatDateTime(asset.createdAt) })}</Detail>
+            </>
+          )}
+        </Entry>
+        {(camera || asset.camera?.lens) && (
+          <Entry term={m.info_camera()}>
+            {camera && <span>{camera}</span>}
+            {asset.camera?.lens && <Detail>{asset.camera.lens}</Detail>}
+          </Entry>
         )}
-      </Entry>
-      {(camera || asset.camera?.lens) && (
-        <Entry term={m.info_camera()}>
-          {camera && <span>{camera}</span>}
-          {asset.camera?.lens && <Detail>{asset.camera.lens}</Detail>}
+        {asset.width && asset.height && (
+          <Entry term={m.info_dimensions()}>{m.info_pixels({ width: asset.width, height: asset.height })}</Entry>
+        )}
+        {asset.location && (
+          <Entry term={m.info_location()}>
+            <span className="tabular-nums">{formatCoordinates(asset.location.latitude, asset.location.longitude)}</span>
+          </Entry>
+        )}
+        {libraryName && (
+          <Entry term={m.info_library()}>
+            <span>{libraryName}</span>
+            <Detail>{m.info_contributor({ name: asset.contributor.name })}</Detail>
+          </Entry>
+        )}
+        <Entry term={m.info_files()}>
+          <ul className="flex flex-col gap-2">
+            {asset.resources.map((resource) => (
+              <li key={resource.id} className="flex items-center gap-2">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate">{resourceName(resource)}</span>
+                  <Detail>
+                    {[
+                      roleName(resource.role),
+                      formatBytes(resource.size),
+                      resource.width && resource.height
+                        ? m.info_pixels({ width: resource.width, height: resource.height })
+                        : undefined,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Detail>
+                </div>
+                <a
+                  href={originalUrl(asset.id, resource.id)}
+                  download
+                  aria-label={m.info_download_file({ name: resourceName(resource) })}
+                  className={buttonVariants({ variant: 'ghost', size: 'icon' })}
+                >
+                  <DownloadIcon />
+                </a>
+              </li>
+            ))}
+          </ul>
         </Entry>
-      )}
-      {asset.width && asset.height && (
-        <Entry term={m.info_dimensions()}>{m.info_pixels({ width: asset.width, height: asset.height })}</Entry>
-      )}
-      {asset.location && (
-        <Entry term={m.info_location()}>
-          <span className="tabular-nums">{formatCoordinates(asset.location.latitude, asset.location.longitude)}</span>
-        </Entry>
-      )}
-      {libraryName && (
-        <Entry term={m.info_library()}>
-          <span>{libraryName}</span>
-          <Detail>{m.info_contributor({ name: asset.contributor.name })}</Detail>
-        </Entry>
-      )}
-      <Entry term={m.info_files()}>
-        <ul className="flex flex-col gap-2">
-          {asset.resources.map((resource) => (
-            <li key={resource.id} className="flex items-center gap-2">
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">{resourceName(resource)}</span>
-                <Detail>
-                  {[
-                    roleName(resource.role),
-                    formatBytes(resource.size),
-                    resource.width && resource.height
-                      ? m.info_pixels({ width: resource.width, height: resource.height })
-                      : undefined,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Detail>
-              </div>
-              <a
-                href={originalUrl(asset.id, resource.id)}
-                download
-                aria-label={m.info_download_file({ name: resourceName(resource) })}
-                className={buttonVariants({ variant: 'ghost', size: 'icon' })}
-              >
-                <DownloadIcon />
-              </a>
-            </li>
-          ))}
-        </ul>
-      </Entry>
-    </dl>
+      </dl>
+    </div>
   )
 }
 

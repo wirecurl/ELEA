@@ -36,6 +36,9 @@ export interface ActionAsset extends Placed {
   archived: boolean
 }
 
+/** A change after which the assets may no longer belong where they are shown. */
+export type AssetChange = 'archived' | 'moved' | 'trashed' | 'added'
+
 /** Actions a keyboard shortcut starts, outside the buttons. */
 export interface AssetActionsHandle {
   toggleFavourite: () => void
@@ -50,7 +53,7 @@ const BLOCKS: Record<MoveBlock, () => string> = {
 
 /**
  * Favourite, add to an album, archive, move between the libraries and trash, for one asset or a selection.
- * `onDone` follows a change that takes the assets out of where they are shown.
+ * `onDone` follows a change that may take the assets out of where they are shown.
  */
 export function AssetActions({
   assets,
@@ -59,7 +62,7 @@ export function AssetActions({
   ref,
 }: {
   assets: readonly ActionAsset[]
-  onDone: () => void
+  onDone: (change: AssetChange) => void
   buttonClassName?: string
   ref?: Ref<AssetActionsHandle>
 }) {
@@ -88,7 +91,7 @@ export function AssetActions({
           ? m.move_done_shared({ count, shown: formatCount(count) })
           : m.move_done_personal({ count, shown: formatCount(count) }),
       )
-      onDone()
+      onDone('moved')
     },
     onError: toastError,
     onSettled: () =>
@@ -119,7 +122,10 @@ export function AssetActions({
         icon={allArchived ? ArchiveRestoreIcon : ArchiveIcon}
         className={buttonClassName}
         onClick={() =>
-          command.mutate({ type: 'setArchived', assetIds: ids, archived: !allArchived }, { onSuccess: onDone })
+          command.mutate(
+            { type: 'setArchived', assetIds: ids, archived: !allArchived },
+            { onSuccess: () => onDone('archived') },
+          )
         }
       />
       {access?.sharedLibraryId !== undefined && (
@@ -168,7 +174,7 @@ export function AssetActions({
         className={buttonClassName}
         onClick={() => setTrashOpen(true)}
       />
-      <AddToAlbumDialog open={albumOpen} onOpenChange={setAlbumOpen} assetIds={ids} onAdded={onDone} />
+      <AddToAlbumDialog open={albumOpen} onOpenChange={setAlbumOpen} assetIds={ids} onAdded={() => onDone('added')} />
       <ConfirmDialog
         open={trashOpen}
         onOpenChange={setTrashOpen}
@@ -179,7 +185,7 @@ export function AssetActions({
             {
               onSuccess: () => {
                 setTrashOpen(false)
-                onDone()
+                onDone('trashed')
               },
             },
           )
