@@ -68,7 +68,8 @@ export function Tile({
         backgroundImage: placeholder ? `url(${placeholder})` : undefined,
       }}
     >
-      <Thumbnail id={asset.id} />
+      {/* A new asset's thumbhash arrives with its thumbnail, which is then asked for afresh. */}
+      <Thumbnail key={asset.thumbhash ? 'made' : 'pending'} id={asset.id} />
       <span className="pointer-events-none absolute inset-x-1.5 top-1.5 flex justify-end gap-1">
         {asset.raw && <MediaBadge className="h-4 gap-0.5 px-1">{m.tile_raw()}</MediaBadge>}
         {asset.stack && asset.stack.size > 1 && (

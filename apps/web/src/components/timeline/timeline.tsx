@@ -1,4 +1,4 @@
-import { type QueryObserverResult, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, type QueryObserverResult, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { ImagesIcon } from 'lucide-react'
 import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -21,6 +21,7 @@ import {
   type MonthState,
   neighbour,
 } from '@/lib/timeline/layout'
+import { awaitsThumbnail } from '@/lib/upload'
 import { m } from '@/paraglide/messages'
 import type { PhotosSearch } from '@/routes/_app/_photos'
 
@@ -81,6 +82,17 @@ function TimelineSkeleton() {
 }
 
 const PENDING: MonthState = { status: 'pending' }
+const THUMBNAIL_POLL_MS = 3_000
+
+/** A month holding a file just uploaded from this page is asked for again until its thumbnail is made. */
+const polledMonthQuery = (scope: TimelineScope, month: string) =>
+  queryOptions({
+    ...timelineMonthQuery(scope, month),
+    refetchInterval: (query) =>
+      query.state.data?.some((asset) => asset.thumbhash === null && awaitsThumbnail(asset.id))
+        ? THUMBNAIL_POLL_MS
+        : false,
+  })
 
 function monthState(result: QueryObserverResult<TimelineAsset[]>): MonthState {
   if (result.data) return { status: 'loaded', assets: result.data }
@@ -144,7 +156,7 @@ function TimelineGrid({
       new Map(wanted.map((month, index) => [month, results[index] ? monthState(results[index]) : PENDING])),
     [wanted],
   )
-  const months = useQueries({ queries: wanted.map((month) => timelineMonthQuery(scope, month)), combine })
+  const months = useQueries({ queries: wanted.map((month) => polledMonthQuery(scope, month)), combine })
 
   const metrics = useMemo(() => metricsFor(geometry.width), [geometry.width])
   const timeline = useMemo(
