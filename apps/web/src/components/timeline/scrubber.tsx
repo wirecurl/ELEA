@@ -123,7 +123,7 @@ export function TimelineScrubber({
           <span
             key={mark.year}
             aria-hidden
-            className="pointer-events-none absolute right-6 -translate-y-1/2 text-xs font-medium text-muted-foreground tabular-nums"
+            className="pointer-events-none absolute right-6 -translate-y-1/2 rounded-full bg-frosted px-1.5 py-px text-xs font-medium text-foreground tabular-nums backdrop-blur-xl backdrop-saturate-150"
             style={{ top: INSET + mark.offset }}
           >
             {mark.year}
