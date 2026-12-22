@@ -1,5 +1,6 @@
 package elea.android.ui.photos
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -46,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import elea.android.R
@@ -56,6 +58,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** A year's label along the scrubber, [offset] pixels down, beside the newest of its months. */
@@ -84,12 +87,46 @@ internal fun yearMarks(
     return marks
 }
 
+/** Tells scrolling far from looking at photos one after the other, by the speed over a moment. */
+internal class Pace {
+    private var from = 0
+    private var since = 0L
+    private var last = Long.MIN_VALUE / 2
+
+    /** Whether the content, now [offset] pixels down, went by faster than [FAR] windows of [height] a second. */
+    fun isFar(
+        offset: Int,
+        height: Int,
+        millis: Long,
+    ): Boolean {
+        val rested = millis - last > REST_MS
+        last = millis
+        val passed = millis - since
+        if (!rested && passed < MOMENT_MS) return false
+        val far = !rested && abs(offset - from) * 1000f / passed > FAR * height
+        from = offset
+        since = millis
+        return far
+    }
+
+    private companion object {
+        const val FAR = 2.5f
+
+        /** Single steps of a finger say little, as two may come right after each other. */
+        const val MOMENT_MS = 100L
+
+        /** After this long without a step the next one begins another movement. */
+        const val REST_MS = 100L
+    }
+}
+
 /** The room a finger has around the tick. */
-private val TOUCH = 48.dp
+private val TOUCH = DpSize(48.dp, 72.dp)
 
 /**
  * The years down the side of the photos, each as far down as its photos are, and a tick with the month where the
- * timeline is. They show when it opens and while it moves. Dragging the tick goes through the months.
+ * timeline is. While the photos move there is only the tick. The years and the month come when the user goes far:
+ * scrolls fast, or puts a finger on the tick, which then goes through the months.
  */
 @Composable
 internal fun Scrubber(
@@ -99,22 +136,31 @@ internal fun Scrubber(
 ) {
     var dragging by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
+    var far by remember { mutableStateOf(false) }
     val spoken = accessibilityServiceRuns()
     val scrolls = state.canScrollForward || state.canScrollBackward
     LaunchedEffect(state, scrolls) {
-        snapshotFlow { state.progress }.collectLatest {
+        val pace = Pace()
+        snapshotFlow { state.offset }.collectLatest { offset ->
+            // Zooming moves the content as well.
+            val scrolled = pace.isFar(offset, state.viewport.height, SystemClock.uptimeMillis())
+            if (scrolled && state.isScrollInProgress) far = true
             moving = true
             delay(LINGER_MS)
             moving = false
+            far = false
         }
     }
     AnimatedVisibility(scrolls && (dragging || moving || spoken), modifier, enter = fadeIn(), exit = fadeOut()) {
         BoxWithConstraints(Modifier.fillMaxHeight(), contentAlignment = Alignment.TopEnd) {
-            val track = with(LocalDensity.current) { constraints.maxHeight - TOUCH.toPx() }.coerceAtLeast(1f)
-            // For a screen reader the tick stays; what covers the photos goes.
-            val alpha = animateFloatAsState(if (dragging || moving) 1f else 0f)
+            val track = with(LocalDensity.current) { constraints.maxHeight - TOUCH.height.toPx() }.coerceAtLeast(1f)
+            val alpha = animateFloatAsState(if (dragging || far) 1f else 0f, Motion.control())
             Years(state, track, alpha)
-            Tick(state, labels, track, alpha, dragging) { dragging = it }
+            Tick(state, labels, track, alpha, dragging) {
+                dragging = it
+                // The years stay for a while after the finger has left.
+                far = true
+            }
         }
     }
 }
@@ -140,7 +186,7 @@ private fun Years(
     ) {
         marks.forEach { mark ->
             Box(
-                Modifier.align(Alignment.TopEnd).offset { IntOffset(0, mark.offset.roundToInt()) }.height(TOUCH),
+                Modifier.align(Alignment.TopEnd).offset { IntOffset(0, mark.offset.roundToInt()) }.height(TOUCH.height),
                 Alignment.CenterEnd,
             ) {
                 // Not a Surface, which would keep a finger that begins on it from scrolling the photos.
@@ -188,6 +234,7 @@ private fun Tick(
     Box(Modifier.offset { IntOffset(0, (state.progress * track).roundToInt()) }, Alignment.CenterEnd) {
         // Beside the finger, not under it.
         val end by animateDpAsState(if (dragging) 72.dp else 27.dp, Motion.control())
+        val width by animateDpAsState(if (dragging) 5.dp else 3.dp, Motion.control())
         Text(
             title,
             Modifier
@@ -208,7 +255,10 @@ private fun Tick(
                 .draggable(
                     drag,
                     Orientation.Vertical,
+                    // It answers to the touch, not only once the finger has moved.
+                    startDragImmediately = true,
                     onDragStarted = {
+                        haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                         at = state.progress * track
                         onDrag(true)
                     },
@@ -224,7 +274,7 @@ private fun Tick(
                 }.wrapContentSize(Alignment.CenterEnd)
                 .padding(end = 16.dp),
         ) {
-            Spacer(Modifier.size(3.dp, 22.dp).background(colours.onBackground, CircleShape))
+            Spacer(Modifier.size(width, 22.dp).background(colours.onBackground, CircleShape))
         }
     }
 }
