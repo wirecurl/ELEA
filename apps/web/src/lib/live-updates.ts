@@ -7,8 +7,8 @@ import { meQuery } from '@/lib/api/endpoints'
 const SETTLE_MS = 300
 /** A refused stream is opened again after these delays, the last one repeating. */
 const RECONNECT_DELAYS_MS = [2_000, 5_000, 15_000, 60_000]
-/** What another client's change can touch. */
-const LIVE_QUERIES = [['timeline'], ['assets'], ['albums'], ['trash'], ['libraries'], ['users']]
+/** What another client's change can touch; `libraries` covers invitations and contribution rules too. */
+const LIVE_QUERIES = [['timeline'], ['assets'], ['albums'], ['trash'], ['libraries'], ['users'], ['duplicates']]
 
 function seqOf(data: unknown): number | undefined {
   if (typeof data !== 'string') return undefined

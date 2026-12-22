@@ -20,7 +20,16 @@ afterEach(() => {
 
 function setup() {
   const queryClient = new QueryClient()
-  for (const key of [['timeline', 'library', 'all', 'buckets'], ['trash'], ['albums'], ['me'], ['devices']]) {
+  for (const key of [
+    ['timeline', 'library', 'all', 'buckets'],
+    ['trash'],
+    ['albums'],
+    ['duplicates'],
+    ['libraries', 'invitations'],
+    ['libraries', 'rules'],
+    ['me'],
+    ['devices'],
+  ]) {
     queryClient.setQueryData(key, [])
   }
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -54,6 +63,19 @@ describe('useLiveUpdates', () => {
       true,
     ])
     expect([stale(['me']), stale(['devices'])]).toEqual([false, false])
+  })
+
+  it('fetches suggested duplicates, invitations and contribution rules again too', async () => {
+    const { stale } = setup()
+    act(() => latest()?.change(7))
+    act(() => latest()?.change(8))
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+
+    expect([stale(['duplicates']), stale(['libraries', 'invitations']), stale(['libraries', 'rules'])]).toEqual([
+      true,
+      true,
+      true,
+    ])
   })
 
   it('leaves reconnecting to the browser while it does so itself', async () => {
