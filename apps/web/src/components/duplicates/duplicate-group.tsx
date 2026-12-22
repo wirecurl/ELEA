@@ -8,15 +8,9 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import {
-  applyCommand,
-  dismissDuplicates,
-  duplicatesQuery,
-  librariesQuery,
-  meQuery,
-  thumbnailUrl,
-} from '@/lib/api/endpoints'
+import { dismissDuplicates, duplicatesQuery, librariesQuery, meQuery, thumbnailUrl } from '@/lib/api/endpoints'
 import type { DuplicateAsset, DuplicateGroup as Group, KeepReason } from '@/lib/api/schema.gen'
+import { sendCommand } from '@/lib/commands/send'
 import { formatBytes, formatDuration, formatWallClock } from '@/lib/format'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import { toastError } from '@/lib/toast-error'
@@ -81,7 +75,7 @@ export function DuplicateGroup({ group, trashDays }: { group: Group; trashDays: 
   const settled = () => queryClient.invalidateQueries({ queryKey: duplicatesQuery.queryKey })
   const merge = useMutation({
     mutationFn: () =>
-      applyCommand({
+      sendCommand({
         type: 'mergeDuplicates',
         groupId: group.id,
         assetIds: group.assets.map((asset) => asset.id),

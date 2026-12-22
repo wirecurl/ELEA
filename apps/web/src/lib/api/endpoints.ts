@@ -1,11 +1,8 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 
-import { uuidv7 } from '@/lib/uuid'
-
 import { request } from './client'
 import type {
   AssetMove,
-  Command,
   ContributionRules,
   ImmichSourceCreate,
   ImmichSourceUpdate,
@@ -203,9 +200,6 @@ export const duplicatesQuery = queryOptions({
 
 /** Its assets are not suggested together again, for everyone who sees the group. */
 export const dismissDuplicates = (id: string) => request('post', '/api/duplicates/{id}/dismiss', { params: { id } })
-
-/** Applies a change under a new command id. */
-export const applyCommand = (command: Command) => request('post', '/api/commands', { body: { id: uuidv7(), command } })
 
 /** Assets already in the target stay as they are; the move happens for all of them or none. */
 export const moveAssets = (body: AssetMove) => request('post', '/api/assets/move', { body })
