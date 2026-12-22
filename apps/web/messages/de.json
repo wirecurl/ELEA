@@ -729,16 +729,7 @@
   "album_new": "Neues Album",
   "album_create_and_add": "Erstellen und hinzufügen",
   "album_add": "Hinzufügen",
-  "album_added": [
-    {
-      "declarations": ["input count", "input shown", "local category = count: plural"],
-      "selectors": ["category"],
-      "match": {
-        "category=one": "{shown} Objekt zu {album} hinzugefügt.",
-        "category=*": "{shown} Objekte zu {album} hinzugefügt."
-      }
-    }
-  ],
+  "album_added": "Zu {album} hinzugefügt.",
   "name": "Name",
   "album_create": "Erstellen",
   "album_rename": "Umbenennen",
@@ -1130,5 +1121,16 @@
         "category=*": "{failed} von {total} Objekten ließen sich nicht ändern, die übrigen {done} schon."
       }
     }
-  ]
+  ],
+  "album_trashed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt liegt im Papierkorb und wurde nicht zu {album} hinzugefügt.",
+        "category=*": "{shown} Objekte liegen im Papierkorb und wurden nicht zu {album} hinzugefügt."
+      }
+    }
+  ],
+  "album_upload_gone": "Das Album gibt es nicht mehr; die hochgeladenen Dateien sind in der Mediathek."
 }

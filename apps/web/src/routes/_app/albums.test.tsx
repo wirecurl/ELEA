@@ -198,7 +198,7 @@ describe('an album', () => {
     fireEvent.dragEnter(other, { dataTransfer: transfer })
     fireEvent.drop(other, { dataTransfer: transfer })
 
-    expect(await screen.findByText(m.album_added({ count: 1, shown: '1', album: empty.name }))).toBeTruthy()
+    expect(await screen.findByText(m.album_added({ album: empty.name }))).toBeTruthy()
     expect(commandsIn(calls)).toEqual([{ type: 'addToAlbum', albumId: empty.id, assetIds: ['b'] }])
     expect(transfer.getData(ASSETS_TYPE)).toBe('["b"]')
   })

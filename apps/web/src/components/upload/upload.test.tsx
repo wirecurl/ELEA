@@ -5,7 +5,7 @@ import type { Album } from '@/lib/api/schema.gen'
 import { formatBytes } from '@/lib/format'
 import { uploads } from '@/lib/upload'
 import { m } from '@/paraglide/messages'
-import { applied, commandsIn, json, mockApi } from '@/test/api'
+import { applied, commandOf, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { personal, withLayoutWidth } from '@/test/timeline'
 
@@ -276,11 +276,45 @@ describe('uploading from the Photos page', () => {
     expect(album.classList).toContain('ring-2')
     fireEvent.drop(album, { dataTransfer })
 
-    expect(await screen.findByText(m.album_added({ count: 2, shown: '2', album: lake.name }))).toBeTruthy()
+    expect(await screen.findByText(m.album_added({ album: lake.name }))).toBeTruthy()
     expect(commandsIn(calls)).toEqual([{ type: 'addToAlbum', albumId: lake.id, assetIds: ['A', 'B'] }])
     expect(requests).toEqual(['POST /api/uploads', 'POST /api/uploads'])
     expect(calls.some((call) => call.path === '/api/uploads/check')).toBe(false)
     expect(album.classList).not.toContain('ring-2')
+  })
+
+  it('adds the dropped files to the album when one of them is in the trash, and says so', async () => {
+    const calls = photosApi({
+      'GET /api/albums': () => json(200, [lake]),
+      'POST /api/commands': (call) => {
+        const command = commandOf(call).command
+        return 'assetIds' in command && command.assetIds.includes('X')
+          ? json(409, { error: 'asset_trashed', message: 'in the trash', assetIds: ['X'] })
+          : applied(call)
+      },
+    })
+    stubUploads({
+      'x.jpg': { status: 200, body: { assetId: 'X', outcome: 'alreadyPresent' } },
+      'y.jpg': { status: 201, body: { assetId: 'Y', outcome: 'created' } },
+    })
+    renderApp('/')
+    const items = ['x.jpg', 'y.jpg'].map((name) => ({
+      kind: 'file',
+      getAsFile: () => photo(name),
+      webkitGetAsEntry: () => null,
+    }))
+
+    fireEvent.drop(await screen.findByRole('link', { name: lake.name }), {
+      dataTransfer: { types: ['Files'], items, dropEffect: 'none' },
+    })
+
+    expect(await screen.findByText(m.album_trashed({ count: 1, shown: '1', album: lake.name }))).toBeTruthy()
+    expect(screen.getByText(m.album_added({ album: lake.name }))).toBeTruthy()
+    expect(screen.queryByText(m.error_asset_trashed())).toBeNull()
+    expect(commandsIn(calls)).toEqual([
+      { type: 'addToAlbum', albumId: lake.id, assetIds: ['X', 'Y'] },
+      { type: 'addToAlbum', albumId: lake.id, assetIds: ['Y'] },
+    ])
   })
 
   it('says on an album page that dropped files go into the album', async () => {

@@ -335,7 +335,7 @@ describe('selection', () => {
     await user.click(await screen.findByRole('option', { name: 'Summer' }))
     await user.click(within(dialog).getByRole('button', { name: m.album_add() }))
 
-    expect(await screen.findByText(m.album_added({ count: 1, shown: '1', album: 'Summer' }))).toBeTruthy()
+    expect(await screen.findByText(m.album_added({ album: 'Summer' }))).toBeTruthy()
     expect(commandsIn(calls)).toEqual([{ type: 'addToAlbum', albumId: 'summer', assetIds: ['a'] }])
 
     await user.click(circle('b'))

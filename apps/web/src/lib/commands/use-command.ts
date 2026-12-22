@@ -8,16 +8,16 @@ import { sendCommand } from './send'
 
 /**
  * Sends commands: favourites and archive show at once and return when the server refuses them, then everything the
- * command touched is fetched again. A refusal shows as a toast.
+ * command touched is fetched again. A refusal shows as a toast, unless `handled` says the caller deals with it.
  */
-export function useCommand() {
+export function useCommand({ handled }: { handled?: (error: unknown) => boolean } = {}) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: sendCommand,
     onMutate: (command: Command) => applyOptimistic(queryClient, command),
     onError: (error, _command, rollback) => {
       rollback?.()
-      toastError(error)
+      if (!handled?.(error)) toastError(error)
     },
     onSettled: (_result, _error, command) => invalidateAfter(queryClient, command),
   })

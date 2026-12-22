@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { ApiError } from '@/lib/api/client'
+
 import { sendInBatches } from './batches'
 import { MAX_COMMAND_ASSETS } from './send'
 
@@ -10,7 +12,7 @@ describe('sendInBatches', () => {
     const all = ids(MAX_COMMAND_ASSETS * 2 + 1)
     const send = vi.fn(async (_batch: string[]) => undefined)
 
-    expect(await sendInBatches(all, send)).toEqual({ done: all, failed: [] })
+    expect(await sendInBatches(all, send)).toEqual({ done: all, failed: [], trashed: [] })
     expect(send.mock.calls.map(([batch]) => batch.length)).toEqual([MAX_COMMAND_ASSETS, MAX_COMMAND_ASSETS, 1])
   })
 
@@ -27,10 +29,38 @@ describe('sendInBatches', () => {
     expect(result.done).toEqual([...all.slice(0, MAX_COMMAND_ASSETS), ...all.slice(MAX_COMMAND_ASSETS * 2)])
   })
 
+  it('leaves assets in the trash out when asked, and sends the rest again', async () => {
+    const send = vi.fn(async (batch: string[]) => {
+      const trashed = batch.filter((id) => id.startsWith('trashed'))
+      if (trashed.length > 0) throw new ApiError(409, 'asset_trashed', 'in the trash', trashed)
+    })
+
+    expect(await sendInBatches(['a', 'trashed-1', 'b', 'trashed-2'], send, { skipTrashed: true })).toEqual({
+      done: ['a', 'b'],
+      failed: [],
+      trashed: ['trashed-1', 'trashed-2'],
+    })
+    expect(send.mock.calls).toEqual([[['a', 'trashed-1', 'b', 'trashed-2']], [['a', 'b']]])
+  })
+
+  it('fails a batch of assets that are all in the trash or refused for another reason', async () => {
+    const refusal = new ApiError(409, 'asset_trashed', 'in the trash', ['a'])
+    expect(await sendInBatches(['a'], async () => Promise.reject(refusal), { skipTrashed: true })).toEqual({
+      done: [],
+      failed: [],
+      trashed: ['a'],
+    })
+    expect(await sendInBatches(['a', 'b'], async () => Promise.reject(refusal))).toEqual({
+      done: [],
+      failed: ['a', 'b'],
+      trashed: [],
+    })
+  })
+
   it('sends nothing for no ids', async () => {
     const send = vi.fn(async () => undefined)
 
-    expect(await sendInBatches([], send)).toEqual({ done: [], failed: [] })
+    expect(await sendInBatches([], send)).toEqual({ done: [], failed: [], trashed: [] })
     expect(send).not.toHaveBeenCalled()
   })
 })

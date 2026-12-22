@@ -2,9 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 
+import { useAddToAlbum } from '@/components/albums/use-add-to-album'
 import { albumsQuery } from '@/lib/api/endpoints'
-import { useBatchedCommand } from '@/lib/commands/use-batched-command'
-import { formatCount } from '@/lib/format'
 import { toastError } from '@/lib/toast-error'
 import { useUploads } from '@/lib/upload'
 import { isActive } from '@/lib/upload/queue'
@@ -16,7 +15,7 @@ import { m } from '@/paraglide/messages'
  */
 export function AlbumUploads() {
   const queryClient = useQueryClient()
-  const { send } = useBatchedCommand()
+  const { add } = useAddToAlbum()
   const items = useUploads()
   const added = useRef(new Set<string>())
 
@@ -32,19 +31,17 @@ export function AlbumUploads() {
       album.assets.add(item.assetId)
       ready.set(item.albumId, album)
     }
-    const add = async (albumId: string, assetIds: readonly string[]) => {
-      const { done } = await send(assetIds, (batch) => ({ type: 'addToAlbum', albumId, assetIds: batch }))
-      if (done.length === 0) return
+    const addTo = async (albumId: string, assetIds: readonly string[]) => {
       const album = (await queryClient.ensureQueryData(albumsQuery)).find((entry) => entry.id === albumId)
-      const count = assetIds.length
-      if (album) toast.success(m.album_added({ count, shown: formatCount(count), album: album.name }))
+      if (album) await add(album, assetIds)
+      else toast.error(m.album_upload_gone())
     }
     for (const [albumId, { uploads, assets }] of ready) {
       if (running.has(albumId)) continue
       for (const id of uploads) added.current.add(id)
-      add(albumId, [...assets]).catch(toastError)
+      addTo(albumId, [...assets]).catch(toastError)
     }
-  }, [items, send, queryClient])
+  }, [items, add, queryClient])
 
   return null
 }

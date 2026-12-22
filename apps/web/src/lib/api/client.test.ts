@@ -84,6 +84,16 @@ describe('request', () => {
     expect(error).toMatchObject({ status: 401, code: 'unauthenticated', message: 'test: unauthenticated' })
   })
 
+  it('keeps the assets an error names, and only those that are ids', async () => {
+    mockApi({
+      'GET /api/me': () => json(409, { error: 'asset_trashed', message: 'in the trash', assetIds: ['a', 2, 'b'] }),
+    })
+
+    expect(await caught(request('get', '/api/me'))).toMatchObject({ code: 'asset_trashed', assetIds: ['a', 'b'] })
+    mockApi({ 'GET /api/me': () => apiError(404, 'assets_not_found') })
+    expect(await caught(request('get', '/api/me'))).toMatchObject({ assetIds: [] })
+  })
+
   it('reports errors of answers without a body', async () => {
     mockApi({ 'POST /api/auth/session': () => apiError(429, 'too_many_attempts') })
     const body = { username: 'anna', password: 'x' }

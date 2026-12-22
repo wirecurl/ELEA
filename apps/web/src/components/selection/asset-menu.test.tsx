@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Album } from '@/lib/api/schema.gen'
 import { ASSETS_TYPE } from '@/lib/asset-drag'
 import { m } from '@/paraglide/messages'
-import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
+import { apiError, applied, commandOf, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { bucket, detail, entry, personal, withLayoutWidth } from '@/test/timeline'
 
@@ -117,7 +117,7 @@ describe('the context menu of a tile', () => {
     await user.click(await item(m.action_add_to_album()))
     await screen.findByRole('menuitem', { name: lake.name })
     await user.keyboard('{ArrowRight}{Enter}')
-    expect(await screen.findByText(m.album_added({ count: 1, shown: '1', album: lake.name }))).toBeTruthy()
+    expect(await screen.findByText(m.album_added({ album: lake.name }))).toBeTruthy()
     expect(commandsIn(calls)).toEqual([{ type: 'addToAlbum', albumId: lake.id, assetIds: ['b'] }])
 
     await rightClick(user, tile('b'))
@@ -174,7 +174,7 @@ describe('dragging tiles onto an album', () => {
     fireEvent.dragOver(album, { dataTransfer: transfer })
     fireEvent.drop(album, { dataTransfer: transfer })
 
-    expect(await screen.findByText(m.album_added({ count: 2, shown: '2', album: lake.name }))).toBeTruthy()
+    expect(await screen.findByText(m.album_added({ album: lake.name }))).toBeTruthy()
     expect(commandsIn(calls)).toEqual([{ type: 'addToAlbum', albumId: lake.id, assetIds: ['a', 'c'] }])
     expect(album.classList).not.toContain('ring-2')
     expect(within(await bar()).getByText(m.selection_count({ shown: '2' }))).toBeTruthy()
@@ -217,6 +217,31 @@ describe('dragging tiles onto an album', () => {
     const commands = commandsIn(calls)
     expect(commands.map((command) => command.type)).toEqual(['addToAlbum', 'addToAlbum', 'addToAlbum'])
     expect(commands.flatMap((command) => ('assetIds' in command ? command.assetIds : []))).toEqual(ids)
+  })
+
+  it('adds the others when some dragged assets are in the trash, and says so without restoring them', async () => {
+    const calls = gridApi({
+      'POST /api/commands': (call) => {
+        const command = commandOf(call).command
+        return 'assetIds' in command && command.assetIds.includes('a')
+          ? json(409, { error: 'asset_trashed', message: 'in the trash', assetIds: ['a'] })
+          : applied(call)
+      },
+    })
+    const { user } = await ready()
+    await user.click(circle('a'))
+    await user.click(circle('b'))
+    const transfer = dragged(tile('b'))
+
+    fireEvent.drop(await sidebarAlbum(), { dataTransfer: transfer })
+
+    expect(await screen.findByText(m.album_added({ album: lake.name }))).toBeTruthy()
+    expect(await screen.findByText(m.album_trashed({ count: 1, shown: '1', album: lake.name }))).toBeTruthy()
+    expect(screen.queryByText(m.error_asset_trashed())).toBeNull()
+    expect(commandsIn(calls)).toEqual([
+      { type: 'addToAlbum', albumId: lake.id, assetIds: ['a', 'b'] },
+      { type: 'addToAlbum', albumId: lake.id, assetIds: ['b'] },
+    ])
   })
 
   it('ignores a drop whose ids are malformed', async () => {

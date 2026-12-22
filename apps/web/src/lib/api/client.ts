@@ -8,12 +8,15 @@ export const INVALID_RESPONSE = 'invalid_response'
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
+  /** For errors about some of the assets a request names: those assets. */
+  readonly assetIds: readonly string[]
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, assetIds: readonly string[] = []) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.assetIds = assetIds
   }
 }
 
@@ -127,7 +130,15 @@ async function send(method: Method, url: string, { body, signal }: UntypedOption
 export function apiErrorOf(url: string, status: number, body: unknown): ApiError {
   if (typeof body === 'object' && body !== null && 'error' in body && 'message' in body) {
     const { error, message } = body
-    if (typeof error === 'string' && typeof message === 'string') return new ApiError(status, error, message)
+    const assetIds = 'assetIds' in body && Array.isArray(body.assetIds) ? body.assetIds : []
+    if (typeof error === 'string' && typeof message === 'string') {
+      return new ApiError(
+        status,
+        error,
+        message,
+        assetIds.filter((id): id is string => typeof id === 'string'),
+      )
+    }
   }
   return new ApiError(status, INVALID_RESPONSE, `${url}: HTTP ${status} without an error body`)
 }

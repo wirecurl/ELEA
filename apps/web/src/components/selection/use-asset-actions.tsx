@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { AddToAlbumDialog } from '@/components/albums/add-to-album-dialog'
+import { useAddToAlbum } from '@/components/albums/use-add-to-album'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { useAccess } from '@/hooks/use-access'
 import { moveAssets, timelineStackQuery } from '@/lib/api/endpoints'
@@ -43,6 +44,7 @@ export function useAssetActions({
   const queryClient = useQueryClient()
   const access = useAccess()
   const command = useBatchedCommand()
+  const albums = useAddToAlbum()
   const [album, setAlbum] = useState<{ open: boolean; create: boolean }>({ open: false, create: false })
   const [trashOpen, setTrashOpen] = useState(false)
   const ids = assets.map((asset) => asset.id)
@@ -123,12 +125,7 @@ export function useAssetActions({
     /** Asks for the album to add to, or with `create` for the name of a new one. */
     askAlbum: (create = false) => setAlbum({ open: true, create }),
     addToAlbum: async (target: Album) => {
-      const { done, failed } = await command.send(ids, (assetIds) => ({
-        type: 'addToAlbum',
-        albumId: target.id,
-        assetIds,
-      }))
-      if (done.length > 0) toast.success(m.album_added({ count, shown: formatCount(count), album: target.name }))
+      const { failed } = await albums.add(target, ids)
       if (failed.length === 0) onDone('added')
     },
     askTrash: () => {

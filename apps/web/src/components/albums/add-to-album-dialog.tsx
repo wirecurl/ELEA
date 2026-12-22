@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { PlusIcon } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
-import { toast } from 'sonner'
 
 import { LoadError } from '@/components/load-error'
 import { TextField } from '@/components/text-field'
@@ -28,11 +27,12 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { albumsQuery } from '@/lib/api/endpoints'
 import { nameError } from '@/lib/names'
-import { useBatchedCommand } from '@/lib/commands/use-batched-command'
 import { useCommand } from '@/lib/commands/use-command'
 import { uuidv7 } from '@/lib/uuid'
 import { formatCount } from '@/lib/format'
 import { m } from '@/paraglide/messages'
+
+import { useAddToAlbum } from './use-add-to-album'
 
 interface AlbumOption {
   value: string
@@ -54,7 +54,7 @@ export function AddToAlbumDialog({
   onAdded: () => void
 }) {
   const command = useCommand()
-  const adding = useBatchedCommand()
+  const adding = useAddToAlbum()
   const pending = command.isPending || adding.pending
   return (
     <Dialog open={open} onOpenChange={(next) => pending || onOpenChange(next)}>
@@ -67,16 +67,7 @@ export function AddToAlbumDialog({
             onSubmit={async (target) => {
               const albumId = 'id' in target ? target.id : uuidv7()
               if (!('id' in target)) await command.mutateAsync({ type: 'createAlbum', albumId, name: target.name })
-              const { done, failed } = await adding.send(assetIds, (batch) => ({
-                type: 'addToAlbum',
-                albumId,
-                assetIds: batch,
-              }))
-              if (done.length > 0) {
-                toast.success(
-                  m.album_added({ count: assetIds.length, shown: formatCount(assetIds.length), album: target.name }),
-                )
-              }
+              const { failed } = await adding.add({ id: albumId, name: target.name }, assetIds)
               if (failed.length > 0) return
               onOpenChange(false)
               onAdded()
