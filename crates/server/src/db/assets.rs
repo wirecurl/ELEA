@@ -361,7 +361,7 @@ fn primary_metadata(raw: Option<String>) -> Option<elea_media::Parsed> {
 }
 
 /// The capture time from the columns local seconds, nanoseconds, offset and source, starting at `index`.
-fn capture(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Capture>> {
+pub(super) fn capture(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Capture>> {
     let (Some(seconds), Some(nanos), Some(source)) = (
         row.get::<_, Option<i64>>(index)?,
         row.get::<_, Option<i64>>(index + 1)?,

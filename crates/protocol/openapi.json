@@ -2514,6 +2514,137 @@
           }
         }
       }
+    },
+    "/api/timeline": {
+      "get": {
+        "tags": [
+          "timeline"
+        ],
+        "operationId": "timeline_month",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineScope"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "description": "`YYYY-MM`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The assets of the month in the scope, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TimelineAsset"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/timeline/buckets": {
+      "get": {
+        "tags": [
+          "timeline"
+        ],
+        "operationId": "timeline_buckets",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineScope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The months with assets in the scope, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TimelineBucket"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -3604,6 +3735,129 @@
           }
         },
         "additionalProperties": false
+      },
+      "TimelineAsset": {
+        "type": "object",
+        "description": "An asset as the timeline shows it.",
+        "required": [
+          "id",
+          "libraryId",
+          "kind",
+          "aspectRatio",
+          "favourite",
+          "raw"
+        ],
+        "properties": {
+          "aspectRatio": {
+            "type": "number",
+            "format": "double",
+            "description": "Width over height as displayed; 1 when the size is unknown."
+          },
+          "capture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Capture",
+                "description": "Without it, the asset is placed by the time it arrived."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "favourite": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AssetKind"
+          },
+          "libraryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "raw": {
+            "type": "boolean",
+            "description": "One of its photos is a camera RAW."
+          },
+          "stack": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TimelineStack",
+                "description": "Set when the asset stands for a stack."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "thumbhash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The thumbhash in standard base64, once the thumbnail is made."
+          }
+        }
+      },
+      "TimelineBucket": {
+        "type": "object",
+        "description": "A month of the timeline.",
+        "required": [
+          "month",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The assets the month shows; a stack counts once.",
+            "minimum": 0
+          },
+          "month": {
+            "type": "string",
+            "description": "`YYYY-MM`, by local capture date."
+          }
+        }
+      },
+      "TimelineScope": {
+        "type": "string",
+        "description": "Which of the user's libraries a timeline shows.",
+        "enum": [
+          "all",
+          "personal",
+          "shared"
+        ]
+      },
+      "TimelineStack": {
+        "type": "object",
+        "description": "A stack shown as one of its assets.",
+        "required": [
+          "id",
+          "size"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The stack's assets the timeline would show, this one included.",
+            "minimum": 0
+          }
+        }
       },
       "User": {
         "type": "object",

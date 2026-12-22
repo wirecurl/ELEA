@@ -484,6 +484,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["timeline_month"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/timeline/buckets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["timeline_buckets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -897,6 +929,53 @@ export interface components {
             /** @description 1 to 100 characters after trimming. */
             name: string;
         };
+        /** @description An asset as the timeline shows it. */
+        TimelineAsset: {
+            /**
+             * Format: double
+             * @description Width over height as displayed; 1 when the size is unknown.
+             */
+            aspectRatio: number;
+            capture?: components["schemas"]["Capture"] | null;
+            /** Format: int64 */
+            durationMs?: number | null;
+            favourite: boolean;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["AssetKind"];
+            /** Format: uuid */
+            libraryId: string;
+            /** @description One of its photos is a camera RAW. */
+            raw: boolean;
+            stack?: components["schemas"]["TimelineStack"] | null;
+            /** @description The thumbhash in standard base64, once the thumbnail is made. */
+            thumbhash?: string | null;
+        };
+        /** @description A month of the timeline. */
+        TimelineBucket: {
+            /**
+             * Format: int32
+             * @description The assets the month shows; a stack counts once.
+             */
+            count: number;
+            /** @description `YYYY-MM`, by local capture date. */
+            month: string;
+        };
+        /**
+         * @description Which of the user's libraries a timeline shows.
+         * @enum {string}
+         */
+        TimelineScope: "all" | "personal" | "shared";
+        /** @description A stack shown as one of its assets. */
+        TimelineStack: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int32
+             * @description The stack's assets the timeline would show, this one included.
+             */
+            size: number;
+        };
         /** @description An account as admins see it. */
         User: {
             /** Format: date-time */
@@ -965,6 +1044,10 @@ export type SharedLibraryInvitation = components['schemas']['SharedLibraryInvita
 export type SharedLibraryInvitationCreate = components['schemas']['SharedLibraryInvitationCreate'];
 export type SharedLibraryLeave = components['schemas']['SharedLibraryLeave'];
 export type SharedLibraryName = components['schemas']['SharedLibraryName'];
+export type TimelineAsset = components['schemas']['TimelineAsset'];
+export type TimelineBucket = components['schemas']['TimelineBucket'];
+export type TimelineScope = components['schemas']['TimelineScope'];
+export type TimelineStack = components['schemas']['TimelineStack'];
 export type User = components['schemas']['User'];
 export type UserUpdate = components['schemas']['UserUpdate'];
 export type $defs = Record<string, never>;
@@ -2923,6 +3006,88 @@ export interface operations {
             };
             /** @description The database failed */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    timeline_month: {
+        parameters: {
+            query: {
+                scope: components["schemas"]["TimelineScope"];
+                /** @description `YYYY-MM`. */
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The assets of the month in the scope, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimelineAsset"][];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    timeline_buckets: {
+        parameters: {
+            query: {
+                scope: components["schemas"]["TimelineScope"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The months with assets in the scope, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimelineBucket"][];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

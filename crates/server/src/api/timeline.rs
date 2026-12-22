@@ -1,0 +1,375 @@
+use axum::extract::State;
+use elea_protocol::{ErrorBody, TimelineAsset, TimelineBucket, TimelineScope};
+use serde::Deserialize;
+use time::Month;
+use utoipa::IntoParams;
+
+use crate::auth::Auth;
+use crate::db;
+use crate::db::timeline::Libraries;
+use crate::error::Error;
+use crate::extract::Query;
+use crate::state::AppState;
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub(super) struct BucketsQuery {
+    scope: TimelineScope,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub(super) struct MonthQuery {
+    scope: TimelineScope,
+    /// `YYYY-MM`.
+    month: String,
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "timeline_buckets",
+    path = "/api/timeline/buckets",
+    tag = "timeline",
+    security(("session" = []), ("device" = [])),
+    params(BucketsQuery),
+    responses(
+        (status = OK, description = "The months with assets in the scope, newest first", body = [TimelineBucket]),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+    )
+)]
+pub(super) async fn buckets(
+    State(state): State<AppState>,
+    auth: Auth,
+    Query(query): Query<BucketsQuery>,
+) -> Result<axum::Json<Vec<TimelineBucket>>, Error> {
+    let buckets = state
+        .store()
+        .read(move |conn| {
+            let libraries = Libraries::of(conn, auth.user, query.scope)?;
+            Ok::<_, Error>(db::timeline::buckets(conn, libraries)?)
+        })
+        .await?;
+    Ok(axum::Json(buckets))
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "timeline_month",
+    path = "/api/timeline",
+    tag = "timeline",
+    security(("session" = []), ("device" = [])),
+    params(MonthQuery),
+    responses(
+        (status = OK, description = "The assets of the month in the scope, newest first", body = [TimelineAsset]),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+    )
+)]
+pub(super) async fn month(
+    State(state): State<AppState>,
+    auth: Auth,
+    Query(query): Query<MonthQuery>,
+) -> Result<axum::Json<Vec<TimelineAsset>>, Error> {
+    let (year, month) = parse_month(&query.month).ok_or_else(|| Error::invalid_request("month is YYYY-MM"))?;
+    let assets = state
+        .store()
+        .read(move |conn| {
+            let libraries = Libraries::of(conn, auth.user, query.scope)?;
+            Ok::<_, Error>(db::timeline::month(conn, libraries, year, month)?)
+        })
+        .await?;
+    Ok(axum::Json(assets))
+}
+
+/// A month as `YYYY-MM` with exactly four and two digits.
+fn parse_month(text: &str) -> Option<(i32, Month)> {
+    let (year, month) = text.split_once('-')?;
+    let digits = |part: &str, len: usize| part.len() == len && part.bytes().all(|byte| byte.is_ascii_digit());
+    if !digits(year, 4) || !digits(month, 2) {
+        return None;
+    }
+    Some((year.parse().ok()?, Month::try_from(month.parse::<u8>().ok()?).ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{Method, StatusCode};
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    use crate::api::libraries::tests::{create_shared, shared_with};
+    use crate::testing::{Session, TestApp, request};
+
+    /// 2024-05-15 12:00 local time.
+    const MAY: i64 = 1_715_774_400;
+    const DAY: i64 = 86_400;
+
+    /// A visible image in `library` (`personal` or `shared`) contributed by `session`, whose primary file is blob
+    /// number `blob`, taken at local time `captured` with offset +02:00.
+    async fn add(app: &TestApp, session: &Session, library: &str, blob: u32, captured: Option<i64>) -> Uuid {
+        let (asset, resource, sha) = (Uuid::now_v7(), Uuid::now_v7(), format!("{blob:064x}"));
+        app.sql("INSERT INTO blobs (sha256, size, created_at) VALUES (?1, 3, 0) ON CONFLICT DO NOTHING", [sha.clone()])
+            .await;
+        app.sql(
+            "INSERT INTO assets (id, library_id, contributor_id, kind, captured_local, captured_nanos, \
+               captured_offset, capture_source, camera_photo, created_at, seq) \
+             SELECT ?1, l.id, ?2, 'image', ?4, CASE WHEN ?4 IS NOT NULL THEN 0 END, \
+               CASE WHEN ?4 IS NOT NULL THEN 7200 END, CASE WHEN ?4 IS NOT NULL THEN 'offset' END, 1, ?5, 1 \
+             FROM libraries l WHERE (?3 = 'shared' AND l.kind = 'shared') OR (?3 = 'personal' AND l.owner_id = ?2)",
+            (asset.to_string(), session.id.clone(), library.to_owned(), captured, MAY + 40 * DAY),
+        )
+        .await;
+        add_resource(app, asset, resource, &sha, "photo", false).await;
+        app.sql("UPDATE assets SET primary_resource_id = ?1 WHERE id = ?2", [resource.to_string(), asset.to_string()])
+            .await;
+        asset
+    }
+
+    async fn add_resource(app: &TestApp, asset: Uuid, resource: Uuid, sha: &str, role: &str, raw: bool) {
+        app.sql(
+            "INSERT INTO blobs (sha256, size, created_at) VALUES (?1, 3, 0) ON CONFLICT DO NOTHING",
+            [sha.to_owned()],
+        )
+        .await;
+        app.sql(
+            "INSERT INTO resources (id, asset_id, blob_sha256, role, metadata, metadata_version, kind, camera_raw, \
+               created_at) VALUES (?1, ?2, ?3, ?4, '{}', 1, 'image', ?5, 0)",
+            (resource.to_string(), asset.to_string(), sha.to_owned(), role.to_owned(), raw),
+        )
+        .await;
+    }
+
+    async fn set(app: &TestApp, sql: &'static str, asset: Uuid) {
+        app.sql(sql, [asset.to_string()]).await;
+    }
+
+    /// Puts the assets into one burst stack of their library with `key` as its key photo.
+    async fn stack(app: &TestApp, members: &[Uuid], key: Uuid) {
+        let id = Uuid::now_v7();
+        app.sql(
+            "INSERT INTO stacks (id, library_id, kind, burst_id, key_asset_id, created_at, seq) \
+             SELECT ?1, library_id, 'burst', 'b', id, 0, 1 FROM assets WHERE id = ?2",
+            [id.to_string(), key.to_string()],
+        )
+        .await;
+        for member in members {
+            app.sql("UPDATE assets SET stack_id = ?1 WHERE id = ?2", [id.to_string(), member.to_string()]).await;
+        }
+    }
+
+    async fn get(app: &TestApp, session: &Session, uri: &str) -> Value {
+        let response = app.send(request(Method::GET, uri).session(session).empty()).await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+        response.json()
+    }
+
+    async fn ids(app: &TestApp, session: &Session, scope: &str, month: &str) -> Vec<Uuid> {
+        let assets = get(app, session, &format!("/api/timeline?scope={scope}&month={month}")).await;
+        assets
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|asset| asset["id"].as_str().and_then(|id| id.parse().ok()).expect("an id"))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn months_count_by_local_capture_date_newest_first() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        // 2024-05-31 23:30 and 2024-06-01 00:30 local; the second is still May in UTC.
+        add(&app, &anna, "personal", 1, Some(MAY + 16 * DAY + 41_400)).await;
+        add(&app, &anna, "personal", 2, Some(MAY + 17 * DAY - 41_400)).await;
+        add(&app, &anna, "personal", 3, Some(MAY)).await;
+        add(&app, &anna, "personal", 4, Some(-DAY)).await;
+        // Without a capture time an asset is placed by its arrival, 2024-06-24.
+        add(&app, &anna, "personal", 5, None).await;
+        add(&app, &ben, "personal", 6, Some(MAY)).await;
+
+        let buckets = get(&app, &anna, "/api/timeline/buckets?scope=all").await;
+
+        assert_eq!(
+            buckets,
+            json!([
+                { "month": "2024-06", "count": 2 },
+                { "month": "2024-05", "count": 2 },
+                { "month": "1969-12", "count": 1 },
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_month_lists_its_assets_newest_first_with_what_tiles_show() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let first = add(&app, &anna, "personal", 1, Some(MAY - 14 * DAY - 43_200)).await;
+        let last = add(&app, &anna, "personal", 2, Some(MAY + 17 * DAY - 43_200 - 1)).await;
+        let video = add(&app, &anna, "personal", 3, Some(MAY)).await;
+        add(&app, &anna, "personal", 4, Some(MAY - 14 * DAY - 43_200 - 1)).await;
+        add(&app, &anna, "personal", 5, Some(MAY + 17 * DAY - 43_200)).await;
+        app.sql(
+            "UPDATE assets SET kind = 'video', width = 1920, height = 1080, duration_ms = 61500, favourite = 1, \
+               thumbhash = X'0102FF', captured_nanos = 250000000 WHERE id = ?1",
+            [video.to_string()],
+        )
+        .await;
+        add_resource(&app, first, Uuid::now_v7(), &format!("{:064x}", 10), "alternate_photo", true).await;
+
+        let assets = get(&app, &anna, "/api/timeline?scope=all&month=2024-05").await;
+
+        assert_eq!(ids(&app, &anna, "all", "2024-05").await, [last, video, first]);
+        let personal = app.query_text("SELECT id FROM libraries WHERE kind = 'personal'").await;
+        assert_eq!(
+            assets[1],
+            json!({
+                "id": video,
+                "libraryId": personal,
+                "kind": "video",
+                "aspectRatio": 1920.0 / 1080.0,
+                "thumbhash": "AQL/",
+                "capture": { "local": "2024-05-15T12:00:00.250000000", "offsetSeconds": 7200, "source": "offset" },
+                "durationMs": 61500,
+                "favourite": true,
+                "raw": false,
+                "stack": null,
+            })
+        );
+        assert_eq!((&assets[0]["aspectRatio"], &assets[0]["thumbhash"]), (&json!(1.0), &Value::Null));
+        assert_eq!((&assets[0]["raw"], &assets[2]["raw"]), (&json!(false), &json!(true)));
+        assert_eq!(get(&app, &anna, "/api/timeline?scope=all&month=2023-05").await, json!([]));
+    }
+
+    #[tokio::test]
+    async fn leaves_out_the_trash_the_archive_and_assets_still_missing_their_primary_file() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let kept = add(&app, &anna, "personal", 1, Some(MAY)).await;
+        let trashed = add(&app, &anna, "personal", 2, Some(MAY)).await;
+        let archived = add(&app, &anna, "personal", 3, Some(MAY)).await;
+        let incomplete = add(&app, &anna, "personal", 4, Some(MAY)).await;
+        app.sql(
+            "UPDATE assets SET trashed_at = 1, trashed_by = ?1 WHERE id = ?2",
+            [anna.id.clone(), trashed.to_string()],
+        )
+        .await;
+        set(&app, "UPDATE assets SET archived = 1 WHERE id = ?1", archived).await;
+        set(&app, "UPDATE assets SET primary_resource_id = NULL WHERE id = ?1", incomplete).await;
+
+        assert_eq!(ids(&app, &anna, "all", "2024-05").await, [kept]);
+        assert_eq!(
+            get(&app, &anna, "/api/timeline/buckets?scope=all").await,
+            json!([{ "month": "2024-05", "count": 1 }])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stack_shows_once_as_its_key_or_else_its_earliest_shown_asset() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let early = add(&app, &anna, "personal", 1, Some(MAY)).await;
+        let key = add(&app, &anna, "personal", 2, Some(MAY + 1)).await;
+        let late = add(&app, &anna, "personal", 3, Some(MAY + 2)).await;
+        let alone = add(&app, &anna, "personal", 4, Some(MAY + 3)).await;
+        stack(&app, &[early, key, late], key).await;
+
+        let assets = get(&app, &anna, "/api/timeline?scope=all&month=2024-05").await;
+        assert_eq!(ids(&app, &anna, "all", "2024-05").await, [alone, key]);
+        assert_eq!(assets[1]["stack"]["size"], 3);
+        assert_eq!(assets[0]["stack"], Value::Null);
+        assert_eq!(get(&app, &anna, "/api/timeline/buckets?scope=all").await[0]["count"], 2);
+
+        set(&app, "UPDATE assets SET archived = 1 WHERE id = ?1", key).await;
+        let assets = get(&app, &anna, "/api/timeline?scope=all&month=2024-05").await;
+        assert_eq!(ids(&app, &anna, "all", "2024-05").await, [alone, early]);
+        assert_eq!(assets[1]["stack"]["size"], 2);
+
+        set(&app, "UPDATE assets SET archived = 1 WHERE id = ?1", early).await;
+        assert_eq!(ids(&app, &anna, "all", "2024-05").await, [alone, late]);
+    }
+
+    #[tokio::test]
+    async fn the_view_of_both_libraries_shows_a_file_in_both_once_from_the_shared_library() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        shared_with(&app, &anna, &[]).await;
+        let personal = add(&app, &anna, "personal", 1, Some(MAY)).await;
+        let shared = add(&app, &anna, "shared", 1, Some(MAY)).await;
+        let own = add(&app, &anna, "personal", 2, Some(MAY + 1)).await;
+        // The shared library holds the file of `paired` as the RAW of a pair.
+        let paired = add(&app, &anna, "personal", 3, Some(MAY + 2)).await;
+        let pair = add(&app, &anna, "shared", 4, Some(MAY + 2)).await;
+        add_resource(&app, pair, Uuid::now_v7(), &format!("{:064x}", 3), "alternate_photo", true).await;
+
+        assert_eq!(ids(&app, &anna, "all", "2024-05").await, [pair, own, shared]);
+        assert_eq!(ids(&app, &anna, "personal", "2024-05").await, [paired, own, personal]);
+        assert_eq!(ids(&app, &anna, "shared", "2024-05").await, [pair, shared]);
+        assert_eq!(get(&app, &anna, "/api/timeline/buckets?scope=all").await[0]["count"], 3);
+
+        // Once the shared one is no longer shown, the personal copy is.
+        app.sql(
+            "UPDATE assets SET trashed_at = 1, trashed_by = ?1 WHERE id = ?2",
+            [anna.id.clone(), shared.to_string()],
+        )
+        .await;
+        set(&app, "UPDATE assets SET archived = 1 WHERE id = ?1", pair).await;
+        assert_eq!(ids(&app, &anna, "all", "2024-05").await, [paired, own, personal]);
+    }
+
+    #[tokio::test]
+    async fn a_scope_shows_only_libraries_the_user_is_a_member_of() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let cleo = app.sign_up("cleo", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let annas = add(&app, &anna, "personal", 1, Some(MAY)).await;
+        let shared = add(&app, &anna, "shared", 2, Some(MAY + 1)).await;
+        let bens = add(&app, &ben, "personal", 3, Some(MAY + 2)).await;
+
+        assert_eq!(ids(&app, &anna, "all", "2024-05").await, [shared, annas]);
+        assert_eq!(ids(&app, &ben, "all", "2024-05").await, [bens, shared]);
+        assert_eq!(ids(&app, &ben, "shared", "2024-05").await, [shared]);
+        assert_eq!(ids(&app, &ben, "personal", "2024-05").await, [bens]);
+        assert_eq!(get(&app, &cleo, "/api/timeline?scope=all&month=2024-05").await, json!([]));
+        assert_eq!(get(&app, &cleo, "/api/timeline?scope=shared&month=2024-05").await, json!([]));
+        assert_eq!(get(&app, &cleo, "/api/timeline/buckets?scope=shared").await, json!([]));
+    }
+
+    #[tokio::test]
+    async fn rejects_malformed_queries_and_anonymous_requests() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        create_shared(&app, &anna, "Family").await;
+
+        for uri in [
+            "/api/timeline/buckets",
+            "/api/timeline/buckets?scope=everything",
+            "/api/timeline/buckets?scope=all&extra=1",
+            "/api/timeline?scope=all",
+            "/api/timeline?month=2024-05",
+            "/api/timeline?scope=all&month=2024-13",
+            "/api/timeline?scope=all&month=2024-00",
+            "/api/timeline?scope=all&month=2024-5",
+            "/api/timeline?scope=all&month=24-05",
+            "/api/timeline?scope=all&month=2024-05-01",
+            "/api/timeline?scope=all&month=%2B024-05",
+        ] {
+            let response = app.send(request(Method::GET, uri).session(&anna).empty()).await;
+            assert_eq!(
+                (response.status, response.error()),
+                (StatusCode::BAD_REQUEST, "invalid_request".to_owned()),
+                "{uri}"
+            );
+        }
+        for uri in ["/api/timeline/buckets?scope=all", "/api/timeline?scope=all&month=2024-05"] {
+            let response = app.send(request(Method::GET, uri).empty()).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
+        }
+        assert_eq!(get(&app, &anna, "/api/timeline?scope=all&month=0000-01").await, json!([]));
+        assert_eq!(get(&app, &anna, "/api/timeline?scope=all&month=9999-12").await, json!([]));
+    }
+}

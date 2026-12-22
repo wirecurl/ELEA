@@ -18,6 +18,7 @@ pub mod rules;
 pub mod sessions;
 pub mod settings;
 pub mod stacks;
+pub mod timeline;
 pub mod users;
 
 /// The current time as stored.

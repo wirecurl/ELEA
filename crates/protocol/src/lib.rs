@@ -607,6 +607,56 @@ impl fmt::Debug for ImmichSourceUpdate {
     }
 }
 
+/// Which of the user's libraries a timeline shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum TimelineScope {
+    /// Both libraries; a personal asset whose primary file the shared library shows as well is left out.
+    All,
+    Personal,
+    Shared,
+}
+
+/// A month of the timeline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineBucket {
+    /// `YYYY-MM`, by local capture date.
+    pub month: String,
+    /// The assets the month shows; a stack counts once.
+    pub count: u32,
+}
+
+/// A stack shown as one of its assets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineStack {
+    pub id: Uuid,
+    /// The stack's assets the timeline would show, this one included.
+    pub size: u32,
+}
+
+/// An asset as the timeline shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineAsset {
+    pub id: Uuid,
+    pub library_id: Uuid,
+    pub kind: AssetKind,
+    /// Width over height as displayed; 1 when the size is unknown.
+    pub aspect_ratio: f64,
+    /// The thumbhash in standard base64, once the thumbnail is made.
+    pub thumbhash: Option<String>,
+    /// Without it, the asset is placed by the time it arrived.
+    pub capture: Option<Capture>,
+    pub duration_ms: Option<u64>,
+    pub favourite: bool,
+    /// One of its photos is a camera RAW.
+    pub raw: bool,
+    /// Set when the asset stands for a stack.
+    pub stack: Option<TimelineStack>,
+}
+
 /// A wall-clock time without offset in ISO 8601 with nanoseconds, strictly: an offset is an error, not ignored.
 mod local_date_time {
     use serde::de::Error as _;

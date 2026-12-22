@@ -5,6 +5,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware;
 use axum::routing::{any, get};
+use elea_protocol::TimelineScope;
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
@@ -24,13 +25,19 @@ mod log;
 mod me;
 mod server;
 mod session;
+mod timeline;
 mod web;
 
 /// The largest JSON body the API accepts. Uploads, which stream, will set their own limit.
 const BODY_LIMIT: usize = 64 * 1024;
 
+/// Schemas only query parameters refer to are not collected from the routes, so they are listed here.
 #[derive(OpenApi)]
-#[openapi(info(title = "Elea", description = "The HTTP API of the Elea photo server."), modifiers(&Security))]
+#[openapi(
+    info(title = "Elea", description = "The HTTP API of the Elea photo server."),
+    components(schemas(TimelineScope)),
+    modifiers(&Security)
+)]
 struct ApiDoc;
 
 /// The ways to authenticate that paths refer to in their `security` lists.
@@ -90,6 +97,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::original))
         .routes(routes!(assets::thumbnail))
         .routes(routes!(assets::preview))
+        .routes(routes!(timeline::buckets))
+        .routes(routes!(timeline::month))
 }
 
 /// The OpenAPI document of the API.
