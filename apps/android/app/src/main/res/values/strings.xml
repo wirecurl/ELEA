@@ -29,6 +29,9 @@
     <string name="address_credentials">Leave out the username and password. You enter them in the next step.</string>
     <string name="address_query">Leave out everything from the ? or # on.</string>
 
+    <string name="local_network_title">Connect to your local network</string>
+    <string name="local_network_text">Your server is on your local network. Android asks next whether %1$s may connect to nearby devices. The app needs this for your server and looks for no other devices.</string>
+
     <string name="sign_in">Sign in</string>
     <string name="sign_in_again">Sign in again</string>
     <string name="sign_in_again_text">%1$s has signed this device out. Sign in again to go on where you left off.</string>

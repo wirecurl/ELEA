@@ -8,8 +8,11 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,10 +72,28 @@ fun SignInFlow(
     // Asks for the local network before the first request to a server there.
     val localNetwork = rememberLocalNetworkAccess()
     val scope = rememberCoroutineScope()
+    var explained by rememberSaveable { mutableStateOf(false) }
+    var afterExplaining by remember { mutableStateOf<(() -> Unit)?>(null) }
     val reach = { server: HttpUrl, attempt: (HttpUrl) -> Unit ->
         model.clearProblems()
-        scope.launch { if (localNetwork.ensure(server)) attempt(server) else model.fail(Problem.LocalNetworkDenied) }
+        val connect = {
+            scope.launch {
+                if (localNetwork.ensure(server)) attempt(server) else model.fail(Problem.LocalNetworkDenied)
+            }
+            Unit
+        }
+        scope.launch { if (!explained && localNetwork.isMissing(server)) afterExplaining = connect else connect() }
         Unit
+    }
+    afterExplaining?.let { connect ->
+        LocalNetworkDialog(
+            onContinue = {
+                explained = true
+                afterExplaining = null
+                connect()
+            },
+            onDismiss = { afterExplaining = null },
+        )
     }
 
     val problem = model.problem ?: (browser as? BrowserSignInState.Failed)?.problem

@@ -21,9 +21,14 @@ class LocalNetworkAccess internal constructor(
     /** Whether the app may connect to [server], after asking the person if it has to. */
     suspend fun ensure(server: HttpUrl): Boolean {
         if (Build.VERSION.SDK_INT < 37) return true
-        val permission = Manifest.permission.ACCESS_LOCAL_NETWORK
-        val granted = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
-        return granted || !server.isOnLocalNetwork() || ask(permission)
+        return !isMissing(server) || ask(Manifest.permission.ACCESS_LOCAL_NETWORK)
+    }
+
+    /** Whether the person has to allow the app to connect to [server] first. */
+    suspend fun isMissing(server: HttpUrl): Boolean {
+        if (Build.VERSION.SDK_INT < 37) return false
+        val granted = context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        return granted != PackageManager.PERMISSION_GRANTED && server.isOnLocalNetwork()
     }
 }
 

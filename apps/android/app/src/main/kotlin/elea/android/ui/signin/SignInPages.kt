@@ -196,6 +196,21 @@ private fun ForgetButton(
     }
 }
 
+/** Comes before Android's own question, which speaks of finding devices nearby and not of the server. */
+@Composable
+internal fun LocalNetworkDialog(
+    onContinue: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onContinue) { Text(stringResource(R.string.next)) } },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
+        title = { Text(stringResource(R.string.local_network_title)) },
+        text = { Text(stringResource(R.string.local_network_text, stringResource(R.string.app_name))) },
+    )
+}
+
 /** While the person signs in in the browser. Without [page] the browser has brought its answer. */
 @Composable
 internal fun BrowserPage(

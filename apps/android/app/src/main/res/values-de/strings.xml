@@ -27,6 +27,9 @@
     <string name="address_credentials">Lass Benutzername und Passwort weg. Du gibst sie im nächsten Schritt ein.</string>
     <string name="address_query">Lass alles ab dem ? oder # weg.</string>
 
+    <string name="local_network_title">Mit deinem lokalen Netzwerk verbinden</string>
+    <string name="local_network_text">Dein Server steht in deinem lokalen Netzwerk. Android fragt gleich, ob %1$s sich mit Geräten in der Nähe verbinden darf. Die App braucht das für deinen Server und sucht keine anderen Geräte.</string>
+
     <string name="sign_in">Anmelden</string>
     <string name="sign_in_again">Erneut anmelden</string>
     <string name="sign_in_again_text">%1$s hat dieses Gerät abgemeldet. Melde dich wieder an, um dort weiterzumachen, wo du aufgehört hast.</string>
