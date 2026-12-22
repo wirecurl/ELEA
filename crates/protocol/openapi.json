@@ -4682,7 +4682,7 @@
             }
           },
           "403": {
-            "description": "`password_confirmation_required`: confirm the password first; or `origin_not_allowed`",
+            "description": "`password_confirmation_required`: confirm the password first, unless the account has none; or `origin_not_allowed`",
             "content": {
               "application/json": {
                 "schema": {

@@ -83,7 +83,7 @@ pub(super) async fn confirm(
     responses(
         (status = OK, description = "The options for `navigator.credentials.create()`", body = PasskeyRegistration),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`password_confirmation_required`: confirm the password first; or `origin_not_allowed`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`password_confirmation_required`: confirm the password first, unless the account has none; or `origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`passkeys_disabled`", body = ErrorBody),
         (status = CONFLICT, description = "`too_many_passkeys`", body = ErrorBody),
     )
@@ -94,19 +94,26 @@ pub(super) async fn start_registration(
 ) -> Result<axum::Json<PasskeyRegistration>, Error> {
     let relying_party = state.passkeys().relying_party()?;
     let now = Instant::now();
-    if !state.passkeys().password_confirmed(credential_id(&auth), now) {
+    let user = auth.user;
+    let (me, has_password, existing) = state
+        .store()
+        .read(move |conn| {
+            Ok::<_, Error>((
+                db::users::me(conn, user)?,
+                db::users::has_password(conn, user)?,
+                db::passkeys::credential_ids(conn, user)?,
+            ))
+        })
+        .await?;
+    let me = me.ok_or_else(Error::unauthenticated)?;
+    // An account without a password has none to confirm; its session is trusted as when it sets a first password.
+    if has_password != Some(false) && !state.passkeys().password_confirmed(credential_id(&auth), now) {
         return Err(Error::client(
             StatusCode::FORBIDDEN,
             "password_confirmation_required",
             "confirm the password before registering a passkey",
         ));
     }
-    let user = auth.user;
-    let (me, existing) = state
-        .store()
-        .read(move |conn| Ok::<_, Error>((db::users::me(conn, user)?, db::passkeys::credential_ids(conn, user)?)))
-        .await?;
-    let me = me.ok_or_else(Error::unauthenticated)?;
     if i64::try_from(existing.len()).is_ok_and(|count| count >= MOST_PER_USER) {
         return Err(too_many());
     }
@@ -630,6 +637,16 @@ mod tests {
         let long_ago = Instant::now().checked_sub(CONFIRMATION_LIFETIME).expect("an earlier instant");
         app.state().passkeys().confirm_password(session.parse().expect("an id"), long_ago);
         assert_error(&start_registration(&app, &anna).await, StatusCode::FORBIDDEN, "password_confirmation_required");
+    }
+
+    #[tokio::test]
+    async fn an_account_without_a_password_registers_without_confirming_one() {
+        let app = app();
+        let anna = app.sign_up("anna", false).await;
+        app.sql("UPDATE users SET password_hash = NULL", []).await;
+
+        assert_eq!(start_registration(&app, &anna).await.status, StatusCode::OK);
+        assert_error(&confirm(&app, &anna, PASSWORD).await, StatusCode::FORBIDDEN, "wrong_password");
     }
 
     #[tokio::test]
