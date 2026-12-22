@@ -23,6 +23,7 @@ mod derive;
 mod expire_upload;
 mod prune;
 mod transcode;
+mod trash;
 
 /// The error a handler fails with; its text is kept with the job.
 pub type JobError = Box<dyn std::error::Error + Send + Sync>;
@@ -51,6 +52,10 @@ pub enum Job {
     Transcode(Transcode),
     /// Forget old applied commands.
     Prune,
+    /// Purge the assets whose time in the trash ran out.
+    PurgeTrash,
+    /// Remove the files of purged assets.
+    RemoveFiles,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,7 +76,7 @@ pub struct ImmichImport {
 struct Empty {}
 
 /// Maintenance that runs regularly, at backlog priority.
-const MAINTENANCE: [Job; 1] = [Job::Prune];
+const MAINTENANCE: [Job; 3] = [Job::Prune, Job::PurgeTrash, Job::RemoveFiles];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -93,6 +98,8 @@ impl Job {
             Self::ExpireUpload(_) => "expire_upload",
             Self::Transcode(_) => "transcode",
             Self::Prune => "prune",
+            Self::PurgeTrash => "purge_trash",
+            Self::RemoveFiles => "remove_files",
         }
     }
 
@@ -102,17 +109,20 @@ impl Job {
             Self::ImmichImport(payload) => serde_json::to_string(payload),
             Self::ExpireUpload(payload) => serde_json::to_string(payload),
             Self::Transcode(payload) => serde_json::to_string(payload),
-            Self::Prune => serde_json::to_string(&Empty {}),
+            Self::Prune | Self::PurgeTrash | Self::RemoveFiles => serde_json::to_string(&Empty {}),
         }
     }
 
     fn parse(kind: &str, payload: &str) -> Result<Self, JobError> {
+        let unit = |job| serde_json::from_str::<Empty>(payload).map(|Empty {}| job).map_err(JobError::from);
         match kind {
             "derive" => Ok(Self::Derive(serde_json::from_str(payload)?)),
             "immich_import" => Ok(Self::ImmichImport(serde_json::from_str(payload)?)),
             "expire_upload" => Ok(Self::ExpireUpload(serde_json::from_str(payload)?)),
             "transcode" => Ok(Self::Transcode(serde_json::from_str(payload)?)),
-            "prune" => serde_json::from_str::<Empty>(payload).map(|Empty {}| Self::Prune).map_err(Into::into),
+            "prune" => unit(Self::Prune),
+            "purge_trash" => unit(Self::PurgeTrash),
+            "remove_files" => unit(Self::RemoveFiles),
             _ => Err(format!("unknown job kind {kind}").into()),
         }
     }
@@ -191,6 +201,8 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::ExpireUpload(ExpireUpload { upload }) => expire_upload::run(&state, upload).await,
         Job::Transcode(Transcode { asset }) => transcode::run(&state, asset).await,
         Job::Prune => prune::run(&state).await,
+        Job::PurgeTrash => trash::purge(&state).await,
+        Job::RemoveFiles => trash::remove_files(&state).await,
     }
 }
 
@@ -400,10 +412,23 @@ mod tests {
     fn asset_of(job: &Job) -> Uuid {
         match job {
             Job::Derive(Derive { asset }) => *asset,
-            Job::ImmichImport(_) | Job::ExpireUpload(_) | Job::Transcode(_) | Job::Prune => {
+            Job::ImmichImport(_)
+            | Job::ExpireUpload(_)
+            | Job::Transcode(_)
+            | Job::Prune
+            | Job::PurgeTrash
+            | Job::RemoveFiles => {
                 panic!("only derive jobs are queued here")
             }
         }
+    }
+
+    #[test]
+    fn jobs_parse_back_from_their_kind_and_payload() {
+        for job in [derive(Uuid::now_v7()), Job::Prune, Job::PurgeTrash, Job::RemoveFiles] {
+            assert_eq!(Job::parse(job.kind(), &job.payload().expect("JSON")).expect("parsed"), job);
+        }
+        assert!(Job::parse("prune", r#"{"days":1}"#).is_err());
     }
 
     #[tokio::test]

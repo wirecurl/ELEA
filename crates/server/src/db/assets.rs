@@ -188,35 +188,30 @@ pub fn check_editable(conn: &Connection, user: Uuid, assets: &[Uuid]) -> Result<
     Ok(())
 }
 
-pub fn set_favourite(conn: &Connection, assets: &[Uuid], favourite: bool, seq: i64) -> rusqlite::Result<()> {
-    set(conn, assets, "favourite", favourite, seq).map(drop)
+pub fn set_favourite(conn: &Connection, assets: &[Uuid], favourite: bool) -> rusqlite::Result<()> {
+    set(conn, assets, "favourite", favourite).map(drop)
 }
 
-pub fn set_archived(conn: &Connection, assets: &[Uuid], archived: bool, seq: i64) -> rusqlite::Result<()> {
-    set(conn, assets, "archived", archived, seq).map(drop)
+pub fn set_archived(conn: &Connection, assets: &[Uuid], archived: bool) -> rusqlite::Result<()> {
+    set(conn, assets, "archived", archived).map(drop)
 }
 
-pub fn set_caption(conn: &Connection, asset: Uuid, caption: Option<&str>, seq: i64) -> rusqlite::Result<()> {
-    set(conn, &[asset], "caption", caption, seq).map(drop)
+pub fn set_caption(conn: &Connection, asset: Uuid, caption: Option<&str>) -> rusqlite::Result<()> {
+    set(conn, &[asset], "caption", caption).map(drop)
 }
 
 /// Sets which file the assets show and returns those whose choice changed.
-pub fn set_display(conn: &Connection, assets: &[Uuid], display: AssetDisplay, seq: i64) -> rusqlite::Result<Vec<Uuid>> {
+pub fn set_display(conn: &Connection, assets: &[Uuid], display: AssetDisplay) -> rusqlite::Result<Vec<Uuid>> {
     let name = match display {
         AssetDisplay::Processed => "processed",
         AssetDisplay::Raw => "raw",
     };
-    set(conn, assets, "display", name, seq)
+    set(conn, assets, "display", name)
 }
 
-/// Sets `column` of the assets where it differs, marking them changed at `seq`, and returns those it changed.
-fn set(
-    conn: &Connection,
-    assets: &[Uuid],
-    column: &'static str,
-    value: impl ToSql,
-    seq: i64,
-) -> rusqlite::Result<Vec<Uuid>> {
+/// Sets `column` of the assets where it differs, all at one sequence number, and returns those it changed.
+fn set(conn: &Connection, assets: &[Uuid], column: &'static str, value: impl ToSql) -> rusqlite::Result<Vec<Uuid>> {
+    let seq = next_seq(conn)?;
     let mut statement =
         conn.prepare(&format!("UPDATE assets SET {column} = ?1, seq = ?2 WHERE id = ?3 AND {column} IS NOT ?1"))?;
     let mut changed = Vec::new();

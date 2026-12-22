@@ -71,6 +71,8 @@
   "error_command_conflict": "The change could not be saved. Reload the page and try again.",
   "error_asset_trashed": "Some items are in the trash. Restore them first.",
   "error_no_raw": "Some items have no RAW file to show.",
+  "error_delete_forbidden": "Some items can only be deleted for good by whoever added them to the shared library.",
+  "error_asset_not_trashed": "Some items are no longer in the trash. Reload the page.",
   "not_found_title": "This page doesn't exist.",
   "not_found_home": "Go to your photos",
   "preferences_label": "Appearance and language",

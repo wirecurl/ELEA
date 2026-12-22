@@ -765,6 +765,20 @@ pub enum Command {
     SetCaption(CaptionChange),
     /// Which file of a RAW pair the assets show.
     SetDisplay(DisplayChange),
+    /// Move assets to the trash of their library, for everyone who sees them. Any member of the shared library may
+    /// trash its assets; the contributor sees who did. Assets in the trash already stay as they are.
+    Trash(AssetSelection),
+    /// Take assets out of the trash. Any member of the library may.
+    Restore(AssetSelection),
+    /// Delete assets in the trash for good, with their files unless another asset shares them. In the shared
+    /// library only the contributor may.
+    DeletePermanently(AssetSelection),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssetSelection {
+    pub asset_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

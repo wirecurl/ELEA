@@ -65,6 +65,8 @@ const messages = new Map<string, () => string>([
   ['command_conflict', m.error_command_conflict],
   ['asset_trashed', m.error_asset_trashed],
   ['no_raw', m.error_no_raw],
+  ['delete_forbidden', m.error_delete_forbidden],
+  ['asset_not_trashed', m.error_asset_not_trashed],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

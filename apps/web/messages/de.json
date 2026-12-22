@@ -71,6 +71,8 @@
   "error_command_conflict": "Die Änderung ließ sich nicht speichern. Lade die Seite neu und versuche es noch einmal.",
   "error_asset_trashed": "Einige Objekte sind im Papierkorb. Stelle sie zuerst wieder her.",
   "error_no_raw": "Einige Objekte haben keine RAW-Datei, die sich zeigen ließe.",
+  "error_delete_forbidden": "Einige Objekte kann nur endgültig löschen, wer sie in die geteilte Mediathek gebracht hat.",
+  "error_asset_not_trashed": "Einige Objekte sind nicht mehr im Papierkorb. Lade die Seite neu.",
   "not_found_title": "Diese Seite gibt es nicht.",
   "not_found_home": "Zu deinen Fotos",
   "preferences_label": "Darstellung und Sprache",

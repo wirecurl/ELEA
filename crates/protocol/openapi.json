@@ -1572,7 +1572,7 @@
             }
           },
           "403": {
-            "description": "`origin_not_allowed`",
+            "description": "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed; also `origin_not_allowed`. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1592,7 +1592,7 @@
             }
           },
           "409": {
-            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `no_raw` those without a RAW to show; nothing changed",
+            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3765,6 +3765,22 @@
           }
         }
       },
+      "AssetSelection": {
+        "type": "object",
+        "required": [
+          "assetIds"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "Camera": {
         "type": "object",
         "description": "The camera an asset was taken with, as its metadata names it.",
@@ -3935,6 +3951,75 @@
               }
             ],
             "description": "Which file of a RAW pair the assets show."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetSelection",
+                "description": "Move assets to the trash of their library, for everyone who sees them. Any member of the shared library may\ntrash its assets; the contributor sees who did. Assets in the trash already stay as they are."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "trash"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Move assets to the trash of their library, for everyone who sees them. Any member of the shared library may\ntrash its assets; the contributor sees who did. Assets in the trash already stay as they are."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetSelection",
+                "description": "Take assets out of the trash. Any member of the library may."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "restore"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Take assets out of the trash. Any member of the library may."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetSelection",
+                "description": "Delete assets in the trash for good, with their files unless another asset shares them. In the shared\nlibrary only the contributor may."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "deletePermanently"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Delete assets in the trash for good, with their files unless another asset shares them. In the shared\nlibrary only the contributor may."
           }
         ],
         "description": "What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all\nof them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:\na deletion wins over an edit made at the same time."

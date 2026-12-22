@@ -114,10 +114,20 @@ pub async fn ingest(
         media,
     };
     let placed = state.storage().place(staged).await.map_err(Error::internal)?;
+    let original = state.storage().original_path(placed.sha256);
     let now = db::now();
     let incoming =
         place::Incoming { uploader, sha256: placed.sha256, size: placed.size, resource, keys, priority, now };
-    let placement = state.change(move |tx| place::place(tx, &incoming)).await?;
+    let placement = state
+        .change(move |tx| {
+            // Purged originals are removed in a write transaction once no blob row needs them; if that happened
+            // since the file was placed, the upload fails rather than refer to a missing file.
+            if !original.is_file() {
+                return Err(Error::internal("the original was removed while the upload was stored"));
+            }
+            place::place(tx, &incoming)
+        })
+        .await?;
     if placement.derive_queued {
         state.jobs_queued();
     }

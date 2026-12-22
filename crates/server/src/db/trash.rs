@@ -1,0 +1,150 @@
+//! The trash: assets stay in their library's trash for the configured days, then they are purged. Purging deletes
+//! the asset's rows at once and queues its files for removal (see [`super::removals`]).
+
+use axum::http::StatusCode;
+use rusqlite::{Connection, OptionalExtension};
+use uuid::Uuid;
+
+use super::removals::{self, Removal};
+use super::{next_seq, uuid};
+use crate::error::Error;
+
+const DAY: i64 = 24 * 60 * 60;
+
+/// Refuses with `assets_not_found` unless `user` sees every asset.
+fn check_visible(conn: &Connection, user: Uuid, assets: &[Uuid]) -> Result<(), Error> {
+    let mut missing = Vec::new();
+    for &asset in assets {
+        if super::assets::location(conn, user, asset)?.is_none() {
+            missing.push(asset);
+        }
+    }
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::Assets {
+            status: StatusCode::NOT_FOUND,
+            code: "assets_not_found",
+            message: "some assets do not exist or are not visible",
+            asset_ids: missing,
+        })
+    }
+}
+
+/// `user` moves the assets they see to the trash; those in it already keep who trashed them and when.
+pub fn trash(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result<(), Error> {
+    check_visible(conn, user, assets)?;
+    let seq = next_seq(conn)?;
+    let mut statement = conn
+        .prepare("UPDATE assets SET trashed_at = ?1, trashed_by = ?2, seq = ?3 WHERE id = ?4 AND trashed_at IS NULL")?;
+    for asset in assets {
+        statement.execute((now, user.to_string(), seq, asset.to_string()))?;
+    }
+    Ok(())
+}
+
+/// `user` takes the assets they see out of the trash.
+pub fn restore(conn: &Connection, user: Uuid, assets: &[Uuid]) -> Result<(), Error> {
+    check_visible(conn, user, assets)?;
+    let seq = next_seq(conn)?;
+    let mut statement = conn.prepare(
+        "UPDATE assets SET trashed_at = NULL, trashed_by = NULL, seq = ?1 WHERE id = ?2 AND trashed_at IS NOT NULL",
+    )?;
+    for asset in assets {
+        statement.execute((seq, asset.to_string()))?;
+    }
+    Ok(())
+}
+
+/// `user` deletes assets in the trash for good: all of them must be in it, and in the shared library only their
+/// contributor may.
+pub fn delete_permanently(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result<(), Error> {
+    check_visible(conn, user, assets)?;
+    let shared = super::libraries::shared(conn)?;
+    let (mut not_trashed, mut forbidden) = (Vec::new(), Vec::new());
+    for &asset in assets {
+        let Some(location) = super::assets::location(conn, user, asset)? else {
+            return Err(Error::internal("an asset vanished in the transaction"));
+        };
+        if !location.trashed {
+            not_trashed.push(asset);
+        } else if Some(location.library) == shared && location.contributor != user {
+            forbidden.push(asset);
+        }
+    }
+    if !not_trashed.is_empty() {
+        return Err(Error::Assets {
+            status: StatusCode::CONFLICT,
+            code: "asset_not_trashed",
+            message: "only assets in the trash are deleted for good",
+            asset_ids: not_trashed,
+        });
+    }
+    if !forbidden.is_empty() {
+        return Err(Error::Assets {
+            status: StatusCode::FORBIDDEN,
+            code: "delete_forbidden",
+            message: "only the contributor deletes an asset of the shared library for good",
+            asset_ids: forbidden,
+        });
+    }
+    for &asset in assets {
+        purge(conn, asset, now)?;
+    }
+    Ok(())
+}
+
+/// Purges up to `limit` assets whose time in the trash ran out and returns how many.
+pub fn purge_expired(conn: &Connection, now: i64, limit: u32) -> rusqlite::Result<usize> {
+    let days: i64 = conn.query_row("SELECT trash_days FROM settings WHERE id = 1", [], |row| row.get(0))?;
+    let mut statement = conn.prepare(
+        "SELECT id FROM assets WHERE trashed_at IS NOT NULL AND trashed_at <= ?1 ORDER BY trashed_at LIMIT ?2",
+    )?;
+    let expired: Vec<Uuid> =
+        statement.query_map((now - days * DAY, limit), |row| uuid(row, 0))?.collect::<Result<_, _>>()?;
+    for &asset in &expired {
+        purge(conn, asset, now)?;
+    }
+    Ok(expired.len())
+}
+
+/// Deletes an asset with its resources, keys and album entries, records its departure for sync, restacks its burst,
+/// and queues its derived files and every original no other resource refers to for removal.
+pub fn purge(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Result<()> {
+    let id = asset.to_string();
+    let Some((library, burst)) = conn
+        .query_row("SELECT library_id, burst_id FROM assets WHERE id = ?1", [&id], |row| {
+            Ok((uuid(row, 0)?, row.get::<_, Option<String>>(1)?))
+        })
+        .optional()?
+    else {
+        return Ok(());
+    };
+    let mut statement = conn.prepare("SELECT DISTINCT blob_sha256 FROM resources WHERE asset_id = ?1")?;
+    let blobs = statement.query_map([&id], |row| super::assets::sha256(row, 0))?.collect::<Result<Vec<_>, _>>()?;
+    // Without its primary resource the asset no longer counts for its burst, so the stack lets go of it first.
+    conn.execute("UPDATE assets SET primary_resource_id = NULL, stack_id = NULL WHERE id = ?1", [&id])?;
+    if let Some(burst) = burst {
+        super::stacks::restack_burst(conn, library, &burst, now)?;
+    }
+    conn.execute("DELETE FROM album_assets WHERE asset_id = ?1", [&id])?;
+    conn.execute("DELETE FROM asset_keys WHERE asset_id = ?1", [&id])?;
+    conn.execute("DELETE FROM immich_applied WHERE asset_id = ?1", [&id])?;
+    conn.execute("DELETE FROM resources WHERE asset_id = ?1", [&id])?;
+    conn.execute("DELETE FROM assets WHERE id = ?1", [&id])?;
+    conn.execute(
+        "INSERT INTO asset_departures (asset_id, library_id, seq, created_at) VALUES (?1, ?2, ?3, ?4)",
+        (&id, library.to_string(), next_seq(conn)?, now),
+    )?;
+    removals::queue(conn, Removal::Derived(asset), now)?;
+    for sha256 in blobs {
+        let deleted = conn.execute(
+            "DELETE FROM blobs WHERE sha256 = ?1 AND NOT EXISTS (SELECT 1 FROM resources WHERE blob_sha256 = ?1)",
+            [sha256.to_string()],
+        )?;
+        if deleted > 0 {
+            removals::queue(conn, Removal::Original(sha256), now)?;
+        }
+    }
+    Ok(())
+}

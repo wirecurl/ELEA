@@ -695,6 +695,9 @@ export interface components {
             /** Format: int32 */
             width?: number | null;
         };
+        AssetSelection: {
+            assetIds: string[];
+        };
         /** @description The camera an asset was taken with, as its metadata names it. */
         Camera: {
             lens?: string | null;
@@ -740,6 +743,15 @@ export interface components {
         }) | (components["schemas"]["DisplayChange"] & {
             /** @enum {string} */
             type: "setDisplay";
+        }) | (components["schemas"]["AssetSelection"] & {
+            /** @enum {string} */
+            type: "trash";
+        }) | (components["schemas"]["AssetSelection"] & {
+            /** @enum {string} */
+            type: "restore";
+        }) | (components["schemas"]["AssetSelection"] & {
+            /** @enum {string} */
+            type: "deletePermanently";
         });
         /**
          * @description A change a client asks for, under an id the client made (a UUIDv7) so that a retry is safe. Sent again with the
@@ -1204,6 +1216,7 @@ export type AssetKeyKind = components['schemas']['AssetKeyKind'];
 export type AssetKind = components['schemas']['AssetKind'];
 export type AssetMove = components['schemas']['AssetMove'];
 export type AssetResource = components['schemas']['AssetResource'];
+export type AssetSelection = components['schemas']['AssetSelection'];
 export type Camera = components['schemas']['Camera'];
 export type CaptionChange = components['schemas']['CaptionChange'];
 export type Capture = components['schemas']['Capture'];
@@ -2495,7 +2508,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `origin_not_allowed` */
+            /** @description `delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed; also `origin_not_allowed`. Nothing changed */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2513,7 +2526,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `no_raw` those without a RAW to show; nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -31,6 +31,9 @@ mod uploads;
 mod video;
 mod web;
 
+#[cfg(test)]
+pub(crate) use assets::tests::asset;
+
 /// The largest JSON body the API accepts. Uploads take the raw body, which this limit does not touch, and stream it
 /// with their own limit.
 const BODY_LIMIT: usize = 64 * 1024;

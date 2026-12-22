@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use axum::extract::State;
 use axum::http::StatusCode;
 use elea_protocol::{
-    ArchiveChange, AssetDisplay, CaptionChange, Command, CommandRequest, CommandResult, DisplayChange, ErrorBody,
-    FavouriteChange,
+    ArchiveChange, AssetDisplay, AssetSelection, CaptionChange, Command, CommandRequest, CommandResult, DisplayChange,
+    ErrorBody, FavouriteChange,
 };
 use rusqlite::Transaction;
 use time::OffsetDateTime;
@@ -36,9 +36,9 @@ const MAX_CAPTION: usize = 2000;
         (status = OK, description = "The command is applied, by this request or an earlier one with the same id", body = CommandResult),
         (status = BAD_REQUEST, description = "`invalid_request` or `invalid_caption`; nothing changed", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
         (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; nothing changed", body = ErrorBody),
-        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `no_raw` those without a RAW to show; nothing changed", body = ErrorBody),
+        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show. Nothing changed", body = ErrorBody),
     )
 )]
 pub(super) async fn apply(
@@ -56,7 +56,7 @@ pub(super) async fn apply(
     let command = normalize(command)?;
     let user = auth.user;
     let applied_at = OffsetDateTime::now_utc().replace_nanosecond(0).map_err(Error::internal)?;
-    let (result, derive_queued) = state
+    let (result, queued) = state
         .change(move |tx| {
             if let Some(applied) = db::commands::find(tx, id)? {
                 if applied.user != user || applied.payload_sha256 != digest {
@@ -65,14 +65,14 @@ pub(super) async fn apply(
                 let result = serde_json::from_str(&applied.result).map_err(Error::internal)?;
                 return Ok((result, false));
             }
-            let derive_queued = execute(tx, user, &command)?;
+            let queued = execute(tx, user, &command, applied_at.unix_timestamp())?;
             let result = CommandResult { id, applied_at };
             let stored = serde_json::to_string(&result).map_err(Error::internal)?;
             db::commands::record(tx, id, user, kind, &digest, &stored, applied_at.unix_timestamp())?;
-            Ok((result, derive_queued))
+            Ok((result, queued))
         })
         .await?;
-    if derive_queued {
+    if queued {
         state.jobs_queued();
     }
     Ok(axum::Json(result))
@@ -84,6 +84,9 @@ fn kind(command: &Command) -> &'static str {
         Command::SetArchived(_) => "setArchived",
         Command::SetCaption(_) => "setCaption",
         Command::SetDisplay(_) => "setDisplay",
+        Command::Trash(_) => "trash",
+        Command::Restore(_) => "restore",
+        Command::DeletePermanently(_) => "deletePermanently",
     }
 }
 
@@ -101,6 +104,15 @@ fn normalize(command: Command) -> Result<Command, Error> {
         }
         Command::SetDisplay(DisplayChange { asset_ids, display }) => {
             Command::SetDisplay(DisplayChange { asset_ids: asset_ids_of(asset_ids)?, display })
+        }
+        Command::Trash(AssetSelection { asset_ids }) => {
+            Command::Trash(AssetSelection { asset_ids: asset_ids_of(asset_ids)? })
+        }
+        Command::Restore(AssetSelection { asset_ids }) => {
+            Command::Restore(AssetSelection { asset_ids: asset_ids_of(asset_ids)? })
+        }
+        Command::DeletePermanently(AssetSelection { asset_ids }) => {
+            Command::DeletePermanently(AssetSelection { asset_ids: asset_ids_of(asset_ids)? })
         }
     })
 }
@@ -131,20 +143,19 @@ fn caption_of(caption: Option<&str>) -> Result<Option<String>, Error> {
 }
 
 /// Applies a normalized command for `user`; returns whether it queued jobs.
-fn execute(tx: &Transaction<'_>, user: Uuid, command: &Command) -> Result<bool, Error> {
-    let seq = db::next_seq(tx)?;
+fn execute(tx: &Transaction<'_>, user: Uuid, command: &Command, now: i64) -> Result<bool, Error> {
     match command {
         Command::SetFavourite(FavouriteChange { asset_ids, favourite }) => {
             db::assets::check_editable(tx, user, asset_ids)?;
-            db::assets::set_favourite(tx, asset_ids, *favourite, seq)?;
+            db::assets::set_favourite(tx, asset_ids, *favourite)?;
         }
         Command::SetArchived(ArchiveChange { asset_ids, archived }) => {
             db::assets::check_editable(tx, user, asset_ids)?;
-            db::assets::set_archived(tx, asset_ids, *archived, seq)?;
+            db::assets::set_archived(tx, asset_ids, *archived)?;
         }
         Command::SetCaption(CaptionChange { asset_id, caption }) => {
             db::assets::check_editable(tx, user, &[*asset_id])?;
-            db::assets::set_caption(tx, *asset_id, caption.as_deref(), seq)?;
+            db::assets::set_caption(tx, *asset_id, caption.as_deref())?;
         }
         Command::SetDisplay(DisplayChange { asset_ids, display }) => {
             db::assets::check_editable(tx, user, asset_ids)?;
@@ -164,11 +175,18 @@ fn execute(tx: &Transaction<'_>, user: Uuid, command: &Command) -> Result<bool, 
                     });
                 }
             }
-            let changed = db::assets::set_display(tx, asset_ids, *display, seq)?;
+            let changed = db::assets::set_display(tx, asset_ids, *display)?;
             for &asset in &changed {
                 jobs::enqueue(tx, &Job::Derive(Derive { asset }), Priority::Upload)?;
             }
             return Ok(!changed.is_empty());
+        }
+        Command::Trash(AssetSelection { asset_ids }) => db::trash::trash(tx, user, asset_ids, now)?,
+        Command::Restore(AssetSelection { asset_ids }) => db::trash::restore(tx, user, asset_ids)?,
+        Command::DeletePermanently(AssetSelection { asset_ids }) => {
+            db::trash::delete_permanently(tx, user, asset_ids, now)?;
+            jobs::enqueue(tx, &Job::RemoveFiles, Priority::Backlog)?;
+            return Ok(true);
         }
     }
     Ok(false)
@@ -451,5 +469,99 @@ pub(crate) mod tests {
             .send(request(Method::POST, "/api/commands").json(&json!({ "id": Uuid::now_v7(), "command": { "type": "setArchived", "assetIds": [id], "archived": true } })))
             .await;
         assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn any_member_trashes_and_restores_a_shared_asset_and_the_first_who_trashed_it_is_kept() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let id = asset(&app, &anna).await;
+        move_to(&app, &anna, &[id], "shared").await;
+        let trashed_by = "SELECT trashed_by FROM assets";
+
+        let trashed = command(&app, &ben, &json!({ "type": "trash", "assetIds": [id] })).await;
+        let first = shown(&app, &anna, id).await["trashedAt"].clone();
+        let again = command(&app, &anna, &json!({ "type": "trash", "assetIds": [id] })).await;
+
+        assert_eq!((trashed.status, again.status), (StatusCode::OK, StatusCode::OK));
+        assert!(first.is_string(), "every member sees it in the trash");
+        assert_eq!(shown(&app, &anna, id).await["trashedAt"], first);
+        assert_eq!(app.query_text(trashed_by).await, ben.id, "the contributor can tell who deleted it");
+
+        let restored = command(&app, &anna, &json!({ "type": "restore", "assetIds": [id] })).await;
+        assert_eq!(restored.status, StatusCode::OK);
+        assert_eq!(shown(&app, &ben, id).await["trashedAt"], Value::Null);
+        let seq = app.query_i64("SELECT seq FROM assets", []).await;
+        command(&app, &ben, &json!({ "type": "restore", "assetIds": [id] })).await;
+        assert_eq!(
+            app.query_i64("SELECT seq FROM assets", []).await,
+            seq,
+            "restoring what is not in the trash changes nothing"
+        );
+    }
+
+    #[tokio::test]
+    async fn only_members_trash_and_restore() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let id = asset(&app, &anna).await;
+        let unknown = Uuid::now_v7();
+
+        let trash = command(&app, &ben, &json!({ "type": "trash", "assetIds": [id] })).await;
+        let restore = command(&app, &ben, &json!({ "type": "restore", "assetIds": [id] })).await;
+        let partly = command(&app, &anna, &json!({ "type": "trash", "assetIds": [id, unknown] })).await;
+
+        assert_eq!(refused(&trash), (StatusCode::NOT_FOUND, "assets_not_found".to_owned(), json!([id])));
+        assert_eq!(refused(&restore), (StatusCode::NOT_FOUND, "assets_not_found".to_owned(), json!([id])));
+        assert_eq!(refused(&partly), (StatusCode::NOT_FOUND, "assets_not_found".to_owned(), json!([unknown])));
+        assert_eq!(app.query_i64("SELECT count(*) FROM assets WHERE trashed_at IS NOT NULL", []).await, 0);
+    }
+
+    #[tokio::test]
+    async fn only_assets_in_the_trash_are_deleted_for_good_and_in_the_shared_library_only_by_their_contributor() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let (shared, kept) = (asset(&app, &anna).await, asset(&app, &anna).await);
+        move_to(&app, &anna, &[shared], "shared").await;
+        command(&app, &ben, &json!({ "type": "trash", "assetIds": [shared] })).await;
+
+        let by_member = command(&app, &ben, &json!({ "type": "deletePermanently", "assetIds": [shared] })).await;
+        let not_trashed =
+            command(&app, &anna, &json!({ "type": "deletePermanently", "assetIds": [shared, kept] })).await;
+        assert_eq!(refused(&by_member), (StatusCode::FORBIDDEN, "delete_forbidden".to_owned(), json!([shared])));
+        assert_eq!(refused(&not_trashed), (StatusCode::CONFLICT, "asset_not_trashed".to_owned(), json!([kept])));
+        assert_eq!(app.query_i64("SELECT count(*) FROM assets", []).await, 2);
+
+        let deleted = command(&app, &anna, &json!({ "type": "deletePermanently", "assetIds": [shared] })).await;
+
+        assert_eq!(deleted.status, StatusCode::OK);
+        let gone = app.send(request(Method::GET, &format!("/api/assets/{shared}")).session(&anna).empty()).await;
+        assert_eq!(gone.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            app.query_i64("SELECT count(*) FROM file_removals", []).await,
+            1,
+            "the derived files; the original is shared"
+        );
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'remove_files'", []).await, 1);
+    }
+
+    #[tokio::test]
+    async fn the_owner_of_a_personal_library_deletes_whatever_it_holds() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let id = asset(&app, &anna).await;
+        app.sql("UPDATE assets SET contributor_id = ?1", [ben.id.clone()]).await;
+        command(&app, &anna, &json!({ "type": "trash", "assetIds": [id] })).await;
+
+        let deleted = command(&app, &anna, &json!({ "type": "deletePermanently", "assetIds": [id] })).await;
+
+        assert_eq!(deleted.status, StatusCode::OK);
+        assert_eq!(app.query_i64("SELECT count(*) FROM assets", []).await, 0);
     }
 }
