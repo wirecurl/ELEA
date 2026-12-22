@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Album } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
-import { me, renderApp } from '@/test/app'
+import { me, renderApp, shellApi } from '@/test/app'
 import { detail, entry, personal, summary, withLayoutWidth } from '@/test/timeline'
 
 const NEW_ID = '01890a5d-ac96-774b-bcce-b302099a8199'
@@ -42,7 +42,7 @@ function albumsApi(overrides: Record<string, Parameters<typeof mockApi>[0][strin
   return mockApi({
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
-    'GET /api/libraries/shared/invitations': () => json(200, []),
+    ...shellApi(),
     'GET /api/albums': () => json(200, [summer, empty]),
     [`GET /api/albums/${summer.id}/assets?offset=0&limit=200`]: () =>
       json(200, { assets: entries.map((asset) => summary(asset)), hasMore: false }),

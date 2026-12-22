@@ -5,7 +5,7 @@ import { errorMessage } from '@/lib/api/errors'
 import { ApiError } from '@/lib/api/client'
 import { m } from '@/paraglide/messages'
 import { apiError, json, mockApi } from '@/test/api'
-import { me, renderApp } from '@/test/app'
+import { me, renderApp, shellApi } from '@/test/app'
 import { detail, entry, personal, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
@@ -46,7 +46,7 @@ function mediaApi(overrides: Record<string, () => Response>) {
   return mockApi({
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
-    'GET /api/libraries/shared/invitations': () => json(200, []),
+    ...shellApi(),
     'GET /api/timeline/buckets?scope=all': () => json(200, [{ month: '2024-06', count: 3 }]),
     'GET /api/timeline?scope=all&month=2024-06': () => json(200, [clip, live, still]),
     'GET /api/assets/v': () => json(200, detail(clip, { resources: [resource('v-r', 'video', 'video/quicktime')] })),

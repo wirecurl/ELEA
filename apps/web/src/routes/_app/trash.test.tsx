@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TrashedAsset } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
-import { me, renderApp } from '@/test/app'
+import { me, renderApp, shellApi } from '@/test/app'
 import { ben, entry, personal, shared, summary, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
@@ -36,6 +36,7 @@ const bens = trashed('bens', 3, { libraryId: shared.id, contributorId: ben.id },
 
 function trashApi(assets: TrashedAsset[], overrides: Record<string, Parameters<typeof mockApi>[0][string]> = {}) {
   return mockApi({
+    ...shellApi(),
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal, shared]),
     'GET /api/trash?offset=0&limit=200': () => json(200, { assets, hasMore: false }),

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, empty, json, mockApi } from '@/test/api'
-import { me, renderApp } from '@/test/app'
+import { me, renderApp, shellApi } from '@/test/app'
 import { personal } from '@/test/timeline'
 
 afterEach(() => {
@@ -29,7 +29,7 @@ async function openSettings(handlers: Handlers = {}, redirectUri: string | null 
   const calls = mockApi({
     'GET /api/me': () => json(200, { ...me, isAdmin: true }),
     'GET /api/libraries': () => json(200, [personal]),
-    'GET /api/libraries/shared/invitations': () => json(200, []),
+    ...shellApi(),
     'GET /api/admin/settings': () => json(200, { snapshotsEnabled: true, trashDays: 30 }),
     'GET /api/admin/snapshots': () => json(200, []),
     'GET /api/admin/integrity': () => json(200, { originals: 0, checked: 0, lastCheckedAt: null, problems: [] }),

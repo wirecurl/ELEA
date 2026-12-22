@@ -6,7 +6,7 @@ import type { Album, AlbumLink } from '@/lib/api/schema.gen'
 import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, empty, json, mockApi } from '@/test/api'
-import { me, renderApp } from '@/test/app'
+import { me, renderApp, shellApi } from '@/test/app'
 import { personal, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
@@ -50,7 +50,7 @@ function linksApi(links: () => AlbumLink[], overrides: Record<string, Parameters
   return mockApi({
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
-    'GET /api/libraries/shared/invitations': () => json(200, []),
+    ...shellApi(),
     'GET /api/albums': () => json(200, [album]),
     [`GET /api/albums/${album.id}/assets?offset=0&limit=200`]: () => json(200, { assets: [], hasMore: false }),
     [`GET ${LINKS}`]: () => json(200, links()),

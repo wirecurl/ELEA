@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, empty, json, mockApi } from '@/test/api'
-import { me, renderApp } from '@/test/app'
+import { me, renderApp, shellApi } from '@/test/app'
 import { personal } from '@/test/timeline'
 
 afterEach(() => {
@@ -25,7 +25,7 @@ async function openAccount(path = '/account', handlers: Handlers = {}) {
     'GET /api/server': () => json(200, { version: '0.1.0', needsSetup: false, passkeys: false }),
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
-    'GET /api/libraries/shared/invitations': () => json(200, []),
+    ...shellApi(),
     'GET /api/devices': () => json(200, []),
     'GET /api/me/notice-settings': () => json(200, { trashed: true }),
     'GET /api/auth/oidc/providers': () =>
@@ -168,7 +168,7 @@ describe('sign-in providers on the account page', () => {
       'GET /api/server': () => json(200, { version: '0.1.0', needsSetup: false, passkeys: false }),
       'GET /api/me': () => json(200, me),
       'GET /api/libraries': () => json(200, [personal]),
-      'GET /api/libraries/shared/invitations': () => json(200, []),
+      ...shellApi(),
       'GET /api/devices': () => json(200, []),
       'GET /api/me/notice-settings': () => json(200, { trashed: true }),
       'GET /api/auth/oidc/providers': () => json(200, []),

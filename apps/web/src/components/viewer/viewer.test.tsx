@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatCoordinates, formatWallClock } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
-import { me, renderApp } from '@/test/app'
+import { me, renderApp, shellApi } from '@/test/app'
 import { detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
@@ -47,6 +47,7 @@ const rawPair = detail(may[0] ?? entry('c', '2024-05'), {
 
 function viewerApi(overrides: Parameters<typeof mockApi>[0] = {}) {
   return mockApi({
+    ...shellApi(),
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal, shared]),
     'GET /api/timeline/buckets?scope=all': () =>

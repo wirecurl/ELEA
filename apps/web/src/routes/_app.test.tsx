@@ -5,8 +5,9 @@ import { PRODUCT_NAME } from '@/lib/product'
 import { THEME_STORAGE_KEY } from '@/lib/theme'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
-import { me, renderApp } from '@/test/app'
+import { me, renderApp, shellApi } from '@/test/app'
 import { FakeEventSource } from '@/test/event-source'
+import { personal } from '@/test/timeline'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -16,6 +17,21 @@ afterEach(() => {
 
 const admin = { ...me, isAdmin: true }
 const ready = () => json(200, { version: '0.1.0', needsSetup: false })
+
+/** Signs `user` in to their personal library, whose pages these tests visit, all empty. */
+function signedIn(user = me, handlers: Parameters<typeof mockApi>[0] = {}) {
+  return mockApi({
+    'GET /api/me': () => json(200, user),
+    'GET /api/libraries': () => json(200, [personal]),
+    ...shellApi(),
+    'GET /api/timeline/buckets?scope=all': () => json(200, []),
+    'GET /api/albums': () => json(200, []),
+    'GET /api/trash?offset=0&limit=200': () => json(200, { assets: [], hasMore: false }),
+    ...handlers,
+  })
+}
+
+const noProviders = () => json(200, [])
 
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name })
 
@@ -31,7 +47,7 @@ describe('app shell', () => {
     mockApi({
       'GET /api/me': () => json(200, admin),
       'GET /api/libraries': () => json(200, []),
-      'GET /api/libraries/shared/invitations': () => json(200, []),
+      ...shellApi(),
       'GET /api/timeline/buckets?scope=all': () => json(200, []),
       'GET /api/duplicates': () => json(200, { groups: [], hasMore: false, trashDays: 30 }),
       'GET /api/timeline/buckets?scope=all&view=favourites': () => json(200, []),
@@ -47,7 +63,7 @@ describe('app shell', () => {
   })
 
   it('listens for changes while signed in', async () => {
-    mockApi({ 'GET /api/me': () => json(200, me) })
+    signedIn()
     renderApp('/albums')
     await heading(m.nav_albums())
 
@@ -55,7 +71,7 @@ describe('app shell', () => {
   })
 
   it('marks the current destination in the sidebar', async () => {
-    mockApi({ 'GET /api/me': () => json(200, me) })
+    signedIn()
     renderApp('/albums')
     await heading(m.nav_albums())
 
@@ -64,7 +80,7 @@ describe('app shell', () => {
   })
 
   it('moves between destinations', async () => {
-    mockApi({ 'GET /api/me': () => json(200, me) })
+    signedIn()
     const { router, user } = renderApp('/')
     await heading(m.nav_photos())
 
@@ -75,7 +91,7 @@ describe('app shell', () => {
   })
 
   it('shows administration only to admins', async () => {
-    mockApi({ 'GET /api/me': () => json(200, me) })
+    signedIn()
     renderApp('/')
     await heading(m.nav_photos())
 
@@ -84,7 +100,7 @@ describe('app shell', () => {
   })
 
   it('offers administration to admins', async () => {
-    mockApi({ 'GET /api/me': () => json(200, admin) })
+    signedIn(admin)
     renderApp('/')
     await heading(m.nav_photos())
 
@@ -93,7 +109,7 @@ describe('app shell', () => {
   })
 
   it('sends others away from administration', async () => {
-    mockApi({ 'GET /api/me': () => json(200, me) })
+    signedIn()
     const { router } = renderApp('/admin/settings')
 
     expect(await heading(m.nav_photos())).toBeTruthy()
@@ -101,9 +117,9 @@ describe('app shell', () => {
   })
 
   it('opens the first administration page for /admin', async () => {
-    mockApi({
-      'GET /api/me': () => json(200, admin),
+    signedIn(admin, {
       'GET /api/admin/users': () => json(200, []),
+      'GET /api/admin/invitations': () => json(200, []),
     })
     const { router } = renderApp('/admin')
 
@@ -126,7 +142,7 @@ describe('user menu', () => {
   }
 
   it('shows who is signed in', async () => {
-    mockApi({ 'GET /api/me': () => json(200, me) })
+    signedIn()
     const { user } = renderApp('/')
 
     const menu = await openMenu(user)
@@ -135,7 +151,7 @@ describe('user menu', () => {
   })
 
   it('switches the theme and keeps the choice', async () => {
-    mockApi({ 'GET /api/me': () => json(200, me) })
+    signedIn()
     const { user } = renderApp('/')
 
     const menu = await openMenu(user)
@@ -146,12 +162,13 @@ describe('user menu', () => {
   })
 
   it('signs out and forgets the user', async () => {
-    let signedIn = true
-    const calls = mockApi({
+    let session = true
+    const calls = signedIn(me, {
       'GET /api/server': ready,
-      'GET /api/me': () => (signedIn ? json(200, me) : apiError(401, 'unauthenticated')),
+      'GET /api/auth/oidc/providers': noProviders,
+      'GET /api/me': () => (session ? json(200, me) : apiError(401, 'unauthenticated')),
       'DELETE /api/auth/session': () => {
-        signedIn = false
+        session = false
         return empty()
       },
     })
@@ -167,8 +184,7 @@ describe('user menu', () => {
   })
 
   it('stays signed in and says so when signing out fails', async () => {
-    mockApi({
-      'GET /api/me': () => json(200, me),
+    signedIn(me, {
       'DELETE /api/auth/session': () => Promise.reject(new TypeError('Failed to fetch')),
     })
     const { router, user } = renderApp('/')
@@ -182,8 +198,9 @@ describe('user menu', () => {
 
   it('goes to sign-in when the session is already gone', async () => {
     let sessionGone = false
-    mockApi({
+    signedIn(me, {
       'GET /api/server': ready,
+      'GET /api/auth/oidc/providers': noProviders,
       'GET /api/me': () => (sessionGone ? apiError(401, 'unauthenticated') : json(200, me)),
       'DELETE /api/auth/session': () => apiError(401, 'unauthenticated'),
     })

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DuplicateAsset, DuplicateGroup, DuplicatePage } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
-import { me, renderApp } from '@/test/app'
+import { me, renderApp, shellApi } from '@/test/app'
 import { personal, shared } from '@/test/timeline'
 
 afterEach(() => {
@@ -45,6 +45,7 @@ const page = (groups: DuplicateGroup[], hasMore = false): DuplicatePage => ({ gr
 async function openDuplicates(groups: DuplicateGroup[], handlers: Parameters<typeof mockApi>[0] = {}) {
   let current = page(groups)
   const calls = mockApi({
+    ...shellApi(),
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal, shared]),
     'GET /api/duplicates': () => json(200, current),

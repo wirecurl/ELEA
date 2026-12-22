@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { NoticePage, TrashNotice } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, applied, commandsIn, empty, json, mockApi } from '@/test/api'
-import { me, renderApp } from '@/test/app'
+import { me, renderApp, shellApi } from '@/test/app'
 import { FakeEventSource } from '@/test/event-source'
 import { ben, entry, personal, shared, summary } from '@/test/timeline'
 
@@ -39,6 +39,7 @@ function noticesApi(
   overrides: Record<string, Parameters<typeof mockApi>[0][string]> = {},
 ) {
   return mockApi({
+    ...shellApi(),
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal, shared]),
     'GET /api/trash?offset=0&limit=200': () => json(200, { assets: [], hasMore: false }),

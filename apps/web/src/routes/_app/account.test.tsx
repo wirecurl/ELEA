@@ -6,7 +6,7 @@ import { formatDate, formatDateTime } from '@/lib/format'
 import { defaultPasskeyName } from '@/lib/passkeys'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
-import { me, renderApp } from '@/test/app'
+import { me, renderApp, shellApi } from '@/test/app'
 import { personal } from '@/test/timeline'
 import {
   assertion,
@@ -42,7 +42,7 @@ const outside = {
   'GET /api/server': server(false),
   'GET /api/me': () => json(200, me),
   'GET /api/libraries': () => json(200, [personal]),
-  'GET /api/libraries/shared/invitations': () => json(200, []),
+  ...shellApi(),
   'GET /api/devices': () => json(200, []),
   'GET /api/me/notice-settings': () => json(200, { trashed: true }),
   'GET /api/me/sign-in-methods': () => json(200, { password: true, identities: [] }),
