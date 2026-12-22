@@ -243,12 +243,12 @@ private fun Tick(
                     translationX = -lerp(17.dp, 72.dp, held).toPx()
                     transformOrigin = TransformOrigin(1f, 0.5f)
                     // Large text needs less of it, and has no room for more.
-                    scaleX = 1 + 0.45f * held / fontScale
+                    scaleX = 1 + 0.3f * held / fontScale
                     scaleY = scaleX
                     shadowElevation = (8.dp * held.coerceIn(0f, 1f)).toPx()
                     shape = CircleShape
                 }.background(colours.onBackground, CircleShape)
-                .padding(horizontal = 10.dp, vertical = 5.dp)
+                .padding(horizontal = lerp(10.dp, 12.dp, held), vertical = lerp(5.dp, 7.dp, held))
                 .clearAndSetSemantics {},
             color = colours.background,
             maxLines = 1,
