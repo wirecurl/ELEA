@@ -1,0 +1,10 @@
+DROP INDEX assets_trashed;
+DROP INDEX assets_library_seq;
+DROP TABLE file_removals;
+DROP TABLE sync_horizon;
+DROP TABLE stack_deletions;
+DROP TABLE album_departures;
+DROP TABLE album_deletions;
+DROP TABLE album_assets;
+DROP TABLE albums;
+DROP TABLE commands;

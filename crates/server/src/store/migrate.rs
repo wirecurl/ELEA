@@ -30,6 +30,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0004_immich"),
     migration!("0005_timeline"),
     migration!("0006_uploads"),
+    migration!("0007_sync"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
