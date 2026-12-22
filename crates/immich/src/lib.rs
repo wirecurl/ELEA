@@ -13,6 +13,7 @@ pub use address::parse_server_address;
 pub use client::{Client, Download, MINIMUM_VERSION, is_id};
 pub use error::Error;
 pub use model::{
-    Access, Album, ApiKey, AssetChanges, AssetDetails, AssetKind, BucketFilter, Location, MediaSize, Memory,
-    MemoryKind, Person, PersonRef, ServerFeatures, ServerVersion, TimeBucket, TimelineAsset, User, Visibility,
+    Access, Album, ApiKey, AssetChanges, AssetDetails, AssetKind, AssetPage, BucketFilter, Location, MediaSize, Memory,
+    MemoryKind, OwnedAsset, Person, PersonRef, ServerFeatures, ServerVersion, TimeBucket, TimelineAsset, User,
+    Visibility,
 };

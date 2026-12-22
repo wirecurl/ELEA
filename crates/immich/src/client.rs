@@ -9,9 +9,9 @@ use url::Url;
 
 use crate::Error;
 use crate::model::{
-    Access, Album, AlbumDto, ApiKey, AssetChanges, AssetDetails, AssetDto, BucketColumns, BucketDto, BucketFilter,
-    MediaSize, Memory, MemoryDto, PeoplePageDto, Person, ServerFeatures, ServerVersion, TimeBucket, TimelineAsset,
-    User,
+    Access, Album, AlbumDto, ApiKey, AssetChanges, AssetDetails, AssetDto, AssetPage, BucketColumns, BucketDto,
+    BucketFilter, MediaSize, Memory, MemoryDto, PeoplePageDto, Person, SearchDto, ServerFeatures, ServerVersion,
+    TimeBucket, TimelineAsset, User,
 };
 
 /// The oldest server version the client has been verified against.
@@ -19,6 +19,8 @@ pub const MINIMUM_VERSION: ServerVersion = ServerVersion { major: 3, minor: 0, p
 
 const PEOPLE_PAGE_SIZE: u32 = 500;
 const SEARCH_PAGE_SIZE: u32 = 250;
+/// The most the metadata search returns at once.
+const ASSET_PAGE_SIZE: u32 = 1000;
 
 /// A connection to one Immich server with one API key.
 #[derive(Debug, Clone)]
@@ -32,6 +34,10 @@ pub struct Client {
 impl Client {
     /// `base` comes from [`crate::parse_server_address`].
     pub fn new(base: Url, key: ApiKey, access: Access) -> Result<Self, Error> {
+        Self::build(base, key, access, reqwest::Client::builder())
+    }
+
+    fn build(base: Url, key: ApiKey, access: Access, builder: reqwest::ClientBuilder) -> Result<Self, Error> {
         let origin = base.origin();
         // The API key travels in a header, so a redirect to another origin must not be followed.
         let redirects = redirect::Policy::custom(move |attempt| {
@@ -41,7 +47,7 @@ impl Client {
                 attempt.follow()
             }
         });
-        let http = reqwest::Client::builder()
+        let http = builder
             .user_agent(concat!("elea/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(10))
             .read_timeout(Duration::from_secs(60))
@@ -93,6 +99,20 @@ impl Client {
         query.push(("timeBucket", month.to_string()));
         let columns: BucketColumns = self.get_json("timeline/bucket", &query).await?;
         columns.into_assets()
+    }
+
+    /// One page of the account's assets that are not in the trash, oldest first, counting from 1. Hidden assets,
+    /// such as the videos of Live Photos, are included.
+    pub async fn assets_page(&self, page: u32) -> Result<AssetPage, Error> {
+        let body = json!({
+            "page": page,
+            "size": ASSET_PAGE_SIZE,
+            "withExif": true,
+            "withDeleted": false,
+            "order": "asc",
+        });
+        let dto: SearchDto = self.post_json("search/metadata", &body).await?;
+        dto.try_into()
     }
 
     pub async fn asset(&self, id: &str) -> Result<AssetDetails, Error> {

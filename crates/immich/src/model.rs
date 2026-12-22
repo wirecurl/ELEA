@@ -338,6 +338,99 @@ pub(crate) fn parse_utc(text: &str) -> Result<Timestamp, Error> {
         .map_err(|error| Error::Malformed(format!("time {text:?}: {error}")))
 }
 
+/// An asset of the account as the metadata search returns it: what an import needs to decide whether to fetch it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnedAsset {
+    pub id: String,
+    pub owner_id: String,
+    /// `None` for the kinds Immich has besides photos and videos.
+    pub kind: Option<AssetKind>,
+    /// The SHA-1 of the original in base64, as Immich computed it.
+    pub checksum: String,
+    pub file_name: String,
+    /// When the file was made, which stands in for a capture time the file lacks.
+    pub file_created_at: Timestamp,
+    pub is_favorite: bool,
+    pub visibility: Visibility,
+    pub description: Option<String>,
+    /// The hidden video of a Live Photo.
+    pub live_video_id: Option<String>,
+}
+
+/// One page of the metadata search.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssetPage {
+    pub assets: Vec<OwnedAsset>,
+    /// The page to ask for next; `None` after the last.
+    pub next: Option<u32>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct SearchDto {
+    assets: SearchAssetsDto,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SearchAssetsDto {
+    items: Vec<OwnedAssetDto>,
+    next_page: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OwnedAssetDto {
+    id: String,
+    owner_id: String,
+    #[serde(rename = "type")]
+    kind: String,
+    checksum: String,
+    original_file_name: String,
+    file_created_at: String,
+    is_favorite: bool,
+    visibility: Visibility,
+    exif_info: Option<ExifDto>,
+    live_photo_video_id: Option<String>,
+}
+
+impl TryFrom<SearchDto> for AssetPage {
+    type Error = Error;
+
+    fn try_from(dto: SearchDto) -> Result<Self, Error> {
+        let next = dto
+            .assets
+            .next_page
+            .map(|page| page.parse().map_err(|_| Error::Malformed(format!("next page {page:?}"))))
+            .transpose()?;
+        let assets = dto.assets.items.into_iter().map(OwnedAsset::try_from).collect::<Result<_, _>>()?;
+        Ok(Self { assets, next })
+    }
+}
+
+impl TryFrom<OwnedAssetDto> for OwnedAsset {
+    type Error = Error;
+
+    fn try_from(dto: OwnedAssetDto) -> Result<Self, Error> {
+        let kind = match dto.kind.as_str() {
+            "IMAGE" => Some(AssetKind::Image),
+            "VIDEO" => Some(AssetKind::Video),
+            _ => None,
+        };
+        Ok(Self {
+            id: dto.id,
+            owner_id: dto.owner_id,
+            kind,
+            checksum: dto.checksum,
+            file_name: dto.original_file_name,
+            file_created_at: parse_utc(&dto.file_created_at)?,
+            is_favorite: dto.is_favorite,
+            visibility: dto.visibility,
+            description: dto.exif_info.and_then(|exif| exif.description).filter(|text| !text.trim().is_empty()),
+            live_video_id: dto.live_photo_video_id,
+        })
+    }
+}
+
 /// What the server knows about one asset beyond the timeline: file, camera and people.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AssetDetails {

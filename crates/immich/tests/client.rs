@@ -315,3 +315,70 @@ async fn reads_the_avatar_of_the_user() {
     assert_eq!((without.avatar_color.as_str(), without.picture), ("", None));
     assert!(matches!(client.profile_picture("../users/me").await, Err(Error::Malformed(_))));
 }
+
+fn owned_asset(id: &str, kind: &str, description: Option<&str>) -> serde_json::Value {
+    json!({
+        "id": id, "ownerId": "o", "type": kind, "checksum": "fUbtpy5ZKA/vbhSqffH/hcyiMeo=",
+        "originalFileName": "IMG_0001.HEIC", "fileCreatedAt": "2026-08-01T12:00:00.000Z",
+        "updatedAt": "2026-12-22T01:04:48.067Z", "isFavorite": true, "isArchived": false, "isTrashed": false,
+        "visibility": "archive", "livePhotoVideoId": null,
+        "exifInfo": description.map(|text| json!({ "description": text, "make": null })),
+    })
+}
+
+#[tokio::test]
+async fn pages_through_the_assets_of_the_account() {
+    let server = MockServer::start().await;
+    let search = |page: u32| {
+        body_json(json!({ "page": page, "size": 1000, "withExif": true, "withDeleted": false, "order": "asc" }))
+    };
+    let mut live = owned_asset(ASSET, "IMAGE", Some("Snow"));
+    live["livePhotoVideoId"] = json!(ALBUM);
+    Mock::given(method("POST"))
+        .and(path("/api/search/metadata"))
+        .and(search(1))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "assets": { "items": [live, owned_asset("v", "VIDEO", Some("  "))], "nextPage": "2", "total": 2, "count": 2 }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/search/metadata"))
+        .and(search(2))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "assets": { "items": [owned_asset("a", "AUDIO", None)], "nextPage": null, "total": 1, "count": 1 }
+        })))
+        .mount(&server)
+        .await;
+    let client = client(&server, Access::ReadOnly);
+
+    let first = client.assets_page(1).await.expect("first page");
+    assert_eq!(first.next, Some(2));
+    let photo = &first.assets[0];
+    assert_eq!(
+        (photo.id.as_str(), photo.kind, photo.description.as_deref(), photo.live_video_id.as_deref()),
+        (ASSET, Some(AssetKind::Image), Some("Snow"), Some(ALBUM))
+    );
+    assert_eq!(photo.checksum, "fUbtpy5ZKA/vbhSqffH/hcyiMeo=");
+    assert_eq!(photo.file_name, "IMG_0001.HEIC");
+    assert_eq!(photo.file_created_at.to_string(), "2026-08-01T12:00:00Z");
+    assert!(photo.is_favorite);
+    assert_eq!(photo.visibility, Visibility::Archive);
+    assert_eq!((first.assets[1].kind, first.assets[1].description.as_deref()), (Some(AssetKind::Video), None));
+
+    let last = client.assets_page(2).await.expect("last page");
+    assert_eq!(last.next, None);
+    assert_eq!((last.assets[0].kind, last.assets[0].description.as_deref()), (None, None));
+}
+
+#[tokio::test]
+async fn rejects_a_page_that_does_not_say_where_to_go_on() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/search/metadata"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "assets": { "items": [], "nextPage": "two" } })))
+        .mount(&server)
+        .await;
+
+    let result = client(&server, Access::ReadOnly).assets_page(1).await;
+    assert!(matches!(result, Err(Error::Malformed(_))));
+}
