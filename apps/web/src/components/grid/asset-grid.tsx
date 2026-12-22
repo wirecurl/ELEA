@@ -72,7 +72,7 @@ export function AssetGrid<A extends GridAsset>({
   const picked = order.filter((id) => selection.ids.has(id))
 
   return (
-    <div ref={containerRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
+    <div ref={containerRef} className="relative -mx-4 md:-mx-6" style={{ height: virtualizer.getTotalSize() }}>
       {selectionBar && picked.length > 0 && selectionBar(picked, clear)}
       {virtualItems.map((virtualItem) => {
         const item = grid.items[virtualItem.index]

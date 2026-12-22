@@ -600,7 +600,7 @@ export function TimelineGrid({
       <div
         key={section.month}
         data-heading={index}
-        className="group/month absolute inset-x-0 flex origin-top-left items-end justify-between gap-2 pb-2"
+        className="group/month absolute inset-x-0 flex origin-top-left items-end justify-between gap-2 px-4 pb-2 md:px-6"
         style={{ top: section.top, height: metrics.headingHeight }}
       >
         <div className="min-w-0">
@@ -625,7 +625,7 @@ export function TimelineGrid({
       <Alert
         key={section.month}
         variant="destructive"
-        className="absolute inset-x-0 z-[1]"
+        className="absolute inset-x-4 z-[1] w-auto md:inset-x-6"
         style={{ top: section.rowsTop }}
       >
         <AlertDescription>{m.timeline_month_error()}</AlertDescription>
@@ -647,7 +647,7 @@ export function TimelineGrid({
   return (
     <div
       ref={containerRef}
-      className="relative touch-pan-y md:mr-4"
+      className="relative -mx-4 touch-pan-y md:-mx-6"
       style={{ height: width > 0 ? grid.height : undefined }}
       onClick={onClick}
       onKeyDown={onKeyDown}
@@ -661,9 +661,8 @@ export function TimelineGrid({
       onPointerCancel={onPointerEnd}
     >
       {scrubbable && (
-        // In the gutter right of the grid, the page's padding and the grid's margin; on phones it reaches a little over it.
-        // It begins 12 pixels below the header, as the desktop app's does below its title bar.
-        <div className="pointer-events-none absolute inset-y-0 -right-4 z-[6] w-6 md:-right-10 md:w-10">
+        // Over the photos at the right edge, as in the desktop app; it begins 12 pixels below the header.
+        <div className="pointer-events-none absolute inset-y-0 right-0 z-[6] w-6 md:w-10">
           <div className="pointer-events-auto sticky top-16 h-[calc(100svh-4rem)] pt-3 pb-6">
             <TimelineScrubber
               buckets={buckets}
