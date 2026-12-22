@@ -343,10 +343,11 @@ Choices made when building stage 1, with the reason for each.
   client waits for moves up. A failed job is retried after 30 seconds, four times as long each
   time, and fails for good after five attempts. Jobs running at a crash or shutdown run again; a
   shutdown gives running jobs five seconds.
-- **Nightly jobs** (snapshot, scrub) are queued at backlog priority at `ELEA_NIGHTLY_AT` (03:00 by default) in the server's time
-  zone. The database keeps the date of the last night queued: a server that was down at that time queues them once
-  when it is back, not once per missed night, and a new server waits for its first night. A time a DST change skips
-  runs at the same wall-clock time after the change; one that occurs twice runs at the first.
+- **Nightly jobs** (snapshot, scrub, an import run of each Immich source unless one is waiting or running) are queued
+  at backlog priority at `ELEA_NIGHTLY_AT` (03:00 by default) in the server's time zone. The database keeps the date
+  of the last night queued: a server that was down at that time queues them once when it is back, not once per missed
+  night, and a new server waits for its first night. A time a DST change skips runs at the same wall-clock time after
+  the change; one that occurs twice runs at the first.
 - **Snapshots** use SQLite's online backup from a connection of their own, in one read transaction (a consistent
   state that never holds up writers in WAL mode), 4 MiB per step with a short pause. The copy is written to a
   hidden temporary file in `<data>/snapshots/`, switched to rollback-journal mode so it is one self-contained file,

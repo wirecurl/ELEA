@@ -1,4 +1,5 @@
-//! The nightly jobs: queued once a night at `ELEA_NIGHTLY_AT` in the server's time zone, at backlog priority.
+//! The nightly jobs: queued once a night at `ELEA_NIGHTLY_AT` in the server's time zone, at backlog priority, with an
+//! import run of every Immich source.
 //!
 //! The database remembers the last night whose jobs were queued. A server that was down at that time queues them once
 //! when it is back, not once per missed night. A time that a DST change skips runs at the same wall-clock time after
@@ -10,13 +11,15 @@ use std::time::Duration;
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
+use rusqlite::Connection;
 
 use crate::db;
 use crate::error::Error;
+use crate::immich;
 use crate::jobs::{self, Job, Priority};
 use crate::state::AppState;
 
-/// Every job that runs once a night.
+/// The jobs that run once a night besides the Immich imports.
 const JOBS: &[Job] = &[Job::Snapshot, Job::Scrub];
 
 /// The scheduler looks again at least this often, so a changed clock or a suspended machine is noticed.
@@ -59,9 +62,7 @@ async fn queue_due(state: &AppState, night: Date) -> Result<(), Error> {
                 None => false,
             };
             if queue {
-                for job in JOBS {
-                    jobs::enqueue(tx, job, Priority::Backlog)?;
-                }
+                self::queue(tx)?;
             }
             db::nightly::set_last(tx, night)?;
             Ok::<_, Error>(queue)
@@ -70,6 +71,17 @@ async fn queue_due(state: &AppState, night: Date) -> Result<(), Error> {
     if queued {
         tracing::info!(%night, "queued the nightly jobs");
         state.jobs_queued();
+    }
+    Ok(())
+}
+
+/// Queues the jobs of a night. A job still waiting from an earlier night stays a single job.
+fn queue(conn: &Connection) -> Result<(), Error> {
+    for job in JOBS {
+        jobs::enqueue(conn, job, Priority::Backlog)?;
+    }
+    for source in db::immich::ids(conn)? {
+        immich::request_run(conn, source)?;
     }
     Ok(())
 }
@@ -214,6 +226,34 @@ mod tests {
         queue_due(app.state(), date(2026, 6, 20)).await.expect("again");
         assert_eq!(queued(&app).await, 1);
         assert_eq!(app.query_text("SELECT last_night FROM nightly").await, "2026-06-20");
+    }
+
+    #[tokio::test]
+    async fn each_immich_source_gets_one_import_run_a_night() {
+        let app = TestApp::new();
+        app.sign_up("anna", true).await;
+        app.sign_up("ben", false).await;
+        app.sql(
+            "INSERT INTO immich_sources (id, user_id, base_url, api_key, immich_user_id, immich_user_name, \
+             created_at, updated_at) SELECT lower(hex(randomblob(16))), id, 'https://immich.example', x'00', 'u', \
+             'U', 0, 0 FROM users",
+            [],
+        )
+        .await;
+        let runs = || app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'immich_import' AND priority = 10", []);
+        queue_due(app.state(), date(2026, 6, 10)).await.expect("first start");
+        assert_eq!(runs().await, 0);
+
+        queue_due(app.state(), date(2026, 6, 11)).await.expect("a night");
+        assert_eq!(runs().await, 2);
+
+        app.sql(
+            "UPDATE jobs SET state = 'running' WHERE id = (SELECT min(id) FROM jobs WHERE kind = 'immich_import')",
+            [],
+        )
+        .await;
+        queue_due(app.state(), date(2026, 6, 12)).await.expect("the next night");
+        assert_eq!(runs().await, 2, "neither the running nor the waiting run is queued twice");
     }
 
     #[tokio::test]

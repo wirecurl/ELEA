@@ -49,6 +49,12 @@ pub fn insert(conn: &Connection, source: &NewSource<'_>, now: i64) -> rusqlite::
     Ok(())
 }
 
+/// The id of every source, oldest first.
+pub fn ids(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
+    let mut statement = conn.prepare("SELECT id FROM immich_sources ORDER BY id")?;
+    statement.query_map([], |row| uuid(row, 0))?.collect()
+}
+
 /// The source of `user`, if they have one.
 pub fn of_user(conn: &Connection, user: Uuid) -> rusqlite::Result<Option<Uuid>> {
     conn.query_row("SELECT id FROM immich_sources WHERE user_id = ?1", [user.to_string()], |row| uuid(row, 0))
