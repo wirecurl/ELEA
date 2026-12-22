@@ -1076,6 +1076,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_places"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/public/links/{token}": {
         parameters: {
             query?: never;
@@ -2452,6 +2468,20 @@ export interface components {
             /** @description The first-level division of the country, such as a state or province. */
             region?: string | null;
         };
+        /** @description A place and the assets taken there that the library timeline shows. */
+        PlaceSummary: {
+            /**
+             * Format: int32
+             * @description A stack counts once.
+             */
+            assetCount: number;
+            /**
+             * Format: uuid
+             * @description The newest of them, to show for the place.
+             */
+            coverAssetId: string;
+            place: components["schemas"]["Place"];
+        };
         /** @description The album a link shows. */
         PublicAlbum: {
             /** @description The originals may be downloaded. */
@@ -2958,6 +2988,7 @@ export type PasskeyUser = components['schemas']['PasskeyUser'];
 export type PasswordChange = components['schemas']['PasswordChange'];
 export type PasswordConfirmation = components['schemas']['PasswordConfirmation'];
 export type Place = components['schemas']['Place'];
+export type PlaceSummary = components['schemas']['PlaceSummary'];
 export type PublicAlbum = components['schemas']['PublicAlbum'];
 export type PublicAsset = components['schemas']['PublicAsset'];
 export type PublicAssetPage = components['schemas']['PublicAssetPage'];
@@ -7545,6 +7576,46 @@ export interface operations {
             };
         };
     };
+    list_places: {
+        parameters: {
+            query: {
+                scope: components["schemas"]["TimelineScope"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The places of the assets the library timeline of the scope shows, the one with the most first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceSummary"][];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     show_link_album: {
         parameters: {
             query?: never;
@@ -8089,6 +8160,8 @@ export interface operations {
                 scope: components["schemas"]["TimelineScope"];
                 /** @description `library` when left out. */
                 view?: components["schemas"]["TimelineView"];
+                /** @description Only the assets taken at the place with this id. */
+                place?: number;
                 /** @description `YYYY-MM`. */
                 month: string;
             };
@@ -8133,6 +8206,8 @@ export interface operations {
                 scope: components["schemas"]["TimelineScope"];
                 /** @description `library` when left out. */
                 view?: components["schemas"]["TimelineView"];
+                /** @description Only the assets taken at the place with this id. */
+                place?: number;
             };
             header?: never;
             path?: never;
@@ -8175,6 +8250,8 @@ export interface operations {
                 scope: components["schemas"]["TimelineScope"];
                 /** @description `library` when left out. */
                 view?: components["schemas"]["TimelineView"];
+                /** @description Only the assets taken at the place with this id. */
+                place?: number;
             };
             header?: never;
             path: {

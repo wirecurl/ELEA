@@ -5891,6 +5891,67 @@
         ]
       }
     },
+    "/api/places": {
+      "get": {
+        "tags": [
+          "places"
+        ],
+        "operationId": "list_places",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineScope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The places of the assets the library timeline of the scope shows, the one with the most first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlaceSummary"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/public/links/{token}": {
       "get": {
         "tags": [
@@ -6622,6 +6683,17 @@
             }
           },
           {
+            "name": "place",
+            "in": "query",
+            "description": "Only the assets taken at the place with this id.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
             "name": "month",
             "in": "query",
             "description": "`YYYY-MM`.",
@@ -6698,6 +6770,17 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/TimelineView"
+            }
+          },
+          {
+            "name": "place",
+            "in": "query",
+            "description": "Only the assets taken at the place with this id.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
             }
           }
         ],
@@ -6778,6 +6861,17 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/TimelineView"
+            }
+          },
+          {
+            "name": "place",
+            "in": "query",
+            "description": "Only the assets taken at the place with this id.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
             }
           }
         ],
@@ -10717,6 +10811,31 @@
               "null"
             ],
             "description": "The first-level division of the country, such as a state or province."
+          }
+        }
+      },
+      "PlaceSummary": {
+        "type": "object",
+        "description": "A place and the assets taken there that the library timeline shows.",
+        "required": [
+          "place",
+          "assetCount",
+          "coverAssetId"
+        ],
+        "properties": {
+          "assetCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "A stack counts once.",
+            "minimum": 0
+          },
+          "coverAssetId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The newest of them, to show for the place."
+          },
+          "place": {
+            "$ref": "#/components/schemas/Place"
           }
         }
       },

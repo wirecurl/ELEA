@@ -878,6 +878,17 @@ pub struct Place {
     pub longitude: f64,
 }
 
+/// A place and the assets taken there that the library timeline shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceSummary {
+    pub place: Place,
+    /// A stack counts once.
+    pub asset_count: u32,
+    /// The newest of them, to show for the place.
+    pub cover_asset_id: Uuid,
+}
+
 /// An asset with its files.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

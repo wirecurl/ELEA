@@ -1,0 +1,169 @@
+use axum::extract::State;
+use elea_protocol::{ErrorBody, PlaceSummary, TimelineScope};
+use serde::Deserialize;
+use utoipa::IntoParams;
+
+use crate::auth::Auth;
+use crate::db;
+use crate::db::timeline::Libraries;
+use crate::error::Error;
+use crate::extract::Query;
+use crate::state::AppState;
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub(super) struct PlacesQuery {
+    scope: TimelineScope,
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "list_places",
+    path = "/api/places",
+    tag = "places",
+    security(("session" = []), ("device" = [])),
+    params(PlacesQuery),
+    responses(
+        (status = OK, description = "The places of the assets the library timeline of the scope shows, the one with the most first", body = [PlaceSummary]),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+    )
+)]
+pub(super) async fn list(
+    State(state): State<AppState>,
+    auth: Auth,
+    Query(query): Query<PlacesQuery>,
+) -> Result<axum::Json<Vec<PlaceSummary>>, Error> {
+    let places = state
+        .store()
+        .read(move |conn| {
+            let libraries = Libraries::of(conn, auth.user, query.scope)?;
+            Ok::<_, Error>(db::timeline::places(conn, libraries)?)
+        })
+        .await?;
+    Ok(axum::Json(places))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{Method, StatusCode};
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use crate::api::libraries::tests::shared_with;
+    use crate::api::timeline::tests::{DAY, MAY, add, get, ids_in, set, stack};
+    use crate::testing::{Session, TestApp, request};
+
+    const BASEL: u32 = 2_661_604;
+    const LISBON: u32 = 2_267_057;
+
+    /// Puts the asset at a place, adding the place unless it is known.
+    async fn at(app: &TestApp, asset: Uuid, place: u32) {
+        let city = if place == BASEL { "Basel" } else { "Lisbon" };
+        app.sql(
+            "INSERT INTO places (id, city, region, country, latitude, longitude) \
+             VALUES (?1, ?2, NULL, 'XX', 1.5, -2.5) ON CONFLICT DO NOTHING",
+            (place, city),
+        )
+        .await;
+        app.sql("UPDATE assets SET place_id = ?1, place_checked = 1 WHERE id = ?2", (place, asset.to_string())).await;
+    }
+
+    /// Each place as its city, count and cover.
+    async fn places(app: &TestApp, session: &Session, scope: &str) -> Vec<(String, u64, Uuid)> {
+        get(app, session, &format!("/api/places?scope={scope}"))
+            .await
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|place| {
+                (
+                    place["place"]["city"].as_str().expect("a city").to_owned(),
+                    place["assetCount"].as_u64().expect("a count"),
+                    place["coverAssetId"].as_str().and_then(|id| id.parse().ok()).expect("a cover"),
+                )
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn places_count_what_the_library_timeline_of_the_scope_shows_most_first() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let old = add(&app, &anna, "personal", 1, Some(MAY)).await;
+        let new = add(&app, &anna, "personal", 2, Some(MAY + DAY)).await;
+        let burst = add(&app, &anna, "personal", 3, Some(MAY - DAY)).await;
+        let archived = add(&app, &anna, "personal", 4, Some(MAY + 2 * DAY)).await;
+        // The shared library shows the file of `copied`, so the view of both shows it once, from there.
+        let copied = add(&app, &anna, "personal", 5, Some(MAY)).await;
+        let shared = add(&app, &anna, "shared", 5, Some(MAY)).await;
+        let bens = add(&app, &ben, "personal", 6, Some(MAY)).await;
+        // Without a place.
+        add(&app, &anna, "personal", 7, Some(MAY)).await;
+        for asset in [old, new, burst, archived] {
+            at(&app, asset, BASEL).await;
+        }
+        for asset in [copied, shared, bens] {
+            at(&app, asset, LISBON).await;
+        }
+        stack(&app, &[old, burst], old).await;
+        set(&app, "UPDATE assets SET archived = 1 WHERE id = ?1", archived).await;
+
+        assert_eq!(places(&app, &anna, "all").await, [("Basel".to_owned(), 2, new), ("Lisbon".to_owned(), 1, shared)]);
+        assert_eq!(
+            places(&app, &anna, "personal").await,
+            [("Basel".to_owned(), 2, new), ("Lisbon".to_owned(), 1, copied)]
+        );
+        assert_eq!(places(&app, &anna, "shared").await, [("Lisbon".to_owned(), 1, shared)]);
+        assert_eq!(places(&app, &ben, "all").await, [("Lisbon".to_owned(), 2, bens)], "Anna's own stay hers");
+        let first = &get(&app, &anna, "/api/places?scope=all").await[0];
+        assert_eq!(
+            first["place"],
+            json!({ "id": BASEL, "city": "Basel", "region": null, "countryCode": "XX", "latitude": 1.5, "longitude": -2.5 })
+        );
+    }
+
+    #[tokio::test]
+    async fn the_timeline_of_a_place_shows_only_the_assets_taken_there() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (key, other) =
+            (add(&app, &anna, "personal", 1, Some(MAY)).await, add(&app, &anna, "personal", 2, Some(MAY + 1)).await);
+        let elsewhere = add(&app, &anna, "personal", 3, Some(MAY + 2)).await;
+        let june = add(&app, &anna, "personal", 4, Some(MAY + 20 * DAY)).await;
+        for asset in [other, june] {
+            at(&app, asset, BASEL).await;
+        }
+        at(&app, key, LISBON).await;
+        at(&app, elsewhere, LISBON).await;
+        let burst = stack(&app, &[key, other], key).await;
+
+        let basel = format!("place={BASEL}");
+        assert_eq!(
+            get(&app, &anna, &format!("/api/timeline/buckets?scope=all&{basel}")).await,
+            json!([{ "month": "2024-06", "count": 1 }, { "month": "2024-05", "count": 1 }])
+        );
+        // The stack's key is elsewhere, so the place shows the stack as its asset taken there.
+        assert_eq!(ids_in(&app, &anna, &format!("/api/timeline?scope=all&month=2024-05&{basel}")).await, [other]);
+        let stacked = get(&app, &anna, &format!("/api/timeline/stacks/{burst}?scope=all&{basel}")).await;
+        assert_eq!((&stacked["assets"][0]["id"], stacked["assets"].as_array().map(Vec::len)), (&json!(other), Some(1)));
+        assert_eq!(ids_in(&app, &anna, "/api/timeline?scope=all&month=2024-05&place=1").await, Vec::<Uuid>::new());
+        assert_eq!(ids_in(&app, &anna, "/api/timeline?scope=all&month=2024-05").await, [elsewhere, key]);
+    }
+
+    #[tokio::test]
+    async fn rejects_malformed_queries_and_anonymous_requests() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        for uri in ["/api/places", "/api/places?scope=everything", "/api/places?scope=all&place=1"] {
+            let response = app.send(request(Method::GET, uri).session(&anna).empty()).await;
+            assert_eq!((response.status, response.error()), (StatusCode::BAD_REQUEST, "invalid_request".to_owned()));
+        }
+        let response = app.send(request(Method::GET, "/api/places?scope=all").empty()).await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(get(&app, &anna, "/api/places?scope=shared").await, json!([]));
+    }
+}

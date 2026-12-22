@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::auth::Auth;
 use crate::db;
-use crate::db::timeline::Libraries;
+use crate::db::timeline::{Filter, Libraries};
 use crate::error::Error;
 use crate::extract::{Path, Query};
 use crate::state::AppState;
@@ -21,6 +21,15 @@ pub(super) struct BucketsQuery {
     #[serde(default)]
     #[param(required = false)]
     view: TimelineView,
+    /// Only the assets taken at the place with this id.
+    #[serde(default)]
+    place: Option<u32>,
+}
+
+impl BucketsQuery {
+    fn filter(&self) -> Filter {
+        Filter { view: self.view, place: self.place }
+    }
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -32,6 +41,9 @@ pub(super) struct MonthQuery {
     #[serde(default)]
     #[param(required = false)]
     view: TimelineView,
+    /// Only the assets taken at the place with this id.
+    #[serde(default)]
+    place: Option<u32>,
     /// `YYYY-MM`.
     month: String,
 }
@@ -58,7 +70,7 @@ pub(super) async fn buckets(
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            Ok::<_, Error>(db::timeline::buckets(conn, libraries, query.view)?)
+            Ok::<_, Error>(db::timeline::buckets(conn, libraries, query.filter())?)
         })
         .await?;
     Ok(axum::Json(buckets))
@@ -87,7 +99,8 @@ pub(super) async fn month(
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            Ok::<_, Error>(db::timeline::month(conn, libraries, query.view, year, month)?)
+            let filter = Filter { view: query.view, place: query.place };
+            Ok::<_, Error>(db::timeline::month(conn, libraries, filter, year, month)?)
         })
         .await?;
     Ok(axum::Json(assets))
@@ -117,7 +130,7 @@ pub(super) async fn stack(
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            Ok::<_, Error>(db::timeline::stack(conn, libraries, query.view, id)?)
+            Ok::<_, Error>(db::timeline::stack(conn, libraries, query.filter(), id)?)
         })
         .await?;
     stack.map(axum::Json).ok_or_else(|| Error::not_found("stack_not_found"))
@@ -134,7 +147,7 @@ fn parse_month(text: &str) -> Option<(i32, Month)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use axum::http::{Method, StatusCode};
     use serde_json::{Value, json};
     use uuid::Uuid;
@@ -143,12 +156,12 @@ mod tests {
     use crate::testing::{Session, TestApp, request};
 
     /// 2024-05-15 12:00 local time.
-    const MAY: i64 = 1_715_774_400;
-    const DAY: i64 = 86_400;
+    pub(crate) const MAY: i64 = 1_715_774_400;
+    pub(crate) const DAY: i64 = 86_400;
 
     /// A visible image in `library` (`personal` or `shared`) contributed by `session`, whose primary file is blob
     /// number `blob`, taken at local time `captured` with offset +02:00.
-    async fn add(app: &TestApp, session: &Session, library: &str, blob: u32, captured: Option<i64>) -> Uuid {
+    pub(crate) async fn add(app: &TestApp, session: &Session, library: &str, blob: u32, captured: Option<i64>) -> Uuid {
         let (asset, resource, sha) = (Uuid::now_v7(), Uuid::now_v7(), format!("{blob:064x}"));
         app.sql("INSERT INTO blobs (sha256, size, created_at) VALUES (?1, 3, 0) ON CONFLICT DO NOTHING", [sha.clone()])
             .await;
@@ -181,12 +194,12 @@ mod tests {
         .await;
     }
 
-    async fn set(app: &TestApp, sql: &'static str, asset: Uuid) {
+    pub(crate) async fn set(app: &TestApp, sql: &'static str, asset: Uuid) {
         app.sql(sql, [asset.to_string()]).await;
     }
 
     /// Puts the assets into one burst stack of their library with `key` as its key photo.
-    async fn stack(app: &TestApp, members: &[Uuid], key: Uuid) -> Uuid {
+    pub(crate) async fn stack(app: &TestApp, members: &[Uuid], key: Uuid) -> Uuid {
         let id = Uuid::now_v7();
         app.sql(
             "INSERT INTO stacks (id, library_id, kind, burst_id, key_asset_id, created_at, seq) \
@@ -200,7 +213,7 @@ mod tests {
         id
     }
 
-    async fn get(app: &TestApp, session: &Session, uri: &str) -> Value {
+    pub(crate) async fn get(app: &TestApp, session: &Session, uri: &str) -> Value {
         let response = app.send(request(Method::GET, uri).session(session).empty()).await;
         assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
         response.json()
@@ -210,7 +223,7 @@ mod tests {
         ids_in(app, session, &format!("/api/timeline?scope={scope}&month={month}")).await
     }
 
-    async fn ids_in(app: &TestApp, session: &Session, uri: &str) -> Vec<Uuid> {
+    pub(crate) async fn ids_in(app: &TestApp, session: &Session, uri: &str) -> Vec<Uuid> {
         ids_of(&get(app, session, uri).await)
     }
 
@@ -514,6 +527,9 @@ mod tests {
             "/api/timeline?scope=all&month=24-05",
             "/api/timeline?scope=all&month=2024-05-01",
             "/api/timeline?scope=all&month=%2B024-05",
+            "/api/timeline?scope=all&month=2024-05&place=Basel",
+            "/api/timeline?scope=all&month=2024-05&place=-1",
+            "/api/timeline/buckets?scope=all&place=4294967296",
         ] {
             let response = app.send(request(Method::GET, uri).session(&anna).empty()).await;
             assert_eq!(

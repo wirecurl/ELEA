@@ -1,13 +1,14 @@
 //! The timeline: the assets a user sees, by month of their local capture date.
 //!
 //! It leaves out what is in the trash or still missing its primary resource, and shows the library outside the
-//! archive, its favourites outside the archive, or the archive. A stack shows as its key asset, or as its earliest
-//! asset the timeline would show when the key is left out. In the view of both libraries a personal asset is left out
-//! when its primary file is in an asset the shared library shows.
+//! archive, its favourites outside the archive, or the archive, of all places or one. A stack shows as its key asset,
+//! or as its earliest asset the timeline would show when the key is left out. In the view of both libraries a
+//! personal asset is left out when its primary file is in an asset the shared library shows.
 
 use base64ct::{Base64, Encoding};
 use elea_protocol::{
-    AssetKind, StackAssets, TimelineAsset, TimelineBucket, TimelineScope, TimelineStack, TimelineView,
+    AssetKind, Place, PlaceSummary, StackAssets, TimelineAsset, TimelineBucket, TimelineScope, TimelineStack,
+    TimelineView,
 };
 use rusqlite::{Connection, OptionalExtension, Row, named_params};
 use time::{Date, Month};
@@ -49,21 +50,30 @@ impl Libraries {
     }
 }
 
+/// What a timeline shows of the assets in its libraries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Filter {
+    pub view: TimelineView,
+    /// Only the assets taken at this place.
+    pub place: Option<u32>,
+}
+
 /// When an asset is placed in the timeline: its local capture time, else when it arrived. The index
 /// `assets_timeline` is on this expression.
 const PLACED: &str = "coalesce(a.captured_local, a.created_at)";
 
-/// Whether `view` takes asset `x` in, apart from the trash and its library.
-fn in_view(x: &str, view: TimelineView) -> String {
-    match view {
+/// Whether `filter` takes asset `x` in, apart from the trash and its library. Takes `:place`.
+fn in_view(x: &str, filter: Filter) -> String {
+    let view = match filter.view {
         TimelineView::Library => format!("{x}.archived = 0"),
         TimelineView::Favourites => format!("{x}.archived = 0 AND {x}.favourite = 1"),
         TimelineView::Archive => format!("{x}.archived = 1"),
-    }
+    };
+    format!("{view} AND (:place IS NULL OR {x}.place_id = :place)")
 }
 
-/// Whether the timeline would show asset `x` if it were not in a stack. Takes `:personal` and `:shared`.
-fn eligible(x: &str, view: TimelineView) -> String {
+/// Whether the timeline would show asset `x` if it were not in a stack. Takes `:personal`, `:shared` and `:place`.
+fn eligible(x: &str, filter: Filter) -> String {
     format!(
         "{x}.library_id IN (:personal, :shared) AND {x}.primary_resource_id IS NOT NULL \
          AND {x}.trashed_at IS NULL AND {x_view} \
@@ -72,8 +82,8 @@ fn eligible(x: &str, view: TimelineView) -> String {
            JOIN assets s ON s.id = r.asset_id \
            WHERE p.id = {x}.primary_resource_id AND s.library_id IS :shared AND s.primary_resource_id IS NOT NULL \
              AND s.trashed_at IS NULL AND {s_view}))",
-        x_view = in_view(x, view),
-        s_view = in_view("s", view),
+        x_view = in_view(x, filter),
+        s_view = in_view("s", filter),
     )
 }
 
@@ -84,31 +94,63 @@ fn stack_order(x: &str) -> String {
 }
 
 /// Whether the timeline shows asset `a`: it is eligible, and no other eligible asset of its stack comes first.
-fn shown(view: TimelineView) -> String {
+fn shown(filter: Filter) -> String {
     format!(
         "{a} AND (a.stack_id IS NULL OR NOT EXISTS (\
            SELECT 1 FROM assets o JOIN stacks k ON k.id = o.stack_id \
            WHERE o.stack_id = a.stack_id AND o.id <> a.id AND {o} \
              AND (o.id = k.key_asset_id OR (a.id <> k.key_asset_id AND ({o_order}) < ({a_order})))))",
-        a = eligible("a", view),
-        o = eligible("o", view),
+        a = eligible("a", filter),
+        o = eligible("o", filter),
         o_order = stack_order("o"),
         a_order = stack_order("a"),
     )
 }
 
 /// The months with assets, newest first.
-pub fn buckets(conn: &Connection, libraries: Libraries, view: TimelineView) -> rusqlite::Result<Vec<TimelineBucket>> {
+pub fn buckets(conn: &Connection, libraries: Libraries, filter: Filter) -> rusqlite::Result<Vec<TimelineBucket>> {
     let sql = format!(
         "SELECT strftime('%Y-%m', {PLACED}, 'unixepoch') AS month, count(*) FROM assets a WHERE {shown} \
          GROUP BY month ORDER BY month DESC",
-        shown = shown(view),
+        shown = shown(filter),
     );
     let mut statement = conn.prepare(&sql)?;
     statement
-        .query_map(named_params! { ":personal": libraries.personal(), ":shared": libraries.shared() }, |row| {
-            Ok(TimelineBucket { month: row.get(0)?, count: row.get(1)? })
-        })?
+        .query_map(
+            named_params! { ":personal": libraries.personal(), ":shared": libraries.shared(), ":place": filter.place },
+            |row| Ok(TimelineBucket { month: row.get(0)?, count: row.get(1)? }),
+        )?
+        .collect()
+}
+
+/// The places of the assets the library view shows, the one with the most first, each with the newest of them.
+pub fn places(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Vec<PlaceSummary>> {
+    let sql = format!(
+        "SELECT p.id, p.city, p.region, p.country, p.latitude, p.longitude, s.count, s.cover FROM ( \
+           SELECT a.place_id AS place, count(*) AS count, a.id AS cover, max({PLACED}) FROM assets a \
+           WHERE a.place_id IS NOT NULL AND {shown} GROUP BY a.place_id) AS s \
+         JOIN places p ON p.id = s.place ORDER BY s.count DESC, p.city, p.id",
+        shown = shown(Filter { view: TimelineView::Library, place: None }),
+    );
+    let mut statement = conn.prepare(&sql)?;
+    statement
+        .query_map(
+            named_params! { ":personal": libraries.personal(), ":shared": libraries.shared(), ":place": None::<u32> },
+            |row| {
+                Ok(PlaceSummary {
+                    place: Place {
+                        id: row.get(0)?,
+                        city: row.get(1)?,
+                        region: row.get(2)?,
+                        country_code: row.get(3)?,
+                        latitude: row.get(4)?,
+                        longitude: row.get(5)?,
+                    },
+                    asset_count: row.get(6)?,
+                    cover_asset_id: uuid(row, 7)?,
+                })
+            },
+        )?
         .collect()
 }
 
@@ -116,7 +158,7 @@ pub fn buckets(conn: &Connection, libraries: Libraries, view: TimelineView) -> r
 pub fn month(
     conn: &Connection,
     libraries: Libraries,
-    view: TimelineView,
+    filter: Filter,
     year: i32,
     month: Month,
 ) -> rusqlite::Result<Vec<TimelineAsset>> {
@@ -129,8 +171,8 @@ pub fn month(
     let sql = format!(
         "SELECT {columns} FROM assets a WHERE {PLACED} >= :from AND {PLACED} < :to AND {shown} \
          ORDER BY {PLACED} DESC, coalesce(a.captured_nanos, 0) DESC, a.id DESC",
-        columns = columns(view),
-        shown = shown(view),
+        columns = columns(filter),
+        shown = shown(filter),
     );
     let mut statement = conn.prepare(&sql)?;
     statement
@@ -138,6 +180,7 @@ pub fn month(
             named_params! {
                 ":personal": libraries.personal(),
                 ":shared": libraries.shared(),
+                ":place": filter.place,
                 ":from": from,
                 ":to": to,
             },
@@ -146,11 +189,11 @@ pub fn month(
         .collect()
 }
 
-/// A stack's assets the timeline would show in `view`, earliest first; `None` when it shows none of them.
+/// A stack's assets the timeline would show with `filter`, earliest first; `None` when it shows none of them.
 pub fn stack(
     conn: &Connection,
     libraries: Libraries,
-    view: TimelineView,
+    filter: Filter,
     stack: Uuid,
 ) -> rusqlite::Result<Option<StackAssets>> {
     let key = conn
@@ -161,8 +204,8 @@ pub fn stack(
     };
     let sql = format!(
         "SELECT {columns} FROM assets a WHERE a.stack_id = :stack AND {eligible} ORDER BY {order}",
-        columns = columns(view),
-        eligible = eligible("a", view),
+        columns = columns(filter),
+        eligible = eligible("a", filter),
         order = stack_order("a"),
     );
     let mut statement = conn.prepare(&sql)?;
@@ -171,6 +214,7 @@ pub fn stack(
             named_params! {
                 ":personal": libraries.personal(),
                 ":shared": libraries.shared(),
+                ":place": filter.place,
                 ":stack": stack.to_string(),
             },
             timeline_asset,
@@ -179,8 +223,8 @@ pub fn stack(
     Ok((!assets.is_empty()).then_some(StackAssets { id: stack, key_asset_id: key, assets }))
 }
 
-/// The columns [`timeline_asset`] reads, for asset `a` in `view`.
-fn columns(view: TimelineView) -> String {
+/// The columns [`timeline_asset`] reads, for asset `a` with `filter`.
+fn columns(filter: Filter) -> String {
     format!(
         "a.id, a.library_id, a.contributor_id, a.kind, a.width, a.height, a.thumbhash, a.captured_local, \
          a.captured_nanos, a.captured_offset, a.capture_source, a.duration_ms, a.favourite, \
@@ -188,7 +232,7 @@ fn columns(view: TimelineView) -> String {
            AND r.role IN ('photo', 'alternate_photo')), \
          a.stack_id, CASE WHEN a.stack_id IS NOT NULL THEN \
            (SELECT count(*) FROM assets o WHERE o.stack_id = a.stack_id AND {o}) END",
-        o = eligible("o", view),
+        o = eligible("o", filter),
     )
 }
 
