@@ -237,8 +237,9 @@ export function TimelineGrid({
       animateMorph(containerRef.current, pending, grid, placement.top, window.scrollY)
       return
     }
+    // At the top of the page the page stays there, even while the grid's place is not measured yet.
     const viewTop = window.scrollY - placement.top + placement.toolbar
-    if (viewTop <= 0 || previous.x.length === 0) return
+    if (window.scrollY <= 0 || viewTop <= 0 || previous.x.length === 0) return
     const index = tileAt(previous, 0, viewTop)
     if (index === undefined || index >= grid.x.length) return
     const offset = rectOf(previous, index).y - viewTop

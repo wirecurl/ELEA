@@ -161,6 +161,33 @@ describe('timeline', () => {
     expect(await screen.findByText(m.favourites_empty_title())).toBeTruthy()
   })
 
+  it('stays at the top of the page when loaded months change the layout', async () => {
+    // The header's height is known before the grid's place, which once moved the page by the difference.
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.tagName === 'HEADER' ? 64 : 0
+    })
+    const scroll = vi.spyOn(window, 'scrollTo')
+    try {
+      // The buckets promise square photos; the loaded ones are wide, so the grid is laid out again.
+      timelineApi()
+      renderApp('/')
+      await waitFor(() => expect(tile('e')).toBeTruthy())
+
+      // Only the router's scroll to the top of a new page, never one further down.
+      const moved = scroll.mock.calls.filter((call: unknown[]) => {
+        const [target] = call
+        return typeof target === 'object' && target !== null && 'top' in target ? target.top !== 0 : target !== 0
+      })
+      expect(moved).toEqual([])
+      expect(window.scrollY).toBe(0)
+    } finally {
+      height.mockRestore()
+      scroll.mockRestore()
+    }
+  })
+
   it('names the places of a month under its heading and the month in view in the header', async () => {
     timelineApi({
       'GET /api/timeline/buckets?scope=all': () =>
