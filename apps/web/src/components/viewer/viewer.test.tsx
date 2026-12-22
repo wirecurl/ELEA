@@ -334,6 +334,34 @@ describe('opening and closing', () => {
     expect(frameOf(viewer)?.hasAttribute('data-morphing')).toBe(false)
   })
 
+  it('leaves the grid where it brought the tile into view as it goes back to it', async () => {
+    viewerApi()
+    const { router, user } = renderApp('/')
+    await waitFor(() => expect(document.querySelector('[data-asset-id="b"]')).toBeTruthy())
+    withScreen()
+    await user.click(document.querySelector<HTMLElement>('[data-asset-id="b"]') ?? document.body)
+    await dialog()
+    // Scrolled on from the tile, as the viewer stepped through the grid; closing brings the tile back into view.
+    window.scrollTo({ top: 2000 })
+    let kept = 0
+    const back = router.history.back.bind(router.history)
+    vi.spyOn(router.history, 'back').mockImplementation(() => {
+      kept = window.scrollY
+      back()
+    })
+
+    await user.click(screen.getByRole('button', { name: m.ui_close() }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    expect(kept).toBeGreaterThan(0)
+    expect(window.scrollY).toBe(kept)
+    // The browser puts the page back where it was when the viewer opened.
+    act(() => {
+      window.scrollTo({ top: 0 })
+      window.dispatchEvent(new Event('scroll'))
+    })
+    expect(window.scrollY).toBe(kept)
+  })
+
   it('takes its timing from the design tokens', async () => {
     document.documentElement.style.setProperty('--duration-open', '.5s')
     viewerApi()

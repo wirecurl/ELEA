@@ -14,6 +14,25 @@ const monthQuery = (of: TimelineOf, month: string | undefined) => ({
   enabled: month !== undefined,
 })
 
+/**
+ * Goes back to the grid the viewer was opened from, which stays where the viewer brought its last asset into view.
+ * There, the router puts the page at its top once it has rendered, and the browser a moment later where it was when
+ * the viewer opened; the page is taken back each time as it scrolls, which comes before it is painted.
+ */
+function backToGrid(router: ReturnType<typeof useRouter>) {
+  const kept = window.scrollY
+  const hold = () => {
+    if (Math.abs(window.scrollY - kept) >= 1) window.scrollTo({ top: kept })
+  }
+  window.addEventListener('scroll', hold)
+  const unsubscribe = router.subscribe('onRendered', () => {
+    unsubscribe()
+    hold()
+    requestAnimationFrame(() => requestAnimationFrame(() => window.removeEventListener('scroll', hold)))
+  })
+  router.history.back()
+}
+
 /** The viewer over a timeline, stepping through it in the timeline's order across months. */
 export function Viewer({ of, assetId }: { of: TimelineOf; assetId: string }) {
   const navigate = useNavigate()
@@ -71,7 +90,7 @@ export function Viewer({ of, assetId }: { of: TimelineOf; assetId: string }) {
           })
       }}
       onClose={() => {
-        if (fromTimeline) router.history.back()
+        if (fromTimeline) backToGrid(router)
         else if (of.place === undefined) void navigate({ to: VIEW_ROUTES[of.view].list, search, resetScroll: false })
         else
           void navigate({ to: '/places/$placeId', params: { placeId: String(of.place) }, search, resetScroll: false })
