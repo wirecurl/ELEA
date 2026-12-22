@@ -1,0 +1,266 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { PlaceSummary, SearchQuery } from '@/lib/api/schema.gen'
+import { formatDay, formatPlace } from '@/lib/format'
+import { m } from '@/paraglide/messages'
+import { type ApiCall, apiError, json, mockApi } from '@/test/api'
+import { me, renderApp, shellApi } from '@/test/app'
+import { detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
+
+let restoreWidth: () => void
+
+beforeEach(() => {
+  restoreWidth = withLayoutWidth(1000)
+})
+
+afterEach(() => {
+  restoreWidth()
+  vi.unstubAllGlobals()
+})
+
+const found = [entry('a', '2024-06', 3), entry('b', '2023-01', 9), entry('c', '2024-02', 1)]
+const basel: PlaceSummary = {
+  place: { id: 2_661_604, city: 'Basel', region: 'Basel-City', countryCode: 'CH', latitude: 47.5, longitude: 7.6 },
+  assetCount: 2,
+  coverAssetId: 'a',
+}
+
+type Handlers = Parameters<typeof mockApi>[0]
+
+function searchApi(overrides: Handlers = {}, answer: (call: ApiCall) => Response = () => results()) {
+  return mockApi({
+    'GET /api/me': () => json(200, me),
+    'GET /api/libraries': () => json(200, [personal]),
+    ...shellApi(),
+    'GET /api/places?scope=all': () => json(200, [basel]),
+    'POST /api/search': answer,
+    ...Object.fromEntries(found.map((asset) => [`GET /api/assets/${asset.id}`, () => json(200, detail(asset))])),
+    ...overrides,
+  })
+}
+
+const results = (assets = found) => json(200, { assets, total: assets.length })
+
+const isSearch = (body: unknown): body is SearchQuery =>
+  typeof body === 'object' && body !== null && 'text' in body && 'scope' in body
+
+const searches = (calls: ApiCall[]): SearchQuery[] =>
+  calls.flatMap((call) => (call.path === '/api/search' && isSearch(call.body) ? [call.body] : []))
+
+const field = () => screen.getByRole('searchbox', { name: m.search_label() })
+const tile = (id: string) =>
+  waitFor(() => document.querySelector<HTMLElement>(`[data-asset-id="${id}"]`) ?? Promise.reject())
+const shownIds = () =>
+  [...document.querySelectorAll('[data-asset-id]')].map((element) => element.getAttribute('data-asset-id'))
+
+describe('search', () => {
+  it('is reached with the slash key from anywhere and searches what was typed, in German too', async () => {
+    const calls = searchApi({
+      'GET /api/timeline/buckets?scope=all': () => json(200, []),
+    })
+    const { router, user } = renderApp('/')
+    await screen.findByText(m.photos_empty_title())
+
+    await user.keyboard('/')
+    expect(document.activeElement).toBe(field())
+    await user.type(field(), 'Hund am Strand{Enter}')
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/search'))
+    expect(router.state.location.search).toEqual({ q: 'Hund am Strand' })
+    await tile('c')
+    expect(shownIds()).toEqual(['a', 'b', 'c'])
+    expect(screen.getByText(m.timeline_count({ count: 3, shown: '3' }))).toBeTruthy()
+    expect(searches(calls)).toEqual([
+      { text: 'Hund am Strand', scope: 'all', favourites: false, archived: false, offset: 0, limit: 100 },
+    ])
+  })
+
+  it('is reached with Ctrl+K, and Escape clears the field before it leaves it', async () => {
+    searchApi()
+    const { user } = renderApp('/search?q=%22Strand%22')
+    await tile('a')
+    expect((field() as HTMLInputElement).value).toBe('Strand')
+
+    document.body.focus()
+    await user.keyboard('{Control>}k{/Control}')
+    expect(document.activeElement).toBe(field())
+    await user.keyboard('{Escape}')
+    expect((field() as HTMLInputElement).value).toBe('')
+    expect(document.activeElement).toBe(field())
+    await user.keyboard('{Escape}')
+    expect(document.activeElement).not.toBe(field())
+  })
+
+  it('does not search for nothing, and invites a description instead', async () => {
+    const calls = searchApi()
+    const { router, user } = renderApp('/search')
+
+    expect(await screen.findByText(m.search_start_title())).toBeTruthy()
+    await user.type(field(), '   {Enter}')
+    expect(router.state.location.search).toEqual({})
+    expect(searches(calls)).toEqual([])
+  })
+
+  it('narrows a search with filters shown as chips, each removable on its own', async () => {
+    const calls = searchApi()
+    const { router, user } = renderApp('/search?q=%22cake%22')
+    await tile('a')
+
+    await user.click(screen.getByRole('button', { name: m.search_filters() }))
+    const popover = await screen.findByRole('dialog')
+    await user.click(within(popover).getByRole('switch', { name: m.search_favourites() }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'cake', favourites: true }))
+    await user.click(within(popover).getByRole('combobox', { name: m.search_kind() }))
+    await user.click(await screen.findByRole('option', { name: m.search_kind_video() }))
+    await user.click(within(popover).getByRole('combobox', { name: m.search_place() }))
+    await user.click(await screen.findByRole('option', { name: formatPlace(basel.place) }))
+
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        q: 'cake',
+        favourites: true,
+        kind: 'video',
+        place: basel.place.id,
+      }),
+    )
+    await waitFor(() =>
+      expect(searches(calls).at(-1)).toEqual({
+        text: 'cake',
+        scope: 'all',
+        kind: 'video',
+        favourites: true,
+        archived: false,
+        place: basel.place.id,
+        offset: 0,
+        limit: 100,
+      }),
+    )
+    // Escape in the place field would clear the place first, as comboboxes do.
+    await user.click(screen.getByRole('button', { name: m.search_filters() }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    const remove = (label: string) => screen.getByRole('button', { name: m.search_remove_filter({ filter: label }) })
+    await user.click(remove(m.search_kind_video()))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ q: 'cake', favourites: true, place: basel.place.id }),
+    )
+    expect(remove(formatPlace(basel.place))).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: m.search_clear_filters() }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'cake' }))
+    expect(screen.queryByRole('button', { name: m.search_remove_filter({ filter: m.search_favourites() }) })).toBeNull()
+  })
+
+  it('takes a date range and the archive from the address, and drops what it cannot use', async () => {
+    const calls = searchApi()
+    renderApp('/search?q=%22snow%22&archived=true&from=%222024-01-05%22&to=%222024-02-29%22&kind=%22gif%22&place=-1')
+    await tile('a')
+
+    expect(searches(calls)).toEqual([
+      {
+        text: 'snow',
+        scope: 'all',
+        favourites: false,
+        archived: true,
+        from: '2024-01-05',
+        to: '2024-02-29',
+        offset: 0,
+        limit: 100,
+      },
+    ])
+    const range = m.search_dates_range({ from: formatDay('2024-01-05'), to: formatDay('2024-02-29') })
+    expect(screen.getByRole('button', { name: m.search_remove_filter({ filter: range }) })).toBeTruthy()
+    expect(screen.getByRole('button', { name: m.search_remove_filter({ filter: m.search_archived() }) })).toBeTruthy()
+  })
+
+  it('offers both libraries only to members of the shared one, and drops a place when the library changes', async () => {
+    const calls = searchApi({
+      'GET /api/libraries': () => json(200, [personal, shared]),
+      'GET /api/places?scope=shared': () => json(200, []),
+    })
+    const { router, user } = renderApp(`/search?q=%22dog%22&place=${basel.place.id}`)
+    await tile('a')
+
+    await user.click(await screen.findByRole('button', { name: m.scope_shared() }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'dog', scope: 'shared' }))
+    await waitFor(() => expect(searches(calls).at(-1)?.scope).toBe('shared'))
+  })
+
+  it('opens a result in a viewer that steps through the results in their order', async () => {
+    searchApi()
+    const { router, user } = renderApp('/search?q=%22sunset%22')
+
+    await user.click(await tile('a'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/search/a'))
+    expect(router.state.location.search).toEqual({ q: 'sunset' })
+    await screen.findByRole('dialog')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: m.viewer_next() }).hasAttribute('disabled')).toBe(false),
+    )
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/search/b'))
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/search/c'))
+    expect(screen.getByRole('button', { name: m.viewer_next() }).hasAttribute('disabled')).toBe(true)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/search'))
+    expect(router.state.location.search).toEqual({ q: 'sunset' })
+  })
+
+  it('asks for the next page from the results it has, until it has them all', async () => {
+    // The server may answer fewer than asked for; the next page starts after those.
+    const page = (offset: number) =>
+      Array.from({ length: offset === 0 ? 4 : 2 }, (_, index) => entry(`p${offset + index}`, '2024-01', 1))
+    const calls = searchApi({}, (call) => {
+      const offset = isSearch(call.body) ? (call.body.offset ?? 0) : 0
+      return json(200, { assets: page(offset), total: 6 })
+    })
+    renderApp('/search?q=%22tree%22')
+
+    await tile('p5')
+    expect(searches(calls).map((body) => body.offset)).toEqual([0, 4])
+  })
+
+  it('says when nothing matches', async () => {
+    searchApi({}, () => results([]))
+    renderApp('/search?q=%22unicorn%22')
+
+    expect(await screen.findByText(m.search_empty_title())).toBeTruthy()
+  })
+
+  it('says when smart search is off, and leads an admin to its settings', async () => {
+    searchApi({ 'GET /api/me': () => json(200, { ...me, isAdmin: true }) }, () => apiError(409, 'search_disabled'))
+    renderApp('/search?q=%22dog%22')
+
+    expect(await screen.findByText(m.search_disabled_title())).toBeTruthy()
+    expect(screen.getByRole('button', { name: m.search_open_settings() }).getAttribute('href')).toBe(
+      '/admin/smart-search',
+    )
+  })
+
+  it('says when smart search is off without a way to change it for members', async () => {
+    searchApi({}, () => apiError(409, 'search_disabled'))
+    renderApp('/search?q=%22dog%22')
+
+    expect(await screen.findByText(m.search_disabled_title())).toBeTruthy()
+    expect(screen.queryByRole('button', { name: m.search_open_settings() })).toBeNull()
+  })
+
+  it('says when the model is not ready yet, and searches again on request', async () => {
+    let ready = false
+    searchApi({}, () => (ready ? results() : apiError(409, 'search_not_ready')))
+    const { user } = renderApp('/search?q=%22dog%22')
+
+    expect(await screen.findByText(m.search_not_ready_title())).toBeTruthy()
+    ready = true
+    await user.click(screen.getByRole('button', { name: m.error_retry() }))
+    await tile('a')
+  })
+
+  it('says when the model cannot run', async () => {
+    searchApi({}, () => apiError(503, 'search_unavailable'))
+    renderApp('/search?q=%22dog%22')
+
+    expect(await screen.findByText(m.error_search_unavailable())).toBeTruthy()
+  })
+})

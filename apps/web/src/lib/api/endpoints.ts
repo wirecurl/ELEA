@@ -28,6 +28,7 @@ import type {
   TimelineScope,
   UserUpdate,
 } from './schema.gen'
+import { type SearchOf, searchBody } from '@/lib/search'
 import type { TimelineOf } from '@/lib/timeline/views'
 
 export const serverInfoQuery = queryOptions({
@@ -472,3 +473,18 @@ export const noticeSettingsQuery = queryOptions({
 
 export const replaceNoticeSettings = (settings: NoticeSettings) =>
   request('put', '/api/me/notice-settings', { body: settings })
+
+const SEARCH_PAGE_SIZE = 100
+
+/** The assets that match a search, the best match first. Under `timeline`, so every change to the library refreshes it. */
+export const searchQuery = (search: SearchOf) =>
+  infiniteQueryOptions({
+    queryKey: ['timeline', 'search', search],
+    queryFn: ({ pageParam, signal }) =>
+      request('post', '/api/search', { body: searchBody(search, pageParam, SEARCH_PAGE_SIZE), signal }),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((count, page) => count + page.assets.length, 0)
+      return last.assets.length > 0 && loaded < last.total ? loaded : undefined
+    },
+  })

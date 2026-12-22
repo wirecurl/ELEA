@@ -3,6 +3,7 @@ import { createFileRoute, Outlet, redirect, useMatches } from '@tanstack/react-r
 
 import { AppSidebar } from '@/components/app-sidebar'
 import { NoticesMenu } from '@/components/notices/notices-menu'
+import { SearchField } from '@/components/search/search-field'
 import { InvitationNotice } from '@/components/shared-library/invitation-notice'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { UploadButton } from '@/components/upload/upload-button'
@@ -58,6 +59,7 @@ function AppShell() {
         <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 bg-frosted px-3 backdrop-blur-xl backdrop-saturate-150 sm:px-6 md:h-20 md:rounded-t-2xl md:px-8 lg:px-12">
           <SidebarTrigger className="md:-ml-2" />
           <h1 className="min-w-0 flex-1 truncate text-headline md:text-title">{title}</h1>
+          <SearchField />
           {takesUploads && <UploadButton />}
           <UploadPanel />
           <NoticesMenu />

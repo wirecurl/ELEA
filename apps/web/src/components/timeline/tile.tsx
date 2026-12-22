@@ -6,6 +6,7 @@ import { type KeyboardEvent, type MouseEvent, useEffect, useState } from 'react'
 import { MediaBadge } from '@/components/media-badge'
 import { useMediaUrls } from '@/components/media-urls'
 import { formatCount, formatDuration, formatWallClock } from '@/lib/format'
+import type { SearchOf } from '@/lib/search'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import type { GridAsset } from '@/lib/timeline/layout'
 import { searchOf, type TimelineOf, VIEW_ROUTES } from '@/lib/timeline/views'
@@ -44,7 +45,7 @@ export interface TilePick {
 }
 
 /** Where a tile opens its asset: the viewer over a timeline, an album or a link. */
-export type TileOpen = { timeline: TimelineOf } | { albumId: string } | { linkToken: string }
+export type TileOpen = { timeline: TimelineOf } | { albumId: string } | { linkToken: string } | { search: SearchOf }
 
 export function Tile({
   asset,
@@ -143,6 +144,16 @@ export function Tile({
         <Link
           to="/s/$token/$assetId"
           params={{ token: open.linkToken, assetId: asset.id }}
+          state={{ fromTimeline: true }}
+          {...shared}
+        >
+          {content}
+        </Link>
+      ) : open && 'search' in open ? (
+        <Link
+          to="/search/$assetId"
+          params={{ assetId: asset.id }}
+          search={open.search}
           state={{ fromTimeline: true }}
           {...shared}
         >
