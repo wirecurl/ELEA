@@ -32,6 +32,7 @@ import elea.android.EleaApp
 import elea.android.R
 import elea.android.ThemeChoice
 import elea.android.session.rememberLocalNetworkAccess
+import elea.android.ui.BackupRoute
 import elea.android.ui.LicencesRoute
 import elea.android.ui.Nav
 import elea.android.ui.Route
@@ -56,6 +57,7 @@ private enum class SettingsEntry(
     @StringRes val label: Int,
     @DrawableRes val icon: Int,
 ) {
+    Backup(BackupRoute, R.string.backup_title, R.drawable.lucide_cloud_upload),
     Licences(LicencesRoute, R.string.licences, R.drawable.lucide_scale),
 }
 

@@ -35,6 +35,10 @@ import androidx.navigation.toRoute
 import elea.android.EleaApp
 import elea.android.R
 import elea.android.session.rememberLocalNetworkAccess
+import elea.android.ui.backup.BackupFailedPage
+import elea.android.ui.backup.BackupFoldersPage
+import elea.android.ui.backup.BackupPage
+import elea.android.ui.backup.BackupSetup
 import elea.android.ui.components.GlassGround
 import elea.android.ui.components.LocalTabBarHeight
 import elea.android.ui.components.TabItem
@@ -132,7 +136,7 @@ private fun SignedInApp(
 
     // The name of the server may have come to lead to the local network since the sign-in.
     val localNetwork = rememberLocalNetworkAccess()
-    LaunchedEffect(account.api) { localNetwork.ensure(account.api.server) }
+    LaunchedEffect(account.api) { if (localNetwork.ensure(account.api.server)) app.backup.opened() }
 
     // Follows the server while the app is in front.
     val lifecycle = LocalLifecycleOwner.current
@@ -165,6 +169,10 @@ private fun SignedInApp(
                 }
                 composable<PlacesRoute> { ComingPage(R.string.places, R.drawable.lucide_map_pin, nav::back) }
                 composable<SettingsRoute> { SettingsPage(app, account, nav) }
+                composable<BackupRoute> { BackupPage(app.backup, account, nav) }
+                composable<BackupSetupRoute> { BackupSetup(app.backup, nav) }
+                composable<BackupFoldersRoute> { BackupFoldersPage(app.backup, nav) }
+                composable<BackupFailedRoute> { BackupFailedPage(app.backup, nav) }
                 composable<LicencesRoute> { LicencesPage(nav) }
                 composable<LicenceRoute> { LicencePage(it.toRoute<LicenceRoute>().licence, nav) }
             }

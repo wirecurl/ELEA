@@ -36,6 +36,18 @@ data object PlacesRoute : Route
 data object SettingsRoute : Route
 
 @Serializable
+data object BackupRoute : Route
+
+@Serializable
+data object BackupSetupRoute : Route
+
+@Serializable
+data object BackupFoldersRoute : Route
+
+@Serializable
+data object BackupFailedRoute : Route
+
+@Serializable
 data object LicencesRoute : Route
 
 @Serializable

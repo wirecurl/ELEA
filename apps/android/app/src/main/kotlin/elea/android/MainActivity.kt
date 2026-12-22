@@ -41,8 +41,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        val app = application as EleaApp
         // Someone may have signed this device out while the app was away.
-        lifecycleScope.launch { (application as EleaApp).session.refresh() }
+        lifecycleScope.launch { app.session.refresh() }
+        app.backup.opened()
     }
 
     companion object {

@@ -53,6 +53,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":backup"))
     implementation(project(":core"))
     implementation(project(":store"))
     implementation(platform(libs.compose.bom))
