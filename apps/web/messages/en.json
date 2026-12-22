@@ -772,5 +772,6 @@
   ],
   "trash_confirm_stacks": "Stacks go to the trash with all their photos.",
   "timeline_select_month": "Select all of {month}",
-  "timeline_deselect_month": "Deselect all of {month}"
+  "timeline_deselect_month": "Deselect all of {month}",
+  "timeline_scrubber": "Jump to a month"
 }

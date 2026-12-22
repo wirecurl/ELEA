@@ -772,5 +772,6 @@
   ],
   "trash_confirm_stacks": "Stapel kommen mit allen ihren Fotos in den Papierkorb.",
   "timeline_select_month": "Alles aus {month} auswählen",
-  "timeline_deselect_month": "Auswahl für {month} aufheben"
+  "timeline_deselect_month": "Auswahl für {month} aufheben",
+  "timeline_scrubber": "Zu einem Monat springen"
 }

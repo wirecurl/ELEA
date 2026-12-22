@@ -23,6 +23,7 @@ import { m } from '@/paraglide/messages'
 
 import type { RevealRequest } from './reveal'
 import { ScopeSwitch } from './scope-switch'
+import { TimelineScrubber } from './scrubber'
 import { Tile } from './tile'
 
 /** The user's photos and videos by month, newest first, in one or both libraries, in one of the timeline's views. */
@@ -100,6 +101,7 @@ function TimelineSkeleton() {
 }
 
 const PENDING: MonthState = { status: 'pending' }
+const MONTH_REQUEST_DELAY_MS = 120
 const THUMBNAIL_POLL_MS = 3_000
 
 /** A month holding a file just uploaded from this page is asked for again until its thumbnail is made. */
@@ -201,11 +203,38 @@ function TimelineGrid({
     return item && (item.kind === 'header' || item.kind === 'placeholder') ? [item.month] : []
   })
   const missing = inRange.filter((month) => !wanted.includes(month)).join(' ')
+  const first = wanted.length === 0
   useEffect(() => {
-    if (missing) setWanted((current) => [...current, ...new Set(missing.split(' '))])
-  }, [missing])
+    if (!missing) return
+    const add = () => setWanted((current) => [...current, ...new Set(missing.split(' '))])
+    if (first) {
+      add()
+      return
+    }
+    // A month passed in a fast scroll or a drag of the scrubber is asked for only if it stays in view a moment.
+    const timer = setTimeout(add, MONTH_REQUEST_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [missing, first])
 
   const pinned = pinnedHeading(timeline.items, headers, offsets, geometry, metrics, scrollY)
+  const bucketOf = useMemo(() => new Map(buckets.map((bucket, index) => [bucket.month, index])), [buckets])
+  const headerOf = useMemo(
+    () => new Map(headers.map((index) => [timeline.items[index]?.month, index])),
+    [headers, timeline],
+  )
+  const jump = (bucket: number) => {
+    const index = headerOf.get(buckets[bucket]?.month)
+    if (index === undefined) return
+    // The newest month starts at the top; any other is scrolled to where its heading is pinned.
+    const top =
+      bucket === 0
+        ? 0
+        : geometry.top + (offsets[index] ?? 0) + metrics.headerHeight - metrics.labelHeight - geometry.stickyTop
+    window.scrollTo({ top })
+  }
+  const scrubbable = buckets.length > 1 && virtualizer.getTotalSize() > 2 * window.innerHeight
+  // The oldest months cannot scroll up to the pinned heading; the end of the page stands for the oldest.
+  const atEnd = scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1
 
   // A month that loads changes the height of what is above the reader; keep the month in view where it was.
   const anchor = useRef<{ month: string; delta: number }>(undefined)
@@ -245,6 +274,18 @@ function TimelineGrid({
 
   return (
     <div ref={containerRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
+      {scrubbable && (
+        // In the gutter right of the grid, which the page's padding leaves; on phones it reaches a little over it.
+        <div className="pointer-events-none absolute inset-y-0 -right-4 z-[6] w-6 sm:-right-6 md:-right-8 md:w-8 lg:-right-12 lg:w-12">
+          <div className="pointer-events-auto sticky top-16 h-[calc(100svh-4rem)] pt-2 pb-6 md:top-20 md:h-[calc(100svh-5rem)]">
+            <TimelineScrubber
+              buckets={buckets}
+              current={atEnd ? buckets.length - 1 : pinned ? (bucketOf.get(pinned.month) ?? 0) : 0}
+              onJump={jump}
+            />
+          </div>
+        </div>
+      )}
       {selected.length > 0 && <GridSelectionBar assets={selected} stacks={{ view, scope }} onClear={clearSelection} />}
       <div
         ref={pinnedRef}
@@ -363,7 +404,8 @@ function pinnedHeading(
   let found = -1
   while (low <= high) {
     const middle = (low + high) >> 1
-    if (labelTop(headers[middle] ?? 0) <= line) {
+    // Scroll positions snap to device pixels, so a jump to a heading can land a fraction short of it.
+    if (labelTop(headers[middle] ?? 0) < line + 1) {
       found = middle
       low = middle + 1
     } else {
