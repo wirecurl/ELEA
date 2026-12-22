@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { LogOutIcon } from 'lucide-react'
-import { toast } from 'sonner'
 
 import { PreferencesGroups } from '@/components/preferences'
 import { Button } from '@/components/ui/button'
@@ -14,11 +13,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { isApiError } from '@/lib/api/client'
 import { signOut } from '@/lib/api/endpoints'
-import { errorMessage } from '@/lib/api/errors'
 import type { Me } from '@/lib/api/schema.gen'
 import { initials } from '@/lib/initials'
+import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
 
 export function UserMenu({ me }: { me: Me }) {
@@ -30,10 +28,7 @@ export function UserMenu({ me }: { me: Me }) {
       await navigate({ to: '/sign-in' })
       queryClient.clear()
     },
-    onError: (error) => {
-      // A session that is already gone is handled by the query client, which signs the app out.
-      if (!isApiError(error, 'unauthenticated')) toast.error(errorMessage(error))
-    },
+    onError: toastError,
   })
 
   return (
