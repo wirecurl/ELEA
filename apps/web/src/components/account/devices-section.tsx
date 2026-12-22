@@ -74,7 +74,7 @@ export function DevicesSection() {
                     <span className="truncate">{device.name}</span>
                     {device.current && <Badge variant="secondary">{m.devices_current()}</Badge>}
                   </ItemTitle>
-                  <ItemDescription>
+                  <ItemDescription className="line-clamp-none">
                     {m.devices_last_seen({ platform: platform.label(), date: formatDateTime(device.lastSeenAt) })}
                     <br />
                     {m.devices_created({ date: formatDate(device.createdAt) })}
