@@ -9,21 +9,38 @@ import {
   encoded,
   fakeWebAuthn,
   refusal,
+  requestOptions as serverRequestOptions,
 } from '@/test/webauthn'
 
-import { createPasskey, creationOptions, defaultPasskeyName, passkeyFailure, passkeysSupported } from './passkeys'
+import {
+  autofillAvailable,
+  createPasskey,
+  creationOptions,
+  defaultPasskeyName,
+  getPasskey,
+  passkeyFailure,
+  passkeysSupported,
+  requestOptions,
+} from './passkeys'
 
 const text = (source: BufferSource | undefined) =>
   source instanceof Uint8Array ? new TextDecoder().decode(source) : `not bytes: ${String(source)}`
 
 describe('support', () => {
-  it('is missing without WebAuthn, as outside a secure context', () => {
+  it('is missing without WebAuthn, as outside a secure context', async () => {
     expect(passkeysSupported()).toBe(false)
+    expect(await autofillAvailable()).toBe(false)
   })
 
-  it('is there with WebAuthn', () => {
+  it('is there with WebAuthn, and autofill only where the browser offers it', async () => {
     fakeWebAuthn()
     expect(passkeysSupported()).toBe(true)
+    expect(await autofillAvailable()).toBe(false)
+  })
+
+  it('knows when the browser offers passkeys in autofill', async () => {
+    fakeWebAuthn({ conditional: true })
+    expect(await autofillAvailable()).toBe(true)
   })
 })
 
@@ -46,6 +63,13 @@ describe('options', () => {
       credentialProtectionPolicy: undefined,
       enforceCredentialProtectionPolicy: undefined,
     })
+  })
+
+  it('turns the server’s sign-in options into what the browser takes', () => {
+    const options = requestOptions({ ...serverRequestOptions, timeout: null })
+
+    expect(text(options.challenge)).toBe('sign-in challenge')
+    expect(options).toMatchObject({ rpId: 'localhost', userVerification: 'required', timeout: undefined })
   })
 
   it.each([
@@ -85,6 +109,45 @@ describe('creating a passkey', () => {
   it('passes on the browser’s refusal', async () => {
     fakeWebAuthn()
     await expect(createPasskey(serverCreationOptions)).rejects.toMatchObject({ name: 'NotAllowedError' })
+  })
+})
+
+describe('using a passkey', () => {
+  it('hands the server the encoded answer with its user handle', async () => {
+    const { get } = fakeWebAuthn()
+    get.mockResolvedValueOnce(assertion('key one', 'user handle'))
+
+    expect(await getPasskey(serverRequestOptions)).toEqual({
+      id: encoded('key one'),
+      clientDataJSON: encoded('client data'),
+      authenticatorData: encoded('authenticator data'),
+      signature: encoded('signature'),
+      userHandle: encoded('user handle'),
+    })
+    expect(get.mock.calls[0]?.[0]).toMatchObject({ mediation: undefined, signal: undefined })
+  })
+
+  it('sends no user handle when the authenticator gave none', async () => {
+    const { get } = fakeWebAuthn()
+    get.mockResolvedValueOnce(assertion('key one', null))
+
+    expect((await getPasskey(serverRequestOptions)).userHandle).toBeNull()
+  })
+
+  it('waits in autofill until aborted', async () => {
+    const { get } = fakeWebAuthn({ conditional: true })
+    const controller = new AbortController()
+    const waiting = getPasskey(serverRequestOptions, 'conditional', controller.signal)
+    controller.abort()
+
+    await expect(waiting).rejects.toMatchObject({ name: 'AbortError' })
+    expect(get.mock.calls[0]?.[0]).toMatchObject({ mediation: 'conditional', signal: controller.signal })
+  })
+
+  it('refuses what is not a passkey’s answer', async () => {
+    const { get } = fakeWebAuthn()
+    get.mockResolvedValueOnce(attestation())
+    await expect(getPasskey(serverRequestOptions)).rejects.toMatchObject({ name: 'NotSupportedError' })
   })
 })
 

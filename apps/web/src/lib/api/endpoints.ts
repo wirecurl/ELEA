@@ -10,6 +10,7 @@ import type {
   InvitationCreate,
   LeaveKeep,
   PasskeyCreate,
+  PasskeySignIn,
   PasswordChange,
   SessionCreate,
   SettingsUpdate,
@@ -71,6 +72,10 @@ export const renamePasskey = (id: string, name: string) =>
   request('patch', '/api/me/passkeys/{id}', { params: { id }, body: { name } })
 
 export const deletePasskey = (id: string) => request('delete', '/api/me/passkeys/{id}', { params: { id } })
+
+export const startPasskeySignIn = (signal?: AbortSignal) => request('post', '/api/auth/passkey/challenge', { signal })
+
+export const signInWithPasskey = (body: PasskeySignIn) => request('post', '/api/auth/passkey', { body })
 
 export const settingsQuery = queryOptions({
   queryKey: ['admin', 'settings'],

@@ -1,10 +1,21 @@
 import { errorMessage } from '@/lib/api/errors'
-import type { PasskeyAttestation, PasskeyCreationOptions } from '@/lib/api/schema.gen'
+import type {
+  PasskeyAssertion,
+  PasskeyAttestation,
+  PasskeyCreationOptions,
+  PasskeyRequestOptions,
+} from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 
 /** Whether this browser has WebAuthn; it is missing outside secure contexts. */
 export function passkeysSupported(): boolean {
   return typeof window.PublicKeyCredential === 'function' && typeof navigator.credentials?.create === 'function'
+}
+
+/** Whether the browser can offer passkeys in the autofill of a username field. */
+export async function autofillAvailable(): Promise<boolean> {
+  if (!passkeysSupported() || !('isConditionalMediationAvailable' in PublicKeyCredential)) return false
+  return PublicKeyCredential.isConditionalMediationAvailable()
 }
 
 function bytes(base64url: string): Uint8Array<ArrayBuffer> {
@@ -38,6 +49,16 @@ export function creationOptions(options: PasskeyCreationOptions): PublicKeyCrede
   }
 }
 
+/** The server's sign-in options as `navigator.credentials.get()` takes them. */
+export function requestOptions(options: PasskeyRequestOptions): PublicKeyCredentialRequestOptions {
+  return {
+    challenge: bytes(options.challenge),
+    rpId: options.rpId,
+    timeout: options.timeout ?? undefined,
+    userVerification: options.userVerification,
+  }
+}
+
 /** The browser handed back something other than a passkey. */
 const notAPasskey = () => new DOMException('the browser returned no passkey', 'NotSupportedError')
 
@@ -53,6 +74,28 @@ export async function createPasskey(options: PasskeyCreationOptions): Promise<Pa
     id: base64url(credential.rawId),
     clientDataJSON: base64url(credential.response.clientDataJSON),
     attestationObject: base64url(credential.response.attestationObject),
+  }
+}
+
+/**
+ * Lets the user pick a passkey for the server's challenge and returns its answer as the server takes it. With
+ * `conditional` mediation the browser offers the passkeys in the autofill of the username field and waits.
+ */
+export async function getPasskey(
+  options: PasskeyRequestOptions,
+  mediation?: 'conditional',
+  signal?: AbortSignal,
+): Promise<PasskeyAssertion> {
+  const credential = await navigator.credentials.get({ publicKey: requestOptions(options), mediation, signal })
+  if (!(credential instanceof PublicKeyCredential) || !(credential.response instanceof AuthenticatorAssertionResponse))
+    throw notAPasskey()
+  const { response } = credential
+  return {
+    id: base64url(credential.rawId),
+    clientDataJSON: base64url(response.clientDataJSON),
+    authenticatorData: base64url(response.authenticatorData),
+    signature: base64url(response.signature),
+    userHandle: response.userHandle === null ? null : base64url(response.userHandle),
   }
 }
 

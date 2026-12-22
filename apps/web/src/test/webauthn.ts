@@ -1,6 +1,6 @@
 import { onTestFinished, vi } from 'vitest'
 
-import type { PasskeyCreationOptions } from '@/lib/api/schema.gen'
+import type { PasskeyCreationOptions, PasskeyRequestOptions } from '@/lib/api/schema.gen'
 
 const buffer = (text: string) => new TextEncoder().encode(text).buffer
 
@@ -89,4 +89,11 @@ export const creationOptions: PasskeyCreationOptions = {
   authenticatorSelection: { residentKey: 'preferred', requireResidentKey: false, userVerification: 'required' },
   attestation: 'none',
   extensions: { credProps: true, credentialProtectionPolicy: null },
+}
+
+export const requestOptions: PasskeyRequestOptions = {
+  challenge: encoded('sign-in challenge'),
+  rpId: 'localhost',
+  timeout: 300000,
+  userVerification: 'required',
 }

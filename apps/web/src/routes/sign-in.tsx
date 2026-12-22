@@ -4,6 +4,7 @@ import { CircleAlertIcon } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 
 import { AuthLayout } from '@/components/auth-layout'
+import { PasskeySignIn } from '@/components/passkey-sign-in'
 import { TextField } from '@/components/text-field'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -37,13 +38,12 @@ function SignIn() {
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<Errors>({})
 
-  const mutation = useMutation({
-    mutationFn: signIn,
-    onSuccess: async () => {
-      queryClient.removeQueries({ queryKey: meQuery.queryKey })
-      await navigate({ href: target ?? '/' })
-    },
-  })
+  const signedIn = async () => {
+    queryClient.removeQueries({ queryKey: meQuery.queryKey })
+    await navigate({ href: target ?? '/' })
+  }
+
+  const mutation = useMutation({ mutationFn: signIn, onSuccess: signedIn })
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -59,7 +59,7 @@ function SignIn() {
   return (
     <AuthLayout title={m.sign_in_title()} description={m.sign_in_description()}>
       <Card>
-        <CardContent>
+        <CardContent className="flex flex-col gap-6">
           <form noValidate onSubmit={submit} className="flex flex-col gap-6">
             {mutation.isError && (
               <Alert variant="destructive">
@@ -71,7 +71,7 @@ function SignIn() {
               <TextField
                 label={m.field_username()}
                 name="username"
-                autoComplete="username"
+                autoComplete="username webauthn"
                 autoCapitalize="none"
                 spellCheck={false}
                 autoFocus
@@ -94,6 +94,7 @@ function SignIn() {
               {m.sign_in_submit()}
             </Button>
           </form>
+          <PasskeySignIn onSignedIn={signedIn} />
         </CardContent>
       </Card>
       <p className="text-center text-sm text-balance text-muted-foreground">{m.sign_in_no_account()}</p>

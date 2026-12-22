@@ -106,6 +106,8 @@
   "sign_in_username_missing": "Enter your username.",
   "sign_in_password_missing": "Enter your password.",
   "sign_in_no_account": "No account yet? Ask whoever runs this server for an invitation.",
+  "sign_in_or": "or",
+  "sign_in_passkey": "Sign in with a passkey",
   "setup_title": "Set up {product}",
   "setup_description": "This server has no accounts yet. The first one, for the administrator, is created through an invitation link.",
   "setup_step_run": "Run this on the server:",
