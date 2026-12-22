@@ -262,6 +262,8 @@ mod ffi {
         fn set_library_filter(self: &Library, filter: LibraryFilter);
         fn has_shared_library(self: &Library) -> Result<bool>;
         fn origin(self: &Library, key: i64) -> Result<Origin>;
+        /// The codecs the app's player decodes, comma-separated: `h264`, `hevc`, `vp9`, `av1`, `aac`, `mp3`, `opus`.
+        fn set_video_codecs(self: &Library, codecs: &str);
         fn albums(self: &Library) -> Result<Vec<AlbumSummary>>;
         fn people(self: &Library) -> Result<Vec<PersonSummary>>;
         fn places(self: &Library) -> Result<Vec<PlaceSummary>>;
@@ -404,6 +406,10 @@ impl Library {
             },
             None => ffi::Origin::default(),
         })
+    }
+
+    fn set_video_codecs(&self, codecs: &str) {
+        self.0.set_video_codecs(codecs);
     }
 
     fn albums(&self) -> elea_library::Result<Vec<ffi::AlbumSummary>> {

@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QJSEngine>
+#include <QMediaFormat>
 #include <QPointer>
 #include <QSysInfo>
 #include <QTimeZone>
@@ -43,6 +44,49 @@ QDate photosDay(qint64 shownAt, int year)
     const QDate day(year, shown.month(), shown.day());
     // 29 February only exists in leap years.
     return day.isValid() ? day : QDate(year, shown.month(), shown.day() - 1);
+}
+
+// The codecs Qt Multimedia decodes here, by the names the Elea server uses; it transcodes anything else.
+QByteArray decodedCodecs()
+{
+    QStringList names;
+    // Not const: Qt declares the codec queries without it.
+    QMediaFormat format;
+    for (const auto codec : format.supportedVideoCodecs(QMediaFormat::Decode)) {
+        switch (codec) {
+        case QMediaFormat::VideoCodec::H264:
+            names << u"h264"_s;
+            break;
+        case QMediaFormat::VideoCodec::H265:
+            names << u"hevc"_s;
+            break;
+        case QMediaFormat::VideoCodec::VP9:
+            names << u"vp9"_s;
+            break;
+        case QMediaFormat::VideoCodec::AV1:
+            names << u"av1"_s;
+            break;
+        default:
+            break;
+        }
+    }
+    for (const auto codec : format.supportedAudioCodecs(QMediaFormat::Decode)) {
+        switch (codec) {
+        case QMediaFormat::AudioCodec::AAC:
+            names << u"aac"_s;
+            break;
+        case QMediaFormat::AudioCodec::MP3:
+            names << u"mp3"_s;
+            break;
+        case QMediaFormat::AudioCodec::Opus:
+            names << u"opus"_s;
+            break;
+        default:
+            break;
+        }
+    }
+    names.removeDuplicates();
+    return names.join(u',').toUtf8();
 }
 
 // How the server lists this computer among the user's devices.
@@ -140,6 +184,8 @@ PhotoLibrary::PhotoLibrary(const QString &dataDirectory, const QString &cacheDir
     , m_account(m_bridge->account())
 {
     m_pool.setMaxThreadCount(1);
+    const QByteArray codecs = decodedCodecs();
+    m_bridge->set_video_codecs(toRust(codecs));
     readQueue();
 }
 
