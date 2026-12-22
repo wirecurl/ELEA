@@ -18,6 +18,9 @@ pub struct ErrorBody {
     pub error: String,
     /// An English description for logs, not shown to users.
     pub message: String,
+    /// For errors about some of the assets a request names: those assets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asset_ids: Vec<Uuid>,
 }
 
 /// The answer of the health check.
@@ -351,4 +354,14 @@ pub struct ContributionRule {
 pub struct ContributionRules {
     /// At most 16, kept in the order given.
     pub rules: Vec<ContributionRule>,
+}
+
+/// Moving assets into one of the user's libraries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssetMove {
+    /// 1 to 1000 assets; repeated ids count once.
+    pub asset_ids: Vec<Uuid>,
+    /// The user's personal library or the shared library.
+    pub target: LibraryKind,
 }

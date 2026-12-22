@@ -37,6 +37,7 @@ const messages = new Map<string, () => string>([
   ['already_invited', m.error_already_invited],
   ['library_invitation_not_found', m.error_library_invitation_not_found],
   ['invalid_contribution_rules', m.error_invalid_contribution_rules],
+  ['move_forbidden', m.error_move_forbidden],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

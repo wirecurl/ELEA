@@ -306,6 +306,15 @@ pub(crate) mod tests {
         app.send(request(Method::GET, "/api/libraries/shared/invitations").session(session).empty()).await.json()
     }
 
+    /// Anna's shared library with `others` invited and accepted.
+    pub async fn shared_with(app: &TestApp, anna: &Session, others: &[&Session]) {
+        assert_eq!(create_shared(app, anna, "Family").await.status, StatusCode::CREATED);
+        for other in others {
+            let invitation = invite(app, anna, &other.id).await.json()["id"].as_str().expect("id").to_owned();
+            assert_eq!(answer(app, other, &invitation, "accept").await.status, StatusCode::OK);
+        }
+    }
+
     #[tokio::test]
     async fn an_invited_user_joins_only_by_accepting() {
         let app = TestApp::new();

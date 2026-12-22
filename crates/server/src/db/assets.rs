@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use elea_media::MediaKind;
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -112,11 +114,7 @@ pub fn target_library(
         .optional()?;
     match shared {
         Some(shared) => Ok(shared),
-        None => conn.query_row(
-            "SELECT id FROM libraries WHERE kind = 'personal' AND owner_id = ?1",
-            [user.to_string()],
-            |row| uuid(row, 0),
-        ),
+        None => super::libraries::personal(conn, user),
     }
 }
 
@@ -130,6 +128,57 @@ pub fn insert_blob(conn: &Connection, sha256: Sha256, size: u64, now: i64) -> ru
             now,
         ),
     )?;
+    Ok(())
+}
+
+/// Where a visible asset is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Location {
+    pub library: Uuid,
+    pub contributor: Uuid,
+    pub trashed: bool,
+}
+
+/// The location of the asset, when `user` may see it.
+pub fn location(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Option<Location>> {
+    conn.query_row(
+        "SELECT a.library_id, a.contributor_id, a.trashed_at IS NOT NULL FROM assets a \
+         JOIN library_members m ON m.library_id = a.library_id \
+         WHERE a.id = ?1 AND m.user_id = ?2 AND a.primary_resource_id IS NOT NULL",
+        (asset.to_string(), user.to_string()),
+        |row| Ok(Location { library: uuid(row, 0)?, contributor: uuid(row, 1)?, trashed: row.get(2)? }),
+    )
+    .optional()
+}
+
+/// Moves the assets into `library`, records where they left for sync and restacks their bursts on both sides.
+pub fn move_into(conn: &Connection, assets: &[Uuid], library: Uuid, now: i64) -> rusqlite::Result<()> {
+    let mut bursts = BTreeSet::new();
+    for asset in assets {
+        let (from, burst): (Uuid, Option<String>) =
+            conn.query_row("SELECT library_id, burst_id FROM assets WHERE id = ?1", [asset.to_string()], |row| {
+                Ok((uuid(row, 0)?, row.get(1)?))
+            })?;
+        if from == library {
+            continue;
+        }
+        let seq = next_seq(conn)?;
+        conn.execute(
+            "UPDATE assets SET library_id = ?1, seq = ?2 WHERE id = ?3",
+            (library.to_string(), seq, asset.to_string()),
+        )?;
+        conn.execute(
+            "INSERT INTO asset_departures (asset_id, library_id, seq, created_at) VALUES (?1, ?2, ?3, ?4)",
+            (asset.to_string(), from.to_string(), seq, now),
+        )?;
+        if let Some(burst) = burst {
+            bursts.insert((from, burst.clone()));
+            bursts.insert((library, burst));
+        }
+    }
+    for (library, burst) in bursts {
+        super::stacks::restack_burst(conn, library, &burst, now)?;
+    }
     Ok(())
 }
 

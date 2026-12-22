@@ -475,6 +475,77 @@
         ]
       }
     },
+    "/api/assets/move": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "move_assets",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Every asset is in the target library; those that were there already are unchanged"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Nothing was moved. `move_forbidden` lists in `assetIds` the assets the user cannot move there: unknown, not visible, in the trash, or contributed to the shared library by someone else; also `not_a_member` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`shared_library_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/assets/{id}/preview": {
       "get": {
         "tags": [
@@ -1738,6 +1809,29 @@
   },
   "components": {
     "schemas": {
+      "AssetMove": {
+        "type": "object",
+        "description": "Moving assets into one of the user's libraries.",
+        "required": [
+          "assetIds",
+          "target"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1 to 1000 assets; repeated ids count once."
+          },
+          "target": {
+            "$ref": "#/components/schemas/LibraryKind",
+            "description": "The user's personal library or the shared library."
+          }
+        },
+        "additionalProperties": false
+      },
       "ContributionRule": {
         "type": "object",
         "description": "New assets that match a rule go into the shared library while the user is a member.",
@@ -1876,6 +1970,14 @@
           "message"
         ],
         "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "For errors about some of the assets a request names: those assets."
+          },
           "error": {
             "type": "string",
             "description": "A stable `snake_case` code."

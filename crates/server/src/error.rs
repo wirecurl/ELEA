@@ -10,6 +10,8 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use elea_protocol::ErrorBody;
 
+use uuid::Uuid;
+
 use crate::store;
 
 /// A failed request.
@@ -17,6 +19,8 @@ use crate::store;
 pub enum Error {
     /// The client's request cannot be served; `message` is English for logs, `code` is what clients translate.
     Client { status: StatusCode, code: &'static str, message: Cow<'static, str> },
+    /// Like `Client`, about the assets of the request listed in `asset_ids`.
+    Assets { status: StatusCode, code: &'static str, message: &'static str, asset_ids: Vec<Uuid> },
     /// Too many failed sign-ins; the client may try again after the given time.
     TooManyAttempts { retry_after: Duration },
     /// Something failed on the server. The cause is logged, never sent.
@@ -75,6 +79,9 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Client { code, message, .. } => write!(f, "{code}: {message}"),
+            Self::Assets { code, message, asset_ids, .. } => {
+                write!(f, "{code}: {message} ({} assets)", asset_ids.len())
+            }
             Self::TooManyAttempts { retry_after } => write!(f, "too many attempts, retry after {retry_after:?}"),
             Self::Internal(cause) => write!(f, "internal error: {cause}"),
         }
@@ -87,8 +94,16 @@ impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let (status, code, message) = match self {
             Self::Client { status, code, message } => (status, code, message.into_owned()),
+            Self::Assets { status, code, message, asset_ids } => {
+                let body = ErrorBody { error: code.to_owned(), message: message.to_owned(), asset_ids };
+                return (status, Json(body)).into_response();
+            }
             Self::TooManyAttempts { retry_after } => {
-                let body = ErrorBody { error: "too_many_attempts".to_owned(), message: "too many attempts".to_owned() };
+                let body = ErrorBody {
+                    error: "too_many_attempts".to_owned(),
+                    message: "too many attempts".to_owned(),
+                    asset_ids: Vec::new(),
+                };
                 // Whole seconds, rounded up, so a client that waits exactly this long is let through.
                 let seconds = retry_after.as_secs() + u64::from(retry_after.subsec_nanos() > 0);
                 return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, seconds.to_string())], Json(body))
@@ -99,7 +114,7 @@ impl IntoResponse for Error {
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error".to_owned())
             }
         };
-        (status, Json(ErrorBody { error: code.to_owned(), message })).into_response()
+        (status, Json(ErrorBody { error: code.to_owned(), message, asset_ids: Vec::new() })).into_response()
     }
 }
 
@@ -142,6 +157,20 @@ mod tests {
         assert_eq!(
             body(Error::not_found("device_not_found")).await,
             (StatusCode::NOT_FOUND, json!({ "error": "device_not_found", "message": "not found" }))
+        );
+        let asset = uuid::Uuid::now_v7();
+        let refused = Error::Assets {
+            status: StatusCode::FORBIDDEN,
+            code: "move_forbidden",
+            message: "not movable",
+            asset_ids: vec![asset],
+        };
+        assert_eq!(
+            body(refused).await,
+            (
+                StatusCode::FORBIDDEN,
+                json!({ "error": "move_forbidden", "message": "not movable", "assetIds": [asset] })
+            )
         );
     }
 

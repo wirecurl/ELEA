@@ -1,10 +1,11 @@
+use std::collections::HashSet;
 use std::path::Path as FilePath;
 
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
-use elea_protocol::ErrorBody;
+use elea_protocol::{AssetMove, ErrorBody, LibraryKind};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use uuid::Uuid;
@@ -14,7 +15,7 @@ use crate::db;
 use crate::db::jobs::Status;
 use crate::derived::Rendition;
 use crate::error::Error;
-use crate::extract::Path;
+use crate::extract::{Json, Path};
 use crate::jobs::{self, Derive, Job, Priority};
 use crate::state::AppState;
 
@@ -115,13 +116,79 @@ async fn serve(path: &FilePath, request: Request) -> Result<Option<Response>, Er
     Ok(Some(response))
 }
 
+const MAX_MOVED: usize = 1000;
+
+#[utoipa::path(
+    post,
+    operation_id = "move_assets",
+    path = "/api/assets/move",
+    tag = "assets",
+    security(("session" = []), ("device" = [])),
+    request_body = AssetMove,
+    responses(
+        (status = NO_CONTENT, description = "Every asset is in the target library; those that were there already are unchanged"),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "Nothing was moved. `move_forbidden` lists in `assetIds` the assets the user cannot move there: unknown, not visible, in the trash, or contributed to the shared library by someone else; also `not_a_member` or `origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`shared_library_not_found`", body = ErrorBody),
+    )
+)]
+pub(super) async fn move_assets(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(body): Json<AssetMove>,
+) -> Result<StatusCode, Error> {
+    let mut ids = body.asset_ids;
+    let mut seen = HashSet::new();
+    ids.retain(|id| seen.insert(*id));
+    if ids.is_empty() || ids.len() > MAX_MOVED {
+        return Err(Error::invalid_request("assetIds holds 1 to 1000 assets"));
+    }
+    let (user, now) = (auth.user, db::now());
+    state
+        .change(move |tx| {
+            let target = match body.target {
+                LibraryKind::Personal => db::libraries::personal(tx, user)?,
+                LibraryKind::Shared => db::libraries::shared_of_member(tx, user)?,
+            };
+            let mut refused = Vec::new();
+            for &id in &ids {
+                let movable = match db::assets::location(tx, user, id)? {
+                    None => false,
+                    Some(location) if location.library == target => true,
+                    // Only the contributor takes an asset back out of the shared library.
+                    Some(location) => {
+                        !location.trashed && (body.target == LibraryKind::Shared || location.contributor == user)
+                    }
+                };
+                if !movable {
+                    refused.push(id);
+                }
+            }
+            if !refused.is_empty() {
+                return Err(Error::Assets {
+                    status: StatusCode::FORBIDDEN,
+                    code: "move_forbidden",
+                    message: "some assets cannot be moved there",
+                    asset_ids: refused,
+                });
+            }
+            db::assets::move_into(tx, &ids, target, now)?;
+            Ok(())
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 mod tests {
     use axum::http::{Method, StatusCode, header};
+    use serde_json::{Value, json};
     use uuid::Uuid;
 
+    use crate::api::libraries::tests::{create_shared, shared_with};
     use crate::derived::Rendition;
-    use crate::testing::{Session, TestApp, request};
+    use crate::testing::{Session, TestApp, TestResponse, request};
 
     /// A visible image asset in `session`'s personal library, without any derived files.
     pub(crate) async fn asset(app: &TestApp, session: &Session) -> Uuid {
@@ -241,5 +308,176 @@ mod tests {
         let response = app.send(get(&format!("/api/assets/{id}/thumbnail"), &anna)).await;
 
         assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "asset_not_found".to_owned()));
+    }
+
+    async fn move_to(app: &TestApp, session: &Session, assets: &[Uuid], target: &str) -> TestResponse {
+        let body = json!({ "assetIds": assets, "target": target });
+        app.send(request(Method::POST, "/api/assets/move").session(session).json(&body)).await
+    }
+
+    async fn library_kind(app: &TestApp, asset: Uuid) -> String {
+        app.store()
+            .read(move |conn| {
+                let kind = conn.query_row(
+                    "SELECT l.kind FROM assets a JOIN libraries l ON l.id = a.library_id WHERE a.id = ?1",
+                    [asset.to_string()],
+                    |row| row.get(0),
+                )?;
+                Ok::<_, crate::store::Error>(kind)
+            })
+            .await
+            .expect("library")
+    }
+
+    async fn sees(app: &TestApp, session: &Session, asset: Uuid) -> bool {
+        let response = app.send(get(&format!("/api/assets/{asset}/thumbnail"), session)).await;
+        response.error() != "asset_not_found"
+    }
+
+    fn refused(response: &TestResponse) -> (StatusCode, String, Value) {
+        (response.status, response.error(), response.json()["assetIds"].clone())
+    }
+
+    #[tokio::test]
+    async fn the_contributor_moves_assets_into_the_shared_library_and_back() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let (first, second) = (asset(&app, &anna).await, asset(&app, &anna).await);
+        let changes = app.state().changes();
+        let before = *changes.borrow();
+
+        let shared = move_to(&app, &anna, &[first, second, first], "shared").await;
+
+        assert_eq!(shared.status, StatusCode::NO_CONTENT);
+        assert_eq!(
+            (library_kind(&app, first).await, library_kind(&app, second).await),
+            ("shared".into(), "shared".into())
+        );
+        assert!(sees(&app, &ben, first).await && sees(&app, &anna, first).await);
+        assert!(*changes.borrow() > before, "the change is signalled");
+        let departures = "SELECT count(*) FROM asset_departures d JOIN libraries l ON l.id = d.library_id \
+                          WHERE l.kind = 'personal' AND d.seq = (SELECT seq FROM assets WHERE id = d.asset_id)";
+        assert_eq!(app.query_i64(departures, []).await, 2);
+
+        let seq = app.query_i64("SELECT max(seq) FROM assets", []).await;
+        assert_eq!(move_to(&app, &anna, &[first], "shared").await.status, StatusCode::NO_CONTENT);
+        assert_eq!(app.query_i64("SELECT max(seq) FROM assets", []).await, seq, "already there: unchanged");
+
+        let back = move_to(&app, &anna, &[first], "personal").await;
+
+        assert_eq!(back.status, StatusCode::NO_CONTENT);
+        assert_eq!(library_kind(&app, first).await, "personal");
+        assert!(!sees(&app, &ben, first).await && sees(&app, &anna, first).await);
+        assert_eq!(app.query_i64("SELECT count(*) FROM asset_departures", []).await, 3);
+    }
+
+    #[tokio::test]
+    async fn nothing_moves_when_one_asset_cannot() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let annas = asset(&app, &anna).await;
+        let bens = asset(&app, &ben).await;
+        let trashed = asset(&app, &anna).await;
+        let hidden = asset(&app, &anna).await;
+        move_to(&app, &anna, &[annas], "shared").await;
+        move_to(&app, &ben, &[bens], "shared").await;
+        app.sql(
+            "UPDATE assets SET trashed_at = 1, trashed_by = ?1 WHERE id = ?2",
+            [anna.id.clone(), trashed.to_string()],
+        )
+        .await;
+        app.sql("UPDATE assets SET primary_resource_id = NULL WHERE id = ?1", [hidden.to_string()]).await;
+        let mine = asset(&app, &ben).await;
+        let unknown = Uuid::now_v7();
+        let seq = app.query_i64("SELECT max(seq) FROM assets", []).await;
+
+        let out = move_to(&app, &ben, &[bens, annas, unknown], "personal").await;
+        let into = move_to(&app, &anna, &[trashed, mine, hidden, bens], "shared").await;
+
+        let forbidden = |ids: &[Uuid]| (StatusCode::FORBIDDEN, "move_forbidden".to_owned(), json!(ids));
+        assert_eq!(refused(&out), forbidden(&[annas, unknown]), "only the contributor takes it back");
+        assert_eq!(refused(&into), forbidden(&[trashed, mine, hidden]), "already in the shared library is fine");
+        assert_eq!(app.query_i64("SELECT max(seq) FROM assets", []).await, seq, "nothing moved");
+        assert_eq!(library_kind(&app, bens).await, "shared");
+    }
+
+    #[tokio::test]
+    async fn moving_into_the_shared_library_needs_membership() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let bens = asset(&app, &ben).await;
+
+        let without_library = move_to(&app, &ben, &[bens], "shared").await;
+        create_shared(&app, &anna, "Family").await;
+        let not_member = move_to(&app, &ben, &[bens], "shared").await;
+
+        assert_eq!(
+            (without_library.status, without_library.error()),
+            (StatusCode::NOT_FOUND, "shared_library_not_found".to_owned())
+        );
+        assert_eq!((not_member.status, not_member.error()), (StatusCode::FORBIDDEN, "not_a_member".to_owned()));
+        assert_eq!(library_kind(&app, bens).await, "personal");
+    }
+
+    #[tokio::test]
+    async fn rejects_malformed_moves() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let id = asset(&app, &anna).await;
+        let too_many: Vec<Uuid> = (0..1001).map(|_| Uuid::now_v7()).collect();
+        let bodies = [
+            json!({ "assetIds": [], "target": "personal" }),
+            json!({ "assetIds": too_many, "target": "personal" }),
+            json!({ "assetIds": [id], "target": "album" }),
+            json!({ "assetIds": ["not-a-uuid"], "target": "personal" }),
+            json!({ "assetIds": [id], "target": "personal", "copy": true }),
+            json!({ "assetIds": [id] }),
+        ];
+
+        for body in bodies {
+            let response = app.send(request(Method::POST, "/api/assets/move").session(&anna).json(&body)).await;
+            assert_eq!((response.status, response.error()), (StatusCode::BAD_REQUEST, "invalid_request".to_owned()));
+        }
+        let repeated: Vec<Uuid> = std::iter::repeat_n(id, 1001).collect();
+        assert_eq!(move_to(&app, &anna, &repeated, "personal").await.status, StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn moved_bursts_are_restacked_in_both_libraries() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        shared_with(&app, &anna, &[]).await;
+        let burst = [asset(&app, &anna).await, asset(&app, &anna).await, asset(&app, &anna).await];
+        for (index, id) in burst.iter().enumerate() {
+            app.sql(
+                "UPDATE assets SET burst_id = 'b', captured_local = ?1, captured_nanos = 0, capture_source = 'local' \
+                 WHERE id = ?2",
+                (i64::try_from(index).expect("small"), id.to_string()),
+            )
+            .await;
+        }
+        let stacks = "SELECT count(*) FROM stacks s JOIN libraries l ON l.id = s.library_id WHERE l.kind = ?1";
+        let stacked = "SELECT count(*) FROM assets a JOIN libraries l ON l.id = a.library_id \
+                       JOIN stacks s ON s.id = a.stack_id AND s.library_id = a.library_id WHERE l.kind = ?1";
+
+        move_to(&app, &anna, &burst, "shared").await;
+        assert_eq!((app.query_i64(stacks, ["shared"]).await, app.query_i64(stacked, ["shared"]).await), (1, 3));
+        let key = "SELECT key_asset_id FROM stacks";
+        assert_eq!(app.query_text(key).await, burst[0].to_string());
+
+        move_to(&app, &anna, &burst[..1], "personal").await;
+        assert_eq!((app.query_i64(stacks, ["shared"]).await, app.query_i64(stacked, ["shared"]).await), (1, 2));
+        assert_eq!(app.query_text(key).await, burst[1].to_string(), "the key photo left, the earliest takes over");
+        assert_eq!(app.query_i64(stacks, ["personal"]).await, 0, "one photo is no stack");
+
+        move_to(&app, &anna, &burst[1..2], "personal").await;
+        assert_eq!((app.query_i64(stacks, ["shared"]).await, app.query_i64(stacked, ["shared"]).await), (0, 0));
+        assert_eq!((app.query_i64(stacks, ["personal"]).await, app.query_i64(stacked, ["personal"]).await), (1, 2));
+        assert_eq!(app.query_i64("SELECT count(*) FROM assets WHERE stack_id IS NOT NULL", []).await, 2);
     }
 }

@@ -84,6 +84,22 @@ export interface paths {
         patch: operations["update_user"];
         trace?: never;
     };
+    "/api/assets/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["move_assets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{id}/preview": {
         parameters: {
             query?: never;
@@ -376,6 +392,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Moving assets into one of the user's libraries. */
+        AssetMove: {
+            /** @description 1 to 1000 assets; repeated ids count once. */
+            assetIds: string[];
+            /** @description The user's personal library or the shared library. */
+            target: components["schemas"]["LibraryKind"];
+        };
         /** @description New assets that match a rule go into the shared library while the user is a member. */
         ContributionRule: {
             /** @description Only camera photos: those the device reports as taken with its camera, else those whose metadata names one. */
@@ -428,6 +451,8 @@ export interface components {
         DevicePlatform: "ios" | "android" | "macos" | "windows" | "linux";
         /** @description The body of every error response. Clients map `error` to translated text; `message` is for logs. */
         ErrorBody: {
+            /** @description For errors about some of the assets a request names: those assets. */
+            assetIds?: string[];
             /** @description A stable `snake_case` code. */
             error: string;
             /** @description An English description for logs, not shown to users. */
@@ -594,6 +619,7 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type AssetMove = components['schemas']['AssetMove'];
 export type ContributionRule = components['schemas']['ContributionRule'];
 export type ContributionRules = components['schemas']['ContributionRules'];
 export type Device = components['schemas']['Device'];
@@ -968,6 +994,64 @@ export interface operations {
             };
             /** @description `last_admin`: the last enabled admin can be neither demoted nor disabled */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    move_assets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetMove"];
+            };
+        };
+        responses: {
+            /** @description Every asset is in the target library; those that were there already are unchanged */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Nothing was moved. `move_forbidden` lists in `assetIds` the assets the user cannot move there: unknown, not visible, in the trash, or contributed to the shared library by someone else; also `not_a_member` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `shared_library_not_found` */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

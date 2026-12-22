@@ -37,6 +37,13 @@ pub fn list(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<Library>> {
     Ok(libraries)
 }
 
+/// The personal library of `user`.
+pub fn personal(conn: &Connection, user: Uuid) -> rusqlite::Result<Uuid> {
+    conn.query_row("SELECT id FROM libraries WHERE kind = 'personal' AND owner_id = ?1", [user.to_string()], |row| {
+        uuid(row, 0)
+    })
+}
+
 /// The shared library, if one exists.
 pub fn shared(conn: &Connection) -> rusqlite::Result<Option<Uuid>> {
     conn.query_row("SELECT id FROM libraries WHERE kind = 'shared'", [], |row| uuid(row, 0)).optional()
