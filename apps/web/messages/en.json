@@ -426,7 +426,6 @@
   "upload_cancel_all": "Cancel all",
   "upload_drop_title": "Drop to upload",
   "upload_drop_description": "Photos and videos go into your library, or the shared one if your rules say so.",
-  "upload_folders_skipped": "Folders aren't uploaded. Open the folder and drop its files instead.",
   "video_preparing": "Preparing video…",
   "viewer_live": "Live",
   "viewer_live_play": "Play the Live Photo",
@@ -773,5 +772,19 @@
   "trash_confirm_stacks": "Stacks go to the trash with all their photos.",
   "timeline_select_month": "Select all of {month}",
   "timeline_deselect_month": "Deselect all of {month}",
-  "timeline_scrubber": "Jump to a month"
+  "timeline_scrubber": "Jump to a month",
+  "upload_choose_files": "Choose files…",
+  "upload_choose_folder": "Choose a folder…",
+  "upload_folder_empty": "The folder holds no photos or videos.",
+  "upload_folder_skipped": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Left out {shown} file that is no photo or video.",
+        "category=*": "Left out {shown} files that are no photos or videos."
+      }
+    }
+  ],
+  "upload_folder_unreadable": "The folder couldn't be read. Check that you may open it and try again."
 }

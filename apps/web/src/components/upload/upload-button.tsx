@@ -1,35 +1,62 @@
-import { UploadIcon } from 'lucide-react'
+import { FilesIcon, FolderUpIcon, UploadIcon } from 'lucide-react'
 import { useRef } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { uploads } from '@/lib/upload'
+import { ACCEPTED_FILES, mediaOf } from '@/lib/upload/dropped'
 import { m } from '@/paraglide/messages'
 
-/** Browsers leave HEIC and RAW files out of `image/*` on some systems, so their extensions are named too. */
-const ACCEPTED_FILES = 'image/*,video/*,.heic,.heif,.avif,.dng,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2'
+import { addFolderFiles } from './add-folder-files'
 
-/** Opens the system's file picker and queues what the user picks. */
+/** Opens the system's picker for files or a folder and queues what the user picks. */
 export function UploadButton() {
-  const input = useRef<HTMLInputElement>(null)
+  const files = useRef<HTMLInputElement>(null)
+  const folder = useRef<HTMLInputElement>(null)
   return (
     <>
-      <Button
-        variant="ghost"
-        className="rounded-full max-sm:size-10 max-sm:px-0"
-        onClick={() => input.current?.click()}
-      >
-        <UploadIcon aria-hidden />
-        <span className="max-sm:sr-only">{m.upload_add()}</span>
-      </Button>
-      {/* The file picker can be opened only through a file input; it stays hidden behind the button. */}
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="ghost" className="rounded-full max-sm:size-10 max-sm:px-0" />}>
+          <UploadIcon aria-hidden />
+          <span className="max-sm:sr-only">{m.upload_add()}</span>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-auto">
+          <DropdownMenuItem onClick={() => files.current?.click()}>
+            <FilesIcon />
+            {m.upload_choose_files()}
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => folder.current?.click()}>
+            <FolderUpIcon />
+            {m.upload_choose_folder()}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {/* The pickers can be opened only through file inputs; they stay hidden behind the menu. */}
       <input
-        ref={input}
+        ref={files}
         type="file"
         multiple
         accept={ACCEPTED_FILES}
         hidden
         onChange={(event) => {
           uploads.add(event.currentTarget.files ?? [])
+          event.currentTarget.value = ''
+        }}
+      />
+      <input
+        ref={(input) => {
+          if (input) input.webkitdirectory = true
+          folder.current = input
+        }}
+        type="file"
+        multiple
+        hidden
+        onChange={(event) => {
+          const picked = Array.from(event.currentTarget.files ?? [], (file) => ({
+            file,
+            path: file.webkitRelativePath,
+          }))
+          addFolderFiles(mediaOf(picked))
           event.currentTarget.value = ''
         }}
       />

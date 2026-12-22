@@ -3,8 +3,10 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import { uploads } from '@/lib/upload'
-import { droppedFiles } from '@/lib/upload/dropped'
+import { dropped, readFolders } from '@/lib/upload/dropped'
 import { m } from '@/paraglide/messages'
+
+import { addFolderFiles } from './add-folder-files'
 
 const carriesFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') === true
 
@@ -35,9 +37,9 @@ export function FileDropZone() {
       event.preventDefault()
       depth = 0
       setDragging(false)
-      const { files, folders } = droppedFiles(event.dataTransfer.items)
-      if (folders > 0) toast(m.upload_folders_skipped())
+      const { files, folders } = dropped(event.dataTransfer.items)
       uploads.add(files)
+      if (folders.length > 0) readFolders(folders).then(addFolderFiles, () => toast.error(m.upload_folder_unreadable()))
     }
     window.addEventListener('dragenter', enter)
     window.addEventListener('dragover', over)

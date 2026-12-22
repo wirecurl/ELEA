@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { formatBytes } from '@/lib/format'
 import { uploads } from '@/lib/upload'
-import { droppedFiles } from '@/lib/upload/dropped'
 import { m } from '@/paraglide/messages'
 import { json, mockApi } from '@/test/api'
 import { me, renderApp } from '@/test/app'
@@ -100,6 +99,38 @@ describe('uploading from the Photos page', () => {
     expect(within(panel).getByText('c.jpg')).toBeTruthy()
   })
 
+  it('uploads the photos and videos of a picked folder and says what it left out', async () => {
+    photosApi()
+    stubUploads({
+      'a.jpg': { status: 201, body: { assetId: 'A', outcome: 'created' } },
+      'b.mov': { status: 201, body: { assetId: 'B', outcome: 'created' } },
+    })
+    const { user } = renderApp('/')
+    await user.click(await screen.findByRole('button', { name: m.upload_add() }))
+    const inputs = document.querySelectorAll('input[type="file"]')
+    const folder = inputs[1]
+    if (!(folder instanceof HTMLInputElement)) throw new Error('no folder input')
+    expect(folder.webkitdirectory).toBe(true)
+    const choose = vi.spyOn(folder, 'click')
+    await user.click(await screen.findByRole('menuitem', { name: m.upload_choose_folder() }))
+    expect(choose).toHaveBeenCalled()
+
+    const inFolder = (file: File, path: string) => Object.defineProperty(file, 'webkitRelativePath', { value: path })
+    await user.upload(folder, [
+      inFolder(photo('a.jpg'), 'trip/a.jpg'),
+      inFolder(new File([new Uint8Array(8)], 'b.mov', { type: 'video/quicktime' }), 'trip/beach/b.mov'),
+      inFolder(new File(['x'], 'notes.txt', { type: 'text/plain' }), 'trip/notes.txt'),
+      inFolder(new File(['x'], '.DS_Store'), 'trip/.DS_Store'),
+    ])
+
+    expect(await screen.findByText(m.upload_folder_skipped({ count: 1, shown: '1' }))).toBeTruthy()
+    const panel = await screen.findByRole('dialog')
+    await waitFor(() => expect(within(panel).getAllByText(m.upload_added())).toHaveLength(2))
+    expect(within(panel).getByText('a.jpg')).toBeTruthy()
+    expect(within(panel).getByText('b.mov')).toBeTruthy()
+    expect(within(panel).queryByText('notes.txt')).toBeNull()
+  })
+
   it('shows a running upload with its progress and asks before the tab closes', async () => {
     photosApi()
     stubUploads({})
@@ -140,26 +171,53 @@ describe('uploading from the Photos page', () => {
     expect(screen.queryByText(m.upload_drop_title())).toBeNull()
   })
 
+  it('uploads dropped files and the photos in dropped folders', async () => {
+    photosApi()
+    stubUploads({
+      'a.jpg': { status: 201, body: { assetId: 'A', outcome: 'created' } },
+      'b.jpg': { status: 201, body: { assetId: 'B', outcome: 'created' } },
+    })
+    renderApp('/')
+    await screen.findByRole('button', { name: m.upload_add() })
+    const entry = (path: string, file: File) => ({
+      name: file.name,
+      fullPath: path,
+      isFile: true,
+      isDirectory: false,
+      file: (found: (file: File) => void) => found(file),
+    })
+    const folder = {
+      name: 'trip',
+      fullPath: '/trip',
+      isFile: false,
+      isDirectory: true,
+      createReader: () => {
+        let read = false
+        return {
+          readEntries: (found: (entries: unknown[]) => void) => {
+            found(read ? [] : [entry('/trip/b.jpg', photo('b.jpg'))])
+            read = true
+          },
+        }
+      },
+    }
+    const items = [
+      { kind: 'file', getAsFile: () => photo('a.jpg'), webkitGetAsEntry: () => null },
+      { kind: 'file', getAsFile: () => null, webkitGetAsEntry: () => folder },
+    ]
+
+    fireEvent.drop(window, { dataTransfer: { types: ['Files'], items } })
+
+    const panel = await screen.findByRole('dialog')
+    await waitFor(() => expect(within(panel).getAllByText(m.upload_added())).toHaveLength(2))
+    expect(within(panel).getByText('a.jpg')).toBeTruthy()
+    expect(within(panel).getByText('b.jpg')).toBeTruthy()
+  })
+
   it('offers no upload button on pages that take none', async () => {
     photosApi()
     renderApp('/account')
     await screen.findByRole('heading', { name: m.nav_account() })
     expect(screen.queryByRole('button', { name: m.upload_add() })).toBeNull()
-  })
-})
-
-describe('droppedFiles', () => {
-  const item = (file: File | null, isDirectory = false, kind = 'file') => ({
-    kind,
-    getAsFile: () => file,
-    webkitGetAsEntry: () => ({ isDirectory }),
-  })
-
-  it('takes the files and counts the folders, which it leaves out', () => {
-    const a = photo('a.jpg')
-    expect(droppedFiles([item(a), item(photo('folder'), true), item(null, false, 'string'), item(null)])).toEqual({
-      files: [a],
-      folders: 1,
-    })
   })
 })
