@@ -181,7 +181,7 @@ private fun Years(
         Modifier
             .fillMaxHeight()
             .graphicsLayer { this.alpha = alpha.value }
-            .padding(end = 24.dp)
+            .padding(end = 14.dp)
             .clearAndSetSemantics {},
     ) {
         marks.forEach { mark ->
@@ -233,7 +233,7 @@ private fun Tick(
     }
     Box(Modifier.offset { IntOffset(0, (state.progress * track).roundToInt()) }, Alignment.CenterEnd) {
         // Beside the finger, not under it.
-        val end by animateDpAsState(if (dragging) 72.dp else 27.dp, Motion.control())
+        val end by animateDpAsState(if (dragging) 64.dp else 17.dp, Motion.control())
         val width by animateDpAsState(if (dragging) 5.dp else 3.dp, Motion.control())
         Text(
             title,
@@ -272,7 +272,7 @@ private fun Tick(
                         true
                     }
                 }.wrapContentSize(Alignment.CenterEnd)
-                .padding(end = 16.dp),
+                .padding(end = 6.dp),
         ) {
             Spacer(Modifier.size(width, 22.dp).background(colours.onBackground, CircleShape))
         }
