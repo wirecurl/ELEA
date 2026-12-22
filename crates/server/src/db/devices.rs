@@ -79,6 +79,15 @@ pub fn revoke(conn: &Connection, id: Uuid, owner: Option<Uuid>, now: i64) -> rus
     Ok(changed > 0)
 }
 
+/// Revokes every device of `user`.
+pub fn revoke_all(conn: &Connection, user: Uuid, now: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE devices SET revoked_at = ?1 WHERE user_id = ?2 AND revoked_at IS NULL",
+        (now, user.to_string()),
+    )?;
+    Ok(())
+}
+
 fn platform_name(platform: DevicePlatform) -> &'static str {
     match platform {
         DevicePlatform::Ios => "ios",

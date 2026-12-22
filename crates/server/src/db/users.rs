@@ -1,8 +1,8 @@
-use elea_protocol::Me;
-use rusqlite::{Connection, OptionalExtension};
+use elea_protocol::{Me, User};
+use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
-use super::{next_seq, uuid};
+use super::{next_seq, time, uuid};
 use crate::error::Error;
 
 /// Whether any account exists; a server without one still needs its first admin.
@@ -87,4 +87,42 @@ pub fn me(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<Me>> {
         },
     )
     .optional()
+}
+
+const USER_COLUMNS: &str = "id, username, name, is_admin, disabled_at IS NOT NULL, created_at";
+
+fn user(row: &Row<'_>) -> rusqlite::Result<User> {
+    Ok(User {
+        id: uuid(row, 0)?,
+        username: row.get(1)?,
+        name: row.get(2)?,
+        is_admin: row.get(3)?,
+        disabled: row.get(4)?,
+        created_at: time(row, 5)?,
+    })
+}
+
+/// Every account, oldest first.
+pub fn list(conn: &Connection) -> rusqlite::Result<Vec<User>> {
+    let mut statement = conn.prepare(&format!("SELECT {USER_COLUMNS} FROM users ORDER BY id"))?;
+    statement.query_map([], user)?.collect()
+}
+
+pub fn get(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<User>> {
+    conn.query_row(&format!("SELECT {USER_COLUMNS} FROM users WHERE id = ?1"), [id.to_string()], user).optional()
+}
+
+/// How many enabled admins there are.
+pub fn active_admins(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row("SELECT count(*) FROM users WHERE is_admin = 1 AND disabled_at IS NULL", [], |row| row.get(0))
+}
+
+/// Sets the admin flag and the disabled state; a disabled account keeps the time it was first disabled.
+pub fn set_access(conn: &Connection, id: Uuid, is_admin: bool, disabled: bool, now: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE users SET is_admin = ?1, \
+         disabled_at = CASE WHEN ?2 THEN coalesce(disabled_at, ?3) END, seq = ?4 WHERE id = ?5",
+        (is_admin, disabled, now, next_seq(conn)?, id.to_string()),
+    )?;
+    Ok(())
 }
