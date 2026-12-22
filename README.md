@@ -53,8 +53,8 @@ volumes:
   derived:
 ```
 
-- `/data` holds the originals, the database and its snapshots: back it up. `/derived` holds thumbnails and
-  transcodes and can be deleted.
+- `/data` holds the originals, the database and its snapshots: back it up as described in
+  [docs/backup.md](docs/backup.md). `/derived` holds thumbnails and transcodes and can be deleted.
 - The server runs as UID and GID 10001. A host directory mounted instead of a volume must be writable for it.
 - Elea is made to run in 4 GB of memory; `mem_limit` (or `docker run --memory 4g`) holds it to that.
 - The port is published on localhost only; put TLS in front, with a reverse proxy or Tailscale.
@@ -97,6 +97,8 @@ elea-server verify               # checks every original against its SHA-256 and
 elea-server restore <snapshot>   # restores a snapshot into an empty data directory; the server must be stopped
 elea-server export --library personal:anna /mnt/export   # a readable copy in folders by year and month
 ```
+
+Backups, and restoring from them: [docs/backup.md](docs/backup.md).
 
 ## Licence
 
