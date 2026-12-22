@@ -1,0 +1,113 @@
+/**
+ * The zoom and pan the comparison of duplicates shares between its panes. A view is relative to the photo, not to a
+ * pane: how many times larger than fitting it is shown, and which point of it (0 to 1 across and down) is at the
+ * centre. Two copies of a photo at different resolutions or with slightly different aspect ratios thereby show the
+ * same spot.
+ */
+export interface View {
+  scale: number
+  x: number
+  y: number
+}
+
+/** A pane in CSS pixels and the aspect ratio (width / height) of the photo it shows. */
+export interface Frame {
+  width: number
+  height: number
+  aspect: number
+}
+
+export const FIT: View = { scale: 1, x: 0.5, y: 0.5 }
+
+/** The most a photo is enlarged beyond fitting: an 8000 pixel wide photo still shows each pixel as a few. */
+export const MAX_SCALE = 32
+
+/** How much one press of a zoom key enlarges or shrinks. */
+export const STEP = 2
+
+/** The photo's size when it fits the pane. */
+export function fitted(frame: Frame): { width: number; height: number } {
+  if (frame.width <= 0 || frame.height <= 0 || !(frame.aspect > 0)) return { width: 0, height: 0 }
+  return frame.width / frame.height > frame.aspect
+    ? { width: frame.height * frame.aspect, height: frame.height }
+    : { width: frame.width, height: frame.width / frame.aspect }
+}
+
+/** Keeps the scale between fitting and {@link MAX_SCALE} and the photo's edges outside the pane once it is larger. */
+export function clamp(view: View, frame: Frame): View {
+  const scale = Math.min(MAX_SCALE, Math.max(1, Number.isFinite(view.scale) ? view.scale : 1))
+  const size = fitted(frame)
+  const axis = (centre: number, shown: number, pane: number) => {
+    if (shown <= pane || shown === 0) return 0.5
+    const half = pane / shown / 2
+    return Math.min(1 - half, Math.max(half, Number.isFinite(centre) ? centre : 0.5))
+  }
+  return {
+    scale,
+    x: axis(view.x, size.width * scale, frame.width),
+    y: axis(view.y, size.height * scale, frame.height),
+  }
+}
+
+/** Where the photo sits in the pane, in CSS pixels from its top left corner. */
+export function placement(view: View, frame: Frame): { left: number; top: number; width: number; height: number } {
+  const size = fitted(frame)
+  const width = size.width * view.scale
+  const height = size.height * view.scale
+  return { left: frame.width / 2 - view.x * width, top: frame.height / 2 - view.y * height, width, height }
+}
+
+/** Scales by `factor` around `point` in the pane, which keeps the spot of the photo under it. */
+export function zoomAt(view: View, frame: Frame, factor: number, point: { x: number; y: number }): View {
+  const size = fitted(frame)
+  if (size.width === 0 || !(factor > 0)) return view
+  const scale = Math.min(MAX_SCALE, Math.max(1, view.scale * factor))
+  const offsetX = point.x - frame.width / 2
+  const offsetY = point.y - frame.height / 2
+  const spotX = view.x + offsetX / (size.width * view.scale)
+  const spotY = view.y + offsetY / (size.height * view.scale)
+  return clamp({ scale, x: spotX - offsetX / (size.width * scale), y: spotY - offsetY / (size.height * scale) }, frame)
+}
+
+/** Scales by `factor` around the pane's centre, as the zoom keys do. */
+export const zoomBy = (view: View, frame: Frame, factor: number) =>
+  zoomAt(view, frame, factor, { x: frame.width / 2, y: frame.height / 2 })
+
+/** Moves the photo by the pointer's movement in CSS pixels. */
+export function pan(view: View, frame: Frame, dx: number, dy: number): View {
+  const size = fitted(frame)
+  if (size.width === 0) return view
+  return clamp(
+    { ...view, x: view.x - dx / (size.width * view.scale), y: view.y - dy / (size.height * view.scale) },
+    frame,
+  )
+}
+
+/** The scale at which one pixel of a photo `pixels` wide covers one pixel of the screen. */
+export function actualScale(frame: Frame, pixels: number, devicePixelRatio: number): number {
+  const size = fitted(frame)
+  return size.width > 0 && pixels > 0 ? pixels / (size.width * devicePixelRatio) : 1
+}
+
+/** The largest side of the preview the server renders. */
+const PREVIEW_SIZE = 2048
+
+/** How many pixels wide the preview of a photo `width` by `height` is: it fits {@link PREVIEW_SIZE}, never enlarged. */
+export function previewWidth(width: number, height: number): number {
+  const largest = Math.max(width, height)
+  return largest <= PREVIEW_SIZE ? width : Math.round((width * PREVIEW_SIZE) / largest)
+}
+
+/**
+ * Whether the pane shows more screen pixels across than the preview has, so only the original shows the detail;
+ * the original must be larger than the preview for that to help.
+ */
+export function needsOriginal(
+  view: View,
+  frame: Frame,
+  original: { width: number; height: number },
+  devicePixelRatio: number,
+): boolean {
+  const preview = previewWidth(original.width, original.height)
+  return original.width > preview && fitted(frame).width * view.scale * devicePixelRatio > preview
+}

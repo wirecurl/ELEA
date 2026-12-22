@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { DuplicateAsset, DuplicateGroup, DuplicatePage } from '@/lib/api/schema.gen'
+import { facts } from '@/lib/duplicates/facts'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
@@ -57,7 +58,11 @@ const similar: DuplicateGroup = {
 }
 const page = (groups: DuplicateGroup[], hasMore = false): DuplicatePage => ({ groups, hasMore, trashDays: 30 })
 
-async function openDuplicates(groups: DuplicateGroup[], handlers: Parameters<typeof mockApi>[0] = {}) {
+async function openDuplicates(
+  groups: DuplicateGroup[],
+  handlers: Parameters<typeof mockApi>[0] = {},
+  path = '/duplicates',
+) {
   let current = page(groups)
   const calls = mockApi({
     ...shellApi(),
@@ -66,9 +71,9 @@ async function openDuplicates(groups: DuplicateGroup[], handlers: Parameters<typ
     'GET /api/duplicates': () => json(200, current),
     ...handlers,
   })
-  const rendered = renderApp('/duplicates')
-  const resolve = () => {
-    current = page([])
+  const rendered = renderApp(path)
+  const resolve = (left: DuplicateGroup[] = []) => {
+    current = page(left)
   }
   return { calls, resolve, ...rendered }
 }
@@ -220,5 +225,152 @@ describe('duplicates', () => {
     expect(await screen.findByText(m.error_duplicates_changed())).toBeTruthy()
     const loads = () => rendered.calls.filter((call) => call.path === '/api/duplicates').length
     await waitFor(() => expect(loads()).toBe(2), { timeout: 2000 })
+  })
+})
+
+describe('comparison', () => {
+  const second: DuplicateGroup = {
+    ...similar,
+    id: '01890a5d-ac96-774b-bcce-b30209900102',
+    assets: [asset('6', { size: 400_000 }), asset('7')],
+    keepReason: 'largerFile',
+  }
+  const title = m.duplicates_similar_photo({ count: 2 })
+  const pane = (number: number, format: string, ...states: string[]) =>
+    [m.duplicates_asset_number({ number }), format, ...states].join(', ')
+  const differing = (label: string) => new RegExp(`^${label}\\s*, ${m.duplicates_facts_differs()}$`)
+  const open = async (rendered: Awaited<ReturnType<typeof openDuplicates>>, index = 0) => {
+    const [card] = (await screen.findAllByRole('region', { name: title })).slice(index)
+    await rendered.user.click(within(card as HTMLElement).getByRole('button', { name: m.duplicates_compare() }))
+    return screen.findByRole('dialog', { name: title })
+  }
+
+  it('lines up the fields that differ and marks the one the suggestion rests on', async () => {
+    const rendered = await openDuplicates([similar])
+    const dialog = await open(rendered)
+
+    expect(
+      within(dialog).getByRole('region', {
+        name: pane(1, 'HEIC', m.duplicates_keeping(), m.duplicates_suggested_short()),
+      }),
+    ).toBeTruthy()
+    expect(within(dialog).getByRole('region', { name: pane(2, 'JPEG') })).toBeTruthy()
+    const format = within(dialog).getByRole('rowheader', {
+      name: differing(m.duplicates_fact_format()),
+    }).parentElement
+    expect(format?.textContent).toContain('HEIC')
+    expect(format?.textContent).toContain('JPEG')
+    const dimensions = within(dialog).getByRole('rowheader', {
+      name: differing(m.duplicates_fact_dimensions()),
+    }).parentElement
+    expect(dimensions?.textContent).toContain(m.duplicates_preferred({ reason: m.duplicates_reason_more_pixels() }))
+    expect(within(dialog).queryByRole('rowheader', { name: m.duplicates_fact_library() })).toBeNull()
+
+    const same = facts([heic, jpeg], 'morePixels', { libraryName: () => m.library_personal() }).filter(
+      (fact) => !fact.differs && !fact.deciding,
+    ).length
+    await rendered.user.click(
+      within(dialog).getByRole('button', { name: m.duplicates_facts_show_same({ count: same }) }),
+    )
+    expect(within(dialog).getByRole('rowheader', { name: m.duplicates_fact_library() })).toBeTruthy()
+  })
+
+  it('opens the group the address names and closes back to the list', async () => {
+    const rendered = await openDuplicates([similar], {}, `/duplicates?group=${similar.id}`)
+
+    const dialog = await screen.findByRole('dialog', { name: title })
+    expect(within(dialog).getByText(m.duplicates_position({ index: 1, count: 1 }))).toBeTruthy()
+    await rendered.user.keyboard('{Escape}')
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(rendered.router.state.location.search).toEqual({})
+  })
+
+  it('closes when the address names a group that is not in the list', async () => {
+    const rendered = await openDuplicates([similar], {}, '/duplicates?group=01890a5d-ac96-774b-bcce-b302099009ff')
+
+    expect(await group(title)).toBeTruthy()
+    await waitFor(() => expect(rendered.router.state.location.search).toEqual({}))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('keeps, flips and steps to the next group with the keyboard', async () => {
+    const rendered = await openDuplicates([similar, second])
+    const dialog = await open(rendered)
+
+    await rendered.user.keyboard('2')
+    expect(within(dialog).getByRole('region', { name: pane(2, 'JPEG', m.duplicates_keeping()) })).toBeTruthy()
+    expect(within(dialog).getByRole('region', { name: pane(1, 'HEIC', m.duplicates_suggested_short()) })).toBeTruthy()
+
+    await rendered.user.keyboard('f')
+    const flipped = () =>
+      within(dialog)
+        .getAllByRole('region', { hidden: true })
+        .filter((section) => section.matches('section'))
+        .map((section) => section.hasAttribute('inert'))
+    expect(flipped()).toEqual([false, true])
+    await rendered.user.keyboard(' ')
+    expect(flipped()).toEqual([true, false])
+    await rendered.user.keyboard('f')
+    expect(flipped()).toEqual([false, false])
+
+    await rendered.user.keyboard('{ArrowRight}')
+    const next = await screen.findByRole('dialog', { name: title })
+    expect(await within(next).findByText(m.duplicates_position({ index: 2, count: 2 }))).toBeTruthy()
+    expect(rendered.router.state.location.search).toEqual({ group: second.id })
+    await rendered.user.keyboard('{ArrowRight}')
+    expect(rendered.router.state.location.search).toEqual({ group: second.id })
+  })
+
+  it('merges with M, tells how long the others stay in the trash and opens the next group', async () => {
+    const rendered = await openDuplicates([similar, second], {
+      'POST /api/commands': () => {
+        rendered.resolve([second])
+        return json(200, { id: 'x', appliedAt: '2026-12-22T10:00:00Z' })
+      },
+    })
+    await open(rendered)
+
+    await rendered.user.keyboard('m')
+
+    expect(await screen.findByText(m.duplicates_merged())).toBeTruthy()
+    expect(screen.getByText(m.duplicates_merged_note({ days: 30 }))).toBeTruthy()
+    expect(commands(rendered.calls)).toEqual([
+      { type: 'mergeDuplicates', groupId: similar.id, assetIds: [heic.id, jpeg.id], keepAssetId: heic.id },
+    ])
+    await waitFor(() => expect(rendered.router.state.location.search).toEqual({ group: second.id }))
+    const next = await screen.findByRole('dialog', { name: title })
+    expect(await within(next).findByText(m.duplicates_position({ index: 1, count: 1 }))).toBeTruthy()
+  })
+
+  it('does not merge with M before the differing caption is chosen', async () => {
+    const other = asset('3', { caption: 'Sea' })
+    const conflicting = { ...similar, assets: [heic, jpeg, other], captionChoices: [jpeg.id, other.id] }
+    const rendered = await openDuplicates([conflicting])
+    const card = await group(m.duplicates_similar_photo({ count: 3 }))
+    await rendered.user.click(within(card).getByRole('button', { name: m.duplicates_compare() }))
+    const dialog = await screen.findByRole('dialog', { name: m.duplicates_similar_photo({ count: 3 }) })
+
+    await rendered.user.keyboard('m')
+
+    expect(within(dialog).getByRole('button', { name: m.duplicates_merge() }).hasAttribute('disabled')).toBe(true)
+    expect(await screen.findAllByText(m.duplicates_choose_caption())).not.toHaveLength(0)
+    expect(commands(rendered.calls)).toEqual([])
+  })
+
+  it('dismisses with D and closes after the last group', async () => {
+    const rendered = await openDuplicates([similar], {
+      [`POST /api/duplicates/${similar.id}/dismiss`]: () => {
+        rendered.resolve()
+        return empty()
+      },
+    })
+    await open(rendered)
+
+    await rendered.user.keyboard('d')
+
+    expect(await screen.findByText(m.duplicates_dismissed())).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(await screen.findByText(m.duplicates_empty_title())).toBeTruthy()
   })
 })
