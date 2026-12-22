@@ -1,0 +1,416 @@
+package elea.backup
+
+import elea.core.ApiException
+import elea.core.ServerInfo
+import elea.core.SessionState
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
+import java.io.IOException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/** The file on its way right now. */
+public data class Transfer(
+    val key: MediaKey,
+    val kind: MediaKind,
+    val name: String,
+    val sent: Long,
+    val size: Long,
+)
+
+/** Uploads what is left, one file after the other, until nothing is or something holds it. */
+internal class Engine(
+    private val record: Record,
+    private val index: MediaIndex,
+    private val scanner: Scanner,
+    private val session: Flow<SessionState>,
+    private val settings: StateFlow<BackupSettings>,
+    private val device: Flow<DeviceState>,
+    private val now: () -> Long,
+    private val mayReach: suspend (HttpUrl) -> Boolean,
+    private val partSize: Long = Uploader.PART_SIZE,
+    private val sleep: suspend (Duration) -> Unit = ::delay,
+) {
+    private val current = MutableStateFlow<Transfer?>(null)
+    val transfer: StateFlow<Transfer?> = current.asStateFlow()
+    private val busy = MutableStateFlow(false)
+    val running: StateFlow<Boolean> = busy.asStateFlow()
+    private val dealtWith = MutableStateFlow(0)
+
+    /** Files the current run, or the last one, found on the server or brought there. */
+    val done: StateFlow<Int> = dealtWith.asStateFlow()
+
+    /** Works through the queue and returns what it waits for now, null when all is backed up or refused. */
+    suspend fun run(): Waiting? {
+        if (!settings.value.on) return null
+        val account = session.first() as? SessionState.SignedIn ?: return ended(Waiting.SIGNED_OUT)
+        // The record has yet to be handed over to a new sign-in.
+        if (record.device != account.device.id) return Waiting.TURN
+        val access = index.access()
+        settings.value.missing(access)?.let { return ended(it) }
+        if (record.lastRun.quietMillis > now()) return Waiting.SERVER
+        if (!mayReach(account.api.server)) return ended(Waiting.LOCAL_NETWORK)
+        if (access.locations) record.redoStripped()
+        dealtWith.value = 0
+        busy.value = true
+        return try {
+            Run(account, access).drain()
+        } catch (e: ServerAway) {
+            away(e.retryAfter)
+        } catch (_: SignedOut) {
+            ended(Waiting.SIGNED_OUT)
+        } finally {
+            current.value = null
+            busy.value = false
+        }
+    }
+
+    private fun ended(waiting: Waiting?): Waiting? {
+        val last = record.lastRun
+        val ended = now()
+        val succeeded = if (waiting == null) ended else last.succeededMillis
+        record.lastRun = LastRun(ended, succeeded)
+        return waiting
+    }
+
+    private fun away(retryAfter: Duration?): Waiting {
+        val last = record.lastRun
+        val failures = last.failures + 1
+        val quiet = retryAfter ?: Duration.ZERO
+        val pause = maxOf(quiet, RUN_PAUSES[minOf(failures, RUN_PAUSES.size) - 1])
+        val ended = now()
+        record.lastRun =
+            last.copy(
+                endedMillis = ended,
+                failures = failures,
+                retryMillis = ended + pause.inWholeMilliseconds,
+                quietMillis = ended + quiet.inWholeMilliseconds,
+            )
+        return Waiting.SERVER
+    }
+
+    /** The server does not answer, or wants to be left alone for a while. */
+    private class ServerAway(
+        val retryAfter: Duration? = null,
+    ) : Exception()
+
+    private class SignedOut : Exception()
+
+    private class Checked(
+        val sha256: String,
+        val found: Found?,
+    )
+
+    private inner class Run(
+        private val account: SessionState.SignedIn,
+        private val access: MediaAccess,
+    ) {
+        private val uploader = Uploader(account.api, partSize)
+        private val checked = mutableMapOf<Long, Checked>()
+
+        /** Files in a row the server failed on while it was there. */
+        private var stumbles = 0
+
+        suspend fun drain(): Waiting? {
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                if (!settings.value.on) return ended(null)
+                if (!signedIn(session.first())) return ended(Waiting.TURN)
+                scanner.scan(settings.value)
+                val left = record.left()
+                if (left.all == 0) return ended(null)
+                val state = device.first()
+                val holds =
+                    MediaKind.entries.filter { left.of(it) > 0 }.associateWith { settings.value.hold(state, it) }
+                val allowed = holds.filterValues { it == null }.keys
+                if (allowed.isEmpty()) return ended(holds.values.first())
+                val row = record.next(allowed, 1).firstOrNull()
+                when {
+                    row != null -> whileAllowed(row.kind) { handle(row, allowed) }
+                    !rested(allowed) -> return ended(Waiting.SERVER)
+                }
+            }
+        }
+
+        private fun signedIn(state: SessionState) = (state as? SessionState.SignedIn)?.device?.id == account.device.id
+
+        /** Sits out a short rest that all the files left are taking. */
+        private suspend fun rested(kinds: Set<MediaKind>): Boolean {
+            val rest = (record.nextDueMillis(kinds) ?: return true) - now()
+            if (rest > SHORT_REST.inWholeMilliseconds) return false
+            sleep(rest.milliseconds)
+            return true
+        }
+
+        private suspend fun handle(
+            row: FileRow,
+            kinds: Set<MediaKind>,
+        ) {
+            val known = checked[row.rowId]
+            if (row.sha256 == null || known?.sha256 != row.sha256) {
+                check(kinds)
+            } else {
+                upload(row, row.sha256, known.found)
+            }
+        }
+
+        /** Hashes the next files and asks the server about them together, few enough that the first need not wait long. */
+        private suspend fun check(kinds: Set<MediaKind>) {
+            val batch = mutableListOf<FileRow>()
+            var read = 0L
+            for (row in record.next(kinds, BATCH)) {
+                if (batch.isNotEmpty() && read >= BATCH_BYTES) break
+                val hashed = if (row.sha256 == null) hash(row) ?: continue else row
+                if (row.sha256 == null) read += hashed.bytes
+                batch += hashed
+            }
+            if (batch.isEmpty()) return
+            val items = batch.map { UploadCheckItem(it.localId, it.kind.original, it.sha256.orEmpty()) }
+            val found = asking { uploader.check(items) }
+            batch.zip(found).forEach { (row, found) ->
+                if (found == Found.BYTES) {
+                    record.uploaded(row, assetId = null, stripped = !access.locations)
+                    dealtWith.value++
+                } else {
+                    checked[row.rowId] = Checked(row.sha256.orEmpty(), found)
+                }
+            }
+        }
+
+        private suspend fun hash(row: FileRow): FileRow? {
+            val context = currentCoroutineContext()
+            val started = now()
+            val hashed =
+                try {
+                    index.open(row.key, row.kind, access.locations).use { file ->
+                        file.hashed { context.ensureActive() }
+                    }
+                } catch (_: IOException) {
+                    unreadable(row)
+                    return null
+                }
+            record.hashed(row, hashed, started, access.locations)
+            return row.copy(sha256 = hashed.sha256, bytes = hashed.size)
+        }
+
+        private suspend fun upload(
+            row: FileRow,
+            sha256: String,
+            found: Found?,
+        ) {
+            val file =
+                try {
+                    CheckedFile(index.open(row.key, row.kind, access.locations), row.bytes, sha256)
+                } catch (_: IOException) {
+                    unreadable(row)
+                    return
+                }
+            val assetId =
+                try {
+                    file.use {
+                        uploader.upload(facts(row, found), it, resume(row), { sent -> show(row, sent) }, ::first)
+                    }
+                } catch (e: ApiException) {
+                    failed(row, e)
+                    return
+                }
+            stumbles = 0
+            if (assetId != null) {
+                record.uploaded(row, assetId, stripped = !access.locations)
+                record.lastRun = LastRun(record.lastRun.endedMillis, now())
+                dealtWith.value++
+            }
+        }
+
+        /**
+         * A file whose local id the server knows with other bytes was edited since, unless the bytes it has are only
+         * the ones without the position. Without a known asset an edit must go up as an original: the server shows no
+         * asset that has nothing but an edit.
+         */
+        private fun facts(
+            row: FileRow,
+            found: Found?,
+        ) = FileFacts(
+            role = if (found == Found.KEY && !row.stripped) row.kind.edited else row.kind.original,
+            localId = row.localId,
+            name = row.name,
+            createdMillis = row.createdMillis,
+            cameraPhoto = cameraPhoto(row.folder),
+        )
+
+        private fun resume(row: FileRow) =
+            object : Uploader.Resume {
+                override var uploadId = row.uploadId
+                    set(value) {
+                        field = value
+                        record.begun(row, value)
+                    }
+            }
+
+        private fun show(
+            row: FileRow,
+            sent: Long,
+        ) {
+            current.value = Transfer(row.key, row.kind, row.name, sent, row.bytes)
+        }
+
+        /** Between two parts of a large file: whether it is still the one to go on with. */
+        private suspend fun first(): Boolean {
+            if (!scanner.scan(settings.value)) return true
+            val key = current.value?.key
+            return record
+                .next(MediaKind.entries.toSet(), 1)
+                .firstOrNull()
+                ?.key
+                .let { it == null || it == key }
+        }
+
+        /** A file that is gone leaves the queue; one that cannot be read or keeps changing is tried again later. */
+        private fun unreadable(row: FileRow) {
+            val volume = index.volumes().find { it.name == row.key.volume }
+            if (volume != null && row.key.id !in index.ids(volume, settings.value.folders)) {
+                record.gone(row)
+            } else {
+                record.outdated(row)
+                rest(row)
+            }
+        }
+
+        private fun rest(row: FileRow) =
+            record.defer(row, now() + FILE_PAUSES[minOf(row.attempts, FILE_PAUSES.size - 1)].inWholeMilliseconds)
+
+        private suspend fun failed(
+            row: FileRow,
+            failure: ApiException,
+        ) {
+            when {
+                failure.fileChanged -> {
+                    unreadable(row)
+                }
+
+                failure.lasting -> {
+                    record.failed(row, (failure as? ApiException.Refused)?.code ?: "http_${failure.status}")
+                }
+
+                else -> {
+                    settle(failure)
+                    // The server is there, so it is this file it failed on.
+                    rest(row)
+                    if (++stumbles == MAX_STUMBLES) throw ServerAway()
+                }
+            }
+        }
+
+        /** Asks the server something that is not about a single file. */
+        private suspend fun <T> asking(request: suspend () -> T): T {
+            repeat(MAX_STUMBLES) {
+                try {
+                    return request()
+                } catch (e: ApiException) {
+                    settle(e)
+                }
+            }
+            throw ServerAway()
+        }
+
+        /** Returns once the server is there and lets this device in; after a moment's interruption, it waits for it. */
+        private suspend fun settle(failure: ApiException) {
+            when {
+                // A proxy may answer 401 too, which says nothing about the sign-in.
+                failure is ApiException.Refused && failure.code == "unauthenticated" -> throw SignedOut()
+
+                failure.status == TOO_MANY -> throw ServerAway((failure as? ApiException.Refused)?.retryAfter)
+            }
+            for (pause in SERVER_PAUSES) {
+                if (answers()) return
+                sleep(pause)
+            }
+            if (!answers()) throw ServerAway()
+        }
+
+        private suspend fun answers(): Boolean =
+            try {
+                account.api.get<ServerInfo>("api/server")
+                true
+            } catch (_: ApiException) {
+                false
+            }
+
+        /**
+         * Runs [block], and gives it up once files of [kind] are no longer to go up as this account. A connection may
+         * outlive the change that forbids it: through a VPN it goes on over mobile data when the Wi-Fi is gone.
+         */
+        private suspend fun whileAllowed(
+            kind: MediaKind,
+            block: suspend () -> Unit,
+        ) = coroutineScope {
+            val work = launch { block() }
+            val guard =
+                launch {
+                    combine(settings, device, session) { settings, device, session ->
+                        !settings.on || settings.hold(device, kind) != null || !signedIn(session)
+                    }.first { it }
+                    work.cancel()
+                }
+            work.join()
+            guard.cancel()
+        }
+    }
+
+    private companion object {
+        const val BATCH = 50
+        const val BATCH_BYTES = 64L * 1024 * 1024
+        const val MAX_STUMBLES = 3
+        const val TOO_MANY = 429
+        val SHORT_REST = 1.minutes
+        val SERVER_PAUSES = listOf(5.seconds, 20.seconds)
+        val FILE_PAUSES = listOf(10.seconds, 1.minutes, 10.minutes, 1.hours, 6.hours)
+        val RUN_PAUSES = listOf(1.minutes, 5.minutes, 15.minutes, 1.hours)
+    }
+}
+
+/** A refusal that sending the same file again would only repeat. */
+internal val ApiException.lasting: Boolean
+    get() =
+        when (this) {
+            is ApiException.Refused -> status in 400..499 && status !in PASSING && code !in PASSING_CODES
+
+            // A proxy with a limit of its own; any other foreign answer means that this is not the server.
+            is ApiException.Unexpected -> status == PAYLOAD_TOO_LARGE
+
+            is ApiException.Unreachable -> false
+        }
+
+private val PASSING = setOf(401, 408, 425, 429)
+private const val PAYLOAD_TOO_LARGE = 413
+
+/** What the resumable upload answers when it was interrupted; asking it where it stands gets it going again. */
+private val PASSING_CODES =
+    setOf("upload_superseded", "upload_not_found", "upload_offset_mismatch", "invalid_request")
+
+internal val MediaKind.original: Role
+    get() =
+        when (this) {
+            MediaKind.PHOTO -> Role.PHOTO
+            MediaKind.VIDEO -> Role.VIDEO
+        }
+
+internal val MediaKind.edited: Role
+    get() =
+        when (this) {
+            MediaKind.PHOTO -> Role.EDITED_PHOTO
+            MediaKind.VIDEO -> Role.EDITED_VIDEO
+        }
