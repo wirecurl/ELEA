@@ -108,6 +108,7 @@ export function ViewerFrame({
         (asset.data?.width && asset.data.height ? asset.data.width / asset.data.height : undefined)
       }
       zoomable={(asset.data?.kind ?? listed?.kind) === 'image'}
+      mediaControls={(asset.data?.kind ?? listed?.kind) === 'video'}
       original={full && { url: originalUrl(assetId, full.resourceId), width: full.width, height: full.height }}
       tileId={gridId}
       ground={ground}

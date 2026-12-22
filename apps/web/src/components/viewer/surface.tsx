@@ -46,6 +46,7 @@ export function ViewerSurface({
   assetId,
   aspect,
   zoomable = false,
+  mediaControls = false,
   original,
   tileId,
   ground,
@@ -67,6 +68,8 @@ export function ViewerSurface({
   aspect?: number
   /** A photo zooms; a video does not. */
   zoomable?: boolean
+  /** The asset has controls of its own at its foot, as a video does, which stay clear of the viewer's there. */
+  mediaControls?: boolean
   /** The photo at its full size, in a format the browser shows, which replaces the preview once zoomed past it. */
   original?: { url: string; width: number; height: number }
   /** The asset the grid shows for it, which the grid brings into view once the viewer closes. */
@@ -107,10 +110,14 @@ export function ViewerSurface({
   const groundLayer = useRef<HTMLDivElement>(null)
   const overlay = useRef<HTMLDivElement>(null)
   const panelLayer = useRef<HTMLDivElement>(null)
+  const actionsSlot = useRef<HTMLDivElement>(null)
+  const footerSlot = useRef<HTMLDivElement>(null)
   const box = useSize(stage, present)
+  const footing = useFooting(stage, actionsSlot, footerSlot, mediaControls && present)
+  const room = box && { width: box.width, height: Math.max(box.height - footing, 0) }
   const loaded = useLoadedAspect(frame, assetId, present)
   const shape = aspect ?? loaded
-  const photoBox = shape && box ? boxOf(placement(FIT, { ...box, aspect: shape })) : undefined
+  const photoBox = shape && room ? boxOf(placement(FIT, { ...room, aspect: shape })) : undefined
   const zoomFrame = zoomable && shape && box ? { ...box, aspect: shape } : undefined
   const zoom = useZoom(stage, present, assetId, zoomFrame)
   const zoomed = zoomFrame && zoomTransform(zoom.view, zoomFrame)
@@ -308,14 +315,13 @@ export function ViewerSurface({
                   {badges}
                 </div>
               )}
-              {actions && (
-                <div
-                  data-viewer-control
-                  className={`${CONTROL} flex justify-self-center [grid-area:actions] sm:justify-self-end`}
-                >
-                  {actions}
-                </div>
-              )}
+              <div
+                ref={actionsSlot}
+                data-viewer-control
+                className={`${CONTROL} flex justify-self-center [grid-area:actions] sm:justify-self-end`}
+              >
+                {actions}
+              </div>
               {info && (
                 <div data-viewer-control className={`${CONTROL} flex [grid-area:info]`}>
                   {info}
@@ -343,11 +349,13 @@ export function ViewerSurface({
                   <ChevronRightIcon />
                 </ToolbarButton>
               </div>
-              {footer && (
-                <div data-viewer-control className={`${CONTROL} flex min-w-0 justify-self-center [grid-area:footer]`}>
-                  {footer}
-                </div>
-              )}
+              <div
+                ref={footerSlot}
+                data-viewer-control
+                className={`${CONTROL} flex min-w-0 justify-self-center [grid-area:footer]`}
+              >
+                {footer}
+              </div>
             </div>
           </div>
           {panel && (
@@ -437,6 +445,38 @@ function useSize(element: RefObject<HTMLElement | null>, present: boolean) {
     return () => observer.disconnect()
   }, [element, present])
   return size
+}
+
+/**
+ * How far up from the foot of `stage` the controls in the `actions` and `footer` slots reach while `clear` asks for
+ * it; on wide screens the actions are at the top, which does not count.
+ */
+function useFooting(
+  stage: RefObject<HTMLElement | null>,
+  actions: RefObject<HTMLElement | null>,
+  footer: RefObject<HTMLElement | null>,
+  clear: boolean,
+) {
+  const [footing, setFooting] = useState(0)
+  useLayoutEffect(() => {
+    const area = stage.current
+    const slots = [actions.current, footer.current].filter((slot) => slot !== null)
+    if (!clear || !area) return
+    const measure = () => {
+      const bounds = area.getBoundingClientRect()
+      const reach = slots
+        .map((slot) => slot.getBoundingClientRect())
+        .filter((rect) => rect.height > 0 && rect.top > bounds.top + bounds.height / 2)
+        .map((rect) => bounds.bottom - rect.top)
+      setFooting(Math.max(0, ...reach))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(area)
+    for (const slot of slots) observer.observe(slot)
+    return () => observer.disconnect()
+  }, [stage, actions, footer, clear])
+  return clear ? footing : 0
 }
 
 /** The proportions of the first image of the asset that loads in `element`, which is there once `present`. */

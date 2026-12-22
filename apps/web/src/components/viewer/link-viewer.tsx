@@ -51,6 +51,7 @@ export function LinkViewer({
       assetId={assetId}
       aspect={asset?.width && asset.height ? asset.width / asset.height : undefined}
       zoomable={asset?.kind === 'image'}
+      mediaControls={asset?.kind === 'video'}
       tileId={assetId}
       ground={ground}
       previous={previous}

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { errorMessage } from '@/lib/api/errors'
@@ -6,7 +6,7 @@ import { ApiError } from '@/lib/api/client'
 import { m } from '@/paraglide/messages'
 import { apiError, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
-import { withWindowLayout } from '@/test/layout'
+import { withResizeObserver, withWindowLayout } from '@/test/layout'
 import { bucket, detail, entry, personal, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
@@ -94,6 +94,27 @@ describe('a video in the viewer', () => {
 
     await waitFor(() => expect(document.querySelector('video')).toBeTruthy())
     expect(calls.filter((call) => call.path.includes('/video'))).toHaveLength(2)
+  })
+
+  it("keeps its own controls at its foot out from under the viewer's", async () => {
+    withWindowLayout()
+    const resized = withResizeObserver()
+    let actionsHeight = 0
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      return this.classList.contains('[grid-area:actions]')
+        ? DOMRect.fromRect({ x: 400, y: 788 - actionsHeight, width: 200, height: actionsHeight })
+        : DOMRect.fromRect({ width: 1000, height: 800 })
+    })
+    mediaApi({ [video('v')]: () => new Response('x', { status: 206 }) })
+    renderApp('/photos/v')
+    const viewer = await screen.findByRole('dialog')
+    const frame = () => viewer.querySelector<HTMLElement>('[data-viewer-stage] > div > div')
+    const top = () => Number.parseFloat(frame()?.style.top ?? '')
+    await waitFor(() => expect(top()).toBeCloseTo((800 - 1000 / 1.5) / 2))
+
+    actionsHeight = 60
+    act(resized)
+    expect(top()).toBeCloseTo((728 - 1000 / 1.5) / 2)
   })
 
   it('leaves the arrow keys to a focused video, and moves on with them otherwise', async () => {
