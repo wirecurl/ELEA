@@ -28,6 +28,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.Request
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
@@ -66,6 +67,7 @@ public data class SyncStatus(
  */
 public class Library private constructor(
     private val database: Database,
+    private val media: MediaCache,
     private val api: ApiClient,
 ) : AutoCloseable {
     private val mirror = Mirror(database)
@@ -98,6 +100,44 @@ public class Library private constructor(
                 // A first sync changes the store many times a second, and a large timeline takes a while to read.
                 delay(maxOf(LEAST_PAUSE, started.elapsedNow() * 2))
             }.flowOn(Dispatchers.IO)
+
+    /**
+     * The file with a rendition of an asset, fetched when the phone does not have it and [fetch] allows; null when
+     * there is none, such as before the server made it. Fails with an [ApiException] when the server cannot be asked.
+     */
+    public suspend fun image(
+        key: Long,
+        rendition: Rendition,
+        fetch: Boolean = true,
+    ): File? =
+        withContext(Dispatchers.IO) {
+            val (id, version) =
+                database.look { connection ->
+                    connection
+                        .query("SELECT id, thumbhash FROM assets WHERE key = ?", key) {
+                            it.getText(0) to versionOf(if (it.isNull(1)) ByteArray(0) else it.getBlob(1))
+                        }.firstOrNull()
+                } ?: return@withContext null
+            media.find(rendition, id, version) ?: if (fetch) fetch(rendition, id, version) else null
+        }
+
+    private suspend fun fetch(
+        rendition: Rendition,
+        id: String,
+        version: Int,
+    ): File? {
+        val request = Request.Builder().url(api.url("api/assets/$id/${rendition.path}")).build()
+        return try {
+            api.exchange(request) { response ->
+                // What a hotel's sign-in page answers must not be kept as the photo.
+                if (response.body.contentType()?.type != "image") throw ApiException.Unexpected(response.code)
+                media.write(rendition, id, version, response.body.source())
+            }
+        } catch (e: ApiException.Refused) {
+            if (e.code == "unauthenticated") report(e)
+            if (e.status == 404) null else throw e
+        }
+    }
 
     /**
      * Changes the assets with these keys: at once in the store, and on the server as soon as it can be reached, in the
@@ -297,32 +337,34 @@ public class Library private constructor(
         private val HEALTHY = 60.seconds
 
         /**
-         * Opens what the phone keeps for the user [userId], in a directory of their own below [files]. No one else
-         * who signs in on this phone ever reads or writes there.
+         * Opens what the phone keeps for the user [userId], in a directory of their own below [files], and below
+         * [cache] what Android may delete. No one else who signs in on this phone ever reads or writes there.
          */
         public suspend fun open(
             files: File,
+            cache: File,
             userId: String,
             api: ApiClient,
         ): Library =
             withContext(Dispatchers.IO) {
                 val directory = directory(files, userId)
                 directory.mkdirs()
-                Library(Database(directory.resolve("library.sqlite")), api)
+                Library(Database(directory.resolve("library.sqlite")), MediaCache(directory(cache, userId)), api)
             }
 
         /** Deletes everything the phone keeps for the user, once nothing has it open any more. */
         public suspend fun delete(
             files: File,
+            cache: File,
             userId: String,
         ) {
-            withContext(Dispatchers.IO) { directory(files, userId).deleteRecursively() }
+            withContext(Dispatchers.IO) { listOf(files, cache).forEach { directory(it, userId).deleteRecursively() } }
         }
 
         /** The id comes from the server and names a directory, so it must be one. */
         private fun directory(
-            files: File,
+            root: File,
             userId: String,
-        ) = files.resolve("libraries").resolve(UUID.fromString(userId).toString())
+        ) = root.resolve("libraries").resolve(UUID.fromString(userId).toString())
     }
 }

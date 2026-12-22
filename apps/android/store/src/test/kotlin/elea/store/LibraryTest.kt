@@ -1,6 +1,7 @@
 package elea.store
 
 import elea.core.ApiClient
+import elea.core.ApiException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,6 +18,7 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -31,6 +33,8 @@ class LibraryTest {
     @get:Rule
     val folder = TemporaryFolder()
 
+    private val cache by lazy { folder.newFolder() }
+
     private val server = MockWebServer()
 
     /** The cursors asked for, in order; null for a sync from the start. */
@@ -42,6 +46,9 @@ class LibraryTest {
 
     @Volatile
     private var events: () -> MockResponse = { answer("event: change\ndata: {\"seq\":1}\n\n") }
+
+    @Volatile
+    private var media: (String) -> MockResponse = { refusal(404, "not_ready") }
 
     @Before
     fun start() {
@@ -60,7 +67,7 @@ class LibraryTest {
                         }
 
                         else -> {
-                            refusal(404, "not_found")
+                            media(request.url.encodedPath)
                         }
                     }
             }
@@ -71,6 +78,8 @@ class LibraryTest {
     fun stop() = server.close()
 
     private fun answer(body: String) = MockResponse.Builder().body(body).build()
+
+    private fun image(content: String) = answer(content).newBuilder().addHeader("Content-Type", "image/jpeg").build()
 
     private fun refusal(
         status: Int,
@@ -86,7 +95,7 @@ class LibraryTest {
         block: suspend (Library) -> Unit,
     ) = runBlocking {
         val api = ApiClient(OkHttpClient(), server.url("/"), "secret")
-        Library.open(folder.root, user, api).use { withTimeout(20.seconds) { block(it) } }
+        Library.open(folder.root, cache, user, api).use { withTimeout(20.seconds) { block(it) } }
     }
 
     private suspend fun Library.count() = timeline(TimelineView.LIBRARY).first().size
@@ -274,6 +283,46 @@ class LibraryTest {
         }
 
     @Test
+    fun `an image is fetched once per version`() =
+        test { library ->
+            sync = { answer(page(assets = listOf(asset(1)))) }
+            library.refresh()
+            val key = library.timeline(TimelineView.LIBRARY).first().key(0)
+            assertNull("the server has not made it", library.image(key, Rendition.THUMBNAIL))
+
+            val paths = CopyOnWriteArrayList<String>()
+            media = { path -> image("image ${paths.size}").also { paths += path } }
+            assertNull(library.image(key, Rendition.THUMBNAIL, fetch = false))
+            repeat(2) { assertEquals("image 0", library.image(key, Rendition.THUMBNAIL)?.readText()) }
+            assertEquals("image 1", library.image(key, Rendition.PREVIEW)?.readText())
+
+            sync = { answer(page(assets = listOf(asset(1, thumbhash = "AQID")))) }
+            library.refresh()
+            assertEquals("image 2", library.image(key, Rendition.THUMBNAIL)?.readText())
+            assertEquals(listOf("thumbnail", "preview", "thumbnail").map { "/api/assets/${id(1)}/$it" }, paths)
+        }
+
+    @Test
+    fun `an image that cannot be had says why`() =
+        test { library ->
+            sync = { answer(page(assets = listOf(asset(1)))) }
+            library.refresh()
+            val key = library.timeline(TimelineView.LIBRARY).first().key(0)
+            assertNull("an asset that left the library", library.image(4711, Rendition.THUMBNAIL))
+
+            media = { refusal(500, "internal") }
+            assertThrows(ApiException.Refused::class.java) { runBlocking { library.image(key, Rendition.THUMBNAIL) } }
+            media = { answer("<html>Sign in to this network</html>") }
+            assertThrows(ApiException.Unexpected::class.java) {
+                runBlocking { library.image(key, Rendition.THUMBNAIL) }
+            }
+            assertFalse(library.status.value.signedOut)
+            media = { refusal(401, "unauthenticated") }
+            assertThrows(ApiException.Refused::class.java) { runBlocking { library.image(key, Rendition.THUMBNAIL) } }
+            assertTrue(library.status.value.signedOut)
+        }
+
+    @Test
     fun `no user ever sees what another one had`() {
         sync = { answer(page(assets = listOf(asset(1)))) }
         test(ME) { it.refresh() }
@@ -286,7 +335,7 @@ class LibraryTest {
         }
         assertEquals("the other one starts without a cursor", listOf(null, null), asked)
 
-        runBlocking { Library.delete(folder.root, other) }
+        runBlocking { Library.delete(folder.root, cache, other) }
         test(ME) { assertEquals(1, it.count()) }
         test(other) { assertEquals(0, it.count()) }
     }

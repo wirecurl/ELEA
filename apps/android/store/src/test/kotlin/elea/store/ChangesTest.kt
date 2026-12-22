@@ -225,6 +225,8 @@ class SendingTest {
     @get:Rule
     val folder = TemporaryFolder()
 
+    private val cache by lazy { folder.newFolder() }
+
     private val server = MockWebServer()
     private val received = CopyOnWriteArrayList<JsonObject>()
 
@@ -254,7 +256,7 @@ class SendingTest {
 
     private fun test(block: suspend (Library) -> Unit) =
         runBlocking {
-            Library.open(folder.root, ME, ApiClient(OkHttpClient(), server.url("/"), "secret")).use {
+            Library.open(folder.root, cache, ME, ApiClient(OkHttpClient(), server.url("/"), "secret")).use {
                 withTimeout(20.seconds) { block(it) }
             }
         }

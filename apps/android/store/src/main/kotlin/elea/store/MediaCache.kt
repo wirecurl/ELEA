@@ -1,0 +1,109 @@
+package elea.store
+
+import okio.BufferedSource
+import okio.buffer
+import okio.sink
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/** What the server makes of an asset to look at. */
+public enum class Rendition(
+    internal val path: String,
+) {
+    /** A JPEG that fits 512 pixels. */
+    THUMBNAIL("thumbnail"),
+
+    /** A JPEG that fits 2048 pixels. */
+    PREVIEW("preview"),
+}
+
+/**
+ * Files the server rendered, kept in [root] up to [limit] bytes. The least recently used go first; a file's time of
+ * modification tells when it was last used. Android may delete them, too.
+ */
+internal class MediaCache(
+    private val root: File,
+    private val limit: Long = LIMIT,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    /** What the files take, known once one was written. */
+    private var used: Long? = null
+
+    /** The file of an asset's rendition in one version, if it is there. */
+    fun find(
+        rendition: Rendition,
+        id: String,
+        version: Int,
+    ): File? {
+        val file = file(rendition, id, version)
+        val modified = file.lastModified()
+        if (modified == 0L) return null
+        // Not on every use, to keep them cheap.
+        if (now() - modified > TOUCH_AFTER) file.setLastModified(now())
+        return file
+    }
+
+    fun write(
+        rendition: Rendition,
+        id: String,
+        version: Int,
+        content: BufferedSource,
+    ): File {
+        val file = file(rendition, id, version)
+        val directory = checkNotNull(file.parentFile)
+        directory.mkdirs()
+        // Under a name of its own until it is whole, so nobody reads half a file and two writes do not mix.
+        val partial = File.createTempFile("partial", null, directory)
+        try {
+            partial.sink().buffer().use { it.writeAll(content) }
+            partial.setLastModified(now())
+            if (!partial.renameTo(file)) throw IOException("cannot write $file")
+        } finally {
+            partial.delete()
+        }
+        grow(file.length())
+        return file
+    }
+
+    @Synchronized
+    private fun grow(size: Long) {
+        val total = used?.plus(size) ?: files().sumOf { it.length() }
+        used = if (total > limit) evict() else total
+    }
+
+    /** Makes some room, so that not every write has to; says what is left. */
+    private fun evict(): Long {
+        val files = files().map { it to it.lastModified() }.sortedBy { it.second }
+        var left = files.sumOf { it.first.length() }
+        for ((file, modified) in files) {
+            if (left <= limit / 10 * 9) break
+            // Another write is still filling it, unless that was given up long ago.
+            if (file.name.startsWith("partial") && now() - modified < TOUCH_AFTER) continue
+            val size = file.length()
+            if (file.delete()) left -= size
+        }
+        return left
+    }
+
+    private fun files() = root.walk().filter { it.isFile }.toList()
+
+    /** The id comes from the server and names a file, so it must be one. Its end differs most between assets. */
+    private fun file(
+        rendition: Rendition,
+        id: String,
+        version: Int,
+    ): File {
+        val name = UUID.fromString(id).toString()
+        return root
+            .resolve(rendition.path)
+            .resolve(name.takeLast(2))
+            .resolve("$name.${version.toHexString()}")
+    }
+
+    private companion object {
+        const val LIMIT = 1L shl 30
+        val TOUCH_AFTER = TimeUnit.DAYS.toMillis(1)
+    }
+}
