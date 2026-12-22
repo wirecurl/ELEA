@@ -127,6 +127,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(contribution_rules::show, contribution_rules::replace))
         .routes(routes!(notices::list))
         .routes(routes!(notices::mark_seen))
+        .routes(routes!(notices::show_settings, notices::replace_settings))
         .routes(routes!(devices::list))
         .routes(routes!(devices::revoke))
         .routes(routes!(admin::invitations::create, admin::invitations::list))

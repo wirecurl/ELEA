@@ -836,6 +836,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/notice-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_notice_settings"];
+        put: operations["replace_notice_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/notices": {
         parameters: {
             query?: never;
@@ -2003,6 +2019,14 @@ export interface components {
              */
             unseen: number;
         };
+        /**
+         * @description Which kinds of notice the user gets. Turning a kind off marks its notices as seen and records no new ones; turning
+         *     it on again tells of what happens from then on.
+         */
+        NoticeSettings: {
+            /** @description Other members put assets the user contributed to the shared library in the trash. */
+            trashed: boolean;
+        };
         /** @description Notices the user has seen. */
         NoticesSeen: {
             /** @description 1 to 500 of the user's notices. */
@@ -2737,6 +2761,7 @@ export type LibraryMember = components['schemas']['LibraryMember'];
 export type LinkUnlock = components['schemas']['LinkUnlock'];
 export type Me = components['schemas']['Me'];
 export type NoticePage = components['schemas']['NoticePage'];
+export type NoticeSettings = components['schemas']['NoticeSettings'];
 export type NoticesSeen = components['schemas']['NoticesSeen'];
 export type OidcAuthorization = components['schemas']['OidcAuthorization'];
 export type OidcIdentity = components['schemas']['OidcIdentity'];
@@ -6255,6 +6280,86 @@ export interface operations {
             };
             /** @description `shared_library_not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_notice_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Which kinds of notice the user gets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticeSettings"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    replace_notice_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoticeSettings"];
+            };
+        };
+        responses: {
+            /** @description The settings now in force */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticeSettings"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

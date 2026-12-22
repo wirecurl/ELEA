@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use elea_protocol::{LibraryMember, NoticePage, TrashNotice};
+use elea_protocol::{LibraryMember, NoticePage, NoticeSettings, TrashNotice};
 use rusqlite::{Connection, OptionalExtension, ToSql};
 use uuid::Uuid;
 
@@ -16,9 +16,11 @@ use crate::error::Error;
 /// How many assets of a notice it shows.
 const PREVIEWS: u16 = 4;
 const DAY: i64 = 24 * 60 * 60;
+/// The kind of notice about trashed assets, as stored in `notices_off`.
+const TRASHED: &str = "trashed";
 
 /// Tells the other contributors of `assets`, which `user` just put in the trash, in their notice not seen yet. Only
-/// assets of the shared library count whose contributor is still a member.
+/// assets of the shared library count whose contributor is still a member and has not turned these notices off.
 pub fn record_trashed(conn: &Connection, user: Uuid, assets: &[Uuid], seq: i64, now: i64) -> rusqlite::Result<()> {
     let Some(library) = super::libraries::shared(conn)? else {
         return Ok(());
@@ -27,12 +29,14 @@ pub fn record_trashed(conn: &Connection, user: Uuid, assets: &[Uuid], seq: i64, 
     let mut contributor = conn.prepare(
         "SELECT a.contributor_id FROM assets a \
          JOIN library_members m ON m.library_id = a.library_id AND m.user_id = a.contributor_id \
-         WHERE a.id = ?1 AND a.library_id = ?2 AND a.contributor_id <> ?3",
+         WHERE a.id = ?1 AND a.library_id = ?2 AND a.contributor_id <> ?3 \
+           AND NOT EXISTS (SELECT 1 FROM notices_off o WHERE o.user_id = a.contributor_id AND o.kind = ?4)",
     )?;
     let mut by_contributor: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
     for &asset in assets {
-        let found =
-            contributor.query_row((asset.to_string(), &library, user.to_string()), |row| uuid(row, 0)).optional()?;
+        let found = contributor
+            .query_row((asset.to_string(), &library, user.to_string(), TRASHED), |row| uuid(row, 0))
+            .optional()?;
         if let Some(found) = found {
             by_contributor.entry(found).or_default().push(asset);
         }
@@ -209,6 +213,38 @@ pub fn mark_seen(conn: &Connection, user: Uuid, notices: &[Uuid], now: i64) -> R
     }
     if changed > 0 {
         conn.execute("UPDATE users SET notices_seq = ?1 WHERE id = ?2", (next_seq(conn)?, user.to_string()))?;
+    }
+    Ok(())
+}
+
+/// Which kinds of notice `user` gets.
+pub fn settings(conn: &Connection, user: Uuid) -> rusqlite::Result<NoticeSettings> {
+    let off: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM notices_off WHERE user_id = ?1 AND kind = ?2)",
+        (user.to_string(), TRASHED),
+        |row| row.get(0),
+    )?;
+    Ok(NoticeSettings { trashed: !off })
+}
+
+/// Sets which kinds of notice `user` gets; a kind turned off has its notices marked as seen.
+pub fn set_settings(conn: &Connection, user: Uuid, settings: NoticeSettings, now: i64) -> rusqlite::Result<()> {
+    let user_id = user.to_string();
+    let changed = if settings.trashed {
+        conn.execute("DELETE FROM notices_off WHERE user_id = ?1 AND kind = ?2", (&user_id, TRASHED))? > 0
+    } else {
+        let off =
+            conn.execute("INSERT OR IGNORE INTO notices_off (user_id, kind) VALUES (?1, ?2)", (&user_id, TRASHED))?;
+        if off > 0 {
+            conn.execute(
+                "UPDATE trash_notices SET seen_at = ?1 WHERE user_id = ?2 AND seen_at IS NULL",
+                (now, &user_id),
+            )?;
+        }
+        off > 0
+    };
+    if changed {
+        conn.execute("UPDATE users SET notices_seq = ?1 WHERE id = ?2", (next_seq(conn)?, &user_id))?;
     }
     Ok(())
 }

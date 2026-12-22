@@ -1335,6 +1335,15 @@ pub struct NoticePage {
     pub has_more: bool,
 }
 
+/// Which kinds of notice the user gets. Turning a kind off marks its notices as seen and records no new ones; turning
+/// it on again tells of what happens from then on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NoticeSettings {
+    /// Other members put assets the user contributed to the shared library in the trash.
+    pub trashed: bool,
+}
+
 /// Notices the user has seen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

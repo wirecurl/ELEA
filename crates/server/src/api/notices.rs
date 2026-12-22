@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use elea_protocol::{ErrorBody, NoticePage, NoticesSeen, Paging};
+use elea_protocol::{ErrorBody, NoticePage, NoticeSettings, NoticesSeen, Paging};
 
 use super::Window;
 use crate::auth::Auth;
@@ -69,6 +69,54 @@ pub(super) async fn mark_seen(
     let now = db::now();
     state.change(move |tx| db::notices::mark_seen(tx, auth.user, &ids, now)).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "show_notice_settings",
+    path = "/api/me/notice-settings",
+    tag = "libraries",
+    security(("session" = []), ("device" = [])),
+    responses(
+        (status = OK, description = "Which kinds of notice the user gets", body = NoticeSettings),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+    )
+)]
+pub(super) async fn show_settings(
+    State(state): State<AppState>,
+    auth: Auth,
+) -> Result<axum::Json<NoticeSettings>, Error> {
+    let settings = state.store().read(move |conn| Ok::<_, Error>(db::notices::settings(conn, auth.user)?)).await?;
+    Ok(axum::Json(settings))
+}
+
+#[utoipa::path(
+    put,
+    operation_id = "replace_notice_settings",
+    path = "/api/me/notice-settings",
+    tag = "libraries",
+    security(("session" = []), ("device" = [])),
+    request_body = NoticeSettings,
+    responses(
+        (status = OK, description = "The settings now in force", body = NoticeSettings),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+    )
+)]
+pub(super) async fn replace_settings(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(body): Json<NoticeSettings>,
+) -> Result<axum::Json<NoticeSettings>, Error> {
+    let now = db::now();
+    let settings = state
+        .change(move |tx| {
+            db::notices::set_settings(tx, auth.user, body, now)?;
+            Ok::<_, Error>(db::notices::settings(tx, auth.user)?)
+        })
+        .await?;
+    Ok(axum::Json(settings))
 }
 
 #[cfg(test)]
@@ -421,5 +469,85 @@ pub(crate) mod tests {
         trash(&app, &ben, &annas).await;
 
         assert_eq!(app.query_i64("SELECT count(*) FROM trash_notices", []).await, 0);
+    }
+
+    async fn settings(app: &TestApp, session: &Session) -> Value {
+        app.send(request(Method::GET, "/api/me/notice-settings").session(session).empty()).await.json()
+    }
+
+    async fn set(app: &TestApp, session: &Session, body: &Value) -> TestResponse {
+        app.send(request(Method::PUT, "/api/me/notice-settings").session(session).json(body)).await
+    }
+
+    async fn notices_seq(app: &TestApp, user: &Session) -> i64 {
+        app.query_i64("SELECT notices_seq FROM users WHERE id = ?1", [user.id.clone()]).await
+    }
+
+    #[tokio::test]
+    async fn notices_are_on_until_turned_off_and_then_nothing_is_recorded_or_heard() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let annas = shared_assets(&app, &anna, 3).await;
+        assert_eq!(settings(&app, &anna).await, json!({ "trashed": true }));
+        trash(&app, &ben, &[annas[0]]).await;
+        let before = notices_seq(&app, &anna).await;
+
+        let off = set(&app, &anna, &json!({ "trashed": false })).await;
+
+        assert_eq!((off.status, off.json()), (StatusCode::OK, json!({ "trashed": false })));
+        assert_eq!(settings(&app, &anna).await, json!({ "trashed": false }));
+        assert_eq!(settings(&app, &ben).await, json!({ "trashed": true }), "settings are per user");
+        let page = notices(&app, &anna).await;
+        assert_eq!(page["unseen"], 0, "turning off leaves no badge");
+        assert!(page["notices"][0]["seenAt"].is_string());
+        let turned_off = notices_seq(&app, &anna).await;
+        assert!(turned_off > before, "anna's other clients hear of it");
+
+        trash(&app, &ben, &[annas[1]]).await;
+
+        assert_eq!(app.query_i64("SELECT count(*) FROM trash_notice_assets", []).await, 1, "nothing recorded");
+        assert_eq!(notices_seq(&app, &anna).await, turned_off, "nothing to hear of");
+        let seq = app.query_i64("SELECT value FROM sequence", []).await;
+        assert_eq!(set(&app, &anna, &json!({ "trashed": false })).await.status, StatusCode::OK);
+        assert_eq!(app.query_i64("SELECT value FROM sequence", []).await, seq, "the same setting changes nothing");
+    }
+
+    #[tokio::test]
+    async fn turning_notices_on_again_tells_only_of_what_follows() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let annas = shared_assets(&app, &anna, 2).await;
+        set(&app, &anna, &json!({ "trashed": false })).await;
+        trash(&app, &ben, &[annas[0]]).await;
+        let before = notices_seq(&app, &anna).await;
+
+        let on = set(&app, &anna, &json!({ "trashed": true })).await;
+
+        assert_eq!((on.status, on.json()), (StatusCode::OK, json!({ "trashed": true })));
+        assert!(notices_seq(&app, &anna).await > before);
+        assert_eq!(notices(&app, &anna).await["notices"], json!([]), "no backfill");
+        trash(&app, &ben, &[annas[1]]).await;
+        assert_eq!(notices(&app, &anna).await["notices"][0]["assetIds"], json!([annas[1]]));
+    }
+
+    #[tokio::test]
+    async fn refuses_malformed_settings_and_strangers() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+
+        for body in [json!({}), json!({ "trashed": "no" }), json!({ "trashed": true, "albums": true }), json!(null)] {
+            let response = set(&app, &anna, &body).await;
+            assert_eq!((response.status, response.error()), (StatusCode::BAD_REQUEST, "invalid_request".to_owned()));
+        }
+        assert_eq!(settings(&app, &anna).await, json!({ "trashed": true }));
+        let stranger = app.send(request(Method::GET, "/api/me/notice-settings").empty()).await;
+        assert_eq!(stranger.status, StatusCode::UNAUTHORIZED);
+        let stranger =
+            app.send(request(Method::PUT, "/api/me/notice-settings").json(&json!({ "trashed": true }))).await;
+        assert_eq!(stranger.status, StatusCode::UNAUTHORIZED);
     }
 }

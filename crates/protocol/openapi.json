@@ -4478,6 +4478,110 @@
         ]
       }
     },
+    "/api/me/notice-settings": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "operationId": "show_notice_settings",
+        "responses": {
+          "200": {
+            "description": "Which kinds of notice the user gets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "operationId": "replace_notice_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoticeSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The settings now in force",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/me/notices": {
       "get": {
         "tags": [
@@ -9279,6 +9383,20 @@
             "minimum": 0
           }
         }
+      },
+      "NoticeSettings": {
+        "type": "object",
+        "description": "Which kinds of notice the user gets. Turning a kind off marks its notices as seen and records no new ones; turning\nit on again tells of what happens from then on.",
+        "required": [
+          "trashed"
+        ],
+        "properties": {
+          "trashed": {
+            "type": "boolean",
+            "description": "Other members put assets the user contributed to the shared library in the trash."
+          }
+        },
+        "additionalProperties": false
       },
       "NoticesSeen": {
         "type": "object",
