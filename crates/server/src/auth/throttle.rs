@@ -60,7 +60,12 @@ impl Throttle {
     /// Counts an attempt against every key, or returns how long to wait when one of them is blocked.
     pub fn attempt(&self, keys: &[Key], now: Instant) -> Result<(), Duration> {
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        entries.retain(|_, entry| now.saturating_duration_since(entry.last) < FORGET_AFTER);
+        let forgotten = |entry: &Entry| now.saturating_duration_since(entry.last) >= FORGET_AFTER;
+        for key in keys {
+            if entries.get(key).is_some_and(forgotten) {
+                entries.remove(key);
+            }
+        }
         let wait = keys
             .iter()
             .filter_map(|key| entries.get(key).map(|entry| entry.blocked_until(key.free_attempts())))
@@ -72,9 +77,12 @@ impl Throttle {
         }
         for key in keys {
             if !entries.contains_key(key) && entries.len() >= MOST_KEYS {
-                let oldest = entries.iter().min_by_key(|(_, entry)| entry.last).map(|(key, _)| key.clone());
-                if let Some(oldest) = oldest {
-                    entries.remove(&oldest);
+                entries.retain(|_, entry| !forgotten(entry));
+                if entries.len() >= MOST_KEYS {
+                    let oldest = entries.iter().min_by_key(|(_, entry)| entry.last).map(|(key, _)| key.clone());
+                    if let Some(oldest) = oldest {
+                        entries.remove(&oldest);
+                    }
                 }
             }
             let entry = entries.entry(key.clone()).or_insert(Entry { attempts: 0, last: now });
@@ -203,6 +211,23 @@ mod tests {
 
         assert_eq!(throttle.attempt(&[anna()], now + FORGET_AFTER), Ok(()));
         assert_eq!(throttle.entries.lock().expect("lock")[&anna()].attempts, 1);
+    }
+
+    #[test]
+    fn drops_forgotten_keys_before_evicting_when_full() {
+        let throttle = Throttle::default();
+        let start = Instant::now();
+        for n in 0..MOST_KEYS - 1 {
+            throttle.attempt(&[Key::Username(format!("user{n}"))], start).expect("allowed");
+        }
+        let later = start + FORGET_AFTER;
+        throttle.attempt(&[anna()], later).expect("allowed");
+
+        throttle.attempt(&[Key::Username("ben".to_owned())], later).expect("allowed");
+
+        let entries = throttle.entries.lock().expect("lock");
+        assert_eq!(entries.len(), 2);
+        assert!(entries.contains_key(&anna()));
     }
 
     #[test]
