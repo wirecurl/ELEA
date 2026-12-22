@@ -14,12 +14,14 @@ import {
 
 import { useMediaUrls } from '@/components/media-urls'
 import { RevealContext } from '@/components/timeline/reveal'
+import { FIT, placement } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
 
 import { type ControlsEvent, HELD_CONTROL, hidesWhenIdle, IDLE_MS, initialControls, nextControls } from './controls'
 import { isTap, type Sample } from './gestures'
 import { Ground } from './ground'
 import { GLASS, ToolbarButton } from './toolbar-button'
+import { useTileMotion } from './use-tile-motion'
 
 /** A group of controls floating over the photo, which hides with the others. */
 export const CONTROL =
@@ -34,6 +36,8 @@ const STRIP_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '
  */
 export function ViewerSurface({
   label,
+  assetId,
+  aspect,
   tileId,
   ground,
   previous,
@@ -49,6 +53,9 @@ export function ViewerSurface({
   children,
 }: {
   label: string
+  assetId: string
+  /** The asset's width over its height as shown, when known before its image has loaded. */
+  aspect?: number
   /** The asset the grid shows for it, which the grid brings into view once the viewer closes. */
   tileId: string
   /** The image whose colours make the ground. */
@@ -75,7 +82,25 @@ export function ViewerSurface({
   const reveal = useContext(RevealContext)
   const urls = useMediaUrls()
   const popup = useRef<HTMLDivElement>(null)
+  const [present, setPresent] = useState(false)
+  const popupRef = useCallback((element: HTMLDivElement | null) => {
+    popup.current = element
+    if (element) setPresent(true)
+  }, [])
   const controls = useControls(popup)
+  const stage = useRef<HTMLDivElement>(null)
+  const frame = useRef<HTMLDivElement>(null)
+  const photo = useRef<HTMLDivElement>(null)
+  const groundLayer = useRef<HTMLDivElement>(null)
+  const overlay = useRef<HTMLDivElement>(null)
+  const box = useSize(stage)
+  const loaded = useLoadedAspect(frame, assetId)
+  const shape = aspect ?? loaded
+  const photoBox = shape ? boxOf(placement(FIT, { ...box, aspect: shape })) : undefined
+  const close = useTileMotion(
+    { stage, frame, photo, ground: groundLayer, controls: overlay },
+    { tileId, photo: photoBox, present, onClose },
+  )
 
   const shownId = useRef(tileId)
   useEffect(() => {
@@ -119,10 +144,10 @@ export function ViewerSurface({
   }
 
   return (
-    <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
+    <DialogPrimitive.Root open onOpenChange={(open) => !open && void close()}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Popup
-          ref={popup}
+          ref={popupRef}
           aria-label={label}
           // On the popup itself, the arrow keys and Escape work at once; a focused button would show its tooltip first.
           initialFocus={popup}
@@ -132,23 +157,35 @@ export function ViewerSurface({
           data-controls={controls.shown ? 'shown' : 'hidden'}
           className="group/viewer fixed inset-0 z-50 flex flex-col overflow-hidden text-foreground outline-none data-[controls=hidden]:cursor-none md:flex-row"
         >
-          <Ground image={ground} />
+          <Ground ref={groundLayer} image={ground} />
           <DialogPrimitive.Title className="sr-only">{label}</DialogPrimitive.Title>
           <div className="relative min-h-0 min-w-0 flex-1">
             <div
+              ref={stage}
               data-viewer-stage
               className="absolute inset-0 touch-none"
               onPointerDown={onPointerDown}
               onPointerUp={onPointerUp}
             >
-              {children}
+              <div
+                ref={frame}
+                className="absolute inset-0 origin-top-left data-[morphing]:overflow-hidden"
+                style={
+                  photoBox && { left: photoBox.x, top: photoBox.y, width: photoBox.width, height: photoBox.height }
+                }
+              >
+                <div ref={photo} className="size-full">
+                  {children}
+                </div>
+              </div>
             </div>
             <div
+              ref={overlay}
               onFocus={(event) => event.target.matches(':focus-visible') && controls.report('focus')}
               className="pointer-events-none absolute inset-0 grid grid-cols-[auto_1fr_auto] grid-rows-[auto_1fr_auto_auto] gap-2 p-3 [grid-template-areas:'close_badges_info'_'previous_._next'_'footer_footer_footer'_'actions_actions_actions'] sm:grid-cols-[auto_1fr_auto_auto] sm:[grid-template-areas:'close_badges_actions_info'_'previous_._._next'_'footer_footer_footer_footer'_'._._._.']"
             >
               <div data-viewer-control className={`${CONTROL} flex [grid-area:close]`}>
-                <ToolbarButton label={m.ui_close()} onClick={onClose} className={GLASS}>
+                <ToolbarButton label={m.ui_close()} onClick={() => void close()} className={GLASS}>
                   <XIcon />
                 </ToolbarButton>
               </div>
@@ -210,6 +247,51 @@ export function ViewerSurface({
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   )
+}
+
+const boxOf = ({ left, top, width, height }: { left: number; top: number; width: number; height: number }) => ({
+  x: left,
+  y: top,
+  width,
+  height,
+})
+
+/** The element's size; until it is first measured, that of the window, which the viewer fills as it opens. */
+function useSize(element: RefObject<HTMLElement | null>) {
+  const [size, setSize] = useState(() => ({
+    width: document.documentElement.clientWidth,
+    height: document.documentElement.clientHeight,
+  }))
+  useEffect(() => {
+    const target = element.current
+    if (!target) return
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setSize({ width: entry.contentRect.width, height: entry.contentRect.height })
+    })
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [element])
+  return size
+}
+
+/** The proportions of the first image of the asset that loads in `element`. */
+function useLoadedAspect(element: RefObject<HTMLElement | null>, assetId: string) {
+  const [loaded, setLoaded] = useState<{ assetId: string; aspect: number }>()
+  useEffect(() => {
+    const target = element.current
+    if (!target) return
+    // `load` does not bubble; React only hears it on the image itself.
+    const onLoad = (event: Event) => {
+      const image = event.target
+      if (image instanceof HTMLImageElement && image.naturalWidth > 0 && image.naturalHeight > 0)
+        setLoaded((current) =>
+          current?.assetId === assetId ? current : { assetId, aspect: image.naturalWidth / image.naturalHeight },
+        )
+    }
+    target.addEventListener('load', onLoad, true)
+    return () => target.removeEventListener('load', onLoad, true)
+  }, [element, assetId])
+  return loaded?.assetId === assetId ? loaded.aspect : undefined
 }
 
 /** Shows the controls on activity and hides them once the pointer rests, unless the user is at one of them. */

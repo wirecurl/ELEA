@@ -1,8 +1,8 @@
 /**
- * The zoom and pan the comparison of duplicates shares between its panes. A view is relative to the photo, not to a
- * pane: how many times larger than fitting it is shown, and which point of it (0 to 1 across and down) is at the
- * centre. Two copies of a photo at different resolutions or with slightly different aspect ratios thereby show the
- * same spot.
+ * The zoom and pan of a photo in a pane, as the viewer and the comparison of duplicates show it. A view is relative
+ * to the photo, not to a pane: how many times larger than fitting it is shown, and which point of it (0 to 1 across
+ * and down) is at the centre. Two copies of a photo at different resolutions or with slightly different aspect ratios
+ * thereby show the same spot, as the comparison's panes do.
  */
 export interface View {
   scale: number

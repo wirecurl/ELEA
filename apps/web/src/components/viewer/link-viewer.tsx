@@ -48,6 +48,8 @@ export function LinkViewer({
   return (
     <ViewerSurface
       label={label}
+      assetId={assetId}
+      aspect={asset?.width && asset.height ? asset.width / asset.height : undefined}
       tileId={assetId}
       ground={ground}
       previous={previous}

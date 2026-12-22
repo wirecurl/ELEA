@@ -31,7 +31,7 @@ import { librariesQuery, thumbnailUrl } from '@/lib/api/endpoints'
 import type { DuplicateAsset, DuplicateGroup } from '@/lib/api/schema.gen'
 import { facts, formatName } from '@/lib/duplicates/facts'
 import { type Action, actionOf, stepCompared } from '@/lib/duplicates/keys'
-import { FIT, type Frame, STEP, type View, actualScale, zoomBy } from '@/lib/duplicates/zoom'
+import { FIT, type Frame, STEP, type View, actualScale, zoomBy } from '@/lib/zoom'
 import { formatWallClock } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 

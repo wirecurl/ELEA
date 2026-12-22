@@ -21,7 +21,7 @@ import {
   placement,
   previewWidth,
   zoomAt,
-} from '@/lib/duplicates/zoom'
+} from '@/lib/zoom'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import { m } from '@/paraglide/messages'
 

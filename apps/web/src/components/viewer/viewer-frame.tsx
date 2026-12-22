@@ -101,6 +101,8 @@ export function ViewerFrame({
   return (
     <ViewerSurface
       label={label}
+      assetId={assetId}
+      aspect={listed?.aspectRatio}
       tileId={gridId}
       ground={ground}
       previous={previous}

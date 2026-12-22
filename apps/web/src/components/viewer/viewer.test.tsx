@@ -163,6 +163,75 @@ describe('viewer', () => {
   })
 })
 
+describe('opening and closing', () => {
+  /** A screen of 1000 by 800 pixels with the tile of b at 100, 200, as happy-dom lays nothing out. */
+  function withScreen() {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return this.matches('[data-asset-id="b"]')
+        ? DOMRect.fromRect({ x: 100, y: 200, width: 200, height: 200 })
+        : DOMRect.fromRect({ x: 0, y: 0, width: 1000, height: 800 })
+    })
+  }
+  const frameOf = (viewer: HTMLElement) => viewer.querySelector<HTMLElement>('[data-viewer-stage] > div')
+  const firstFrame = (element: HTMLElement | null) => {
+    const effect = element?.getAnimations()[0]?.effect
+    return effect instanceof KeyframeEffect ? effect.getKeyframes()[0] : undefined
+  }
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('grows the photo out of its tile and shrinks it back into it', async () => {
+    viewerApi()
+    const { router, user } = renderApp('/')
+    await waitFor(() => expect(document.querySelector('[data-asset-id="b"]')).toBeTruthy())
+    withScreen()
+    const tile = document.querySelector<HTMLElement>('[data-asset-id="b"]') ?? document.body
+
+    await user.click(tile)
+    const viewer = await dialog()
+    expect(firstFrame(frameOf(viewer))?.transform).toMatch(/^translate\(/)
+    expect(tile.style.visibility).toBe('hidden')
+    await waitFor(() => expect(tile.style.visibility).toBe(''))
+
+    await user.click(screen.getByRole('button', { name: m.ui_close() }))
+    await waitFor(() => expect(tile.style.visibility).toBe('hidden'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    expect(tile.style.visibility).toBe('')
+  })
+
+  it('fades in without a tile to grow out of', async () => {
+    viewerApi()
+    renderApp('/photos/b')
+    withScreen()
+    const viewer = await dialog()
+    expect(firstFrame(frameOf(viewer))).toMatchObject({ opacity: '0' })
+  })
+
+  it('neither grows nor fades for those who asked for less motion', async () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      onchange: null,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    }))
+    viewerApi()
+    const { router, user } = renderApp('/')
+    await waitFor(() => expect(document.querySelector('[data-asset-id="b"]')).toBeTruthy())
+    withScreen()
+
+    await user.click(document.querySelector<HTMLElement>('[data-asset-id="b"]') ?? document.body)
+    const viewer = await dialog()
+    expect(frameOf(viewer)?.getAnimations()).toEqual([])
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  })
+})
+
 describe('the controls over the photo', () => {
   const controls = (viewer: HTMLElement) => viewer.getAttribute('data-controls')
 
