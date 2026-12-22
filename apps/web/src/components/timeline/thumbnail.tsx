@@ -1,0 +1,57 @@
+import { useEffect, useState, useSyncExternalStore } from 'react'
+
+import { useMediaUrls } from '@/components/media-urls'
+import { scrollsFast, subscribeScroll } from '@/lib/window-scroll'
+
+/** Thumbnails seen in this page's life; they come from the browser's cache, so they show even while flying past. */
+const shown = new Set<string>()
+/** A thumbnail that is still being made is asked for again after these delays. */
+const RETRY_DELAYS_MS = [2_000, 6_000, 18_000]
+
+/** A tile that leaves before its thumbnail arrived drops the request, so what is on screen next comes first. */
+function dropWhenRemoved(image: HTMLImageElement | null) {
+  if (!image) return
+  return () => {
+    if (!image.complete) image.removeAttribute('src')
+  }
+}
+
+const unsubscribed = () => () => undefined
+const settled = () => false
+
+/** An asset's thumbnail, asked for once the page no longer scrolls past fast. */
+export function Thumbnail({ id }: { id: string }) {
+  const { thumbnail } = useMediaUrls()
+  const [requested, setRequested] = useState(() => shown.has(id) || !scrollsFast())
+  // Only a tile that waits follows the scrolling; a dense grid holds a thousand that do not.
+  const fast = useSyncExternalStore(requested ? unsubscribed : subscribeScroll, requested ? settled : scrollsFast)
+  const [attempt, setAttempt] = useState(0)
+  const [failed, setFailed] = useState(false)
+  if (!requested && !fast) setRequested(true)
+
+  useEffect(() => {
+    if (!failed) return
+    const delay = RETRY_DELAYS_MS[attempt]
+    if (delay === undefined) return
+    const timer = setTimeout(() => {
+      setFailed(false)
+      setAttempt(attempt + 1)
+    }, delay)
+    return () => clearTimeout(timer)
+  }, [failed, attempt])
+
+  if (!requested || failed) return null
+  return (
+    <img
+      key={attempt}
+      ref={dropWhenRemoved}
+      src={attempt === 0 ? thumbnail(id) : `${thumbnail(id)}?attempt=${attempt}`}
+      alt=""
+      decoding="async"
+      draggable={false}
+      onLoad={() => shown.add(id)}
+      onError={() => setFailed(true)}
+      className="size-full object-cover"
+    />
+  )
+}

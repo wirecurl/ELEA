@@ -1,39 +1,18 @@
 import { Link } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { CheckIcon, HeartIcon, Layers2Icon } from 'lucide-react'
-import { type KeyboardEvent, type MouseEvent, useEffect, useState } from 'react'
+import { type KeyboardEvent, type MouseEvent } from 'react'
 
 import { MediaBadge } from '@/components/media-badge'
-import { useMediaUrls } from '@/components/media-urls'
-import { formatCount, formatDuration, formatWallClock } from '@/lib/format'
+import { formatDuration } from '@/lib/format'
 import type { SearchOf } from '@/lib/search'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import type { GridAsset } from '@/lib/timeline/layout'
 import { searchOf, type TimelineOf, VIEW_ROUTES } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
-/** Thumbnails seen in this page's life; they come from the browser cache, so they show at once. */
-const shown = new Set<string>()
-/** A tile must stay this long before its thumbnail is asked for, so a fast scroll requests nothing it flew past. */
-const REQUEST_DELAY_MS = 80
-/** A thumbnail that is still being made is asked for again after these delays. */
-const RETRY_DELAYS_MS = [2_000, 6_000, 18_000]
-
-/** What a tile is called for assistive technology, such as "Photo, 31 May 2024 at 23:30, favourite". */
-function assetLabel(asset: GridAsset, selected: boolean, note: string | undefined): string {
-  return [
-    asset.kind === 'video' ? m.tile_video() : m.tile_photo(),
-    asset.capture && formatWallClock(asset.capture.local),
-    asset.favourite && m.tile_favourite(),
-    asset.stack &&
-      asset.stack.size > 1 &&
-      m.tile_stack({ count: asset.stack.size, shown: formatCount(asset.stack.size) }),
-    note,
-    selected && m.tile_selected(),
-  ]
-    .filter(Boolean)
-    .join(', ')
-}
+import { assetLabel } from './labels'
+import { Thumbnail } from './thumbnail'
 
 /** Picking a tile into the selection of its grid. */
 export interface TilePick {
@@ -95,31 +74,7 @@ export function Tile({
     <>
       {/* A new asset's thumbhash arrives with its thumbnail, which is then asked for afresh. */}
       <Thumbnail key={asset.thumbhash ? 'made' : 'pending'} id={asset.id} />
-      <span className="pointer-events-none absolute inset-x-1.5 top-1.5 flex justify-end gap-1">
-        {asset.raw && <MediaBadge className="h-4 gap-0.5 px-1">{m.tile_raw()}</MediaBadge>}
-        {asset.stack && asset.stack.size > 1 && (
-          <MediaBadge className="h-4 gap-0.5 px-1">
-            <Layers2Icon aria-hidden className="size-3" />
-            {asset.stack.size}
-          </MediaBadge>
-        )}
-      </span>
-      {note ? (
-        <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-linear-to-t text-left from-scrim/80 to-transparent px-2 pt-6 pb-1.5 text-xs font-medium text-scrim-foreground">
-          {note}
-        </span>
-      ) : (
-        <span className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex items-end justify-between gap-1">
-          {asset.favourite ? (
-            <HeartIcon aria-hidden className="size-4 fill-scrim-foreground text-scrim-foreground drop-shadow" />
-          ) : (
-            <span />
-          )}
-          {asset.kind === 'video' && typeof asset.durationMs === 'number' && (
-            <MediaBadge className="h-4 gap-0.5 px-1">{formatDuration(asset.durationMs)}</MediaBadge>
-          )}
-        </span>
-      )}
+      <TileMarks asset={asset} note={note} />
       {selected && (
         <span
           aria-hidden
@@ -204,40 +159,35 @@ export function Tile({
   )
 }
 
-function Thumbnail({ id }: { id: string }) {
-  const { thumbnail } = useMediaUrls()
-  const [requested, setRequested] = useState(() => shown.has(id))
-  const [attempt, setAttempt] = useState(0)
-  const [failed, setFailed] = useState(false)
-
-  useEffect(() => {
-    if (requested) return
-    const timer = setTimeout(() => setRequested(true), REQUEST_DELAY_MS)
-    return () => clearTimeout(timer)
-  }, [requested])
-
-  useEffect(() => {
-    if (!failed) return
-    const delay = RETRY_DELAYS_MS[attempt]
-    if (delay === undefined) return
-    const timer = setTimeout(() => {
-      setFailed(false)
-      setAttempt(attempt + 1)
-    }, delay)
-    return () => clearTimeout(timer)
-  }, [failed, attempt])
-
-  if (!requested || failed) return null
+/** The badges over a tile: RAW, stack size, favourite and video length, or a note in their place at the foot. */
+export function TileMarks({ asset, note }: { asset: GridAsset; note?: string }) {
   return (
-    <img
-      key={attempt}
-      src={attempt === 0 ? thumbnail(id) : `${thumbnail(id)}?attempt=${attempt}`}
-      alt=""
-      decoding="async"
-      draggable={false}
-      onLoad={() => shown.add(id)}
-      onError={() => setFailed(true)}
-      className="size-full object-cover"
-    />
+    <>
+      <span className="pointer-events-none absolute inset-x-1.5 top-1.5 flex justify-end gap-1">
+        {asset.raw && <MediaBadge className="h-4 gap-0.5 px-1">{m.tile_raw()}</MediaBadge>}
+        {asset.stack && asset.stack.size > 1 && (
+          <MediaBadge className="h-4 gap-0.5 px-1">
+            <Layers2Icon aria-hidden className="size-3" />
+            {asset.stack.size}
+          </MediaBadge>
+        )}
+      </span>
+      {note ? (
+        <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-linear-to-t text-left from-scrim/80 to-transparent px-2 pt-6 pb-1.5 text-xs font-medium text-scrim-foreground">
+          {note}
+        </span>
+      ) : (
+        <span className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex items-end justify-between gap-1">
+          {asset.favourite ? (
+            <HeartIcon aria-hidden className="size-4 fill-scrim-foreground text-scrim-foreground drop-shadow" />
+          ) : (
+            <span />
+          )}
+          {asset.kind === 'video' && typeof asset.durationMs === 'number' && (
+            <MediaBadge className="h-4 gap-0.5 px-1">{formatDuration(asset.durationMs)}</MediaBadge>
+          )}
+        </span>
+      )}
+    </>
   )
 }
