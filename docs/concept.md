@@ -524,7 +524,7 @@ not put the clients under the AGPL.
 
 ## Stages
 
-1. **Core:** users with invitations and passwords, devices, libraries and contribution rules,
+1. **Core** (done): users with invitations and passwords, devices, libraries and contribution rules,
    uploads, storage, metadata, thumbnails, sync, snapshots, restore and export, the nightly Immich
    import, the Docker image, and the desktop client on the new server. The Immich mobile apps keep
    backing up during this stage and the import carries their uploads across.
