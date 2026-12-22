@@ -1,5 +1,9 @@
 import type { KeyboardEvent } from 'react'
 
+/** Whether the event target lies in a menu or a dialog, which React portals let events bubble out of. */
+export const inPopup = (target: EventTarget | null) =>
+  target instanceof Element && target.closest('[role="menu"], [role="dialog"], [role="alertdialog"]') !== null
+
 /** The keys that open a context menu from the keyboard: the context menu key and Shift+F10. */
 export const isMenuKey = (event: KeyboardEvent) =>
   !event.altKey &&

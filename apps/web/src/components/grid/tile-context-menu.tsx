@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu'
-import { isMenuKey, openContextMenu } from '@/lib/context-menu'
+import { inPopup, isMenuKey, openContextMenu } from '@/lib/context-menu'
 
 /** What a tile's context menu acts on. */
 export interface MenuTarget {
@@ -18,9 +18,6 @@ interface Anchor {
   id: string
   order: readonly string[]
 }
-
-const POPUPS = '[role="menu"], [role="dialog"], [role="alertdialog"]'
-const inPopup = (target: EventTarget | null) => target instanceof Element && target.closest(POPUPS) !== null
 
 /**
  * One context menu for all tiles of a grid, opened by a right click, a long press or the keyboard on a tile. Anywhere

@@ -27,6 +27,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useSelection } from '@/hooks/use-selection'
 import { timelineMonthQuery } from '@/lib/api/endpoints'
 import type { TimelineAsset, TimelineBucket } from '@/lib/api/schema.gen'
+import { inPopup } from '@/lib/context-menu'
 import { formatMonth } from '@/lib/format'
 import { decodeThumbhashes } from '@/lib/thumbhash'
 import { aspectCode } from '@/lib/timeline/aspects'
@@ -552,8 +553,8 @@ export function TimelineGrid({
     open(tile.id)
   }
   const onKeyDown = (event: KeyboardEvent) => {
-    // Keys typed into the selection bar's dialogs reach the grid through their portal.
-    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return
+    // Keys typed into the dialogs and menus of the selection bar and the tiles are theirs.
+    if (inPopup(event.target)) return
     const plain = !event.altKey && !event.ctrlKey && !event.metaKey
     if (plain && (event.key === '+' || event.key === '=' || event.key === '-')) {
       event.preventDefault()

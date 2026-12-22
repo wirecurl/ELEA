@@ -254,7 +254,7 @@ describe('timeline', () => {
     }
   })
 
-  it('zooms with the buttons, the keys and Ctrl with the wheel', async () => {
+  it('zooms with the buttons, the keys, also on a focused zoom button, and Ctrl with the wheel', async () => {
     timelineApi()
     const { user } = renderApp('/')
     await waitFor(() => expect(tile('e')).toBeTruthy())
@@ -269,6 +269,11 @@ describe('timeline', () => {
     await waitFor(() => expect(size()).toBeLessThan(smaller))
     tile('a')?.focus()
     await user.keyboard('=')
+    await waitFor(() => expect(size()).toBe(smaller))
+    screen.getByRole('button', { name: m.timeline_zoom_out() }).focus()
+    await user.keyboard('-')
+    await waitFor(() => expect(size()).toBeLessThan(smaller))
+    await user.keyboard('+')
     await waitFor(() => expect(size()).toBe(smaller))
     fireEvent(tile('a') ?? document.body, wheel(-100, true))
     await waitFor(() => expect(size()).toBe(start))
