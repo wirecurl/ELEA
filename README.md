@@ -9,12 +9,14 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 
 - `crates/protocol`: the API types shared by the server and Rust clients, and the generated `openapi.json`
 - `crates/server`: the server and its HTTP API
+- `crates/media`: metadata, thumbnails and video through exiftool, vips and ffmpeg
 - `crates/immich`: the Immich API client with its read-only guard, for the import
 - `apps/web`: the web app
 
 ## Development
 
-Needs [mise](https://mise.jdx.dev); it brings the toolchains and lefthook.
+Needs [mise](https://mise.jdx.dev); it brings the toolchains, lefthook and exiftool. The media tests also need vips
+(with HEIC and AVIF support) and ffmpeg from the system's packages.
 
 ```sh
 mise install
