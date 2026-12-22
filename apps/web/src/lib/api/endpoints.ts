@@ -2,6 +2,8 @@ import { queryOptions } from '@tanstack/react-query'
 
 import { request } from './client'
 import type {
+  ImmichSourceCreate,
+  ImmichSourceUpdate,
   InvitationAccept,
   InvitationCreate,
   PasswordChange,
@@ -66,6 +68,24 @@ export const integrityQuery = queryOptions({
   queryKey: ['admin', 'integrity'],
   queryFn: ({ signal }) => request('get', '/api/admin/integrity', { signal }),
 })
+
+export const immichSourcesQuery = queryOptions({
+  queryKey: ['admin', 'immich-sources'],
+  queryFn: ({ signal }) => request('get', '/api/admin/immich-sources', { signal }),
+})
+
+/** The server checks address and key against Immich before it saves them. */
+export const createImmichSource = (body: ImmichSourceCreate) => request('post', '/api/admin/immich-sources', { body })
+
+export const updateImmichSource = (id: string, body: ImmichSourceUpdate) =>
+  request('patch', '/api/admin/immich-sources/{id}', { params: { id }, body })
+
+/** What the source imported stays. */
+export const deleteImmichSource = (id: string) =>
+  request('delete', '/api/admin/immich-sources/{id}', { params: { id } })
+
+/** Queues a run unless one is queued or running; answers with the source. */
+export const runImmichSource = (id: string) => request('post', '/api/admin/immich-sources/{id}/run', { params: { id } })
 
 export const usersQuery = queryOptions({
   queryKey: ['admin', 'users'],

@@ -3,6 +3,7 @@ import {
   CopyIcon,
   HeartIcon,
   ImagesIcon,
+  ImportIcon,
   type LucideIcon,
   SettingsIcon,
   SquareLibraryIcon,
@@ -42,6 +43,7 @@ const LIBRARY: Destination[] = [
 
 const ADMIN: Destination[] = [
   { to: '/admin/users', label: m.nav_users, icon: UsersIcon },
+  { to: '/admin/immich', label: m.nav_immich, icon: ImportIcon },
   { to: '/admin/settings', label: m.nav_settings, icon: SettingsIcon },
 ]
 

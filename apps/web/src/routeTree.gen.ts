@@ -22,6 +22,7 @@ import { Route as AppTrashRouteImport } from './routes/_app/trash'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as AppPhotosIndexRouteImport } from './routes/_app/_photos/index'
 import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
+import { Route as AppAdminImmichRouteImport } from './routes/_app/admin/immich'
 import { Route as AppAdminSettingsRouteImport } from './routes/_app/admin/settings'
 import { Route as AppAdminUsersRouteImport } from './routes/_app/admin/users'
 import { Route as AppPhotosPhotosAssetIdRouteImport } from './routes/_app/_photos/photos.$assetId'
@@ -89,6 +90,11 @@ const AppAdminIndexRoute = AppAdminIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppAdminRoute,
 } as any)
+const AppAdminImmichRoute = AppAdminImmichRouteImport.update({
+  id: '/immich',
+  path: '/immich',
+  getParentRoute: () => AppAdminRoute,
+} as any)
 const AppAdminSettingsRoute = AppAdminSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -116,6 +122,7 @@ export interface FileRoutesByFullPath {
   '/favourites': typeof AppFavouritesRoute
   '/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/admin/immich': typeof AppAdminImmichRoute
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/admin/': typeof AppAdminIndexRoute
@@ -131,6 +138,7 @@ export interface FileRoutesByTo {
   '/favourites': typeof AppFavouritesRoute
   '/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/admin/immich': typeof AppAdminImmichRoute
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/admin': typeof AppAdminIndexRoute
@@ -149,6 +157,7 @@ export interface FileRoutesById {
   '/_app/favourites': typeof AppFavouritesRoute
   '/_app/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/_app/admin/immich': typeof AppAdminImmichRoute
   '/_app/admin/settings': typeof AppAdminSettingsRoute
   '/_app/admin/users': typeof AppAdminUsersRoute
   '/_app/_photos/': typeof AppPhotosIndexRoute
@@ -168,6 +177,7 @@ export interface FileRouteTypes {
     | '/favourites'
     | '/trash'
     | '/invite/$token'
+    | '/admin/immich'
     | '/admin/settings'
     | '/admin/users'
     | '/admin/'
@@ -183,6 +193,7 @@ export interface FileRouteTypes {
     | '/favourites'
     | '/trash'
     | '/invite/$token'
+    | '/admin/immich'
     | '/admin/settings'
     | '/admin/users'
     | '/admin'
@@ -200,6 +211,7 @@ export interface FileRouteTypes {
     | '/_app/favourites'
     | '/_app/trash'
     | '/invite/$token'
+    | '/_app/admin/immich'
     | '/_app/admin/settings'
     | '/_app/admin/users'
     | '/_app/_photos/'
@@ -307,6 +319,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminIndexRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/_app/admin/immich': {
+      id: '/_app/admin/immich'
+      path: '/immich'
+      fullPath: '/admin/immich'
+      preLoaderRoute: typeof AppAdminImmichRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
     '/_app/admin/settings': {
       id: '/_app/admin/settings'
       path: '/settings'
@@ -346,12 +365,14 @@ const AppPhotosRouteWithChildren = AppPhotosRoute._addFileChildren(
 )
 
 interface AppAdminRouteChildren {
+  AppAdminImmichRoute: typeof AppAdminImmichRoute
   AppAdminSettingsRoute: typeof AppAdminSettingsRoute
   AppAdminUsersRoute: typeof AppAdminUsersRoute
   AppAdminIndexRoute: typeof AppAdminIndexRoute
 }
 
 const AppAdminRouteChildren: AppAdminRouteChildren = {
+  AppAdminImmichRoute: AppAdminImmichRoute,
   AppAdminSettingsRoute: AppAdminSettingsRoute,
   AppAdminUsersRoute: AppAdminUsersRoute,
   AppAdminIndexRoute: AppAdminIndexRoute,

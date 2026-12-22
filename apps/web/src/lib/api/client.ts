@@ -42,7 +42,7 @@ type QueryParams<O> = O extends { parameters: { query: infer Params extends Reco
   : undefined
 
 /** The body of the success answer, `undefined` for 204. */
-type ResponseBody<O> = O extends { responses: infer R } ? JsonContent<R[keyof R & (200 | 201 | 204)]> : never
+type ResponseBody<O> = O extends { responses: infer R } ? JsonContent<R[keyof R & (200 | 201 | 202 | 204)]> : never
 
 /** A key that must be given when the operation has it, and must be left out when it has not. */
 type Field<K extends string, T> = [T] extends [undefined] ? { [_ in K]?: never } : { [_ in K]: T }

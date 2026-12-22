@@ -4,7 +4,7 @@ import { apiError, empty, json, mockApi } from '@/test/api'
 import { me } from '@/test/app'
 
 import { ApiError, INVALID_RESPONSE, NETWORK_ERROR, request } from './client'
-import type { Me, Settings } from './schema.gen'
+import type { ImmichSource, Me, Settings } from './schema.gen'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -118,11 +118,15 @@ describe('request types', () => {
       'GET /api/me': () => json(200, me),
       'PATCH /api/admin/settings': () => json(200, settings),
       'DELETE /api/devices/x': () => empty(),
+      'POST /api/admin/immich-sources/x/run': () => json(202, {}),
     })
 
     expectTypeOf(await request('get', '/api/me')).toEqualTypeOf<Me>()
     expectTypeOf(await request('patch', '/api/admin/settings', { body: {} })).toEqualTypeOf<Settings>()
     expectTypeOf(await request('delete', '/api/devices/{id}', { params: { id: 'x' } })).toEqualTypeOf<undefined>()
+    expectTypeOf(
+      await request('post', '/api/admin/immich-sources/{id}/run', { params: { id: 'x' } }),
+    ).toEqualTypeOf<ImmichSource>()
 
     mockApi({})
     // @ts-expect-error -- the path has no such method
