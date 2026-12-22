@@ -42,6 +42,12 @@ impl Derived {
         Ok(Self { root: dir.canonicalize()? })
     }
 
+    /// The directory that holds the files of the search model.
+    #[must_use]
+    pub fn models_dir(&self) -> PathBuf {
+        self.root.join("models")
+    }
+
     /// The directory that holds the asset's derived files.
     #[must_use]
     pub fn asset_dir(&self, asset: Uuid) -> PathBuf {

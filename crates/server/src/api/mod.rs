@@ -39,6 +39,7 @@ mod oidc;
 mod passkeys;
 mod places;
 mod public;
+mod search;
 mod server;
 mod session;
 mod sync;
@@ -142,6 +143,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(admin::users::list))
         .routes(routes!(admin::users::update))
         .routes(routes!(admin::settings::show, admin::settings::update))
+        .routes(routes!(admin::smart_search::show, admin::smart_search::update))
+        .routes(routes!(admin::smart_search::download))
         .routes(routes!(admin::oidc_providers::list, admin::oidc_providers::create))
         .routes(routes!(admin::oidc_providers::update, admin::oidc_providers::delete))
         .routes(routes!(admin::immich_sources::list, admin::immich_sources::create))
@@ -170,6 +173,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(timeline::stack))
         .routes(routes!(places::list))
         .routes(routes!(map::tile))
+        .routes(routes!(search::search))
         .routes(routes!(video::video))
         .routes(routes!(uploads::upload, uploads::resumable::options))
         .routes(routes!(uploads::resumable::offset, uploads::resumable::append_to, uploads::resumable::cancel))

@@ -3,7 +3,7 @@
 use std::io;
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use axum::Router;
@@ -28,11 +28,23 @@ use crate::error::Error;
 use crate::ingest::{ClientFacts, Uploader, ingest};
 use crate::jobs::Priority;
 use crate::proxies::TrustedProxies;
+use crate::search::{self, ModelSet, Search};
 use crate::state::AppState;
 use crate::storage::Storage;
 use crate::store::Store;
 
 pub const PASSWORD: &str = "correct horse battery";
+
+/// `elea-ml` as built for the tests: `cargo test --workspace` builds it beside the test binaries' `deps`.
+pub fn elea_ml() -> PathBuf {
+    let exe = std::env::current_exe().expect("the test binary");
+    exe.parent().and_then(Path::parent).expect("the target directory").join("elea-ml")
+}
+
+/// A file of the tiny model in `crates/ml/testdata`.
+pub fn test_model(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../ml/testdata").join(name)
+}
 
 /// A server with an empty database in a temporary directory.
 pub struct TestApp {
@@ -48,15 +60,30 @@ impl TestApp {
 
     /// A server whose configuration `configure` adjusted.
     pub fn with(configure: impl FnOnce(&mut Config)) -> Self {
-        Self::build(configure, |state| state)
+        Self::build(configure, &search::TINY, NonZeroUsize::MIN, |state| state)
+    }
+
+    /// A server whose search runs `model` with up to `threads` threads.
+    pub fn with_model(model: &'static ModelSet, threads: NonZeroUsize) -> Self {
+        Self::build(|_| {}, model, threads, |state| state)
     }
 
     /// A server that fetches map tiles from `upstream` and keeps at most `cap` bytes of them.
     pub fn with_tile_server(upstream: &str, cap: u64) -> Self {
-        Self::build(|_| {}, |state| state.with_tile_server(format!("{upstream}/"), cap))
+        Self::build(
+            |_| {},
+            &search::TINY,
+            NonZeroUsize::MIN,
+            |state| state.with_tile_server(format!("{upstream}/"), cap),
+        )
     }
 
-    fn build(configure: impl FnOnce(&mut Config), adjust: impl FnOnce(AppState) -> AppState) -> Self {
+    fn build(
+        configure: impl FnOnce(&mut Config),
+        model: &'static ModelSet,
+        threads: NonZeroUsize,
+        adjust: impl FnOnce(AppState) -> AppState,
+    ) -> Self {
         let dir = tempfile::tempdir().expect("temporary directory");
         let mut config = Config {
             addr: ([127, 0, 0, 1], 0).into(),
@@ -68,6 +95,8 @@ impl TestApp {
             max_upload_bytes: 1024 * 1024 * 1024,
             nightly_at: jiff::civil::Time::constant(3, 0, 0, 0),
             trusted_proxies: TrustedProxies::default(),
+            // Nothing listens there: a test that needs the model puts it in place.
+            models_url: "http://127.0.0.1:9/models/".parse().expect("a URL"),
         };
         configure(&mut config);
         config.prepare().expect("a valid configuration");
@@ -75,7 +104,8 @@ impl TestApp {
         let storage = Storage::open(&config.data_dir).expect("open the storage");
         let derived = Derived::open(&config.derived_dir).expect("open the derived files");
         let media = Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN));
-        let state = adjust(AppState::new("1.2.3", config, store, storage, derived, media, password::cheap()));
+        let search = Search::new(model, config.models_url.clone(), derived.models_dir(), elea_ml(), threads);
+        let state = adjust(AppState::new("1.2.3", config, store, storage, derived, media, password::cheap(), search));
         let router = router(state.clone());
         Self { _dir: dir, state, router }
     }
@@ -86,6 +116,16 @@ impl TestApp {
 
     pub fn state(&self) -> &AppState {
         &self.state
+    }
+
+    /// Puts the tiny model of `crates/ml/testdata` in place, as a finished download would.
+    pub fn install_models(&self) {
+        let dir = self.state.derived().models_dir();
+        std::fs::create_dir_all(&dir).expect("models directory");
+        for name in ["visual.onnx", "textual.onnx", "tokenizer.json"] {
+            std::fs::copy(test_model(name), dir.join(name)).expect("model file");
+        }
+        self.state.search().models().check().expect("check the models");
     }
 
     /// Sends a request; it comes from 127.0.0.1 unless it carries its own `ConnectInfo`.
@@ -370,6 +410,15 @@ pub mod fixtures {
     pub fn picture(dir: &Path, name: &str, seed: u32) -> PathBuf {
         let path = dir.join(name);
         let source = format!("testsrc2=size=320x240,hue=h={seed}");
+        let args = ["-v", "error", "-y", "-f", "lavfi", "-i", &source, "-frames:v", "1", "-update", "1"];
+        tool("ffmpeg", args.iter().map(OsStr::new).chain([path.as_os_str()]));
+        path
+    }
+
+    /// A picture of one colour, named as ffmpeg knows it, such as `red`; the extension picks the format.
+    pub fn colour(dir: &Path, name: &str, colour: &str) -> PathBuf {
+        let path = dir.join(name);
+        let source = format!("color=c={colour}:size=320x240");
         let args = ["-v", "error", "-y", "-f", "lavfi", "-i", &source, "-frames:v", "1", "-update", "1"];
         tool("ffmpeg", args.iter().map(OsStr::new).chain([path.as_os_str()]));
         path

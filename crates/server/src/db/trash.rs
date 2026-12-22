@@ -163,9 +163,9 @@ pub fn purge_expired(conn: &Connection, now: i64, limit: u32) -> rusqlite::Resul
     Ok(expired.len())
 }
 
-/// Deletes an asset with its resources, keys and album entries, leaves its entry in a notice without it, records its
-/// departure for sync, restacks its burst, and queues its derived files and every original no other resource refers to
-/// for removal.
+/// Deletes an asset with its resources, keys, album entries and embedding, leaves its entry in a notice without it,
+/// records its departure for sync, restacks its burst, and queues its derived files and every original no other
+/// resource refers to for removal.
 pub fn purge(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Result<()> {
     let id = asset.to_string();
     let Some((library, burst)) = conn
@@ -187,6 +187,7 @@ pub fn purge(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM asset_keys WHERE asset_id = ?1", [&id])?;
     conn.execute("DELETE FROM immich_applied WHERE asset_id = ?1", [&id])?;
     super::duplicates::forget(conn, asset)?;
+    super::embeddings::forget(conn, asset)?;
     let seq = next_seq(conn)?;
     super::notices::purged(conn, asset, seq)?;
     conn.execute("DELETE FROM resources WHERE asset_id = ?1", [&id])?;

@@ -6,6 +6,7 @@
 //! personal asset is left out when its primary file is in an asset the shared library shows.
 
 use base64ct::{Base64, Encoding};
+use elea_media::MediaKind;
 use elea_protocol::{
     AssetKind, Place, PlaceSummary, StackAssets, TimelineAsset, TimelineBucket, TimelineScope, TimelineStack,
     TimelineView,
@@ -41,6 +42,11 @@ impl Libraries {
         })
     }
 
+    /// The libraries the timeline draws from.
+    pub fn ids(self) -> Vec<Uuid> {
+        self.personal.into_iter().chain(self.shared).collect()
+    }
+
     fn personal(self) -> Option<String> {
         self.personal.map(|id| id.to_string())
     }
@@ -53,9 +59,22 @@ impl Libraries {
 /// What a timeline shows of the assets in its libraries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Filter {
-    pub view: TimelineView,
+    /// The archive instead of the library.
+    pub archived: bool,
+    pub favourites: bool,
     /// Only the assets taken at this place.
     pub place: Option<u32>,
+}
+
+impl Filter {
+    pub fn view(view: TimelineView, place: Option<u32>) -> Self {
+        let (archived, favourites) = match view {
+            TimelineView::Library => (false, false),
+            TimelineView::Favourites => (false, true),
+            TimelineView::Archive => (true, false),
+        };
+        Self { archived, favourites, place }
+    }
 }
 
 /// When an asset is placed in the timeline: its local capture time, else when it arrived. The index
@@ -64,12 +83,9 @@ const PLACED: &str = "coalesce(a.captured_local, a.created_at)";
 
 /// Whether `filter` takes asset `x` in, apart from the trash and its library. Takes `:place`.
 fn in_view(x: &str, filter: Filter) -> String {
-    let view = match filter.view {
-        TimelineView::Library => format!("{x}.archived = 0"),
-        TimelineView::Favourites => format!("{x}.archived = 0 AND {x}.favourite = 1"),
-        TimelineView::Archive => format!("{x}.archived = 1"),
-    };
-    format!("{view} AND (:place IS NULL OR {x}.place_id = :place)")
+    let archived = u8::from(filter.archived);
+    let favourite = if filter.favourites { format!(" AND {x}.favourite = 1") } else { String::new() };
+    format!("{x}.archived = {archived}{favourite} AND (:place IS NULL OR {x}.place_id = :place)")
 }
 
 /// Whether the timeline would show asset `x` if it were not in a stack. Takes `:personal`, `:shared` and `:place`.
@@ -130,7 +146,7 @@ pub fn places(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Vec<P
            SELECT a.place_id AS place, count(*) AS count, a.id AS cover, max({PLACED}) FROM assets a \
            WHERE a.place_id IS NOT NULL AND {shown} GROUP BY a.place_id) AS s \
          JOIN places p ON p.id = s.place ORDER BY s.count DESC, p.city, p.id",
-        shown = shown(Filter { view: TimelineView::Library, place: None }),
+        shown = shown(Filter::view(TimelineView::Library, None)),
     );
     let mut statement = conn.prepare(&sql)?;
     statement
@@ -221,6 +237,44 @@ pub fn stack(
         )?
         .collect::<Result<_, _>>()?;
     Ok((!assets.is_empty()).then_some(StackAssets { id: stack, key_asset_id: key, assets }))
+}
+
+/// Which of `assets` the timeline would take in with `filter` if they were not in a stack, of `kind` and placed from
+/// and before the given times, in no particular order.
+pub fn matching(
+    conn: &Connection,
+    libraries: Libraries,
+    filter: Filter,
+    kind: Option<MediaKind>,
+    placed: (Option<i64>, Option<i64>),
+    assets: &[Uuid],
+) -> rusqlite::Result<Vec<TimelineAsset>> {
+    let ids = serde_json::to_string(assets).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
+    let sql = format!(
+        "SELECT {columns} FROM assets a JOIN json_each(:ids) j ON j.value = a.id WHERE {eligible} \
+         AND (:kind IS NULL OR a.kind = :kind) AND (:from IS NULL OR {PLACED} >= :from) \
+         AND (:before IS NULL OR {PLACED} < :before)",
+        columns = columns(filter),
+        eligible = eligible("a", filter),
+    );
+    let mut statement = conn.prepare(&sql)?;
+    statement
+        .query_map(
+            named_params! {
+                ":personal": libraries.personal(),
+                ":shared": libraries.shared(),
+                ":place": filter.place,
+                ":ids": ids,
+                ":kind": kind.map(|kind| match kind {
+                    MediaKind::Image => "image",
+                    MediaKind::Video => "video",
+                }),
+                ":from": placed.0,
+                ":before": placed.1,
+            },
+            timeline_asset,
+        )?
+        .collect()
 }
 
 /// The columns [`timeline_asset`] reads, for asset `a` with `filter`.

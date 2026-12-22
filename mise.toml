@@ -49,6 +49,15 @@ run = "scripts/test-immich.sh test"
 description = "Fetch ONNX Runtime, which elea-ml loads, into .cache/onnxruntime"
 run = "scripts/onnxruntime.sh .cache/onnxruntime"
 
+[tasks."test:ml"]
+description = "Run the real search model end to end on your photos and measure it"
+depends = ["ml:runtime"]
+env = { ELEA_TEST_MODELS = "{{config_root}}/.cache/siglip2/out", ELEA_TEST_PHOTOS = "{{config_root}}/.cache/test-photos" }
+run = [
+  "cargo build --release --locked -p elea-ml",
+  "cargo test --release --locked -p elea-server -- --ignored --nocapture --test-threads 1 search::",
+]
+
 [tasks."docker:build"]
 description = "Build the Docker image elea:dev for this machine's platform"
 run = "docker build --tag elea:dev ."

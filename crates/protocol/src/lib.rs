@@ -554,6 +554,53 @@ pub struct SettingsUpdate {
     pub trash_days: Option<u16>,
 }
 
+/// Smart search as admins see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SmartSearch {
+    pub enabled: bool,
+    pub model: ModelState,
+    /// How many assets the model has looked at.
+    pub indexed: u64,
+    /// How many assets there are to look at.
+    pub total: u64,
+    /// Why the process that runs the model last failed, until it works again. English, for admins.
+    pub runtime_error: Option<String>,
+}
+
+/// Where the files of the search model stand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum ModelState {
+    Missing,
+    Downloading(ModelDownload),
+    Ready,
+    Failed(ModelFailure),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelDownload {
+    /// Bytes downloaded so far.
+    pub done: u64,
+    /// Bytes to download in all.
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelFailure {
+    /// Why the download failed. English, for admins.
+    pub reason: String,
+}
+
+/// An admin turning smart search on or off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SmartSearchUpdate {
+    pub enabled: bool,
+}
+
 /// A snapshot of the database in the data directory's `snapshots` folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -1224,6 +1271,48 @@ pub struct TimelineAsset {
     pub raw: bool,
     /// Set when the asset stands for a stack.
     pub stack: Option<TimelineStack>,
+}
+
+/// A search of the assets a user sees by what they show. The filters narrow it like the timeline's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SearchQuery {
+    /// What to look for, in English, German or another language; 1 to 300 characters.
+    pub text: String,
+    pub scope: TimelineScope,
+    /// Only photos or only videos.
+    #[serde(default)]
+    pub kind: Option<AssetKind>,
+    /// Only favourites.
+    #[serde(default)]
+    pub favourites: bool,
+    /// The archive instead of the library.
+    #[serde(default)]
+    pub archived: bool,
+    /// Only the assets taken at the place with this id.
+    #[serde(default)]
+    pub place: Option<u32>,
+    /// The first day, by local capture date.
+    #[serde(default)]
+    pub from: Option<Date>,
+    /// The last day, by local capture date.
+    #[serde(default)]
+    pub to: Option<Date>,
+    /// How many results to skip; none when left out.
+    #[serde(default)]
+    pub offset: Option<u32>,
+    /// 1 to 500; 100 when left out.
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+/// The assets that match a search, the best match first. A stack shows as its best match.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResults {
+    pub assets: Vec<TimelineAsset>,
+    /// How many match in all.
+    pub total: u32,
 }
 
 /// A stack's assets as a timeline view shows them.

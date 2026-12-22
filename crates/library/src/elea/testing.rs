@@ -424,6 +424,8 @@ fn environment(directory: &Path, port: u16) -> Vec<(&'static str, String)> {
         ("ELEA_ADDR", format!("127.0.0.1:{port}")),
         ("ELEA_PUBLIC_URL", format!("http://127.0.0.1:{port}")),
         ("RUST_LOG", "warn,elea_server=info".to_owned()),
+        // Nothing listens there, so smart search stays without its model instead of downloading it.
+        ("ELEA_MODELS_URL", "http://127.0.0.1:9/".to_owned()),
     ]
 }
 

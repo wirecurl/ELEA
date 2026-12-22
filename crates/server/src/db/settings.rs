@@ -14,3 +14,12 @@ pub fn set(conn: &Connection, settings: &Settings) -> rusqlite::Result<()> {
     )?;
     Ok(())
 }
+
+pub fn smart_search_enabled(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT smart_search_enabled FROM settings WHERE id = 1", [], |row| row.get(0))
+}
+
+pub fn set_smart_search_enabled(conn: &Connection, enabled: bool) -> rusqlite::Result<()> {
+    conn.execute("UPDATE settings SET smart_search_enabled = ?1 WHERE id = 1", [enabled])?;
+    Ok(())
+}

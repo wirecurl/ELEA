@@ -25,6 +25,7 @@ mod duplicates;
 mod expire_upload;
 mod places;
 mod prune;
+pub mod search;
 mod transcode;
 mod trash;
 
@@ -67,6 +68,10 @@ pub enum Job {
     FindDuplicates,
     /// Look up the place of the assets whose position may have changed since it was looked up.
     FindPlaces,
+    /// Download the files of the search model that are missing or damaged.
+    DownloadModels,
+    /// Embed the thumbnails of the assets that have no embedding of the search model.
+    Embed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,7 +92,8 @@ pub struct ImmichImport {
 struct Empty {}
 
 /// Maintenance that runs regularly, at backlog priority.
-const MAINTENANCE: [Job; 5] = [Job::Prune, Job::PurgeTrash, Job::RemoveFiles, Job::FindDuplicates, Job::FindPlaces];
+const MAINTENANCE: [Job; 6] =
+    [Job::Prune, Job::PurgeTrash, Job::RemoveFiles, Job::FindDuplicates, Job::FindPlaces, Job::Embed];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -115,6 +121,8 @@ impl Job {
             Self::Scrub => "scrub",
             Self::FindDuplicates => "find_duplicates",
             Self::FindPlaces => "find_places",
+            Self::DownloadModels => "download_models",
+            Self::Embed => "embed",
         }
     }
 
@@ -130,7 +138,9 @@ impl Job {
             | Self::Snapshot
             | Self::Scrub
             | Self::FindDuplicates
-            | Self::FindPlaces => serde_json::to_string(&Empty {}),
+            | Self::FindPlaces
+            | Self::DownloadModels
+            | Self::Embed => serde_json::to_string(&Empty {}),
         }
     }
 
@@ -148,6 +158,8 @@ impl Job {
             "scrub" => unit(Self::Scrub),
             "find_duplicates" => unit(Self::FindDuplicates),
             "find_places" => unit(Self::FindPlaces),
+            "download_models" => unit(Self::DownloadModels),
+            "embed" => unit(Self::Embed),
             _ => Err(format!("unknown job kind {kind}").into()),
         }
     }
@@ -213,10 +225,17 @@ pub fn waits_behind(status: db::jobs::Status, priority: Priority) -> bool {
 /// Runs jobs until `shutdown` completes, as many at once as the media tools allow, and queues the maintenance jobs at
 /// start and every hour.
 pub async fn run(state: AppState, shutdown: impl Future<Output = ()>) {
+    search::prepare(&state).await;
     let runner = Runner { concurrency: state.media().limits().jobs, grace: GRACE };
     let maintenance = tokio::spawn(schedule_maintenance(state.clone()));
     runner.run(state, handle, shutdown).await;
     maintenance.abort();
+}
+
+/// Runs `job` at once, outside the queue.
+#[cfg(test)]
+pub(crate) async fn run_now(state: &AppState, job: Job) -> Result<(), JobError> {
+    handle(state.clone(), job).await
 }
 
 async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
@@ -232,6 +251,8 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::Scrub => Ok(scrub::run(&state).await?),
         Job::FindDuplicates => duplicates::run(&state).await,
         Job::FindPlaces => places::run(&state).await,
+        Job::DownloadModels => search::download(&state).await,
+        Job::Embed => search::embed(&state).await,
     }
 }
 
@@ -457,7 +478,9 @@ mod tests {
             | Job::Snapshot
             | Job::Scrub
             | Job::FindDuplicates
-            | Job::FindPlaces => {
+            | Job::FindPlaces
+            | Job::DownloadModels
+            | Job::Embed => {
                 panic!("only derive jobs are queued here")
             }
         }
@@ -472,6 +495,8 @@ mod tests {
             Job::RemoveFiles,
             Job::FindDuplicates,
             Job::FindPlaces,
+            Job::DownloadModels,
+            Job::Embed,
         ] {
             assert_eq!(Job::parse(job.kind(), &job.payload().expect("JSON")).expect("parsed"), job);
         }

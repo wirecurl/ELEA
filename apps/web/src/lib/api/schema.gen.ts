@@ -164,6 +164,38 @@ export interface paths {
         patch: operations["update_settings"];
         trace?: never;
     };
+    "/api/admin/smart-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_smart_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["update_smart_search"];
+        trace?: never;
+    };
+    "/api/admin/smart-search/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["download_search_model"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/snapshots": {
         parameters: {
             query?: never;
@@ -1220,6 +1252,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["search"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/server": {
         parameters: {
             query?: never;
@@ -2212,6 +2260,36 @@ export interface components {
             personalLibraryId: string;
             username: string;
         };
+        ModelDownload: {
+            /**
+             * Format: int64
+             * @description Bytes downloaded so far.
+             */
+            done: number;
+            /**
+             * Format: int64
+             * @description Bytes to download in all.
+             */
+            total: number;
+        };
+        ModelFailure: {
+            /** @description Why the download failed. English, for admins. */
+            reason: string;
+        };
+        /** @description Where the files of the search model stand. */
+        ModelState: {
+            /** @enum {string} */
+            state: "missing";
+        } | (components["schemas"]["ModelDownload"] & {
+            /** @enum {string} */
+            state: "downloading";
+        }) | {
+            /** @enum {string} */
+            state: "ready";
+        } | (components["schemas"]["ModelFailure"] & {
+            /** @enum {string} */
+            state: "failed";
+        });
         /** @description The user's notices, newest first. */
         NoticePage: {
             /** @description More follow after this page. */
@@ -2580,6 +2658,51 @@ export interface components {
          * @enum {string}
          */
         ResourceRole: "photo" | "video" | "audio" | "alternatePhoto" | "fullSizePhoto" | "fullSizeVideo" | "pairedVideo" | "fullSizePairedVideo" | "adjustmentData" | "adjustmentBasePhoto" | "adjustmentBaseVideo" | "adjustmentBasePairedVideo" | "photoProxy" | "sidecar";
+        /** @description A search of the assets a user sees by what they show. The filters narrow it like the timeline's. */
+        SearchQuery: {
+            /** @description The archive instead of the library. */
+            archived?: boolean;
+            /** @description Only favourites. */
+            favourites?: boolean;
+            /**
+             * Format: date
+             * @description The first day, by local capture date.
+             */
+            from?: string | null;
+            kind?: components["schemas"]["AssetKind"] | null;
+            /**
+             * Format: int32
+             * @description 1 to 500; 100 when left out.
+             */
+            limit?: number | null;
+            /**
+             * Format: int32
+             * @description How many results to skip; none when left out.
+             */
+            offset?: number | null;
+            /**
+             * Format: int32
+             * @description Only the assets taken at the place with this id.
+             */
+            place?: number | null;
+            scope: components["schemas"]["TimelineScope"];
+            /** @description What to look for, in English, German or another language; 1 to 300 characters. */
+            text: string;
+            /**
+             * Format: date
+             * @description The last day, by local capture date.
+             */
+            to?: string | null;
+        };
+        /** @description The assets that match a search, the best match first. A stack shows as its best match. */
+        SearchResults: {
+            assets: components["schemas"]["TimelineAsset"][];
+            /**
+             * Format: int32
+             * @description How many match in all.
+             */
+            total: number;
+        };
         /** @description What a client needs to know about the server before anyone signs in. */
         ServerInfo: {
             /** @description No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`). */
@@ -2654,6 +2777,27 @@ export interface components {
             identities: components["schemas"]["OidcIdentity"][];
             /** @description The account has a password. */
             password: boolean;
+        };
+        /** @description Smart search as admins see it. */
+        SmartSearch: {
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description How many assets the model has looked at.
+             */
+            indexed: number;
+            model: components["schemas"]["ModelState"];
+            /** @description Why the process that runs the model last failed, until it works again. English, for admins. */
+            runtimeError?: string | null;
+            /**
+             * Format: int64
+             * @description How many assets there are to look at.
+             */
+            total: number;
+        };
+        /** @description An admin turning smart search on or off. */
+        SmartSearchUpdate: {
+            enabled: boolean;
         };
         /** @description A snapshot of the database in the data directory's `snapshots` folder. */
         Snapshot: {
@@ -3023,6 +3167,9 @@ export type LibraryKind = components['schemas']['LibraryKind'];
 export type LibraryMember = components['schemas']['LibraryMember'];
 export type LinkUnlock = components['schemas']['LinkUnlock'];
 export type Me = components['schemas']['Me'];
+export type ModelDownload = components['schemas']['ModelDownload'];
+export type ModelFailure = components['schemas']['ModelFailure'];
+export type ModelState = components['schemas']['ModelState'];
 export type NoticePage = components['schemas']['NoticePage'];
 export type NoticeSettings = components['schemas']['NoticeSettings'];
 export type NoticesSeen = components['schemas']['NoticesSeen'];
@@ -3067,6 +3214,8 @@ export type PublicAlbum = components['schemas']['PublicAlbum'];
 export type PublicAsset = components['schemas']['PublicAsset'];
 export type PublicAssetPage = components['schemas']['PublicAssetPage'];
 export type ResourceRole = components['schemas']['ResourceRole'];
+export type SearchQuery = components['schemas']['SearchQuery'];
+export type SearchResults = components['schemas']['SearchResults'];
 export type ServerInfo = components['schemas']['ServerInfo'];
 export type SessionCreate = components['schemas']['SessionCreate'];
 export type Settings = components['schemas']['Settings'];
@@ -3077,6 +3226,8 @@ export type SharedLibraryLeave = components['schemas']['SharedLibraryLeave'];
 export type SharedLibraryName = components['schemas']['SharedLibraryName'];
 export type ShownFile = components['schemas']['ShownFile'];
 export type SignInMethods = components['schemas']['SignInMethods'];
+export type SmartSearch = components['schemas']['SmartSearch'];
+export type SmartSearchUpdate = components['schemas']['SmartSearchUpdate'];
 export type Snapshot = components['schemas']['Snapshot'];
 export type Stack = components['schemas']['Stack'];
 export type StackAssets = components['schemas']['StackAssets'];
@@ -4054,6 +4205,151 @@ export interface operations {
             };
             /** @description `forbidden` or `origin_not_allowed` */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_smart_search: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether smart search is on, its model and how far indexing has come */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartSearch"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_smart_search: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmartSearchUpdate"];
+            };
+        };
+        responses: {
+            /** @description Smart search as changed. Turning it on downloads the model when it is missing; turning it off stops indexing and searching and keeps what was indexed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartSearch"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    download_search_model: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The model files are checked, and those missing or damaged downloaded. Files put in place by `elea-server import-models` are taken without a download */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartSearch"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `search_disabled` */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8193,6 +8489,75 @@ export interface operations {
             };
             /** @description `too_many_attempts`; `Retry-After` says when to try again */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    search: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchQuery"];
+            };
+        };
+        responses: {
+            /** @description The assets of the scope that show what the text describes and pass the filters, the best match first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResults"];
+                };
+            };
+            /** @description `invalid_request`, `invalid_search_text` or `invalid_date_range` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `search_disabled`, or `search_not_ready` while the model is not in place */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `search_unavailable`: the model cannot run now */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

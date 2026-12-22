@@ -5,9 +5,11 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use jiff::civil::Time;
+use url::Url;
 
 use crate::auth::token::Token;
 use crate::proxies::TrustedProxies;
+use crate::search::model::SIGLIP2_SOURCE;
 
 const DEFAULT_ADDR: &str = "127.0.0.1:8470";
 const DEFAULT_NIGHTLY_AT: Time = Time::constant(3, 0, 0, 0);
@@ -37,6 +39,9 @@ pub struct Config {
     pub nightly_at: Time,
     /// The reverse proxies whose `X-Forwarded-For` names the client; none unless set.
     pub trusted_proxies: TrustedProxies,
+    /// The directory smart search downloads its model files from; the project's release unless set, such as for a
+    /// mirror on the local network.
+    pub models_url: Url,
 }
 
 impl Config {
@@ -86,6 +91,7 @@ impl Config {
             })
             .transpose()?
             .unwrap_or_default();
+        let models_url = models_url(get("ELEA_MODELS_URL")?.as_deref().unwrap_or(SIGLIP2_SOURCE))?;
         Ok(Self {
             addr,
             data_dir,
@@ -96,6 +102,7 @@ impl Config {
             max_upload_bytes,
             nightly_at,
             trusted_proxies,
+            models_url,
         })
     }
 
@@ -123,6 +130,19 @@ impl Config {
     pub fn database_path(&self) -> PathBuf {
         self.data_dir.join(DATABASE_FILE)
     }
+}
+
+/// The file names of the model are joined to it, so it must name a directory.
+fn models_url(text: &str) -> Result<Url, Error> {
+    let invalid = || Error::Invalid {
+        name: "ELEA_MODELS_URL",
+        reason: "is not an http or https address of a directory, ending in /",
+    };
+    let url = Url::parse(text).map_err(|_| invalid())?;
+    if !matches!(url.scheme(), "http" | "https") || !url.path().ends_with('/') || url.query().is_some() {
+        return Err(invalid());
+    }
+    Ok(url)
 }
 
 /// A 24-hour time written `HH:MM`.
@@ -281,6 +301,7 @@ mod tests {
 
     use super::{Config, Error, PublicUrl};
     use crate::proxies::TrustedProxies;
+    use crate::search::model::SIGLIP2_SOURCE;
 
     fn config(vars: &[(&'static str, &str)]) -> Result<Config, Error> {
         let vars: HashMap<_, _> = vars.iter().map(|&(name, value)| (name, value.to_owned())).collect();
@@ -303,6 +324,7 @@ mod tests {
         assert_eq!(config.max_upload_bytes, 50 * 1024 * 1024 * 1024);
         assert_eq!(config.nightly_at, Time::constant(3, 0, 0, 0));
         assert_eq!(config.trusted_proxies, TrustedProxies::default());
+        assert_eq!(config.models_url.as_str(), SIGLIP2_SOURCE);
     }
 
     #[test]
@@ -317,6 +339,7 @@ mod tests {
             ("ELEA_MAX_UPLOAD_BYTES", "1048576"),
             ("ELEA_NIGHTLY_AT", "23:45"),
             ("ELEA_TRUSTED_PROXIES", "127.0.0.1, fd7a:115c:a1e0::/48"),
+            ("ELEA_MODELS_URL", "http://mirror.lan/elea/models/"),
         ])
         .expect("valid");
         assert_eq!(config.max_upload_bytes, 1_048_576);
@@ -327,6 +350,22 @@ mod tests {
         assert_eq!(config.secret_key_file, PathBuf::from("/run/secrets/elea.key"));
         assert_eq!(config.nightly_at, Time::constant(23, 45, 0, 0));
         assert_eq!(config.trusted_proxies, TrustedProxies::parse("127.0.0.1,fd7a:115c:a1e0::/48").expect("valid"));
+        assert_eq!(config.models_url.as_str(), "http://mirror.lan/elea/models/");
+    }
+
+    #[test]
+    fn the_models_url_names_a_web_directory() {
+        for text in
+            ["mirror.lan/models/", "ftp://mirror.lan/models/", "https://mirror.lan/models", "https://mirror.lan/m/?a=1"]
+        {
+            assert!(
+                matches!(
+                    config_error(&[DIRS[0], DIRS[1], ("ELEA_MODELS_URL", text)]),
+                    Error::Invalid { name: "ELEA_MODELS_URL", .. }
+                ),
+                "{text:?}"
+            );
+        }
     }
 
     #[test]

@@ -45,7 +45,9 @@ async fn record(state: &AppState, asset: Uuid, rendered: Rendered) -> Result<(),
         .change(move |tx| {
             if !trash::remove_derived_if_gone(tx, asset)? {
                 db::assets::set_hashes(tx, asset, &rendered.thumbhash, phash)?;
+                db::embeddings::forget(tx, asset)?;
                 super::enqueue(tx, &Job::FindDuplicates, Priority::Backlog)?;
+                super::enqueue(tx, &Job::Embed, Priority::Upload)?;
             }
             Ok::<_, Error>(())
         })

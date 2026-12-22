@@ -1,0 +1,336 @@
+//! The `elea-ml` process, started on first use and kept running while it is used.
+//!
+//! Requests carry an id and may be answered in any order. A process that stops, fails to answer in time or writes
+//! something unreadable is killed; every request it had open fails, and the next one starts a new process, after a
+//! pause that grows with each crash in a row. A process left idle is stopped, which gives its memory back.
+
+use std::collections::{HashMap, VecDeque};
+use std::fmt;
+use std::num::NonZeroUsize;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use elea_ml_protocol::{Call, Outcome, PREFIX, Request, Response};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{ChildStdin, Command};
+use tokio::sync::{Notify, oneshot};
+use tokio::time::Instant;
+
+/// How long `elea-ml` may sit without a request before it is stopped.
+const IDLE: Duration = Duration::from_secs(10 * 60);
+/// The pause after the first crash; it doubles with each further crash in a row.
+const FIRST_BACKOFF: Duration = Duration::from_millis(500);
+const MAX_BACKOFF: Duration = Duration::from_secs(5 * 60);
+/// How many lines of its standard error a crash report quotes.
+const STDERR_LINES: usize = 5;
+
+/// Runs calls in `elea-ml`.
+#[derive(Debug, Clone)]
+pub struct Worker {
+    shared: Arc<Shared>,
+}
+
+#[derive(Debug)]
+struct Shared {
+    program: PathBuf,
+    threads: NonZeroUsize,
+    state: Mutex<State>,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    process: Option<Arc<Process>>,
+    next_id: u64,
+    /// Crashes since the last answer.
+    crashes: u32,
+    /// After a crash, no process is started before this.
+    not_before: Option<Instant>,
+    /// Why the last process stopped or the last call failed, until a call succeeds.
+    last_error: Option<String>,
+}
+
+#[derive(Debug)]
+struct Process {
+    stdin: tokio::sync::Mutex<ChildStdin>,
+    /// The callers waiting for an answer; `None` once the process stopped.
+    pending: Mutex<Option<HashMap<u64, oneshot::Sender<Outcome>>>>,
+    last_used: Mutex<Instant>,
+    kill: Notify,
+    #[cfg(test)]
+    pid: Option<u32>,
+}
+
+/// Why a call failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// `elea-ml` cannot be started now, stopped, or did not answer in time.
+    Unavailable(String),
+    ModelDamaged(String),
+    ImageUnreadable(String),
+    Runtime(String),
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unavailable(message) => write!(f, "elea-ml is not available: {message}"),
+            Self::ModelDamaged(message) => write!(f, "a model file is damaged: {message}"),
+            Self::ImageUnreadable(message) => write!(f, "the image cannot be read: {message}"),
+            Self::Runtime(message) => write!(f, "elea-ml failed: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for Failure {}
+
+impl Worker {
+    /// `program` is the `elea-ml` binary; each model it runs uses up to `threads` threads.
+    pub fn new(program: PathBuf, threads: NonZeroUsize) -> Self {
+        Self { shared: Arc::new(Shared { program, threads, state: Mutex::new(State::default()) }) }
+    }
+
+    /// Why the last process stopped or the last call failed, until a call succeeds.
+    pub fn last_error(&self) -> Option<String> {
+        self.shared.lock().last_error.clone()
+    }
+
+    /// Runs `call` and returns the embedding, failing after `timeout`.
+    pub async fn embed(&self, call: Call, timeout: Duration) -> Result<Vec<f32>, Failure> {
+        let result = self.run(call, timeout).await;
+        let mut state = self.shared.lock();
+        match &result {
+            Ok(_) => {
+                state.crashes = 0;
+                state.last_error = None;
+            }
+            Err(Failure::ImageUnreadable(_)) => {}
+            Err(failure) => state.last_error = Some(failure.to_string()),
+        }
+        result
+    }
+
+    async fn run(&self, call: Call, timeout: Duration) -> Result<Vec<f32>, Failure> {
+        let (process, id, answer) = self.register()?;
+        let frame = elea_ml_protocol::encode(&Request { id, call })
+            .map_err(|error| Failure::Runtime(format!("cannot encode the request: {error}")))?;
+        let written = async {
+            let mut stdin = process.stdin.lock().await;
+            stdin.write_all(&frame).await?;
+            stdin.flush().await
+        };
+        let outcome = tokio::time::timeout(timeout, async {
+            // A process that stopped closes its pipe; its supervisor then fails every open request.
+            let _ = written.await;
+            answer.await
+        })
+        .await;
+        match outcome {
+            Ok(Ok(Outcome::Embedding { values })) => Ok(values),
+            Ok(Ok(Outcome::Failed { failure, message })) => Err(match failure {
+                elea_ml_protocol::Failure::ModelDamaged => Failure::ModelDamaged(message),
+                elea_ml_protocol::Failure::ImageUnreadable => Failure::ImageUnreadable(message),
+                elea_ml_protocol::Failure::Runtime => Failure::Runtime(message),
+            }),
+            Ok(Err(_)) => Err(Failure::Unavailable(
+                self.shared.lock().last_error.clone().unwrap_or_else(|| "elea-ml stopped".to_owned()),
+            )),
+            Err(_) => {
+                process.kill.notify_one();
+                Err(Failure::Unavailable(format!("no answer within {} s", timeout.as_secs())))
+            }
+        }
+    }
+
+    /// Takes an id for a request in the running process, starting one when none runs.
+    fn register(&self) -> Result<(Arc<Process>, u64, oneshot::Receiver<Outcome>), Failure> {
+        let mut state = self.shared.lock();
+        state.next_id += 1;
+        let id = state.next_id;
+        let (sender, receiver) = oneshot::channel();
+        if let Some(process) = &state.process
+            && let Some(pending) = process.pending().as_mut()
+        {
+            pending.insert(id, sender);
+            *process.used() = Instant::now();
+            return Ok((Arc::clone(process), id, receiver));
+        }
+        if let Some(not_before) = state.not_before
+            && Instant::now() < not_before
+        {
+            let reason = state.last_error.clone().unwrap_or_else(|| "it stopped".to_owned());
+            return Err(Failure::Unavailable(format!(
+                "{reason}; it is started again in {} s",
+                (not_before - Instant::now()).as_secs() + 1
+            )));
+        }
+        let process = match self.spawn() {
+            Ok(process) => process,
+            Err(error) => {
+                let message = format!("cannot start {}: {error}", self.shared.program.display());
+                tracing::error!(error = message, "elea-ml");
+                state.crash(message.clone());
+                return Err(Failure::Unavailable(message));
+            }
+        };
+        process.pending().get_or_insert_default().insert(id, sender);
+        state.process = Some(Arc::clone(&process));
+        Ok((process, id, receiver))
+    }
+
+    fn spawn(&self) -> std::io::Result<Arc<Process>> {
+        let mut child = Command::new(&self.shared.program)
+            .arg("--threads")
+            .arg(self.shared.threads.to_string())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()?;
+        let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        else {
+            return Err(std::io::Error::other("the pipes of elea-ml are missing"));
+        };
+        let process = Arc::new(Process {
+            stdin: tokio::sync::Mutex::new(stdin),
+            pending: Mutex::new(Some(HashMap::new())),
+            last_used: Mutex::new(Instant::now()),
+            kill: Notify::new(),
+            #[cfg(test)]
+            pid: child.id(),
+        });
+        let tail = Arc::new(Mutex::new(VecDeque::new()));
+        let logged = tokio::spawn(log_stderr(stderr, Arc::clone(&tail)));
+        let (shared, supervised) = (Arc::clone(&self.shared), Arc::clone(&process));
+        tokio::spawn(async move {
+            let ending = supervise(&supervised, stdout).await;
+            // The process is killed even when it ended on its own, so `wait` cannot hang on it.
+            let _ = child.start_kill();
+            let status = child.wait().await.map_or_else(|error| error.to_string(), |status| status.to_string());
+            // Standard error ends with the process; its last lines explain a crash.
+            let _ = logged.await;
+            let open = supervised.pending().take().map_or(0, |pending| pending.len());
+            let mut state = shared.lock();
+            if state.process.as_ref().is_some_and(|current| Arc::ptr_eq(current, &supervised)) {
+                state.process = None;
+            }
+            match ending {
+                Ending::Idle => tracing::debug!("elea-ml stopped after it was idle"),
+                Ending::Crash(reason) => {
+                    let stderr = lock(&tail).iter().cloned().collect::<Vec<_>>().join(" | ");
+                    let message = format!("elea-ml stopped ({status}): {reason}; {stderr}");
+                    tracing::error!(error = message, open, "elea-ml crashed");
+                    state.crash(message);
+                }
+            }
+        });
+        Ok(process)
+    }
+
+    /// The id of the running process.
+    #[cfg(test)]
+    pub fn pid(&self) -> Option<u32> {
+        self.shared.lock().process.as_ref().and_then(|process| process.pid)
+    }
+
+    /// Kills the running process as a crash would.
+    #[cfg(test)]
+    pub fn crash_for_test(&self) {
+        let pid = self.pid().expect("a running process");
+        let killed = std::process::Command::new("kill").args(["-KILL", &pid.to_string()]).status().expect("kill");
+        assert!(killed.success());
+    }
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        lock(&self.state)
+    }
+}
+
+impl State {
+    fn crash(&mut self, message: String) {
+        self.crashes = self.crashes.saturating_add(1);
+        let backoff = FIRST_BACKOFF.saturating_mul(2_u32.saturating_pow(self.crashes - 1)).min(MAX_BACKOFF);
+        self.not_before = Some(Instant::now() + backoff);
+        self.last_error = Some(message);
+    }
+}
+
+impl Process {
+    fn pending(&self) -> MutexGuard<'_, Option<HashMap<u64, oneshot::Sender<Outcome>>>> {
+        lock(&self.pending)
+    }
+
+    fn used(&self) -> MutexGuard<'_, Instant> {
+        lock(&self.last_used)
+    }
+}
+
+/// Every lock here guards plain values that are replaced whole, so one left by a panicking thread is consistent.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+enum Ending {
+    Idle,
+    Crash(String),
+}
+
+/// Hands each response to its caller until the process ends, is to be killed, or was idle long enough.
+async fn supervise(process: &Process, stdout: impl AsyncRead + Unpin) -> Ending {
+    let mut stdout = BufReader::new(stdout);
+    loop {
+        let idle_at = *process.used() + IDLE;
+        let response = tokio::select! {
+            response = read_response(&mut stdout) => response,
+            () = process.kill.notified() => return Ending::Crash("it did not answer in time".to_owned()),
+            () = tokio::time::sleep_until(idle_at) => {
+                let mut pending = process.pending();
+                if pending.as_ref().is_some_and(HashMap::is_empty) && process.used().elapsed() >= IDLE {
+                    *pending = None;
+                    return Ending::Idle;
+                }
+                continue;
+            }
+        };
+        match response {
+            Ok(Some(response)) => {
+                let waiting = process.pending().as_mut().and_then(|pending| pending.remove(&response.id));
+                *process.used() = Instant::now();
+                // The caller may have given up after its timeout.
+                if let Some(waiting) = waiting {
+                    let _ = waiting.send(response.outcome);
+                }
+            }
+            Ok(None) => return Ending::Crash("it closed its output".to_owned()),
+            Err(error) => return Ending::Crash(error),
+        }
+    }
+}
+
+async fn read_response(stdout: &mut (impl AsyncRead + Unpin)) -> Result<Option<Response>, String> {
+    let mut prefix = [0; PREFIX];
+    match stdout.read_exact(&mut prefix).await {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(error) => return Err(format!("cannot read its output: {error}")),
+    }
+    let length = elea_ml_protocol::length(prefix).map_err(|error| error.to_string())?;
+    let mut json = vec![0; length];
+    stdout.read_exact(&mut json).await.map_err(|error| format!("cannot read its output: {error}"))?;
+    elea_ml_protocol::decode(&json).map(Some).map_err(|error| error.to_string())
+}
+
+async fn log_stderr(stderr: impl AsyncRead + Unpin, tail: Arc<Mutex<VecDeque<String>>>) {
+    let mut lines = BufReader::new(stderr).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        tracing::warn!(line, "elea-ml");
+        let mut tail = lock(&tail);
+        if tail.len() == STDERR_LINES {
+            tail.pop_front();
+        }
+        tail.push_back(line);
+    }
+}

@@ -29,6 +29,12 @@ impl Sha256 {
     pub fn of(bytes: &[u8]) -> Self {
         Self(Hasher::digest(bytes).into())
     }
+
+    /// The hash of the bytes `hasher` was fed.
+    #[must_use]
+    pub fn finish(hasher: Hasher) -> Self {
+        Self(hasher.finalize().into())
+    }
 }
 
 impl fmt::Display for Sha256 {
@@ -262,7 +268,7 @@ impl Storage {
         }
         file.flush().await?;
         file.sync_all().await?;
-        Ok(StagedFile { path, sha256: Sha256(hasher.finalize().into()), size })
+        Ok(StagedFile { path, sha256: Sha256::finish(hasher), size })
     }
 
     /// Stages a complete file from elsewhere in the data directory, such as a finished resumable upload, by moving it
@@ -282,7 +288,7 @@ impl Storage {
                 hasher.update(&buffer[..read]);
                 size += u64::try_from(read).map_err(io::Error::other)?;
             }
-            Ok(StagedFile { path: staged, sha256: Sha256(hasher.finalize().into()), size })
+            Ok(StagedFile { path: staged, sha256: Sha256::finish(hasher), size })
         })
         .await
         .map_err(io::Error::other)?
@@ -301,7 +307,7 @@ fn hash(file: &mut File) -> io::Result<Sha256> {
     let mut buffer = vec![0; CHUNK];
     loop {
         match file.read(&mut buffer) {
-            Ok(0) => return Ok(Sha256(hasher.finalize().into())),
+            Ok(0) => return Ok(Sha256::finish(hasher)),
             Ok(read) => hasher.update(&buffer[..read]),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
@@ -338,7 +344,7 @@ fn place(originals: &Path, staged: StagedFile, destination: &Path) -> io::Result
 }
 
 /// Makes a directory's entries durable, so a renamed file survives a power loss.
-fn sync_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
     File::open(dir)?.sync_all()
 }
 

@@ -13,6 +13,7 @@ pub mod blob_checks;
 pub mod commands;
 pub mod devices;
 pub mod duplicates;
+pub mod embeddings;
 pub mod immich;
 pub mod invitations;
 pub mod jobs;

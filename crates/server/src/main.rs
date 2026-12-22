@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use elea_media::{Limits, Media, Tools};
 use elea_server::{
-    AppState, Config, DISPLAY_NAME, Derived, Library, Passwords, Progress, PublicUrl, RestoreError, Storage, Store,
-    lock_data_dir, router, run_jobs, run_nightly,
+    AppState, Config, DISPLAY_NAME, Derived, Library, ModelFailure, Passwords, Progress, PublicUrl, RestoreError,
+    SIGLIP2, Search, Storage, Store, lock_data_dir, router, run_jobs, run_nightly,
 };
 use jiff::tz::TimeZone;
 use tokio::net::TcpListener;
@@ -19,7 +19,8 @@ const USAGE: &str = "usage: elea-server [--addr <host:port>]
        elea-server invite-admin
        elea-server restore <snapshot>
        elea-server verify
-       elea-server export --library <personal:username|shared> [--link] <target-dir>";
+       elea-server export --library <personal:username|shared> [--link] <target-dir>
+       elea-server import-models <dir>";
 
 /// What the binary was asked to do.
 #[derive(Debug, PartialEq, Eq)]
@@ -35,6 +36,8 @@ enum Command {
     Verify,
     /// Write a readable copy of a library, with hard links to the originals when `link` is set.
     Export { library: Library, target: PathBuf, link: bool },
+    /// Put the files of the search model in place from a directory, for a server without internet.
+    ImportModels { source: PathBuf },
 }
 
 #[tokio::main]
@@ -82,6 +85,31 @@ async fn main() -> ExitCode {
         Command::Restore { snapshot } => restore(snapshot, config).await,
         Command::Verify => verify(&config).await,
         Command::Export { library, target, link } => export(&config, library, &target, link).await,
+        Command::ImportModels { source } => import_models(&config, source).await,
+    }
+}
+
+/// Works beside a running server, which finds the files when an admin checks the model again.
+async fn import_models(config: &Config, source: PathBuf) -> ExitCode {
+    let derived_dir = config.derived_dir.clone();
+    let imported = tokio::task::spawn_blocking(move || {
+        let derived = Derived::open(&derived_dir).map_err(ModelFailure::Io)?;
+        elea_server::import_models(&derived, &source)
+    })
+    .await;
+    match imported {
+        Ok(Ok(())) => {
+            println!("the search model is in place; check it again on the admin page of smart search");
+            ExitCode::SUCCESS
+        }
+        Ok(Err(error)) => {
+            eprintln!("not imported: {error}");
+            ExitCode::FAILURE
+        }
+        Err(error) => {
+            eprintln!("not imported: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -245,6 +273,10 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let media = Media::new(Tools::default(), Limits::detect());
     media.check().await?;
     let passwords = tokio::task::spawn_blocking(Passwords::recommended).await??;
+    // `elea-ml` is installed beside the server.
+    let ml = std::env::current_exe()?.with_file_name("elea-ml");
+    let search =
+        Search::new(&SIGLIP2, config.models_url.clone(), derived.models_dir(), ml, media.limits().threads_per_job);
     let listener = TcpListener::bind(config.addr).await?;
     let version = env!("CARGO_PKG_VERSION");
     tracing::info!(app = DISPLAY_NAME, addr = %config.addr, version, "listening");
@@ -254,7 +286,7 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     });
     let nightly_at = config.nightly_at;
     tracing::info!(at = %nightly_at, time_zone = time_zone.iana_name().unwrap_or("fixed"), "nightly jobs");
-    let state = AppState::new(version, config, store, storage, derived, media, passwords);
+    let state = AppState::new(version, config, store, storage, derived, media, passwords, search);
 
     let stopping = state.clone();
     tokio::spawn(async move {
@@ -312,6 +344,11 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
             args.next();
             let snapshot = args.next().ok_or("restore needs the snapshot file")?;
             Some(Command::Restore { snapshot: snapshot.into() })
+        }
+        Some("import-models") => {
+            args.next();
+            let source = args.next().ok_or("import-models needs the directory with the model files")?;
+            Some(Command::ImportModels { source: source.into() })
         }
         _ => None,
     };
@@ -400,6 +437,13 @@ mod tests {
         assert_eq!(parse(&["restore", "a", "b"]), Err("unknown argument: b".to_owned()));
         assert_eq!(parse(&["verify"]), Ok(Command::Verify));
         assert_eq!(parse(&["verify", "now"]), Err("unknown argument: now".to_owned()));
+    }
+
+    #[test]
+    fn takes_the_import_models_command() {
+        assert_eq!(parse(&["import-models", "/media/usb"]), Ok(Command::ImportModels { source: "/media/usb".into() }));
+        assert_eq!(parse(&["import-models"]), Err("import-models needs the directory with the model files".to_owned()));
+        assert_eq!(parse(&["import-models", "a", "b"]), Err("unknown argument: b".to_owned()));
     }
 
     #[test]

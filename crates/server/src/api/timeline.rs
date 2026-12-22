@@ -28,7 +28,7 @@ pub(super) struct BucketsQuery {
 
 impl BucketsQuery {
     fn filter(&self) -> Filter {
-        Filter { view: self.view, place: self.place }
+        Filter::view(self.view, self.place)
     }
 }
 
@@ -99,7 +99,7 @@ pub(super) async fn month(
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            let filter = Filter { view: query.view, place: query.place };
+            let filter = Filter::view(query.view, query.place);
             Ok::<_, Error>(db::timeline::month(conn, libraries, filter, year, month)?)
         })
         .await?;

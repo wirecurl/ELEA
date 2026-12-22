@@ -1253,6 +1253,188 @@
         ]
       }
     },
+    "/api/admin/smart-search": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "show_smart_search",
+        "responses": {
+          "200": {
+            "description": "Whether smart search is on, its model and how far indexing has come",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartSearch"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_smart_search",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartSearchUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Smart search as changed. Turning it on downloads the model when it is missing; turning it off stops indexing and searching and keeps what was indexed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartSearch"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/admin/smart-search/download": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "download_search_model",
+        "responses": {
+          "202": {
+            "description": "The model files are checked, and those missing or damaged downloaded. Files put in place by `elea-server import-models` are taken without a download",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartSearch"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`search_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/admin/snapshots": {
       "get": {
         "tags": [
@@ -6637,6 +6819,94 @@
         }
       }
     },
+    "/api/search": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "operationId": "search",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The assets of the scope that show what the text describes and pass the filters, the best match first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, `invalid_search_text` or `invalid_date_range`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`search_disabled`, or `search_not_ready` while the model is not in place",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`search_unavailable`: the model cannot run now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/server": {
       "get": {
         "tags": [
@@ -10197,6 +10467,114 @@
           }
         }
       },
+      "ModelDownload": {
+        "type": "object",
+        "required": [
+          "done",
+          "total"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes downloaded so far.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes to download in all.",
+            "minimum": 0
+          }
+        }
+      },
+      "ModelFailure": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why the download failed. English, for admins."
+          }
+        }
+      },
+      "ModelState": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "missing"
+                ]
+              }
+            }
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ModelDownload"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "state"
+                ],
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "downloading"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "ready"
+                ]
+              }
+            }
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ModelFailure"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "state"
+                ],
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "failed"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "description": "Where the files of the search model stand."
+      },
       "NoticePage": {
         "type": "object",
         "description": "The user's notices, newest first.",
@@ -11175,6 +11553,108 @@
           "sidecar"
         ]
       },
+      "SearchQuery": {
+        "type": "object",
+        "description": "A search of the assets a user sees by what they show. The filters narrow it like the timeline's.",
+        "required": [
+          "text",
+          "scope"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean",
+            "description": "The archive instead of the library."
+          },
+          "favourites": {
+            "type": "boolean",
+            "description": "Only favourites."
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The first day, by local capture date."
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetKind",
+                "description": "Only photos or only videos."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 500; 100 when left out.",
+            "minimum": 0
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many results to skip; none when left out.",
+            "minimum": 0
+          },
+          "place": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Only the assets taken at the place with this id.",
+            "minimum": 0
+          },
+          "scope": {
+            "$ref": "#/components/schemas/TimelineScope"
+          },
+          "text": {
+            "type": "string",
+            "description": "What to look for, in English, German or another language; 1 to 300 characters."
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The last day, by local capture date."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SearchResults": {
+        "type": "object",
+        "description": "The assets that match a search, the best match first. A stack shows as its best match.",
+        "required": [
+          "assets",
+          "total"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineAsset"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many match in all.",
+            "minimum": 0
+          }
+        }
+      },
       "ServerInfo": {
         "type": "object",
         "description": "What a client needs to know about the server before anyone signs in.",
@@ -11379,6 +11859,56 @@
             "description": "The account has a password."
           }
         }
+      },
+      "SmartSearch": {
+        "type": "object",
+        "description": "Smart search as admins see it.",
+        "required": [
+          "enabled",
+          "model",
+          "indexed",
+          "total"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "indexed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many assets the model has looked at.",
+            "minimum": 0
+          },
+          "model": {
+            "$ref": "#/components/schemas/ModelState"
+          },
+          "runtimeError": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the process that runs the model last failed, until it works again. English, for admins."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many assets there are to look at.",
+            "minimum": 0
+          }
+        }
+      },
+      "SmartSearchUpdate": {
+        "type": "object",
+        "description": "An admin turning smart search on or off.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "Snapshot": {
         "type": "object",

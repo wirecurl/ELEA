@@ -18,6 +18,7 @@ use crate::derived::{Derived, Probes};
 use crate::downloads::Downloads;
 use crate::error::Error;
 use crate::oidc::Oidc;
+use crate::search::Search;
 use crate::secrets::Secrets;
 use crate::storage::Storage;
 use crate::store::Store;
@@ -39,6 +40,7 @@ struct Inner {
     derived: Derived,
     media: Media,
     passwords: Passwords,
+    search: Search,
     passkeys: Passkeys,
     confirmations: Confirmations,
     app_sign_ins: AppSignIns,
@@ -60,6 +62,7 @@ struct Inner {
 impl AppState {
     /// `version` is the server's version as reported to clients.
     #[must_use]
+    #[expect(clippy::too_many_arguments, reason = "each is a part of the server opened by the caller")]
     pub fn new(
         version: &'static str,
         config: Config,
@@ -68,6 +71,7 @@ impl AppState {
         derived: Derived,
         media: Media,
         passwords: Passwords,
+        search: Search,
     ) -> Self {
         let secrets = Secrets::new(config.secret_key_file.clone());
         let passkeys = Passkeys::new(config.public_url.as_ref());
@@ -81,6 +85,7 @@ impl AppState {
                 derived,
                 media,
                 passwords,
+                search,
                 passkeys,
                 confirmations: Confirmations::default(),
                 app_sign_ins: AppSignIns::default(),
@@ -157,6 +162,10 @@ impl AppState {
 
     pub(crate) fn passwords(&self) -> &Passwords {
         &self.inner.passwords
+    }
+
+    pub(crate) fn search(&self) -> &Search {
+        &self.inner.search
     }
 
     pub(crate) fn passkeys(&self) -> &Passkeys {
