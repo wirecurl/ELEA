@@ -174,6 +174,29 @@ async fn one_users_personal_library_is_never_compared_with_anothers() {
 }
 
 #[tokio::test]
+async fn the_owner_hears_when_a_suggestion_comes_or_goes_and_nobody_else_does() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ben = app.sign_up("ben", false).await;
+    hashed(&app, &anna, 0, Some(1000)).await;
+    let second = hashed(&app, &anna, 1, Some(1000)).await;
+    let (annas, bens) = (app.latest(&anna).await, app.latest(&ben).await);
+
+    find(&app).await;
+    assert_eq!(groups(&app, "open").await.len(), 1);
+    let found = app.latest(&anna).await;
+    assert!(found > annas);
+    assert_eq!(*app.state().changes().borrow(), app.query_i64("SELECT value FROM sequence", []).await);
+
+    app.sql("UPDATE assets SET phash = -1 WHERE id = ?1", [second.to_string()]).await;
+    find(&app).await;
+    assert!(groups(&app, "open").await.is_empty());
+    assert!(app.latest(&anna).await > found, "the suggestion is gone");
+
+    assert_eq!(app.latest(&ben).await, bens);
+}
+
+#[tokio::test]
 async fn a_group_takes_only_assets_that_match_every_member() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;

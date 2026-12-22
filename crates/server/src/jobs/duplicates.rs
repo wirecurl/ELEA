@@ -40,8 +40,7 @@ pub(super) async fn run(state: &AppState) -> Result<(), JobError> {
     let more = batch.len() == usize::try_from(BATCH)?;
     let now = db::now();
     state
-        .store()
-        .write(move |tx| {
+        .change(move |tx| {
             for (unchecked, nearby) in batch.iter().zip(&nearby) {
                 db::duplicates::check(tx, unchecked, nearby, now)?;
             }

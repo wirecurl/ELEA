@@ -61,7 +61,7 @@ pub(super) async fn dismiss(
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, Error> {
     let now = db::now();
-    state.store().write(move |tx| db::duplicates::dismiss(tx, auth.user, id, now)).await?;
+    state.change(move |tx| db::duplicates::dismiss(tx, auth.user, id, now)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -292,6 +292,29 @@ pub(crate) mod tests {
         assert_eq!(app.query_i64(dismissed, [ben.id.clone()]).await, 1, "who dismissed it is kept");
         app.sql("UPDATE duplicate_groups SET status = 'merged'", []).await;
         assert_eq!(dismiss(&app, &anna, id).await, not_found, "merged");
+    }
+
+    #[tokio::test]
+    async fn every_member_hears_of_a_dismissal_and_nobody_else_does() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let cleo = app.sign_up("cleo", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let pair = [asset(&app, &anna).await, asset(&app, &anna).await];
+        move_to(&app, &anna, &pair, "shared").await;
+        let id = group(&app, "similar", &pair).await;
+        let cleos = app.latest(&cleo).await;
+        let current = "SELECT value FROM sequence";
+
+        assert_eq!(dismiss(&app, &anna, id).await, (StatusCode::NO_CONTENT, None));
+        let dismissed = app.query_i64(current, []).await;
+        assert_eq!(app.latest(&ben).await, dismissed);
+        assert_eq!(*app.state().changes().borrow(), dismissed);
+        assert_eq!(app.latest(&cleo).await, cleos);
+
+        assert_eq!(dismiss(&app, &ben, id).await, (StatusCode::NO_CONTENT, None));
+        assert_eq!(app.query_i64(current, []).await, dismissed, "dismissing again changes nothing");
     }
 
     async fn merge(app: &TestApp, session: &Session, merge: Value) -> (StatusCode, Option<String>) {

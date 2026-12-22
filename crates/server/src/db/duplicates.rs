@@ -338,9 +338,21 @@ fn create_group(
 }
 
 fn add_member(conn: &Connection, group: Uuid, asset: Uuid) -> rusqlite::Result<()> {
-    conn.execute(
+    let added = conn.execute(
         "INSERT INTO duplicate_members (group_id, asset_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
         (group.to_string(), asset.to_string()),
+    )?;
+    if added > 0 {
+        touch(conn, group)?;
+    }
+    Ok(())
+}
+
+/// Marks the suggestions of the group's library as changed, so its members hear of it.
+fn touch(conn: &Connection, group: Uuid) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE libraries SET duplicates_seq = ?1 WHERE id = (SELECT library_id FROM duplicate_groups WHERE id = ?2)",
+        (super::next_seq(conn)?, group.to_string()),
     )?;
     Ok(())
 }
@@ -358,6 +370,7 @@ fn leave(conn: &Connection, asset: Uuid, condition: &str) -> rusqlite::Result<()
     ))?;
     let groups: Vec<Uuid> = statement.query_map([asset.to_string()], |row| uuid(row, 0))?.collect::<Result<_, _>>()?;
     for group in groups {
+        touch(conn, group)?;
         conn.execute(
             "DELETE FROM duplicate_members WHERE group_id = ?1 AND asset_id = ?2",
             (group.to_string(), asset.to_string()),
@@ -687,5 +700,5 @@ fn resolve(conn: &Connection, user: Uuid, group: Uuid, status: &str, now: i64) -
         "UPDATE duplicate_groups SET status = ?1, resolved_by = ?2, resolved_at = ?3 WHERE id = ?4",
         (status, user.to_string(), now, group.to_string()),
     )?;
-    Ok(())
+    touch(conn, group)
 }
