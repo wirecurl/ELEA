@@ -21,6 +21,7 @@ use crate::oidc::Oidc;
 use crate::secrets::Secrets;
 use crate::storage::Storage;
 use crate::store::Store;
+use crate::tiles::Tiles;
 use crate::uploads::Slots;
 
 /// Everything a handler needs, cheap to clone.
@@ -46,6 +47,7 @@ struct Inner {
     oidc: Oidc,
     uploads: Slots,
     downloads: Downloads,
+    tiles: Tiles,
     probes: Probes,
     jobs_queued: Notify,
     changes: watch::Sender<i64>,
@@ -69,6 +71,7 @@ impl AppState {
     ) -> Self {
         let secrets = Secrets::new(config.secret_key_file.clone());
         let passkeys = Passkeys::new(config.public_url.as_ref());
+        let tiles = Tiles::new(derived.map_tiles_dir());
         Self {
             inner: Arc::new(Inner {
                 version,
@@ -86,6 +89,7 @@ impl AppState {
                 oidc: Oidc::default(),
                 uploads: Slots::default(),
                 downloads: Downloads::default(),
+                tiles,
                 probes: Probes::default(),
                 jobs_queued: Notify::new(),
                 changes: watch::Sender::new(0),
@@ -189,6 +193,19 @@ impl AppState {
 
     pub(crate) fn downloads(&self) -> &Downloads {
         &self.inner.downloads
+    }
+
+    /// The map's tiles, cached in the derived directory.
+    pub(crate) fn tiles(&self) -> &Tiles {
+        &self.inner.tiles
+    }
+
+    /// The same state with its map tiles fetched from `upstream` instead, cached up to `cap` bytes.
+    #[cfg(test)]
+    pub(crate) fn with_tile_server(self, upstream: String, cap: u64) -> Self {
+        let Ok(mut inner) = std::sync::Arc::try_unwrap(self.inner) else { panic!("the state is still shared") };
+        inner.tiles = Tiles::with(inner.derived.map_tiles_dir(), upstream, cap);
+        Self { inner: std::sync::Arc::new(inner) }
     }
 
     pub(crate) fn probes(&self) -> &Probes {

@@ -32,6 +32,7 @@ mod events;
 mod invitations;
 mod libraries;
 mod log;
+mod map;
 mod me;
 mod notices;
 mod oidc;
@@ -168,6 +169,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(timeline::month))
         .routes(routes!(timeline::stack))
         .routes(routes!(places::list))
+        .routes(routes!(map::tile))
         .routes(routes!(video::video))
         .routes(routes!(uploads::upload, uploads::resumable::options))
         .routes(routes!(uploads::resumable::offset, uploads::resumable::append_to, uploads::resumable::cancel))

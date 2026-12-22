@@ -29,6 +29,7 @@ mod storage;
 mod store;
 #[cfg(test)]
 mod testing;
+mod tiles;
 mod uploads;
 mod validate;
 

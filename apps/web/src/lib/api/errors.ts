@@ -29,6 +29,7 @@ const messages = new Map<string, () => string>([
   ['asset_not_found', m.error_asset_not_found],
   ['not_ready', m.error_not_ready],
   ['rendition_unavailable', m.error_rendition_unavailable],
+  ['map_unavailable', m.error_map_unavailable],
   ['invalid_library_name', m.error_invalid_library_name],
   ['shared_library_exists', m.error_shared_library_exists],
   ['shared_library_not_found', m.error_shared_library_not_found],

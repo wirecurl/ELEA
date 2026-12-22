@@ -57,6 +57,12 @@ impl Derived {
         })
     }
 
+    /// The cached tiles of the map.
+    #[must_use]
+    pub fn map_tiles_dir(&self) -> PathBuf {
+        self.root.join("map-tiles")
+    }
+
     /// The transcode of the video with this hash, as the asset shows it. Named by the hash, so an edit that changes
     /// the file the asset shows gets a transcode of its own.
     #[must_use]

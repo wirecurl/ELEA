@@ -48,6 +48,15 @@ impl TestApp {
 
     /// A server whose configuration `configure` adjusted.
     pub fn with(configure: impl FnOnce(&mut Config)) -> Self {
+        Self::build(configure, |state| state)
+    }
+
+    /// A server that fetches map tiles from `upstream` and keeps at most `cap` bytes of them.
+    pub fn with_tile_server(upstream: &str, cap: u64) -> Self {
+        Self::build(|_| {}, |state| state.with_tile_server(format!("{upstream}/"), cap))
+    }
+
+    fn build(configure: impl FnOnce(&mut Config), adjust: impl FnOnce(AppState) -> AppState) -> Self {
         let dir = tempfile::tempdir().expect("temporary directory");
         let mut config = Config {
             addr: ([127, 0, 0, 1], 0).into(),
@@ -66,7 +75,7 @@ impl TestApp {
         let storage = Storage::open(&config.data_dir).expect("open the storage");
         let derived = Derived::open(&config.derived_dir).expect("open the derived files");
         let media = Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN));
-        let state = AppState::new("1.2.3", config, store, storage, derived, media, password::cheap());
+        let state = adjust(AppState::new("1.2.3", config, store, storage, derived, media, password::cheap()));
         let router = router(state.clone());
         Self { _dir: dir, state, router }
     }

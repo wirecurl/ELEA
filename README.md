@@ -65,7 +65,7 @@ volumes:
 ```
 
 - `/data` holds the originals, the database and its snapshots: back it up as described in
-  [docs/backup.md](docs/backup.md). `/derived` holds thumbnails and transcodes and can be deleted.
+  [docs/backup.md](docs/backup.md). `/derived` holds thumbnails, transcodes and map tiles and can be deleted.
 - The server runs as UID and GID 10001. A host directory mounted instead of a volume must be writable for it.
 - Elea is made to run in 4 GB of memory; `mem_limit` (or `docker run --memory 4g`) holds it to that.
 - The port is published on localhost only; put TLS in front, with a reverse proxy or Tailscale.
@@ -80,7 +80,7 @@ The server reads its configuration from the environment and refuses to start whe
 |---|---|---|
 | `ELEA_ADDR` | `127.0.0.1:8470` | Address and port to listen on. `--addr` overrides it. |
 | `ELEA_DATA_DIR` | required | Originals, the database (`elea.sqlite`) and snapshots. Back up this directory. |
-| `ELEA_DERIVED_DIR` | required | Thumbnails, previews and transcodes. Can be deleted and rebuilt; must not overlap `ELEA_DATA_DIR`. |
+| `ELEA_DERIVED_DIR` | required | Thumbnails, previews, transcodes and map tiles. Can be deleted and rebuilt; must not overlap `ELEA_DATA_DIR`. |
 | `ELEA_WEB_DIR` | unset | The built web app. When set, the server serves it for every path outside `/api`. |
 | `ELEA_PUBLIC_URL` | unset | The URL users reach the server at, e.g. `https://photos.example.org`. Used for invitation and album links, `Secure` cookies (with `https`), the origin check, passkeys and sign-in with an OIDC provider, which is off without it. Passkeys need a host name, not an IP address, and `https` unless it is `localhost`; otherwise they are off. |
 | `ELEA_SECRET_KEY_FILE` | `<ELEA_DATA_DIR>/secret.key` | The key that encrypts stored secrets such as Immich API keys and OIDC client secrets, created with mode `0600` when the first secret is stored. Without it they cannot be read. Kept outside the data directory, a copy of the data alone reveals no secret; back the key up separately then. |
@@ -153,6 +153,14 @@ elea-server export --library personal:anna /mnt/export   # a readable copy in fo
 ```
 
 Backups, and restoring from them: [docs/backup.md](docs/backup.md).
+
+## Map
+
+The web app shows places on OpenStreetMap's standard map. Browsers load its tiles from the server, which fetches them
+from `tile.openstreetmap.org` for signed-in users only, so OpenStreetMap never sees a user's address or which areas
+they look at; it needs outbound HTTPS to that host. Tiles are kept in `<ELEA_DERIVED_DIR>/map-tiles` for a week before
+they are checked again, up to 256 MiB, the least recently shown going first. Map data © OpenStreetMap contributors,
+available under the [ODbL](https://www.openstreetmap.org/copyright).
 
 ## Licence
 

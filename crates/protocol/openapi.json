@@ -4502,6 +4502,95 @@
         ]
       }
     },
+    "/api/map/tiles/{z}/{x}/{y}": {
+      "get": {
+        "tags": [
+          "map"
+        ],
+        "operationId": "map_tile",
+        "parameters": [
+          {
+            "name": "z",
+            "in": "path",
+            "description": "The zoom level, 0 to 19",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "x",
+            "in": "path",
+            "description": "The column, below 2 to the power of `z`",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "y",
+            "in": "path",
+            "description": "The row, below 2 to the power of `z`",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tile of OpenStreetMap's standard map, a 256 x 256 PNG, fetched through the server so the browser never asks OpenStreetMap",
+            "content": {
+              "image/png": {}
+            }
+          },
+          "400": {
+            "description": "`invalid_request`: no such tile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`map_unavailable`: the tile server cannot be reached and no copy is cached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/me": {
       "get": {
         "tags": [

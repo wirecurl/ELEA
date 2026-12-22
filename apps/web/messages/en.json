@@ -35,6 +35,7 @@
   "error_asset_not_found": "This photo or video doesn't exist or is no longer visible to you.",
   "error_not_ready": "The preview is still being made.",
   "error_rendition_unavailable": "No preview or playable video can be made for this file.",
+  "error_map_unavailable": "The map cannot be loaded right now.",
   "error_invalid_library_name": "Enter a name of at most 100 characters.",
   "error_shared_library_exists": "There is a shared library already. Reload the page.",
   "error_shared_library_not_found": "There is no shared library. Reload the page.",

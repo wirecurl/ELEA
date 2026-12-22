@@ -35,6 +35,7 @@
   "error_asset_not_found": "Dieses Foto oder Video gibt es nicht oder du siehst es nicht mehr.",
   "error_not_ready": "Die Vorschau wird noch erstellt.",
   "error_rendition_unavailable": "Für diese Datei lässt sich weder eine Vorschau noch ein abspielbares Video erstellen.",
+  "error_map_unavailable": "Die Karte lässt sich gerade nicht laden.",
   "error_invalid_library_name": "Gib einen Namen mit höchstens 100 Zeichen ein.",
   "error_shared_library_exists": "Es gibt schon eine geteilte Mediathek. Lade die Seite neu.",
   "error_shared_library_not_found": "Es gibt keine geteilte Mediathek. Lade die Seite neu.",
