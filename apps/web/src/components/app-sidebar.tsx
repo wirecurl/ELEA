@@ -180,7 +180,7 @@ export function AppSidebar({ isAdmin }: { isAdmin: boolean }) {
       >
         {view === 'admin' ? <AdminNavigation /> : <LibraryNavigation isAdmin={isAdmin} />}
       </div>
-      <SidebarRail />
+      <SidebarRail className="outline-none" />
     </Sidebar>
   )
 }
