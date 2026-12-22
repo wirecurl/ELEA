@@ -336,7 +336,7 @@ class LibraryTest {
         }
         assertEquals("the other one starts without a cursor", listOf(null, null), asked)
 
-        runBlocking { Library.delete(folder.root, cache, other) }
+        runBlocking { Library.deleteAllBut(folder.root, cache, ME) }
         test(ME) { assertEquals(1, it.count()) }
         test(other) { assertEquals(0, it.count()) }
     }

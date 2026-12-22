@@ -73,6 +73,7 @@ public data class SyncStatus(
  * up to date.
  */
 public class Library private constructor(
+    public val userId: String,
     private val database: Database,
     private val media: MediaCache,
     private val api: ApiClient,
@@ -416,6 +417,7 @@ public class Library private constructor(
     /** Stops everything. The files stay for the next time the user is signed in. */
     override fun close() {
         scope.cancel()
+        media.close()
         database.close()
     }
 
@@ -437,24 +439,46 @@ public class Library private constructor(
             api: ApiClient,
         ): Library =
             withContext(Dispatchers.IO) {
-                val directory = directory(files, userId)
-                directory.mkdirs()
-                Library(Database(directory.resolve("library.sqlite")), MediaCache(directory(cache, userId)), api)
+                val name = directoryOf(userId)
+                val database = openDatabase(directories(files).resolve(name))
+                Library(userId, database, MediaCache(directories(cache).resolve(name)), api)
             }
 
-        /** Deletes everything the phone keeps for the user, once nothing has it open any more. */
-        public suspend fun delete(
-            files: File,
-            cache: File,
-            userId: String,
-        ) {
-            withContext(Dispatchers.IO) { listOf(files, cache).forEach { directory(it, userId).deleteRecursively() } }
+        private fun openDatabase(directory: File): Database {
+            val file = directory.resolve("library.sqlite")
+            return try {
+                directory.mkdirs()
+                Database(file)
+            } catch (e: SQLiteException) {
+                if (DAMAGED.none { e.message.orEmpty().startsWith("Error code: $it,") }) throw e
+                // Nobody can read it any more, and the server still has all but changes it never got.
+                directory.deleteRecursively()
+                directory.mkdirs()
+                Database(file)
+            }
         }
 
+        /** SQLite's codes for a file that is corrupt or not a database. */
+        private val DAMAGED = listOf(11, 26)
+
+        /** Deletes what the phone keeps for anyone but the user [userId], or for everyone if that is null. */
+        internal suspend fun deleteAllBut(
+            files: File,
+            cache: File,
+            userId: String?,
+        ) {
+            withContext(Dispatchers.IO) {
+                val kept = userId?.let(::directoryOf)
+                listOf(files, cache)
+                    .flatMap { directories(it).listFiles().orEmpty().asList() }
+                    .filter { it.name != kept }
+                    .forEach(File::deleteRecursively)
+            }
+        }
+
+        private fun directories(root: File) = root.resolve("libraries")
+
         /** The id comes from the server and names a directory, so it must be one. */
-        private fun directory(
-            root: File,
-            userId: String,
-        ) = root.resolve("libraries").resolve(UUID.fromString(userId).toString())
+        private fun directoryOf(userId: String) = UUID.fromString(userId).toString()
     }
 }

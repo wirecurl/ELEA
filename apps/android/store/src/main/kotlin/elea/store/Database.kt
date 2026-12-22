@@ -1,6 +1,7 @@
 package elea.store
 
 import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteException
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
@@ -17,7 +18,7 @@ internal class Database(
     file: File,
     migrations: List<String> = MIGRATIONS,
 ) : AutoCloseable {
-    private val writer = Guarded(file).also { it.use { connection -> migrate(connection, migrations) } }
+    private val writer = Guarded(file) { migrate(it, migrations) }
     private val timelines = Guarded(file)
     private val lookups = Guarded(file)
 
@@ -34,14 +35,21 @@ internal class Database(
     /** A connection, which only one thread may use at a time. */
     private class Guarded(
         file: File,
+        prepare: (SQLiteConnection) -> Unit = {},
     ) {
         private val lock = ReentrantLock()
         private var connection: SQLiteConnection? =
-            BundledSQLiteDriver().open(file.path).apply {
-                execSQL("PRAGMA busy_timeout = 5000")
-                execSQL("PRAGMA journal_mode = WAL")
-                execSQL("PRAGMA synchronous = NORMAL")
-                execSQL("PRAGMA foreign_keys = ON")
+            BundledSQLiteDriver().open(file.path).also {
+                try {
+                    it.execSQL("PRAGMA busy_timeout = 5000")
+                    it.execSQL("PRAGMA journal_mode = WAL")
+                    it.execSQL("PRAGMA synchronous = NORMAL")
+                    it.execSQL("PRAGMA foreign_keys = ON")
+                    prepare(it)
+                } catch (e: SQLiteException) {
+                    it.close()
+                    throw e
+                }
             }
 
         fun <T> use(block: (SQLiteConnection) -> T): T =

@@ -7,6 +7,7 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
 
 /** What there is of an asset to look at. */
 public enum class Rendition(
@@ -33,6 +34,7 @@ internal class MediaCache(
 ) {
     /** What the files take, known once one was written. */
     private var used: Long? = null
+    private var closed = false
 
     /** The file of a rendition in one version, if it is there. [id] is the asset's, for an original the file's own. */
     fun find(
@@ -62,12 +64,27 @@ internal class MediaCache(
         try {
             partial.sink().buffer().use { it.writeAll(content) }
             partial.setLastModified(now())
-            if (!partial.renameTo(file)) throw IOException("cannot write $file")
+            keep(partial, file)
         } finally {
             partial.delete()
         }
         grow(file.length())
         return file
+    }
+
+    /** Nothing is written after this, so that what is deleted then stays deleted. */
+    @Synchronized
+    fun close() {
+        closed = true
+    }
+
+    @Synchronized
+    private fun keep(
+        partial: File,
+        file: File,
+    ) {
+        if (closed) throw CancellationException("the library is closed")
+        if (!partial.renameTo(file)) throw IOException("cannot write $file")
     }
 
     @Synchronized

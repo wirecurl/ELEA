@@ -14,6 +14,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
 
 class MediaCacheTest {
     @get:Rule
@@ -116,5 +117,14 @@ class MediaCacheTest {
         listOf("../../elsewhere", "", "x/../y").forEach { id ->
             assertThrows(id, IllegalArgumentException::class.java) { cache().find(Rendition.THUMBNAIL, id, 1) }
         }
+    }
+
+    @Test
+    fun `keeps nothing that arrives after it was closed`() {
+        val cache = cache()
+        cache.write(1, 5)
+        cache.close()
+        assertThrows(CancellationException::class.java) { cache.write(2, 5) }
+        assertEquals(1, folder.root.walk().count { it.isFile })
     }
 }
