@@ -773,8 +773,8 @@
   "timeline_select_month": "Alles aus {month} auswählen",
   "timeline_deselect_month": "Auswahl für {month} aufheben",
   "timeline_scrubber": "Zu einem Monat springen",
-  "upload_choose_files": "Dateien auswählen…",
-  "upload_choose_folder": "Ordner auswählen…",
+  "upload_choose_files": "Dateien auswählen …",
+  "upload_choose_folder": "Ordner auswählen …",
   "upload_folder_empty": "Der Ordner enthält keine Fotos oder Videos.",
   "upload_folder_skipped": [
     {
@@ -786,5 +786,8 @@
       }
     }
   ],
-  "upload_folder_unreadable": "Der Ordner ließ sich nicht lesen. Prüfe, ob du ihn öffnen darfst, und versuche es noch einmal."
+  "upload_folder_unreadable": "Der Ordner ließ sich nicht lesen. Prüfe, ob du ihn öffnen darfst, und versuche es noch einmal.",
+  "upload_interrupted_title": "Unterbrochene Uploads",
+  "upload_interrupted_description": "Die Seite wurde geschlossen, bevor diese fertig waren. Wähle dieselben Dateien noch einmal aus, um dort weiterzumachen, wo sie aufgehört haben.",
+  "upload_interrupted_discard": "Verwerfen"
 }

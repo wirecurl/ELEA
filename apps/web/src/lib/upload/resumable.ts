@@ -27,6 +27,8 @@ export interface ResumableOptions {
   /** An upload created before, to continue. */
   location?: string
   onLocation: (location: string) => void
+  /** Bytes the server confirmed it holds. */
+  onOffset: (offset: number) => void
   /** Bytes the server holds or is receiving. */
   onProgress: (sent: number) => void
   /** A request failed and is tried again after a pause. */
@@ -77,7 +79,10 @@ export async function uploadResumable(file: Blob, server: ResumableServer, optio
   let failures = 0
   for (;;) {
     try {
-      offset ??= await server.offset(location, signal)
+      if (offset === undefined) {
+        offset = await server.offset(location, signal)
+        options.onOffset(offset)
+      }
       onProgress(offset)
       const start = offset
       const end = Math.min(start + CHUNK_BYTES, file.size)
@@ -91,6 +96,7 @@ export async function uploadResumable(file: Blob, server: ResumableServer, optio
       )
       if ('uploaded' in result) return result.uploaded
       offset = result.offset
+      options.onOffset(offset)
       failures = 0
     } catch (error) {
       const delay = RETRY_DELAYS_MS[failures]

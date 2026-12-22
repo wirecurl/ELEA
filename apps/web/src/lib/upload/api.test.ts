@@ -200,6 +200,7 @@ describe('uploadInParts', () => {
 
     const upload = uploadInParts(file('big.mov', 'video/quicktime', size), {
       onLocation: (location) => located.push(location),
+      onOffset: () => {},
       onProgress: () => {},
       onRetry: () => {},
       signal: new AbortController().signal,
@@ -231,7 +232,7 @@ describe('uploadInParts', () => {
 
   it('fails when the server gives no upload address or offset', async () => {
     fakeXhr([{ status: 201, headers: {} }])
-    const callbacks = { onLocation: () => {}, onProgress: () => {}, onRetry: () => {} }
+    const callbacks = { onLocation: () => {}, onOffset: () => {}, onProgress: () => {}, onRetry: () => {} }
     await expect(
       uploadInParts(file('big.mov', 'video/quicktime'), { ...callbacks, signal: new AbortController().signal }),
     ).rejects.toMatchObject({ code: INVALID_RESPONSE })

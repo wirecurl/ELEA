@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { ApiError, NETWORK_ERROR } from '@/lib/api/client'
+import { ApiError, INVALID_RESPONSE, NETWORK_ERROR } from '@/lib/api/client'
 import type { Uploaded } from '@/lib/api/schema.gen'
 
 import type { ResumableCallbacks } from './api'
-import { summarize, type UploadItem, UploadQueue, type UploadTransport } from './queue'
+import { summarize, type UploadItem, type UploadMemory, UploadQueue, type UploadTransport } from './queue'
+import { fileKey } from './saved'
 
 const LARGE = 1000
 
@@ -39,9 +40,22 @@ function fakeTransport() {
 const file = (name: string, size = 10) => new File([new Uint8Array(size)], name, { type: 'image/jpeg' })
 const created = (assetId: string): Uploaded => ({ assetId, outcome: 'created' })
 
-function setup(concurrency = 3) {
+/** A memory of resumable uploads that the test can read. */
+function fakeMemory(remembered: Record<string, string> = {}) {
+  const saved = new Map<string, { location: string; offset: number }>(
+    Object.entries(remembered).map(([key, location]) => [key, { location, offset: 0 }]),
+  )
+  const memory = {
+    find: (file: File) => saved.get(fileKey(file)),
+    save: (file: File, location: string, offset: number) => void saved.set(fileKey(file), { location, offset }),
+    forget: (key: string) => void saved.delete(key),
+  } satisfies UploadMemory
+  return { memory, saved }
+}
+
+function setup(concurrency = 3, memory?: UploadMemory) {
   const { transport, pending } = fakeTransport()
-  const queue = new UploadQueue({ transport, concurrency, largeFileBytes: LARGE })
+  const queue = new UploadQueue({ transport, memory, concurrency, largeFileBytes: LARGE })
   const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
   const statuses = () => queue.items().map((item) => `${item.name}:${item.status}`)
   return { queue, transport, pending, settled, statuses }
@@ -153,6 +167,86 @@ describe('UploadQueue', () => {
     expect(pending[1]?.callbacks?.location).toBeUndefined()
   })
 
+  it('remembers a resumable upload with each offset the server confirms, and forgets it once done', async () => {
+    const { memory, saved } = fakeMemory()
+    const { queue, pending, settled } = setup(3, memory)
+    const big = file('big.mov', LARGE + 1)
+    queue.add([big, file('small.jpg')])
+    await settled()
+
+    pending[0]?.callbacks?.onLocation('/api/uploads/u1')
+    expect(saved.get(fileKey(big))).toEqual({ location: '/api/uploads/u1', offset: 0 })
+    pending[0]?.callbacks?.onOffset(500)
+    expect(saved.get(fileKey(big))).toEqual({ location: '/api/uploads/u1', offset: 500 })
+    expect(saved.size).toBe(1)
+
+    pending[0]?.resolve(created('A'))
+    await settled()
+    expect(saved.size).toBe(0)
+  })
+
+  it('continues a remembered upload when the same file is added again', async () => {
+    const big = file('big.mov', LARGE + 1)
+    const { memory } = fakeMemory({ [fileKey(big)]: '/api/uploads/u1' })
+    const { queue, transport, pending, settled } = setup(3, memory)
+
+    queue.add([big])
+    await settled()
+
+    expect(pending[0]?.callbacks?.location).toBe('/api/uploads/u1')
+    expect(transport.uploadInParts).toHaveBeenCalledTimes(1)
+  })
+
+  it('starts a remembered upload afresh once when the server no longer has it', async () => {
+    const big = file('big.mov', LARGE + 1)
+    const { memory, saved } = fakeMemory({ [fileKey(big)]: '/api/uploads/u1' })
+    const { queue, pending, settled, statuses } = setup(3, memory)
+    queue.add([big])
+    await settled()
+
+    pending[0]?.reject(new ApiError(404, INVALID_RESPONSE, 'HTTP 404 without an error body'))
+    await settled()
+
+    expect(saved.size).toBe(0)
+    expect(pending[1]?.callbacks?.location).toBeUndefined()
+    expect(statuses()).toEqual(['big.mov:uploading'])
+
+    pending[1]?.callbacks?.onLocation('/api/uploads/u2')
+    pending[1]?.reject(new ApiError(404, 'upload_not_found', 'gone'))
+    await settled()
+    expect(statuses()).toEqual(['big.mov:failed'])
+    expect(saved.size).toBe(0)
+  })
+
+  it('keeps a remembered upload through a connection failure but forgets one that fails for good', async () => {
+    const { memory, saved } = fakeMemory()
+    const { queue, pending, settled } = setup(3, memory)
+    queue.add([file('a.mov', LARGE + 1), file('b.mov', LARGE + 2)])
+    await settled()
+    pending[0]?.callbacks?.onLocation('/api/uploads/u1')
+    pending[1]?.callbacks?.onLocation('/api/uploads/u2')
+
+    pending[0]?.reject(new ApiError(0, NETWORK_ERROR, 'no answer'))
+    pending[1]?.reject(new ApiError(415, 'unsupported_media', 'no'))
+    await settled()
+
+    expect([...saved.values()].map(({ location }) => location)).toEqual(['/api/uploads/u1'])
+  })
+
+  it('forgets a cancelled upload', async () => {
+    const big = file('big.mov', LARGE + 1)
+    const { memory, saved } = fakeMemory({ [fileKey(big)]: '/api/uploads/u1' })
+    const { queue, transport, settled } = setup(3, memory)
+    queue.add([big])
+    await settled()
+
+    queue.cancel(queue.items()[0]?.id ?? '')
+    await settled()
+
+    expect(saved.size).toBe(0)
+    expect(transport.cancelUpload).toHaveBeenCalledWith('/api/uploads/u1')
+  })
+
   it('cancels a running upload: stops it, drops it on the server and starts the next', async () => {
     const { queue, transport, pending, settled, statuses } = setup(1)
     queue.add([file('big.mov', LARGE + 1), file('b')])
@@ -231,6 +325,7 @@ describe('UploadQueue', () => {
 describe('summarize', () => {
   const item = (status: UploadItem['status'], size: number, sent = 0): UploadItem => ({
     id: status,
+    key: status,
     name: status,
     size,
     status,

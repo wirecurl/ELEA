@@ -1,8 +1,10 @@
 import {
   CircleAlertIcon,
   CircleCheckIcon,
+  CirclePauseIcon,
   ClockIcon,
   CopyCheckIcon,
+  FilesIcon,
   RotateCcwIcon,
   UploadCloudIcon,
   XIcon,
@@ -16,8 +18,11 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Spinner } from '@/components/ui/spinner'
 import { errorMessage } from '@/lib/api/errors'
 import { formatBytes, formatCount } from '@/lib/format'
-import { uploads, useUploads } from '@/lib/upload'
+import { savedUploads, uploads, useSavedUploads, useUploads } from '@/lib/upload'
+import { cancelUpload } from '@/lib/upload/api'
+import { ACCEPTED_FILES } from '@/lib/upload/dropped'
 import { isActive, isFinished, summarize, type UploadItem, type UploadSummary } from '@/lib/upload/queue'
+import type { SavedUpload } from '@/lib/upload/saved'
 import { m } from '@/paraglide/messages'
 
 function summaryText(summary: UploadSummary): string {
@@ -30,21 +35,25 @@ function summaryText(summary: UploadSummary): string {
     .join(' · ')
 }
 
-/** The uploads of this page's life, behind a button that shows how far they are; nothing while there are none. */
+/**
+ * The uploads of this page's life and those an earlier one left unfinished, behind a button that shows how far they
+ * are; nothing while there are none.
+ */
 export function UploadPanel() {
   const items = useUploads()
+  const interrupted = useSavedUploads().filter((saved) => !items.some((item) => item.key === saved.key))
   const [open, setOpen] = useState(false)
   const popup = useRef<HTMLDivElement>(null)
-  // New files open the panel, so the user sees them arrive.
-  const [count, setCount] = useState(items.length)
-  if (items.length !== count) {
-    setCount(items.length)
-    if (items.length > count) setOpen(true)
+  // New files and newly found unfinished uploads open the panel, so the user sees them.
+  const [counts, setCounts] = useState({ items: items.length, interrupted: interrupted.length })
+  if (items.length !== counts.items || interrupted.length !== counts.interrupted) {
+    setCounts({ items: items.length, interrupted: interrupted.length })
+    if (items.length > counts.items || interrupted.length > counts.interrupted) setOpen(true)
   }
 
-  if (items.length === 0) return null
+  if (items.length === 0 && interrupted.length === 0) return null
   const summary = summarize(items)
-  const text = summaryText(summary)
+  const text = items.length > 0 ? summaryText(summary) : m.upload_interrupted_title()
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -52,10 +61,16 @@ export function UploadPanel() {
           <Button variant="ghost" className="rounded-full tabular-nums" aria-label={`${m.upload_title()}: ${text}`} />
         }
       >
-        <TriggerIcon summary={summary} />
-        <span aria-hidden className="max-sm:hidden">
-          {formatCount(summary.finished)}/{formatCount(summary.total)}
-        </span>
+        {items.length > 0 ? (
+          <>
+            <TriggerIcon summary={summary} />
+            <span aria-hidden className="max-sm:hidden">
+              {formatCount(summary.finished)}/{formatCount(summary.total)}
+            </span>
+          </>
+        ) : (
+          <CirclePauseIcon aria-hidden />
+        )}
       </PopoverTrigger>
       <PopoverContent
         ref={popup}
@@ -80,18 +95,80 @@ export function UploadPanel() {
               )}
             </div>
           </div>
-          <PopoverDescription>{text}</PopoverDescription>
-          <Progress value={Math.round(summary.progress * 100)} aria-label={m.upload_title()} />
+          {items.length > 0 && (
+            <>
+              <PopoverDescription>{text}</PopoverDescription>
+              <Progress value={Math.round(summary.progress * 100)} aria-label={m.upload_title()} />
+            </>
+          )}
         </div>
-        <ScrollArea className="border-t [&>[data-slot=scroll-area-viewport]]:max-h-80">
-          <ul className="flex flex-col py-1">
-            {items.map((item) => (
-              <Row key={item.id} item={item} />
-            ))}
-          </ul>
-        </ScrollArea>
+        {interrupted.length > 0 && <Interrupted saved={interrupted} />}
+        {items.length > 0 && (
+          <ScrollArea className="border-t [&>[data-slot=scroll-area-viewport]]:max-h-80">
+            <ul className="flex flex-col py-1">
+              {items.map((item) => (
+                <Row key={item.id} item={item} />
+              ))}
+            </ul>
+          </ScrollArea>
+        )}
       </PopoverContent>
     </Popover>
+  )
+}
+
+/** Uploads an earlier page left unfinished; picking the same files again continues them. */
+function Interrupted({ saved }: { saved: readonly SavedUpload[] }) {
+  const input = useRef<HTMLInputElement>(null)
+  const discard = () => {
+    for (const { key, location } of saved) {
+      savedUploads.forget(key)
+      // The server removes an abandoned upload a day after its last request anyway.
+      cancelUpload(location).catch(() => undefined)
+    }
+  }
+  return (
+    <section aria-label={m.upload_interrupted_title()} className="flex flex-col gap-3 border-t px-4 py-3">
+      <div className="flex flex-col gap-1">
+        <h3 className="text-sm font-medium">{m.upload_interrupted_title()}</h3>
+        <p className="text-xs text-muted-foreground">{m.upload_interrupted_description()}</p>
+      </div>
+      <ScrollArea className="[&>[data-slot=scroll-area-viewport]]:max-h-40">
+        <ul className="flex flex-col gap-2">
+          {saved.map((upload) => (
+            <li key={upload.key} className="flex items-start gap-3 [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0">
+              <CirclePauseIcon aria-hidden className="text-muted-foreground" />
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <p className="truncate text-sm font-medium">{upload.name}</p>
+                <p className="text-xs text-muted-foreground">
+                  {m.upload_uploading({ sent: formatBytes(upload.offset), size: formatBytes(upload.size) })}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </ScrollArea>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => input.current?.click()}>
+          <FilesIcon aria-hidden />
+          {m.upload_choose_files()}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={discard}>
+          {m.upload_interrupted_discard()}
+        </Button>
+      </div>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        accept={ACCEPTED_FILES}
+        hidden
+        onChange={(event) => {
+          uploads.add(event.currentTarget.files ?? [])
+          event.currentTarget.value = ''
+        }}
+      />
+    </section>
   )
 }
 

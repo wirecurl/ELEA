@@ -786,5 +786,8 @@
       }
     }
   ],
-  "upload_folder_unreadable": "The folder couldn't be read. Check that you may open it and try again."
+  "upload_folder_unreadable": "The folder couldn't be read. Check that you may open it and try again.",
+  "upload_interrupted_title": "Interrupted uploads",
+  "upload_interrupted_description": "The page was closed before these were done. Choose the same files again to continue where they stopped.",
+  "upload_interrupted_discard": "Discard"
 }

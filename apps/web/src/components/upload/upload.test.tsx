@@ -17,23 +17,27 @@ beforeEach(() => {
 afterEach(() => {
   uploads.cancelAll()
   uploads.clearFinished()
+  localStorage.clear()
   restoreWidth()
   vi.unstubAllGlobals()
 })
 
-/** Plain uploads answer from `answers` by file name; an unknown name never answers. */
+/** Plain uploads answer from `answers` by file name; an unknown name never answers. Lists every request. */
 function stubUploads(answers: Record<string, { status: number; body: unknown }>) {
+  const requests: string[] = []
   class FakeXhr extends EventTarget {
     readonly upload = new EventTarget()
     status = 0
     responseText = ''
-    open() {}
+    open(method: string, url: string) {
+      requests.push(`${method} ${url}`)
+    }
     setRequestHeader() {}
     getResponseHeader() {
       return null
     }
-    send(body: File) {
-      const answer = answers[body.name]
+    send(body: File | null) {
+      const answer = body ? answers[body.name] : undefined
       if (!answer) return
       setTimeout(() => {
         this.status = answer.status
@@ -46,6 +50,7 @@ function stubUploads(answers: Record<string, { status: number; body: unknown }>)
     }
   }
   vi.stubGlobal('XMLHttpRequest', FakeXhr)
+  return requests
 }
 
 function photosApi() {
@@ -154,6 +159,32 @@ describe('uploading from the Photos page', () => {
     const left = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(left)
     expect(left.defaultPrevented).toBe(false)
+  })
+
+  it('offers to continue uploads an earlier page left unfinished, or to discard them', async () => {
+    const big = { key: 'big.mov|200000000|1', name: 'big.mov', size: 200_000_000, location: '/api/uploads/u1' }
+    const saved = { ...big, offset: 50_000_000, savedAt: Date.now() }
+    localStorage.setItem(`elea.uploads.${me.id}`, JSON.stringify([saved]))
+    localStorage.setItem('elea.uploads.someone-else', JSON.stringify([{ ...saved, name: 'theirs.mov' }]))
+    photosApi()
+    const requests = stubUploads({})
+    const { user } = renderApp('/')
+
+    const panel = await screen.findByRole('dialog')
+    const notice = within(panel).getByRole('region', { name: m.upload_interrupted_title() })
+    expect(within(notice).getByText('big.mov')).toBeTruthy()
+    expect(
+      within(notice).getByText(m.upload_uploading({ sent: formatBytes(50_000_000), size: formatBytes(200_000_000) })),
+    ).toBeTruthy()
+    expect(within(notice).getByRole('button', { name: m.upload_choose_files() })).toBeTruthy()
+    expect(screen.queryByText('theirs.mov')).toBeNull()
+
+    await user.click(within(notice).getByRole('button', { name: m.upload_interrupted_discard() }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(requests).toEqual(['DELETE /api/uploads/u1'])
+    expect(localStorage.getItem(`elea.uploads.${me.id}`)).toBeNull()
+    expect(screen.queryByRole('button', { name: new RegExp(m.upload_title()) })).toBeNull()
   })
 
   it('shows an overlay while files are dragged over the page', async () => {

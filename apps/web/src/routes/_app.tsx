@@ -51,7 +51,7 @@ function AppShell() {
       >
         {m.skip_to_content()}
       </a>
-      <UploadSync />
+      <UploadSync user={me.id} />
       <AppSidebar isAdmin={me.isAdmin} />
       <SidebarInset id="main" tabIndex={-1} className="outline-none">
         <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 bg-frosted px-3 backdrop-blur-xl backdrop-saturate-150 sm:px-6 md:h-20 md:rounded-t-2xl md:px-8 lg:px-12">

@@ -58,15 +58,17 @@ function options(overrides: Partial<ResumableOptions> = {}) {
   const slept: number[] = []
   const progress: number[] = []
   const located: string[] = []
+  const offsets: number[] = []
   const opts: ResumableOptions = {
     onLocation: (location) => located.push(location),
+    onOffset: (offset) => offsets.push(offset),
     onProgress: (sent) => progress.push(sent),
     onRetry: vi.fn(),
     signal: new AbortController().signal,
     sleep: async (ms) => void slept.push(ms),
     ...overrides,
   }
-  return { opts, slept, progress, located }
+  return { opts, slept, progress, located, offsets }
 }
 
 const file = (size: number) => new Blob([new Uint8Array(size)])
@@ -78,12 +80,13 @@ afterEach(() => {
 describe('uploadResumable', () => {
   it('creates the upload and appends it in parts, the last one completing it', async () => {
     const { server, state } = fakeServer()
-    const { opts, located, progress, slept } = options()
+    const { opts, located, progress, slept, offsets } = options()
     const size = 2 * CHUNK_BYTES + 10
 
     await expect(uploadResumable(file(size), server, opts)).resolves.toEqual(ANSWER)
 
     expect(located).toEqual([LOCATION])
+    expect(offsets).toEqual([CHUNK_BYTES, 2 * CHUNK_BYTES])
     expect(state.appends).toEqual([
       { offset: 0, size: CHUNK_BYTES, last: false },
       { offset: CHUNK_BYTES, size: CHUNK_BYTES, last: false },
@@ -117,12 +120,13 @@ describe('uploadResumable', () => {
   it('resumes an upload created before by asking for its offset first', async () => {
     const { server, state } = fakeServer()
     state.received = CHUNK_BYTES + 5
-    const { opts, located } = options({ location: LOCATION })
+    const { opts, located, offsets } = options({ location: LOCATION })
 
     await uploadResumable(file(2 * CHUNK_BYTES), server, opts)
 
     expect(server.create).not.toHaveBeenCalled()
     expect(located).toEqual([])
+    expect(offsets).toEqual([CHUNK_BYTES + 5])
     expect(state.appends[0]).toEqual({ offset: CHUNK_BYTES + 5, size: CHUNK_BYTES - 5, last: true })
   })
 

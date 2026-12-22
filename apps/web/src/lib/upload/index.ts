@@ -2,11 +2,19 @@ import { useSyncExternalStore } from 'react'
 
 import { cancelUpload, isKnown, sha256, uploadInParts, uploadPlain } from './api'
 import { UploadQueue } from './queue'
+import { SavedUploads } from './saved'
+
+/** Resumable uploads of the signed-in user that may outlive the page. */
+export const savedUploads = new SavedUploads(() => globalThis.localStorage)
 
 /** The app's one upload queue, shared by every page. */
-export const uploads = new UploadQueue({ transport: { sha256, isKnown, uploadPlain, uploadInParts, cancelUpload } })
+export const uploads = new UploadQueue({
+  transport: { sha256, isKnown, uploadPlain, uploadInParts, cancelUpload },
+  memory: savedUploads,
+})
 
 export const useUploads = () => useSyncExternalStore(uploads.subscribe, uploads.items)
+export const useSavedUploads = () => useSyncExternalStore(savedUploads.subscribe, savedUploads.list)
 
 /** How long the timeline keeps asking for the thumbnails of files uploaded from this page. */
 const THUMBNAIL_WAIT_MS = 10 * 60 * 1000

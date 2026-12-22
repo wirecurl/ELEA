@@ -106,6 +106,7 @@ function resumableServer(file: File): ResumableServer {
 export interface ResumableCallbacks {
   location?: string
   onLocation: (location: string) => void
+  onOffset: (offset: number) => void
   onProgress: (sent: number) => void
   onRetry: () => void
   signal: AbortSignal

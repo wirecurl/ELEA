@@ -1,12 +1,16 @@
+import { ApiError } from '@/lib/api/client'
 import type { Uploaded } from '@/lib/api/schema.gen'
 
 import type { ResumableCallbacks } from './api'
 import { recoverable } from './resumable'
+import { fileKey } from './saved'
 
 export type UploadStatus = 'waiting' | 'checking' | 'uploading' | 'resuming' | 'added' | 'present' | 'failed'
 
 export interface UploadItem {
   readonly id: string
+  /** The file's name, size and modification time; see `fileKey`. */
+  readonly key: string
   readonly name: string
   readonly size: number
   readonly status: UploadStatus
@@ -25,8 +29,16 @@ export interface UploadTransport {
   cancelUpload: (location: string) => Promise<void>
 }
 
+/** Where resumable uploads are kept beyond the page's life; the browser's is `SavedUploads`. */
+export interface UploadMemory {
+  find: (file: File) => { location: string } | undefined
+  save: (file: File, location: string, offset: number) => void
+  forget: (key: string) => void
+}
+
 export interface UploadQueueOptions {
   transport: UploadTransport
+  memory?: UploadMemory
   /** Uploads that run at once. */
   concurrency?: number
   /** Larger files go up in resumable parts and skip the check, since hashing them needs the whole file in memory. */
@@ -46,6 +58,8 @@ interface Job {
   file: File
   /** The resumable upload on the server, kept so a retry continues it. */
   location?: string
+  /** The upload was continued from the memory, which may name one the server no longer has. */
+  remembered?: boolean
   controller?: AbortController
 }
 
@@ -59,13 +73,20 @@ export class UploadQueue {
   readonly #listeners = new Set<() => void>()
   readonly #uploadListeners = new Set<(uploaded: Uploaded) => void>()
   readonly #transport: UploadTransport
+  readonly #memory: UploadMemory | undefined
   readonly #concurrency: number
   readonly #largeFileBytes: number
   #running = 0
   #nextId = 0
 
-  constructor({ transport, concurrency = DEFAULT_CONCURRENCY, largeFileBytes = LARGE_FILE_BYTES }: UploadQueueOptions) {
+  constructor({
+    transport,
+    memory,
+    concurrency = DEFAULT_CONCURRENCY,
+    largeFileBytes = LARGE_FILE_BYTES,
+  }: UploadQueueOptions) {
     this.#transport = transport
+    this.#memory = memory
     this.#concurrency = concurrency
     this.#largeFileBytes = largeFileBytes
   }
@@ -89,8 +110,9 @@ export class UploadQueue {
     for (const file of files) {
       this.#nextId += 1
       const id = `upload-${this.#nextId}`
-      this.#jobs.set(id, { file })
-      added.push({ id, name: file.name, size: file.size, status: 'waiting', sent: 0 })
+      const location = file.size > this.#largeFileBytes ? this.#memory?.find(file)?.location : undefined
+      this.#jobs.set(id, { file, location, remembered: location !== undefined })
+      added.push({ id, key: fileKey(file), name: file.name, size: file.size, status: 'waiting', sent: 0 })
     }
     if (added.length === 0) return
     this.#set([...this.#items, ...added])
@@ -109,6 +131,7 @@ export class UploadQueue {
     this.#jobs.delete(id)
     this.#set(this.#items.filter((item) => item.id !== id))
     if (!job) return
+    this.#memory?.forget(fileKey(job.file))
     job.controller?.abort()
     // The server removes an abandoned upload a day after its last request anyway.
     if (job.location) this.#transport.cancelUpload(job.location).catch(() => undefined)
@@ -160,6 +183,7 @@ export class UploadQueue {
       const uploaded =
         file.size > this.#largeFileBytes ? await this.#inParts(id, job, signal) : await this.#plain(id, file, signal)
       this.#jobs.delete(id)
+      this.#memory?.forget(fileKey(file))
       if (!uploaded) {
         this.#update(id, { status: 'present', sent: file.size })
         return
@@ -168,7 +192,10 @@ export class UploadQueue {
       if (uploaded.outcome !== 'alreadyPresent') for (const listener of this.#uploadListeners) listener(uploaded)
     } catch (error) {
       if (signal.aborted) return
-      if (!recoverable(error)) job.location = undefined
+      if (!recoverable(error)) {
+        job.location = undefined
+        this.#memory?.forget(fileKey(file))
+      }
       this.#update(id, { status: 'failed', error })
     } finally {
       job.controller = undefined
@@ -185,17 +212,31 @@ export class UploadQueue {
     return this.#transport.uploadPlain(file, (sent) => this.#update(id, { sent }), signal)
   }
 
-  #inParts(id: string, job: Job, signal: AbortSignal): Promise<Uploaded> {
+  async #inParts(id: string, job: Job, signal: AbortSignal): Promise<Uploaded> {
     this.#update(id, { status: 'uploading' })
-    return this.#transport.uploadInParts(job.file, {
-      location: job.location,
-      onLocation: (location) => {
-        job.location = location
-      },
-      onProgress: (sent) => this.#update(id, { status: 'uploading', sent }),
-      onRetry: () => this.#update(id, { status: 'resuming' }),
-      signal,
-    })
+    const { file } = job
+    try {
+      return await this.#transport.uploadInParts(file, {
+        location: job.location,
+        onLocation: (location) => {
+          job.location = location
+          this.#memory?.save(file, location, 0)
+        },
+        onOffset: (offset) => {
+          if (job.location) this.#memory?.save(file, job.location, offset)
+        },
+        onProgress: (sent) => this.#update(id, { status: 'uploading', sent }),
+        onRetry: () => this.#update(id, { status: 'resuming' }),
+        signal,
+      })
+    } catch (error) {
+      // The server forgets an upload after a day, and knows only the user's own: start afresh.
+      if (!job.remembered || !(error instanceof ApiError) || error.status !== 404) throw error
+      job.remembered = false
+      job.location = undefined
+      this.#memory?.forget(fileKey(file))
+      return this.#inParts(id, job, signal)
+    }
   }
 }
 
