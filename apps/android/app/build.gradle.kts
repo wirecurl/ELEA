@@ -54,6 +54,7 @@ kotlin {
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":store"))
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.browser)
@@ -65,4 +66,5 @@ dependencies {
     implementation(libs.haze.blur)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
