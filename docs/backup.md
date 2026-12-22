@@ -12,7 +12,7 @@ snapshot the database again, after it has checked that every original the snapsh
 | `snapshots/` | yes | Consistent copies of the database, `elea-<UTC time>.sqlite`; the last 14 are kept. |
 | `secret.key` | yes | Opens the stored Immich API keys. If `ELEA_SECRET_KEY_FILE` points elsewhere, back that file up separately. |
 | `elea.sqlite`, `elea.sqlite-wal`, `elea.sqlite-shm` | no | The live database. A copy taken while the server writes may be inconsistent; restores use the snapshots. |
-| `elea.lock`, `tmp/` | no | The running server's lock and uploads in progress. |
+| `elea.lock`, `tmp/`, `uploads/` | no | The running server's lock and uploads in progress; a client resumes or repeats an upload whose part is lost. |
 
 The derived directory (`ELEA_DERIVED_DIR`) holds thumbnails, previews and transcodes. They are rebuilt from the
 originals, so they need no backup.
@@ -42,7 +42,7 @@ today=$(date +%F)
 mkdir -p "$backups"
 rsync -a --delete --link-dest="$backups/latest" \
   --exclude=/elea.sqlite --exclude=/elea.sqlite-wal --exclude=/elea.sqlite-shm \
-  --exclude=/elea.lock --exclude=/tmp/ \
+  --exclude=/elea.lock --exclude=/tmp/ --exclude=/uploads/ \
   "$data/" "$backups/$today/"
 ln -sfn "$today" "$backups/latest"
 ```
@@ -55,7 +55,8 @@ The same files, with versions and retention handled by restic:
 
 ```sh
 restic -r /backup/elea-restic backup /srv/elea/data \
-  --exclude='/srv/elea/data/elea.sqlite*' --exclude=/srv/elea/data/elea.lock --exclude=/srv/elea/data/tmp
+  --exclude='/srv/elea/data/elea.sqlite*' --exclude=/srv/elea/data/elea.lock --exclude=/srv/elea/data/tmp \
+  --exclude=/srv/elea/data/uploads
 restic -r /backup/elea-restic forget --keep-daily 14 --keep-weekly 8 --prune
 ```
 
