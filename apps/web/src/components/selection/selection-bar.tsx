@@ -70,7 +70,8 @@ export function SelectionBar({
             {formatCount(count)}
           </span>
         </span>
-        <div className="flex items-center gap-0.5 overflow-x-auto">{children}</div>
+        {/* The bar's padding moves inside the scroller, so a pressed button's nudge and its focus ring fit in it. */}
+        <div className="-m-1.5 flex items-center gap-0.5 overflow-x-auto p-1.5">{children}</div>
       </div>
     </div>
   )
