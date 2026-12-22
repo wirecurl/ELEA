@@ -73,6 +73,7 @@ pub(super) async fn delete(State(state): State<AppState>, headers: HeaderMap) ->
         }
         let hash = token.hash();
         state.store().write(move |tx| Ok::<_, Error>(db::sessions::delete(tx, hash)?)).await?;
+        state.signed_out();
     }
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cleared_session_cookie_header(public_url))]))
 }

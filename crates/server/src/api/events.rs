@@ -11,15 +11,17 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::auth::Auth;
+use crate::auth::{Auth, Credential};
 use crate::db;
 use crate::error::Error;
 use crate::state::AppState;
 
 const STREAMS_PER_USER: usize = 8;
 const KEEP_ALIVE: Duration = Duration::from_secs(25);
-/// A stream ends after this; the client's reconnect checks its session again, so a revoked one stops listening.
+/// A stream ends after this, so one whose session ran out unused stops listening too.
 const LIFETIME: Duration = Duration::from_secs(15 * 60);
+/// Each check reads what the user sees, so a burst of changes is checked once per interval, not once per change.
+const CHECK_INTERVAL: Duration = Duration::from_millis(500);
 
 /// How many event streams each user has open.
 #[derive(Debug, Default)]
@@ -57,11 +59,51 @@ impl Drop for Slot {
 
 struct Watcher {
     slot: Slot,
+    credential: Credential,
     changes: watch::Receiver<i64>,
-    /// The sequence number sent last, or the first one to send.
+    sign_outs: watch::Receiver<u64>,
+    /// The user's latest sequence number, as sent last or about to be sent first.
     seq: i64,
     sent: bool,
+    checked: Instant,
     deadline: Instant,
+}
+
+impl Watcher {
+    /// Waits until something may have changed for the user, or `None` once the stream should end.
+    async fn wait(&mut self) -> Option<()> {
+        let state = self.slot.state.clone();
+        tokio::select! {
+            moved = self.changes.changed() => moved.ok()?,
+            ended = self.sign_outs.changed() => ended.ok()?,
+            () = state.stopped() => return None,
+            () = tokio::time::sleep_until(self.deadline) => return None,
+        }
+        tokio::select! {
+            () = tokio::time::sleep_until(self.checked + CHECK_INTERVAL) => {}
+            () = state.stopped() => return None,
+            () = tokio::time::sleep_until(self.deadline) => return None,
+        }
+        self.changes.mark_unchanged();
+        self.sign_outs.mark_unchanged();
+        self.checked = Instant::now();
+        Some(())
+    }
+}
+
+/// The user's latest sequence number, or `None` once the session or device that opened the stream is gone.
+async fn latest(state: &AppState, user: Uuid, credential: Credential) -> Result<Option<i64>, Error> {
+    let now = db::now();
+    state
+        .store()
+        .read(move |conn| {
+            let live = match credential {
+                Credential::Session(id) => db::sessions::is_live(conn, id, now)?,
+                Credential::Device(id) => db::devices::is_live(conn, id)?,
+            };
+            Ok::<_, Error>(if live { Some(db::sync::latest(conn, user)?) } else { None })
+        })
+        .await
 }
 
 #[utoipa::path(
@@ -71,7 +113,7 @@ struct Watcher {
     tag = "sync",
     security(("session" = []), ("device" = [])),
     responses(
-        (status = OK, description = "Server-sent events: a `change` event with the latest sequence number right away and whenever it moves, comments to keep the connection open. The stream ends after 15 minutes or when the server stops; reconnect then.", content_type = "text/event-stream", body = ChangeEvent),
+        (status = OK, description = "Server-sent events: a `change` event with the user's latest sequence number right away and whenever something the user sees changes, comments to keep the connection open. The stream ends after 15 minutes, when its session or device is signed out, or when the server stops; reconnect then.", content_type = "text/event-stream", body = ChangeEvent),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = TOO_MANY_REQUESTS, description = "`too_many_streams`: the user has 8 streams open", body = ErrorBody),
     )
@@ -85,19 +127,34 @@ pub(super) async fn stream(
     })?;
     // Subscribed before reading, so no change between the two is missed.
     let changes = state.changes();
-    let seq = state.store().read(|conn| Ok::<_, Error>(db::current_seq(conn)?)).await?;
-    let watcher = Watcher { slot, changes, seq, sent: false, deadline: Instant::now() + LIFETIME };
+    let sign_outs = state.sign_outs();
+    let seq = state.store().read(move |conn| Ok::<_, Error>(db::sync::latest(conn, auth.user)?)).await?;
+    let now = Instant::now();
+    let watcher = Watcher {
+        slot,
+        credential: auth.credential,
+        changes,
+        sign_outs,
+        seq,
+        sent: false,
+        checked: now,
+        deadline: now + LIFETIME,
+    };
     let events = stream::unfold(watcher, |mut watcher| async move {
         while watcher.sent {
-            tokio::select! {
-                moved = watcher.changes.changed() => moved.ok()?,
-                () = watcher.slot.state.stopped() => return None,
-                () = tokio::time::sleep_until(watcher.deadline) => return None,
-            }
-            let seq = *watcher.changes.borrow_and_update();
-            if seq > watcher.seq {
-                watcher.seq = seq;
-                break;
+            watcher.wait().await?;
+            let latest = latest(&watcher.slot.state, watcher.slot.user, watcher.credential).await;
+            match latest {
+                Ok(Some(seq)) if seq > watcher.seq => {
+                    watcher.seq = seq;
+                    break;
+                }
+                Ok(Some(_)) => {}
+                Ok(None) => return None,
+                Err(error) => {
+                    tracing::warn!(%error, "an event stream could not read what changed and ends");
+                    return None;
+                }
             }
         }
         watcher.sent = true;
@@ -114,11 +171,13 @@ mod tests {
     use axum::http::{Method, Response, StatusCode, header};
     use http_body_util::BodyExt;
     use serde_json::json;
+    use uuid::Uuid;
 
     use super::STREAMS_PER_USER;
-    use crate::api::assets::tests::asset;
+    use crate::api::assets::tests::{asset, move_to};
     use crate::api::commands::tests::command;
-    use crate::testing::{Session, TestApp, request};
+    use crate::api::libraries::tests::shared_with;
+    use crate::testing::{PASSWORD, Session, TestApp, request};
 
     async fn open(app: &TestApp, session: &Session) -> Response<Body> {
         app.open(request(Method::GET, "/api/events").session(session).empty()).await
@@ -152,6 +211,124 @@ mod tests {
         assert_eq!(command(&app, &anna, &favourite).await.status, StatusCode::OK);
 
         assert_eq!(next(&mut body).await, Some(change(seq + 1)));
+    }
+
+    /// The sequence number of a `change` frame.
+    fn seq_of(frame: &str) -> i64 {
+        let data = frame.strip_prefix("event: change\ndata: ").expect("a change event").trim_end();
+        serde_json::from_str::<serde_json::Value>(data).expect("json")["seq"].as_i64().expect("a seq")
+    }
+
+    fn favourite(asset: Uuid) -> serde_json::Value {
+        json!({ "type": "setFavourite", "assetIds": [asset], "favourite": true })
+    }
+
+    #[tokio::test]
+    async fn a_client_hears_nothing_of_what_other_users_do_in_their_own_libraries() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let annas = asset(&app, &anna).await;
+        let bens = asset(&app, &ben).await;
+        assert_eq!(command(&app, &ben, &favourite(bens)).await.status, StatusCode::OK);
+        let mut body = open(&app, &anna).await.into_body();
+
+        let first = seq_of(&next(&mut body).await.expect("a first event"));
+        let current = app.query_i64("SELECT value FROM sequence", []).await;
+        assert!(first < current, "ben's favourite is not anna's latest change");
+
+        let unfavourite = json!({ "type": "setFavourite", "assetIds": [bens], "favourite": false });
+        assert_eq!(command(&app, &ben, &unfavourite).await.status, StatusCode::OK);
+        assert_eq!(command(&app, &anna, &favourite(annas)).await.status, StatusCode::OK);
+        let current = app.query_i64("SELECT value FROM sequence", []).await;
+
+        assert_eq!(next(&mut body).await, Some(change(current)), "only anna's own change is announced");
+    }
+
+    #[tokio::test]
+    async fn members_hear_of_each_others_changes_in_the_shared_library() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let photo = asset(&app, &ben).await;
+        assert_eq!(move_to(&app, &ben, &[photo], "shared").await.status, StatusCode::NO_CONTENT);
+        let mut body = open(&app, &anna).await.into_body();
+        assert!(next(&mut body).await.is_some());
+
+        assert_eq!(command(&app, &ben, &favourite(photo)).await.status, StatusCode::OK);
+        let current = app.query_i64("SELECT value FROM sequence", []).await;
+
+        assert_eq!(next(&mut body).await, Some(change(current)));
+    }
+
+    #[tokio::test]
+    async fn a_revoked_device_stops_listening_at_once() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (device, token) = app.device("anna").await;
+        let mut body = app.open(request(Method::GET, "/api/events").bearer(&token).empty()).await.into_body();
+        let mut web = open(&app, &anna).await.into_body();
+        assert!(next(&mut body).await.is_some());
+        assert!(next(&mut web).await.is_some());
+
+        let revoked = app.send(request(Method::DELETE, &format!("/api/devices/{device}")).session(&anna).empty()).await;
+        assert_eq!(revoked.status, StatusCode::NO_CONTENT);
+
+        assert_eq!(next(&mut body).await, None);
+        assert!(tokio::time::timeout(Duration::from_secs(1), web.frame()).await.is_err(), "the web session listens on");
+    }
+
+    #[tokio::test]
+    async fn a_disabled_user_stops_listening_on_every_stream() {
+        let app = TestApp::new();
+        let admin = app.sign_up("admin", true).await;
+        let anna = app.sign_up("anna", false).await;
+        let (_, token) = app.device("anna").await;
+        let mut device = app.open(request(Method::GET, "/api/events").bearer(&token).empty()).await.into_body();
+        let mut web = open(&app, &anna).await.into_body();
+        assert!(next(&mut device).await.is_some());
+        assert!(next(&mut web).await.is_some());
+
+        let url = format!("/api/admin/users/{}", anna.id);
+        let disabled = app.send(request(Method::PATCH, &url).session(&admin).json(&json!({ "disabled": true }))).await;
+        assert_eq!(disabled.status, StatusCode::OK);
+
+        assert_eq!(next(&mut device).await, None);
+        assert_eq!(next(&mut web).await, None);
+    }
+
+    #[tokio::test]
+    async fn signing_out_or_a_new_password_ends_the_streams_of_the_sessions_it_ends() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let other = Session {
+            id: anna.id.clone(),
+            cookie: app.sign_in("anna", PASSWORD).await.session_cookie().expect("a cookie"),
+        };
+        let third = Session {
+            id: anna.id.clone(),
+            cookie: app.sign_in("anna", PASSWORD).await.session_cookie().expect("a cookie"),
+        };
+        let mut streams = Vec::new();
+        for session in [&anna, &other, &third] {
+            let mut body = open(&app, session).await.into_body();
+            assert!(next(&mut body).await.is_some());
+            streams.push(body);
+        }
+
+        let signed_out = app.send(request(Method::DELETE, "/api/auth/session").session(&third).empty()).await;
+        assert_eq!(signed_out.status, StatusCode::NO_CONTENT);
+        assert_eq!(next(&mut streams[2]).await, None);
+
+        let body = json!({ "currentPassword": PASSWORD, "newPassword": "a new password" });
+        let changed = app.send(request(Method::POST, "/api/me/password").session(&anna).json(&body)).await;
+        assert_eq!(changed.status, StatusCode::NO_CONTENT);
+        assert_eq!(next(&mut streams[1]).await, None);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), streams[0].frame()).await.is_err(),
+            "the session that changed the password listens on"
+        );
     }
 
     #[tokio::test]

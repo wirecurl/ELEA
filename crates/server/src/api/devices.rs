@@ -84,7 +84,11 @@ pub(super) async fn revoke(
     let owner = (!auth.is_admin).then_some(auth.user);
     let now = db::now();
     let revoked = state.store().write(move |tx| Ok::<_, Error>(db::devices::revoke(tx, id, owner, now)?)).await?;
-    if revoked { Ok(StatusCode::NO_CONTENT) } else { Err(Error::not_found("device_not_found")) }
+    if !revoked {
+        return Err(Error::not_found("device_not_found"));
+    }
+    state.signed_out();
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

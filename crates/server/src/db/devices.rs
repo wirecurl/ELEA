@@ -43,6 +43,16 @@ pub fn find_live(conn: &Connection, token: TokenHash) -> rusqlite::Result<Option
     .optional()
 }
 
+/// Whether device `id` is not revoked and its user is enabled.
+pub fn is_live(conn: &Connection, id: Uuid) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM devices d JOIN users u ON u.id = d.user_id \
+         WHERE d.id = ?1 AND d.revoked_at IS NULL AND u.disabled_at IS NULL)",
+        [id.to_string()],
+        |row| row.get(0),
+    )
+}
+
 pub fn touch(conn: &Connection, id: Uuid, now: i64) -> rusqlite::Result<()> {
     conn.execute("UPDATE devices SET last_seen_at = ?1 WHERE id = ?2", (now, id.to_string()))?;
     Ok(())

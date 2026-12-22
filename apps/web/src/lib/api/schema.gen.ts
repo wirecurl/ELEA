@@ -932,8 +932,8 @@ export interface components {
          */
         CaptureSource: "offset" | "gps" | "local" | "client";
         /**
-         * @description The data of each `change` event on `/api/events`: the latest sequence number. The first event comes right after
-         *     connecting; a client syncs whenever one arrives.
+         * @description The data of each `change` event on `/api/events`: the highest sequence number at which something the user sees
+         *     changed. The first event comes right after connecting; a client syncs whenever one arrives.
          */
         ChangeEvent: {
             /** Format: int64 */
@@ -3228,7 +3228,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Server-sent events: a `change` event with the latest sequence number right away and whenever it moves, comments to keep the connection open. The stream ends after 15 minutes or when the server stops; reconnect then. */
+            /** @description Server-sent events: a `change` event with the user's latest sequence number right away and whenever something the user sees changes, comments to keep the connection open. The stream ends after 15 minutes, when its session or device is signed out, or when the server stops; reconnect then. */
             200: {
                 headers: {
                     [name: string]: unknown;

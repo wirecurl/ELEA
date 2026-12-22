@@ -72,6 +72,9 @@ pub(in crate::api) async fn update(
             db::users::get(tx, id)?.ok_or_else(|| Error::internal("the changed account disappeared"))
         })
         .await?;
+    if user.disabled {
+        state.signed_out();
+    }
     Ok(axum::Json(user))
 }
 

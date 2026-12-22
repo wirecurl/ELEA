@@ -999,8 +999,8 @@ pub struct CommandResult {
     pub applied_at: OffsetDateTime,
 }
 
-/// The data of each `change` event on `/api/events`: the latest sequence number. The first event comes right after
-/// connecting; a client syncs whenever one arrives.
+/// The data of each `change` event on `/api/events`: the highest sequence number at which something the user sees
+/// changed. The first event comes right after connecting; a client syncs whenever one arrives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangeEvent {

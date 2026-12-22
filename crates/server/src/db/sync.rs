@@ -14,7 +14,7 @@ use elea_protocol::{
     AlbumEntry, AlbumEntryGone, AssetSummary, Gone, Library, LibraryMember, Stack, StackKind, SyncAlbum, SyncPage,
     Tombstone,
 };
-use rusqlite::{Connection, Row};
+use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use super::assets::{SUMMARY, SUMMARY_COLUMNS, add_resources, summary};
@@ -319,6 +319,36 @@ fn assets(
         }
     }
     Ok(())
+}
+
+/// The highest sequence number at which anything changed for `user`, 0 before anything did. It moves exactly when a
+/// sync of the user would return something new, and never for changes the user cannot see.
+pub fn latest(conn: &Connection, user: Uuid) -> rusqlite::Result<i64> {
+    // One snapshot, so a change committed between the queries cannot be half counted.
+    let tx = conn.unchecked_transaction()?;
+    let user = user.to_string();
+    let mut latest = 0;
+    for (_, inner) in SOURCES {
+        let mut statement = tx.prepare(&format!("SELECT max(eseq) FROM ({inner})"))?;
+        // Users are seen by everyone, so that query takes no user.
+        let seq: Option<i64> = if statement.parameter_count() == 0 {
+            statement.query_row([], |row| row.get(0))?
+        } else {
+            statement.query_row([&user], |row| row.get(0))?
+        };
+        latest = latest.max(seq.unwrap_or(0));
+    }
+    // An asset older than the membership counts at the membership's number, which its library row covers already.
+    let mut memberships = tx.prepare("SELECT library_id FROM library_members WHERE user_id = ?1")?;
+    let libraries: Vec<String> = memberships.query_map([&user], |row| row.get(0))?.collect::<Result<_, _>>()?;
+    let mut newest = tx.prepare(
+        "SELECT seq FROM assets WHERE library_id = ?1 AND primary_resource_id IS NOT NULL ORDER BY seq DESC LIMIT 1",
+    )?;
+    for library in libraries {
+        let seq: Option<i64> = newest.query_row([library], |row| row.get(0)).optional()?;
+        latest = latest.max(seq.unwrap_or(0));
+    }
+    Ok(latest)
 }
 
 /// The tables of tombstones.

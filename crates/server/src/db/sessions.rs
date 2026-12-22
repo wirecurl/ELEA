@@ -45,6 +45,16 @@ pub fn find_live(conn: &Connection, token: TokenHash, now: i64) -> rusqlite::Res
     .optional()
 }
 
+/// Whether session `id` still exists, has not run out and its user is enabled.
+pub fn is_live(conn: &Connection, id: Uuid, now: i64) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id \
+         WHERE s.id = ?1 AND s.last_used_at > ?2 AND u.disabled_at IS NULL)",
+        (id.to_string(), now - IDLE_LIFETIME),
+        |row| row.get(0),
+    )
+}
+
 pub fn touch(conn: &Connection, id: Uuid, now: i64) -> rusqlite::Result<()> {
     conn.execute("UPDATE sessions SET last_used_at = ?1 WHERE id = ?2", (now, id.to_string()))?;
     Ok(())

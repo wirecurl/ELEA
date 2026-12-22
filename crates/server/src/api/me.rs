@@ -73,6 +73,7 @@ pub(super) async fn change_password(
             Ok::<_, Error>(())
         })
         .await?;
+    state.signed_out();
     Ok(StatusCode::NO_CONTENT)
 }
 

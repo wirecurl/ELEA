@@ -39,6 +39,7 @@ struct Inner {
     probes: Probes,
     jobs_queued: Notify,
     changes: watch::Sender<i64>,
+    sign_outs: watch::Sender<u64>,
     streams: Streams,
     stopping: watch::Sender<bool>,
     snapshot: Mutex<()>,
@@ -72,6 +73,7 @@ impl AppState {
                 probes: Probes::default(),
                 jobs_queued: Notify::new(),
                 changes: watch::Sender::new(0),
+                sign_outs: watch::Sender::new(0),
                 streams: Streams::default(),
                 stopping: watch::Sender::new(false),
                 snapshot: Mutex::new(()),
@@ -84,6 +86,17 @@ impl AppState {
     #[must_use]
     pub fn changes(&self) -> watch::Receiver<i64> {
         self.inner.changes.subscribe()
+    }
+
+    /// Moves whenever a web session ends, a device is revoked or a user is disabled, so event streams check whether
+    /// they may go on.
+    pub(crate) fn sign_outs(&self) -> watch::Receiver<u64> {
+        self.inner.sign_outs.subscribe()
+    }
+
+    /// Tells event streams that sessions or devices ended, once that is committed.
+    pub(crate) fn signed_out(&self) {
+        self.inner.sign_outs.send_modify(|count| *count = count.wrapping_add(1));
     }
 
     /// Asks the job runner and open event streams to finish, as when the server shuts down.
