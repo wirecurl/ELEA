@@ -164,13 +164,21 @@ struct MonthBucket {
 
 impl MonthBucket {
     fn new(month: String) -> Self {
-        let bucket = TimelineBucket { month, count: 0, shapes: String::new(), places: Vec::new(), more_places: 0 };
+        let bucket = TimelineBucket {
+            month,
+            count: 0,
+            shapes: String::new(),
+            aspects: String::new(),
+            places: Vec::new(),
+            more_places: 0,
+        };
         Self { bucket, cities: HashMap::new() }
     }
 
     fn add(&mut self, aspect_ratio: f64, favourite: bool, city: Option<String>) {
         self.bucket.count += 1;
         self.bucket.shapes.push(shape(aspect_ratio, favourite));
+        self.bucket.aspects.push(aspect_code(aspect_ratio));
         if let Some(city) = city {
             *self.cities.entry(city).or_default() += 1;
         }
@@ -203,6 +211,24 @@ fn shape(aspect_ratio: f64, favourite: bool) -> char {
         's'
     };
     if favourite { shape.to_ascii_uppercase() } else { shape }
+}
+
+/// The characters of [`TimelineBucket::aspects`], from the narrowest aspect ratio to the widest.
+const ASPECT_CODES: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+/// The lowest ratio of the second character, 2^(-63/32), and the factor to the lowest of the next, 2^(1/16).
+const FIRST_ASPECT_BOUNDARY: f64 = 0.255_474_287_163_529_16;
+const ASPECT_STEP: f64 = 1.044_273_782_427_413_8;
+
+/// The character of an asset in [`TimelineBucket::aspects`]. The boundaries are multiplied out one by one, as the
+/// field's documentation tells clients to, so both agree to the bit.
+fn aspect_code(aspect_ratio: f64) -> char {
+    let mut code = 0;
+    let mut boundary = FIRST_ASPECT_BOUNDARY;
+    while code + 1 < ASPECT_CODES.len() && aspect_ratio >= boundary {
+        code += 1;
+        boundary *= ASPECT_STEP;
+    }
+    char::from(ASPECT_CODES[code])
 }
 
 /// The places of the assets the library view shows, the one with the most first, each with the newest of them.
@@ -380,4 +406,45 @@ fn timeline_asset(row: &Row<'_>) -> rusqlite::Result<TimelineAsset> {
         raw: row.get(13)?,
         stack,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{aspect_code, aspect_ratio};
+
+    #[test]
+    fn an_aspect_ratio_gets_the_character_nearest_it() {
+        let codes: String =
+            [1.0, 1.5, 4.0 / 3.0, 16.0 / 9.0, 2.0 / 3.0, 0.75, 9.0 / 16.0, 2.5].into_iter().map(aspect_code).collect();
+        assert_eq!(codes, "gpntXZT1");
+    }
+
+    #[test]
+    fn the_boundaries_between_characters_are_those_clients_compute() {
+        for (ratio, code) in [
+            (0.255_474_287_163_529_16, 'B'),
+            (0.255_474_287_163_529_1, 'A'),
+            (1.021_897_148_654_114, 'h'),
+            (1.021_897_148_654_113_7, 'g'),
+            (3.748_335_268_220_58, '_'),
+            (3.748_335_268_220_579_5, '-'),
+        ] {
+            assert_eq!(aspect_code(ratio), code, "{ratio}");
+        }
+    }
+
+    #[test]
+    fn ratios_beyond_the_range_get_the_first_or_last_character() {
+        for (ratio, code) in [(0.0, 'A'), (0.01, 'A'), (0.25, 'A'), (4.0, '_'), (100.0, '_'), (f64::INFINITY, '_')] {
+            assert_eq!(aspect_code(ratio), code, "{ratio}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_size_is_square() {
+        assert_eq!(aspect_code(aspect_ratio(None, None)), 'g');
+        assert_eq!(aspect_code(aspect_ratio(Some(4000), None)), 'g');
+        assert_eq!(aspect_code(aspect_ratio(None, Some(3000))), 'g');
+        assert_eq!(aspect_code(aspect_ratio(Some(3000), Some(4000))), 'Z');
+    }
 }

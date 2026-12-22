@@ -2906,6 +2906,15 @@ export interface components {
         /** @description A month of the timeline. */
         TimelineBucket: {
             /**
+             * @description The aspect ratio of each of these assets, in the order the month lists them, so a client can lay the month out
+             *     before its assets load. One character per asset from `A`–`Z`, `a`–`z`, `0`–`9`, `-`, `_`; the n-th of them,
+             *     counted from 0, stands for a width over height of 2^((n − 32) / 16): 1:4 for `A`, 1:1 for `g`, 3.8:1 for `_`.
+             *     An asset gets the n-th where n is how many of the boundaries b₁ < … < b₆₃ its ratio reaches, b₁ being
+             *     0.25547428716352916 and each next one the one before times 1.0442737824274138 in double precision: the nearest
+             *     character, which a client derives alike from the assets' `aspectRatio`.
+             */
+            aspects: string;
+            /**
              * Format: int32
              * @description The assets the month shows; a stack counts once.
              */

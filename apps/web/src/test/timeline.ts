@@ -21,7 +21,7 @@ export const shared: Library = {
 
 /** A month of `count` assets of about square shape, without places. */
 export function bucket(month: string, count: number, extra: Partial<TimelineBucket> = {}): TimelineBucket {
-  return { month, count, shapes: 's'.repeat(count), places: [], morePlaces: 0, ...extra }
+  return { month, count, shapes: 's'.repeat(count), aspects: 'g'.repeat(count), places: [], morePlaces: 0, ...extra }
 }
 
 /** A timeline entry taken on `day` of `month` (`YYYY-MM`) at noon. */
