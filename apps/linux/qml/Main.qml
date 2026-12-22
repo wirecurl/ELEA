@@ -32,7 +32,7 @@ ApplicationWindow {
     Loader {
         anchors.fill: parent
         focus: true
-        sourceComponent: Library.signedIn ? shell : signInView
+        sourceComponent: Library.signedIn && !Library.expired ? shell : signInView
     }
 
     Component {

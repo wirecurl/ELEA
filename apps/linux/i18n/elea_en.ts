@@ -17,13 +17,6 @@
             <numerusform>%Ln changes waiting to be saved</numerusform>
         </translation>
     </message>
-    <message numerus="yes">
-        <source>%Ln change(s) not yet sent to the server will be lost.</source>
-        <translation>
-            <numerusform>%Ln change not yet sent to the server will be lost.</numerusform>
-            <numerusform>%Ln changes not yet sent to the server will be lost.</numerusform>
-        </translation>
-    </message>
 </context>
 <context>
     <name>AlbumsPage</name>
@@ -140,6 +133,16 @@
         <translation>
             <numerusform>%Ln item</numerusform>
             <numerusform>%Ln items</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SignOutDialog</name>
+    <message numerus="yes">
+        <source>%Ln change(s) not yet sent to the server will be lost.</source>
+        <translation>
+            <numerusform>%Ln change not yet sent to the server will be lost.</numerusform>
+            <numerusform>%Ln changes not yet sent to the server will be lost.</numerusform>
         </translation>
     </message>
 </context>

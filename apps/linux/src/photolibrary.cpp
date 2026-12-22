@@ -6,6 +6,7 @@
 #include <QGuiApplication>
 #include <QJSEngine>
 #include <QPointer>
+#include <QSysInfo>
 #include <QTimeZone>
 #include <QVariantMap>
 
@@ -44,6 +45,13 @@ QDate photosDay(qint64 shownAt, int year)
     return day.isValid() ? day : QDate(year, shown.month(), shown.day() - 1);
 }
 
+// How the server lists this computer among the user's devices.
+QByteArray deviceName()
+{
+    const QString host = QSysInfo::machineHostName();
+    return (host.isEmpty() ? QSysInfo::prettyProductName() : host).toUtf8();
+}
+
 } // namespace
 
 PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
@@ -58,12 +66,26 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::InvalidAddress;
     case ErrorKind::Unauthorized:
         return PhotoLibrary::Problem::Unauthorized;
+    case ErrorKind::SignedOut:
+        return PhotoLibrary::Problem::SignedOut;
     case ErrorKind::UnsupportedServer:
         return PhotoLibrary::Problem::UnsupportedServer;
     case ErrorKind::ReadOnly:
         return PhotoLibrary::Problem::ReadOnly;
     case ErrorKind::Keyring:
         return PhotoLibrary::Problem::Keyring;
+    case ErrorKind::InvalidCredentials:
+        return PhotoLibrary::Problem::InvalidCredentials;
+    case ErrorKind::TooManyAttempts:
+        return PhotoLibrary::Problem::TooManyAttempts;
+    case ErrorKind::Tls:
+        return PhotoLibrary::Problem::Tls;
+    case ErrorKind::AssetTrashed:
+        return PhotoLibrary::Problem::AssetTrashed;
+    case ErrorKind::NotContributor:
+        return PhotoLibrary::Problem::NotContributor;
+    case ErrorKind::Unsupported:
+        return PhotoLibrary::Problem::Unsupported;
     case ErrorKind::Other:
         break;
     }
@@ -185,9 +207,19 @@ QString PhotoLibrary::userName() const
     return toQString(m_account.user_name);
 }
 
-QString PhotoLibrary::email() const
+PhotoLibrary::Backend PhotoLibrary::backend() const
 {
-    return toQString(m_account.email);
+    return m_account.kind == elea::bridge::ServerKind::Elea ? Backend::Elea : Backend::Immich;
+}
+
+bool PhotoLibrary::expired() const
+{
+    return m_account.expired;
+}
+
+QString PhotoLibrary::login() const
+{
+    return toQString(m_account.login);
 }
 
 bool PhotoLibrary::readOnly() const
@@ -213,6 +245,11 @@ QString PhotoLibrary::picture() const
 bool PhotoLibrary::signingIn() const
 {
     return m_signingIn;
+}
+
+bool PhotoLibrary::signingOut() const
+{
+    return m_signingOut;
 }
 
 bool PhotoLibrary::refreshing() const
@@ -390,12 +427,28 @@ void PhotoLibrary::readQueue()
 
 void PhotoLibrary::signIn(const QString &server, const QString &apiKey, bool readOnly)
 {
-    if (m_signingIn)
+    startSignIn([this, server = server.trimmed().toUtf8(), key = apiKey.trimmed().toUtf8(), readOnly] {
+        return m_bridge->sign_in(toRust(server), toRust(key), readOnly);
+    });
+}
+
+void PhotoLibrary::signInElea(const QString &server, const QString &username, const QString &password)
+{
+    // The password is sent as typed; spaces may belong to it.
+    startSignIn([this, server = server.trimmed().toUtf8(), username = username.trimmed().toUtf8(),
+                 password = password.toUtf8(), device = deviceName()] {
+        return m_bridge->sign_in_elea(toRust(server), toRust(username), toRust(password), toRust(device));
+    });
+}
+
+void PhotoLibrary::startSignIn(std::function<elea::bridge::SignInResult()> call)
+{
+    if (m_signingIn || m_signingOut)
         return;
     m_signingIn = true;
     emit signingInChanged();
-    m_pool.start([this, server = server.trimmed().toUtf8(), key = apiKey.trimmed().toUtf8(), readOnly] {
-        auto result = m_bridge->sign_in(toRust(server), toRust(key), readOnly);
+    m_pool.start([this, call = std::move(call)] {
+        auto result = call();
         QMetaObject::invokeMethod(this, [this, result = std::move(result)] {
             m_signingIn = false;
             emit signingInChanged();
@@ -411,12 +464,22 @@ void PhotoLibrary::signIn(const QString &server, const QString &apiKey, bool rea
 
 void PhotoLibrary::signOut()
 {
-    try {
-        m_bridge->sign_out();
-    } catch (const rust::Error &error) {
-        setProblem(Problem::Other, QString::fromUtf8(error.what()));
-    }
-    setAccount(m_bridge->account());
+    if (m_signingIn || m_signingOut)
+        return;
+    m_signingOut = true;
+    emit signingOutChanged();
+    m_pool.start([this] {
+        auto outcome = m_bridge->sign_out();
+        QMetaObject::invokeMethod(this, [this, outcome = std::move(outcome)] {
+            m_signingOut = false;
+            emit signingOutChanged();
+            if (outcome.error != elea::bridge::ErrorKind::None)
+                emit signOutFailed(toProblem(outcome.error), toQString(outcome.message));
+            else
+                setProblem(Problem::None, {});
+            setAccount(m_bridge->account());
+        }, Qt::QueuedConnection);
+    });
 }
 
 void PhotoLibrary::refresh()
@@ -435,12 +498,26 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("This isn’t a server address. Enter it like https://photos.example.com.");
     case Problem::Unauthorized:
         return tr("The server rejected the API key. Create a new key in the Immich account settings.");
+    case Problem::SignedOut:
+        return tr("The server signed this computer out. Sign in again to continue; the library stays on this computer.");
     case Problem::UnsupportedServer:
         return tr("This Immich server is too old. %1 needs Immich 3.0 or later.").arg(QGuiApplication::applicationDisplayName());
     case Problem::ReadOnly:
         return tr("The account is read-only, so nothing was changed on the server.");
     case Problem::Keyring:
-        return tr("The system keyring is locked or unavailable, so the API key can’t be stored.");
+        return tr("The system keyring is locked or unavailable, so the sign-in can’t be stored.");
+    case Problem::InvalidCredentials:
+        return tr("The username or the password is wrong.");
+    case Problem::TooManyAttempts:
+        return tr("Too many failed attempts. Wait a few minutes, then try again.");
+    case Problem::Tls:
+        return tr("The server’s certificate isn’t trusted, or the server doesn’t use HTTPS at this address.");
+    case Problem::AssetTrashed:
+        return tr("Someone moved the photo to the trash in the meantime.");
+    case Problem::NotContributor:
+        return tr("Only who added a photo to the shared library can delete it permanently.");
+    case Problem::Unsupported:
+        return tr("This server doesn’t offer that.");
     case Problem::Other:
         break;
     }
@@ -483,7 +560,8 @@ void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind
 void PhotoLibrary::setAccount(const elea::bridge::Account &account)
 {
     const bool same = account.signed_in == m_account.signed_in && account.server == m_account.server
-        && account.user_name == m_account.user_name && account.email == m_account.email
+        && account.kind == m_account.kind && account.expired == m_account.expired
+        && account.user_name == m_account.user_name && account.login == m_account.login
         && account.read_only == m_account.read_only && account.avatar_color == m_account.avatar_color
         && account.picture == m_account.picture && account.keeps_trash == m_account.keeps_trash;
     m_account = account;

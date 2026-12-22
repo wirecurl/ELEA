@@ -9,6 +9,7 @@
 #include <QThreadPool>
 #include <QtQml/qqmlregistration.h>
 
+#include <functional>
 #include <memory>
 
 class QJSEngine;
@@ -29,9 +30,13 @@ class PhotoLibrary : public QObject
     // Problem and MemoryKind share value names, so QML names them in full: Library.Problem.Offline.
     Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
     Q_PROPERTY(bool signedIn READ signedIn NOTIFY accountChanged)
+    Q_PROPERTY(Backend backend READ backend NOTIFY accountChanged)
+    // The server signed this install out. The library stays on this computer until the user signs in again.
+    Q_PROPERTY(bool expired READ expired NOTIFY accountChanged)
     Q_PROPERTY(QString server READ server NOTIFY accountChanged)
     Q_PROPERTY(QString userName READ userName NOTIFY accountChanged)
-    Q_PROPERTY(QString email READ email NOTIFY accountChanged)
+    // The email address on Immich, the username on Elea.
+    Q_PROPERTY(QString login READ login NOTIFY accountChanged)
     Q_PROPERTY(bool readOnly READ readOnly NOTIFY accountChanged)
     // Without a trash the server deletes what is moved there for good, so that asks first.
     Q_PROPERTY(bool keepsTrash READ keepsTrash NOTIFY accountChanged)
@@ -40,6 +45,7 @@ class PhotoLibrary : public QObject
     // Changes with the profile picture, shown as "image://asset/picture/<picture>"; empty without one.
     Q_PROPERTY(QString picture READ picture NOTIFY accountChanged)
     Q_PROPERTY(bool signingIn READ signingIn NOTIFY signingInChanged)
+    Q_PROPERTY(bool signingOut READ signingOut NOTIFY signingOutChanged)
     Q_PROPERTY(bool refreshing READ refreshing NOTIFY refreshingChanged)
     // Why the last refresh failed; None once one succeeds.
     Q_PROPERTY(Problem problem READ problem NOTIFY problemChanged)
@@ -60,8 +66,28 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(Problem queueProblem READ queueProblem NOTIFY queueChanged)
 
 public:
-    enum class Problem { None, Offline, InvalidAddress, Unauthorized, UnsupportedServer, ReadOnly, Keyring, Other };
+    enum class Problem {
+        None,
+        Offline,
+        InvalidAddress,
+        Unauthorized,
+        SignedOut,
+        UnsupportedServer,
+        ReadOnly,
+        Keyring,
+        InvalidCredentials,
+        TooManyAttempts,
+        Tls,
+        AssetTrashed,
+        NotContributor,
+        Unsupported,
+        Other
+    };
     Q_ENUM(Problem)
+
+    enum class Backend { Immich, Elea };
+    Q_ENUM(Backend)
+
 
     enum class MemoryKind { OnThisDay, Birthday, Other };
     Q_ENUM(MemoryKind)
@@ -78,14 +104,17 @@ public:
     QThreadPool &workers();
 
     bool signedIn() const;
+    Backend backend() const;
+    bool expired() const;
     QString server() const;
     QString userName() const;
-    QString email() const;
+    QString login() const;
     bool readOnly() const;
     bool keepsTrash() const;
     QString avatarColor() const;
     QString picture() const;
     bool signingIn() const;
+    bool signingOut() const;
     bool refreshing() const;
     Problem problem() const;
     QString problemDetails() const;
@@ -96,8 +125,12 @@ public:
     int pendingChanges() const;
     Problem queueProblem() const;
 
-    // Checks the server and the key in the background; ends in signedInChanged or signInFailed.
+    // Checks the server and the key in the background; ends in accountChanged or signInFailed.
     Q_INVOKABLE void signIn(const QString &server, const QString &apiKey, bool readOnly);
+    // Signs this computer in to an Elea server as a device, in the background; ends like signIn.
+    Q_INVOKABLE void signInElea(const QString &server, const QString &username, const QString &password);
+    // On an Elea server this needs the server, which signs the device out; ends in accountChanged or
+    // signOutFailed.
     Q_INVOKABLE void signOut();
     Q_INVOKABLE void refresh();
     // Where a media player streams the video of an asset from; empty when it cannot.
@@ -127,6 +160,8 @@ signals:
     void accountChanged();
     void signingInChanged();
     void signInFailed(PhotoLibrary::Problem problem, const QString &details);
+    void signingOutChanged();
+    void signOutFailed(PhotoLibrary::Problem problem, const QString &details);
     void refreshingChanged();
     void problemChanged();
     void queueChanged();
@@ -142,10 +177,12 @@ private:
     void setProblem(Problem problem, const QString &details);
     void readQueue();
     void report(const elea::bridge::Outcome &outcome);
+    void startSignIn(std::function<elea::bridge::SignInResult()> call);
 
     rust::Box<elea::bridge::Library> m_bridge;
     elea::bridge::Account m_account;
     bool m_signingIn = false;
+    bool m_signingOut = false;
     bool m_refreshing = false;
     Problem m_problem = Problem::None;
     QString m_problemDetails;

@@ -85,6 +85,7 @@ qt_add_qml_module(eleaui
         qml/AccountButton.qml
         qml/ConfirmDialog.qml
         qml/SegmentedControl.qml
+        qml/SignOutDialog.qml
     RESOURCES
         icons/album.svg icons/archive.svg icons/back.svg icons/clock.svg icons/heart.svg icons/info.svg icons/map.svg
         icons/minus.svg icons/next.svg icons/pause.svg icons/people.svg icons/photos.svg icons/play.svg icons/plus.svg icons/previous.svg

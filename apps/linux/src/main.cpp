@@ -93,12 +93,12 @@ void grabWhenSettled(QQuickWindow *window, const QString &file)
     });
 }
 
-// Signs in without a window, reading the API key from standard input so it never shows up in
-// the process list or the shell history.
-int signInFromTerminal(PhotoLibrary &library, const QString &server, bool readOnly)
+// Signs in without a window, to an Elea server with `user`, else to Immich. The password or the API key is read from
+// standard input, so it never shows up in the process list or the shell history.
+int signInFromTerminal(PhotoLibrary &library, const QString &server, const QString &user, bool readOnly)
 {
-    std::fprintf(stderr, "API key: ");
-    const QString key = QTextStream(stdin).readLine();
+    std::fprintf(stderr, user.isEmpty() ? "API key: " : "Password: ");
+    const QString secret = QTextStream(stdin).readLine();
     int status = 1;
     QObject::connect(&library, &PhotoLibrary::accountChanged, &library, [&] {
         if (library.signedIn()) {
@@ -114,7 +114,10 @@ int signInFromTerminal(PhotoLibrary &library, const QString &server, bool readOn
                                       qPrintable(details));
                          QCoreApplication::quit();
                      });
-    library.signIn(server, key, readOnly);
+    if (user.isEmpty())
+        library.signIn(server, secret, readOnly);
+    else
+        library.signInElea(server, user, secret);
     QCoreApplication::exec();
     return status;
 }
@@ -142,20 +145,23 @@ int main(int argc, char *argv[])
         QCoreApplication::installTranslator(&translator);
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QCoreApplication::translate("main", "A desktop client for Immich."));
+    parser.setApplicationDescription(QCoreApplication::translate("main", "A photo library for the desktop, for a %1 or an Immich server.").arg(QString::fromLatin1(kDisplayName)));
     parser.addHelpOption();
     parser.addVersionOption();
     const QCommandLineOption signInOption(u"sign-in"_s,
-                                          QCoreApplication::translate("main", "Sign in to <server>, reading the API key from standard input."),
+                                          QCoreApplication::translate("main", "Sign in to the Immich server <server>, reading the API key from standard input; with --user, to a %1 server.").arg(QString::fromLatin1(kDisplayName)),
                                           u"server"_s);
+    const QCommandLineOption userOption(u"user"_s,
+                                        QCoreApplication::translate("main", "With --sign-in: sign in to a %1 server as <username>, reading the password from standard input.").arg(QString::fromLatin1(kDisplayName)),
+                                        u"username"_s);
     const QCommandLineOption readWriteOption(u"allow-changes"_s,
-                                             QCoreApplication::translate("main", "With --sign-in: allow changes on the server. Without it the account is read-only."));
+                                             QCoreApplication::translate("main", "With --sign-in to Immich: allow changes on the server. Without it the account is read-only."));
     const QCommandLineOption benchOption(u"bench"_s,
                                          QCoreApplication::translate("main", "Fling through the library at several zoom levels, print frame times and quit."));
     const QCommandLineOption grabOption(u"grab"_s,
                                         QCoreApplication::translate("main", "Save a screenshot of the window to <file> once the library has loaded, and quit."),
                                         u"file"_s);
-    parser.addOptions({signInOption, readWriteOption, benchOption, grabOption});
+    parser.addOptions({signInOption, userOption, readWriteOption, benchOption, grabOption});
     parser.process(app);
 
     std::unique_ptr<PhotoLibrary> library;
@@ -167,7 +173,8 @@ int main(int argc, char *argv[])
         return 1;
     }
     if (parser.isSet(signInOption))
-        return signInFromTerminal(*library, parser.value(signInOption), !parser.isSet(readWriteOption));
+        return signInFromTerminal(*library, parser.value(signInOption), parser.value(userOption),
+                                  !parser.isSet(readWriteOption));
     PhotoLibrary::setInstance(library.get());
 
     QQuickStyle::setStyle(u"Basic"_s);

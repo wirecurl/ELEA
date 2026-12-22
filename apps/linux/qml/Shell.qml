@@ -325,6 +325,11 @@ FocusScope {
                 failure.details = problem === Library.Problem.Other ? details : ""
                 failureTimer.restart()
             }
+            function onSignOutFailed(problem, details) {
+                failure.message = qsTr("Could not sign out.") + " " + Library.describe(problem)
+                failure.details = problem === Library.Problem.Other ? details : ""
+                failureTimer.restart()
+            }
         }
     }
 

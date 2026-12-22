@@ -1,6 +1,7 @@
 #include "photolibrary.h"
 
 #include <QJSEngine>
+#include <QMetaEnum>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -41,6 +42,48 @@ private slots:
         const QJSValue result = engine.evaluate(u"library.trash([1, 2, 3]); library.addToAlbum('album', [4])"_s);
         QVERIFY2(!result.isError(), qPrintable(result.toString()));
         QCOMPARE(failed.count(), 2);
+    }
+
+    void reportsWhySigningInFailed()
+    {
+        QTemporaryDir directory;
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        QSignalSpy failed(&library, &PhotoLibrary::signInFailed);
+
+        library.signInElea(u"not a server"_s, u"ada"_s, u"a long enough password"_s);
+        QVERIFY(library.signingIn());
+        QVERIFY(failed.wait());
+        QCOMPARE(failed.first().first().value<PhotoLibrary::Problem>(), PhotoLibrary::Problem::InvalidAddress);
+        QVERIFY(!library.signingIn());
+        QVERIFY(!library.signedIn());
+    }
+
+    void signsOutInTheBackground()
+    {
+        QTemporaryDir directory;
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        QSignalSpy signingOut(&library, &PhotoLibrary::signingOutChanged);
+        QSignalSpy failed(&library, &PhotoLibrary::signOutFailed);
+
+        library.signOut();
+        QVERIFY(library.signingOut());
+        QTRY_VERIFY(!library.signingOut());
+        QCOMPARE(signingOut.count(), 2);
+        QCOMPARE(failed.count(), 0);
+        QVERIFY(!library.signedIn());
+    }
+
+    void describesEveryProblem()
+    {
+        const QMetaEnum problems = QMetaEnum::fromType<PhotoLibrary::Problem>();
+        for (int i = 0; i < problems.keyCount(); ++i) {
+            const auto problem = PhotoLibrary::Problem(problems.value(i));
+            QCOMPARE(PhotoLibrary::describe(problem).isEmpty(), problem == PhotoLibrary::Problem::None);
+        }
+        QVERIFY(PhotoLibrary::describe(PhotoLibrary::Problem::SignedOut)
+                != PhotoLibrary::describe(PhotoLibrary::Problem::Unauthorized));
+        QVERIFY(PhotoLibrary::describe(PhotoLibrary::Problem::AssetTrashed)
+                != PhotoLibrary::describe(PhotoLibrary::Problem::Other));
     }
 };
 

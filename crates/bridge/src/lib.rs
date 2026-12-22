@@ -21,11 +21,18 @@ mod ffi {
         pixels: Vec<u8>,
     }
 
+    enum ServerKind {
+        Immich,
+        Elea,
+    }
+
     struct Account {
         signed_in: bool,
+        kind: ServerKind,
         server: String,
         user_name: String,
-        email: String,
+        /// The email address on Immich, the username on Elea.
+        login: String,
         read_only: bool,
         /// Immich's colour for the initials, such as "purple"; may be empty.
         avatar_color: String,
@@ -33,6 +40,8 @@ mod ffi {
         picture: String,
         /// Without a trash the server deletes trashed assets for good.
         keeps_trash: bool,
+        /// The server signed the install out; the library stays until the user signs in again.
+        expired: bool,
     }
 
     enum ScopeKind {
@@ -117,9 +126,16 @@ mod ffi {
         Offline,
         InvalidAddress,
         Unauthorized,
+        SignedOut,
         UnsupportedServer,
         ReadOnly,
         Keyring,
+        InvalidCredentials,
+        TooManyAttempts,
+        Tls,
+        AssetTrashed,
+        NotContributor,
+        Unsupported,
         Other,
     }
 
@@ -213,7 +229,16 @@ mod ffi {
         fn open_library(data: &str, cache: &str, sink: UniquePtr<EventSink>) -> Result<Box<Library>>;
         fn account(self: &Library) -> Account;
         fn sign_in(self: &Library, server: &str, api_key: &str, read_only: bool) -> SignInResult;
-        fn sign_out(self: &Library) -> Result<()>;
+        /// Blocks on the network.
+        fn sign_in_elea(
+            self: &Library,
+            server: &str,
+            username: &str,
+            password: &str,
+            device_name: &str,
+        ) -> SignInResult;
+        /// Blocks on the network: on an Elea server the install's device is signed out first.
+        fn sign_out(self: &Library) -> Outcome;
         fn refresh(self: &Library);
         fn refresh_members(self: &Library, scope: &Scope);
         fn timeline(self: &Library, scope: &Scope) -> Result<Vec<AssetRow>>;
@@ -294,22 +319,15 @@ impl Library {
     }
 
     fn sign_in(&self, server: &str, api_key: &str, read_only: bool) -> ffi::SignInResult {
-        match self.0.sign_in(server, api_key, read_only) {
-            Ok(account) => ffi::SignInResult {
-                error: ffi::ErrorKind::None,
-                message: String::new(),
-                account: self::account(Some(account)),
-            },
-            Err(error) => ffi::SignInResult {
-                error: error_kind(error.kind()),
-                message: error.to_string(),
-                account: self::account(None),
-            },
-        }
+        sign_in_result(self.0.sign_in(server, api_key, read_only))
     }
 
-    fn sign_out(&self) -> elea_library::Result<()> {
-        self.0.sign_out()
+    fn sign_in_elea(&self, server: &str, username: &str, password: &str, device_name: &str) -> ffi::SignInResult {
+        sign_in_result(self.0.sign_in_elea(server, username, password, device_name))
+    }
+
+    fn sign_out(&self) -> ffi::Outcome {
+        outcome(self.0.sign_out())
     }
 
     fn refresh(&self) {
@@ -539,23 +557,30 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
     match account {
         Some(account) => ffi::Account {
             signed_in: true,
+            kind: match account.kind {
+                elea_library::ServerKind::Immich => ffi::ServerKind::Immich,
+                elea_library::ServerKind::Elea => ffi::ServerKind::Elea,
+            },
             server: account.server,
             user_name: account.user_name,
-            email: account.login,
+            login: account.login,
             read_only: account.read_only,
             avatar_color: account.avatar_color,
             picture: account.picture.unwrap_or_default(),
             keeps_trash: account.keeps_trash,
+            expired: account.expired,
         },
         None => ffi::Account {
             signed_in: false,
+            kind: ffi::ServerKind::Immich,
             server: String::new(),
             user_name: String::new(),
-            email: String::new(),
+            login: String::new(),
             read_only: false,
             avatar_color: String::new(),
             picture: String::new(),
             keeps_trash: false,
+            expired: false,
         },
     }
 }
@@ -585,6 +610,21 @@ fn details(details: elea_library::AssetDetails) -> ffi::Details {
     }
 }
 
+fn sign_in_result(result: elea_library::Result<elea_library::Account>) -> ffi::SignInResult {
+    match result {
+        Ok(account) => ffi::SignInResult {
+            error: ffi::ErrorKind::None,
+            message: String::new(),
+            account: self::account(Some(account)),
+        },
+        Err(error) => ffi::SignInResult {
+            error: error_kind(error.kind()),
+            message: error.to_string(),
+            account: self::account(None),
+        },
+    }
+}
+
 fn outcome(result: elea_library::Result<()>) -> ffi::Outcome {
     match result {
         Ok(()) => ffi::Outcome { error: ffi::ErrorKind::None, message: String::new() },
@@ -596,18 +636,18 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
     match kind {
         elea_library::ErrorKind::Offline => ffi::ErrorKind::Offline,
         elea_library::ErrorKind::InvalidAddress => ffi::ErrorKind::InvalidAddress,
-        elea_library::ErrorKind::Unauthorized | elea_library::ErrorKind::SignedOut => ffi::ErrorKind::Unauthorized,
+        elea_library::ErrorKind::Unauthorized => ffi::ErrorKind::Unauthorized,
+        elea_library::ErrorKind::SignedOut => ffi::ErrorKind::SignedOut,
         elea_library::ErrorKind::UnsupportedServer => ffi::ErrorKind::UnsupportedServer,
         elea_library::ErrorKind::ReadOnly => ffi::ErrorKind::ReadOnly,
         elea_library::ErrorKind::Keyring => ffi::ErrorKind::Keyring,
-        // Told apart once the app has the Elea sign-in.
-        elea_library::ErrorKind::InvalidCredentials
-        | elea_library::ErrorKind::TooManyAttempts
-        | elea_library::ErrorKind::Tls
-        | elea_library::ErrorKind::AssetTrashed
-        | elea_library::ErrorKind::NotContributor
-        | elea_library::ErrorKind::Unsupported
-        | elea_library::ErrorKind::Other => ffi::ErrorKind::Other,
+        elea_library::ErrorKind::InvalidCredentials => ffi::ErrorKind::InvalidCredentials,
+        elea_library::ErrorKind::TooManyAttempts => ffi::ErrorKind::TooManyAttempts,
+        elea_library::ErrorKind::Tls => ffi::ErrorKind::Tls,
+        elea_library::ErrorKind::AssetTrashed => ffi::ErrorKind::AssetTrashed,
+        elea_library::ErrorKind::NotContributor => ffi::ErrorKind::NotContributor,
+        elea_library::ErrorKind::Unsupported => ffi::ErrorKind::Unsupported,
+        elea_library::ErrorKind::Other => ffi::ErrorKind::Other,
     }
 }
 

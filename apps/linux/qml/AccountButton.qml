@@ -63,7 +63,7 @@ ToolButton {
                 }
                 Label {
                     width: parent.width
-                    text: Library.email
+                    text: Library.login
                     elide: Text.ElideRight
                     color: Theme.secondaryText
                     font.pixelSize: 13
@@ -107,21 +107,12 @@ ToolButton {
         }
         AppMenuItem {
             text: qsTr("Sign out…")
+            enabled: !Library.signingOut
             onTriggered: signOut.open()
         }
     }
 
-    ConfirmDialog {
+    SignOutDialog {
         id: signOut
-        title: qsTr("Sign out?")
-        text: {
-            const removed = qsTr("The copy of the library on this computer is removed. Nothing changes on the server.")
-            if (Library.pendingChanges === 0)
-                return removed
-            return removed + " " + qsTr("%Ln change(s) not yet sent to the server will be lost.", "", Library.pendingChanges)
-        }
-        acceptText: qsTr("Sign Out")
-        destructive: Library.pendingChanges > 0
-        onAccepted: Library.signOut()
     }
 }

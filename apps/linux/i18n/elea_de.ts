@@ -33,25 +33,6 @@
         <source>Sign out…</source>
         <translation>Abmelden …</translation>
     </message>
-    <message>
-        <source>Sign out?</source>
-        <translation>Abmelden?</translation>
-    </message>
-    <message>
-        <source>The copy of the library on this computer is removed. Nothing changes on the server.</source>
-        <translation>Die Kopie der Mediathek auf diesem Computer wird entfernt. Auf dem Server ändert sich nichts.</translation>
-    </message>
-    <message numerus="yes">
-        <source>%Ln change(s) not yet sent to the server will be lost.</source>
-        <translation>
-            <numerusform>%Ln Änderung, die noch nicht beim Server ist, geht verloren.</numerusform>
-            <numerusform>%Ln Änderungen, die noch nicht beim Server sind, gehen verloren.</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Sign Out</source>
-        <translation>Abmelden</translation>
-    </message>
 </context>
 <context>
     <name>AlbumMenu</name>
@@ -281,6 +262,10 @@
         <translation>Der Server hat den API-Schlüssel abgelehnt. Erstelle einen neuen Schlüssel in den Kontoeinstellungen von Immich.</translation>
     </message>
     <message>
+        <source>The server signed this computer out. Sign in again to continue; the library stays on this computer.</source>
+        <translation>Der Server hat diesen Computer abgemeldet. Melde dich wieder an, um weiterzumachen; die Mediathek bleibt auf diesem Computer.</translation>
+    </message>
+    <message>
         <source>This Immich server is too old. %1 needs Immich 3.0 or later.</source>
         <translation>Dieser Immich-Server ist zu alt. %1 braucht Immich 3.0 oder neuer.</translation>
     </message>
@@ -289,8 +274,32 @@
         <translation>Das Konto ist nur lesend, deshalb wurde auf dem Server nichts geändert.</translation>
     </message>
     <message>
-        <source>The system keyring is locked or unavailable, so the API key can’t be stored.</source>
-        <translation>Der Schlüsselbund des Systems ist gesperrt oder nicht verfügbar, deshalb kann der API-Schlüssel nicht gespeichert werden.</translation>
+        <source>The system keyring is locked or unavailable, so the sign-in can’t be stored.</source>
+        <translation>Der Schlüsselbund des Systems ist gesperrt oder nicht verfügbar, deshalb kann die Anmeldung nicht gespeichert werden.</translation>
+    </message>
+    <message>
+        <source>The username or the password is wrong.</source>
+        <translation>Benutzername oder Passwort ist falsch.</translation>
+    </message>
+    <message>
+        <source>Too many failed attempts. Wait a few minutes, then try again.</source>
+        <translation>Zu viele Fehlversuche. Warte ein paar Minuten und versuche es dann noch einmal.</translation>
+    </message>
+    <message>
+        <source>The server’s certificate isn’t trusted, or the server doesn’t use HTTPS at this address.</source>
+        <translation>Dem Zertifikat des Servers wird nicht vertraut, oder der Server verwendet unter dieser Adresse kein HTTPS.</translation>
+    </message>
+    <message>
+        <source>Someone moved the photo to the trash in the meantime.</source>
+        <translation>Jemand hat das Foto inzwischen in den Papierkorb gelegt.</translation>
+    </message>
+    <message>
+        <source>Only who added a photo to the shared library can delete it permanently.</source>
+        <translation>Nur wer ein Foto in die geteilte Mediathek gebracht hat, kann es endgültig löschen.</translation>
+    </message>
+    <message>
+        <source>This server doesn’t offer that.</source>
+        <translation>Dieser Server bietet das nicht an.</translation>
     </message>
     <message>
         <source>Something went wrong.</source>
@@ -428,16 +437,36 @@
         <source>The change was not saved.</source>
         <translation>Die Änderung wurde nicht gespeichert.</translation>
     </message>
+    <message>
+        <source>Could not sign out.</source>
+        <translation>Abmelden ist fehlgeschlagen.</translation>
+    </message>
 </context>
 <context>
     <name>SignInView</name>
     <message>
-        <source>Connect to Immich</source>
-        <translation>Mit Immich verbinden</translation>
+        <source>Could not sign out.</source>
+        <translation>Abmelden ist fehlgeschlagen.</translation>
+    </message>
+    <message>
+        <source>Sign In Again</source>
+        <translation>Erneut anmelden</translation>
+    </message>
+    <message>
+        <source>Sign In</source>
+        <translation>Anmelden</translation>
     </message>
     <message>
         <source>Your photos stay on your server. %1 keeps a copy of the library on this computer, so it opens instantly and works offline.</source>
         <translation>Deine Fotos bleiben auf deinem Server. %1 hält eine Kopie der Mediathek auf diesem Computer, damit sie sofort öffnet und auch offline funktioniert.</translation>
+    </message>
+    <message>
+        <source>%1 Server</source>
+        <translation>%1-Server</translation>
+    </message>
+    <message>
+        <source>Immich</source>
+        <translation>Immich</translation>
     </message>
     <message>
         <source>Server address</source>
@@ -446,6 +475,14 @@
     <message>
         <source>https://photos.example.com</source>
         <translation>https://fotos.example.com</translation>
+    </message>
+    <message>
+        <source>Username</source>
+        <translation>Benutzername</translation>
+    </message>
+    <message>
+        <source>Password</source>
+        <translation>Passwort</translation>
     </message>
     <message>
         <source>API key</source>
@@ -468,8 +505,38 @@
         <translation>Nur lesend: Auf dem Server wird nie etwas geändert oder gelöscht.</translation>
     </message>
     <message>
+        <source>Sign Out…</source>
+        <translation>Abmelden …</translation>
+    </message>
+    <message>
         <source>Connect</source>
         <translation>Verbinden</translation>
+    </message>
+</context>
+<context>
+    <name>SignOutDialog</name>
+    <message>
+        <source>Sign out?</source>
+        <translation>Abmelden?</translation>
+    </message>
+    <message>
+        <source>The copy of the library on this computer is removed, and the server forgets this computer. Your photos stay on the server.</source>
+        <translation>Die Kopie der Mediathek auf diesem Computer wird entfernt, und der Server vergisst diesen Computer. Deine Fotos bleiben auf dem Server.</translation>
+    </message>
+    <message>
+        <source>The copy of the library on this computer is removed. Nothing changes on the server.</source>
+        <translation>Die Kopie der Mediathek auf diesem Computer wird entfernt. Auf dem Server ändert sich nichts.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln change(s) not yet sent to the server will be lost.</source>
+        <translation>
+            <numerusform>%Ln Änderung, die noch nicht beim Server ist, geht verloren.</numerusform>
+            <numerusform>%Ln Änderungen, die noch nicht beim Server sind, gehen verloren.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Sign Out</source>
+        <translation>Abmelden</translation>
     </message>
 </context>
 <context>
@@ -756,16 +823,20 @@
 <context>
     <name>main</name>
     <message>
-        <source>A desktop client for Immich.</source>
-        <translation>Ein Desktop-Programm für Immich.</translation>
+        <source>A photo library for the desktop, for a %1 or an Immich server.</source>
+        <translation>Eine Fotomediathek für den Desktop, für einen %1- oder einen Immich-Server.</translation>
     </message>
     <message>
-        <source>Sign in to &lt;server&gt;, reading the API key from standard input.</source>
-        <translation>Bei &lt;server&gt; anmelden; der API-Schlüssel wird von der Standardeingabe gelesen.</translation>
+        <source>Sign in to the Immich server &lt;server&gt;, reading the API key from standard input; with --user, to a %1 server.</source>
+        <translation>Beim Immich-Server &lt;server&gt; anmelden, den API-Schlüssel von der Standardeingabe lesen; mit --user bei einem %1-Server.</translation>
     </message>
     <message>
-        <source>With --sign-in: allow changes on the server. Without it the account is read-only.</source>
-        <translation>Mit --sign-in: Änderungen auf dem Server erlauben. Ohne diese Option ist das Konto nur lesend.</translation>
+        <source>With --sign-in: sign in to a %1 server as &lt;username&gt;, reading the password from standard input.</source>
+        <translation>Mit --sign-in: bei einem %1-Server als &lt;username&gt; anmelden, das Passwort von der Standardeingabe lesen.</translation>
+    </message>
+    <message>
+        <source>With --sign-in to Immich: allow changes on the server. Without it the account is read-only.</source>
+        <translation>Mit --sign-in bei Immich: Änderungen auf dem Server erlauben. Ohne diese Option ist das Konto schreibgeschützt.</translation>
     </message>
     <message>
         <source>Fling through the library at several zoom levels, print frame times and quit.</source>
