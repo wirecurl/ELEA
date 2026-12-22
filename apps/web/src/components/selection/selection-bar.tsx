@@ -64,8 +64,11 @@ export function SelectionBar({
           </TooltipTrigger>
           <TooltipContent>{`${m.selection_clear()} (${m.key_escape()})`}</TooltipContent>
         </Tooltip>
-        <span aria-live="polite" className="min-w-0 truncate px-2 text-sm font-medium tabular-nums">
-          {m.selection_count({ shown: formatCount(count) })}
+        <span aria-live="polite" className="shrink-0 px-2 text-sm font-medium tabular-nums">
+          <span className="max-sm:sr-only">{m.selection_count({ shown: formatCount(count) })}</span>
+          <span aria-hidden className="sm:hidden">
+            {formatCount(count)}
+          </span>
         </span>
         <div className="flex items-center gap-0.5 overflow-x-auto">{children}</div>
       </div>
