@@ -44,6 +44,7 @@ import {
 } from '@/lib/timeline/grid'
 import type { Direction } from '@/lib/timeline/layout'
 import { searchOf, type TimelineOf, VIEW_ROUTES } from '@/lib/timeline/views'
+import { durationToken, easingToken } from '@/lib/tokens'
 import { awaitsThumbnail } from '@/lib/upload'
 import { scrollDirection, scrollsFast, subscribeScroll } from '@/lib/window-scroll'
 import { m } from '@/paraglide/messages'
@@ -719,11 +720,7 @@ const morphs = new WeakMap<Element, Animation>()
 
 /** The duration and easing of the morph, from the design tokens. */
 function morphTiming(): KeyframeAnimationOptions {
-  const style = getComputedStyle(document.documentElement)
-  return {
-    duration: Number.parseFloat(style.getPropertyValue('--duration-morph')) || 0,
-    easing: style.getPropertyValue('--ease-standard').trim() || 'ease-out',
-  }
+  return { duration: durationToken('--duration-morph'), easing: easingToken('--ease-standard') }
 }
 
 /**

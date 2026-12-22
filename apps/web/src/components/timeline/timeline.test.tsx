@@ -235,6 +235,25 @@ describe('timeline', () => {
     window.scrollTo(0, 0)
   })
 
+  it('glides the tiles for as long as the design token says, also once minified to seconds', async () => {
+    document.documentElement.style.setProperty('--duration-morph', '.36s')
+    try {
+      timelineApi()
+      const { user } = renderApp('/')
+      await waitFor(() => expect(tile('e')).toBeTruthy())
+
+      await user.click(screen.getByRole('button', { name: m.timeline_zoom_out() }))
+      const glide = await waitFor(() => {
+        const animation = tile('a')?.closest<HTMLElement>('[data-index]')?.getAnimations()[0]
+        if (!animation) throw new Error('no glide yet')
+        return animation
+      })
+      expect(glide.effect?.getTiming().duration).toBeCloseTo(360)
+    } finally {
+      document.documentElement.style.removeProperty('--duration-morph')
+    }
+  })
+
   it('zooms with the buttons, the keys and Ctrl with the wheel', async () => {
     timelineApi()
     const { user } = renderApp('/')
