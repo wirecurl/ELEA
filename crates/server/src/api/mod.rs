@@ -30,6 +30,7 @@ mod invitations;
 mod libraries;
 mod log;
 mod me;
+mod passkeys;
 mod server;
 mod session;
 mod sync;
@@ -93,6 +94,12 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(devices::create))
         .routes(routes!(me::show))
         .routes(routes!(me::change_password))
+        .routes(routes!(passkeys::confirm))
+        .routes(routes!(passkeys::start_registration))
+        .routes(routes!(passkeys::create, passkeys::list))
+        .routes(routes!(passkeys::update, passkeys::delete))
+        .routes(routes!(passkeys::start_sign_in))
+        .routes(routes!(passkeys::sign_in))
         .routes(routes!(users::list))
         .routes(routes!(contribution_rules::show, contribution_rules::replace))
         .routes(routes!(devices::list))

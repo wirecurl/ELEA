@@ -1,1 +1,1 @@
-doc-valid-idents = ["OpenAPI", "UUIDv7", ".."]
+doc-valid-idents = ["OpenAPI", "UUIDv7", "WebAuthn", ".."]

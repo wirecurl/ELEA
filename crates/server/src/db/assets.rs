@@ -507,7 +507,7 @@ pub(super) fn optional_unsigned(row: &Row<'_>, index: usize) -> rusqlite::Result
     row.get::<_, Option<i64>>(index)?.map(|value| unsigned(index, value)).transpose()
 }
 
-fn optional_time(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<OffsetDateTime>> {
+pub(super) fn optional_time(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<OffsetDateTime>> {
     row.get::<_, Option<i64>>(index)?.map(|_| time(row, index)).transpose()
 }
 

@@ -11,6 +11,7 @@ use crate::error::Error;
 use crate::state::AppState;
 use token::Token;
 
+pub mod passkey;
 pub mod password;
 pub mod throttle;
 pub mod token;

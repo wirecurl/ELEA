@@ -308,6 +308,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["sign_in_with_passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/passkey/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["start_passkey_sign_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/session": {
         parameters: {
             query?: never;
@@ -594,6 +626,70 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/me/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_passkeys"];
+        put?: never;
+        post: operations["create_passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/passkeys/confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirm_password_for_passkeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/passkeys/registration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["start_passkey_registration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/passkeys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["delete_passkey"];
+        options?: never;
+        head?: never;
+        patch: operations["update_passkey"];
         trace?: never;
     };
     "/api/me/password": {
@@ -1429,11 +1525,163 @@ export interface components {
          * @enum {string}
          */
         OriginalProblem: "missing" | "wrongSize" | "wrongHash" | "unreadable";
+        /** @description A passkey of the signed-in user. */
+        Passkey: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description When it last signed in, if ever.
+             */
+            lastUsedAt?: string | null;
+            name: string;
+        };
+        PasskeyAlgorithm: {
+            /**
+             * Format: int64
+             * @description A COSE algorithm identifier.
+             */
+            alg: number;
+            type: components["schemas"]["PasskeyCredentialType"];
+        };
+        /** @description The parts of WebAuthn's `AuthenticationResponseJSON` the server checks, binary fields in base64url. */
+        PasskeyAssertion: {
+            authenticatorData: string;
+            clientDataJSON: string;
+            /** @description The credential id. */
+            id: string;
+            signature: string;
+            /** @description Which user the passkey belongs to; a discoverable passkey always sends it. */
+            userHandle?: string | null;
+        };
+        /** @description The parts of WebAuthn's `RegistrationResponseJSON` the server checks, binary fields in base64url. */
+        PasskeyAttestation: {
+            attestationObject: string;
+            clientDataJSON: string;
+            /** @description The credential id. */
+            id: string;
+        };
+        /** @enum {string} */
+        PasskeyAttestationConveyance: "none" | "indirect" | "direct";
+        /** @description Finishing a passkey registration with what the authenticator created. */
+        PasskeyCreate: {
+            /** Format: uuid */
+            challengeId: string;
+            credential: components["schemas"]["PasskeyAttestation"];
+            /** @description 1 to 100 characters after trimming, such as "Firefox on Linux". */
+            name: string;
+        };
+        /** @description `PublicKeyCredentialCreationOptionsJSON` of WebAuthn, as far as the server uses it. */
+        PasskeyCreationOptions: {
+            attestation: components["schemas"]["PasskeyAttestationConveyance"];
+            authenticatorSelection: components["schemas"]["PasskeySelection"];
+            challenge: string;
+            /** @description The user's passkeys, so an authenticator does not make a second one. */
+            excludeCredentials: components["schemas"]["PasskeyDescriptor"][];
+            extensions: components["schemas"]["PasskeyExtensions"];
+            pubKeyCredParams: components["schemas"]["PasskeyAlgorithm"][];
+            rp: components["schemas"]["PasskeyRelyingParty"];
+            /**
+             * Format: int32
+             * @description In milliseconds.
+             */
+            timeout?: number | null;
+            user: components["schemas"]["PasskeyUser"];
+        };
+        /**
+         * @description The CTAP `credProtect` policy.
+         * @enum {string}
+         */
+        PasskeyCredentialProtection: "userVerificationOptional" | "userVerificationOptionalWithCredentialIDList" | "userVerificationRequired";
+        /** @enum {string} */
+        PasskeyCredentialType: "public-key";
+        PasskeyDescriptor: {
+            /** @description The credential id, base64url. */
+            id: string;
+            type: components["schemas"]["PasskeyCredentialType"];
+        };
+        PasskeyExtensions: {
+            credProps?: boolean | null;
+            credentialProtectionPolicy?: components["schemas"]["PasskeyCredentialProtection"] | null;
+            enforceCredentialProtectionPolicy?: boolean | null;
+        };
+        /**
+         * @description A started passkey registration: the options for `navigator.credentials.create()`, with binary fields in
+         *     base64url, and the challenge to finish it with.
+         */
+        PasskeyRegistration: {
+            /**
+             * Format: uuid
+             * @description Valid for five minutes and once.
+             */
+            challengeId: string;
+            options: components["schemas"]["PasskeyCreationOptions"];
+        };
+        PasskeyRelyingParty: {
+            id: string;
+            name: string;
+        };
+        /** @description `PublicKeyCredentialRequestOptionsJSON` of WebAuthn for a discoverable credential, without `allowCredentials`. */
+        PasskeyRequestOptions: {
+            challenge: string;
+            rpId: string;
+            /**
+             * Format: int32
+             * @description In milliseconds.
+             */
+            timeout?: number | null;
+            userVerification: components["schemas"]["PasskeyRequirement"];
+        };
+        /**
+         * @description How much the server asks for a feature of the authenticator.
+         * @enum {string}
+         */
+        PasskeyRequirement: "required" | "preferred" | "discouraged";
+        PasskeySelection: {
+            requireResidentKey: boolean;
+            residentKey: components["schemas"]["PasskeyRequirement"];
+            userVerification: components["schemas"]["PasskeyRequirement"];
+        };
+        /** @description Signing in with a passkey. */
+        PasskeySignIn: {
+            /** Format: uuid */
+            challengeId: string;
+            credential: components["schemas"]["PasskeyAssertion"];
+        };
+        /**
+         * @description A started passkey sign-in: the options for `navigator.credentials.get()`, which leave the choice of passkey
+         *     to the browser, and the challenge to finish it with.
+         */
+        PasskeySignInStart: {
+            /**
+             * Format: uuid
+             * @description Valid for five minutes and once.
+             */
+            challengeId: string;
+            options: components["schemas"]["PasskeyRequestOptions"];
+        };
+        /** @description Renaming a passkey. */
+        PasskeyUpdate: {
+            /** @description 1 to 100 characters after trimming. */
+            name: string;
+        };
+        PasskeyUser: {
+            displayName: string;
+            /** @description The user handle, base64url. */
+            id: string;
+            name: string;
+        };
         /** @description Changing the signed-in user's password. */
         PasswordChange: {
             currentPassword: string;
             /** @description 10 to 1024 bytes. */
             newPassword: string;
+        };
+        /** @description The current password, confirmed before registering a passkey. The confirmation holds for a few minutes. */
+        PasswordConfirmation: {
+            password: string;
         };
         /**
          * @description What a file is to its asset. The values follow `PHAssetResourceType` on iOS; files from cameras, the desktop and
@@ -1445,6 +1693,8 @@ export interface components {
         ServerInfo: {
             /** @description No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`). */
             needsSetup: boolean;
+            /** @description Users can sign in with passkeys: `ELEA_PUBLIC_URL` names an HTTPS or localhost address. */
+            passkeys: boolean;
             version: string;
         };
         /** @description Signing in to the web app with a password. */
@@ -1799,7 +2049,28 @@ export type LibraryKind = components['schemas']['LibraryKind'];
 export type LibraryMember = components['schemas']['LibraryMember'];
 export type Me = components['schemas']['Me'];
 export type OriginalProblem = components['schemas']['OriginalProblem'];
+export type Passkey = components['schemas']['Passkey'];
+export type PasskeyAlgorithm = components['schemas']['PasskeyAlgorithm'];
+export type PasskeyAssertion = components['schemas']['PasskeyAssertion'];
+export type PasskeyAttestation = components['schemas']['PasskeyAttestation'];
+export type PasskeyAttestationConveyance = components['schemas']['PasskeyAttestationConveyance'];
+export type PasskeyCreate = components['schemas']['PasskeyCreate'];
+export type PasskeyCreationOptions = components['schemas']['PasskeyCreationOptions'];
+export type PasskeyCredentialProtection = components['schemas']['PasskeyCredentialProtection'];
+export type PasskeyCredentialType = components['schemas']['PasskeyCredentialType'];
+export type PasskeyDescriptor = components['schemas']['PasskeyDescriptor'];
+export type PasskeyExtensions = components['schemas']['PasskeyExtensions'];
+export type PasskeyRegistration = components['schemas']['PasskeyRegistration'];
+export type PasskeyRelyingParty = components['schemas']['PasskeyRelyingParty'];
+export type PasskeyRequestOptions = components['schemas']['PasskeyRequestOptions'];
+export type PasskeyRequirement = components['schemas']['PasskeyRequirement'];
+export type PasskeySelection = components['schemas']['PasskeySelection'];
+export type PasskeySignIn = components['schemas']['PasskeySignIn'];
+export type PasskeySignInStart = components['schemas']['PasskeySignInStart'];
+export type PasskeyUpdate = components['schemas']['PasskeyUpdate'];
+export type PasskeyUser = components['schemas']['PasskeyUser'];
 export type PasswordChange = components['schemas']['PasswordChange'];
+export type PasswordConfirmation = components['schemas']['PasswordConfirmation'];
 export type ResourceRole = components['schemas']['ResourceRole'];
 export type ServerInfo = components['schemas']['ServerInfo'];
 export type SessionCreate = components['schemas']['SessionCreate'];
@@ -3139,6 +3410,111 @@ export interface operations {
             };
         };
     };
+    sign_in_with_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeySignIn"];
+            };
+        };
+        responses: {
+            /** @description Signed in; the session cookie is set */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `passkey_rejected` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `passkeys_disabled` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `passkey_challenge_expired` */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_attempts`; `Retry-After` says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_passkey_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The options for `navigator.credentials.get()` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeySignInStart"];
+                };
+            };
+            /** @description `passkeys_disabled` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     create_session: {
         parameters: {
             query?: never;
@@ -4179,6 +4555,356 @@ export interface operations {
                 };
             };
             /** @description `shared_library_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_passkeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user's passkeys, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passkey"][];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyCreate"];
+            };
+        };
+        responses: {
+            /** @description The passkey is registered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passkey"];
+                };
+            };
+            /** @description `invalid_request`, `invalid_passkey_name`, or `passkey_rejected`: the credential does not answer the challenge */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `passkeys_disabled` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_passkeys` or `passkey_exists`: this credential is registered already */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `passkey_challenge_expired` */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    confirm_password_for_passkeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Confirmed; for five minutes this session or device may start registering passkeys */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `wrong_password` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `passkeys_disabled` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_attempts`; `Retry-After` says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_passkey_registration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The options for `navigator.credentials.create()` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyRegistration"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `password_confirmation_required`: confirm the password first; or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `passkeys_disabled` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_passkeys` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The passkey to delete */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The passkey no longer signs in; sessions it started stay */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `passkey_not_found`: the user has no such passkey */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The passkey to rename */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyUpdate"];
+            };
+        };
+        responses: {
+            /** @description The renamed passkey */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passkey"];
+                };
+            };
+            /** @description `invalid_request` or `invalid_passkey_name` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `passkey_not_found`: the user has no such passkey */
             404: {
                 headers: {
                     [name: string]: unknown;

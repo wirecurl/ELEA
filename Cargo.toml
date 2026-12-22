@@ -28,6 +28,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "webp"] }
 jiff = "1.1"
 oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
+p256 = "0.14"
 reqwest = { version = "0.13", default-features = false, features = ["http2", "json", "query", "rustls", "stream"] }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 rustls = { version = "0.23", default-features = false }
@@ -48,6 +49,8 @@ url = "2.5"
 utoipa = { version = "6.0", features = ["time", "uuid"] }
 utoipa-axum = "0.3"
 uuid = { version = "1.29", features = ["serde", "v7"] }
+webauthn-rs = { version = "0.6", default-features = false, features = ["conditional-ui"] }
+webauthn-rs-proto = "0.6"
 wiremock = "0.6"
 
 [workspace.lints.rust]

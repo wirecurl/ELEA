@@ -34,10 +34,13 @@ url.workspace = true
 utoipa.workspace = true
 utoipa-axum.workspace = true
 uuid.workspace = true
+webauthn-rs.workspace = true
+webauthn-rs-proto.workspace = true
 
 [dev-dependencies]
 http-body.workspace = true
 http-body-util.workspace = true
+p256.workspace = true
 wiremock.workspace = true
 
 [lints]

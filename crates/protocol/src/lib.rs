@@ -38,6 +38,8 @@ pub struct ServerInfo {
     pub version: String,
     /// No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`).
     pub needs_setup: bool,
+    /// Users can sign in with passkeys: `ELEA_PUBLIC_URL` names an HTTPS or localhost address.
+    pub passkeys: bool,
 }
 
 /// The signed-in user.
@@ -169,6 +171,221 @@ impl fmt::Debug for PasswordChange {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PasswordChange").finish_non_exhaustive()
     }
+}
+
+/// The current password, confirmed before registering a passkey. The confirmation holds for a few minutes.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PasswordConfirmation {
+    pub password: String,
+}
+
+impl fmt::Debug for PasswordConfirmation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PasswordConfirmation").finish_non_exhaustive()
+    }
+}
+
+/// A passkey of the signed-in user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Passkey {
+    pub id: Uuid,
+    pub name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// When it last signed in, if ever.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_used_at: Option<OffsetDateTime>,
+}
+
+/// Renaming a passkey.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PasskeyUpdate {
+    /// 1 to 100 characters after trimming.
+    pub name: String,
+}
+
+/// A started passkey registration: the options for `navigator.credentials.create()`, with binary fields in
+/// base64url, and the challenge to finish it with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyRegistration {
+    /// Valid for five minutes and once.
+    pub challenge_id: Uuid,
+    pub options: PasskeyCreationOptions,
+}
+
+/// `PublicKeyCredentialCreationOptionsJSON` of WebAuthn, as far as the server uses it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyCreationOptions {
+    pub rp: PasskeyRelyingParty,
+    pub user: PasskeyUser,
+    pub challenge: String,
+    pub pub_key_cred_params: Vec<PasskeyAlgorithm>,
+    /// In milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<u32>,
+    /// The user's passkeys, so an authenticator does not make a second one.
+    pub exclude_credentials: Vec<PasskeyDescriptor>,
+    pub authenticator_selection: PasskeySelection,
+    pub attestation: PasskeyAttestationConveyance,
+    pub extensions: PasskeyExtensions,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyRelyingParty {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyUser {
+    /// The user handle, base64url.
+    pub id: String,
+    pub name: String,
+    pub display_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyAlgorithm {
+    #[serde(rename = "type")]
+    pub kind: PasskeyCredentialType,
+    /// A COSE algorithm identifier.
+    pub alg: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyDescriptor {
+    #[serde(rename = "type")]
+    pub kind: PasskeyCredentialType,
+    /// The credential id, base64url.
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub enum PasskeyCredentialType {
+    #[serde(rename = "public-key")]
+    PublicKey,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeySelection {
+    pub resident_key: PasskeyRequirement,
+    pub require_resident_key: bool,
+    pub user_verification: PasskeyRequirement,
+}
+
+/// How much the server asks for a feature of the authenticator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum PasskeyRequirement {
+    Required,
+    Preferred,
+    Discouraged,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum PasskeyAttestationConveyance {
+    None,
+    Indirect,
+    Direct,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyExtensions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cred_props: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential_protection_policy: Option<PasskeyCredentialProtection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enforce_credential_protection_policy: Option<bool>,
+}
+
+/// The CTAP `credProtect` policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub enum PasskeyCredentialProtection {
+    #[serde(rename = "userVerificationOptional")]
+    UserVerificationOptional,
+    #[serde(rename = "userVerificationOptionalWithCredentialIDList")]
+    UserVerificationOptionalWithCredentialIdList,
+    #[serde(rename = "userVerificationRequired")]
+    UserVerificationRequired,
+}
+
+/// Finishing a passkey registration with what the authenticator created.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PasskeyCreate {
+    pub challenge_id: Uuid,
+    /// 1 to 100 characters after trimming, such as "Firefox on Linux".
+    pub name: String,
+    pub credential: PasskeyAttestation,
+}
+
+/// The parts of WebAuthn's `RegistrationResponseJSON` the server checks, binary fields in base64url.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PasskeyAttestation {
+    /// The credential id.
+    pub id: String,
+    #[serde(rename = "clientDataJSON")]
+    pub client_data_json: String,
+    pub attestation_object: String,
+}
+
+/// A started passkey sign-in: the options for `navigator.credentials.get()`, which leave the choice of passkey
+/// to the browser, and the challenge to finish it with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeySignInStart {
+    /// Valid for five minutes and once.
+    pub challenge_id: Uuid,
+    pub options: PasskeyRequestOptions,
+}
+
+/// `PublicKeyCredentialRequestOptionsJSON` of WebAuthn for a discoverable credential, without `allowCredentials`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyRequestOptions {
+    pub challenge: String,
+    /// In milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<u32>,
+    pub rp_id: String,
+    pub user_verification: PasskeyRequirement,
+}
+
+/// Signing in with a passkey.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PasskeySignIn {
+    pub challenge_id: Uuid,
+    pub credential: PasskeyAssertion,
+}
+
+/// The parts of WebAuthn's `AuthenticationResponseJSON` the server checks, binary fields in base64url.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PasskeyAssertion {
+    /// The credential id.
+    pub id: String,
+    #[serde(rename = "clientDataJSON")]
+    pub client_data_json: String,
+    pub authenticator_data: String,
+    pub signature: String,
+    /// Which user the passkey belongs to; a discoverable passkey always sends it.
+    #[serde(default)]
+    pub user_handle: Option<String>,
 }
 
 /// An admin creating an invitation.

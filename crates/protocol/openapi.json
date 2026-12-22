@@ -1718,6 +1718,119 @@
         }
       }
     },
+    "/api/auth/passkey": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "sign_in_with_passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeySignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Signed in; the session cookie is set"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`passkey_rejected`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`passkeys_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`passkey_challenge_expired`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/passkey/challenge": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "start_passkey_sign_in",
+        "responses": {
+          "200": {
+            "description": "The options for `navigator.credentials.get()`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeySignInStart"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`passkeys_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/session": {
       "post": {
         "tags": [
@@ -3038,6 +3151,453 @@
           },
           "404": {
             "description": "`shared_library_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/me/passkeys": {
+      "get": {
+        "tags": [
+          "passkeys"
+        ],
+        "operationId": "list_passkeys",
+        "responses": {
+          "200": {
+            "description": "The user's passkeys, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Passkey"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "passkeys"
+        ],
+        "operationId": "create_passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The passkey is registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Passkey"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, `invalid_passkey_name`, or `passkey_rejected`: the credential does not answer the challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`passkeys_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_passkeys` or `passkey_exists`: this credential is registered already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`passkey_challenge_expired`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/me/passkeys/confirmation": {
+      "post": {
+        "tags": [
+          "passkeys"
+        ],
+        "operationId": "confirm_password_for_passkeys",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Confirmed; for five minutes this session or device may start registering passkeys"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`wrong_password` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`passkeys_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/me/passkeys/registration": {
+      "post": {
+        "tags": [
+          "passkeys"
+        ],
+        "operationId": "start_passkey_registration",
+        "responses": {
+          "200": {
+            "description": "The options for `navigator.credentials.create()`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyRegistration"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`password_confirmation_required`: confirm the password first; or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`passkeys_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_passkeys`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/me/passkeys/{id}": {
+      "delete": {
+        "tags": [
+          "passkeys"
+        ],
+        "operationId": "delete_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The passkey to delete",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The passkey no longer signs in; sessions it started stay"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`passkey_not_found`: the user has no such passkey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "passkeys"
+        ],
+        "operationId": "update_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The passkey to rename",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The renamed passkey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Passkey"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` or `invalid_passkey_name`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`passkey_not_found`: the user has no such passkey",
             "content": {
               "application/json": {
                 "schema": {
@@ -6105,6 +6665,413 @@
           "unreadable"
         ]
       },
+      "Passkey": {
+        "type": "object",
+        "description": "A passkey of the signed-in user.",
+        "required": [
+          "id",
+          "name",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lastUsedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it last signed in, if ever."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PasskeyAlgorithm": {
+        "type": "object",
+        "required": [
+          "type",
+          "alg"
+        ],
+        "properties": {
+          "alg": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A COSE algorithm identifier."
+          },
+          "type": {
+            "$ref": "#/components/schemas/PasskeyCredentialType"
+          }
+        }
+      },
+      "PasskeyAssertion": {
+        "type": "object",
+        "description": "The parts of WebAuthn's `AuthenticationResponseJSON` the server checks, binary fields in base64url.",
+        "required": [
+          "id",
+          "clientDataJSON",
+          "authenticatorData",
+          "signature"
+        ],
+        "properties": {
+          "authenticatorData": {
+            "type": "string"
+          },
+          "clientDataJSON": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "The credential id."
+          },
+          "signature": {
+            "type": "string"
+          },
+          "userHandle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Which user the passkey belongs to; a discoverable passkey always sends it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PasskeyAttestation": {
+        "type": "object",
+        "description": "The parts of WebAuthn's `RegistrationResponseJSON` the server checks, binary fields in base64url.",
+        "required": [
+          "id",
+          "clientDataJSON",
+          "attestationObject"
+        ],
+        "properties": {
+          "attestationObject": {
+            "type": "string"
+          },
+          "clientDataJSON": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "The credential id."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PasskeyAttestationConveyance": {
+        "type": "string",
+        "enum": [
+          "none",
+          "indirect",
+          "direct"
+        ]
+      },
+      "PasskeyCreate": {
+        "type": "object",
+        "description": "Finishing a passkey registration with what the authenticator created.",
+        "required": [
+          "challengeId",
+          "name",
+          "credential"
+        ],
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "credential": {
+            "$ref": "#/components/schemas/PasskeyAttestation"
+          },
+          "name": {
+            "type": "string",
+            "description": "1 to 100 characters after trimming, such as \"Firefox on Linux\"."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PasskeyCreationOptions": {
+        "type": "object",
+        "description": "`PublicKeyCredentialCreationOptionsJSON` of WebAuthn, as far as the server uses it.",
+        "required": [
+          "rp",
+          "user",
+          "challenge",
+          "pubKeyCredParams",
+          "excludeCredentials",
+          "authenticatorSelection",
+          "attestation",
+          "extensions"
+        ],
+        "properties": {
+          "attestation": {
+            "$ref": "#/components/schemas/PasskeyAttestationConveyance"
+          },
+          "authenticatorSelection": {
+            "$ref": "#/components/schemas/PasskeySelection"
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "excludeCredentials": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PasskeyDescriptor"
+            },
+            "description": "The user's passkeys, so an authenticator does not make a second one."
+          },
+          "extensions": {
+            "$ref": "#/components/schemas/PasskeyExtensions"
+          },
+          "pubKeyCredParams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PasskeyAlgorithm"
+            }
+          },
+          "rp": {
+            "$ref": "#/components/schemas/PasskeyRelyingParty"
+          },
+          "timeout": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "In milliseconds.",
+            "minimum": 0
+          },
+          "user": {
+            "$ref": "#/components/schemas/PasskeyUser"
+          }
+        }
+      },
+      "PasskeyCredentialProtection": {
+        "type": "string",
+        "description": "The CTAP `credProtect` policy.",
+        "enum": [
+          "userVerificationOptional",
+          "userVerificationOptionalWithCredentialIDList",
+          "userVerificationRequired"
+        ]
+      },
+      "PasskeyCredentialType": {
+        "type": "string",
+        "enum": [
+          "public-key"
+        ]
+      },
+      "PasskeyDescriptor": {
+        "type": "object",
+        "required": [
+          "type",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The credential id, base64url."
+          },
+          "type": {
+            "$ref": "#/components/schemas/PasskeyCredentialType"
+          }
+        }
+      },
+      "PasskeyExtensions": {
+        "type": "object",
+        "properties": {
+          "credProps": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "credentialProtectionPolicy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PasskeyCredentialProtection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enforceCredentialProtectionPolicy": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "PasskeyRegistration": {
+        "type": "object",
+        "description": "A started passkey registration: the options for `navigator.credentials.create()`, with binary fields in\nbase64url, and the challenge to finish it with.",
+        "required": [
+          "challengeId",
+          "options"
+        ],
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Valid for five minutes and once."
+          },
+          "options": {
+            "$ref": "#/components/schemas/PasskeyCreationOptions"
+          }
+        }
+      },
+      "PasskeyRelyingParty": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PasskeyRequestOptions": {
+        "type": "object",
+        "description": "`PublicKeyCredentialRequestOptionsJSON` of WebAuthn for a discoverable credential, without `allowCredentials`.",
+        "required": [
+          "challenge",
+          "rpId",
+          "userVerification"
+        ],
+        "properties": {
+          "challenge": {
+            "type": "string"
+          },
+          "rpId": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "In milliseconds.",
+            "minimum": 0
+          },
+          "userVerification": {
+            "$ref": "#/components/schemas/PasskeyRequirement"
+          }
+        }
+      },
+      "PasskeyRequirement": {
+        "type": "string",
+        "description": "How much the server asks for a feature of the authenticator.",
+        "enum": [
+          "required",
+          "preferred",
+          "discouraged"
+        ]
+      },
+      "PasskeySelection": {
+        "type": "object",
+        "required": [
+          "residentKey",
+          "requireResidentKey",
+          "userVerification"
+        ],
+        "properties": {
+          "requireResidentKey": {
+            "type": "boolean"
+          },
+          "residentKey": {
+            "$ref": "#/components/schemas/PasskeyRequirement"
+          },
+          "userVerification": {
+            "$ref": "#/components/schemas/PasskeyRequirement"
+          }
+        }
+      },
+      "PasskeySignIn": {
+        "type": "object",
+        "description": "Signing in with a passkey.",
+        "required": [
+          "challengeId",
+          "credential"
+        ],
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "credential": {
+            "$ref": "#/components/schemas/PasskeyAssertion"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PasskeySignInStart": {
+        "type": "object",
+        "description": "A started passkey sign-in: the options for `navigator.credentials.get()`, which leave the choice of passkey\nto the browser, and the challenge to finish it with.",
+        "required": [
+          "challengeId",
+          "options"
+        ],
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Valid for five minutes and once."
+          },
+          "options": {
+            "$ref": "#/components/schemas/PasskeyRequestOptions"
+          }
+        }
+      },
+      "PasskeyUpdate": {
+        "type": "object",
+        "description": "Renaming a passkey.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "1 to 100 characters after trimming."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PasskeyUser": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "displayName"
+        ],
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "The user handle, base64url."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "PasswordChange": {
         "type": "object",
         "description": "Changing the signed-in user's password.",
@@ -6119,6 +7086,19 @@
           "newPassword": {
             "type": "string",
             "description": "10 to 1024 bytes."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PasswordConfirmation": {
+        "type": "object",
+        "description": "The current password, confirmed before registering a passkey. The confirmation holds for a few minutes.",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -6148,12 +7128,17 @@
         "description": "What a client needs to know about the server before anyone signs in.",
         "required": [
           "version",
-          "needsSetup"
+          "needsSetup",
+          "passkeys"
         ],
         "properties": {
           "needsSetup": {
             "type": "boolean",
             "description": "No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`)."
+          },
+          "passkeys": {
+            "type": "boolean",
+            "description": "Users can sign in with passkeys: `ELEA_PUBLIC_URL` names an HTTPS or localhost address."
           },
           "version": {
             "type": "string"

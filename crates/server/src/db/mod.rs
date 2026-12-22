@@ -18,6 +18,7 @@ pub mod jobs;
 pub mod keys;
 pub mod libraries;
 pub mod nightly;
+pub mod passkeys;
 pub mod removals;
 pub mod resources;
 pub mod rules;

@@ -7,6 +7,7 @@ use rusqlite::Transaction;
 use tokio::sync::{Mutex, MutexGuard, Notify, watch};
 
 use crate::api::Streams;
+use crate::auth::passkey::Passkeys;
 use crate::auth::password::Passwords;
 use crate::auth::throttle::Throttle;
 use crate::config::Config;
@@ -33,6 +34,7 @@ struct Inner {
     derived: Derived,
     media: Media,
     passwords: Passwords,
+    passkeys: Passkeys,
     secrets: Secrets,
     throttle: Throttle,
     uploads: Slots,
@@ -58,6 +60,7 @@ impl AppState {
         passwords: Passwords,
     ) -> Self {
         let secrets = Secrets::new(config.secret_key_file.clone());
+        let passkeys = Passkeys::new(config.public_url.as_ref());
         Self {
             inner: Arc::new(Inner {
                 version,
@@ -67,6 +70,7 @@ impl AppState {
                 derived,
                 media,
                 passwords,
+                passkeys,
                 secrets,
                 throttle: Throttle::default(),
                 uploads: Slots::default(),
@@ -137,6 +141,10 @@ impl AppState {
 
     pub(crate) fn passwords(&self) -> &Passwords {
         &self.inner.passwords
+    }
+
+    pub(crate) fn passkeys(&self) -> &Passkeys {
+        &self.inner.passkeys
     }
 
     pub(crate) fn secrets(&self) -> &Secrets {

@@ -279,6 +279,9 @@ Clients keep a full local store and read only from it; the server is the source 
   their own sign-in with it.
 - Sign-in with a password (Argon2id), a passkey or an OIDC provider (Authentik, Authelia, Keycloak,
   Pocket ID). Web sessions use `HttpOnly` cookies.
+- **Passkeys** are a second way into the web app; the password stays. A user registers up to 10 on the
+  account page after confirming the password, and names, renames and deletes them. Signing in with one
+  needs no username. Apps on phones and desktops keep signing in with the password for now.
 - Each phone or desktop install gets its own **device token** at sign-in, stored in the Keychain,
   Keystore or Secret Service and revocable from any client. Tokens are stored hashed.
 - Every request body is parsed into typed structs and rejected when malformed; uploads have a size
@@ -462,6 +465,16 @@ Choices made when building stage 1, with the reason for each.
   (IPv6 per /64). After five attempts for a username, or twenty from an address, each further one
   waits twice as long as the last, up to 15 minutes. Behind a reverse proxy every client shares the
   proxy's address.
+- **Passkeys** use `webauthn-rs`. The relying party is the host of `ELEA_PUBLIC_URL`, which must be a domain
+  behind HTTPS or localhost; otherwise passkeys are off and `/api/server` says so. Registration asks for user
+  verification and, where the authenticator can make one, a discoverable credential, since sign-in names no user.
+  Confirming the password allows starting registrations from that session for five minutes. Challenges are
+  single-use, valid for five minutes and kept in memory (at most 10,000 sign-ins, the oldest giving way, and 1,000
+  registrations), so a restart only drops ceremonies in progress. Sign-in counts against the password throttle,
+  per address and, once the passkey is known, per username. A disabled user's passkeys stay but are refused. The
+  signature counter and backup flags are stored after each sign-in; a counter that did not increase is refused and
+  logged as a possibly cloned authenticator. Changing the password keeps the passkeys, and deleting one keeps the
+  sessions it started.
 - **Invitations** are valid for 7 days unless the admin picks 1 hour to 30 days, and work once.
   The web app offers 1, 7 and 30 days and shows the link only once.
 - **Secrets** such as Immich API keys are encrypted with XChaCha20-Poly1305 under a server key

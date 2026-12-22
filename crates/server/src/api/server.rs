@@ -23,7 +23,11 @@ pub(super) async fn health(State(state): State<AppState>) -> Json<Health> {
 )]
 pub(super) async fn info(State(state): State<AppState>) -> Result<Json<ServerInfo>, Error> {
     let any_user = state.store().read(|conn| Ok::<_, Error>(db::users::any(conn)?)).await?;
-    Ok(Json(ServerInfo { version: state.version().to_owned(), needs_setup: !any_user }))
+    Ok(Json(ServerInfo {
+        version: state.version().to_owned(),
+        needs_setup: !any_user,
+        passkeys: state.passkeys().enabled(),
+    }))
 }
 
 #[cfg(test)]
@@ -50,7 +54,7 @@ mod tests {
 
         let response = app.send(request(Method::GET, "/api/server").empty()).await;
         assert_eq!(response.status, StatusCode::OK);
-        assert_eq!(response.json(), json!({ "version": "1.2.3", "needsSetup": true }));
+        assert_eq!(response.json(), json!({ "version": "1.2.3", "needsSetup": true, "passkeys": false }));
 
         app.store()
             .write(|tx| {
@@ -64,6 +68,6 @@ mod tests {
             .await
             .expect("insert a user");
         let response = app.send(request(Method::GET, "/api/server").empty()).await;
-        assert_eq!(response.json(), json!({ "version": "1.2.3", "needsSetup": false }));
+        assert_eq!(response.json(), json!({ "version": "1.2.3", "needsSetup": false, "passkeys": false }));
     }
 }

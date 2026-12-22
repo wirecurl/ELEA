@@ -76,6 +76,14 @@ const messages = new Map<string, () => string>([
   ['duplicates_changed', m.error_duplicates_changed],
   ['caption_conflict', m.error_caption_conflict],
   ['capture_conflict', m.error_capture_conflict],
+  ['passkeys_disabled', m.error_passkeys_disabled],
+  ['password_confirmation_required', m.error_password_confirmation_required],
+  ['too_many_passkeys', m.error_too_many_passkeys],
+  ['passkey_challenge_expired', m.error_passkey_challenge_expired],
+  ['passkey_rejected', m.error_passkey_rejected],
+  ['passkey_exists', m.error_passkey_exists],
+  ['passkey_not_found', m.error_passkey_not_found],
+  ['invalid_passkey_name', m.error_invalid_passkey_name],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

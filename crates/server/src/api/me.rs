@@ -4,6 +4,7 @@ use axum::Json;
 use axum::extract::{ConnectInfo, State};
 use axum::http::StatusCode;
 use elea_protocol::{ErrorBody, Me, PasswordChange};
+use uuid::Uuid;
 
 use super::session::check_password;
 use crate::auth::Auth;
@@ -49,19 +50,7 @@ pub(super) async fn change_password(
 ) -> Result<StatusCode, Error> {
     validate::password(&body.new_password)?;
     let user = auth.user;
-    let username = state
-        .store()
-        .read(move |conn| Ok::<_, Error>(db::users::username(conn, user)?))
-        .await?
-        .ok_or_else(Error::unauthenticated)?;
-    // Sign-in's check, throttle included, so a stolen session cannot be used to guess the password.
-    match check_password(&state, &username, body.current_password, peer).await {
-        Ok(id) if id == user => {}
-        Ok(_) | Err(Error::Client { code: "invalid_credentials", .. }) => {
-            return Err(Error::client(StatusCode::FORBIDDEN, "wrong_password", "the current password is wrong"));
-        }
-        Err(error) => return Err(error),
-    }
+    check_current_password(&state, user, body.current_password, peer).await?;
     let password_hash = state.passwords().hash(body.new_password).await?;
     let keep = auth.session();
     state
@@ -75,6 +64,28 @@ pub(super) async fn change_password(
         .await?;
     state.signed_out();
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Checks the password of the signed-in `user`, answering `wrong_password` when it is not theirs.
+pub(super) async fn check_current_password(
+    state: &AppState,
+    user: Uuid,
+    password: String,
+    peer: SocketAddr,
+) -> Result<(), Error> {
+    let username = state
+        .store()
+        .read(move |conn| Ok::<_, Error>(db::users::username(conn, user)?))
+        .await?
+        .ok_or_else(Error::unauthenticated)?;
+    // Sign-in's check, throttle included, so a stolen session cannot be used to guess the password.
+    match check_password(state, &username, password, peer).await {
+        Ok(id) if id == user => Ok(()),
+        Ok(_) | Err(Error::Client { code: "invalid_credentials", .. }) => {
+            Err(Error::client(StatusCode::FORBIDDEN, "wrong_password", "the current password is wrong"))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]
