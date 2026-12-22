@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 
 import { request } from './client'
-import type { InvitationAccept, PasswordChange, SessionCreate } from './schema.gen'
+import type { InvitationAccept, PasswordChange, SessionCreate, SettingsUpdate } from './schema.gen'
 
 export const serverInfoQuery = queryOptions({
   queryKey: ['server'],
@@ -38,3 +38,10 @@ export const revokeDevice = (id: string) => request('delete', '/api/devices/{id}
 
 /** Signs out the user's other web sessions; devices stay signed in. */
 export const changePassword = (body: PasswordChange) => request('post', '/api/me/password', { body })
+
+export const settingsQuery = queryOptions({
+  queryKey: ['admin', 'settings'],
+  queryFn: ({ signal }) => request('get', '/api/admin/settings', { signal }),
+})
+
+export const updateSettings = (body: SettingsUpdate) => request('patch', '/api/admin/settings', { body })

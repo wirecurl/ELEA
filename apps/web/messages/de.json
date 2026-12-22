@@ -100,8 +100,6 @@
   "trash_empty_description": "Gelöschte Fotos bleiben eine Zeit lang hier, damit du sie wiederherstellen kannst.",
   "users_empty_title": "Noch keine Einladungen",
   "users_empty_description": "Lade hier die Menschen in deinem Haushalt ein und verwalte ihre Konten.",
-  "settings_empty_title": "Noch nichts einzustellen",
-  "settings_empty_description": "Einstellungen für diesen Server, etwa Sicherungen, erscheinen hier.",
   "password_title": "Passwort",
   "password_description": "Wenn du dein Passwort änderst, wirst du in allen anderen Browsern abgemeldet. Apps auf deinen Geräten bleiben angemeldet.",
   "field_current_password": "Aktuelles Passwort",
@@ -126,5 +124,14 @@
   "platform_android": "Android",
   "platform_macos": "macOS",
   "platform_windows": "Windows",
-  "platform_linux": "Linux"
+  "platform_linux": "Linux",
+  "settings_backups_title": "Sicherungen",
+  "settings_snapshots_label": "Nächtliche Snapshots der Datenbank",
+  "settings_snapshots_description": "Jede Nacht legt der Server eine Kopie der Datenbank neben den Originalen ab und behält die letzten 14. Eine Sicherung dieses Ordners enthält dann Fotos und Datenbank zusammen.",
+  "settings_trash_title": "Papierkorb",
+  "settings_trash_days_label": "Tage im Papierkorb",
+  "settings_trash_days_description": "So lange bleiben gelöschte Fotos und Videos im Papierkorb, danach werden sie endgültig gelöscht.",
+  "settings_trash_days_invalid": "Gib eine ganze Zahl von 1 bis 365 ein.",
+  "settings_save": "Speichern",
+  "settings_saved": "Einstellungen gespeichert."
 }

@@ -26,7 +26,6 @@ describe('app shell', () => {
     ['/duplicates', m.nav_duplicates, m.duplicates_empty_title],
     ['/trash', m.nav_trash, m.trash_empty_title],
     ['/admin/users', m.nav_users, m.users_empty_title],
-    ['/admin/settings', m.nav_settings, m.settings_empty_title],
   ])('shows %s with its title and empty state', async (path, title, empty) => {
     mockApi({ 'GET /api/me': () => json(200, admin) })
     renderApp(path)
