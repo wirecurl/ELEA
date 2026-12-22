@@ -62,23 +62,26 @@ export function InvitationsSection() {
       ) : (
         <ItemGroup>
           {invitations.data.map((invitation) => {
-            const created = formatDateTime(invitation.createdAt)
+            const role = invitation.admin ? m.invitations_admin() : m.invitations_member()
+            const expires = formatDateTime(invitation.expiresAt)
             return (
               <Item key={invitation.id} role="listitem" variant="outline">
                 <ItemMedia variant="icon">
                   <MailIcon />
                 </ItemMedia>
                 <ItemContent className="min-w-0">
-                  <ItemTitle>{invitation.admin ? m.invitations_admin() : m.invitations_member()}</ItemTitle>
-                  <ItemDescription>
-                    {m.invitations_details({ created, expires: formatDateTime(invitation.expiresAt) })}
+                  <ItemTitle>{role}</ItemTitle>
+                  <ItemDescription className="line-clamp-none">
+                    {m.invitations_expires({ date: expires })}
+                    <br />
+                    {m.invitations_created({ date: formatDateTime(invitation.createdAt) })}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <Button
                     variant="outline"
                     size="sm"
-                    aria-label={m.invitations_withdraw_label({ created })}
+                    aria-label={m.invitations_withdraw_label({ role, expires })}
                     onClick={() => {
                       setTarget(invitation)
                       setConfirming(true)

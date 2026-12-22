@@ -200,11 +200,29 @@ describe('invitations', () => {
     expect(
       items.map((item) => within(item).getByText(/./, { selector: '[data-slot=item-title]' }).textContent),
     ).toEqual([m.invitations_member(), m.invitations_admin()])
-    const details = m.invitations_details({
-      created: formatDateTime(memberInvitation.createdAt),
-      expires: formatDateTime(memberInvitation.expiresAt),
-    })
-    expect(within(invitationsRegion()).getByText(details)).toBeTruthy()
+    const [member] = items
+    if (!member) throw new Error('no invitation listed')
+    const expires = formatDateTime(memberInvitation.expiresAt)
+    expect(within(member).getByText(m.invitations_expires({ date: expires }), { exact: false })).toBeTruthy()
+    expect(
+      within(member).getByText(m.invitations_created({ date: formatDateTime(memberInvitation.createdAt) }), {
+        exact: false,
+      }),
+    ).toBeTruthy()
+  })
+
+  it('names each withdraw button after its invitation, even when they expire together', async () => {
+    await openUsers({ 'GET /api/admin/invitations': () => json(200, [memberInvitation, adminInvitation]) })
+
+    const expires = formatDateTime(memberInvitation.expiresAt)
+    expect(
+      await screen.findByRole('button', {
+        name: m.invitations_withdraw_label({ role: m.invitations_member(), expires }),
+      }),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: m.invitations_withdraw_label({ role: m.invitations_admin(), expires }) }),
+    ).toBeTruthy()
   })
 
   it('says when there are none', async () => {
@@ -295,7 +313,10 @@ describe('invitations', () => {
         return empty()
       },
     })
-    const label = m.invitations_withdraw_label({ created: formatDateTime(memberInvitation.createdAt) })
+    const label = m.invitations_withdraw_label({
+      role: m.invitations_member(),
+      expires: formatDateTime(memberInvitation.expiresAt),
+    })
 
     await rendered.user.click(await screen.findByRole('button', { name: label }))
     const dialog = await screen.findByRole('alertdialog')
@@ -316,7 +337,10 @@ describe('invitations', () => {
         return apiError(404, 'invitation_not_found')
       },
     })
-    const label = m.invitations_withdraw_label({ created: formatDateTime(memberInvitation.createdAt) })
+    const label = m.invitations_withdraw_label({
+      role: m.invitations_member(),
+      expires: formatDateTime(memberInvitation.expiresAt),
+    })
 
     await rendered.user.click(await screen.findByRole('button', { name: label }))
     await rendered.user.click(
