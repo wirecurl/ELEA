@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 
 use elea_media::MediaKind;
-use elea_protocol::{Asset, AssetDisplay, AssetKind, AssetResource, Capture, CaptureSource, LibraryMember};
+use elea_protocol::{
+    Asset, AssetDisplay, AssetKind, AssetResource, Camera, Capture, CaptureSource, Coordinates, LibraryMember,
+};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
@@ -268,8 +270,10 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
         .query_row(
             "SELECT a.library_id, a.contributor_id, u.name, a.kind, a.captured_local, a.captured_nanos, \
                a.captured_offset, a.capture_source, a.width, a.height, a.duration_ms, a.camera_photo, a.favourite, \
-               a.archived, a.caption, a.trashed_at, a.display, a.primary_resource_id, a.stack_id, a.created_at \
+               a.archived, a.caption, a.trashed_at, a.display, a.primary_resource_id, a.stack_id, a.created_at, \
+               p.metadata \
              FROM assets a JOIN users u ON u.id = a.contributor_id \
+             JOIN resources p ON p.id = a.primary_resource_id \
              JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?2 \
              WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL",
             (asset.to_string(), user.to_string()),
@@ -279,12 +283,26 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                     MediaKind::Video => AssetKind::Video,
                 };
                 let display: String = row.get(16)?;
+                let parsed = primary_metadata(row.get(20)?);
                 Ok(Asset {
                     id: asset,
                     library_id: uuid(row, 0)?,
                     contributor: LibraryMember { id: uuid(row, 1)?, name: row.get(2)? },
                     kind,
                     capture: capture(row, 4)?,
+                    camera: parsed.as_ref().and_then(|parsed| {
+                        let camera = Camera {
+                            make: parsed.make.clone(),
+                            model: parsed.model.clone(),
+                            lens: parsed.lens.clone(),
+                        };
+                        (camera.make.is_some() || camera.model.is_some() || camera.lens.is_some()).then_some(camera)
+                    }),
+                    location: parsed.as_ref().and_then(|parsed| parsed.gps).map(|gps| Coordinates {
+                        latitude: gps.latitude,
+                        longitude: gps.longitude,
+                        altitude: gps.altitude,
+                    }),
                     width: row.get(8)?,
                     height: row.get(9)?,
                     duration_ms: row.get::<_, Option<i64>>(10)?.map(|value| unsigned(10, value)).transpose()?,
@@ -334,6 +352,12 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
         .collect::<rusqlite::Result<_>>()?;
     found.keys = super::keys::own(conn, user, asset)?;
     Ok(Some(found))
+}
+
+/// The parsed metadata of a primary resource; `None` without metadata or when it no longer parses.
+fn primary_metadata(raw: Option<String>) -> Option<elea_media::Parsed> {
+    let raw: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&raw?).ok()?;
+    elea_media::parse(&raw).ok()
 }
 
 /// The capture time from the columns local seconds, nanoseconds, offset and source, starting at `index`.

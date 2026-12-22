@@ -2539,6 +2539,17 @@
           "archived": {
             "type": "boolean"
           },
+          "camera": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Camera",
+                "description": "From the metadata of the primary resource, when it names any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cameraPhoto": {
             "type": "boolean",
             "description": "Taken with a camera, as opposed to a screenshot or a saved image."
@@ -2606,6 +2617,17 @@
           "libraryId": {
             "type": "string",
             "format": "uuid"
+          },
+          "location": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Coordinates",
+                "description": "From the metadata of the primary resource."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "primaryResourceId": {
             "type": "string",
@@ -2787,6 +2809,30 @@
           }
         }
       },
+      "Camera": {
+        "type": "object",
+        "description": "The camera an asset was taken with, as its metadata names it.",
+        "properties": {
+          "lens": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "make": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Capture": {
         "type": "object",
         "description": "When an asset was taken.",
@@ -2860,6 +2906,32 @@
           }
         },
         "additionalProperties": false
+      },
+      "Coordinates": {
+        "type": "object",
+        "description": "Where an asset was taken, in WGS 84 degrees.",
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "properties": {
+          "altitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Metres above sea level."
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          }
+        }
       },
       "Device": {
         "type": "object",

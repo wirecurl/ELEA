@@ -640,6 +640,8 @@ pub(crate) mod tests {
                 "contributor": { "id": anna.id, "name": "anna" },
                 "kind": "image",
                 "capture": { "local": "2024-05-01T12:34:56.500000000", "offsetSeconds": 7200, "source": "offset" },
+                "camera": null,
+                "location": null,
                 "width": 4032,
                 "height": 3024,
                 "durationMs": null,
@@ -671,6 +673,35 @@ pub(crate) mod tests {
                 ],
             })
         );
+    }
+
+    #[tokio::test]
+    async fn shows_the_camera_and_location_from_the_metadata_of_the_primary_resource() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let id = asset(&app, &anna).await;
+        let metadata = json!({
+            "File:MIMEType": "image/jpeg",
+            "IFD0:Make": "FUJIFILM",
+            "IFD0:Model": "X-T5",
+            "ExifIFD:LensModel": "XF16-55mmF2.8 R LM WR",
+            "Composite:GPSLatitude": 47.5596,
+            "Composite:GPSLongitude": -7.5886,
+        });
+        app.sql("UPDATE resources SET metadata = ?1 WHERE asset_id = ?2", [metadata.to_string(), id.to_string()]).await;
+
+        let asset = app.send(get(&format!("/api/assets/{id}"), &anna)).await.json();
+
+        assert_eq!(asset["camera"], json!({ "make": "FUJIFILM", "model": "X-T5", "lens": "XF16-55mmF2.8 R LM WR" }));
+        assert_eq!(asset["location"], json!({ "latitude": 47.5596, "longitude": -7.5886, "altitude": null }));
+
+        app.sql(
+            "UPDATE resources SET metadata = '{\"File:MIMEType\": \"image/png\"}' WHERE asset_id = ?1",
+            [id.to_string()],
+        )
+        .await;
+        let plain = app.send(get(&format!("/api/assets/{id}"), &anna)).await.json();
+        assert_eq!((&plain["camera"], &plain["location"]), (&Value::Null, &Value::Null));
     }
 
     #[tokio::test]

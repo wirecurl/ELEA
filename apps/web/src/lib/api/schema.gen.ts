@@ -491,6 +491,7 @@ export interface components {
         /** @description An asset with its files. */
         Asset: {
             archived: boolean;
+            camera?: components["schemas"]["Camera"] | null;
             /** @description Taken with a camera, as opposed to a screenshot or a saved image. */
             cameraPhoto: boolean;
             caption?: string | null;
@@ -512,6 +513,7 @@ export interface components {
             kind: components["schemas"]["AssetKind"];
             /** Format: uuid */
             libraryId: string;
+            location?: components["schemas"]["Coordinates"] | null;
             /**
              * Format: uuid
              * @description The resource the asset is shown from when nothing else is chosen.
@@ -577,6 +579,12 @@ export interface components {
             /** Format: int32 */
             width?: number | null;
         };
+        /** @description The camera an asset was taken with, as its metadata names it. */
+        Camera: {
+            lens?: string | null;
+            make?: string | null;
+            model?: string | null;
+        };
         /** @description When an asset was taken. */
         Capture: {
             /** @description The wall-clock time where it was taken, without offset, such as `2024-05-01T12:34:56.500000000`. */
@@ -607,6 +615,18 @@ export interface components {
         ContributionRules: {
             /** @description At most 16, kept in the order given. */
             rules: components["schemas"]["ContributionRule"][];
+        };
+        /** @description Where an asset was taken, in WGS 84 degrees. */
+        Coordinates: {
+            /**
+             * Format: double
+             * @description Metres above sea level.
+             */
+            altitude?: number | null;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
         };
         /** @description A signed-in app install. */
         Device: {
@@ -908,10 +928,12 @@ export type AssetKeyKind = components['schemas']['AssetKeyKind'];
 export type AssetKind = components['schemas']['AssetKind'];
 export type AssetMove = components['schemas']['AssetMove'];
 export type AssetResource = components['schemas']['AssetResource'];
+export type Camera = components['schemas']['Camera'];
 export type Capture = components['schemas']['Capture'];
 export type CaptureSource = components['schemas']['CaptureSource'];
 export type ContributionRule = components['schemas']['ContributionRule'];
 export type ContributionRules = components['schemas']['ContributionRules'];
+export type Coordinates = components['schemas']['Coordinates'];
 export type Device = components['schemas']['Device'];
 export type DeviceCreate = components['schemas']['DeviceCreate'];
 export type DeviceCreated = components['schemas']['DeviceCreated'];

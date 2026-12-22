@@ -466,8 +466,27 @@ pub struct AssetKey {
     pub key: String,
 }
 
-/// An asset with its files.
+/// The camera an asset was taken with, as its metadata names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Camera {
+    pub make: Option<String>,
+    pub model: Option<String>,
+    pub lens: Option<String>,
+}
+
+/// Where an asset was taken, in WGS 84 degrees.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Coordinates {
+    pub latitude: f64,
+    pub longitude: f64,
+    /// Metres above sea level.
+    pub altitude: Option<f64>,
+}
+
+/// An asset with its files.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Asset {
     pub id: Uuid,
@@ -476,6 +495,10 @@ pub struct Asset {
     pub contributor: LibraryMember,
     pub kind: AssetKind,
     pub capture: Option<Capture>,
+    /// From the metadata of the primary resource, when it names any.
+    pub camera: Option<Camera>,
+    /// From the metadata of the primary resource.
+    pub location: Option<Coordinates>,
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
