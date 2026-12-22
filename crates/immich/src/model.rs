@@ -543,6 +543,8 @@ pub struct Album {
     pub end: Option<Timestamp>,
     pub updated_at: Timestamp,
     pub shared: bool,
+    /// The account that owns the album, as opposed to those it is shared with.
+    pub owner_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -557,6 +559,18 @@ pub(crate) struct AlbumDto {
     end_date: Option<String>,
     updated_at: String,
     shared: bool,
+    album_users: Vec<AlbumUserDto>,
+}
+
+#[derive(Deserialize)]
+struct AlbumUserDto {
+    user: AlbumUserRefDto,
+    role: String,
+}
+
+#[derive(Deserialize)]
+struct AlbumUserRefDto {
+    id: String,
 }
 
 impl TryFrom<AlbumDto> for Album {
@@ -573,6 +587,7 @@ impl TryFrom<AlbumDto> for Album {
             end: dto.end_date.as_deref().map(parse_utc).transpose()?,
             updated_at: parse_utc(&dto.updated_at)?,
             shared: dto.shared,
+            owner_id: dto.album_users.into_iter().find(|member| member.role == "owner").map(|member| member.user.id),
         })
     }
 }

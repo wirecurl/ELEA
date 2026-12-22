@@ -115,13 +115,20 @@ impl Client {
     /// One page of the account's assets that are not in the trash, oldest first, counting from 1. Hidden assets,
     /// such as the videos of Live Photos, are included.
     pub async fn assets_page(&self, page: u32) -> Result<AssetPage, Error> {
-        let body = json!({
-            "page": page,
-            "size": ASSET_PAGE_SIZE,
-            "withExif": true,
-            "withDeleted": false,
-            "order": "asc",
-        });
+        self.search_page(page, json!({})).await
+    }
+
+    /// One page of the assets in an album, like [`Self::assets_page`].
+    pub async fn album_assets_page(&self, album: &str, page: u32) -> Result<AssetPage, Error> {
+        self.search_page(page, json!({ "albumIds": [checked_id(album)?] })).await
+    }
+
+    async fn search_page(&self, page: u32, mut body: Value) -> Result<AssetPage, Error> {
+        body["page"] = json!(page);
+        body["size"] = json!(ASSET_PAGE_SIZE);
+        body["withExif"] = json!(true);
+        body["withDeleted"] = json!(false);
+        body["order"] = json!("asc");
         let dto: SearchDto = self.post_json("search/metadata", &body).await?;
         dto.try_into()
     }

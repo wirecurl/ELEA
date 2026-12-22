@@ -400,3 +400,42 @@ async fn a_pinned_client_connects_to_the_given_address_whatever_the_name() {
     let unpinned = Client::new(base, ApiKey::new("k").expect("key"), Access::ReadOnly).expect("client");
     assert!(matches!(unpinned.version().await, Err(Error::Network(_))));
 }
+
+#[tokio::test]
+async fn lists_albums_with_their_owner_and_pages_through_one() {
+    let server = MockServer::start().await;
+    let member = |id: &str, role: &str| json!({ "user": { "id": id, "name": id, "email": "e" }, "role": role });
+    let album = |id: &str, members: Vec<serde_json::Value>| {
+        json!({
+            "id": id, "albumName": "Trip", "description": "", "albumThumbnailAssetId": null, "assetCount": 1,
+            "startDate": null, "endDate": null, "updatedAt": "2026-08-01T12:00:00.000Z", "shared": members.len() > 1,
+            "albumUsers": members,
+        })
+    };
+    Mock::given(method("GET"))
+        .and(path("/api/albums"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            album(ALBUM, vec![member("ben", "owner")]),
+            album(ASSET, vec![member("ada", "owner"), member("ben", "viewer")]),
+            album("2d8e1c5a-0b4f-4c93-9e77-3a4b5c6d7e8f", vec![]),
+        ])))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/search/metadata"))
+        .and(body_json(json!({
+            "albumIds": [ALBUM], "page": 2, "size": 1000, "withExif": true, "withDeleted": false, "order": "asc",
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "assets": { "items": [owned_asset(ASSET, "IMAGE", None)], "nextPage": null, "total": 1, "count": 1 }
+        })))
+        .mount(&server)
+        .await;
+    let client = client(&server, Access::ReadOnly);
+
+    let owners: Vec<_> = client.albums().await.expect("albums").into_iter().map(|album| album.owner_id).collect();
+    assert_eq!(owners, [Some("ben".to_owned()), Some("ada".to_owned()), None]);
+    let page = client.album_assets_page(ALBUM, 2).await.expect("page");
+    assert_eq!((page.assets[0].id.as_str(), page.next), (ASSET, None));
+    assert!(matches!(client.album_assets_page("../albums", 1).await, Err(Error::Malformed(_))));
+}
