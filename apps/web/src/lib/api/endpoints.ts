@@ -5,6 +5,7 @@ import type {
   AlbumLinkCreate,
   AlbumLinkUpdate,
   AssetMove,
+  DownloadRequest,
   ContributionRules,
   ImmichSourceCreate,
   ImmichSourceUpdate,
@@ -234,6 +235,15 @@ export const duplicatesQuery = queryOptions({
 
 /** Its assets are not suggested together again, for everyone who sees the group. */
 export const dismissDuplicates = (id: string) => request('post', '/api/duplicates/{id}/dismiss', { params: { id } })
+
+/** The most assets one download holds. */
+export const MAX_DOWNLOAD = 1000
+
+/** Checks the assets and keeps them for 10 minutes for {@link downloadUrl}. */
+export const createDownload = (body: DownloadRequest) => request('post', '/api/downloads', { body })
+
+/** A ZIP archive of the originals the download's assets show. */
+export const downloadUrl = (id: string) => `/api/downloads/${encodeURIComponent(id)}`
 
 /** Assets already in the target stay as they are; the move happens for all of them or none. */
 export const moveAssets = (body: AssetMove) => request('post', '/api/assets/move', { body })

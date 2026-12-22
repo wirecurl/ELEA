@@ -492,6 +492,8 @@
   "action_unarchive": "Take out of the archive",
   "action_move": "Move to another library",
   "action_trash": "Move to trash",
+  "action_download": "Download as ZIP",
+  "download_too_many": "Select at most {shown} to download them together.",
   "move_to_shared": "Move to the shared library",
   "move_to_personal": "Move to your personal library",
   "move_no_shared_library": "There is no shared library to move to.",

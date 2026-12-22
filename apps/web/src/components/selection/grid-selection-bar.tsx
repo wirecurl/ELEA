@@ -3,9 +3,10 @@ import { type ReactNode, useCallback, useRef } from 'react'
 import type { TimelineScope, TimelineView } from '@/lib/api/schema.gen'
 
 import { type ActionAsset, AssetActions, type AssetActionsHandle } from './asset-actions'
+import { DownloadAction } from './download-action'
 import { SelectionBar } from './selection-bar'
 
-/** The selection bar of a grid, with the shortcuts F to favourite and Delete to trash. */
+/** The selection bar of a grid, with the shortcuts F to favourite and Delete to trash, and a download of all. */
 export function GridSelectionBar({
   assets,
   stacks,
@@ -28,6 +29,7 @@ export function GridSelectionBar({
   return (
     <SelectionBar count={assets.length} onClear={onClear} onKey={onKey}>
       {children}
+      <DownloadAction assetIds={assets.map((asset) => asset.id)} />
       <AssetActions ref={actions} assets={assets} stacks={stacks} onDone={onClear} />
     </SelectionBar>
   )

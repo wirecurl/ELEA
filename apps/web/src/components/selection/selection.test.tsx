@@ -16,6 +16,7 @@ beforeEach(() => {
 afterEach(() => {
   restoreWidth()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 const june = [
@@ -210,6 +211,32 @@ describe('selection', () => {
     expect(await screen.findByText(m.move_done_shared({ count: 1, shown: '1' }))).toBeTruthy()
     expect(calls.find((call) => call.path === '/api/assets/move')?.body).toEqual({ assetIds: ['b'], target: 'shared' })
     expect(screen.queryByRole('toolbar', { name: m.selection_label() })).toBeNull()
+  })
+
+  it('downloads what is picked as one ZIP archive, and says why the server refused one', async () => {
+    let refuse = false
+    const calls = gridApi({
+      'POST /api/downloads': () => (refuse ? apiError(400, 'download_too_large') : json(201, { id: 'zip-1' })),
+    })
+    const saved: string[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      if (this.hasAttribute('download')) saved.push(this.getAttribute('href') ?? '')
+    })
+    const { user } = renderApp('/')
+    await ready()
+    await user.click(circle('a'))
+    await user.click(tile('c'))
+
+    await user.click(within(await bar()).getByRole('button', { name: m.action_download() }))
+
+    await waitFor(() => expect(saved).toEqual(['/api/downloads/zip-1']))
+    expect(calls.find((call) => call.path === '/api/downloads')?.body).toEqual({ assetIds: ['a', 'c'] })
+    expect(within(await bar()).getByText(count(2))).toBeTruthy()
+
+    refuse = true
+    await user.click(within(await bar()).getByRole('button', { name: m.action_download() }))
+    expect(await screen.findByText(m.error_download_too_large())).toBeTruthy()
+    expect(saved).toHaveLength(1)
   })
 
   it('asks before moving to the trash, also with Delete', async () => {

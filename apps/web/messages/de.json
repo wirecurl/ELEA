@@ -492,6 +492,8 @@
   "action_unarchive": "Aus dem Archiv holen",
   "action_move": "In andere Mediathek verschieben",
   "action_trash": "In den Papierkorb",
+  "action_download": "Als ZIP herunterladen",
+  "download_too_many": "Wähle höchstens {shown} aus, um sie zusammen herunterzuladen.",
   "move_to_shared": "In die geteilte Mediathek",
   "move_to_personal": "In deine persönliche Mediathek",
   "move_no_shared_library": "Es gibt keine geteilte Mediathek.",
