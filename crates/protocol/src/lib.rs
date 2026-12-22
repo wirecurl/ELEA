@@ -248,3 +248,33 @@ pub struct SettingsUpdate {
     #[serde(default)]
     pub trash_days: Option<u16>,
 }
+
+/// What a file is to its asset. The values follow `PHAssetResourceType` on iOS; files from cameras, the desktop and
+/// Immich are `photo` or `video`, the Live Photo video of an Immich asset `pairedVideo`, metadata files `sidecar`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ResourceRole {
+    /// The original photo.
+    Photo,
+    /// The original video.
+    Video,
+    Audio,
+    /// The RAW of a RAW and JPEG pair.
+    AlternatePhoto,
+    /// The edited photo.
+    FullSizePhoto,
+    /// The edited video.
+    FullSizeVideo,
+    /// The video of a Live Photo.
+    PairedVideo,
+    /// The edited video of a Live Photo.
+    FullSizePairedVideo,
+    /// The description of an edit.
+    AdjustmentData,
+    AdjustmentBasePhoto,
+    AdjustmentBaseVideo,
+    AdjustmentBasePairedVideo,
+    PhotoProxy,
+    /// A metadata file such as XMP.
+    Sidecar,
+}

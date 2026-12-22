@@ -1,0 +1,260 @@
+use elea_media::MediaKind;
+use elea_protocol::ResourceRole;
+use rusqlite::{Connection, OptionalExtension};
+use uuid::Uuid;
+
+use super::uuid;
+use crate::storage::Sha256;
+
+/// What the database keeps about a resource besides its asset and bytes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResourceFacts {
+    pub role: ResourceRole,
+    pub original_filename: Option<String>,
+    /// When the client says the file was made, Unix seconds.
+    pub client_created_at: Option<i64>,
+    /// The device's report whether the camera took it.
+    pub camera_report: Option<bool>,
+    /// For images and videos; other files (adjustments, sidecars) have none.
+    pub media: Option<MediaFacts>,
+}
+
+/// Fields parsed from a media file's metadata.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MediaFacts {
+    /// exiftool's JSON object.
+    pub metadata: String,
+    pub kind: MediaKind,
+    pub mime_type: String,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<i64>,
+    pub capture: Option<Capture>,
+    pub camera_make: Option<String>,
+    pub camera_model: Option<String>,
+    pub camera_serial: Option<String>,
+    pub image_number: Option<String>,
+    pub image_unique_id: Option<String>,
+    /// Apple's content identifier, shared by a Live Photo's photo and video.
+    pub content_id: Option<String>,
+    pub burst_id: Option<String>,
+    pub camera_raw: bool,
+}
+
+/// A capture time as stored: the wall clock in seconds as if it were UTC, its nanoseconds, the UTC offset when known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Capture {
+    pub local: i64,
+    pub nanos: i32,
+    pub offset: Option<i32>,
+    pub source: CaptureSource,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureSource {
+    Offset,
+    Gps,
+    Local,
+}
+
+impl CaptureSource {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Offset => "offset",
+            Self::Gps => "gps",
+            Self::Local => "local",
+        }
+    }
+}
+
+/// The version of the parser that filled the parsed columns; a newer one reparses the stored metadata.
+pub const METADATA_VERSION: i64 = 1;
+
+/// Stores a resource of `asset` and returns its id.
+pub fn insert(
+    conn: &Connection,
+    asset: Uuid,
+    sha256: Sha256,
+    facts: &ResourceFacts,
+    role: ResourceRole,
+    now: i64,
+) -> rusqlite::Result<Uuid> {
+    let id = Uuid::now_v7();
+    let media = facts.media.as_ref();
+    let capture = media.and_then(|media| media.capture);
+    conn.execute(
+        "INSERT INTO resources (id, asset_id, blob_sha256, role, original_filename, client_created_at, camera_report, \
+         metadata, metadata_version, kind, mime_type, width, height, duration_ms, captured_local, captured_nanos, \
+         captured_offset, capture_source, camera_make, camera_model, camera_serial, image_number, image_unique_id, \
+         content_id, burst_id, camera_raw, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, \
+         ?23, ?24, ?25, ?26, ?27)",
+        rusqlite::params![
+            id.to_string(),
+            asset.to_string(),
+            sha256.to_string(),
+            role_name(role),
+            facts.original_filename,
+            facts.client_created_at,
+            facts.camera_report,
+            media.map(|media| &media.metadata),
+            media.map(|_| METADATA_VERSION),
+            media.map(|media| kind_name(media.kind)),
+            media.map(|media| &media.mime_type),
+            media.and_then(|media| media.width),
+            media.and_then(|media| media.height),
+            media.and_then(|media| media.duration_ms),
+            capture.map(|capture| capture.local),
+            capture.map(|capture| capture.nanos),
+            capture.and_then(|capture| capture.offset),
+            capture.map(|capture| capture.source.name()),
+            media.and_then(|media| media.camera_make.as_ref()),
+            media.and_then(|media| media.camera_model.as_ref()),
+            media.and_then(|media| media.camera_serial.as_ref()),
+            media.and_then(|media| media.image_number.as_ref()),
+            media.and_then(|media| media.image_unique_id.as_ref()),
+            media.and_then(|media| media.content_id.as_ref()),
+            media.and_then(|media| media.burst_id.as_ref()),
+            media.is_some_and(|media| media.camera_raw),
+            now,
+        ],
+    )?;
+    Ok(id)
+}
+
+/// Whether `asset` has a resource with these bytes.
+pub fn has_blob(conn: &Connection, asset: Uuid, sha256: Sha256) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM resources WHERE asset_id = ?1 AND blob_sha256 = ?2)",
+        (asset.to_string(), sha256.to_string()),
+        |row| row.get(0),
+    )
+}
+
+/// An asset in one of `user`'s libraries that has these bytes, preferring what the user contributed, then the oldest.
+pub fn asset_with_blob(conn: &Connection, user: Uuid, sha256: Sha256) -> rusqlite::Result<Option<Uuid>> {
+    conn.query_row(
+        "SELECT a.id FROM resources r JOIN assets a ON a.id = r.asset_id \
+         JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
+         WHERE r.blob_sha256 = ?2 ORDER BY a.contributor_id = ?1 DESC, a.id LIMIT 1",
+        (user.to_string(), sha256.to_string()),
+        |row| uuid(row, 0),
+    )
+    .optional()
+}
+
+/// The assets `user` contributed to a library they see that hold the other half of a camera's RAW and processed
+/// pair: same camera body, same capture time to the subsecond, no contradicting image number or unique id, and no
+/// file of the incoming half's type yet.
+pub fn camera_pair_candidates(conn: &Connection, user: Uuid, media: &MediaFacts) -> rusqlite::Result<Vec<Uuid>> {
+    let (Some(model), Some(capture)) = (&media.camera_model, media.capture) else {
+        return Ok(Vec::new());
+    };
+    let mut statement = conn.prepare(
+        "SELECT DISTINCT a.id, r.image_number, r.image_unique_id FROM resources r \
+         JOIN assets a ON a.id = r.asset_id JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
+         WHERE a.contributor_id = ?1 AND r.kind = 'image' AND r.role IN ('photo', 'alternate_photo') \
+         AND r.camera_raw != ?2 AND r.captured_local = ?3 AND r.captured_nanos = ?4 \
+         AND r.camera_model = ?5 AND r.camera_make IS ?6 \
+         AND (r.camera_serial IS NULL OR ?7 IS NULL OR r.camera_serial = ?7) \
+         AND (r.image_number IS NULL OR ?8 IS NULL OR r.image_number = ?8) \
+         AND (r.image_unique_id IS NULL OR ?9 IS NULL OR r.image_unique_id = ?9) \
+         AND NOT EXISTS (SELECT 1 FROM resources o WHERE o.asset_id = a.id \
+           AND o.role IN ('photo', 'alternate_photo') AND o.camera_raw = ?2)",
+    )?;
+    let rows = statement.query_map(
+        rusqlite::params![
+            user.to_string(),
+            media.camera_raw,
+            capture.local,
+            capture.nanos,
+            model,
+            media.camera_make,
+            media.camera_serial,
+            media.image_number,
+            media.image_unique_id,
+        ],
+        |row| Ok((uuid(row, 0)?, row.get::<_, Option<String>>(1)?, row.get::<_, Option<String>>(2)?)),
+    )?;
+    let mut assets = Vec::new();
+    for row in rows {
+        let (asset, number, unique_id) = row?;
+        // A time without subseconds is shared by every frame of a burst, so it needs a number or id to agree on.
+        let distinct = capture.nanos != 0
+            || (media.image_number.is_some() && number == media.image_number)
+            || (media.image_unique_id.is_some() && unique_id == media.image_unique_id);
+        if distinct && !assets.contains(&asset) {
+            assets.push(asset);
+        }
+    }
+    Ok(assets)
+}
+
+/// The assets `user` contributed to a library they see that hold the other half of a Live Photo with this content
+/// identifier and nothing of the incoming half's kind yet.
+pub fn live_photo_candidates(
+    conn: &Connection,
+    user: Uuid,
+    content_id: &str,
+    kind: MediaKind,
+) -> rusqlite::Result<Vec<Uuid>> {
+    let mut statement = conn.prepare(
+        "SELECT DISTINCT a.id FROM resources r JOIN assets a ON a.id = r.asset_id \
+         JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
+         WHERE a.contributor_id = ?1 AND r.content_id = ?2 AND r.kind != ?3 \
+         AND r.role IN ('photo', 'video', 'paired_video') \
+         AND NOT EXISTS (SELECT 1 FROM resources o WHERE o.asset_id = a.id AND o.kind = ?3 \
+           AND o.role IN ('photo', 'video', 'paired_video'))",
+    )?;
+    statement.query_map((user.to_string(), content_id, kind_name(kind)), |row| uuid(row, 0))?.collect()
+}
+
+/// Gives the asset's resources of role `from` and this kind the role `to`.
+pub fn change_role(
+    conn: &Connection,
+    asset: Uuid,
+    from: ResourceRole,
+    to: ResourceRole,
+    kind: MediaKind,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE resources SET role = ?3 WHERE asset_id = ?1 AND role = ?2 AND kind = ?4",
+        (asset.to_string(), role_name(from), role_name(to), kind_name(kind)),
+    )?;
+    Ok(())
+}
+
+/// Gives the asset's RAW photos the role of the RAW in a pair.
+pub fn demote_raw_photos(conn: &Connection, asset: Uuid) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE resources SET role = 'alternate_photo' WHERE asset_id = ?1 AND role = 'photo' AND camera_raw = 1",
+        [asset.to_string()],
+    )?;
+    Ok(())
+}
+
+pub fn role_name(role: ResourceRole) -> &'static str {
+    match role {
+        ResourceRole::Photo => "photo",
+        ResourceRole::Video => "video",
+        ResourceRole::Audio => "audio",
+        ResourceRole::AlternatePhoto => "alternate_photo",
+        ResourceRole::FullSizePhoto => "full_size_photo",
+        ResourceRole::FullSizeVideo => "full_size_video",
+        ResourceRole::PairedVideo => "paired_video",
+        ResourceRole::FullSizePairedVideo => "full_size_paired_video",
+        ResourceRole::AdjustmentData => "adjustment_data",
+        ResourceRole::AdjustmentBasePhoto => "adjustment_base_photo",
+        ResourceRole::AdjustmentBaseVideo => "adjustment_base_video",
+        ResourceRole::AdjustmentBasePairedVideo => "adjustment_base_paired_video",
+        ResourceRole::PhotoProxy => "photo_proxy",
+        ResourceRole::Sidecar => "sidecar",
+    }
+}
+
+pub fn kind_name(kind: MediaKind) -> &'static str {
+    match kind {
+        MediaKind::Image => "image",
+        MediaKind::Video => "video",
+    }
+}

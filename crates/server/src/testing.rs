@@ -252,4 +252,10 @@ pub mod fixtures {
         );
         path
     }
+
+    /// Writes metadata tags in exiftool's `-Tag=value` form.
+    pub fn tag(path: &Path, tags: &[&str]) {
+        let args = ["-q", "-overwrite_original"].iter().map(OsStr::new).chain(tags.iter().map(OsStr::new));
+        tool("exiftool", args.chain([path.as_os_str()]));
+    }
 }

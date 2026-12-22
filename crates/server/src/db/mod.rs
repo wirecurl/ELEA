@@ -10,8 +10,11 @@ pub mod assets;
 pub mod devices;
 pub mod invitations;
 pub mod jobs;
+pub mod keys;
+pub mod resources;
 pub mod sessions;
 pub mod settings;
+pub mod stacks;
 pub mod users;
 
 /// The current time as stored.

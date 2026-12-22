@@ -3,8 +3,135 @@ use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
-use super::next_seq;
+use super::{next_seq, uuid};
 use crate::storage::Sha256;
+
+/// Creates an empty asset; [`refresh`] fills it from its resources.
+pub fn create(
+    conn: &Connection,
+    library: Uuid,
+    contributor: Uuid,
+    kind: MediaKind,
+    now: i64,
+) -> rusqlite::Result<Uuid> {
+    let id = Uuid::now_v7();
+    conn.execute(
+        "INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+         VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6)",
+        (
+            id.to_string(),
+            library.to_string(),
+            contributor.to_string(),
+            super::resources::kind_name(kind),
+            now,
+            next_seq(conn)?,
+        ),
+    )?;
+    Ok(id)
+}
+
+/// Where an asset's burst stack is, before and after [`refresh`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refreshed {
+    pub library: Uuid,
+    pub old_burst: Option<String>,
+    pub new_burst: Option<String>,
+    /// The asset has its primary resource.
+    pub visible: bool,
+}
+
+/// Picks the asset's primary resource and takes the asset's fields from it, or from its first media resource while
+/// the primary one is missing.
+///
+/// The primary resource is the asset's photo, else its video; among several, a processed photo before a RAW, then
+/// the earliest. Without a capture time in the metadata, the client's creation time stands in, marked `client`.
+pub fn refresh(conn: &Connection, asset: Uuid) -> rusqlite::Result<Refreshed> {
+    let id = asset.to_string();
+    let (library, old_burst): (Uuid, Option<String>) =
+        conn.query_row("SELECT library_id, burst_id FROM assets WHERE id = ?1", [&id], |row| {
+            Ok((uuid(row, 0)?, row.get(1)?))
+        })?;
+    let primary: Option<String> = conn
+        .query_row(
+            "SELECT id FROM resources WHERE asset_id = ?1 AND role IN ('photo', 'video') \
+             ORDER BY role = 'photo' DESC, camera_raw, id LIMIT 1",
+            [&id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let source: Option<String> = match &primary {
+        Some(primary) => Some(primary.clone()),
+        None => conn
+            .query_row("SELECT id FROM resources WHERE asset_id = ?1 ORDER BY kind IS NULL, id LIMIT 1", [&id], |row| {
+                row.get(0)
+            })
+            .optional()?,
+    };
+    conn.execute(
+        "UPDATE assets SET primary_resource_id = ?2, kind = coalesce(s.kind, assets.kind), \
+         captured_local = coalesce(s.captured_local, s.client_created_at), \
+         captured_nanos = CASE WHEN s.captured_local IS NOT NULL THEN s.captured_nanos \
+           WHEN s.client_created_at IS NOT NULL THEN 0 END, \
+         captured_offset = CASE WHEN s.captured_local IS NOT NULL THEN s.captured_offset \
+           WHEN s.client_created_at IS NOT NULL THEN 0 END, \
+         capture_source = CASE WHEN s.captured_local IS NOT NULL THEN s.capture_source \
+           WHEN s.client_created_at IS NOT NULL THEN 'client' END, \
+         width = s.width, height = s.height, duration_ms = s.duration_ms, burst_id = s.burst_id, \
+         camera_photo = coalesce(s.camera_report, s.camera_make IS NOT NULL OR s.camera_model IS NOT NULL), \
+         seq = ?4 \
+         FROM (SELECT * FROM resources WHERE id = ?3) AS s WHERE assets.id = ?1",
+        (&id, &primary, &source, next_seq(conn)?),
+    )?;
+    let new_burst = conn.query_row("SELECT burst_id FROM assets WHERE id = ?1", [&id], |row| row.get(0))?;
+    Ok(Refreshed { library, old_burst, new_burst, visible: primary.is_some() })
+}
+
+/// Marks the asset as changed.
+pub fn touch(conn: &Connection, asset: Uuid) -> rusqlite::Result<()> {
+    conn.execute("UPDATE assets SET seq = ?1 WHERE id = ?2", (next_seq(conn)?, asset.to_string()))?;
+    Ok(())
+}
+
+/// The library a new asset of `user` goes to: the shared library when the user is a member and one of their
+/// contribution rules matches the capture time (local seconds) and camera flag, else their personal library.
+pub fn target_library(
+    conn: &Connection,
+    user: Uuid,
+    captured_local: Option<i64>,
+    camera_photo: bool,
+) -> rusqlite::Result<Uuid> {
+    let shared = conn
+        .query_row(
+            "SELECT l.id FROM libraries l JOIN library_members m ON m.library_id = l.id AND m.user_id = ?1 \
+             WHERE l.kind = 'shared' AND EXISTS (SELECT 1 FROM contribution_rules r WHERE r.user_id = ?1 \
+               AND (r.start_date IS NULL OR date(?2, 'unixepoch') >= r.start_date) \
+               AND (r.camera_only = 0 OR ?3))",
+            (user.to_string(), captured_local, camera_photo),
+            |row| uuid(row, 0),
+        )
+        .optional()?;
+    match shared {
+        Some(shared) => Ok(shared),
+        None => conn.query_row(
+            "SELECT id FROM libraries WHERE kind = 'personal' AND owner_id = ?1",
+            [user.to_string()],
+            |row| uuid(row, 0),
+        ),
+    }
+}
+
+/// Inserts a blob's row unless it exists. Its file must be in place.
+pub fn insert_blob(conn: &Connection, sha256: Sha256, size: u64, now: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO blobs (sha256, size, created_at) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+        (
+            sha256.to_string(),
+            i64::try_from(size).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?,
+            now,
+        ),
+    )?;
+    Ok(())
+}
 
 /// Whether `user` may see the asset: it is in one of their libraries and its primary resource has arrived.
 pub fn is_visible(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<bool> {

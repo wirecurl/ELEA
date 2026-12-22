@@ -1,0 +1,221 @@
+//! The one way files enter the library: plain and resumable uploads, the Immich import and the desktop all end here.
+//!
+//! [`ingest`] stores the bytes once, reads the metadata and then, in one write transaction, finds the asset the file
+//! belongs to or creates one (see [`place`] for the order of the checks).
+
+use elea_media::{CaptureTimeSource, Metadata};
+use elea_protocol::ResourceRole;
+use jiff::tz::Offset;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::db;
+use crate::db::keys::{Key, KeyKind};
+use crate::db::resources::{Capture, CaptureSource, MediaFacts, ResourceFacts};
+use crate::error::Error;
+use crate::jobs::Priority;
+use crate::state::AppState;
+use crate::storage::StagedFile;
+
+mod place;
+#[cfg(test)]
+mod tests;
+
+/// Who is adding the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Uploader {
+    pub user: Uuid,
+    /// The app install it comes from; needed for a device's local id.
+    pub device: Option<Uuid>,
+}
+
+/// What the client says about the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientFacts {
+    pub role: ResourceRole,
+    /// A path is cut to its last component; control characters are dropped.
+    pub original_filename: Option<String>,
+    pub created_at: Option<OffsetDateTime>,
+    /// The asset's id on the uploading device, such as a `PHAsset` local identifier.
+    pub device_local_id: Option<String>,
+    /// The iCloud identifier, the same on all of the user's Apple devices.
+    pub cloud_id: Option<String>,
+    pub immich: Option<ImmichKey>,
+    /// Whether the device reports that its camera took the photo.
+    pub camera_photo: Option<bool>,
+}
+
+/// An asset's id on an Immich server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImmichKey {
+    /// Which Immich server and account the id belongs to.
+    pub source: String,
+    pub id: String,
+}
+
+/// What happened to the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// It is the first file of a new asset.
+    Created,
+    /// It was added to an existing asset.
+    Extended,
+    /// An asset the uploader sees has these bytes already; nothing was added.
+    AlreadyPresent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ingested {
+    pub asset: Uuid,
+    pub outcome: Outcome,
+}
+
+/// The longest key the server keeps, in bytes.
+const MAX_KEY: usize = 512;
+/// The longest original filename the server keeps, in bytes.
+const MAX_FILENAME: usize = 255;
+
+/// Adds a staged file to the uploader's library. Thumbnails are queued at `priority`.
+pub async fn ingest(
+    state: &AppState,
+    staged: StagedFile,
+    uploader: Uploader,
+    facts: ClientFacts,
+    priority: Priority,
+) -> Result<Ingested, Error> {
+    let keys = keys(uploader, &facts)?;
+    let media = if is_media(facts.role) {
+        let metadata = state.media().read(staged.path()).await.map_err(|error| match error {
+            elea_media::Error::Unsupported { .. } | elea_media::Error::Unreadable { .. } => {
+                Error::client(axum::http::StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media", error.to_string())
+            }
+            error => Error::internal(error),
+        })?;
+        let media = media_facts(metadata)?;
+        if expected_kind(facts.role) != Some(media.kind) {
+            return Err(Error::bad_request("role_mismatch", "the file's kind does not fit its resource role"));
+        }
+        Some(media)
+    } else {
+        None
+    };
+    let resource = ResourceFacts {
+        role: facts.role,
+        original_filename: facts.original_filename.as_deref().and_then(filename),
+        client_created_at: facts.created_at.map(OffsetDateTime::unix_timestamp),
+        camera_report: facts.camera_photo,
+        media,
+    };
+    let placed = state.storage().place(staged).await.map_err(Error::internal)?;
+    let now = db::now();
+    let incoming =
+        place::Incoming { uploader, sha256: placed.sha256, size: placed.size, resource, keys, priority, now };
+    let placement = state.change(move |tx| place::place(tx, &incoming)).await?;
+    if placement.derive_queued {
+        state.jobs_queued();
+    }
+    Ok(Ingested { asset: placement.asset, outcome: placement.outcome })
+}
+
+/// The keys the client gave, checked.
+fn keys(uploader: Uploader, facts: &ClientFacts) -> Result<Vec<Key>, Error> {
+    let mut keys = Vec::new();
+    if let Some(local_id) = &facts.device_local_id {
+        let device = uploader.device.ok_or_else(|| {
+            Error::bad_request("invalid_asset_key", "a device's local id needs the device it comes from")
+        })?;
+        keys.push(Key { kind: KeyKind::DeviceLocal, scope: device.to_string(), value: key(local_id)? });
+    }
+    if let Some(cloud_id) = &facts.cloud_id {
+        keys.push(Key { kind: KeyKind::Cloud, scope: uploader.user.to_string(), value: key(cloud_id)? });
+    }
+    if let Some(immich) = &facts.immich {
+        keys.push(Key { kind: KeyKind::Immich, scope: key(&immich.source)?, value: key(&immich.id)? });
+    }
+    Ok(keys)
+}
+
+fn key(value: &str) -> Result<String, Error> {
+    if (1..=MAX_KEY).contains(&value.len()) && !value.chars().any(char::is_control) {
+        Ok(value.to_owned())
+    } else {
+        Err(Error::bad_request("invalid_asset_key", "a key has 1 to 512 bytes and no control characters"))
+    }
+}
+
+/// The last path component without control characters, cut to [`MAX_FILENAME`] bytes; `None` when nothing is left.
+fn filename(value: &str) -> Option<String> {
+    let name = value.rsplit(['/', '\\']).next().unwrap_or(value);
+    let mut kept = String::new();
+    for c in name.chars().filter(|c| !c.is_control()) {
+        if kept.len() + c.len_utf8() > MAX_FILENAME {
+            break;
+        }
+        kept.push(c);
+    }
+    let kept = kept.trim();
+    (!kept.is_empty() && kept != "." && kept != "..").then(|| kept.to_owned())
+}
+
+/// Whether files of this role are images or videos whose metadata is read.
+fn is_media(role: ResourceRole) -> bool {
+    expected_kind(role).is_some()
+}
+
+fn expected_kind(role: ResourceRole) -> Option<elea_media::MediaKind> {
+    use elea_media::MediaKind::{Image, Video};
+    match role {
+        ResourceRole::Photo
+        | ResourceRole::AlternatePhoto
+        | ResourceRole::FullSizePhoto
+        | ResourceRole::AdjustmentBasePhoto
+        | ResourceRole::PhotoProxy => Some(Image),
+        ResourceRole::Video
+        | ResourceRole::FullSizeVideo
+        | ResourceRole::PairedVideo
+        | ResourceRole::FullSizePairedVideo
+        | ResourceRole::AdjustmentBaseVideo
+        | ResourceRole::AdjustmentBasePairedVideo => Some(Video),
+        ResourceRole::Audio | ResourceRole::AdjustmentData | ResourceRole::Sidecar => None,
+    }
+}
+
+fn media_facts(metadata: Metadata) -> Result<MediaFacts, Error> {
+    let Metadata { raw, parsed } = metadata;
+    let duration_ms = parsed
+        .video
+        .as_ref()
+        .and_then(|video| video.duration)
+        .map(|duration| i64::try_from(duration.as_millis()).unwrap_or(i64::MAX));
+    Ok(MediaFacts {
+        metadata: serde_json::to_string(&raw).map_err(Error::internal)?,
+        kind: parsed.kind,
+        width: parsed.width,
+        height: parsed.height,
+        duration_ms,
+        capture: parsed.capture_time.and_then(capture),
+        camera_make: parsed.make,
+        camera_model: parsed.model,
+        camera_serial: parsed.serial_number,
+        image_number: parsed.image_number,
+        image_unique_id: parsed.image_unique_id,
+        content_id: parsed.live_photo_id,
+        burst_id: parsed.burst_id,
+        camera_raw: parsed.camera_raw,
+        mime_type: parsed.mime_type,
+    })
+}
+
+fn capture(time: elea_media::CaptureTime) -> Option<Capture> {
+    let local = Offset::UTC.to_timestamp(time.local).ok()?.as_second();
+    Some(Capture {
+        local,
+        nanos: time.local.subsec_nanosecond(),
+        offset: time.offset.map(Offset::seconds),
+        source: match time.source {
+            CaptureTimeSource::Offset => CaptureSource::Offset,
+            CaptureTimeSource::Gps => CaptureSource::Gps,
+            CaptureTimeSource::Local => CaptureSource::Local,
+        },
+    })
+}
