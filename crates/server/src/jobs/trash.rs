@@ -3,6 +3,9 @@
 //! Purging deletes the rows first and queues the files; removal runs later, may repeat and checks again, inside the
 //! write transaction, that no blob row refers to an original. An upload commits its blob row in a write transaction
 //! only after checking that its original is still in place, so no original that is in use is ever removed.
+//!
+//! An original stays a day after its last asset went, so a file backup taken within a day of a database snapshot
+//! holds every original the snapshot refers to.
 
 use std::io;
 use std::path::Path;
@@ -15,6 +18,8 @@ use crate::state::AppState;
 
 /// Assets purged, or files removed, per transaction, so uploads are not held up for long.
 const BATCH: u32 = 100;
+/// How long an original that no asset needs stays, in seconds.
+const ORIGINAL_GRACE: i64 = 24 * 60 * 60;
 
 pub(super) async fn purge(state: &AppState) -> Result<(), JobError> {
     loop {
@@ -37,7 +42,9 @@ pub(super) async fn purge(state: &AppState) -> Result<(), JobError> {
 
 pub(super) async fn remove_files(state: &AppState) -> Result<(), JobError> {
     loop {
-        let pending = state.store().read(|conn| Ok::<_, Error>(db::removals::pending(conn, BATCH)?)).await?;
+        let until = db::now() - ORIGINAL_GRACE;
+        let pending =
+            state.store().read(move |conn| Ok::<_, Error>(db::removals::pending(conn, BATCH, until)?)).await?;
         if pending.is_empty() {
             return Ok(());
         }
@@ -109,6 +116,11 @@ mod tests {
         .await;
     }
 
+    /// Lets the queued removals of originals outlast their grace.
+    async fn a_day_passes(app: &TestApp) {
+        app.sql("UPDATE file_removals SET created_at = created_at - ?1", [DAY]).await;
+    }
+
     async fn exists(app: &TestApp, asset: Uuid) -> bool {
         app.query_i64("SELECT count(*) FROM assets WHERE id = ?1", [asset.to_string()]).await == 1
     }
@@ -162,6 +174,10 @@ mod tests {
         assert_eq!(app.query_i64("SELECT count(*) FROM blobs", []).await, 0);
         assert!(app.state().storage().original_path(blob()).exists(), "removed only by the removal job");
         remove_files(app.state()).await.expect("remove");
+        assert!(app.state().storage().original_path(blob()).exists(), "kept for a day, for the file backup");
+        assert!(!app.state().derived().asset_dir(first).exists(), "derived files go at once");
+        a_day_passes(&app).await;
+        remove_files(app.state()).await.expect("remove");
 
         assert!(!app.state().storage().original_path(blob()).exists());
         assert_eq!(app.query_i64("SELECT count(*) FROM file_removals", []).await, 0);
@@ -178,6 +194,7 @@ mod tests {
         purge(app.state()).await.expect("purge");
 
         let again = asset(&app, &anna).await;
+        a_day_passes(&app).await;
         remove_files(app.state()).await.expect("remove");
 
         assert!(exists(&app, again).await);
@@ -192,6 +209,7 @@ mod tests {
         let gone = asset(&app, &anna).await;
         trash_since(&app, &anna, gone, 31 * DAY).await;
         purge(app.state()).await.expect("purge");
+        a_day_passes(&app).await;
 
         remove_files(app.state()).await.expect("remove");
 
@@ -207,6 +225,7 @@ mod tests {
         purge(app.state()).await.expect("purge");
         let original = app.state().storage().original_path(blob());
         std::fs::create_dir_all(original.join("not a file")).expect("a directory where the file was");
+        a_day_passes(&app).await;
 
         assert!(remove_files(app.state()).await.is_err());
 

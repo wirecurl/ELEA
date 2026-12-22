@@ -30,11 +30,14 @@ pub fn queue(conn: &Connection, removal: Removal, now: i64) -> rusqlite::Result<
     Ok(())
 }
 
-/// Up to `limit` pending removals, oldest first.
-pub fn pending(conn: &Connection, limit: u32) -> rusqlite::Result<Vec<Removal>> {
-    let mut statement = conn.prepare("SELECT kind, key FROM file_removals ORDER BY created_at, kind, key LIMIT ?1")?;
+/// Up to `limit` pending removals, oldest first, with only the originals queued at or before `originals_until`.
+pub fn pending(conn: &Connection, limit: u32, originals_until: i64) -> rusqlite::Result<Vec<Removal>> {
+    let mut statement = conn.prepare(
+        "SELECT kind, key FROM file_removals WHERE kind <> 'original' OR created_at <= ?2 \
+         ORDER BY created_at, kind, key LIMIT ?1",
+    )?;
     statement
-        .query_map([limit], |row| {
+        .query_map((limit, originals_until), |row| {
             let kind: String = row.get(0)?;
             match kind.as_str() {
                 "original" => Ok(Removal::Original(super::assets::sha256(row, 1)?)),

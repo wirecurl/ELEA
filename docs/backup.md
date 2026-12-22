@@ -23,9 +23,9 @@ Turn on *Nightly database snapshots* in the admin settings. The server then writ
 `ELEA_NIGHTLY_AT` (03:00 by default, in the server's time zone) with SQLite's online backup, which does not interrupt
 the server. Admins can list snapshots and make one right away with `GET` and `POST /api/admin/snapshots`.
 
-Run the file backup after the snapshot, for example an hour later. A snapshot only refers to originals that existed
-when it was written, so a file backup taken later holds everything it needs. Changes made after the snapshot are not
-in it.
+Run the file backup after the snapshot and within a day of it, for example an hour later. A snapshot only refers to
+originals that existed when it was written, and an original that is deleted for good stays on disk for a day after
+that, so such a file backup holds every original the snapshot needs. Changes made after the snapshot are not in it.
 
 ## Backing up with rsync
 
