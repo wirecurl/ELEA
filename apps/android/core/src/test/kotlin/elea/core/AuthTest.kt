@@ -13,6 +13,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
+import java.net.InetAddress
+import java.net.ServerSocket
+import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.seconds
 
 class AuthTest {
@@ -81,16 +84,22 @@ class AuthTest {
 
     @Test
     fun `tells a server that speaks plain HTTP at an https address`() {
-        val https =
-            server
-                .url("/")
-                .toString()
-                .replace("http://", "https://")
-                .toHttpUrl()
+        // MockWebServer drops what is no request, often before its bytes are read, which looks like no server at all.
+        ServerSocket(0, 0, InetAddress.getLoopbackAddress()).use { plain ->
+            thread {
+                generateSequence { runCatching { plain.accept() }.getOrNull() }.forEach {
+                    it.use { socket ->
+                        socket.getInputStream().read(ByteArray(65536))
+                        socket.getOutputStream().write("HTTP/1.1 400 Bad Request\r\n\r\n".toByteArray())
+                    }
+                }
+            }
+            val https = "https://127.0.0.1:${plain.localPort}".toHttpUrl()
 
-        val problem = runBlocking { ApiClient(OkHttpClient(), https, null).checkServer() }
+            val problem = runBlocking { ApiClient(OkHttpClient(), https, null).checkServer() }
 
-        assertEquals(Problem.NoHttps, problem)
+            assertEquals(Problem.NoHttps, problem)
+        }
     }
 
     @Test
