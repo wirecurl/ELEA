@@ -89,6 +89,21 @@ describe('viewer', () => {
     )
   })
 
+  it('decodes the neighbours ahead, so they slide in without a blank frame', async () => {
+    const decode = vi.spyOn(HTMLImageElement.prototype, 'decode').mockResolvedValue(undefined)
+    viewerApi()
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    const neighbour = await waitFor(() => {
+      const found = viewer.querySelector('[data-viewer-stage] > div > img')
+      if (!(found instanceof HTMLImageElement)) throw new Error('no neighbour yet')
+      return found
+    })
+
+    fireEvent.load(neighbour)
+    expect(decode.mock.contexts).toContain(neighbour)
+  })
+
   it('moves to the neighbours with the arrow keys and buttons, across months', async () => {
     viewerApi()
     const { router, user } = renderApp('/photos/b')

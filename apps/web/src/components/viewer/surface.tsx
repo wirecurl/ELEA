@@ -406,6 +406,8 @@ function Neighbour({ assetId, offset }: { assetId: string; offset: -1 | 1 }) {
       src={urls.preview(assetId)}
       alt=""
       draggable={false}
+      // Out of sight, it is not painted, so it would only be decoded once it slides in.
+      onLoad={(event) => void event.currentTarget.decode().catch(() => undefined)}
       className="invisible absolute inset-0 size-full object-contain group-data-[sliding]/stage:visible"
       style={{ transform: `translateX(calc(${offset} * (100% + ${SLIDE_GAP}px)))` }}
     />
