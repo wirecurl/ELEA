@@ -247,6 +247,13 @@ pub fn caption_choices(group: &[Said]) -> Vec<Uuid> {
     if choices.len() > 1 { choices.into_iter().map(|(_, id)| id).collect() } else { Vec::new() }
 }
 
+/// The caption a merge keeps when there is exactly one.
+#[must_use]
+pub fn agreed_caption(group: &[Said]) -> Option<Uuid> {
+    let first = group.iter().find(|said| said.caption.is_some())?;
+    group.iter().all(|said| said.caption.is_none() || said.caption == first.caption).then_some(first.id)
+}
+
 /// The capture times a merge picks from, as classes of the same moment, each led by its best-sourced member: the
 /// times from metadata, or when none has one, the times clients gave.
 fn capture_classes(group: &[Said]) -> Vec<Vec<(Uuid, Moment, CaptureSource)>> {
@@ -279,6 +286,15 @@ fn capture_classes(group: &[Said]) -> Vec<Vec<(Uuid, Moment, CaptureSource)>> {
 pub fn capture_choices(group: &[Said]) -> Vec<Uuid> {
     let classes = capture_classes(group);
     if classes.len() > 1 { classes.iter().map(|class| class[0].0).collect() } else { Vec::new() }
+}
+
+/// The asset whose capture time a merge keeps when the times agree: the one with the best source.
+#[must_use]
+pub fn agreed_capture(group: &[Said]) -> Option<Uuid> {
+    match capture_classes(group).as_slice() {
+        [class] => Some(class[0].0),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -471,6 +487,8 @@ mod tests {
 
         let agreeing = [said(None, None), said(Some("Lake"), None), said(Some("Lake"), None)];
         assert_eq!(caption_choices(&agreeing), Vec::<Uuid>::new());
+        assert_eq!(agreed_caption(&agreeing), Some(agreeing[1].id));
+        assert_eq!(agreed_caption(&[said(None, None)]), None);
     }
 
     #[test]
@@ -490,5 +508,8 @@ mod tests {
 
         let second_client = said(None, Some((5, Some(0), CaptureSource::Client)));
         assert_eq!(capture_choices(&[client.clone(), second_client.clone()]), [client.id, second_client.id]);
+        assert_eq!(agreed_capture(&[local.clone(), other]), None);
+        assert_eq!(agreed_capture(&[said(None, None), client.clone()]), Some(client.id));
+        assert_eq!(agreed_capture(&[said(None, None)]), None);
     }
 }

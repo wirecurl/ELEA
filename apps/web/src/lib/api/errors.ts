@@ -73,6 +73,9 @@ const messages = new Map<string, () => string>([
   ['resync_required', m.error_resync_required],
   ['too_many_streams', m.error_too_many_streams],
   ['duplicate_group_not_found', m.error_duplicate_group_not_found],
+  ['duplicates_changed', m.error_duplicates_changed],
+  ['caption_conflict', m.error_caption_conflict],
+  ['capture_conflict', m.error_capture_conflict],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

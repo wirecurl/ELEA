@@ -1860,7 +1860,7 @@
             }
           },
           "404": {
-            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's. Nothing changed",
+            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1870,7 +1870,7 @@
             }
           },
           "409": {
-            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id. Nothing changed",
+            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -5048,6 +5048,29 @@
               }
             ],
             "description": "Take assets out of one of the user's albums; those not in it are ignored."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DuplicateMerge",
+                "description": "Keep one asset of a suggested group and move the others to the trash. The kept asset takes over what the others\nadd: favourite, album memberships, a location and a caption or capture time it lacks. Restoring the others\nundoes the trashing, not the takeover."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "mergeDuplicates"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Keep one asset of a suggested group and move the others to the trash. The kept asset takes over what the others\nadd: favourite, album memberships, a location and a caption or capture time it lacks. Restoring the others\nundoes the trashing, not the takeover."
           }
         ],
         "description": "What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all\nof them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:\na deletion wins over an edit made at the same time."
@@ -5422,6 +5445,52 @@
           "similar",
           "personalCopy"
         ]
+      },
+      "DuplicateMerge": {
+        "type": "object",
+        "required": [
+          "groupId",
+          "assetIds"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The assets of the group as the user reviewed them; when the group shows others now, the merge is refused with\n`duplicates_changed`."
+          },
+          "captionFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The asset whose caption the kept one takes. Needed when the captions differ, else `caption_conflict`."
+          },
+          "captureFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The asset whose capture time the kept one takes. Needed when the times differ, else `capture_conflict`."
+          },
+          "groupId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "keepAssetId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The asset to keep; the group's first when left out. Of a personal copy, an asset of the shared library."
+          }
+        },
+        "additionalProperties": false
       },
       "DuplicatePage": {
         "type": "object",

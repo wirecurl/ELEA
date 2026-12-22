@@ -1012,6 +1012,9 @@ export interface components {
         }) | (components["schemas"]["AlbumAssets"] & {
             /** @enum {string} */
             type: "removeFromAlbum";
+        }) | (components["schemas"]["DuplicateMerge"] & {
+            /** @enum {string} */
+            type: "mergeDuplicates";
         });
         /**
          * @description A change a client asks for, under an id the client made (a UUIDv7) so that a retry is safe. Sent again with the
@@ -1149,6 +1152,30 @@ export interface components {
          * @enum {string}
          */
         DuplicateKind: "similar" | "personalCopy";
+        DuplicateMerge: {
+            /**
+             * @description The assets of the group as the user reviewed them; when the group shows others now, the merge is refused with
+             *     `duplicates_changed`.
+             */
+            assetIds: string[];
+            /**
+             * Format: uuid
+             * @description The asset whose caption the kept one takes. Needed when the captions differ, else `caption_conflict`.
+             */
+            captionFrom?: string | null;
+            /**
+             * Format: uuid
+             * @description The asset whose capture time the kept one takes. Needed when the times differ, else `capture_conflict`.
+             */
+            captureFrom?: string | null;
+            /** Format: uuid */
+            groupId: string;
+            /**
+             * Format: uuid
+             * @description The asset to keep; the group's first when left out. Of a personal copy, an asset of the shared library.
+             */
+            keepAssetId?: string | null;
+        };
         /** @description The suggested duplicates the user can resolve, newest first. */
         DuplicatePage: {
             groups: components["schemas"]["DuplicateGroup"][];
@@ -1721,6 +1748,7 @@ export type DisplayChange = components['schemas']['DisplayChange'];
 export type DuplicateAsset = components['schemas']['DuplicateAsset'];
 export type DuplicateGroup = components['schemas']['DuplicateGroup'];
 export type DuplicateKind = components['schemas']['DuplicateKind'];
+export type DuplicateMerge = components['schemas']['DuplicateMerge'];
 export type DuplicatePage = components['schemas']['DuplicatePage'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type FavouriteChange = components['schemas']['FavouriteChange'];
@@ -3218,7 +3246,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's. Nothing changed */
+            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user. Nothing changed */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3227,7 +3255,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id. Nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;

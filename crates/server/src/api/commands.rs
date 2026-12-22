@@ -6,7 +6,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use elea_protocol::{
     AlbumAssets, AlbumName, AlbumSelection, ArchiveChange, AssetDisplay, AssetSelection, CaptionChange, Command,
-    CommandRequest, CommandResult, DisplayChange, ErrorBody, FavouriteChange,
+    CommandRequest, CommandResult, DisplayChange, DuplicateMerge, ErrorBody, FavouriteChange,
 };
 use rusqlite::Transaction;
 use time::OffsetDateTime;
@@ -37,8 +37,8 @@ const MAX_CAPTION: usize = 2000;
         (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption` or `invalid_album_name`; nothing changed", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
-        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's. Nothing changed", body = ErrorBody),
-        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id. Nothing changed", body = ErrorBody),
+        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user. Nothing changed", body = ErrorBody),
+        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none. Nothing changed", body = ErrorBody),
     )
 )]
 pub(super) async fn apply(
@@ -92,6 +92,7 @@ fn kind(command: &Command) -> &'static str {
         Command::DeleteAlbum(_) => "deleteAlbum",
         Command::AddToAlbum(_) => "addToAlbum",
         Command::RemoveFromAlbum(_) => "removeFromAlbum",
+        Command::MergeDuplicates(_) => "mergeDuplicates",
     }
 }
 
@@ -134,6 +135,9 @@ fn normalize(command: Command) -> Result<Command, Error> {
         }
         Command::RemoveFromAlbum(AlbumAssets { album_id, asset_ids }) => {
             Command::RemoveFromAlbum(AlbumAssets { album_id, asset_ids: asset_ids_of(asset_ids)? })
+        }
+        Command::MergeDuplicates(merge) => {
+            Command::MergeDuplicates(DuplicateMerge { asset_ids: asset_ids_of(merge.asset_ids)?, ..merge })
         }
     })
 }
@@ -231,6 +235,7 @@ fn execute(tx: &Transaction<'_>, user: Uuid, command: &Command, now: i64) -> Res
             db::albums::check_owned(tx, user, *album_id)?;
             db::albums::remove(tx, user, *album_id, asset_ids, now)?;
         }
+        Command::MergeDuplicates(merge) => db::duplicates::merge(tx, user, merge, now)?,
     }
     Ok(false)
 }

@@ -990,6 +990,10 @@ pub enum Command {
     AddToAlbum(AlbumAssets),
     /// Take assets out of one of the user's albums; those not in it are ignored.
     RemoveFromAlbum(AlbumAssets),
+    /// Keep one asset of a suggested group and move the others to the trash. The kept asset takes over what the others
+    /// add: favourite, album memberships, a location and a caption or capture time it lacks. Restoring the others
+    /// undoes the trashing, not the takeover.
+    MergeDuplicates(DuplicateMerge),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -1041,6 +1045,24 @@ pub struct AlbumName {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AlbumSelection {
     pub album_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DuplicateMerge {
+    pub group_id: Uuid,
+    /// The assets of the group as the user reviewed them; when the group shows others now, the merge is refused with
+    /// `duplicates_changed`.
+    pub asset_ids: Vec<Uuid>,
+    /// The asset to keep; the group's first when left out. Of a personal copy, an asset of the shared library.
+    #[serde(default)]
+    pub keep_asset_id: Option<Uuid>,
+    /// The asset whose caption the kept one takes. Needed when the captions differ, else `caption_conflict`.
+    #[serde(default)]
+    pub caption_from: Option<Uuid>,
+    /// The asset whose capture time the kept one takes. Needed when the times differ, else `capture_conflict`.
+    #[serde(default)]
+    pub capture_from: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

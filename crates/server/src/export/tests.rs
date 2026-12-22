@@ -168,6 +168,7 @@ async fn writes_months_with_original_names_and_a_sidecar_per_asset() {
     let second = house.photo(&house.anna, 2, "img_0001.jpg", Some("2024:06:20 10:00:00")).await;
     let undated = house.photo(&house.anna, 3, "IMG_0003.JPG", None).await;
     house.app.sql("UPDATE assets SET favourite = 1, caption = 'Am See' WHERE id = ?1", [first.to_string()]).await;
+    house.app.sql("UPDATE assets SET latitude = 46.2, longitude = 6.15 WHERE id = ?1", [second.to_string()]).await;
     house.photo(&house.bob, 4, "BOB.JPG", Some("2024:06:10 09:00:00")).await;
     house.album(&house.anna, "Zoo", &[first]).await;
     house.album(&house.anna, "Am See 2024", &[first, second]).await;
@@ -220,7 +221,10 @@ async fn writes_months_with_original_names_and_a_sidecar_per_asset() {
             }],
         })
     );
-    assert_eq!(house.sidecar("2024/06/img_0001 (2).jpg.json")["albums"], json!(["Am See 2024"]));
+    let merged = house.sidecar("2024/06/img_0001 (2).jpg.json");
+    assert_eq!(merged["albums"], json!(["Am See 2024"]));
+    let location = &merged["location"];
+    assert!(near(&location["latitude"], 46.2) && near(&location["longitude"], 6.15), "a location a merge took over");
     let undated = house.sidecar("undated/IMG_0003.JPG.json");
     assert_eq!(undated["albums"], json!([]));
     assert_eq!(

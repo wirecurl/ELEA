@@ -71,6 +71,8 @@ pub(crate) mod tests {
     use serde_json::{Value, json};
     use uuid::Uuid;
 
+    use crate::api::commands::tests::shown;
+    use crate::api::libraries::tests::leave;
     use crate::api::{asset, command, move_to, shared_with};
     use crate::testing::{Session, TestApp, request};
 
@@ -290,5 +292,194 @@ pub(crate) mod tests {
         assert_eq!(app.query_i64(dismissed, [ben.id.clone()]).await, 1, "who dismissed it is kept");
         app.sql("UPDATE duplicate_groups SET status = 'merged'", []).await;
         assert_eq!(dismiss(&app, &anna, id).await, not_found, "merged");
+    }
+
+    async fn merge(app: &TestApp, session: &Session, merge: Value) -> (StatusCode, Option<String>) {
+        let mut merge = merge;
+        merge["type"] = json!("mergeDuplicates");
+        let response = command(app, session, &merge).await;
+        let error = (response.status != StatusCode::OK).then(|| response.error());
+        (response.status, error)
+    }
+
+    async fn in_album(app: &TestApp, album: Uuid, asset: Uuid) -> bool {
+        let sql = "SELECT count(*) FROM album_assets WHERE album_id = ?1 AND asset_id = ?2";
+        app.query_i64(sql, [album.to_string(), asset.to_string()]).await == 1
+    }
+
+    async fn album(app: &TestApp, session: &Session, assets: &[Uuid]) -> Uuid {
+        let album = Uuid::now_v7();
+        command(app, session, &json!({ "type": "createAlbum", "albumId": album, "name": "Trip" })).await;
+        command(app, session, &json!({ "type": "addToAlbum", "albumId": album, "assetIds": assets })).await;
+        album
+    }
+
+    #[tokio::test]
+    async fn a_merge_keeps_the_best_asset_with_what_the_others_add_and_trashes_them() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (best, small, other) = (asset(&app, &anna).await, asset(&app, &anna).await, asset(&app, &anna).await);
+        file(&app, best, 2_000_000, "image/heic", (4032, 3024)).await;
+        file(&app, small, 300_000, "image/jpeg", (1600, 1200)).await;
+        app.sql(
+            "UPDATE assets SET caption = 'Lake', favourite = 1, captured_local = 1714564800, captured_nanos = 0, \
+               captured_offset = 7200, capture_source = 'offset', latitude = 47.5, longitude = 7.5, altitude = 260.0 \
+             WHERE id = ?1",
+            [small.to_string()],
+        )
+        .await;
+        let (trip, hike) = (album(&app, &anna, &[small]).await, album(&app, &anna, &[other]).await);
+        let id = group(&app, "similar", &[best, small, other]).await;
+
+        assert_eq!(
+            merge(&app, &anna, json!({ "groupId": id, "assetIds": [other, small, best] })).await.0,
+            StatusCode::OK
+        );
+
+        let kept = shown(&app, &anna, best).await;
+        assert_eq!(
+            (&kept["caption"], &kept["favourite"], &kept["trashedAt"]),
+            (&json!("Lake"), &json!(true), &json!(null))
+        );
+        assert_eq!(
+            kept["capture"],
+            json!({ "local": "2024-05-01T12:00:00.000000000", "offsetSeconds": 7200, "source": "offset" })
+        );
+        assert_eq!(kept["location"], json!({ "latitude": 47.5, "longitude": 7.5, "altitude": 260.0 }));
+        assert!(in_album(&app, trip, best).await && in_album(&app, hike, best).await);
+        for trashed in [small, other] {
+            assert_ne!(shown(&app, &anna, trashed).await["trashedAt"], json!(null));
+        }
+        let merged = "SELECT count(*) FROM duplicate_groups WHERE status = 'merged' AND resolved_by = ?1";
+        assert_eq!(app.query_i64(merged, [anna.id.clone()]).await, 1);
+        assert_eq!(duplicates(&app, &anna).await["groups"], json!([]));
+
+        app.store()
+            .write(move |tx| Ok::<_, crate::error::Error>(crate::db::assets::refresh(tx, best).map(drop)?))
+            .await
+            .expect("refreshed");
+        assert_eq!(shown(&app, &anna, best).await["capture"]["source"], "offset", "the files do not undo the time");
+        command(&app, &anna, &json!({ "type": "restore", "assetIds": [small] })).await;
+        assert_eq!(shown(&app, &anna, small).await["trashedAt"], json!(null));
+        assert_eq!(shown(&app, &anna, best).await["caption"], "Lake", "what the kept asset took over stays");
+        assert!(in_album(&app, trip, small).await);
+    }
+
+    #[tokio::test]
+    async fn differing_captions_and_times_are_merged_only_with_a_choice() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (first, second, third) = (asset(&app, &anna).await, asset(&app, &anna).await, asset(&app, &anna).await);
+        for (asset, caption, local) in [(first, Some("Lake"), 1000), (second, Some("Sea"), 1000), (third, None, 2000)] {
+            app.sql(
+                "UPDATE assets SET caption = ?1, captured_local = ?2, captured_nanos = 0, capture_source = 'local' \
+                 WHERE id = ?3",
+                (caption, local, asset.to_string()),
+            )
+            .await;
+        }
+        let id = group(&app, "similar", &[first, second, third]).await;
+        let assets = json!([first, second, third]);
+        let refused = |code: &str| (StatusCode::CONFLICT, Some(code.to_owned()));
+        let invalid = (StatusCode::BAD_REQUEST, Some("invalid_request".to_owned()));
+
+        assert_eq!(merge(&app, &anna, json!({ "groupId": id, "assetIds": assets })).await, refused("caption_conflict"));
+        let with_caption = json!({ "groupId": id, "assetIds": assets, "captionFrom": second });
+        assert_eq!(merge(&app, &anna, with_caption).await, refused("capture_conflict"));
+        let without_caption = json!({ "groupId": id, "assetIds": assets, "captionFrom": third, "captureFrom": third });
+        assert_eq!(merge(&app, &anna, without_caption).await, invalid);
+        let stranger =
+            json!({ "groupId": id, "assetIds": assets, "captionFrom": second, "captureFrom": Uuid::now_v7() });
+        assert_eq!(merge(&app, &anna, stranger).await, invalid);
+        assert_eq!(shown(&app, &anna, second).await["trashedAt"], json!(null), "a refused merge changes nothing");
+
+        let chosen = json!({ "groupId": id, "assetIds": assets, "keepAssetId": first, "captionFrom": second, "captureFrom": third });
+        assert_eq!(merge(&app, &anna, chosen).await.0, StatusCode::OK);
+        let kept = shown(&app, &anna, first).await;
+        assert_eq!(
+            (&kept["caption"], &kept["capture"]["local"]),
+            (&json!("Sea"), &json!("1970-01-01T00:33:20.000000000"))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_merge_is_refused_when_the_group_is_not_the_one_reviewed() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let (first, second, third) = (asset(&app, &anna).await, asset(&app, &anna).await, asset(&app, &anna).await);
+        let id = group(&app, "similar", &[first, second, third]).await;
+        let not_found = (StatusCode::NOT_FOUND, Some("duplicate_group_not_found".to_owned()));
+        let changed = (StatusCode::CONFLICT, Some("duplicates_changed".to_owned()));
+
+        assert_eq!(merge(&app, &anna, json!({ "groupId": id, "assetIds": [first, second] })).await, changed);
+        let more = json!({ "groupId": id, "assetIds": [first, second, third, Uuid::now_v7()] });
+        assert_eq!(merge(&app, &anna, more).await, changed);
+        let all = json!({ "groupId": id, "assetIds": [first, second, third] });
+        assert_eq!(merge(&app, &ben, all.clone()).await, not_found, "not shown to ben");
+        let stranger = json!({ "groupId": id, "assetIds": [first, second, third], "keepAssetId": Uuid::now_v7() });
+        assert_eq!(merge(&app, &anna, stranger).await, (StatusCode::BAD_REQUEST, Some("invalid_request".to_owned())));
+        assert_eq!(merge(&app, &anna, json!({ "groupId": id, "assetIds": [] })).await.0, StatusCode::BAD_REQUEST);
+
+        command(&app, &anna, &json!({ "type": "trash", "assetIds": [third] })).await;
+        assert_eq!(merge(&app, &anna, all).await, changed, "one went to the trash");
+        command(&app, &anna, &json!({ "type": "trash", "assetIds": [second] })).await;
+        assert_eq!(merge(&app, &anna, json!({ "groupId": id, "assetIds": [first] })).await, not_found, "one left");
+        command(&app, &anna, &json!({ "type": "restore", "assetIds": [second] })).await;
+        let pair = json!({ "groupId": id, "assetIds": [first, second] });
+        assert_eq!(merge(&app, &anna, pair.clone()).await.0, StatusCode::OK);
+        assert_eq!(merge(&app, &anna, pair).await, not_found, "merged already");
+        assert!(!shown(&app, &anna, third).await["trashedAt"].is_null());
+        assert_eq!(dismiss(&app, &anna, id).await, not_found);
+    }
+
+    #[tokio::test]
+    async fn a_personal_copy_is_merged_into_the_shared_asset_for_everyone() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let (shared, copy) = (asset(&app, &anna).await, asset(&app, &anna).await);
+        move_to(&app, &anna, &[shared], "shared").await;
+        command(&app, &anna, &json!({ "type": "setFavourite", "assetIds": [copy], "favourite": true })).await;
+        let annas = album(&app, &anna, &[copy]).await;
+        let id = group(&app, "personal_copy", &[copy, shared]).await;
+        let assets = json!([copy, shared]);
+
+        let personal = json!({ "groupId": id, "assetIds": assets, "keepAssetId": copy });
+        assert_eq!(merge(&app, &anna, personal).await, (StatusCode::BAD_REQUEST, Some("invalid_request".to_owned())));
+        assert_eq!(merge(&app, &anna, json!({ "groupId": id, "assetIds": assets })).await.0, StatusCode::OK);
+
+        assert_eq!(shown(&app, &ben, shared).await["favourite"], true);
+        assert!(in_album(&app, annas, shared).await);
+        assert_ne!(shown(&app, &anna, copy).await["trashedAt"], json!(null));
+    }
+
+    #[tokio::test]
+    async fn merging_in_the_shared_library_extends_the_albums_of_every_member() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let (best, other) = (asset(&app, &anna).await, asset(&app, &anna).await);
+        file(&app, best, 2_000_000, "image/jpeg", (4032, 3024)).await;
+        app.sql(
+            "UPDATE assets SET captured_local = 1000, captured_nanos = 0, capture_source = 'local', latitude = 47.5, \
+               longitude = 7.5 WHERE id = ?1",
+            [other.to_string()],
+        )
+        .await;
+        move_to(&app, &anna, &[best, other], "shared").await;
+        let bens = album(&app, &ben, &[other]).await;
+        let id = group(&app, "similar", &[best, other]).await;
+
+        assert_eq!(merge(&app, &anna, json!({ "groupId": id, "assetIds": [best, other] })).await.0, StatusCode::OK);
+
+        assert!(in_album(&app, bens, best).await);
+        assert!(!shown(&app, &ben, other).await["trashedAt"].is_null());
+        assert_eq!(leave(&app, &ben, "everything").await.status, StatusCode::NO_CONTENT);
+        let copied = "SELECT count(*) FROM assets a JOIN libraries l ON l.id = a.library_id AND l.owner_id = ?1 \
+                      WHERE a.latitude = 47.5 AND a.capture_fixed = 1 AND a.captured_local = 1000";
+        assert_eq!(app.query_i64(copied, [ben.id.clone()]).await, 1, "ben's copy keeps what the merge took over");
     }
 }

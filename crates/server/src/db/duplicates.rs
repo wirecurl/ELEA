@@ -6,7 +6,9 @@
 
 use base64ct::{Base64, Encoding};
 use elea_media::{MediaKind, PerceptualHash};
-use elea_protocol::{Coordinates, DuplicateAsset, DuplicateGroup, DuplicateKind, KeepReason};
+use std::collections::BTreeSet;
+
+use elea_protocol::{Coordinates, DuplicateAsset, DuplicateGroup, DuplicateKind, DuplicateMerge, KeepReason};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde_json::{Map, Value};
@@ -14,7 +16,8 @@ use uuid::Uuid;
 
 use super::uuid;
 use crate::duplicates::{
-    Candidate, Moment, Quality, Said, Shot, caption_choices, capture_choices, colours, matches, rank,
+    Candidate, Moment, Quality, Said, Shot, agreed_caption, agreed_capture, caption_choices, capture_choices, colours,
+    matches, rank,
 };
 use crate::error::Error;
 
@@ -471,14 +474,9 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
             let raw: Option<Map<String, Value>> =
                 row.get::<_, Option<String>>(19)?.and_then(|metadata| serde_json::from_str(&metadata).ok());
             let gps = raw.as_ref().and_then(|raw| elea_media::parse(raw).ok()).and_then(|parsed| parsed.gps);
-            let location = match (row.get::<_, Option<f64>>(14)?, row.get::<_, Option<f64>>(15)?) {
-                (Some(latitude), Some(longitude)) => Some(Coordinates { latitude, longitude, altitude: row.get(16)? }),
-                _ => gps.map(|gps| Coordinates {
-                    latitude: gps.latitude,
-                    longitude: gps.longitude,
-                    altitude: gps.altitude,
-                }),
-            };
+            let location = super::assets::stored_location(row, 14)?.or_else(|| {
+                gps.map(|gps| Coordinates { latitude: gps.latitude, longitude: gps.longitude, altitude: gps.altitude })
+            });
             Ok(Member {
                 asset: DuplicateAsset {
                     id: uuid(row, 0)?,
@@ -569,6 +567,119 @@ pub fn dismiss(conn: &Connection, user: Uuid, id: Uuid, now: i64) -> Result<(), 
         Some("dismissed") => Ok(()),
         _ => Err(Error::not_found("duplicate_group_not_found")),
     }
+}
+
+/// `user` merges an open group they are shown, as [`elea_protocol::Command::MergeDuplicates`] describes.
+pub fn merge(conn: &Connection, user: Uuid, merge: &DuplicateMerge, now: i64) -> Result<(), Error> {
+    let not_found = || Error::not_found("duplicate_group_not_found");
+    let kind = conn
+        .query_row(
+            "SELECT g.kind FROM duplicate_groups g \
+             JOIN library_members m ON m.library_id = g.library_id AND m.user_id = ?1 \
+             WHERE g.id = ?2 AND g.status = 'open'",
+            (user.to_string(), merge.group_id.to_string()),
+            |row| GroupKind::of(row, 0),
+        )
+        .optional()?
+        .ok_or_else(not_found)?;
+    let (members, _) = members(conn, user, merge.group_id)?;
+    let shown = match kind {
+        GroupKind::Similar => members.len() >= 2,
+        GroupKind::PersonalCopy => members.iter().any(|m| m.shared) && members.iter().any(|m| !m.shared),
+    };
+    if !shown {
+        return Err(not_found());
+    }
+    let reviewed: BTreeSet<Uuid> = merge.asset_ids.iter().copied().collect();
+    if reviewed != members.iter().map(|m| m.asset.id).collect() {
+        return Err(Error::conflict("duplicates_changed", "the group shows other assets now; review it again"));
+    }
+    let member = |id: Uuid| members.iter().find(|m| m.asset.id == id);
+    let keep = match merge.keep_asset_id {
+        Some(id) => member(id).ok_or_else(|| Error::invalid_request("keepAssetId is not an asset of the group"))?,
+        None => &members[0],
+    };
+    if kind == GroupKind::PersonalCopy && !keep.shared {
+        return Err(Error::invalid_request("of a personal copy, an asset of the shared library is kept"));
+    }
+    let said: Vec<Said> = members.iter().map(Member::said).collect();
+    let caption_from = match merge.caption_from {
+        Some(id) => Some(
+            member(id)
+                .filter(|m| m.asset.caption.is_some())
+                .ok_or_else(|| Error::invalid_request("captionFrom is not an asset of the group with a caption"))?,
+        ),
+        None if !caption_choices(&said).is_empty() => {
+            return Err(Error::conflict("caption_conflict", "the captions differ; pick one as captionFrom"));
+        }
+        None => agreed_caption(&said).and_then(member),
+    };
+    let capture_from =
+        match merge.capture_from {
+            Some(id) => Some(member(id).filter(|m| m.asset.capture.is_some()).ok_or_else(|| {
+                Error::invalid_request("captureFrom is not an asset of the group with a capture time")
+            })?),
+            None if !capture_choices(&said).is_empty() => {
+                return Err(Error::conflict("capture_conflict", "the capture times differ; pick one as captureFrom"));
+            }
+            None => agreed_capture(&said).and_then(member),
+        };
+
+    let kept = keep.asset.id;
+    let others: Vec<Uuid> = members.iter().map(|m| m.asset.id).filter(|&id| id != kept).collect();
+    if let Some(from) = caption_from {
+        super::assets::set_caption(conn, kept, from.asset.caption.as_deref())?;
+    }
+    if let Some(from) = capture_from
+        && from.asset.id != kept
+    {
+        take_capture(conn, kept, from.asset.id)?;
+    }
+    if members.iter().any(|m| m.asset.favourite) {
+        super::assets::set_favourite(conn, &[kept], true)?;
+    }
+    if keep.location.is_none()
+        && let Some(location) = members.iter().find_map(|m| m.location)
+    {
+        conn.execute(
+            "UPDATE assets SET latitude = ?1, longitude = ?2, altitude = ?3, seq = ?4 WHERE id = ?5",
+            (location.latitude, location.longitude, location.altitude, super::next_seq(conn)?, kept.to_string()),
+        )?;
+    }
+    for album in albums_to_join(conn, kept, &others)? {
+        super::albums::add(conn, album, &[kept], now)?;
+    }
+    super::trash::trash(conn, user, &others, now)?;
+    resolve(conn, user, merge.group_id, "merged", now)?;
+    Ok(())
+}
+
+/// Sets the capture time of `kept` to that of `from` and keeps it when the files are read again.
+fn take_capture(conn: &Connection, kept: Uuid, from: Uuid) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE assets SET captured_local = s.captured_local, captured_nanos = s.captured_nanos, \
+           captured_offset = s.captured_offset, capture_source = s.capture_source, capture_fixed = 1, seq = ?3 \
+         FROM (SELECT captured_local, captured_nanos, captured_offset, capture_source FROM assets WHERE id = ?2) AS s \
+         WHERE assets.id = ?1",
+        (kept.to_string(), from.to_string(), super::next_seq(conn)?),
+    )?;
+    Ok(())
+}
+
+/// The albums holding one of `others` whose owner sees `kept`.
+fn albums_to_join(conn: &Connection, kept: Uuid, others: &[Uuid]) -> rusqlite::Result<BTreeSet<Uuid>> {
+    let mut statement = conn.prepare(
+        "SELECT e.album_id FROM album_assets e JOIN albums al ON al.id = e.album_id \
+         JOIN assets k ON k.id = ?1 JOIN library_members m ON m.library_id = k.library_id AND m.user_id = al.user_id \
+         WHERE e.asset_id = ?2",
+    )?;
+    let mut albums = BTreeSet::new();
+    for other in others {
+        for album in statement.query_map((kept.to_string(), other.to_string()), |row| uuid(row, 0))? {
+            albums.insert(album?);
+        }
+    }
+    Ok(albums)
 }
 
 fn resolve(conn: &Connection, user: Uuid, group: Uuid, status: &str, now: i64) -> rusqlite::Result<()> {

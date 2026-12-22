@@ -80,13 +80,14 @@ pub fn refresh(conn: &Connection, asset: Uuid) -> rusqlite::Result<Refreshed> {
     };
     conn.execute(
         "UPDATE assets SET primary_resource_id = ?2, kind = coalesce(s.kind, assets.kind), \
-         captured_local = coalesce(s.captured_local, s.client_created_at), \
-         captured_nanos = CASE WHEN s.captured_local IS NOT NULL THEN s.captured_nanos \
-           WHEN s.client_created_at IS NOT NULL THEN 0 END, \
-         captured_offset = CASE WHEN s.captured_local IS NOT NULL THEN s.captured_offset \
-           WHEN s.client_created_at IS NOT NULL THEN 0 END, \
-         capture_source = CASE WHEN s.captured_local IS NOT NULL THEN s.capture_source \
-           WHEN s.client_created_at IS NOT NULL THEN 'client' END, \
+         captured_local = CASE WHEN assets.capture_fixed THEN assets.captured_local \
+           ELSE coalesce(s.captured_local, s.client_created_at) END, \
+         captured_nanos = CASE WHEN assets.capture_fixed THEN assets.captured_nanos \
+           WHEN s.captured_local IS NOT NULL THEN s.captured_nanos WHEN s.client_created_at IS NOT NULL THEN 0 END, \
+         captured_offset = CASE WHEN assets.capture_fixed THEN assets.captured_offset \
+           WHEN s.captured_local IS NOT NULL THEN s.captured_offset WHEN s.client_created_at IS NOT NULL THEN 0 END, \
+         capture_source = CASE WHEN assets.capture_fixed THEN assets.capture_source \
+           WHEN s.captured_local IS NOT NULL THEN s.capture_source WHEN s.client_created_at IS NOT NULL THEN 'client' END, \
          width = s.width, height = s.height, duration_ms = s.duration_ms, burst_id = s.burst_id, \
          camera_photo = coalesce(s.camera_report, s.camera_make IS NOT NULL OR s.camera_model IS NOT NULL), \
          seq = ?4 \
@@ -272,10 +273,11 @@ pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, no
     let copy = Uuid::now_v7();
     conn.execute(
         "INSERT INTO assets (id, library_id, contributor_id, kind, captured_local, captured_nanos, captured_offset, \
-           capture_source, width, height, duration_ms, camera_photo, favourite, archived, caption, display, burst_id, \
-           thumbhash, phash, created_at, seq) \
-         SELECT ?1, ?2, ?3, kind, captured_local, captured_nanos, captured_offset, capture_source, width, height, \
-           duration_ms, camera_photo, favourite, archived, caption, display, burst_id, thumbhash, phash, ?4, ?5 \
+           capture_source, capture_fixed, width, height, duration_ms, camera_photo, favourite, archived, caption, \
+           display, burst_id, thumbhash, phash, latitude, longitude, altitude, created_at, seq) \
+         SELECT ?1, ?2, ?3, kind, captured_local, captured_nanos, captured_offset, capture_source, capture_fixed, \
+           width, height, duration_ms, camera_photo, favourite, archived, caption, display, burst_id, thumbhash, phash, \
+           latitude, longitude, altitude, ?4, ?5 \
          FROM assets WHERE id = ?6",
         (copy.to_string(), library.to_string(), contributor.to_string(), now, next_seq(conn)?, asset.to_string()),
     )?;
@@ -379,7 +381,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
             "SELECT a.library_id, a.contributor_id, u.name, a.kind, a.captured_local, a.captured_nanos, \
                a.captured_offset, a.capture_source, a.width, a.height, a.duration_ms, a.camera_photo, a.favourite, \
                a.archived, a.caption, a.trashed_at, a.display, a.primary_resource_id, a.stack_id, a.created_at, \
-               p.metadata \
+               p.metadata, a.latitude, a.longitude, a.altitude \
              FROM assets a JOIN users u ON u.id = a.contributor_id \
              JOIN resources p ON p.id = a.primary_resource_id \
              JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?2 \
@@ -394,7 +396,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                     kind: asset_kind(row, 3)?,
                     capture: capture(row, 4)?,
                     camera,
-                    location,
+                    location: stored_location(row, 21)?.or(location),
                     width: row.get(8)?,
                     height: row.get(9)?,
                     duration_ms: optional_unsigned(row, 10)?,
@@ -532,6 +534,15 @@ fn primary_metadata(raw: Option<String>) -> Option<elea_media::Parsed> {
 }
 
 /// The capture time from the columns local seconds, nanoseconds, offset and source, starting at `index`.
+/// The location stored with an asset, read from `latitude`, `longitude` and `altitude` at `index`: one a merge took
+/// over, which wins over the GPS in the metadata.
+pub(crate) fn stored_location(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Coordinates>> {
+    Ok(match (row.get::<_, Option<f64>>(index)?, row.get::<_, Option<f64>>(index + 1)?) {
+        (Some(latitude), Some(longitude)) => Some(Coordinates { latitude, longitude, altitude: row.get(index + 2)? }),
+        _ => None,
+    })
+}
+
 pub(super) fn capture(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Capture>> {
     let (Some(seconds), Some(nanos), Some(source)) = (
         row.get::<_, Option<i64>>(index)?,
