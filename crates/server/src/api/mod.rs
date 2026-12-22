@@ -76,6 +76,9 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(invitations::accept))
         .routes(routes!(libraries::list))
         .routes(routes!(libraries::create_shared, libraries::rename_shared))
+        .routes(routes!(libraries::invite, libraries::invitations))
+        .routes(routes!(libraries::accept))
+        .routes(routes!(libraries::decline))
         .routes(routes!(assets::thumbnail))
         .routes(routes!(assets::preview))
 }

@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
-use elea_protocol::{Library, LibraryKind, LibraryMember};
+use elea_protocol::{Library, LibraryKind, LibraryMember, SharedLibraryInvitation};
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
-use super::{next_seq, uuid};
+use super::{next_seq, time, uuid};
 use crate::error::Error;
 
 /// The libraries `user` is a member of, personal first, with their members.
@@ -102,4 +102,63 @@ pub fn get(conn: &Connection, user: Uuid, library: Uuid) -> Result<Library, Erro
         .into_iter()
         .find(|found| found.id == library)
         .ok_or_else(|| Error::internal("the library vanished"))
+}
+
+/// Invites `user` into `library`. Fails for unknown and disabled users, members and users invited already.
+pub fn invite(conn: &Connection, library: Uuid, user: Uuid, invited_by: Uuid, now: i64) -> Result<Uuid, Error> {
+    let enabled: Option<bool> = conn
+        .query_row("SELECT disabled_at IS NULL FROM users WHERE id = ?1", [user.to_string()], |row| row.get(0))
+        .optional()?;
+    if enabled != Some(true) {
+        return Err(Error::not_found("user_not_found"));
+    }
+    if is_member(conn, library, user)? {
+        return Err(Error::conflict("already_member", "the user is a member already"));
+    }
+    let id = Uuid::now_v7();
+    let added = conn.execute(
+        "INSERT INTO library_invitations (id, library_id, user_id, invited_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT DO NOTHING",
+        (id.to_string(), library.to_string(), user.to_string(), invited_by.to_string(), now),
+    )?;
+    if added == 0 {
+        return Err(Error::conflict("already_invited", "the user has a pending invitation"));
+    }
+    Ok(id)
+}
+
+const INVITATION: &str = "SELECT i.id, u.id, u.name, b.id, b.name, i.created_at FROM library_invitations i \
+                          JOIN users u ON u.id = i.user_id JOIN users b ON b.id = i.invited_by";
+
+fn invitation(row: &rusqlite::Row<'_>) -> rusqlite::Result<SharedLibraryInvitation> {
+    Ok(SharedLibraryInvitation {
+        id: uuid(row, 0)?,
+        user: LibraryMember { id: uuid(row, 1)?, name: row.get(2)? },
+        invited_by: LibraryMember { id: uuid(row, 3)?, name: row.get(4)? },
+        created_at: time(row, 5)?,
+    })
+}
+
+/// Pending invitations `user` received, and as a member of the library every one pending for it; oldest first.
+pub fn invitations(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<SharedLibraryInvitation>> {
+    let mut statement = conn.prepare(&format!(
+        "{INVITATION} WHERE i.user_id = ?1 OR EXISTS (SELECT 1 FROM library_members m \
+           WHERE m.library_id = i.library_id AND m.user_id = ?1) ORDER BY i.id"
+    ))?;
+    statement.query_map([user.to_string()], invitation)?.collect()
+}
+
+pub fn invitation_of(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<SharedLibraryInvitation>> {
+    conn.query_row(&format!("{INVITATION} WHERE i.id = ?1"), [id.to_string()], invitation).optional()
+}
+
+/// Removes an invitation addressed to `user` and returns its library; `library_invitation_not_found` when there is none.
+pub fn take_invitation(conn: &Connection, id: Uuid, user: Uuid) -> Result<Uuid, Error> {
+    conn.query_row(
+        "DELETE FROM library_invitations WHERE id = ?1 AND user_id = ?2 RETURNING library_id",
+        (id.to_string(), user.to_string()),
+        |row| uuid(row, 0),
+    )
+    .optional()?
+    .ok_or_else(|| Error::not_found("library_invitation_not_found"))
 }

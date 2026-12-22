@@ -1,10 +1,11 @@
 use axum::extract::State;
 use axum::http::StatusCode;
-use elea_protocol::{ErrorBody, Library, SharedLibraryName};
+use elea_protocol::{ErrorBody, Library, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryName};
+use uuid::Uuid;
 
 use crate::auth::Auth;
 use crate::error::Error;
-use crate::extract::Json;
+use crate::extract::{Json, Path};
 use crate::state::AppState;
 use crate::{db, validate};
 
@@ -84,6 +85,114 @@ pub(super) async fn rename_shared(
         })
         .await?;
     Ok(axum::Json(library))
+}
+
+#[utoipa::path(
+    post,
+    operation_id = "invite_to_shared_library",
+    path = "/api/libraries/shared/invitations",
+    tag = "libraries",
+    security(("session" = []), ("device" = [])),
+    request_body = SharedLibraryInvitationCreate,
+    responses(
+        (status = CREATED, description = "The invitation; the user joins once they accept it", body = SharedLibraryInvitation),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`not_a_member` or `origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`shared_library_not_found`, or `user_not_found` for unknown and disabled users", body = ErrorBody),
+        (status = CONFLICT, description = "`already_member` or `already_invited`", body = ErrorBody),
+    )
+)]
+pub(super) async fn invite(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(body): Json<SharedLibraryInvitationCreate>,
+) -> Result<(StatusCode, axum::Json<SharedLibraryInvitation>), Error> {
+    let now = db::now();
+    let invitation = state
+        .store()
+        .write(move |tx| {
+            let library = db::libraries::shared_of_member(tx, auth.user)?;
+            let id = db::libraries::invite(tx, library, body.user_id, auth.user, now)?;
+            db::libraries::invitation_of(tx, id)?.ok_or_else(|| Error::internal("the invitation vanished"))
+        })
+        .await?;
+    Ok((StatusCode::CREATED, axum::Json(invitation)))
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "list_shared_library_invitations",
+    path = "/api/libraries/shared/invitations",
+    tag = "libraries",
+    security(("session" = []), ("device" = [])),
+    responses(
+        (status = OK, description = "Pending invitations the user received and, for members, those they and others sent; oldest first", body = [SharedLibraryInvitation]),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+    )
+)]
+pub(super) async fn invitations(
+    State(state): State<AppState>,
+    auth: Auth,
+) -> Result<axum::Json<Vec<SharedLibraryInvitation>>, Error> {
+    let invitations =
+        state.store().read(move |conn| Ok::<_, Error>(db::libraries::invitations(conn, auth.user)?)).await?;
+    Ok(axum::Json(invitations))
+}
+
+#[utoipa::path(
+    post,
+    operation_id = "accept_shared_library_invitation",
+    path = "/api/libraries/shared/invitations/{id}/accept",
+    tag = "libraries",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "An invitation the user received")),
+    responses(
+        (status = OK, description = "The user is a member; the shared library as they now see it", body = Library),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`library_invitation_not_found`: unknown, answered or not addressed to the user", body = ErrorBody),
+    )
+)]
+pub(super) async fn accept(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+) -> Result<axum::Json<Library>, Error> {
+    let now = db::now();
+    let library = state
+        .change(move |tx| {
+            let library = db::libraries::take_invitation(tx, id, auth.user)?;
+            db::libraries::add_member(tx, library, auth.user, now)?;
+            db::libraries::get(tx, auth.user, library)
+        })
+        .await?;
+    Ok(axum::Json(library))
+}
+
+#[utoipa::path(
+    post,
+    operation_id = "decline_shared_library_invitation",
+    path = "/api/libraries/shared/invitations/{id}/decline",
+    tag = "libraries",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "An invitation the user received")),
+    responses(
+        (status = NO_CONTENT, description = "The invitation is gone; a member may invite the user again"),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`library_invitation_not_found`: unknown, answered or not addressed to the user", body = ErrorBody),
+    )
+)]
+pub(super) async fn decline(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, Error> {
+    state.store().write(move |tx| db::libraries::take_invitation(tx, id, auth.user)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
@@ -177,5 +286,100 @@ pub(crate) mod tests {
             (unknown_field.status, unknown_field.error()),
             (StatusCode::BAD_REQUEST, "invalid_request".to_owned())
         );
+    }
+
+    pub async fn invite(app: &TestApp, session: &Session, user: &str) -> TestResponse {
+        app.send(
+            request(Method::POST, "/api/libraries/shared/invitations")
+                .session(session)
+                .json(&json!({ "userId": user })),
+        )
+        .await
+    }
+
+    pub async fn answer(app: &TestApp, session: &Session, invitation: &str, answer: &str) -> TestResponse {
+        let uri = format!("/api/libraries/shared/invitations/{invitation}/{answer}");
+        app.send(request(Method::POST, &uri).session(session).empty()).await
+    }
+
+    async fn invitations(app: &TestApp, session: &Session) -> Value {
+        app.send(request(Method::GET, "/api/libraries/shared/invitations").session(session).empty()).await.json()
+    }
+
+    #[tokio::test]
+    async fn an_invited_user_joins_only_by_accepting() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        create_shared(&app, &anna, "Family").await;
+
+        let invited = invite(&app, &anna, &ben.id).await;
+
+        assert_eq!(invited.status, StatusCode::CREATED);
+        let invitation = invited.json();
+        assert_eq!(invitation["user"], json!({ "id": ben.id, "name": "ben" }));
+        assert_eq!(invitation["invitedBy"], json!({ "id": anna.id, "name": "anna" }));
+        assert_eq!(libraries(&app, &ben).await.as_array().map(Vec::len), Some(1), "not a member before accepting");
+        assert_eq!(invitations(&app, &ben).await, json!([invitation.clone()]));
+        assert_eq!(invitations(&app, &anna).await, json!([invitation.clone()]), "members see what is pending");
+
+        let id = invitation["id"].as_str().expect("id");
+        let accepted = answer(&app, &ben, id, "accept").await;
+
+        assert_eq!(accepted.status, StatusCode::OK);
+        assert_eq!(
+            accepted.json()["members"],
+            json!([{ "id": anna.id, "name": "anna" }, { "id": ben.id, "name": "ben" }])
+        );
+        assert_eq!(libraries(&app, &ben).await[1], accepted.json());
+        assert_eq!(invitations(&app, &ben).await, json!([]));
+        let again = answer(&app, &ben, id, "accept").await;
+        assert_eq!((again.status, again.error()), (StatusCode::NOT_FOUND, "library_invitation_not_found".to_owned()));
+    }
+
+    #[tokio::test]
+    async fn a_declined_invitation_is_gone_and_can_be_sent_again() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        create_shared(&app, &anna, "Family").await;
+        let id = invite(&app, &anna, &ben.id).await.json()["id"].as_str().expect("id").to_owned();
+
+        let by_inviter = answer(&app, &anna, &id, "decline").await;
+        let declined = answer(&app, &ben, &id, "decline").await;
+
+        assert_eq!(
+            (by_inviter.status, by_inviter.error()),
+            (StatusCode::NOT_FOUND, "library_invitation_not_found".to_owned())
+        );
+        assert_eq!(declined.status, StatusCode::NO_CONTENT);
+        assert_eq!(libraries(&app, &ben).await.as_array().map(Vec::len), Some(1));
+        assert_eq!(invite(&app, &anna, &ben.id).await.status, StatusCode::CREATED);
+    }
+
+    #[tokio::test]
+    async fn only_members_invite_and_only_enabled_non_members_once() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let cleo = app.sign_up("cleo", false).await;
+        let dora = app.sign_up("dora", false).await;
+        let error = |response: TestResponse| (response.status, response.error());
+
+        assert_eq!(
+            error(invite(&app, &anna, &ben.id).await),
+            (StatusCode::NOT_FOUND, "shared_library_not_found".to_owned())
+        );
+        create_shared(&app, &anna, "Family").await;
+        app.sql("UPDATE users SET disabled_at = 1 WHERE id = ?1", [dora.id.clone()]).await;
+
+        assert_eq!(error(invite(&app, &ben, &cleo.id).await), (StatusCode::FORBIDDEN, "not_a_member".to_owned()));
+        assert_eq!(error(invite(&app, &anna, &anna.id).await), (StatusCode::CONFLICT, "already_member".to_owned()));
+        assert_eq!(error(invite(&app, &anna, &dora.id).await), (StatusCode::NOT_FOUND, "user_not_found".to_owned()));
+        let unknown = uuid::Uuid::now_v7().to_string();
+        assert_eq!(error(invite(&app, &anna, &unknown).await), (StatusCode::NOT_FOUND, "user_not_found".to_owned()));
+        assert_eq!(invite(&app, &anna, &ben.id).await.status, StatusCode::CREATED);
+        assert_eq!(error(invite(&app, &anna, &ben.id).await), (StatusCode::CONFLICT, "already_invited".to_owned()));
+        assert_eq!(invitations(&app, &cleo).await, json!([]), "others see nothing");
     }
 }

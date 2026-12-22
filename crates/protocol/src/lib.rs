@@ -315,3 +315,22 @@ pub struct SharedLibraryName {
     /// 1 to 100 characters after trimming.
     pub name: String,
 }
+
+/// A member inviting another user into the shared library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SharedLibraryInvitationCreate {
+    pub user_id: Uuid,
+}
+
+/// A pending invitation into the shared library. Nobody joins without accepting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedLibraryInvitation {
+    pub id: Uuid,
+    /// The invited user.
+    pub user: LibraryMember,
+    pub invited_by: LibraryMember,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}

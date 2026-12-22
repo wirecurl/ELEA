@@ -33,6 +33,9 @@ const messages = new Map<string, () => string>([
   ['shared_library_exists', m.error_shared_library_exists],
   ['shared_library_not_found', m.error_shared_library_not_found],
   ['not_a_member', m.error_not_a_member],
+  ['already_member', m.error_already_member],
+  ['already_invited', m.error_already_invited],
+  ['library_invitation_not_found', m.error_library_invitation_not_found],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */
