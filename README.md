@@ -25,7 +25,7 @@ lefthook install
 mise run dev:api      # server on :8470, data in .dev/
 mise run dev:web      # web app on :5470, proxies /api to the server
 mise run check        # format, lint, types, tests, build
-mise run openapi      # regenerate crates/protocol/openapi.json after changing the API
+mise run openapi      # regenerate openapi.json and the web app's API types after changing the API
 mise run test:immich  # Immich client against a throwaway Immich in Docker
 ```
 

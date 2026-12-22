@@ -28,8 +28,11 @@ description = "Build the Docker image for linux/amd64 and linux/arm64"
 run = "docker buildx build --platform linux/amd64,linux/arm64 --tag elea:dev ."
 
 [tasks.openapi]
-description = "Regenerate crates/protocol/openapi.json from the server"
-run = "cargo test -p elea-server --locked checked_in_openapi_document_is_current"
+description = "Regenerate crates/protocol/openapi.json from the server and the web app's types from it"
+run = [
+  "cargo test -p elea-server --locked checked_in_openapi_document_is_current",
+  "cd apps/web && pnpm api-types",
+]
 env = { ELEA_UPDATE_OPENAPI = "1" }
 
 [tasks.check]

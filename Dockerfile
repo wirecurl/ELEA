@@ -4,7 +4,7 @@
 FROM --platform=$BUILDPLATFORM node:26-trixie-slim AS web
 WORKDIR /web
 RUN npm install --global --no-fund --no-audit --ignore-scripts pnpm@12
-COPY apps/web/package.json apps/web/pnpm-lock.yaml ./
+COPY apps/web/package.json apps/web/pnpm-lock.yaml apps/web/.pnpmfile.cjs ./
 RUN --mount=type=cache,id=elea-pnpm,target=/pnpm-store,sharing=locked \
     pnpm install --frozen-lockfile --store-dir /pnpm-store
 COPY apps/web/ ./

@@ -3,3 +3,4 @@ pnpm-lock.yaml
 src/paraglide
 src/routeTree.gen.ts
 project.inlang
+src/lib/api/schema.gen.ts

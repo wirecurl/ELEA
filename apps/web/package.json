@@ -7,10 +7,11 @@
   "scripts": {
     "dev": "vite",
     "build": "pnpm i18n && tsc -b && vite build",
-    "lint": "oxlint && prettier --check .",
+    "lint": "oxlint && prettier --check . && pnpm api-types --check",
     "format": "prettier --write .",
     "preview": "vite preview",
     "i18n": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --strategy localStorage preferredLanguage baseLocale",
+    "api-types": "openapi-typescript ../../crates/protocol/openapi.json --output src/lib/api/schema.gen.ts --root-types --root-types-no-schema-prefix",
     "test": "pnpm i18n && vitest run"
   },
   "dependencies": {
@@ -37,6 +38,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "happy-dom": "^21.0.4",
+    "openapi-typescript": "^7.13.0",
     "oxlint": "^1.97.0",
     "prettier": "^3.10.2",
     "shadcn": "^4.24.1",
