@@ -81,8 +81,8 @@ The server reads its configuration from the environment and refuses to start whe
 | `ELEA_DATA_DIR` | required | Originals, the database (`elea.sqlite`) and snapshots. Back up this directory. |
 | `ELEA_DERIVED_DIR` | required | Thumbnails, previews and transcodes. Can be deleted and rebuilt; must not overlap `ELEA_DATA_DIR`. |
 | `ELEA_WEB_DIR` | unset | The built web app. When set, the server serves it for every path outside `/api`. |
-| `ELEA_PUBLIC_URL` | unset | The URL users reach the server at, e.g. `https://photos.example.org`. Used for invitation and album links, `Secure` cookies (with `https`), the origin check and passkeys. Passkeys need a host name, not an IP address, and `https` unless it is `localhost`; otherwise they are off. |
-| `ELEA_SECRET_KEY_FILE` | `<ELEA_DATA_DIR>/secret.key` | The key that encrypts stored secrets such as Immich API keys, created with mode `0600` when the first secret is stored. Without it they cannot be read. Kept outside the data directory, a copy of the data alone reveals no secret; back the key up separately then. |
+| `ELEA_PUBLIC_URL` | unset | The URL users reach the server at, e.g. `https://photos.example.org`. Used for invitation and album links, `Secure` cookies (with `https`), the origin check, passkeys and sign-in with an OIDC provider, which is off without it. Passkeys need a host name, not an IP address, and `https` unless it is `localhost`; otherwise they are off. |
+| `ELEA_SECRET_KEY_FILE` | `<ELEA_DATA_DIR>/secret.key` | The key that encrypts stored secrets such as Immich API keys and OIDC client secrets, created with mode `0600` when the first secret is stored. Without it they cannot be read. Kept outside the data directory, a copy of the data alone reveals no secret; back the key up separately then. |
 | `ELEA_MAX_UPLOAD_BYTES` | `53687091200` (50 GiB) | The largest file an upload may carry, in bytes. |
 | `ELEA_NIGHTLY_AT` | `03:00` | When the nightly jobs (database snapshot, scrub of the originals, Immich imports) run, as `HH:MM` in the server's time zone. |
 | `TZ` | system | The server's time zone, e.g. `Europe/Berlin`; without it the system's, in the Docker image UTC. An unknown zone is logged as a warning and UTC is used. |
@@ -101,6 +101,23 @@ docker exec <container> elea-server invite-admin      # in the Docker image
 
 Open the link within seven days and choose a username and password. Further people are invited from the admin
 settings of the web app.
+
+## Sign-in with an OIDC provider
+
+People can sign in with an account at an OpenID Connect provider such as Authentik or Pocket ID. It needs
+`ELEA_PUBLIC_URL`; the admin settings show the redirect URI, `<ELEA_PUBLIC_URL>/api/auth/oidc/callback`.
+
+1. At the provider, create an application for Elea as a confidential client with that redirect URI.
+   - **Authentik:** an OAuth2/OpenID provider of client type *Confidential* with a signing key (Elea refuses tokens
+     signed with the client secret), and an application using it. The issuer URL is
+     `https://<authentik>/application/o/<application slug>/`.
+   - **Pocket ID:** a new OIDC client, not a public one. The issuer URL is the address of Pocket ID.
+2. In Elea, add the provider under Admin → Settings with a name for the button, the issuer URL, client ID and
+   client secret.
+3. Each person connects their account on their account page, or accepts an invitation with the provider. Nobody gets
+   an account by signing in at the provider alone.
+
+The apps on phones and desktops sign in with a password; someone who has none can set one on the account page.
 
 ## Maintenance
 

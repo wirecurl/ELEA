@@ -293,6 +293,14 @@ Clients keep a full local store and read only from it; the server is the source 
 - **Passkeys** are a second way into the web app; the password stays. A user registers up to 10 on the
   account page after confirming the password, and names, renames and deletes them. Signing in with one
   needs no username. Apps on phones and desktops keep signing in with the password for now.
+- **OIDC providers** are set up by the admin (name, issuer URL, client id and secret) and turned on or
+  off. A person connects their account at a provider on the account page, or accepts an invitation
+  with one, still choosing username and display name; such an account has no password until its
+  user sets one. An identity is the issuer and subject, one per provider and user: no account is
+  created on first sign-in and nothing is matched by email. Disconnecting a provider, deleting a
+  passkey or deleting a provider is refused when an account would be left with no password, passkey
+  or identity at an enabled provider. Apps sign in with the password, so an account without one
+  uses the web app only until it sets one.
 - Each phone or desktop install gets its own **device token** at sign-in, stored in the Keychain,
   Keystore or Secret Service and revocable from any client. Tokens are stored hashed.
 - Every request body is parsed into typed structs and rejected when malformed; uploads have a size
@@ -492,6 +500,21 @@ Choices made when building stage 1, with the reason for each.
   signature counter and backup flags are stored after each sign-in; a counter that did not increase is refused and
   logged as a possibly cloned authenticator. Changing the password keeps the passkeys, and deleting one keeps the
   sessions it started.
+- **OIDC** is the authorization code flow with PKCE (S256), `state` and `nonce`, hand-written on
+  `jsonwebtoken`, and needs `ELEA_PUBLIC_URL`: the redirect URI is `<ELEA_PUBLIC_URL>/api/auth/oidc/callback`.
+  The provider must offer the code flow, S256 and a client secret by HTTP Basic or in the form; its
+  discovery document and keys are read when it is added and again after an hour. A flow is kept in
+  memory for ten minutes, used once (at most 1,000, the oldest giving way) and bound to the browser by
+  an `HttpOnly` cookie on the callback path holding its `state`. Only the ID token is used, no
+  userinfo, and no provider token is stored. It must be signed with an asymmetric algorithm by a key
+  the provider publishes; an unknown key id reads the keys once more. `iss`, `aud` (with `azp` when
+  there are several audiences), `exp`, `nbf`, `iat` and `nonce` are checked with a minute of leeway.
+  The callback counts against the sign-in throttle per address and answers with a redirect: to the
+  page the sign-in came from with a session like a password sign-in, or back to the sign-in, account
+  or invitation page with an error code. A disabled user and an unknown identity get the same answer.
+  The issuer of a provider cannot change, since subjects are unique only per issuer. Linking an
+  identity and setting a first password need only the session, like adding a first passkey to an
+  account without a password.
 - **Album links:** a link's token is 32 random bytes in base64url, shown once and stored as its
   SHA-256 like a device token; the page is `/s/<token>` on `ELEA_PUBLIC_URL`, else on the web app's
   own origin. Visitors use `/api/public/links/<token>/…`, where every asset is checked against the
@@ -503,11 +526,12 @@ Choices made when building stage 1, with the reason for each.
   private`. A download is named after the asset id with the original's extension.
 - **Invitations** are valid for 7 days unless the admin picks 1 hour to 30 days, and work once.
   The web app offers 1, 7 and 30 days and shows the link only once.
-- **Secrets** such as Immich API keys are encrypted with XChaCha20-Poly1305 under a server key
+- **Secrets** such as Immich API keys and OIDC client secrets are encrypted with XChaCha20-Poly1305 under a server key
   kept outside the data directory when configured, else in `secret.key` beside the database,
   created with mode 0600 when the first secret is stored. The record's id is the associated data,
   so a sealed key cannot be moved to another record.
-- **Outgoing requests** to addresses an admin configured, such as an Immich server, resolve the
+- **Outgoing requests** to addresses an admin configured, such as an Immich server or an OIDC
+  provider, resolve the
   host once, refuse it when any address is link-local (cloud metadata included), multicast,
   unspecified or reserved, and connect only to the checked addresses, so a second lookup cannot
   point elsewhere. Private and loopback addresses are allowed, since a household's Immich runs
