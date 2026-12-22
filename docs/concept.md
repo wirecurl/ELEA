@@ -730,6 +730,12 @@ Choices made when building stage 1, with the reason for each.
   past. The viewer decodes the original once the preview's pixels run out, up to 100 MB in memory, beyond which it is
   sampled down. Video plays through Media3 with the device token; when the phone fails to decode what it said it
   could, the app asks once more for H.264 and AAC.
+- **Android albums:** changes to albums wait in the same queue as those to photos, sent in order, each under the id
+  it was given on the phone. As the client gives an album its id, one made offline can be filled, renamed and deleted
+  before the server knows it. The queue is laid over the albums when they are read, not written into them, so a
+  refusal takes back only its own change; when the server refuses an album, what was queued for it goes with it, told
+  once. Photos the server does not take into an album are left out and the rest is sent again. Links are made, listed
+  and revoked online only, and the address of a new one is never written to the store.
 
 ## Layout
 
