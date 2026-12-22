@@ -6,6 +6,7 @@ mod auth;
 mod config;
 mod db;
 mod derived;
+mod duplicates;
 mod error;
 mod export;
 mod extract;

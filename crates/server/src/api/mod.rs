@@ -39,7 +39,11 @@ mod video;
 mod web;
 
 #[cfg(test)]
-pub(crate) use assets::tests::asset;
+pub(crate) use assets::tests::{asset, move_to};
+#[cfg(test)]
+pub(crate) use commands::tests::command;
+#[cfg(test)]
+pub(crate) use libraries::tests::{answer, invite, shared_with};
 
 /// The largest JSON body the API accepts. Uploads take the raw body, which this limit does not touch, and stream it
 /// with their own limit.

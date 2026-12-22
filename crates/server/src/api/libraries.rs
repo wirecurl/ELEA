@@ -168,9 +168,12 @@ pub(super) async fn accept(
         .change(move |tx| {
             let library = db::libraries::take_invitation(tx, id, auth.user)?;
             db::libraries::add_member(tx, library, auth.user, now)?;
+            db::duplicates::recheck_personal(tx, auth.user)?;
+            jobs::enqueue(tx, &Job::FindDuplicates, Priority::Backlog)?;
             db::libraries::get(tx, auth.user, library)
         })
         .await?;
+    state.jobs_queued();
     Ok(axum::Json(library))
 }
 
@@ -624,7 +627,11 @@ pub(crate) mod tests {
             assert_eq!(count, 0, "{table}");
         }
         assert_eq!(app.query_i64("SELECT count(*) FROM member_departures", []).await, 2);
-        assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE priority = 10", []).await, 1, "only Ben's copy");
+        assert_eq!(
+            app.query_i64("SELECT count(*) FROM jobs WHERE priority = 10 AND kind = 'derive'", []).await,
+            1,
+            "only Ben's copy"
+        );
         assert_eq!(create_shared(&app, &cleo, "Again").await.status, StatusCode::CREATED);
     }
 

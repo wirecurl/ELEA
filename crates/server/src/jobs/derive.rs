@@ -3,7 +3,7 @@
 use elea_media::{MediaKind, Metadata, Rendered, Renditions};
 use uuid::Uuid;
 
-use super::{JobError, trash};
+use super::{Job, JobError, Priority, trash};
 use crate::db;
 use crate::derived::Rendition;
 use crate::error::Error;
@@ -41,18 +41,16 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
 /// Records the hashes of renditions written to disk, unless the asset was purged meanwhile.
 async fn record(state: &AppState, asset: Uuid, rendered: Rendered) -> Result<(), JobError> {
     let phash = rendered.perceptual_hash.0;
-    let gone = state
+    state
         .change(move |tx| {
-            let gone = trash::remove_derived_if_gone(tx, asset)?;
-            if !gone {
+            if !trash::remove_derived_if_gone(tx, asset)? {
                 db::assets::set_hashes(tx, asset, &rendered.thumbhash, phash)?;
+                super::enqueue(tx, &Job::FindDuplicates, Priority::Backlog)?;
             }
-            Ok(gone)
+            Ok::<_, Error>(())
         })
         .await?;
-    if gone {
-        state.jobs_queued();
-    }
+    state.jobs_queued();
     Ok(())
 }
 

@@ -501,7 +501,7 @@ fn display(row: &Row<'_>, index: usize) -> rusqlite::Result<AssetDisplay> {
     }
 }
 
-fn optional_unsigned(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<u64>> {
+pub(super) fn optional_unsigned(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<u64>> {
     row.get::<_, Option<i64>>(index)?.map(|value| unsigned(index, value)).transpose()
 }
 
@@ -509,7 +509,7 @@ fn optional_time(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<OffsetD
     row.get::<_, Option<i64>>(index)?.map(|_| time(row, index)).transpose()
 }
 
-fn optional_uuid(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Uuid>> {
+pub(super) fn optional_uuid(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Uuid>> {
     row.get::<_, Option<String>>(index)?.map(|_| uuid(row, index)).transpose()
 }
 

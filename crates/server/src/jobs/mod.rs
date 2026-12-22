@@ -21,6 +21,7 @@ use crate::state::AppState;
 use crate::{scrub, snapshots};
 
 mod derive;
+mod duplicates;
 mod expire_upload;
 mod prune;
 mod transcode;
@@ -61,6 +62,8 @@ pub enum Job {
     Snapshot,
     /// Read the next slice of originals and record what is missing or damaged.
     Scrub,
+    /// Look for duplicates of the assets whose perceptual hash or library changed since they were checked.
+    FindDuplicates,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,7 +84,7 @@ pub struct ImmichImport {
 struct Empty {}
 
 /// Maintenance that runs regularly, at backlog priority.
-const MAINTENANCE: [Job; 3] = [Job::Prune, Job::PurgeTrash, Job::RemoveFiles];
+const MAINTENANCE: [Job; 4] = [Job::Prune, Job::PurgeTrash, Job::RemoveFiles, Job::FindDuplicates];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -107,6 +110,7 @@ impl Job {
             Self::RemoveFiles => "remove_files",
             Self::Snapshot => "snapshot",
             Self::Scrub => "scrub",
+            Self::FindDuplicates => "find_duplicates",
         }
     }
 
@@ -116,9 +120,12 @@ impl Job {
             Self::ImmichImport(payload) => serde_json::to_string(payload),
             Self::ExpireUpload(payload) => serde_json::to_string(payload),
             Self::Transcode(payload) => serde_json::to_string(payload),
-            Self::Prune | Self::PurgeTrash | Self::RemoveFiles | Self::Snapshot | Self::Scrub => {
-                serde_json::to_string(&Empty {})
-            }
+            Self::Prune
+            | Self::PurgeTrash
+            | Self::RemoveFiles
+            | Self::Snapshot
+            | Self::Scrub
+            | Self::FindDuplicates => serde_json::to_string(&Empty {}),
         }
     }
 
@@ -134,6 +141,7 @@ impl Job {
             "remove_files" => unit(Self::RemoveFiles),
             "snapshot" => unit(Self::Snapshot),
             "scrub" => unit(Self::Scrub),
+            "find_duplicates" => unit(Self::FindDuplicates),
             _ => Err(format!("unknown job kind {kind}").into()),
         }
     }
@@ -216,6 +224,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::RemoveFiles => trash::remove_files(&state).await,
         Job::Snapshot => snapshot(&state).await,
         Job::Scrub => Ok(scrub::run(&state).await?),
+        Job::FindDuplicates => duplicates::run(&state).await,
     }
 }
 
@@ -439,7 +448,8 @@ mod tests {
             | Job::PurgeTrash
             | Job::RemoveFiles
             | Job::Snapshot
-            | Job::Scrub => {
+            | Job::Scrub
+            | Job::FindDuplicates => {
                 panic!("only derive jobs are queued here")
             }
         }
@@ -447,7 +457,7 @@ mod tests {
 
     #[test]
     fn jobs_parse_back_from_their_kind_and_payload() {
-        for job in [derive(Uuid::now_v7()), Job::Prune, Job::PurgeTrash, Job::RemoveFiles] {
+        for job in [derive(Uuid::now_v7()), Job::Prune, Job::PurgeTrash, Job::RemoveFiles, Job::FindDuplicates] {
             assert_eq!(Job::parse(job.kind(), &job.payload().expect("JSON")).expect("parsed"), job);
         }
         assert!(Job::parse("prune", r#"{"days":1}"#).is_err());

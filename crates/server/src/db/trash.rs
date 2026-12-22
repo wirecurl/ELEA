@@ -45,7 +45,7 @@ pub fn trash(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result
     Ok(())
 }
 
-/// `user` takes the assets they see out of the trash.
+/// `user` takes the assets they see out of the trash; the duplicate finder looks at them again.
 pub fn restore(conn: &Connection, user: Uuid, assets: &[Uuid]) -> Result<(), Error> {
     check_visible(conn, user, assets)?;
     let seq = next_seq(conn)?;
@@ -55,6 +55,7 @@ pub fn restore(conn: &Connection, user: Uuid, assets: &[Uuid]) -> Result<(), Err
     for asset in assets {
         statement.execute((seq, asset.to_string()))?;
     }
+    super::duplicates::recheck(conn, assets)?;
     Ok(())
 }
 
@@ -171,6 +172,7 @@ pub fn purge(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM album_assets WHERE asset_id = ?1", [&id])?;
     conn.execute("DELETE FROM asset_keys WHERE asset_id = ?1", [&id])?;
     conn.execute("DELETE FROM immich_applied WHERE asset_id = ?1", [&id])?;
+    super::duplicates::forget(conn, asset)?;
     conn.execute("DELETE FROM resources WHERE asset_id = ?1", [&id])?;
     conn.execute("DELETE FROM assets WHERE id = ?1", [&id])?;
     conn.execute(

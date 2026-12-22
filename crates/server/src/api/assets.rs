@@ -274,9 +274,10 @@ pub(super) async fn move_assets(
                 });
             }
             db::assets::move_into(tx, &ids, target, now)?;
-            Ok(())
+            jobs::enqueue(tx, &Job::FindDuplicates, Priority::Backlog)
         })
         .await?;
+    state.jobs_queued();
     Ok(StatusCode::NO_CONTENT)
 }
 

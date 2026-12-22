@@ -165,6 +165,7 @@ pub fn dissolve(conn: &Connection, library: Uuid, user: Uuid, now: i64) -> rusql
     conn.execute("DELETE FROM library_invitations WHERE library_id = ?1", [library.to_string()])?;
     conn.execute("DELETE FROM contribution_rules", [])?;
     remove_member(conn, library, user, now)?;
+    super::duplicates::forget_library(conn, library)?;
     conn.execute("DELETE FROM libraries WHERE id = ?1", [library.to_string()])?;
     Ok(())
 }
