@@ -278,3 +278,40 @@ pub enum ResourceRole {
     /// A metadata file such as XMP.
     Sidecar,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum LibraryKind {
+    /// One user's own library.
+    Personal,
+    /// The library the household shares; there is at most one.
+    Shared,
+}
+
+/// A user as other members of a library see them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryMember {
+    pub id: Uuid,
+    pub name: String,
+}
+
+/// A library the user sees.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Library {
+    pub id: Uuid,
+    pub kind: LibraryKind,
+    /// The shared library's name; clients show a translated name for a personal library.
+    pub name: Option<String>,
+    /// In the order they joined; a personal library's only member is its owner.
+    pub members: Vec<LibraryMember>,
+}
+
+/// Creating or renaming the shared library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SharedLibraryName {
+    /// 1 to 100 characters after trimming.
+    pub name: String,
+}

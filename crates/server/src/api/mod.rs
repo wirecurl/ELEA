@@ -18,6 +18,7 @@ mod admin;
 mod assets;
 mod devices;
 mod invitations;
+mod libraries;
 mod log;
 mod me;
 mod server;
@@ -73,6 +74,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(admin::settings::show, admin::settings::update))
         .routes(routes!(invitations::show))
         .routes(routes!(invitations::accept))
+        .routes(routes!(libraries::list))
+        .routes(routes!(libraries::create_shared, libraries::rename_shared))
         .routes(routes!(assets::thumbnail))
         .routes(routes!(assets::preview))
 }

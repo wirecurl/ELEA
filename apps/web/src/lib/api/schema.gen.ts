@@ -228,6 +228,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/libraries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_libraries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/libraries/shared": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_shared_library"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["rename_shared_library"];
+        trace?: never;
+    };
     "/api/me": {
         parameters: {
             query?: never;
@@ -375,6 +407,24 @@ export interface components {
             /** @description The account will be an admin. */
             admin: boolean;
         };
+        /** @description A library the user sees. */
+        Library: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LibraryKind"];
+            /** @description In the order they joined; a personal library's only member is its owner. */
+            members: components["schemas"]["LibraryMember"][];
+            /** @description The shared library's name; clients show a translated name for a personal library. */
+            name?: string | null;
+        };
+        /** @enum {string} */
+        LibraryKind: "personal" | "shared";
+        /** @description A user as other members of a library see them. */
+        LibraryMember: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
         /** @description The signed-in user. */
         Me: {
             /** Format: uuid */
@@ -421,6 +471,11 @@ export interface components {
              */
             trashDays?: number | null;
         };
+        /** @description Creating or renaming the shared library. */
+        SharedLibraryName: {
+            /** @description 1 to 100 characters after trimming. */
+            name: string;
+        };
         /** @description An account as admins see it. */
         User: {
             /** Format: date-time */
@@ -456,12 +511,16 @@ export type InvitationAccept = components['schemas']['InvitationAccept'];
 export type InvitationCreate = components['schemas']['InvitationCreate'];
 export type InvitationCreated = components['schemas']['InvitationCreated'];
 export type InvitationInfo = components['schemas']['InvitationInfo'];
+export type Library = components['schemas']['Library'];
+export type LibraryKind = components['schemas']['LibraryKind'];
+export type LibraryMember = components['schemas']['LibraryMember'];
 export type Me = components['schemas']['Me'];
 export type PasswordChange = components['schemas']['PasswordChange'];
 export type ServerInfo = components['schemas']['ServerInfo'];
 export type SessionCreate = components['schemas']['SessionCreate'];
 export type Settings = components['schemas']['Settings'];
 export type SettingsUpdate = components['schemas']['SettingsUpdate'];
+export type SharedLibraryName = components['schemas']['SharedLibraryName'];
 export type User = components['schemas']['User'];
 export type UserUpdate = components['schemas']['UserUpdate'];
 export type $defs = Record<string, never>;
@@ -1248,6 +1307,155 @@ export interface operations {
             };
             /** @description `invitation_expired` or `invitation_used` */
             410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_libraries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user's personal library, then the shared library if they are a member */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Library"][];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_shared_library: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedLibraryName"];
+            };
+        };
+        responses: {
+            /** @description The shared library, with the user as its first member */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Library"];
+                };
+            };
+            /** @description `invalid_request` or `invalid_library_name` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `shared_library_exists`: members can invite the user instead */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    rename_shared_library: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedLibraryName"];
+            };
+        };
+        responses: {
+            /** @description The renamed shared library */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Library"];
+                };
+            };
+            /** @description `invalid_request` or `invalid_library_name` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_a_member` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `shared_library_not_found` */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

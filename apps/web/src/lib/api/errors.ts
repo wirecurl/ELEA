@@ -29,6 +29,10 @@ const messages = new Map<string, () => string>([
   ['asset_not_found', m.error_asset_not_found],
   ['not_ready', m.error_not_ready],
   ['rendition_unavailable', m.error_rendition_unavailable],
+  ['invalid_library_name', m.error_invalid_library_name],
+  ['shared_library_exists', m.error_shared_library_exists],
+  ['shared_library_not_found', m.error_shared_library_not_found],
+  ['not_a_member', m.error_not_a_member],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */
