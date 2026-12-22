@@ -5,6 +5,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -53,7 +54,7 @@ public class Session(
     private val _state = MutableStateFlow<SessionState>(SessionState.Starting)
     public val state: StateFlow<SessionState> = _state.asStateFlow()
 
-    /** Restores the account from the device alone, then asks the server in the background what changed about it. */
+    /** Restores the account from the device alone; what has changed about it on the server is for [refresh]. */
     public suspend fun restore() {
         changes.withLock {
             if (_state.value != SessionState.Starting) return
@@ -65,7 +66,6 @@ public class Session(
                     else -> SessionState.SignedIn(client(saved.server, saved.token), saved.me, saved.device)
                 }
         }
-        scope.launch { refresh() }
     }
 
     /** Signs this device in with a password, which is sent once and not kept. Null when it worked. */
@@ -137,8 +137,9 @@ public class Session(
         return null
     }
 
-    private suspend fun refresh() {
-        val current = _state.value as? SessionState.SignedIn ?: return
+    /** Asks the server whether this device is still signed in and what has changed about the user. */
+    public suspend fun refresh() {
+        val current = _state.first { it != SessionState.Starting } as? SessionState.SignedIn ?: return
         val me =
             try {
                 current.api.get<Me>("api/me")

@@ -2,6 +2,7 @@ package elea.core
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -74,10 +75,12 @@ class SessionTest {
             server.name = "Anna B."
 
             val session = session().apply { restore() }
+            assertEquals("Anna", session.awaitState<SessionState.SignedIn>().me.name)
+            session.refresh()
 
-            withTimeout(5.seconds) { session.state.first { it is SessionState.SignedIn && it.me.name == "Anna B." } }
+            assertEquals("Anna B.", session.awaitState<SessionState.SignedIn>().me.name)
             assertEquals("Bearer token-1", server.requests.last().headers["Authorization"])
-            withTimeout(5.seconds) { while (files().loadAccount()?.me?.name != "Anna B.") yield() }
+            assertEquals("Anna B.", files().loadAccount()?.me?.name)
         }
 
     @Test
@@ -143,13 +146,32 @@ class SessionTest {
         }
 
     @Test
-    fun `a device revoked while the app was closed is noticed at the start`() =
+    fun `a device revoked while the app was away is noticed when it comes back`() =
         runBlocking {
             session().apply { restore() }.signIn()
             server.devices.clear()
 
-            session().apply { restore() }.awaitState<SessionState.Expired>()
-            Unit
+            val session = session()
+            val refreshed = launch { session.refresh() }
+            session.restore()
+            refreshed.join()
+
+            assertEquals("anna", session.awaitState<SessionState.Expired>().me.username)
+        }
+
+    @Test
+    fun `a refresh without the server or an account changes nothing`() =
+        runBlocking {
+            val session = session().apply { restore() }
+            session.refresh()
+            assertEquals(SessionState.SignedOut, session.state.value)
+
+            session.signIn()
+            val before = session.state.value
+            server.close()
+            session.refresh()
+
+            assertEquals(before, session.state.value)
         }
 
     @Test
