@@ -1,25 +1,16 @@
 package elea.android.ui.signin
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
@@ -37,10 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -49,9 +37,10 @@ import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.addressText
 import elea.android.ui.components.EleaIcon
-import elea.android.ui.components.Page
-import elea.android.ui.components.Readable
-import elea.android.ui.components.pageScroll
+import elea.android.ui.components.Form
+import elea.android.ui.components.MainButton
+import elea.android.ui.components.Progress
+import elea.android.ui.components.announced
 import elea.android.ui.problemText
 import elea.core.Problem
 import elea.core.SessionState
@@ -243,45 +232,6 @@ internal fun BrowserPage(
 }
 
 @Composable
-private fun Form(
-    title: String,
-    onBack: (() -> Unit)?,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val scroll = rememberScrollState()
-    Page(title, scroll.pageScroll(), onBack = onBack) { covered ->
-        Readable(Modifier.fillMaxSize().verticalScroll(scroll).padding(covered)) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                Arrangement.spacedBy(16.dp),
-                content = content,
-            )
-        }
-    }
-}
-
-@Composable
-private fun MainButton(
-    text: String,
-    enabled: Boolean = true,
-    busy: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled && !busy) {
-        if (busy) Progress() else Text(text)
-    }
-}
-
-@Composable
-private fun Progress() {
-    val waiting = stringResource(R.string.waiting)
-    CircularProgressIndicator(
-        Modifier.size(22.dp).semantics { contentDescription = waiting },
-        strokeWidth = 2.dp,
-    )
-}
-
-@Composable
 private fun ProblemText(problem: Problem?) {
     if (problem == null) return
     Text(
@@ -291,9 +241,6 @@ private fun ProblemText(problem: Problem?) {
         style = MaterialTheme.typography.bodyLarge,
     )
 }
-
-/** Read out as soon as it appears. */
-private fun Modifier.announced() = semantics { liveRegion = LiveRegionMode.Polite }
 
 /** What went wrong counts until the person changes what they typed. */
 @Composable
