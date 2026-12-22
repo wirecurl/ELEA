@@ -50,8 +50,13 @@ from it.
 - Clients show both libraries together by default, with a switch for one of them, as Apple Photos
   does.
 - **Trash:** deleted assets stay in their library's trash for 30 days, configurable per server.
-- Albums belong to a user and can hold any asset the user can see. Links that show an album to
-  people without an account come with the web app; albums shared with individual users later.
+  Any member puts an asset of the shared library in the trash or restores it; deleting it for good
+  before its time is up is the contributor's, in a personal library the owner's. Clients show who
+  trashed an asset and the days left.
+- Albums belong to a user and can hold any asset the user can see. They show only what the user
+  still sees and what is not in the trash; a leaver's albums follow the assets to the kept copies.
+  Links that show an album to people without an account come with the web app; albums shared with
+  individual users later.
 
 These rules follow Apple's Shared Library where its behaviour is documented. Where it is not, the
 choice above is ours.
@@ -187,17 +192,33 @@ cases, false positives first: bursts, brackets and near-identical shots must nev
 
 Clients keep a full local store and read only from it; the server is the source of truth.
 
-- Every row that a client mirrors (asset, album, membership, person) carries the sequence number of
-  its last change, from one counter for the whole server.
-- `GET /sync?after=<cursor>` returns, in pages, every visible row changed after the cursor and a
-  new cursor. A first sync is the same request with no cursor.
-- Anything that disappears for a user leaves a **tombstone** for that user: deleted assets, and
-  assets that left the shared library or an album the user can see. Tombstones are kept for 90
-  days; a client whose cursor is older starts a full sync.
-- Changes from clients are commands with a client-generated id, so a retry is applied once. Fields
-  are last-writer-wins; a delete wins over a concurrent edit. This fits the persistent change
-  queue the desktop client already has.
-- A server-sent event stream tells connected clients that the counter moved; they then pull.
+- Every row that a client mirrors carries the sequence number of its last change, from one counter
+  for the whole server. For a user, a row counts as changed at that number, or at the user's
+  joining of its library when that came later, so joining sends what the library held.
+- `GET /api/sync?after=<cursor>` returns, in pages, the users by name, the user's libraries with
+  their members, stacks, assets with their resources, the user's albums and album entries, and
+  tombstones, with a new cursor and whether more follow. A first sync is the same request without a
+  cursor. Rows are ordered by sequence number, then kind (tombstones first), then id, and the
+  cursor names the last row sent, so the rows of one change split cleanly across pages and writes
+  between pages arrive later.
+- Anything that disappears for a user leaves a **tombstone**: a library the user left, an asset
+  deleted or moved where the user does not see it, a dissolved stack, a deleted album, an asset
+  taken out of an album. A client applies a page's tombstones before its rows; a library tombstone
+  removes what the client holds in that library, an asset tombstone the asset's album entries.
+  Tombstones are kept for 90 days; a cursor that needs pruned ones, or is ahead of the server, gets
+  `410 resync_required` and the client syncs from the start.
+- Changes from clients are **commands** (`POST /api/commands`) under a client-generated UUIDv7:
+  favourite, archive, caption, which file of a RAW pair to show, trash, restore, delete for good,
+  and create, rename, delete, fill and empty an album. A command over several assets applies to all
+  or none. Applied commands are kept for 30 days: the same id with the same content answers with
+  the first result, with other content `409 command_conflict`. A refused command changed nothing
+  and may be sent again. This fits the persistent change queue the desktop client already has.
+- **Conflicts:** fields are last-writer-wins in the order commands arrive. A delete wins over an
+  edit: an asset in the trash refuses edits with `409 asset_trashed` until it is restored, while
+  taking it out of an album, restoring and deleting it for good still work.
+- A server-sent event stream (`GET /api/events`) sends the latest sequence number on connecting
+  and whenever it moves; clients then pull. A user has at most 8 streams open. A stream ends after
+  15 minutes and the client reconnects, so a revoked session stops listening.
 
 ## Media processing
 
@@ -318,8 +339,23 @@ Choices made when building stage 1, with the reason for each.
   client waits for moves up. A failed job is retried after 30 seconds, four times as long each
   time, and fails for good after five attempts. Jobs running at a crash or shutdown run again; a
   shutdown gives running jobs five seconds.
-- **Tombstones:** an asset that leaves a library records the library and the sequence number, and
-  so does a member who leaves.
+- **Commands** are one tagged union on one endpoint. Each is validated, applied and recorded with a
+  hash of its parsed content in one write transaction, which takes one sequence number for every row
+  it changes; only rows whose value changes get it.
+- **Tombstones** are rows of their own tables with sequence number and time: an asset that leaves a
+  library records the library, a member who leaves the library, and dissolved stacks, deleted albums
+  and assets taken out of an album their owner. Pruning those older than 90 days moves the sync
+  horizon to the highest number it deleted.
+- **Sync** reads each page from one snapshot. Per library, assets older than the user's membership
+  come in id order at the membership's number, newer ones from the `(library, seq, id)` index.
+- **Purging** an asset, from the trash when its time is up or deleted for good, deletes its rows
+  (resources, keys, album entries, what an import applied) and records its tombstone in one
+  transaction, and queues its derived files and every original no resource needs any more. A job
+  removes them, checking again in a write transaction that no blob row came back for an original,
+  and an import checks that its original is still there in the transaction that uses it. A crash
+  leaves at most a queued removal, never a row without its file.
+- **Maintenance** is queued hourly at backlog priority: forgetting old commands and tombstones,
+  purging the trash and removing files.
 - **Timeline:** months by local capture date, an asset without one by when it arrived. It leaves out the trash,
   the archive and assets still missing their primary resource. A stack shows as its key photo, or its earliest shown
   asset when the key is left out. In the combined view a personal asset is left out while the shared library shows
