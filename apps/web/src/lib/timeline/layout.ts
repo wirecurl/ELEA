@@ -10,7 +10,10 @@ export interface Metrics {
 
 /** Tiles show at most this much wider or taller than square; the thumbnail is cropped to fit. */
 const MIN_ASPECT = 0.5
-const MAX_ASPECT = 3
+const MAX_ASPECT = 2.5
+
+/** The width over height of the tile of an asset with `aspectRatio`. */
+export const tileAspect = (aspectRatio: number) => Math.min(MAX_ASPECT, Math.max(MIN_ASPECT, aspectRatio))
 
 export function metricsFor(width: number): Metrics {
   if (width < 640) return { width, rowHeight: 128, gap: 2 }
@@ -43,37 +46,59 @@ export interface Row<A extends GridAsset = TimelineAsset> {
   height: number
 }
 
-const tileAspect = (asset: GridAsset) => Math.min(MAX_ASPECT, Math.max(MIN_ASPECT, asset.aspectRatio))
+/** A row of a justified layout: the index after its last tile, and its height. */
+export interface RowSpan {
+  end: number
+  height: number
+}
 
 /**
- * Lays the assets out in rows that fill the width at about the target height, keeping their order. The last row
- * keeps the target height instead of being stretched.
+ * Breaks tiles of the given aspect ratios into rows that fill the width at about the target height, keeping their
+ * order. A row breaks before or after the tile that makes it overflow, whichever leaves its height nearer the target,
+ * and is then scaled to the width. The last row keeps the target height instead of being stretched.
  */
-export function justify<A extends GridAsset>(assets: readonly A[], { width, rowHeight, gap }: Metrics): Row<A>[] {
-  const rows: Row<A>[] = []
-  let pending: A[] = []
-  let aspectSum = 0
-  const place = (height: number) => {
+export function justifiedRows(aspects: readonly number[], { width, rowHeight, gap }: Metrics): RowSpan[] {
+  const rows: RowSpan[] = []
+  let start = 0
+  let sum = 0
+  const fill = (end: number, total: number) => (width - (end - start - 1) * gap) / total
+  for (let index = 0; index < aspects.length; index += 1) {
+    const aspect = tileAspect(aspects[index] ?? 1)
+    sum += aspect
+    if (sum * rowHeight + (index - start) * gap < width) continue
+    const withIt = fill(index + 1, sum)
+    const without = index > start ? fill(index, sum - aspect) : Number.POSITIVE_INFINITY
+    // Nearer as a ratio: without / rowHeight < rowHeight / withIt.
+    if (without * withIt < rowHeight * rowHeight) {
+      rows.push({ end: index, height: without })
+      start = index
+      sum = aspect
+      if (aspect * rowHeight < width) continue
+    }
+    rows.push({ end: index + 1, height: fill(index + 1, sum) })
+    start = index + 1
+    sum = 0
+  }
+  if (start < aspects.length) rows.push({ end: aspects.length, height: rowHeight })
+  return rows
+}
+
+/** Lays the assets out in justified rows, keeping their order. */
+export function justify<A extends GridAsset>(assets: readonly A[], metrics: Metrics): Row<A>[] {
+  let start = 0
+  return justifiedRows(
+    assets.map((asset) => asset.aspectRatio),
+    metrics,
+  ).map(({ end, height }) => {
     let x = 0
-    const tiles = pending.map((asset) => {
-      const tile = { asset, x, width: tileAspect(asset) * height }
-      x += tile.width + gap
+    const tiles = assets.slice(start, end).map((asset) => {
+      const tile = { asset, x, width: tileAspect(asset.aspectRatio) * height }
+      x += tile.width + metrics.gap
       return tile
     })
-    rows.push({ tiles, height })
-  }
-  for (const asset of assets) {
-    pending.push(asset)
-    aspectSum += tileAspect(asset)
-    const gaps = (pending.length - 1) * gap
-    if (aspectSum * rowHeight + gaps >= width) {
-      place((width - gaps) / aspectSum)
-      pending = []
-      aspectSum = 0
-    }
-  }
-  if (pending.length > 0) place(rowHeight)
-  return rows
+    start = end
+    return { tiles, height }
+  })
 }
 
 /** A row of the grid, with the gap below it in `size`. */
