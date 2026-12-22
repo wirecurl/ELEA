@@ -180,7 +180,8 @@ export function TimelineGrid({
     const update = () => {
       setWidth(container.clientWidth)
       const top = container.getBoundingClientRect().top + window.scrollY
-      const toolbar = slots.header?.offsetHeight ?? 0
+      // Unrounded, like the grid's top: a header of 63.99 pixels would otherwise put the first heading under it.
+      const toolbar = slots.header?.getBoundingClientRect().height ?? 0
       setPlacement((previous) => (previous.top === top && previous.toolbar === toolbar ? previous : { top, toolbar }))
     }
     update()

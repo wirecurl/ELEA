@@ -163,10 +163,8 @@ describe('timeline', () => {
 
   it('stays at the top of the page when loaded months change the layout', async () => {
     // The header's height is known before the grid's place, which once moved the page by the difference.
-    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
-      this: HTMLElement,
-    ) {
-      return this.tagName === 'HEADER' ? 64 : 0
+    const height = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return new DOMRect(0, 0, 0, this.tagName === 'HEADER' ? 64 : 0)
     })
     const scroll = vi.spyOn(window, 'scrollTo')
     try {
@@ -185,6 +183,31 @@ describe('timeline', () => {
     } finally {
       height.mockRestore()
       scroll.mockRestore()
+    }
+  })
+
+  it('leaves the header without a month at the top of the page when its height has a fraction', async () => {
+    // Browsers round offsetHeight; the grid's top below a header of 63.5 pixels is not.
+    const rounded = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.tagName === 'HEADER' ? 64 : 0
+    })
+    const rects = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this.tagName === 'HEADER') return new DOMRect(0, 0, 0, 63.5)
+      // The grid: the element that lets the page pan vertically on touch.
+      return new DOMRect(0, this.classList.contains('touch-pan-y') ? 63.5 : 0, 0, 0)
+    })
+    try {
+      timelineApi()
+      renderApp('/')
+      await waitFor(() => expect(tile('e')).toBeTruthy())
+      window.dispatchEvent(new Event('scroll'))
+
+      expect(document.querySelector('[data-header-title]')).toBeNull()
+    } finally {
+      rounded.mockRestore()
+      rects.mockRestore()
     }
   })
 
