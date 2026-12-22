@@ -11,7 +11,10 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use elea_protocol::{AssetSummary, Command, CommandRequest, LibraryKind, Me, SharedLibraryInvitation, SyncPage};
+use elea_protocol::{
+    AssetSummary, Command, CommandRequest, LibraryKind, Me, NoticePage, NoticeSettings, SharedLibraryInvitation,
+    SyncPage,
+};
 use reqwest::header::{CONTENT_TYPE, COOKIE, ORIGIN, SET_COOKIE};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -251,6 +254,17 @@ impl TestServer {
     pub fn move_to(&self, user: &User, assets: &[Uuid], target: LibraryKind) {
         let body = json!({ "assetIds": assets, "target": target });
         assert_eq!(self.status(user, reqwest::Method::POST, "assets/move", Some(body)), 204);
+    }
+
+    /// The user's notices as the web app reads them.
+    pub fn notices(&self, user: &User) -> NoticePage {
+        serde_json::from_value(self.call(user, reqwest::Method::GET, "me/notices", None)).expect("notices")
+    }
+
+    /// Changes the user's notice settings as the web app does.
+    pub fn set_notice_settings(&self, user: &User, settings: NoticeSettings) {
+        let body = serde_json::to_value(settings).expect("json");
+        self.call(user, reqwest::Method::PUT, "me/notice-settings", Some(body));
     }
 
     /// The names of the user's signed-in devices.

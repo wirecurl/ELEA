@@ -176,6 +176,8 @@ private slots:
         QVERIFY(!assets.chronological());
         assets.setScope(Assets::Scope::Search);
         QVERIFY(!assets.chronological());
+        assets.setScope(Assets::Scope::Notice);
+        QVERIFY(assets.chronological());
     }
 };
 

@@ -21,7 +21,7 @@ class Assets : public QObject
     QML_ELEMENT
     Q_PROPERTY(PhotoLibrary *library READ library WRITE setLibrary NOTIFY libraryChanged)
     Q_PROPERTY(Scope scope READ scope WRITE setScope NOTIFY scopeChanged)
-    // The album, person, city or memory of the scope, or the query of a search.
+    // The album, person, city, memory or notice of the scope, or the query of a search.
     Q_PROPERTY(QString scopeId READ scopeId WRITE setScopeId NOTIFY scopeChanged)
     Q_PROPERTY(int count READ count NOTIFY reset)
     Q_PROPERTY(int videoCount READ videoCount NOTIFY reset)
@@ -29,7 +29,8 @@ class Assets : public QObject
     Q_PROPERTY(bool chronological READ chronological NOTIFY scopeChanged)
 
 public:
-    enum class Scope { Library, Favorites, Videos, RecentlyAdded, Archive, Trash, Album, Person, Place, Memory, Search };
+    // Notice: what one of the user's notices names that is still in the trash.
+    enum class Scope { Library, Favorites, Videos, RecentlyAdded, Archive, Trash, Album, Person, Place, Memory, Search, Notice };
     Q_ENUM(Scope)
 
     // Granularity of dates and sections.

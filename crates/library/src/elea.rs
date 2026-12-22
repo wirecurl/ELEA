@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use elea_protocol::{
     AppSignInStart, AppSignInStarted, Asset, CommandRequest, CommandResult, DeviceCodeExchange, DeviceCreate,
-    DeviceCreated, DevicePlatform, ErrorBody, Me, SyncPage,
+    DeviceCreated, DevicePlatform, ErrorBody, Me, NoticePage, NoticeSettings, NoticesSeen, SyncPage,
 };
 use reqwest::header::{AUTHORIZATION, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 pub(crate) mod browser;
 pub(crate) mod events;
+pub(crate) mod notices;
 #[cfg(test)]
 mod server_tests;
 pub(crate) mod sync;
@@ -143,6 +144,26 @@ impl Client {
 
     pub async fn command(&self, request: &CommandRequest) -> Result<CommandResult> {
         json(self.send(self.request(Method::POST, "commands").json(request)).await?).await
+    }
+
+    /// A page of the user's notices, newest first.
+    pub async fn notices(&self, offset: u32, limit: u32) -> Result<NoticePage> {
+        let query = [("offset", offset), ("limit", limit)];
+        json(self.send(self.request(Method::GET, "me/notices").query(&query)).await?).await
+    }
+
+    pub async fn mark_notices_seen(&self, ids: &[Uuid]) -> Result<()> {
+        let body = NoticesSeen { notice_ids: ids.to_vec() };
+        self.send(self.request(Method::POST, "me/notices/seen").json(&body)).await.map(drop)
+    }
+
+    pub async fn notice_settings(&self) -> Result<NoticeSettings> {
+        json(self.send(self.request(Method::GET, "me/notice-settings")).await?).await
+    }
+
+    /// Answers with the settings now in force.
+    pub async fn set_notice_settings(&self, settings: NoticeSettings) -> Result<NoticeSettings> {
+        json(self.send(self.request(Method::PUT, "me/notice-settings").json(&settings)).await?).await
     }
 
     pub async fn asset(&self, id: Uuid) -> Result<Asset> {

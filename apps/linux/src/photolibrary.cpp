@@ -6,6 +6,7 @@
 #include <QDesktopServices>
 #include <QGuiApplication>
 #include <QJSEngine>
+#include <QLocale>
 #include <QMediaFormat>
 #include <QPointer>
 #include <QSysInfo>
@@ -215,6 +216,7 @@ PhotoLibrary::PhotoLibrary(const QString &dataDirectory, const QString &cacheDir
     const QByteArray codecs = decodedCodecs();
     m_bridge->set_video_codecs(toRust(codecs));
     readQueue();
+    readNotices();
 }
 
 PhotoLibrary::~PhotoLibrary()
@@ -458,6 +460,31 @@ QVariantList PhotoLibrary::memories() const
     return result;
 }
 
+QVariantList PhotoLibrary::notices() const
+{
+    return m_notices;
+}
+
+int PhotoLibrary::unseenNotices() const
+{
+    return m_unseenNotices;
+}
+
+bool PhotoLibrary::noticeSettingsKnown() const
+{
+    return m_noticeSettingsKnown;
+}
+
+bool PhotoLibrary::trashNotices() const
+{
+    return m_trashNotices;
+}
+
+bool PhotoLibrary::savingNotices() const
+{
+    return m_noticeCalls > 0;
+}
+
 int PhotoLibrary::pendingChanges() const
 {
     return m_pendingChanges;
@@ -511,6 +538,75 @@ void PhotoLibrary::removeFromAlbum(const QString &albumId, const QList<qint64> &
 void PhotoLibrary::setDescription(qint64 key, const QString &description)
 {
     report(m_bridge->set_description(key, toRust(description.toUtf8())));
+}
+
+void PhotoLibrary::markNoticeSeen(const QString &id)
+{
+    saveNotices([this, id = id.toUtf8()] { return m_bridge->mark_notice_seen(toRust(id)); });
+}
+
+void PhotoLibrary::setTrashNotices(bool on)
+{
+    saveNotices([this, on] { return m_bridge->set_trash_notices(on); });
+}
+
+void PhotoLibrary::saveNotices(std::function<elea::bridge::Outcome()> call)
+{
+    if (m_noticeCalls++ == 0)
+        emit savingNoticesChanged();
+    m_pool.start([this, call = std::move(call)] {
+        auto outcome = call();
+        QMetaObject::invokeMethod(this, [this, outcome = std::move(outcome)] {
+            if (--m_noticeCalls == 0)
+                emit savingNoticesChanged();
+            report(outcome);
+            readNotices();
+        }, Qt::QueuedConnection);
+    });
+}
+
+void PhotoLibrary::readNotices()
+{
+    QVariantList notices;
+    int unseen = 0;
+    bool known = false;
+    bool trashed = false;
+    try {
+        const auto read = m_bridge->notices();
+        const QLocale locale;
+        const auto keys = [](const rust::Vec<std::int64_t> &keys) {
+            QVariantList list;
+            for (const std::int64_t key : keys)
+                list.append(qint64(key));
+            return list;
+        };
+        for (const auto &notice : read.entries) {
+            QStringList names;
+            for (const auto &name : notice.trashed_by)
+                names.append(toQString(name));
+            notices.append(QVariantMap{{u"id"_s, toQString(notice.id)},
+                                       {u"names"_s, locale.createSeparatedList(names)},
+                                       {u"people"_s, int(names.size())},
+                                       {u"updatedAt"_s, QDateTime::fromSecsSinceEpoch(notice.updated_at)},
+                                       {u"seen"_s, notice.seen},
+                                       {u"count"_s, notice.count},
+                                       {u"deleted"_s, notice.deleted},
+                                       {u"keys"_s, keys(notice.trashed)},
+                                       {u"previews"_s, keys(notice.previews)}});
+        }
+        unseen = int(read.unseen);
+        known = read.settings_known;
+        trashed = read.trashed;
+    } catch (const rust::Error &) {
+        // The store is unreadable; there are no notices to show until the next change.
+    }
+    if (notices == m_notices && unseen == m_unseenNotices && known == m_noticeSettingsKnown && trashed == m_trashNotices)
+        return;
+    m_notices = notices;
+    m_unseenNotices = unseen;
+    m_noticeSettingsKnown = known;
+    m_trashNotices = trashed;
+    emit noticesChanged();
 }
 
 void PhotoLibrary::report(const elea::bridge::Outcome &outcome)
@@ -679,6 +775,8 @@ void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind
     switch (kind) {
     case EventKind::Changed:
         emit changed();
+        // What the notices show of the trash follows the store.
+        readNotices();
         break;
     case EventKind::RefreshStarted:
         m_refreshing = true;
@@ -702,6 +800,9 @@ void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind
         break;
     case EventKind::ChangeFailed:
         emit changeFailed(toProblem(error), message);
+        break;
+    case EventKind::NoticesChanged:
+        readNotices();
         break;
     }
 }

@@ -504,3 +504,109 @@ fn shows_a_new_rendition_once_the_server_made_it() {
         assert_eq!(edited.version, version());
     }
 }
+
+/// `contributor`'s new photos, moved into the shared library.
+fn contributed(server: &TestServer, contributor: &User, seeds: std::ops::Range<u8>) -> Vec<Uuid> {
+    let ids: Vec<Uuid> = seeds.map(|seed| server.upload(contributor, seed)).collect();
+    server.move_to(contributor, &ids, LibraryKind::Shared);
+    ids
+}
+
+fn trash(server: &TestServer, user: &User, ids: &[Uuid]) {
+    assert_eq!(server.command(user, Command::Trash(AssetSelection { asset_ids: ids.to_vec() })), 200);
+}
+
+fn notices(library: &Library) -> crate::Notices {
+    library.notices().expect("notices")
+}
+
+fn ids_of(library: &Library, keys: &[i64]) -> HashSet<String> {
+    keys.iter().map(|&key| library.asset_id(key).expect("id")).collect()
+}
+
+#[test]
+fn tells_the_contributor_when_another_member_trashes_their_photos() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let bob = server.add_user("bob");
+    server.share(&anna, &[&bob]);
+    let annas = contributed(&server, &anna, 1..4);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 3);
+    wait_until(&events, || notices(&library).trashed == Some(true));
+    assert_eq!(notices(&library).entries, Vec::new());
+
+    trash(&server, &bob, &annas[..2]);
+
+    wait_until(&events, || notices(&library).unseen == 1);
+    let notice = notices(&library).entries.pop().expect("a notice");
+    assert_eq!(notice.trashed_by, ["BOB"]);
+    assert_eq!((notice.count, notice.deleted, notice.seen), (2, 0, false));
+    assert_eq!(ids_of(&library, &notice.trashed), set(&annas[..2]));
+    assert_eq!(ids_of(&library, &notice.previews), set(&annas[..2]));
+    let scope = Scope::Notice(notice.id.clone());
+    assert_eq!(shown(&library, &scope), set(&annas[..2]));
+    assert_eq!(shown(&library, &Scope::Notice(Uuid::now_v7().to_string())), HashSet::new(), "an unknown notice");
+
+    library.restore(&[key_of(&library, &scope, annas[0])]).expect("restore");
+    assert_eq!(shown(&library, &scope), set(&annas[1..2]), "restored at once");
+    assert_eq!(ids_of(&library, &notices(&library).entries[0].trashed), set(&annas[1..2]));
+    wait_until(&events, || server.notices(&anna).notices[0].asset_ids == annas[1..2]);
+
+    library.mark_notice_seen(&notice.id).expect("seen");
+    assert_eq!(notices(&library).unseen, 0);
+    assert!(notices(&library).entries[0].seen);
+    assert!(server.notices(&anna).notices[0].seen_at.is_some());
+
+    trash(&server, &bob, &annas[2..]);
+    wait_until(&events, || notices(&library).unseen == 1);
+    let both = notices(&library).entries;
+    assert_eq!(both.len(), 2, "a seen notice takes no more");
+    assert_eq!(ids_of(&library, &both[0].trashed), set(&annas[2..]));
+    assert_eq!(both[1].id, notice.id);
+}
+
+#[test]
+fn marking_a_notice_seen_needs_one_of_the_users_notices() {
+    let server = TestServer::start();
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, _events) = open(&paths(&directory), &MemorySecrets::default());
+    assert_eq!(library.notices().expect("notices"), crate::Notices::default());
+    assert_eq!(library.mark_notice_seen(&Uuid::now_v7().to_string()).expect_err("signed out").kind(), ErrorKind::Other);
+    assert!(matches!(library.set_trash_notices(false), Err(crate::Error::SignedOut)));
+
+    library.sign_in_elea(&server.url, "anna", PASSWORD, DEVICE).expect("sign in");
+    assert!(matches!(library.mark_notice_seen("not a notice"), Err(crate::Error::UnknownNotice)));
+    let refused = library.mark_notice_seen(&Uuid::now_v7().to_string()).expect_err("not hers");
+    assert_eq!(refused.kind(), ErrorKind::Other);
+    assert!(refused.to_string().contains("notice_not_found"), "{refused}");
+}
+
+#[test]
+fn turns_trash_notices_off_and_on_for_every_client_of_the_user() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let bob = server.add_user("bob");
+    server.share(&anna, &[&bob]);
+    let annas = contributed(&server, &anna, 1..4);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 3);
+    trash(&server, &bob, &annas[..1]);
+    wait_until(&events, || notices(&library).unseen == 1);
+
+    library.set_trash_notices(false).expect("off");
+
+    let off = notices(&library);
+    assert_eq!((off.trashed, off.unseen), (Some(false), 0), "off marks the open one seen");
+    assert!(server.notices(&anna).notices[0].seen_at.is_some());
+    trash(&server, &bob, &annas[1..2]);
+    settle(&events);
+    assert_eq!(notices(&library).entries.len(), 1, "nothing recorded while off");
+
+    server.set_notice_settings(&anna, elea_protocol::NoticeSettings { trashed: true });
+    wait_until(&events, || notices(&library).trashed == Some(true));
+    trash(&server, &bob, &annas[2..]);
+    wait_until(&events, || notices(&library).unseen == 1);
+    assert_eq!(ids_of(&library, &notices(&library).entries[0].trashed), set(&annas[2..]));
+
+    library.sign_out().expect("sign out");
+    assert_eq!(notices(&library), crate::Notices::default());
+}

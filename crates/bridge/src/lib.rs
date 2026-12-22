@@ -80,6 +80,7 @@ mod ffi {
         Place,
         Memory,
         Search,
+        Notice,
     }
 
     /// `cover` is -1 when the cover is not in the library; `start` and `end` are meaningful only
@@ -130,11 +131,36 @@ mod ffi {
         cover: i64,
     }
 
-    /// `id` names the album, person, city or memory, or holds the query of a search; it is ignored
-    /// for the other kinds.
+    /// `id` names the album, person, city, memory or notice, or holds the query of a search; it is ignored for the
+    /// other kinds.
     struct Scope {
         kind: ScopeKind,
         id: String,
+    }
+
+    /// Other members put assets the user contributed to the shared library in the trash.
+    struct Notice {
+        id: String,
+        /// The names of who did, the latest first.
+        trashed_by: Vec<String>,
+        /// Seconds since 1970.
+        updated_at: i64,
+        seen: bool,
+        count: u32,
+        /// How many were deleted for good since.
+        deleted: u32,
+        /// Keys of those the library shows in the trash.
+        trashed: Vec<i64>,
+        /// Keys of the latest few of them.
+        previews: Vec<i64>,
+    }
+
+    /// `trashed` is meaningful only when `settings_known`.
+    struct Notices {
+        entries: Vec<Notice>,
+        unseen: u32,
+        settings_known: bool,
+        trashed: bool,
     }
 
     enum ImageSize {
@@ -240,6 +266,7 @@ mod ffi {
         AccountChanged,
         QueueChanged,
         ChangeFailed,
+        NoticesChanged,
     }
 
     unsafe extern "C++" {
@@ -309,6 +336,12 @@ mod ffi {
         /// Blocks on the network and the disk.
         fn export_original(self: &Library, key: i64, directory: &str) -> ExportResult;
         fn queue(self: &Library) -> Result<Queue>;
+        /// Empty on Immich and until the first refresh reached an Elea server.
+        fn notices(self: &Library) -> Result<Notices>;
+        /// Blocks on the network.
+        fn mark_notice_seen(self: &Library, id: &str) -> Outcome;
+        /// Blocks on the network.
+        fn set_trash_notices(self: &Library, on: bool) -> Outcome;
         // The changes apply to the local library at once and reach the server in the background;
         // the outcome says whether the change was queued.
         fn set_favorite(self: &Library, keys: &[i64], favorite: bool) -> Outcome;
@@ -354,6 +387,7 @@ fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -
             elea_library::Event::ChangeFailed(kind, message) => {
                 (ffi::EventKind::ChangeFailed, error_kind(*kind), message.as_str())
             }
+            elea_library::Event::NoticesChanged => (ffi::EventKind::NoticesChanged, ffi::ErrorKind::None, ""),
         };
         sink.deliver(kind, error, message);
     });
@@ -560,6 +594,37 @@ impl Library {
         Ok(ffi::Queue { pending: queue.pending, held_up, message })
     }
 
+    fn notices(&self) -> elea_library::Result<ffi::Notices> {
+        let notices = self.0.notices()?;
+        Ok(ffi::Notices {
+            entries: notices
+                .entries
+                .into_iter()
+                .map(|notice| ffi::Notice {
+                    id: notice.id,
+                    trashed_by: notice.trashed_by,
+                    updated_at: notice.updated_at,
+                    seen: notice.seen,
+                    count: notice.count,
+                    deleted: notice.deleted,
+                    trashed: notice.trashed,
+                    previews: notice.previews,
+                })
+                .collect(),
+            unseen: notices.unseen,
+            settings_known: notices.trashed.is_some(),
+            trashed: notices.trashed.unwrap_or_default(),
+        })
+    }
+
+    fn mark_notice_seen(&self, id: &str) -> ffi::Outcome {
+        outcome(self.0.mark_notice_seen(id))
+    }
+
+    fn set_trash_notices(&self, on: bool) -> ffi::Outcome {
+        outcome(self.0.set_trash_notices(on))
+    }
+
     fn set_favorite(&self, keys: &[i64], favorite: bool) -> ffi::Outcome {
         outcome(self.0.set_favorite(keys, favorite))
     }
@@ -650,6 +715,7 @@ impl From<&ffi::Scope> for elea_library::Scope {
             ffi::ScopeKind::Place => Self::Place(scope.id.clone()),
             ffi::ScopeKind::Memory => Self::Memory(scope.id.clone()),
             ffi::ScopeKind::Search => Self::Search(scope.id.clone()),
+            ffi::ScopeKind::Notice => Self::Notice(scope.id.clone()),
             _ => Self::Library,
         }
     }

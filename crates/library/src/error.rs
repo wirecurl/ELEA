@@ -17,6 +17,8 @@ pub enum Error {
     Keyring(String),
     #[error("the asset is not in the library")]
     UnknownAsset,
+    #[error("the notice is not there any more")]
+    UnknownNotice,
     #[error("the user has no profile picture")]
     NoPicture,
     #[error("the server does not offer this")]

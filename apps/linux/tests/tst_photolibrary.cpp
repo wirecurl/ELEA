@@ -90,6 +90,28 @@ private slots:
         QVERIFY(!library.signedIn());
     }
 
+    void hasNoNoticesSignedOutAndSaysWhyNoneCanBeChanged()
+    {
+        QTemporaryDir directory;
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        QSignalSpy saving(&library, &PhotoLibrary::savingNoticesChanged);
+        QSignalSpy failed(&library, &PhotoLibrary::changeFailed);
+        QSignalSpy changed(&library, &PhotoLibrary::noticesChanged);
+        QCOMPARE(library.notices(), QVariantList());
+        QCOMPARE(library.unseenNotices(), 0);
+        QVERIFY(!library.noticeSettingsKnown());
+
+        library.markNoticeSeen(u"01a29d1d-c1f0-77f3-921e-35c81bc51624"_s);
+        library.setTrashNotices(false);
+        QVERIFY(library.savingNotices());
+        QTRY_COMPARE(failed.count(), 2);
+        QVERIFY(!library.savingNotices());
+        QCOMPARE(saving.count(), 2);
+        QVERIFY(failed.first().last().toString().contains(u"signed in"_s));
+        QCOMPARE(changed.count(), 0);
+        QVERIFY(!library.noticeSettingsKnown());
+    }
+
     void describesEveryProblem()
     {
         const QMetaEnum problems = QMetaEnum::fromType<PhotoLibrary::Problem>();

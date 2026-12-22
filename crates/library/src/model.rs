@@ -44,6 +44,8 @@ pub enum Scope {
     Memory(String),
     /// What the server's search found for a query, best match first.
     Search(String),
+    /// The assets one of the user's notices names that are still in the trash.
+    Notice(String),
 }
 
 /// Which of the user's libraries timelines show, on a server with a shared library.
@@ -141,6 +143,37 @@ pub struct MemorySummary {
     /// Assets of the memory that are in the library.
     pub count: u32,
     pub cover: Option<i64>,
+}
+
+/// Other members put assets the user contributed to the shared library in the trash. While the user has not seen a
+/// notice, further assets put in the trash join it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub id: String,
+    /// The names of who put the assets in the trash, the latest first.
+    pub trashed_by: Vec<String>,
+    /// When an asset last joined it, as seconds since 1970.
+    pub updated_at: i64,
+    pub seen: bool,
+    /// How many assets it names.
+    pub count: u32,
+    /// How many of them were deleted for good since.
+    pub deleted: u32,
+    /// Keys of those the library shows in the trash.
+    pub trashed: Vec<i64>,
+    /// Keys of the latest few of them, to show.
+    pub previews: Vec<i64>,
+}
+
+/// The notices of an Elea account, as the server last sent them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Notices {
+    /// The newest first.
+    pub entries: Vec<Notice>,
+    /// How many are not seen.
+    pub unseen: u32,
+    /// Whether the user is told when others put their assets in the trash; `None` until the server said.
+    pub trashed: Option<bool>,
 }
 
 /// Changes on their way to the server.

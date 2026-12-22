@@ -69,6 +69,17 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(int pendingChanges READ pendingChanges NOTIFY queueChanged)
     // What holds them up; None while nothing does.
     Q_PROPERTY(Problem queueProblem READ queueProblem NOTIFY queueChanged)
+    // What others put in the trash of what the user added to the shared library, the newest first:
+    // [{id, names, people, updatedAt, seen, count, deleted, keys, previews}]. names lists who did, people counts them;
+    // keys are the assets the library shows in the trash, previews the latest few of them. Empty on Immich.
+    Q_PROPERTY(QVariantList notices READ notices NOTIFY noticesChanged)
+    Q_PROPERTY(int unseenNotices READ unseenNotices NOTIFY noticesChanged)
+    // Whether the server said if the user gets notices; until then trashNotices means nothing.
+    Q_PROPERTY(bool noticeSettingsKnown READ noticeSettingsKnown NOTIFY noticesChanged)
+    // The user is told when others put their photos in the trash, on every client.
+    Q_PROPERTY(bool trashNotices READ trashNotices NOTIFY noticesChanged)
+    // A notice is being marked seen, or the setting changed, on the server.
+    Q_PROPERTY(bool savingNotices READ savingNotices NOTIFY savingNoticesChanged)
 
 public:
     enum class Problem {
@@ -137,6 +148,11 @@ public:
     QVariantList memories() const;
     int pendingChanges() const;
     Problem queueProblem() const;
+    QVariantList notices() const;
+    int unseenNotices() const;
+    bool noticeSettingsKnown() const;
+    bool trashNotices() const;
+    bool savingNotices() const;
 
     // Checks the server and the key in the background; ends in accountChanged or signInFailed.
     Q_INVOKABLE void signIn(const QString &server, const QString &apiKey, bool readOnly);
@@ -171,6 +187,9 @@ public:
     Q_INVOKABLE void addToAlbum(const QString &albumId, const QList<qint64> &keys);
     Q_INVOKABLE void removeFromAlbum(const QString &albumId, const QList<qint64> &keys);
     Q_INVOKABLE void setDescription(qint64 key, const QString &description);
+    // On the server, in the background; a failure ends in changeFailed.
+    Q_INVOKABLE void markNoticeSeen(const QString &id);
+    Q_INVOKABLE void setTrashNotices(bool on);
 
 signals:
     // The local library changed; timelines and lists read it again.
@@ -187,6 +206,8 @@ signals:
     void queueChanged();
     // A change was refused, or undone because the server rejected it: why, and the details.
     void changeFailed(PhotoLibrary::Problem problem, const QString &details);
+    void noticesChanged();
+    void savingNoticesChanged();
 
 private:
     class Events;
@@ -198,6 +219,9 @@ private:
     void setAccount(const elea::bridge::Account &account);
     void setProblem(Problem problem, const QString &details);
     void readQueue();
+    void readNotices();
+    // Runs a call about notices on the workers, then reads them again.
+    void saveNotices(std::function<elea::bridge::Outcome()> call);
     void report(const elea::bridge::Outcome &outcome);
     void startSignIn(std::function<elea::bridge::SignInResult()> call);
     void setBrowserPage(const QUrl &page);
@@ -213,6 +237,11 @@ private:
     QString m_problemDetails;
     int m_pendingChanges = 0;
     Problem m_queueProblem = Problem::None;
+    QVariantList m_notices;
+    int m_unseenNotices = 0;
+    bool m_noticeSettingsKnown = false;
+    bool m_trashNotices = false;
+    int m_noticeCalls = 0;
     // Destroyed before the bridge, so no work outlives it.
     QThreadPool m_pool;
 };

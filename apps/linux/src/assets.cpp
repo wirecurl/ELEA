@@ -76,6 +76,10 @@ void Assets::setLibrary(PhotoLibrary *library)
     m_loader.reset();
     if (m_library) {
         connect(m_library, &PhotoLibrary::changed, this, &Assets::reload);
+        connect(m_library, &PhotoLibrary::noticesChanged, this, [this] {
+            if (m_scope == Scope::Notice)
+                reload();
+        });
         const elea::bridge::Library *bridge = &m_library->bridge();
         m_loader = std::make_unique<ThumbnailLoader>(
             [bridge](qint64 asset, ThumbnailSize size) {
@@ -156,7 +160,7 @@ void Assets::reload()
     }
     const elea::bridge::Scope scope = bridgeScope();
     const bool named = m_scope == Scope::Album || m_scope == Scope::Person || m_scope == Scope::Place
-        || m_scope == Scope::Memory || m_scope == Scope::Search;
+        || m_scope == Scope::Memory || m_scope == Scope::Search || m_scope == Scope::Notice;
     if (named && m_scopeId.isEmpty()) {
         setRows({});
         return;
@@ -436,6 +440,6 @@ elea::bridge::Scope Assets::bridgeScope() const
     static constexpr std::array kKinds{ScopeKind::Library, ScopeKind::Favorites, ScopeKind::Videos,
                                        ScopeKind::RecentlyAdded, ScopeKind::Archive, ScopeKind::Trash,
                                        ScopeKind::Album, ScopeKind::Person, ScopeKind::Place, ScopeKind::Memory,
-                                       ScopeKind::Search};
+                                       ScopeKind::Search, ScopeKind::Notice};
     return {kKinds[size_t(m_scope)], rust::String(m_scopeId.toStdString())};
 }

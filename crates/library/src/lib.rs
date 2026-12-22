@@ -25,6 +25,7 @@ use std::time::Duration;
 use elea_immich::{Access, ApiKey, BucketFilter, MediaSize};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
+use uuid::Uuid;
 
 pub use account::Secrets;
 #[cfg(target_os = "linux")]
@@ -33,8 +34,8 @@ pub use elea::browser::BrowserPages;
 pub use elea_immich::AssetDetails;
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
-    Account, AlbumSummary, AssetOrigin, AssetRow, Image, ImageSize, LibraryFilter, MemoryKind, MemorySummary,
-    PersonSummary, PlaceSummary, Queue, Rendition, Scope, ServerKind, flags,
+    Account, AlbumSummary, AssetOrigin, AssetRow, Image, ImageSize, LibraryFilter, MemoryKind, MemorySummary, Notice,
+    Notices, PersonSummary, PlaceSummary, Queue, Rendition, Scope, ServerKind, flags,
 };
 
 use account::AccountFile;
@@ -81,6 +82,8 @@ pub enum Event {
     QueueChanged,
     /// The server rejected a change and the library undid it: why, and the details.
     ChangeFailed(ErrorKind, String),
+    /// The notices or their settings changed; see [`Library::notices`].
+    NoticesChanged,
 }
 
 /// Receives [`Event`]s on one of the library's threads.
@@ -122,6 +125,15 @@ struct Inner {
     browser_sign_in: Mutex<Option<Arc<Notify>>>,
     /// Why the oldest change could not be sent yet.
     held_up: Mutex<Option<(ErrorKind, String)>>,
+    notices: Mutex<HeldNotices>,
+}
+
+/// The notices of the Elea account, once fetched.
+#[derive(Debug, Default)]
+struct HeldNotices {
+    current: Option<elea::notices::Notices>,
+    /// Moves on with each change the user makes, so notices read before it cannot undo it.
+    epoch: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -163,6 +175,7 @@ impl Library {
             wake: Arc::new(Notify::new()),
             browser_sign_in: Mutex::new(None),
             held_up: Mutex::new(None),
+            notices: Mutex::new(HeldNotices::default()),
         };
         let inner = Arc::new(inner);
         start_sending(&inner);
@@ -267,6 +280,7 @@ impl Library {
         file.save(&account_path(&self.inner.paths))?;
         let account = file.account();
         *self.inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session);
+        forget_notices(&self.inner);
         (self.inner.events)(Event::AccountChanged);
         (self.inner.events)(Event::QueueChanged);
         follow(&self.inner);
@@ -298,6 +312,7 @@ impl Library {
         self.inner.media.clear()?;
         *lock(&self.inner.held_up) = None;
         *lock(&self.inner.filter) = LibraryFilter::All;
+        forget_notices(&self.inner);
         (self.inner.events)(Event::AccountChanged);
         (self.inner.events)(Event::Changed);
         (self.inner.events)(Event::QueueChanged);
@@ -336,9 +351,76 @@ impl Library {
         });
     }
 
-    /// The assets of `scope` in display order, from the libraries [`Library::set_library_filter`] chose.
+    /// The assets of `scope` in display order, from the libraries [`Library::set_library_filter`] chose; a notice's
+    /// from either.
     pub fn timeline(&self, scope: &Scope) -> Result<Vec<AssetRow>> {
+        if let Scope::Notice(id) = scope {
+            let ids = lock(&self.inner.notices)
+                .current
+                .as_ref()
+                .and_then(|held| held.entries.iter().find(|notice| notice.id.to_string() == *id))
+                .map(|notice| notice.asset_ids.clone())
+                .unwrap_or_default();
+            return self.inner.store.trashed_among(&ids);
+        }
         self.inner.store.timeline(scope, *lock(&self.inner.filter), jiff::Timestamp::now().as_second())
+    }
+
+    /// The notices of an Elea account as the server last sent them, with the assets of each the library holds in the
+    /// trash; none on Immich, which has no notices, and none until the first refresh reached the server.
+    pub fn notices(&self) -> Result<Notices> {
+        let Some(held) = lock(&self.inner.notices).current.clone() else { return Ok(Notices::default()) };
+        let entries = held
+            .entries
+            .into_iter()
+            .map(|notice| {
+                Ok(Notice {
+                    id: notice.id.to_string(),
+                    trashed: self.inner.store.trashed_keys(&notice.asset_ids)?,
+                    previews: self.inner.store.trashed_keys(&notice.previews)?,
+                    trashed_by: notice.trashed_by,
+                    updated_at: notice.updated_at,
+                    seen: notice.seen,
+                    count: notice.count,
+                    deleted: notice.deleted,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let unseen = entries.iter().filter(|notice| !notice.seen).count();
+        Ok(Notices { unseen: u32::try_from(unseen).unwrap_or(u32::MAX), entries, trashed: Some(held.trashed) })
+    }
+
+    /// Marks a notice as seen on the server. Blocks; call it from a worker thread.
+    pub fn mark_notice_seen(&self, id: &str) -> Result<()> {
+        let Backend::Elea(client) = self.backend()? else { return Err(Error::Unsupported) };
+        let id = Uuid::parse_str(id).map_err(|_| Error::UnknownNotice)?;
+        let marked = self.inner.runtime.block_on(client.mark_notices_seen(&[id]));
+        self.inner.noting(marked)?;
+        let mut held = lock(&self.inner.notices);
+        held.epoch += 1;
+        if let Some(notice) =
+            held.current.as_mut().and_then(|held| held.entries.iter_mut().find(|notice| notice.id == id))
+        {
+            notice.seen = true;
+        }
+        drop(held);
+        (self.inner.events)(Event::NoticesChanged);
+        Ok(())
+    }
+
+    /// Turns the notices about trashed assets on or off for every client of the user. Off marks the open ones seen;
+    /// on tells of what happens from then on. Blocks; call it from a worker thread.
+    pub fn set_trash_notices(&self, on: bool) -> Result<()> {
+        let session = self.inner.live_session().ok_or(Error::SignedOut)?;
+        let Backend::Elea(client) = &session.backend else { return Err(Error::Unsupported) };
+        let fetched = self.inner.runtime.block_on(async {
+            client.set_notice_settings(elea_protocol::NoticeSettings { trashed: on }).await?;
+            let epoch = advance_notices(&self.inner);
+            Ok::<_, elea::Error>((epoch, elea::notices::fetch(client).await?))
+        });
+        let (epoch, notices) = self.inner.noting(fetched)?;
+        keep_notices(&self.inner, &session.file.secret_name(), epoch, notices);
+        Ok(())
     }
 
     #[must_use]
@@ -712,7 +794,12 @@ fn refresh(inner: &Arc<Inner>) {
                 async {
                     let me = client.me().await?;
                     update_account(&inner, &account, |file| file.update_elea(me))?;
-                    elea::sync::run(client, &inner.store, elea::sync::PAGE_ROWS).await
+                    // Read before the sync and kept after it, so the store already shows what they name in the trash.
+                    let epoch = lock(&inner.notices).epoch;
+                    let notices = elea::notices::fetch(client).await?;
+                    elea::sync::run(client, &inner.store, elea::sync::PAGE_ROWS).await?;
+                    keep_notices(&inner, &account, epoch, notices);
+                    Ok(())
                 }
                 .await
             }
@@ -932,6 +1019,38 @@ fn update_account(inner: &Inner, account: &str, update: impl FnOnce(&mut Account
     drop(session);
     (inner.events)(Event::AccountChanged);
     Ok(())
+}
+
+/// Holds the notices fetched for `account` since `epoch`, unless the user changed them since, or another account or
+/// none is signed in by now.
+fn keep_notices(inner: &Inner, account: &str, epoch: u64, notices: elea::notices::Notices) {
+    // Taken before the session, as signing out takes the session before it forgets the notices.
+    let mut held = lock(&inner.notices);
+    if held.epoch != epoch
+        || inner.session().is_none_or(|session| session.file.secret_name() != account)
+        || held.current.as_ref() == Some(&notices)
+    {
+        return;
+    }
+    held.current = Some(notices);
+    drop(held);
+    (inner.events)(Event::NoticesChanged);
+}
+
+/// Starts a new epoch of the notices and returns it.
+fn advance_notices(inner: &Inner) -> u64 {
+    let mut held = lock(&inner.notices);
+    held.epoch += 1;
+    held.epoch
+}
+
+fn forget_notices(inner: &Inner) {
+    let mut held = lock(&inner.notices);
+    held.epoch += 1;
+    if held.current.take().is_some() {
+        drop(held);
+        (inner.events)(Event::NoticesChanged);
+    }
 }
 
 fn account_path(paths: &Paths) -> PathBuf {

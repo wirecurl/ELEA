@@ -17,6 +17,11 @@ use crate::model::{
 
 mod mirror;
 
+/// What [`asset_row`] reads of asset `a`.
+const COLUMNS: &str = "a.key, a.taken_at + a.utc_offset, a.ratio, a.color, a.is_favorite, a.is_video,
+    a.live_video_id IS NOT NULL, a.visibility = 'archive', a.is_trashed, a.duration_ms, a.thumbhash";
+const BY_TIME: &str = "ORDER BY a.taken_at + a.utc_offset DESC, a.key DESC";
+
 /// Schema changes in order; the index of each entry plus one is the version it produces.
 const MIGRATIONS: &[&str] = &[
     r"
@@ -445,10 +450,7 @@ impl Store {
     /// The assets of a scope in display order, newest first, from the libraries the filter lets through. Albums show
     /// all their assets.
     pub fn timeline(&self, scope: &Scope, filter: LibraryFilter, now: i64) -> Result<Vec<AssetRow>> {
-        const COLUMNS: &str = "a.key, a.taken_at + a.utc_offset, a.ratio, a.color, a.is_favorite, a.is_video,
-            a.live_video_id IS NOT NULL, a.visibility = 'archive', a.is_trashed, a.duration_ms, a.thumbhash";
         const VISIBLE: &str = "a.visibility = 'timeline' AND a.is_trashed = 0";
-        const BY_TIME: &str = "ORDER BY a.taken_at + a.utc_offset DESC, a.key DESC";
         let shown = filter.clause(true);
         let libraries = filter.clause(false);
         let recent_since = now - 30 * 24 * 3600;
@@ -513,32 +515,37 @@ impl Store {
                 ),
                 Some(query.clone()),
             ),
+            // Notices are not stored; the library asks for their assets with `trashed_among`.
+            Scope::Notice(_) => return Ok(Vec::new()),
         };
         let connection = lock(&self.reader);
         let mut statement = connection.prepare_cached(&sql)?;
-        let map = |row: &rusqlite::Row<'_>| -> rusqlite::Result<AssetRow> {
-            let flag = |index: usize, bit: u32| -> rusqlite::Result<u32> {
-                Ok(if row.get::<_, bool>(index)? { bit } else { 0 })
-            };
-            Ok(AssetRow {
-                key: row.get(0)?,
-                local_time: row.get(1)?,
-                ratio: row.get(2)?,
-                color: row.get(3)?,
-                flags: flag(4, flags::FAVORITE)?
-                    | flag(5, flags::VIDEO)?
-                    | flag(6, flags::LIVE_PHOTO)?
-                    | flag(7, flags::ARCHIVED)?
-                    | flag(8, flags::TRASHED)?,
-                duration_ms: row.get::<_, Option<u32>>(9)?.unwrap_or(0),
-                version: rendition_version(row.get_ref(10)?.as_str_or_null()?),
-            })
-        };
         let rows = match parameter {
-            Some(parameter) => statement.query_map([parameter], map)?.collect::<rusqlite::Result<Vec<_>>>()?,
-            None => statement.query_map([], map)?.collect::<rusqlite::Result<Vec<_>>>()?,
+            Some(parameter) => statement.query_map([parameter], asset_row)?.collect::<rusqlite::Result<Vec<_>>>()?,
+            None => statement.query_map([], asset_row)?.collect::<rusqlite::Result<Vec<_>>>()?,
         };
         Ok(rows)
+    }
+
+    /// The assets among `ids` that are in the trash, as the trash shows them.
+    pub fn trashed_among(&self, ids: &[String]) -> Result<Vec<AssetRow>> {
+        let connection = lock(&self.reader);
+        let mut statement = connection.prepare_cached(&format!(
+            "SELECT {COLUMNS} FROM assets a WHERE a.is_trashed = 1 AND a.id IN (SELECT value FROM json_each(?1))
+             {BY_TIME}"
+        ))?;
+        let rows = statement.query_map([json_list(ids)], asset_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// The keys of the assets among `ids` that are in the trash, in the order of `ids`.
+    pub fn trashed_keys(&self, ids: &[String]) -> Result<Vec<i64>> {
+        let connection = lock(&self.reader);
+        let mut statement = connection.prepare_cached(
+            "SELECT a.key FROM json_each(?1) i JOIN assets a ON a.id = i.value WHERE a.is_trashed = 1 ORDER BY i.key",
+        )?;
+        let keys = statement.query_map([json_list(ids)], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+        Ok(keys)
     }
 
     pub fn asset_id(&self, key: i64) -> Result<Option<String>> {
@@ -690,6 +697,30 @@ impl Store {
             .optional()?
             .flatten())
     }
+}
+
+/// A row as [`COLUMNS`] reads it.
+fn asset_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AssetRow> {
+    let flag =
+        |index: usize, bit: u32| -> rusqlite::Result<u32> { Ok(if row.get::<_, bool>(index)? { bit } else { 0 }) };
+    Ok(AssetRow {
+        key: row.get(0)?,
+        local_time: row.get(1)?,
+        ratio: row.get(2)?,
+        color: row.get(3)?,
+        flags: flag(4, flags::FAVORITE)?
+            | flag(5, flags::VIDEO)?
+            | flag(6, flags::LIVE_PHOTO)?
+            | flag(7, flags::ARCHIVED)?
+            | flag(8, flags::TRASHED)?,
+        duration_ms: row.get::<_, Option<u32>>(9)?.unwrap_or(0),
+        version: rendition_version(row.get_ref(10)?.as_str_or_null()?),
+    })
+}
+
+/// Ids as a JSON array, for `json_each`.
+fn json_list(ids: &[String]) -> String {
+    serde_json::Value::from(ids).to_string()
 }
 
 fn lock(connection: &Mutex<Connection>) -> std::sync::MutexGuard<'_, Connection> {
@@ -1001,6 +1032,34 @@ mod tests {
         assert_eq!(video.duration_ms, 7189);
         let archived = store.timeline(&Scope::Archive, LibraryFilter::All, 0).expect("archive")[0];
         assert_eq!(archived.flags & flags::ARCHIVED, flags::ARCHIVED);
+    }
+
+    #[test]
+    fn finds_the_trashed_among_given_assets() {
+        let (_directory, store) = store();
+        let mut assets: Vec<TimelineAsset> = ["older", "newer", "kept"]
+            .iter()
+            .zip(["2026-01-01T10:00:00Z", "2026-01-02T10:00:00Z", "2026-01-03T10:00:00Z"])
+            .map(|(id, taken)| asset(id, taken))
+            .collect();
+        assets[0].is_trashed = true;
+        assets[1].is_trashed = true;
+        store.apply(&Snapshot { assets, ..Snapshot::default() }, 0).expect("apply");
+        let named = |ids: &[&str]| ids.iter().map(|&id| id.to_owned()).collect::<Vec<_>>();
+        let id = |key: i64| store.asset_id(key).expect("id").expect("known");
+
+        let rows = store.trashed_among(&named(&["older", "kept", "missing", "newer"])).expect("rows");
+        assert_eq!(
+            rows.iter().map(|row| id(row.key)).collect::<Vec<_>>(),
+            ["newer", "older"],
+            "as the trash shows them"
+        );
+        assert_eq!(rows[0].flags & flags::TRASHED, flags::TRASHED);
+        let keys = store.trashed_keys(&named(&["older", "kept", "missing", "newer"])).expect("keys");
+        assert_eq!(keys.into_iter().map(id).collect::<Vec<_>>(), ["older", "newer"], "in the order asked for");
+        assert_eq!(store.trashed_among(&[]).expect("none"), Vec::new());
+        assert_eq!(store.trashed_keys(&named(&["it's \"quoted\""])).expect("none"), Vec::<i64>::new());
+        assert_eq!(store.timeline(&Scope::Notice("n".to_owned()), LibraryFilter::All, 0).expect("none"), Vec::new());
     }
 
     #[test]
