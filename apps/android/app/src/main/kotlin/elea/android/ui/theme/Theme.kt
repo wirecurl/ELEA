@@ -5,44 +5,125 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
+/** Roles of the web app's design that Material has none for. */
+@Immutable
+data class EleaColors(
+    /** Tints the bars of a page, frosted over what scrolls beneath. */
+    val frosted: Color,
+    /** Tints what floats over the photos, such as the tab bar. */
+    val glass: Color,
+    val glassBorder: Color,
+)
+
 // The colours of the web app: neutral greys without a hue, so the ground never tints the photos, and blue as the
-// one accent.
+// one accent. Every role is set, since Material's own defaults are tinted.
 private val Light =
     lightColorScheme(
         primary = Color(0xFF1F6DB9),
         onPrimary = Color(0xFFFCFCFC),
+        primaryContainer = Color(0xFFE9E9E9),
+        onPrimaryContainer = Color(0xFF161616),
+        inversePrimary = Color(0xFF6AA9ED),
+        secondary = Color(0xFF5D5D5D),
+        onSecondary = Color(0xFFFCFCFC),
+        secondaryContainer = Color(0xFFE9E9E9),
+        onSecondaryContainer = Color(0xFF161616),
+        tertiary = Color(0xFF5D5D5D),
+        onTertiary = Color(0xFFFCFCFC),
+        tertiaryContainer = Color(0xFFE9E9E9),
+        onTertiaryContainer = Color(0xFF161616),
         background = Color(0xFFF7F7F7),
         onBackground = Color(0xFF161616),
         surface = Color(0xFFF7F7F7),
         onSurface = Color(0xFF161616),
-        surfaceContainer = Color(0xFFFFFFFF),
-        surfaceContainerHigh = Color(0xFFE9E9E9),
+        surfaceVariant = Color(0xFFEBEBEB),
         onSurfaceVariant = Color(0xFF5D5D5D),
+        surfaceTint = Color.Transparent,
+        inverseSurface = Color(0xFF161616),
+        inverseOnSurface = Color(0xFFF7F7F7),
+        surfaceBright = Color(0xFFFFFFFF),
+        surfaceDim = Color(0xFFEBEBEB),
+        surfaceContainerLowest = Color(0xFFFFFFFF),
+        surfaceContainerLow = Color(0xFFFFFFFF),
+        surfaceContainer = Color(0xFFFFFFFF),
+        surfaceContainerHigh = Color(0xFFFFFFFF),
+        surfaceContainerHighest = Color(0xFFE9E9E9),
+        outline = Color(0xFF8A8A8A),
         outlineVariant = Color(0xFFDEDEDE),
         error = Color(0xFFD02C2A),
+        onError = Color(0xFFFCFCFC),
+        errorContainer = Color(0xFFFCE4E3),
+        onErrorContainer = Color(0xFF7A1312),
     )
 
 private val Dark =
     darkColorScheme(
         primary = Color(0xFF6AA9ED),
         onPrimary = Color(0xFF0D0D0D),
+        primaryContainer = Color(0xFF262626),
+        onPrimaryContainer = Color(0xFFF2F2F2),
+        inversePrimary = Color(0xFF1F6DB9),
+        secondary = Color(0xFF9E9E9E),
+        onSecondary = Color(0xFF0D0D0D),
+        secondaryContainer = Color(0xFF262626),
+        onSecondaryContainer = Color(0xFFF2F2F2),
+        tertiary = Color(0xFF9E9E9E),
+        onTertiary = Color(0xFF0D0D0D),
+        tertiaryContainer = Color(0xFF262626),
+        onTertiaryContainer = Color(0xFFF2F2F2),
         background = Color(0xFF0C0C0C),
         onBackground = Color(0xFFF2F2F2),
         surface = Color(0xFF0C0C0C),
         onSurface = Color(0xFFF2F2F2),
-        surfaceContainer = Color(0xFF161616),
-        surfaceContainerHigh = Color(0xFF242424),
+        surfaceVariant = Color(0xFF1F1F1F),
         onSurfaceVariant = Color(0xFF9E9E9E),
+        surfaceTint = Color.Transparent,
+        inverseSurface = Color(0xFFF2F2F2),
+        inverseOnSurface = Color(0xFF161616),
+        surfaceBright = Color(0xFF262626),
+        surfaceDim = Color(0xFF0C0C0C),
+        surfaceContainerLowest = Color(0xFF0C0C0C),
+        surfaceContainerLow = Color(0xFF161616),
+        surfaceContainer = Color(0xFF161616),
+        surfaceContainerHigh = Color(0xFF1B1B1B),
+        surfaceContainerHighest = Color(0xFF242424),
+        outline = Color(0xFF6C6C6C),
         outlineVariant = Color(0x1AFFFFFF),
         error = Color(0xFFFA686A),
+        onError = Color(0xFF0D0D0D),
+        errorContainer = Color(0xFF3B1212),
+        onErrorContainer = Color(0xFFFFC9C8),
     )
+
+private val LightExtras =
+    EleaColors(frosted = Color(0xB8F7F7F7), glass = Color(0xB8FFFFFF), glassBorder = Color(0x14000000))
+
+private val DarkExtras =
+    EleaColors(frosted = Color(0xB80C0C0C), glass = Color(0x9E1F1F1F), glassBorder = Color(0x1AFFFFFF))
+
+private val LocalEleaColors = staticCompositionLocalOf { LightExtras }
+
+object EleaTheme {
+    val colors: EleaColors
+        @Composable get() = LocalEleaColors.current
+}
 
 @Composable
 fun EleaTheme(
     dark: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(colorScheme = if (dark) Dark else Light, content = content)
+    CompositionLocalProvider(LocalEleaColors provides if (dark) DarkExtras else LightExtras) {
+        MaterialTheme(
+            colorScheme = if (dark) Dark else Light,
+            typography = EleaTypography,
+            shapes = EleaShapes,
+            content = content,
+        )
+    }
 }

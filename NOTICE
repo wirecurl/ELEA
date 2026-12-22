@@ -24,3 +24,8 @@ Places
 ------
 crates/server/data/places.bin is made from GeoNames (https://www.geonames.org), licensed under CC BY 4.0
 (https://creativecommons.org/licenses/by/4.0/). How it was made is in the README.
+
+Fira Sans
+---------
+apps/linux/fonts and apps/android/app/src/main/res/font hold Fira Sans by the Mozilla Foundation and Telefonica S.A.,
+SIL Open Font License 1.1. Its text is in apps/linux/fonts/OFL.txt.
