@@ -379,8 +379,19 @@ Planned for stage 5: simple, non-destructive editing with looks.
   transfer job or a foreground service with a notification). Whether Android 14 and later allow starting that from
   the background, or only while the app is open, is still to be checked. Being a gallery the user opens often keeps
   the bucket higher, but nothing relies on it. The app is in `apps/android`; `core` is
-  its API client, without Android. Signing in works as on the desktop, in the browser with an address of the device
-  itself, so it needs no link that belongs to a domain.
+  its API client and session, without Android.
+  - Signing in works as on the desktop, with the password or in the browser with an address of the device itself, so
+    it needs no link that belongs to a domain. The browser opens within the app's own task, from where the app may
+    bring itself back to the front. A short foreground service keeps the app from being frozen meanwhile; should its
+    process end all the same, the next one goes on waiting on the same port.
+  - The device token is encrypted with a key of the Android Keystore and left out of backups. Signing out needs the
+    server, which revokes the token. A device the server signed out keeps its data until the same person signs in
+    again, another one does or the account is removed.
+  - Plain HTTP is allowed for hosts on the local network only. Android's network configuration cannot say that, so the
+    address is checked in the app, which follows no redirects. From Android 17 on, the app asks for access to the local
+    network when the server is there.
+  - Photos, albums, search and library are tabs in a bar that floats over the content; everything else opens as a page
+    above them.
 - **Web:** React with shadcn/ui and Base UI, served by the server as static files. Administration is a view of its
   own: its sidebar, grouped into people and data, replaces the library's while an admin is in it, and a link at its
   top or Escape leads back.
