@@ -6,6 +6,8 @@ import type { Direction } from './layout'
 const LEVELS = [2, 3, 5, 8, 12, 18, 28, 44] as const
 /** Up to this many columns each month is a mosaic in which some photos span two cells. */
 const MOSAIC_UP_TO = 8
+/** Cells at least this wide make a mosaic at any level, as on a wide screen that opens at 12 columns. */
+const MOSAIC_FROM_CELL = 150
 /** Denser levels show the library as one grid without month headings. */
 const SECTIONS_UP_TO = 18
 /** A level is offered only while its cells are at least this many pixels wide. */
@@ -34,12 +36,17 @@ function cellOf(width: number, columns: number, gap: number) {
   return (width - gap * (columns - 1)) / columns
 }
 
-const gapOf = (columns: number) => (columns >= 12 ? 1 : 2)
+/** Whether a level lays months out as a mosaic, two pixels apart; denser ones are plain rows a hairline apart. */
+const mosaicAt = (width: number, columns: number) =>
+  columns <= MOSAIC_UP_TO || cellOf(width, columns, 2) >= MOSAIC_FROM_CELL
+
+const gapOf = (width: number, columns: number) => (mosaicAt(width, columns) ? 2 : 1)
 
 /** How many zoom levels a grid this wide offers; the densest ones would leave cells too small to see. */
 export function levelCount(width: number): number {
   let count = 1
-  while (count < LEVELS.length && cellOf(width, columnsOf(count), gapOf(columnsOf(count))) >= MIN_CELL) count += 1
+  while (count < LEVELS.length && cellOf(width, columnsOf(count), gapOf(width, columnsOf(count))) >= MIN_CELL)
+    count += 1
   return count
 }
 
@@ -48,8 +55,8 @@ export function defaultLevel(width: number): number {
   const target = width < NARROW ? 110 : 190
   let best = 0
   for (let level = 0; level < levelCount(width); level += 1) {
-    const cell = cellOf(width, columnsOf(level), gapOf(columnsOf(level)))
-    const bestCell = cellOf(width, columnsOf(best), gapOf(columnsOf(best)))
+    const cell = cellOf(width, columnsOf(level), gapOf(width, columnsOf(level)))
+    const bestCell = cellOf(width, columnsOf(best), gapOf(width, columnsOf(best)))
     if (Math.abs(cell - target) < Math.abs(bestCell - target)) best = level
   }
   return best
@@ -57,14 +64,14 @@ export function defaultLevel(width: number): number {
 
 export function gridMetrics(width: number, level: number): GridMetrics {
   const columns = columnsOf(level)
-  const gap = gapOf(columns)
+  const gap = gapOf(width, columns)
   const narrow = width < NARROW
   return {
     width,
     columns,
     cell: Math.max(1, cellOf(width, columns, gap)),
     gap,
-    mosaic: columns <= MOSAIC_UP_TO,
+    mosaic: mosaicAt(width, columns),
     sections: columns <= SECTIONS_UP_TO,
     headingHeight: narrow ? 52 : 68,
     monthGap: narrow ? 16 : 24,

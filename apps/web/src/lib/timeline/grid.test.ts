@@ -49,7 +49,24 @@ describe('zoom levels', () => {
     expect(roomy.cell * 8 + 7 * 2).toBeCloseTo(DESKTOP)
     expect(gridMetrics(DESKTOP, level(12))).toMatchObject({ gap: 1, mosaic: false, sections: true })
     expect(gridMetrics(DESKTOP, level(28))).toMatchObject({ sections: false })
+    expect(gridMetrics(PHONE, level(8))).toMatchObject({ gap: 2, mosaic: true })
     expect(gridMetrics(PHONE, 0).headingHeight).toBeLessThan(roomy.headingHeight)
+  })
+})
+
+describe('wide screens', () => {
+  const WIDE = 2300
+
+  it('open at 12 columns and keep them a mosaic, their cells being as large as on a smaller screen', () => {
+    const metrics = gridMetrics(WIDE, defaultLevel(WIDE))
+    expect(metrics).toMatchObject({ columns: 12, gap: 2, mosaic: true })
+    expect(metrics.cell * 12 + 11 * 2).toBeCloseTo(WIDE)
+    const grid = gridLayout([{ month: '2024-06', shapes: 'S' + 's'.repeat(30) }], metrics)
+    expect(rectOf(grid, 0).width).toBeCloseTo(metrics.cell * 2 + metrics.gap)
+  })
+
+  it('leave denser levels with small cells as plain rows', () => {
+    expect(gridMetrics(WIDE, level(18))).toMatchObject({ gap: 1, mosaic: false })
   })
 })
 
