@@ -5,6 +5,10 @@ pnpm = "12"
 lefthook = "2"
 exiftool = "13.69"
 
+[env]
+# elea-ml loads ONNX Runtime from here; `mise run ml:runtime` puts it there.
+ORT_DYLIB_PATH = "{{config_root}}/.cache/onnxruntime/libonnxruntime.so.1.31.0"
+
 [tasks."dev:api"]
 description = "Run the server on :8470"
 run = "cargo run -p elea-server"
@@ -41,6 +45,10 @@ run = [
 description = "Run the tests of the Immich client, the desktop library and the import against a throwaway Immich in Docker"
 run = "scripts/test-immich.sh test"
 
+[tasks."ml:runtime"]
+description = "Fetch ONNX Runtime, which elea-ml loads, into .cache/onnxruntime"
+run = "scripts/onnxruntime.sh .cache/onnxruntime"
+
 [tasks."docker:build"]
 description = "Build the Docker image elea:dev for this machine's platform"
 run = "docker build --tag elea:dev ."
@@ -59,7 +67,7 @@ env = { ELEA_UPDATE_OPENAPI = "1" }
 
 [tasks.check]
 description = "Format check, lint, types, tests, translations and build of everything"
-depends = ["desktop:configure"]
+depends = ["desktop:configure", "ml:runtime"]
 run = [
   "cargo fmt --all --check",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",

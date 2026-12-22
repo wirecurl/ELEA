@@ -1,1 +1,1 @@
-doc-valid-idents = ["GeoNames", "OpenAPI", "UUIDv7", "WebAuthn", ".."]
+doc-valid-idents = ["GeoNames", "OpenAPI", "SigLIP", "UUIDv7", "WebAuthn", ".."]

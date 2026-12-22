@@ -1,0 +1,161 @@
+//! `elea-ml` as the server runs it: requests in, responses out, with the tiny stand-in model of `testdata`.
+
+use std::fmt::Write as _;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+
+use elea_ml_protocol::{Call, Failure, ModelFile, Outcome, PREFIX, Request, Response};
+use sha2::{Digest, Sha256};
+
+struct Ml {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: ChildStdout,
+}
+
+impl Ml {
+    fn start() -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_elea-ml"))
+            .args(["--threads", "1"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("elea-ml starts");
+        let (stdin, stdout) = (child.stdin.take().expect("stdin"), child.stdout.take().expect("stdout"));
+        Self { child, stdin, stdout }
+    }
+
+    fn send(&mut self, id: u64, call: Call) {
+        self.stdin.write_all(&elea_ml_protocol::encode(&Request { id, call }).expect("encoded")).expect("sent");
+        self.stdin.flush().expect("flushed");
+    }
+
+    fn receive(&mut self) -> Response {
+        let mut prefix = [0; PREFIX];
+        self.stdout.read_exact(&mut prefix).expect("a response");
+        let mut json = vec![0; elea_ml_protocol::length(prefix).expect("length")];
+        self.stdout.read_exact(&mut json).expect("the rest of the response");
+        elea_ml_protocol::decode(&json).expect("a response")
+    }
+
+    fn call(&mut self, call: Call) -> Outcome {
+        self.send(1, call);
+        let response = self.receive();
+        assert_eq!(response.id, 1);
+        response.outcome
+    }
+}
+
+fn testdata(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata").join(name)
+}
+
+fn file(path: PathBuf) -> ModelFile {
+    let sha256 = Sha256::digest(std::fs::read(&path).expect("model file"));
+    let sha256 = sha256.iter().fold(String::new(), |mut hex, byte| {
+        write!(hex, "{byte:02x}").expect("written to a string");
+        hex
+    });
+    ModelFile { path, sha256 }
+}
+
+fn photo(dir: &Path, name: &str, rgb: [u8; 3]) -> PathBuf {
+    let path = dir.join(name);
+    image::RgbImage::from_pixel(320, 240, image::Rgb(rgb)).save(&path).expect("saved");
+    path
+}
+
+fn image(path: PathBuf) -> Call {
+    Call::EmbedImage { model: file(testdata("visual.onnx")), image: path }
+}
+
+fn text(text: &str) -> Call {
+    Call::EmbedText {
+        model: file(testdata("textual.onnx")),
+        tokenizer: file(testdata("tokenizer.json")),
+        text: text.into(),
+    }
+}
+
+fn embedding(outcome: Outcome) -> Vec<f32> {
+    match outcome {
+        Outcome::Embedding { values } => values,
+        Outcome::Failed { failure, message } => panic!("{failure:?}: {message}"),
+    }
+}
+
+fn failure(outcome: &Outcome) -> Failure {
+    match outcome {
+        Outcome::Failed { failure, .. } => *failure,
+        Outcome::Embedding { .. } => panic!("expected a failure"),
+    }
+}
+
+fn cosine(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
+}
+
+#[test]
+fn embeds_photos_and_texts_into_one_space() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+
+    let red = embedding(ml.call(image(photo(dir.path(), "red.jpg", [255, 0, 0]))));
+    let orange = embedding(ml.call(image(photo(dir.path(), "orange.jpg", [255, 128, 0]))));
+    let query = embedding(ml.call(text("Red!")));
+    let nonsense = embedding(ml.call(text("rot")));
+
+    assert_eq!(red.len(), 8);
+    assert!((cosine(&red, &red) - 1.0).abs() < 1e-5, "unit length");
+    assert!(cosine(&query, &red) > 0.99);
+    assert!((0.8..0.95).contains(&cosine(&query, &orange)), "{}", cosine(&query, &orange));
+    assert!(cosine(&nonsense, &red).abs() < 1e-5);
+}
+
+#[test]
+fn answers_each_request_by_its_id() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+
+    ml.send(10, image(photo(dir.path(), "blue.jpg", [0, 0, 255])));
+    ml.send(11, text("blue"));
+    let mut ids = [ml.receive().id, ml.receive().id];
+    ids.sort_unstable();
+
+    assert_eq!(ids, [10, 11]);
+}
+
+#[test]
+fn a_damaged_model_or_photo_fails_the_call_and_not_the_process() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+    let mut swapped = file(testdata("visual.onnx"));
+    swapped.sha256 = "00".repeat(32);
+    let truncated = dir.path().join("visual.onnx");
+    std::fs::write(&truncated, &std::fs::read(testdata("visual.onnx")).expect("model")[..100]).expect("written");
+    let broken = dir.path().join("broken.jpg");
+    std::fs::write(&broken, b"\xff\xd8 not really a JPEG").expect("written");
+
+    let wrong_hash = ml.call(Call::EmbedImage { model: swapped, image: photo(dir.path(), "a.jpg", [1, 2, 3]) });
+    let unloadable = ml.call(Call::EmbedImage { model: file(truncated), image: photo(dir.path(), "b.jpg", [1, 2, 3]) });
+    let unreadable = ml.call(image(broken));
+    let missing = ml.call(image(dir.path().join("gone.jpg")));
+
+    assert_eq!(
+        [failure(&wrong_hash), failure(&unloadable), failure(&unreadable), failure(&missing)],
+        [Failure::ModelDamaged, Failure::ModelDamaged, Failure::ImageUnreadable, Failure::ImageUnreadable]
+    );
+    assert_eq!(embedding(ml.call(text("green"))).len(), 8, "still answers");
+}
+
+#[test]
+fn ends_when_its_input_ends_and_refuses_a_malformed_frame() {
+    let mut ml = Ml::start();
+    drop(ml.stdin);
+    assert!(ml.child.wait().expect("exit").success());
+
+    let mut ml = Ml::start();
+    ml.stdin.write_all(&[0, 0, 0, 2, b'{', b'}']).expect("sent");
+    assert_eq!(ml.child.wait().expect("exit").code(), Some(2));
+}

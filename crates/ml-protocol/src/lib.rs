@@ -1,0 +1,181 @@
+//! The messages between the Elea server and `elea-ml`, the process that runs the machine-learning models.
+//!
+//! The server writes [`Request`]s to the standard input of `elea-ml`, which answers each with a [`Response`] of the
+//! same id on its standard output, in the order they finish. Every message is a frame: its length as a 32-bit
+//! big-endian number, then that many bytes of JSON. Another model family adds its own calls and outcomes and leaves
+//! those here as they are.
+
+use std::path::PathBuf;
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+/// The longest frame either side sends or accepts. A request carries paths and a short text, a response at most one
+/// embedding.
+pub const MAX_FRAME: usize = 1024 * 1024;
+
+/// The length prefix of a frame.
+pub const PREFIX: usize = 4;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Request {
+    /// Chosen by the server, unique among its requests in flight.
+    pub id: u64,
+    pub call: Call,
+}
+
+/// What the server asks for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum Call {
+    /// The SigLIP 2 embedding of a photo, a JPEG at `image`, with the image tower in `model`.
+    EmbedImage { model: ModelFile, image: PathBuf },
+    /// The SigLIP 2 embedding of a search text, with the text tower in `model` and its `tokenizer`.
+    EmbedText { model: ModelFile, tokenizer: ModelFile, text: String },
+}
+
+/// A file of a model, which `elea-ml` checks against its SHA-256 before it loads it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelFile {
+    pub path: PathBuf,
+    /// Lowercase hex.
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Response {
+    /// The id of the request this answers.
+    pub id: u64,
+    pub outcome: Outcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum Outcome {
+    /// An embedding of unit length.
+    Embedding {
+        values: Vec<f32>,
+    },
+    Failed {
+        failure: Failure,
+        message: String,
+    },
+}
+
+/// Why a call failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Failure {
+    /// A model file is missing, has another SHA-256 or does not load.
+    ModelDamaged,
+    /// The image cannot be read or decoded.
+    ImageUnreadable,
+    /// ONNX Runtime cannot be loaded or failed to run the model.
+    Runtime,
+}
+
+/// Why a frame cannot be read.
+#[derive(Debug)]
+pub enum FrameError {
+    /// The length prefix announces more than [`MAX_FRAME`] bytes.
+    TooLong(usize),
+    /// The bytes are not the JSON of the expected message.
+    Json(serde_json::Error),
+}
+
+impl std::fmt::Display for FrameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooLong(length) => write!(f, "a frame of {length} bytes is longer than {MAX_FRAME}"),
+            Self::Json(error) => write!(f, "a frame is not a valid message: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for FrameError {}
+
+/// The frame of `message`: its length prefix and its JSON.
+pub fn encode<T: Serialize>(message: &T) -> Result<Vec<u8>, FrameError> {
+    let json = serde_json::to_vec(message).map_err(FrameError::Json)?;
+    let length =
+        u32::try_from(json.len()).ok().filter(|_| json.len() <= MAX_FRAME).ok_or(FrameError::TooLong(json.len()))?;
+    let mut frame = Vec::with_capacity(PREFIX + json.len());
+    frame.extend_from_slice(&length.to_be_bytes());
+    frame.extend_from_slice(&json);
+    Ok(frame)
+}
+
+/// The length of the JSON that follows a prefix.
+pub fn length(prefix: [u8; PREFIX]) -> Result<usize, FrameError> {
+    let length = usize::try_from(u32::from_be_bytes(prefix)).unwrap_or(usize::MAX);
+    if length > MAX_FRAME { Err(FrameError::TooLong(length)) } else { Ok(length) }
+}
+
+/// The message in the JSON of a frame.
+pub fn decode<T: DeserializeOwned>(json: &[u8]) -> Result<T, FrameError> {
+    serde_json::from_slice(json).map_err(FrameError::Json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn round_trip<T: Serialize + DeserializeOwned>(message: &T) -> T {
+        let frame = encode(message).expect("encoded");
+        let prefix: [u8; PREFIX] = frame[..PREFIX].try_into().expect("prefix");
+        assert_eq!(length(prefix).expect("length"), frame.len() - PREFIX);
+        decode(&frame[PREFIX..]).expect("decoded")
+    }
+
+    #[test]
+    fn requests_and_responses_survive_a_frame() {
+        let model = ModelFile { path: "/derived/models/visual.onnx".into(), sha256: "ab".repeat(32) };
+        let request = Request { id: 7, call: Call::EmbedImage { model, image: "/derived/a/preview.jpg".into() } };
+        assert_eq!(round_trip(&request), request);
+        let response = Response { id: 7, outcome: Outcome::Embedding { values: vec![0.6, -0.8] } };
+        assert_eq!(round_trip(&response), response);
+        let failed = Response {
+            id: 8,
+            outcome: Outcome::Failed { failure: Failure::ImageUnreadable, message: "not a JPEG".into() },
+        };
+        assert_eq!(round_trip(&failed), failed);
+    }
+
+    #[test]
+    fn the_wire_format_is_camel_case_json_with_a_type_tag() {
+        let request = Request {
+            id: 1,
+            call: Call::EmbedText {
+                model: ModelFile { path: "/m/t.onnx".into(), sha256: "00".into() },
+                tokenizer: ModelFile { path: "/m/t.json".into(), sha256: "11".into() },
+                text: "Hund am Strand".into(),
+            },
+        };
+        let frame = encode(&request).expect("encoded");
+        assert_eq!(&frame[..PREFIX], &u32::try_from(frame.len() - PREFIX).expect("short").to_be_bytes());
+        assert_eq!(
+            std::str::from_utf8(&frame[PREFIX..]).expect("UTF-8"),
+            r#"{"id":1,"call":{"type":"embedText","model":{"path":"/m/t.onnx","sha256":"00"},"tokenizer":{"path":"/m/t.json","sha256":"11"},"text":"Hund am Strand"}}"#
+        );
+    }
+
+    #[test]
+    fn oversized_and_malformed_frames_are_refused() {
+        assert!(matches!(length([0, 0x10, 0, 1]), Err(FrameError::TooLong(1_048_577))));
+        assert!(matches!(length([0xff; 4]), Err(FrameError::TooLong(_))));
+        assert_eq!(length([0, 0x10, 0, 0]).expect("the longest frame"), MAX_FRAME);
+        let long = Response { id: 1, outcome: Outcome::Embedding { values: vec![0.123_456_78; 200_000] } };
+        assert!(matches!(encode(&long), Err(FrameError::TooLong(_))));
+        for json in [
+            &b"{}"[..],
+            br#"{"id":1,"call":{"type":"teleport"}}"#,
+            br#"{"id":1,"outcome":{"type":"embedding","values":[],"extra":1}}"#,
+            b"not json",
+        ] {
+            assert!(decode::<Request>(json).is_err() && decode::<Response>(json).is_err(), "{json:?}");
+        }
+    }
+}

@@ -1,6 +1,15 @@
 [workspace]
 resolver = "3"
-members = ["crates/bridge", "crates/immich", "crates/library", "crates/media", "crates/protocol", "crates/server"]
+members = [
+  "crates/bridge",
+  "crates/immich",
+  "crates/library",
+  "crates/media",
+  "crates/ml",
+  "crates/ml-protocol",
+  "crates/protocol",
+  "crates/server",
+]
 
 [workspace.package]
 edition = "2024"
@@ -19,6 +28,7 @@ cxx-build = "1.0"
 elea-immich = { path = "crates/immich" }
 elea-library = { path = "crates/library" }
 elea-media = { path = "crates/media" }
+elea-ml-protocol = { path = "crates/ml-protocol" }
 elea-protocol = { path = "crates/protocol" }
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
