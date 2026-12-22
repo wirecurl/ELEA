@@ -12,6 +12,8 @@ let restoreWidth: () => void
 
 beforeEach(() => {
   restoreWidth = withLayoutWidth(1000)
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockReturnValue(undefined)
 })
 
 afterEach(() => {
@@ -111,5 +113,34 @@ describe('a video in the viewer', () => {
     screen.getByRole('dialog').focus()
     await user.keyboard('{ArrowRight}')
     await waitFor(() => expect(router.state.location.pathname).toBe('/photos/l'))
+  })
+})
+
+describe('a Live Photo in the viewer', () => {
+  it('plays its motion video muted when its badge is pressed, asking for it only then', async () => {
+    const calls = mediaApi({ [video('l')]: () => new Response('x', { status: 206 }) })
+    const { user } = renderApp('/photos/l')
+
+    const badge = await screen.findByRole('button', { name: m.viewer_live_play() })
+    expect(calls.some((call) => call.path.includes('/video'))).toBe(false)
+    await user.click(badge)
+
+    const motion = await waitFor(() => {
+      const element = document.querySelector('video')
+      if (!element) throw new Error('no video yet')
+      return element
+    })
+    expect(motion.muted).toBe(true)
+    expect(motion.hasAttribute('controls')).toBe(false)
+    await waitFor(() => expect(HTMLMediaElement.prototype.play).toHaveBeenCalled())
+  })
+
+  it('shows no badge on a photo without a motion video', async () => {
+    mediaApi({})
+    renderApp('/photos/s')
+
+    await screen.findByRole('dialog')
+    await waitFor(() => expect(document.querySelector('img[src="/api/assets/s/preview"]')).toBeTruthy())
+    expect(screen.queryByRole('button', { name: m.viewer_live_play() })).toBeNull()
   })
 })

@@ -1,4 +1,4 @@
-import type { AssetResource, ResourceRole } from '@/lib/api/schema.gen'
+import type { Asset, AssetResource, ResourceRole } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 
 const ROLES: Record<ResourceRole, () => string> = {
@@ -22,3 +22,8 @@ export const roleName = (role: ResourceRole) => ROLES[role]()
 
 /** A file's name as it arrived, else what it is to its asset. */
 export const resourceName = (resource: AssetResource) => resource.originalFilename ?? roleName(resource.role)
+
+/** A photo with the motion video of a Live Photo, or its edit. */
+export const isLivePhoto = (asset: Asset | undefined) =>
+  asset?.kind === 'image' &&
+  asset.resources.some((resource) => resource.role === 'pairedVideo' || resource.role === 'fullSizePairedVideo')

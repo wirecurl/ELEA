@@ -30,7 +30,7 @@ import { m } from '@/paraglide/messages'
 
 import { InfoPanel } from './info-panel'
 import { Media } from './media'
-import { resourceName } from './resource'
+import { isLivePhoto, resourceName } from './resource'
 
 /** The month query, waiting while the month is not known. */
 const monthQuery = (scope: TimelineScope, month: string | undefined) => ({
@@ -179,6 +179,7 @@ export function Viewer({ assetId, scope }: { assetId: string; scope: TimelineSco
                   key={assetId}
                   assetId={assetId}
                   kind={asset.data?.kind ?? current?.kind}
+                  live={isLivePhoto(asset.data)}
                   still={<Stage assetId={assetId} />}
                 />
               )}
