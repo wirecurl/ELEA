@@ -289,8 +289,9 @@ Clients keep a full local store and read only from it; the server is the source 
 
 ## Clients
 
-- **Desktop:** the Qt app and its local library (`crates/library`) move over and get the server as a
-  second backend next to Immich. Store, media cache and timeline stay as they are.
+- **Desktop:** the Qt app (`apps/linux`) and its local library (`crates/library`) moved over and get the
+  server as a second backend next to Immich. Store, media cache and timeline stay as they are; their design,
+  the timeline and the performance targets are in [Desktop app](desktop.md).
 - **iOS:** a native SwiftUI app, a full gallery for local and server photos, with the PhotoKit
   background upload extension, which an upload probe on an iPhone with iCloud Photos validated.
 - **Android:** a native Kotlin and Compose app, also a full gallery, with the probe's JobScheduler
@@ -477,6 +478,7 @@ Choices made when building stage 1, with the reason for each.
 | `crates/library` | `elea-library`: the desktop app's local library (store, sync, media cache, changes, search) |
 | `crates/bridge` | `elea-bridge`: C++ bindings of the local library for the desktop app (`cxx`) |
 | `apps/web` | Web app |
+| `apps/linux` | Desktop app: Qt Quick and C++ on `crates/library` |
 
 `crates/server` is AGPL-3.0. The other crates stay GPL-3.0 like the clients, so linking them does
 not put the clients under the AGPL.
