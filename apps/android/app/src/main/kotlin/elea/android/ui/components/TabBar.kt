@@ -4,7 +4,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -40,7 +38,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import elea.android.ui.theme.EleaTheme
 import elea.android.ui.theme.Motion
 import kotlin.math.abs
 
@@ -74,10 +71,7 @@ fun TabBar(
 
     Row(
         modifier
-            .shadow(12.dp, CircleShape)
-            .clip(CircleShape)
-            .glass(EleaTheme.colors.glass)
-            .border(1.dp, EleaTheme.colors.glassBorder, CircleShape)
+            .floatingGlass()
             .pointerInput(tabs.size) {
                 val inset = BarPadding.toPx()
                 val reach = SlideReach.toPx()
