@@ -116,6 +116,7 @@ const messages = new Map<string, () => string>([
   ['oidc_identity_unknown', m.error_oidc_identity_unknown],
   ['oidc_identity_taken', m.error_oidc_identity_taken],
   ['oidc_identity_mismatch', m.error_oidc_identity_mismatch],
+  ['notice_not_found', m.error_notice_not_found],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

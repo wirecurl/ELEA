@@ -105,8 +105,8 @@ pub fn touch(conn: &Connection, library: Uuid) -> rusqlite::Result<()> {
 
 /// `user` leaves the shared library, which keeps other members, with copies in their personal library of its visible
 /// assets that are not in the trash: all of them, or those they contributed. Their own keys and album entries follow
-/// the copies; the rest of their keys and album entries on the library's assets and their contribution rules are
-/// removed. Returns the copies.
+/// the copies; the rest of their keys and album entries on the library's assets, their contribution rules and their
+/// notices about the library are removed. Returns the copies.
 pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now: i64) -> rusqlite::Result<Vec<Uuid>> {
     let personal = personal(conn, user)?;
     let mut statement = conn.prepare(
@@ -150,13 +150,14 @@ pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now:
         (library.to_string(), user.to_string()),
     )?;
     conn.execute("DELETE FROM contribution_rules WHERE user_id = ?1", [user.to_string()])?;
+    super::notices::forget_member(conn, library, user)?;
     remove_member(conn, library, user, now)?;
     touch(conn, library)?;
     Ok(copies)
 }
 
 /// The last member, `user`, leaves the shared library: its assets move into their personal library, then the library,
-/// its invitations, which their invitees hear of, and every contribution rule are deleted.
+/// its invitations, which their invitees hear of, its notices and every contribution rule are deleted.
 pub fn dissolve(conn: &Connection, library: Uuid, user: Uuid, now: i64) -> rusqlite::Result<()> {
     let mut statement = conn.prepare("SELECT id FROM assets WHERE library_id = ?1")?;
     let assets: Vec<Uuid> =
@@ -171,6 +172,7 @@ pub fn dissolve(conn: &Connection, library: Uuid, user: Uuid, now: i64) -> rusql
     conn.execute("DELETE FROM contribution_rules", [])?;
     remove_member(conn, library, user, now)?;
     super::duplicates::forget_library(conn, library)?;
+    super::notices::forget_library(conn, library)?;
     conn.execute("DELETE FROM libraries WHERE id = ?1", [library.to_string()])?;
     Ok(())
 }

@@ -33,15 +33,20 @@ fn check_visible(conn: &Connection, user: Uuid, assets: &[Uuid]) -> Result<(), E
     }
 }
 
-/// `user` moves the assets they see to the trash; those in it already keep who trashed them and when.
+/// `user` moves the assets they see to the trash; those in it already keep who trashed them and when. Contributors of
+/// the shared library's assets among them are told.
 pub fn trash(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result<(), Error> {
     check_visible(conn, user, assets)?;
     let seq = next_seq(conn)?;
     let mut statement = conn
         .prepare("UPDATE assets SET trashed_at = ?1, trashed_by = ?2, seq = ?3 WHERE id = ?4 AND trashed_at IS NULL")?;
-    for asset in assets {
-        statement.execute((now, user.to_string(), seq, asset.to_string()))?;
+    let mut trashed = Vec::with_capacity(assets.len());
+    for &asset in assets {
+        if statement.execute((now, user.to_string(), seq, asset.to_string()))? > 0 {
+            trashed.push(asset);
+        }
     }
+    super::notices::record_trashed(conn, user, &trashed, seq, now)?;
     Ok(())
 }
 
@@ -52,9 +57,13 @@ pub fn restore(conn: &Connection, user: Uuid, assets: &[Uuid]) -> Result<(), Err
     let mut statement = conn.prepare(
         "UPDATE assets SET trashed_at = NULL, trashed_by = NULL, seq = ?1 WHERE id = ?2 AND trashed_at IS NOT NULL",
     )?;
-    for asset in assets {
-        statement.execute((seq, asset.to_string()))?;
+    let mut restored = Vec::with_capacity(assets.len());
+    for &asset in assets {
+        if statement.execute((seq, asset.to_string()))? > 0 {
+            restored.push(asset);
+        }
     }
+    super::notices::restored(conn, &restored, seq)?;
     super::duplicates::recheck(conn, assets)?;
     Ok(())
 }
@@ -150,8 +159,8 @@ pub fn purge_expired(conn: &Connection, now: i64, limit: u32) -> rusqlite::Resul
     Ok(expired.len())
 }
 
-/// Deletes an asset with its resources, keys and album entries, records its departure for sync, restacks its burst,
-/// and queues its derived files and every original no other resource refers to for removal.
+/// Deletes an asset with its resources, keys, album entries and places in notices, records its departure for sync,
+/// restacks its burst, and queues its derived files and every original no other resource refers to for removal.
 pub fn purge(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Result<()> {
     let id = asset.to_string();
     let Some((library, burst)) = conn
@@ -173,11 +182,13 @@ pub fn purge(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM asset_keys WHERE asset_id = ?1", [&id])?;
     conn.execute("DELETE FROM immich_applied WHERE asset_id = ?1", [&id])?;
     super::duplicates::forget(conn, asset)?;
+    let seq = next_seq(conn)?;
+    super::notices::take_out(conn, asset, seq)?;
     conn.execute("DELETE FROM resources WHERE asset_id = ?1", [&id])?;
     conn.execute("DELETE FROM assets WHERE id = ?1", [&id])?;
     conn.execute(
         "INSERT INTO asset_departures (asset_id, library_id, seq, created_at) VALUES (?1, ?2, ?3, ?4)",
-        (&id, library.to_string(), next_seq(conn)?, now),
+        (&id, library.to_string(), seq, now),
     )?;
     removals::queue(conn, Removal::Derived(asset), now)?;
     for sha256 in blobs {

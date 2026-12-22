@@ -1282,6 +1282,49 @@ pub struct TrashPage {
     pub has_more: bool,
 }
 
+/// Another member put assets the user contributed to the shared library in the trash, with one command.
+///
+/// It asks for attention while it is not seen and not every asset was restored. Assets deleted for good are
+/// `count - restored` minus those still in `assetIds`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashNotice {
+    pub id: Uuid,
+    pub trashed_by: LibraryMember,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// When the user marked it as seen.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub seen_at: Option<OffsetDateTime>,
+    /// How many assets went to the trash.
+    pub count: u32,
+    /// How many of them were restored since.
+    pub restored: u32,
+    /// Those still in the trash.
+    pub asset_ids: Vec<Uuid>,
+    /// The first few of them, to show.
+    pub previews: Vec<AssetSummary>,
+}
+
+/// The user's notices, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NoticePage {
+    pub notices: Vec<TrashNotice>,
+    /// How many of all the user's notices ask for attention, on every page.
+    pub unseen: u32,
+    /// More follow after this page.
+    pub has_more: bool,
+}
+
+/// Notices the user has seen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NoticesSeen {
+    /// 1 to 500 of the user's notices.
+    pub notice_ids: Vec<Uuid>,
+}
+
 /// What a group of suggested duplicates holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

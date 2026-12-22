@@ -32,6 +32,7 @@ mod invitations;
 mod libraries;
 mod log;
 mod me;
+mod notices;
 mod oidc;
 mod passkeys;
 mod public;
@@ -51,6 +52,8 @@ pub(crate) use assets::tests::{asset, move_to};
 pub(crate) use commands::tests::command;
 #[cfg(test)]
 pub(crate) use libraries::tests::{answer, invite, shared_with};
+#[cfg(test)]
+pub(crate) use notices::tests::{notices, shared_assets};
 
 /// The largest JSON body the API accepts. Uploads take the raw body, which this limit does not touch, and stream it
 /// with their own limit.
@@ -122,6 +125,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(passkeys::sign_in))
         .routes(routes!(users::list))
         .routes(routes!(contribution_rules::show, contribution_rules::replace))
+        .routes(routes!(notices::list))
+        .routes(routes!(notices::mark_seen))
         .routes(routes!(devices::list))
         .routes(routes!(devices::revoke))
         .routes(routes!(admin::invitations::create, admin::invitations::list))

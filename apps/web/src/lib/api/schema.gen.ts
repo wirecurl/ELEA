@@ -836,6 +836,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_notices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/notices/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mark_notices_seen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/oidc-identities/{id}": {
         parameters: {
             query?: never;
@@ -1960,6 +1992,22 @@ export interface components {
             personalLibraryId: string;
             username: string;
         };
+        /** @description The user's notices, newest first. */
+        NoticePage: {
+            /** @description More follow after this page. */
+            hasMore: boolean;
+            notices: components["schemas"]["TrashNotice"][];
+            /**
+             * Format: int32
+             * @description How many of all the user's notices ask for attention, on every page.
+             */
+            unseen: number;
+        };
+        /** @description Notices the user has seen. */
+        NoticesSeen: {
+            /** @description 1 to 500 of the user's notices. */
+            noticeIds: string[];
+        };
         /** @description Where to send the browser to continue at the provider. */
         OidcAuthorization: {
             url: string;
@@ -2477,6 +2525,38 @@ export interface components {
             /** @enum {string} */
             kind: "albumAsset";
         });
+        /**
+         * @description Another member put assets the user contributed to the shared library in the trash, with one command.
+         *
+         *     It asks for attention while it is not seen and not every asset was restored. Assets deleted for good are
+         *     `count - restored` minus those still in `assetIds`.
+         */
+        TrashNotice: {
+            /** @description Those still in the trash. */
+            assetIds: string[];
+            /**
+             * Format: int32
+             * @description How many assets went to the trash.
+             */
+            count: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The first few of them, to show. */
+            previews: components["schemas"]["AssetSummary"][];
+            /**
+             * Format: int32
+             * @description How many of them were restored since.
+             */
+            restored: number;
+            /**
+             * Format: date-time
+             * @description When the user marked it as seen.
+             */
+            seenAt?: string | null;
+            trashedBy: components["schemas"]["LibraryMember"];
+        };
         /** @description The trash of the user's libraries, most recently trashed first. */
         TrashPage: {
             assets: components["schemas"]["TrashedAsset"][];
@@ -2652,6 +2732,8 @@ export type LibraryKind = components['schemas']['LibraryKind'];
 export type LibraryMember = components['schemas']['LibraryMember'];
 export type LinkUnlock = components['schemas']['LinkUnlock'];
 export type Me = components['schemas']['Me'];
+export type NoticePage = components['schemas']['NoticePage'];
+export type NoticesSeen = components['schemas']['NoticesSeen'];
 export type OidcAuthorization = components['schemas']['OidcAuthorization'];
 export type OidcIdentity = components['schemas']['OidcIdentity'];
 export type OidcInvitationAccept = components['schemas']['OidcInvitationAccept'];
@@ -2712,6 +2794,7 @@ export type TimelineScope = components['schemas']['TimelineScope'];
 export type TimelineStack = components['schemas']['TimelineStack'];
 export type TimelineView = components['schemas']['TimelineView'];
 export type Tombstone = components['schemas']['Tombstone'];
+export type TrashNotice = components['schemas']['TrashNotice'];
 export type TrashPage = components['schemas']['TrashPage'];
 export type TrashedAsset = components['schemas']['TrashedAsset'];
 export type UploadCheck = components['schemas']['UploadCheck'];
@@ -6167,6 +6250,107 @@ export interface operations {
                 };
             };
             /** @description `shared_library_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_notices: {
+        parameters: {
+            query?: {
+                /** @description How many items to skip; none when left out. */
+                offset?: number;
+                /** @description 1 to 500; 100 when left out. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user's notices, newest first, and how many ask for attention */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticePage"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mark_notices_seen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoticesSeen"];
+            };
+        };
+        responses: {
+            /** @description The notices are seen; those seen before keep when */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `notice_not_found` when one is not the user's; nothing changed */
             404: {
                 headers: {
                     [name: string]: unknown;

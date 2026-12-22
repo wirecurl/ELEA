@@ -52,7 +52,7 @@ pub enum Job {
     ExpireUpload(ExpireUpload),
     /// Transcode the video an asset plays to H.264 and AAC, unless that transcode exists.
     Transcode(Transcode),
-    /// Forget old applied commands.
+    /// Forget old applied commands, tombstones and notices.
     Prune,
     /// Purge the assets whose time in the trash ran out.
     PurgeTrash,

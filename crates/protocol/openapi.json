@@ -4478,6 +4478,149 @@
         ]
       }
     },
+    "/api/me/notices": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "operationId": "list_notices",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many items to skip; none when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 500; 100 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The user's notices, newest first, and how many ask for attention",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/me/notices/seen": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "operationId": "mark_notices_seen",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoticesSeen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The notices are seen; those seen before keep when"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`notice_not_found` when one is not the user's; nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/me/oidc-identities/{id}": {
       "post": {
         "tags": [
@@ -9090,6 +9233,51 @@
           }
         }
       },
+      "NoticePage": {
+        "type": "object",
+        "description": "The user's notices, newest first.",
+        "required": [
+          "notices",
+          "unseen",
+          "hasMore"
+        ],
+        "properties": {
+          "hasMore": {
+            "type": "boolean",
+            "description": "More follow after this page."
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrashNotice"
+            }
+          },
+          "unseen": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of all the user's notices ask for attention, on every page.",
+            "minimum": 0
+          }
+        }
+      },
+      "NoticesSeen": {
+        "type": "object",
+        "description": "Notices the user has seen.",
+        "required": [
+          "noticeIds"
+        ],
+        "properties": {
+          "noticeIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1 to 500 of the user's notices."
+          }
+        },
+        "additionalProperties": false
+      },
       "OidcAuthorization": {
         "type": "object",
         "description": "Where to send the browser to continue at the provider.",
@@ -10545,6 +10733,67 @@
           }
         ],
         "description": "Something that disappeared for the user."
+      },
+      "TrashNotice": {
+        "type": "object",
+        "description": "Another member put assets the user contributed to the shared library in the trash, with one command.\n\nIt asks for attention while it is not seen and not every asset was restored. Assets deleted for good are\n`count - restored` minus those still in `assetIds`.",
+        "required": [
+          "id",
+          "trashedBy",
+          "createdAt",
+          "count",
+          "restored",
+          "assetIds",
+          "previews"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Those still in the trash."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many assets went to the trash.",
+            "minimum": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "previews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetSummary"
+            },
+            "description": "The first few of them, to show."
+          },
+          "restored": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of them were restored since.",
+            "minimum": 0
+          },
+          "seenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the user marked it as seen."
+          },
+          "trashedBy": {
+            "$ref": "#/components/schemas/LibraryMember"
+          }
+        }
       },
       "TrashPage": {
         "type": "object",

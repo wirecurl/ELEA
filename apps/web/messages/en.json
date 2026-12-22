@@ -115,6 +115,7 @@
   "error_session_required": "Do this in the web app.",
   "error_oidc_already_linked": "Your account is already connected to this provider.",
   "error_oidc_identity_not_found": "Your account isn't connected to this provider. Reload the page.",
+  "error_notice_not_found": "This notification is no longer there. Reload the page.",
   "error_last_sign_in_method": "This is your only way to sign in. Set a password, add a passkey or connect another provider first.",
   "error_oidc_flow_expired": "That sign-in took too long or was started in another browser. Try again.",
   "error_oidc_denied": "The provider didn't sign you in.",

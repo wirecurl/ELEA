@@ -19,6 +19,7 @@ pub mod jobs;
 pub mod keys;
 pub mod libraries;
 pub mod nightly;
+pub mod notices;
 pub mod oidc;
 pub mod passkeys;
 pub mod removals;

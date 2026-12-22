@@ -115,6 +115,7 @@
   "error_session_required": "Das geht nur in der Web-App.",
   "error_oidc_already_linked": "Dein Konto ist schon mit diesem Anbieter verbunden.",
   "error_oidc_identity_not_found": "Dein Konto ist nicht mit diesem Anbieter verbunden. Lade die Seite neu.",
+  "error_notice_not_found": "Diese Benachrichtigung gibt es nicht mehr. Lade die Seite neu.",
   "error_last_sign_in_method": "Das ist deine einzige Möglichkeit, dich anzumelden. Lege zuerst ein Passwort oder einen Passkey an oder verbinde einen anderen Anbieter.",
   "error_oidc_flow_expired": "Diese Anmeldung hat zu lange gedauert oder wurde in einem anderen Browser begonnen. Versuche es noch einmal.",
   "error_oidc_denied": "Der Anbieter hat dich nicht angemeldet.",

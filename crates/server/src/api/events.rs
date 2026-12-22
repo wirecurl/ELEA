@@ -173,6 +173,7 @@ mod tests {
     use crate::api::assets::tests::{asset, move_to};
     use crate::api::commands::tests::command;
     use crate::api::libraries::tests::{answer, invite, leave, shared_with};
+    use crate::api::{notices, shared_assets};
     use crate::testing::{PASSWORD, Session, TestApp, request};
 
     async fn open(app: &TestApp, session: &Session) -> Response<Body> {
@@ -328,6 +329,42 @@ mod tests {
 
         assert!(quiet(&mut bens).await, "ben shares the library, not anna's rules");
         assert_eq!(app.latest(&ben).await, bens_latest);
+    }
+
+    #[tokio::test]
+    async fn a_contributor_hears_of_their_notices_and_nobody_else_of_marking_them_seen() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let cleo = app.sign_up("cleo", false).await;
+        let dora = app.sign_up("dora", false).await;
+        shared_with(&app, &anna, &[&ben, &cleo]).await;
+        let annas = shared_assets(&app, &anna, 1).await;
+        let (mut annas_stream, mut bens, mut cleos) =
+            (listen(&app, &anna).await, listen(&app, &ben).await, listen(&app, &cleo).await);
+        let mut doras = listen(&app, &dora).await;
+        let doras_latest = app.latest(&dora).await;
+
+        assert_eq!(command(&app, &ben, &json!({ "type": "trash", "assetIds": annas })).await.status, StatusCode::OK);
+        let trashed = app.query_i64("SELECT value FROM sequence", []).await;
+        for body in [&mut annas_stream, &mut bens, &mut cleos] {
+            assert_eq!(next(body).await, Some(change(trashed)), "the asset changed for every member");
+        }
+        assert_eq!(app.query_i64("SELECT notices_seq FROM users WHERE id = ?1", [anna.id.clone()]).await, trashed);
+
+        let notice = notices(&app, &anna).await["notices"][0]["id"].as_str().expect("id").to_owned();
+        let body = json!({ "noticeIds": [notice] });
+        let seen = app.send(request(Method::POST, "/api/me/notices/seen").session(&anna).json(&body)).await;
+        assert_eq!(seen.status, StatusCode::NO_CONTENT);
+        let marked = app.query_i64("SELECT value FROM sequence", []).await;
+        assert_eq!(next(&mut annas_stream).await, Some(change(marked)));
+        assert_eq!(app.latest(&anna).await, marked);
+
+        assert!(quiet(&mut cleos).await, "a third member hears nothing of anna's notices");
+        assert!(quiet(&mut bens).await);
+        assert_eq!((app.latest(&ben).await, app.latest(&cleo).await), (trashed, trashed));
+        assert!(quiet(&mut doras).await, "dora is not a member");
+        assert_eq!(app.latest(&dora).await, doras_latest);
     }
 
     #[tokio::test]
