@@ -12,6 +12,20 @@ const messages = new Map<string, () => string>([
   ['invitation_expired', m.error_invitation_expired],
   ['invitation_used', m.error_invitation_used],
   ['username_taken', m.error_username_taken],
+  ['internal', m.error_internal],
+  ['invalid_request', m.error_invalid_request],
+  ['forbidden', m.error_forbidden],
+  ['origin_not_allowed', m.error_origin_not_allowed],
+  ['invalid_username', m.error_invalid_username],
+  ['invalid_name', m.error_invalid_name],
+  ['invalid_password', m.error_invalid_password],
+  ['wrong_password', m.error_wrong_password],
+  ['invalid_expiry', m.error_invalid_expiry],
+  ['public_url_missing', m.error_public_url_missing],
+  ['user_not_found', m.error_user_not_found],
+  ['last_admin', m.error_last_admin],
+  ['device_not_found', m.error_device_not_found],
+  ['invalid_trash_days', m.error_invalid_trash_days],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */
