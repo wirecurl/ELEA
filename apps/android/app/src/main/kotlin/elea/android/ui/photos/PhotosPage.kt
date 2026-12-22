@@ -1,6 +1,7 @@
 package elea.android.ui.photos
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -61,6 +62,7 @@ import elea.android.ui.photos.viewer.ViewerState
 import elea.android.ui.theme.Motion
 import elea.store.AlbumChange
 import elea.store.Library
+import elea.store.Scope
 import elea.store.SyncStatus
 import elea.store.Timeline
 import elea.store.TimelineView
@@ -89,6 +91,13 @@ internal class PhotosState(
     val coversTabBar: Boolean get() = (views && !viewer.closing) || !selection.isEmpty
 
     val isEmpty: Boolean get() = grid.timeline?.size == 0
+
+    /** The index of the last photo in view, in the grid or alone; less than none before there are any. */
+    val lastInView: Int
+        get() {
+            val open = grid.timeline?.let(viewer::indexIn) ?: -1
+            return maxOf(open, grid.stage()?.tiles()?.last ?: -1)
+        }
 }
 
 @Composable
@@ -100,43 +109,60 @@ internal fun rememberPhotosState(): PhotosState {
     return remember(grid, selection, viewer, empty) { PhotosState(grid, selection, viewer, empty) }
 }
 
+/** Photos and videos of the [library] for a [PhotosPage] to show, which do with them what they can in [view]. */
+@Stable
+internal interface PhotoSource {
+    val library: Library
+    val view: TimelineView
+    val images: ImageLoader<Bitmap>
+
+    /** Null until it is known. */
+    val timeline: Timeline?
+}
+
 /** The photos and videos of a [view] of [library]: what outlasts a rotation, which is the timeline and the images. */
 @Stable
-class Photos internal constructor(
+internal class Photos(
     context: Context,
-    internal val library: Library,
-    internal val view: TimelineView,
-) : RetainObserver {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    internal val images = thumbnails(context, library, scope)
-    internal var timeline: Timeline? by mutableStateOf(null)
+    override val library: Library,
+    override val view: TimelineView,
+    private val scope: Scope,
+    /** The id of the place where they were taken; null for any. */
+    private val place: Long?,
+) : PhotoSource,
+    RetainObserver {
+    private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    override val images = thumbnails(context, library, work)
+    override var timeline: Timeline? by mutableStateOf(null)
         private set
 
     override fun onRetained() {
-        scope.launch { library.timeline(view).collect { timeline = it } }
+        work.launch { library.timeline(view, scope, place).collect { timeline = it } }
     }
 
     override fun onEnteredComposition() = Unit
 
     override fun onExitedComposition() = Unit
 
-    override fun onRetired() = scope.cancel()
+    override fun onRetired() = work.cancel()
 
-    override fun onUnused() = scope.cancel()
+    override fun onUnused() = work.cancel()
 }
 
 @Composable
-fun rememberPhotos(
+internal fun rememberPhotos(
     library: Library,
     view: TimelineView,
+    scope: Scope = Scope.ALL,
+    place: Long? = null,
 ): Photos {
     val context = LocalContext.current.applicationContext
-    return retain(library, view) { Photos(context, library, view) }
+    return retain(library, view, scope, place) { Photos(context, library, view, scope, place) }
 }
 
 /** The tab with all photos. [onCover] tells whether something of it takes the place of the tab bar. */
 @Composable
-fun PhotosTab(
+internal fun PhotosTab(
     photos: Photos,
     nav: Nav,
     onCover: (Boolean) -> Unit,
@@ -161,14 +187,21 @@ fun CollectionPage(
     actions: @Composable RowScope.() -> Unit = {},
 ) = PhotosPage(rememberPhotos(library, view), title, rememberPhotosState(), onBack, actions)
 
-/** Photos and videos month by month from edge to edge, and the one that is open above everything. */
+/**
+ * Photos and videos from edge to edge, and the one that is open above everything. The page's [header] scrolls away with
+ * its title. What stands [instead] of the photos scrolls with [PhotosState.empty], and the [notice] floats over them.
+ */
 @Composable
-private fun PhotosPage(
-    photos: Photos,
+internal fun PhotosPage(
+    photos: PhotoSource,
     title: String,
     state: PhotosState,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    header: @Composable () -> Unit = {},
+    instead: (@Composable (PaddingValues) -> Unit)? = null,
+    notice: Notice? = null,
+    onRefresh: suspend () -> Unit = photos.library::refresh,
 ) {
     val (library, view) = photos.library to photos.view
     val grid = state.grid
@@ -192,14 +225,17 @@ private fun PhotosPage(
     Box(Modifier.fillMaxSize()) {
         Page(
             title,
-            remember(state) { PageScroll { if (state.isEmpty) state.empty.value else grid.offset } },
+            remember(state, instead != null) {
+                PageScroll { if (instead != null || state.isEmpty) state.empty.value else grid.offset }
+            },
             // A screen reader must not wander through what the viewer covers.
             if (state.views) Modifier.clearAndSetSemantics {} else Modifier,
             onBack,
             actions = actions,
             inView = rememberMonthsInView(grid, labels),
+            header = header,
         ) { covered ->
-            Timeline(photos, state, status, labels, covered.withRoomForBar()) { key ->
+            Timeline(photos, state, status, labels, covered.withRoomForBar(), instead, notice, onRefresh) { key ->
                 val timeline = grid.timeline
                 val index = timeline?.indexOf(key) ?: -1
                 if (timeline != null && index >= 0) scope.launch { state.viewer.open(timeline, index) }
@@ -285,19 +321,24 @@ private fun PaddingValues.withRoomForBar(): PaddingValues {
 /** The grid with what floats over it. */
 @Composable
 private fun Timeline(
-    photos: Photos,
+    photos: PhotoSource,
     state: PhotosState,
     status: SyncStatus,
     labels: Labels,
     contentPadding: PaddingValues,
+    instead: (@Composable (PaddingValues) -> Unit)?,
+    notice: Notice?,
+    onRefresh: suspend () -> Unit,
     onOpen: (Long) -> Unit,
 ) {
     val grid = state.grid
     val library = photos.library
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize()) {
-        Refreshing(library, contentPadding) {
-            if (state.isEmpty) {
+        Refreshing(onRefresh, contentPadding) {
+            if (instead != null) {
+                instead(contentPadding)
+            } else if (state.isEmpty) {
                 Empty(photos.view.absence, status, state.empty, contentPadding) { scope.launch { library.refresh() } }
             } else {
                 PhotoGrid(
@@ -314,21 +355,18 @@ private fun Timeline(
             }
         }
         val timeline = grid.timeline
-        if (timeline != null && !state.isEmpty) {
-            Scrubber(grid, labels, Modifier.align(Alignment.TopEnd).padding(contentPadding))
-            StatusPill(
-                status,
-                timeline.size,
-                labels,
-                Modifier.align(Alignment.BottomCenter).padding(contentPadding),
-            )
+        if (timeline != null && !state.isEmpty && instead == null) {
+            // It goes by month.
+            if (!timeline.isRanked) Scrubber(grid, labels, Modifier.align(Alignment.TopEnd).padding(contentPadding))
+            val bottom = Modifier.align(Alignment.BottomCenter).padding(contentPadding)
+            StatusPill(status, timeline.size, labels, bottom, notice)
         }
     }
 }
 
 @Composable
 internal fun Refreshing(
-    library: Library,
+    onRefresh: suspend () -> Unit,
     contentPadding: PaddingValues,
     content: @Composable () -> Unit,
 ) {
@@ -341,7 +379,7 @@ internal fun Refreshing(
             refreshing = true
             scope.launch {
                 try {
-                    library.refresh()
+                    onRefresh()
                 } finally {
                     refreshing = false
                 }

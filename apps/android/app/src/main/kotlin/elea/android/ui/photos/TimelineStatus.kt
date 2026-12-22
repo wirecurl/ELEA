@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,8 +60,15 @@ private val SyncStatus.trouble: Trouble?
             null -> null
         }
 
+/** A few words to float over a page; with [onRetry] they tell of something that failed. */
+internal data class Notice(
+    @StringRes val text: Int,
+    val onRetry: (() -> Unit)? = null,
+)
+
 /**
- * Tells over the photos what keeps them from being up to date, or how far the first sync is with [size] of them there.
+ * Tells over the photos the [notice], what keeps them from being up to date, or how far the first sync is with [size]
+ * of them there.
  */
 @Composable
 internal fun StatusPill(
@@ -67,10 +76,15 @@ internal fun StatusPill(
     size: Int?,
     labels: Labels,
     modifier: Modifier = Modifier,
+    notice: Notice? = null,
 ) {
     val trouble = status.trouble
     val texts =
         when {
+            notice != null -> {
+                listOf(stringResource(notice.text))
+            }
+
             trouble != null -> {
                 val waiting = labels.count(R.plurals.sync_waiting, status.waiting).takeIf { status.waiting > 0 }
                 listOfNotNull(stringResource(trouble.title), waiting)
@@ -84,23 +98,44 @@ internal fun StatusPill(
                 emptyList()
             }
         }
+    val fails = if (notice != null) notice.onRetry != null else trouble != null
+    Pill(texts.joinToString(" · ").ifEmpty { null }, modifier, fails, notice?.onRetry)
+}
+
+/** Shows [text] while there is some; [fails] when it tells of something that failed. */
+@Composable
+internal fun Pill(
+    text: String?,
+    modifier: Modifier = Modifier,
+    fails: Boolean = false,
+    onRetry: (() -> Unit)? = null,
+) {
     // Keeps its last text while it fades.
-    var last by remember { mutableStateOf(texts) }
-    if (texts.isNotEmpty()) last = texts
-    AnimatedVisibility(texts.isNotEmpty(), modifier, enter = fadeIn(), exit = fadeOut()) {
+    var last by remember { mutableStateOf(text.orEmpty()) }
+    if (text != null) last = text
+    AnimatedVisibility(text != null, modifier, enter = fadeIn(), exit = fadeOut()) {
         Surface(
-            Modifier.semantics { if (trouble != null) liveRegion = LiveRegionMode.Polite },
+            Modifier.semantics { if (fails) liveRegion = LiveRegionMode.Polite },
             shape = CircleShape,
             color = MaterialTheme.colorScheme.inverseSurface,
             contentColor = MaterialTheme.colorScheme.inverseOnSurface,
         ) {
             Row(
-                Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                Modifier.padding(start = 14.dp, end = if (onRetry == null) 14.dp else 4.dp),
                 Arrangement.spacedBy(8.dp),
                 Alignment.CenterVertically,
             ) {
-                if (trouble != null) EleaIcon(R.drawable.lucide_cloud_off, null, size = 16.dp)
-                Text(last.joinToString(" · "), style = MaterialTheme.typography.labelLarge)
+                if (fails) EleaIcon(R.drawable.lucide_cloud_off, null, size = 16.dp)
+                Text(
+                    last,
+                    Modifier.weight(1f, fill = false).padding(vertical = 8.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                if (onRetry != null) {
+                    val colours =
+                        ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary)
+                    TextButton(onRetry, colors = colours) { Text(stringResource(R.string.try_again)) }
+                }
             }
         }
     }

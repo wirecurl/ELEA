@@ -87,7 +87,7 @@ private val LowWindow = 480.dp
  * A page whose [content] runs edge to edge under a big title, which scrolls away with it, and a compact bar of glass,
  * which takes over from there. The content gets what the title and the bars cover as padding: a list takes it as its
  * content padding, other content as it needs. With [onBack] the page lies above another one, and its bar stays; in a
- * low window it holds the title from the start.
+ * low window it holds the title from the start. A [header] belongs to the title and scrolls away with it.
  *
  * Once the content is scrolled, the bar says what is [inView]: in place of the title on the page of a tab, which the tab
  * bar names already, and below it on any other.
@@ -100,6 +100,7 @@ fun Page(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     inView: () -> String? = { null },
+    header: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val height =
@@ -112,15 +113,17 @@ fun Page(
         Scaffold(
             Modifier.glassSource(),
             topBar = {
-                if (titleInBar) {
-                    Spacer(Modifier.windowInsetsPadding(BarInsets).height(BarHeight))
-                } else {
-                    BigTitle(
-                        title,
-                        scroll,
-                        below = if (onBack == null) 20.dp else BarHeight,
-                        if (onBack == null) actions else null,
-                    )
+                Column(Modifier.scrollsAway(scroll)) {
+                    if (titleInBar) {
+                        Spacer(Modifier.windowInsetsPadding(BarInsets).height(BarHeight))
+                    } else {
+                        BigTitle(
+                            title,
+                            below = if (onBack == null) 20.dp else BarHeight,
+                            if (onBack == null) actions else null,
+                        )
+                    }
+                    header()
                 }
             },
             contentWindowInsets = WindowInsets(0),
@@ -139,11 +142,11 @@ fun Page(
             )
         }
         // The title is gone as soon as the bar covers most of it.
-        val compact = scroll.isBeyond(36.dp)
+        val titleGone = scroll.isBeyond(36.dp)
         val seen by remember(inView) { derivedStateOf(inView) }
         if (onBack == null) {
             AnimatedVisibility(
-                visible = compact,
+                visible = titleGone,
                 enter = fadeIn(Motion.control()) + slideInVertically(Motion.control()) { -it / 3 },
                 exit = fadeOut(Motion.control()) + slideOutVertically(Motion.control()) { -it / 3 },
             ) {
@@ -152,8 +155,8 @@ fun Page(
         } else {
             CompactBar(
                 title,
-                seen.takeIf { compact },
-                showTitle = titleInBar || compact,
+                seen.takeIf { titleGone },
+                showTitle = titleInBar || titleGone,
                 frosted = scroll.isBeyond(2.dp),
                 { BackButton(onBack) },
                 actions,
@@ -169,23 +172,26 @@ private fun PageScroll.isBeyond(distance: Dp): Boolean {
     return beyond
 }
 
+/** Moves what is drawn above the content with it. */
+private fun Modifier.scrollsAway(scroll: PageScroll): Modifier =
+    // It is read before the content.
+    semantics {
+        isTraversalGroup = true
+        traversalIndex = -1f
+    }.graphicsLayer {
+        val height = size.height.toInt()
+        translationY = -scroll.offset().coerceIn(-height, height).toFloat()
+    }
+
 @Composable
 private fun BigTitle(
     title: String,
-    scroll: PageScroll,
     below: Dp,
     actions: (@Composable RowScope.() -> Unit)?,
 ) {
     Row(
         Modifier
-            // It is drawn above the content but read before it.
-            .semantics {
-                isTraversalGroup = true
-                traversalIndex = -1f
-            }.graphicsLayer {
-                val height = size.height.toInt()
-                translationY = -scroll.offset().coerceIn(-height, height).toFloat()
-            }.windowInsetsPadding(BarInsets)
+            .windowInsetsPadding(BarInsets)
             .padding(start = 20.dp, top = below, end = 8.dp, bottom = 12.dp)
             .fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,

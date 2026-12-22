@@ -103,7 +103,7 @@ fun AlbumsPage(
         Box(Modifier.fillMaxSize()) {
             // Reading them takes a moment too short for anything in their place.
             val shown = all
-            Refreshing(library, covered) {
+            Refreshing(library::refresh, covered) {
                 if (shown?.isEmpty() == true) {
                     Empty(NoAlbums, status, empty, covered) { scope.launch { library.refresh() } }
                 } else if (shown != null) {
