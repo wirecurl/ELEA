@@ -97,6 +97,7 @@
   "error_passkey_not_found": "Diesen Passkey gibt es nicht mehr. Lade die Seite neu.",
   "error_invalid_passkey_name": "Gib einen Namen mit höchstens 100 Zeichen ein.",
   "error_stack_not_found": "Diesen Stapel gibt es nicht mehr. Lade die Seite neu.",
+  "error_asset_not_stacked": "Dieses Foto gehört zu keinem Stapel mehr. Lade die Seite neu.",
   "not_found_title": "Diese Seite gibt es nicht.",
   "not_found_home": "Zu deinen Fotos",
   "preferences_label": "Darstellung und Sprache",

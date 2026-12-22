@@ -97,6 +97,7 @@
   "error_passkey_not_found": "This passkey no longer exists. Reload the page.",
   "error_invalid_passkey_name": "Enter a name of at most 100 characters.",
   "error_stack_not_found": "This stack no longer exists. Reload the page.",
+  "error_asset_not_stacked": "This photo is no longer part of a stack. Reload the page.",
   "not_found_title": "This page doesn't exist.",
   "not_found_home": "Go to your photos",
   "preferences_label": "Appearance and language",

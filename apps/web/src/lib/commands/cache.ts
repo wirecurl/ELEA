@@ -83,6 +83,8 @@ function affected(command: Command): QueryKey[] {
       return [['assets', command.assetId]]
     case 'setDisplay':
       return command.assetIds.map((id) => ['assets', id])
+    case 'setStackKey':
+      return [['timeline'], ['assets', command.assetId]]
     case 'trash':
     case 'restore':
     case 'deletePermanently':

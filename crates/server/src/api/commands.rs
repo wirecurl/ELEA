@@ -6,7 +6,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use elea_protocol::{
     AlbumAssets, AlbumName, AlbumSelection, ArchiveChange, AssetDisplay, AssetSelection, CaptionChange, Command,
-    CommandRequest, CommandResult, DisplayChange, DuplicateMerge, ErrorBody, FavouriteChange,
+    CommandRequest, CommandResult, DisplayChange, DuplicateMerge, ErrorBody, FavouriteChange, StackKeyChange,
 };
 use rusqlite::Transaction;
 use time::OffsetDateTime;
@@ -38,7 +38,7 @@ const MAX_CAPTION: usize = 2000;
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
         (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user. Nothing changed", body = ErrorBody),
-        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none. Nothing changed", body = ErrorBody),
+        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack. Nothing changed", body = ErrorBody),
     )
 )]
 pub(super) async fn apply(
@@ -93,6 +93,7 @@ fn kind(command: &Command) -> &'static str {
         Command::AddToAlbum(_) => "addToAlbum",
         Command::RemoveFromAlbum(_) => "removeFromAlbum",
         Command::MergeDuplicates(_) => "mergeDuplicates",
+        Command::SetStackKey(_) => "setStackKey",
     }
 }
 
@@ -139,6 +140,7 @@ fn normalize(command: Command) -> Result<Command, Error> {
         Command::MergeDuplicates(merge) => {
             Command::MergeDuplicates(DuplicateMerge { asset_ids: asset_ids_of(merge.asset_ids)?, ..merge })
         }
+        Command::SetStackKey(change) => Command::SetStackKey(change),
     })
 }
 
@@ -236,6 +238,12 @@ fn execute(tx: &Transaction<'_>, user: Uuid, command: &Command, now: i64) -> Res
             db::albums::remove(tx, user, *album_id, asset_ids, now)?;
         }
         Command::MergeDuplicates(merge) => db::duplicates::merge(tx, user, merge, now)?,
+        Command::SetStackKey(StackKeyChange { asset_id }) => {
+            db::assets::check_editable(tx, user, &[*asset_id])?;
+            if !db::stacks::set_key(tx, *asset_id)? {
+                return Err(Error::conflict("asset_not_stacked", "the asset is in no stack"));
+            }
+        }
     }
     Ok(false)
 }
@@ -611,5 +619,51 @@ pub(crate) mod tests {
 
         assert_eq!(deleted.status, StatusCode::OK);
         assert_eq!(app.query_i64("SELECT count(*) FROM assets", []).await, 0);
+    }
+
+    #[tokio::test]
+    async fn any_member_picks_the_key_photo_of_a_stack_in_their_library() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let carl = app.sign_up("carl", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let (first, second, alone) = (asset(&app, &anna).await, asset(&app, &anna).await, asset(&app, &anna).await);
+        move_to(&app, &anna, &[first, second, alone], "shared").await;
+        let stack = Uuid::now_v7();
+        app.sql(
+            "INSERT INTO stacks (id, library_id, kind, burst_id, key_asset_id, created_at, seq) \
+             SELECT ?1, library_id, 'burst', 'b', id, 0, 1 FROM assets WHERE id = ?2",
+            [stack.to_string(), first.to_string()],
+        )
+        .await;
+        app.sql(
+            "UPDATE assets SET stack_id = ?1 WHERE id IN (?2, ?3)",
+            [stack.to_string(), first.to_string(), second.to_string()],
+        )
+        .await;
+        let key = "SELECT key_asset_id = ?1 FROM stacks";
+
+        let picked = command(&app, &ben, &json!({ "type": "setStackKey", "assetId": second })).await;
+
+        assert_eq!(picked.status, StatusCode::OK, "{:?}", picked.body);
+        assert_eq!(app.query_i64(key, [second.to_string()]).await, 1);
+        let seq = app.query_i64("SELECT seq FROM stacks", []).await;
+        assert!(seq > 1, "the stack syncs again");
+        command(&app, &anna, &json!({ "type": "setStackKey", "assetId": second })).await;
+        assert_eq!(
+            app.query_i64("SELECT seq FROM stacks", []).await,
+            seq,
+            "an unchanged key leaves the stack as it is"
+        );
+
+        let unstacked = command(&app, &anna, &json!({ "type": "setStackKey", "assetId": alone })).await;
+        assert_eq!((unstacked.status, unstacked.error()), (StatusCode::CONFLICT, "asset_not_stacked".to_owned()));
+        let outsider = command(&app, &carl, &json!({ "type": "setStackKey", "assetId": first })).await;
+        assert_eq!(refused(&outsider), (StatusCode::NOT_FOUND, "assets_not_found".to_owned(), json!([first])));
+        command(&app, &anna, &json!({ "type": "trash", "assetIds": [first] })).await;
+        let trashed = command(&app, &anna, &json!({ "type": "setStackKey", "assetId": first })).await;
+        assert_eq!(refused(&trashed), (StatusCode::CONFLICT, "asset_trashed".to_owned(), json!([first])));
+        assert_eq!(app.query_i64(key, [second.to_string()]).await, 1, "a refused command changed nothing");
     }
 }

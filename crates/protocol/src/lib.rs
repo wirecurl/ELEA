@@ -1237,6 +1237,9 @@ pub enum Command {
     /// add: favourite, album memberships, a location and a caption or capture time it lacks. Restoring the others
     /// undoes the trashing, not the takeover.
     MergeDuplicates(DuplicateMerge),
+    /// Make an asset the key photo of its stack, which the stack is shown as. The key stays while the asset is in the
+    /// stack.
+    SetStackKey(StackKeyChange),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -1274,6 +1277,12 @@ pub struct DisplayChange {
     /// To show the RAW, every asset must have one.
     pub asset_ids: Vec<Uuid>,
     pub display: AssetDisplay,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StackKeyChange {
+    pub asset_id: Uuid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

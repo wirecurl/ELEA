@@ -2325,7 +2325,7 @@
             }
           },
           "409": {
-            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none. Nothing changed",
+            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -6849,6 +6849,29 @@
               }
             ],
             "description": "Keep one asset of a suggested group and move the others to the trash. The kept asset takes over what the others\nadd: favourite, album memberships, a location and a caption or capture time it lacks. Restoring the others\nundoes the trashing, not the takeover."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StackKeyChange",
+                "description": "Make an asset the key photo of its stack, which the stack is shown as. The key stays while the asset is in the\nstack."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setStackKey"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Make an asset the key photo of its stack, which the stack is shown as. The key stays while the asset is in the\nstack."
           }
         ],
         "description": "What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all\nof them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:\na deletion wins over an edit made at the same time."
@@ -8626,6 +8649,19 @@
             "description": "The key photo. When the view leaves it out, the timeline shows the earliest of `assets` instead."
           }
         }
+      },
+      "StackKeyChange": {
+        "type": "object",
+        "required": [
+          "assetId"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
       },
       "StackKind": {
         "type": "string",

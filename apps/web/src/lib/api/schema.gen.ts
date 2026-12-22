@@ -1339,6 +1339,9 @@ export interface components {
         }) | (components["schemas"]["DuplicateMerge"] & {
             /** @enum {string} */
             type: "mergeDuplicates";
+        }) | (components["schemas"]["StackKeyChange"] & {
+            /** @enum {string} */
+            type: "setStackKey";
         });
         /**
          * @description A change a client asks for, under an id the client made (a UUIDv7) so that a retry is safe. Sent again with the
@@ -2030,6 +2033,10 @@ export interface components {
              */
             keyAssetId: string;
         };
+        StackKeyChange: {
+            /** Format: uuid */
+            assetId: string;
+        };
         /** @enum {string} */
         StackKind: "burst" | "bracket";
         /** @description One of the user's albums as sync carries it; its assets come as album entries. */
@@ -2351,6 +2358,7 @@ export type SharedLibraryName = components['schemas']['SharedLibraryName'];
 export type Snapshot = components['schemas']['Snapshot'];
 export type Stack = components['schemas']['Stack'];
 export type StackAssets = components['schemas']['StackAssets'];
+export type StackKeyChange = components['schemas']['StackKeyChange'];
 export type StackKind = components['schemas']['StackKind'];
 export type SyncAlbum = components['schemas']['SyncAlbum'];
 export type SyncPage = components['schemas']['SyncPage'];
@@ -4164,7 +4172,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none. Nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;

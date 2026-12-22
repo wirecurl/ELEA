@@ -91,6 +91,7 @@ const messages = new Map<string, () => string>([
   ['passkey_not_found', m.error_passkey_not_found],
   ['invalid_passkey_name', m.error_invalid_passkey_name],
   ['stack_not_found', m.error_stack_not_found],
+  ['asset_not_stacked', m.error_asset_not_stacked],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

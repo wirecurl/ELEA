@@ -114,7 +114,9 @@ holds for every way in: phone, folder import on the desktop, the Immich import.
 - **Stacks** are separate exposures that belong together: bursts and exposure brackets. Each stays
   its own asset; the stack is shown as one with its key photo and opens to the rest. Bursts are
   stacked automatically from the burst id the camera writes, per library. The key photo is the
-  earliest, since the metadata read does not tell which one the camera picked.
+  earliest, since the metadata read does not tell which one the camera picked, until someone who
+  sees the library picks another; it stays the key while it is in the stack. A stack is not taken
+  apart by hand: it follows the burst id, so the next file of the burst would stack it again.
 - A RAW and a JPEG that are two assets in Immich become one asset on import, by the same matching.
 
 ### Duplicates
@@ -222,8 +224,8 @@ Clients keep a full local store and read only from it; the server is the source 
   Tombstones are kept for 90 days; a cursor that needs pruned ones, or is ahead of the server, gets
   `410 resync_required` and the client syncs from the start.
 - Changes from clients are **commands** (`POST /api/commands`) under a client-generated UUIDv7:
-  favourite, archive, caption, which file of a RAW pair to show, trash, restore, delete for good,
-  and create, rename, delete, fill and empty an album. A command over several assets applies to all
+  favourite, archive, caption, which file of a RAW pair to show, the key photo of a stack, trash,
+  restore, delete for good, and create, rename, delete, fill and empty an album. A command over several assets applies to all
   or none. Applied commands are kept for 30 days: the same id with the same content answers with
   the first result, with other content `409 command_conflict`. A refused command changed nothing
   and may be sent again. This fits the persistent change queue the desktop client already has.

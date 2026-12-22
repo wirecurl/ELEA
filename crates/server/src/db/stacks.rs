@@ -57,6 +57,20 @@ pub fn restack_burst(conn: &Connection, library: Uuid, burst_id: &str, now: i64)
     Ok(())
 }
 
+/// Makes the asset the key photo of its stack; `false` when it is in none.
+pub fn set_key(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
+    let stack: Option<String> =
+        conn.query_row("SELECT stack_id FROM assets WHERE id = ?1", [asset.to_string()], |row| row.get(0))?;
+    let Some(stack) = stack else {
+        return Ok(false);
+    };
+    conn.execute(
+        "UPDATE stacks SET key_asset_id = ?1, seq = ?2 WHERE id = ?3 AND key_asset_id IS NOT ?1",
+        (asset.to_string(), next_seq(conn)?, stack),
+    )?;
+    Ok(true)
+}
+
 fn dissolve(conn: &Connection, stack: Option<(Uuid, Uuid)>, now: i64) -> rusqlite::Result<()> {
     let Some((id, _)) = stack else {
         return Ok(());
