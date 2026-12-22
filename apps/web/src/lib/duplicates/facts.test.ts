@@ -116,6 +116,37 @@ describe('facts', () => {
     expect(rows.get('focalLength')?.values[0]).toBe(m.duplicates_millimetres({ millimetres: '6.8' }))
   })
 
+  it('names the place with its coordinates beneath, and the coordinates alone where no place is known', () => {
+    const basel = { id: 2_661_604, city: 'Basel', region: null, countryCode: 'CH', latitude: 47.56, longitude: 7.57 }
+    const rows = byKey(
+      facts(
+        [
+          asset('a', { location: { latitude: 47.5, longitude: 7.5 }, place: basel }),
+          asset('b', { location: { latitude: 47.5, longitude: 7.5 } }),
+          asset('c'),
+        ],
+        'morePixels',
+        context,
+      ),
+    )
+
+    expect(rows.get('location')).toMatchObject({
+      values: ['Basel, Switzerland', '47.5°, 7.5°', undefined],
+      details: ['47.5°, 7.5°', undefined, undefined],
+      differs: true,
+    })
+    expect(rows.get('size')?.details).toBeUndefined()
+  })
+
+  it('tells apart two spots of the same place by their coordinates', () => {
+    const basel = { id: 2_661_604, city: 'Basel', region: null, countryCode: 'CH', latitude: 47.56, longitude: 7.57 }
+    const at = (latitude: number) => ({ location: { latitude, longitude: 7.5 }, place: basel })
+    const location = (assets: DuplicateAsset[]) => byKey(facts(assets, 'morePixels', context)).get('location')
+
+    expect(location([asset('a', at(47.5)), asset('b', at(47.6))])?.differs).toBe(true)
+    expect(location([asset('a', at(47.5)), asset('b', at(47.5))])?.differs).toBe(false)
+  })
+
   it('tells the length and codec of videos only', () => {
     const rows = byKey(
       facts(

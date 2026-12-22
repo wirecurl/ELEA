@@ -6,6 +6,7 @@ import {
   formatDateTime,
   formatDuration,
   formatOffset,
+  formatPlace,
   formatWallClock,
 } from '@/lib/format'
 import { m } from '@/paraglide/messages'
@@ -60,9 +61,11 @@ export function cameraName(camera: DuplicateAsset['camera']): string | undefined
   return model ?? make
 }
 
-/** Where it was taken, as one line. */
-const locationName = (asset: DuplicateAsset) =>
+const coordinates = (asset: DuplicateAsset) =>
   asset.location ? formatCoordinates(asset.location.latitude, asset.location.longitude) : undefined
+
+/** Where it was taken: the place nearest to it, else the coordinates. */
+const locationName = (asset: DuplicateAsset) => (asset.place ? formatPlace(asset.place) : coordinates(asset))
 
 const yesNo = (value: boolean) => (value ? m.duplicates_yes() : m.duplicates_no())
 
@@ -96,7 +99,9 @@ export interface Fact {
   key: FactKey
   label: string
   values: (string | undefined)[]
-  /** Not every asset has the same value. */
+  /** Secondary text under each value, where the field has one. */
+  details?: (string | undefined)[]
+  /** Not every asset has the same value or detail. */
   differs: boolean
   /** The keep rule decided by this field. */
   deciding: boolean
@@ -180,6 +185,11 @@ const FIELDS: readonly [FactKey, () => string, Describe][] = [
   ['metadata', m.duplicates_fact_metadata, (asset) => formatCount(asset.metadataTags)],
 ]
 
+/** The fields with secondary text: the coordinates under a place's name. */
+const DETAILS: Partial<Record<FactKey, Describe>> = {
+  location: (asset) => (asset.place ? coordinates(asset) : undefined),
+}
+
 /** The field each keep rule decides by. */
 const DECIDED_BY: Record<KeepReason, FactKey> = {
   sharedLibrary: 'library',
@@ -198,8 +208,11 @@ export function facts(assets: readonly DuplicateAsset[], keepReason: KeepReason,
   return FIELDS.flatMap(([key, label, describe]) => {
     const values = assets.map((asset) => describe(asset, context))
     if (values.every((value) => value === undefined)) return []
-    const differs = values.some((value) => value !== values[0])
-    return [{ key, label: label(), values, differs, deciding: DECIDED_BY[keepReason] === key }]
+    const detail = DETAILS[key]
+    const details = detail ? assets.map((asset) => detail(asset, context)) : undefined
+    const differs =
+      values.some((value) => value !== values[0]) || Boolean(details?.some((value) => value !== details[0]))
+    return [{ key, label: label(), values, details, differs, deciding: DECIDED_BY[keepReason] === key }]
   })
 }
 

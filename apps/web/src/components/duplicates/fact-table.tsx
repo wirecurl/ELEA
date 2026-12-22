@@ -96,6 +96,7 @@ function Value({
   className: string
 }) {
   const value = fact.values[column]
+  const detail = fact.details?.[column]
   const marked = fact.deciding && preferred === column
   return (
     <td className={cn(className, column === 0 ? 'rounded-l-lg' : 'rounded-r-lg')}>
@@ -108,6 +109,7 @@ function Value({
       >
         <span className={cn('max-w-full tabular-nums', value === undefined && 'text-muted-foreground')}>
           {value ?? '—'}
+          {detail && <span className="block text-xs text-muted-foreground">{detail}</span>}
         </span>
         {marked && (
           <span className="inline-flex max-w-full items-center gap-0.5 text-xs">

@@ -276,6 +276,25 @@ describe('comparison', () => {
     expect(within(dialog).getByRole('rowheader', { name: m.duplicates_fact_library() })).toBeTruthy()
   })
 
+  it('names the place a photo was taken with its coordinates beneath', async () => {
+    const place = {
+      id: 2_661_604,
+      city: 'Basel',
+      region: 'Basel-City',
+      countryCode: 'CH',
+      latitude: 47.56,
+      longitude: 7.57,
+    }
+    const rendered = await openDuplicates([{ ...similar, assets: [heic, { ...jpeg, place }] }])
+    const dialog = await open(rendered)
+
+    const location = within(dialog).getByRole('rowheader', {
+      name: differing(m.duplicates_fact_location()),
+    }).parentElement
+    expect(location?.textContent).toContain('Basel, Basel-City, Switzerland')
+    expect(location?.textContent).toContain('47.5°, 7.5°')
+  })
+
   it('opens the group the address names and closes back to the list', async () => {
     const rendered = await openDuplicates([similar], {}, `/duplicates?group=${similar.id}`)
 
