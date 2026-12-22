@@ -9,6 +9,13 @@
     <string name="waiting">Please wait</string>
 
     <string name="photos">Photos</string>
+    <string name="albums">Albums</string>
+    <string name="search">Search</string>
+    <string name="library">Library</string>
+    <string name="favourites">Favourites</string>
+    <string name="archive">Archive</string>
+    <string name="trash">Trash</string>
+    <string name="places">Places</string>
     <string name="coming_title">Not in the app yet</string>
     <string name="coming_text">Until it is, use %1$s in your browser for this.</string>
 

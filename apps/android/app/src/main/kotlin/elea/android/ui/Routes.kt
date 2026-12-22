@@ -1,0 +1,65 @@
+package elea.android.ui
+
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.serialization.Serializable
+
+@Serializable
+data object PhotosRoute : Route
+
+@Serializable
+data object AlbumsRoute : Route
+
+@Serializable
+data object SearchRoute : Route
+
+@Serializable
+data object LibraryRoute : Route
+
+@Serializable
+data object FavouritesRoute : Route
+
+@Serializable
+data object ArchiveRoute : Route
+
+@Serializable
+data object TrashRoute : Route
+
+@Serializable
+data object PlacesRoute : Route
+
+/** Where pages can go; keeps the navigation library out of them. */
+class Nav(
+    private val controller: NavHostController,
+) {
+    private val _reselected = MutableSharedFlow<Route>(extraBufferCapacity = 1)
+
+    /** Emits a tab that was tapped while it was open: its page scrolls to its start. */
+    val reselected: SharedFlow<Route> = _reselected.asSharedFlow()
+
+    /** Opens a page above the current one. Tapping twice does not open it twice. */
+    fun open(route: Route) = controller.navigate(route) { launchSingleTop = true }
+
+    /** Switches to a tab, which keeps its place while another one is open. Back leads to the first tab. */
+    fun tab(
+        route: Route,
+        isOpen: Boolean,
+    ) {
+        if (isOpen) {
+            _reselected.tryEmit(route)
+            return
+        }
+        controller.navigate(route) {
+            popUpTo(controller.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun back() {
+        controller.popBackStack()
+    }
+}

@@ -1,0 +1,55 @@
+package elea.android.ui.library
+
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import elea.android.R
+import elea.android.ui.ArchiveRoute
+import elea.android.ui.FavouritesRoute
+import elea.android.ui.LibraryRoute
+import elea.android.ui.Nav
+import elea.android.ui.PlacesRoute
+import elea.android.ui.Route
+import elea.android.ui.TrashRoute
+import elea.android.ui.components.GroupRow
+import elea.android.ui.components.Page
+import elea.android.ui.components.RowGroup
+import elea.android.ui.components.pageScroll
+import kotlinx.coroutines.flow.filter
+
+private enum class Collection(
+    val route: Route,
+    @StringRes val label: Int,
+    @DrawableRes val icon: Int,
+) {
+    Favourites(FavouritesRoute, R.string.favourites, R.drawable.lucide_heart),
+    Places(PlacesRoute, R.string.places, R.drawable.lucide_map_pin),
+    Archive(ArchiveRoute, R.string.archive, R.drawable.lucide_archive),
+    Trash(TrashRoute, R.string.trash, R.drawable.lucide_trash),
+}
+
+/** What lies beside the photos and albums. */
+@Composable
+fun LibraryPage(nav: Nav) {
+    val list = rememberLazyListState()
+    LaunchedEffect(nav, list) {
+        nav.reselected.filter { it == LibraryRoute }.collect { list.animateScrollToItem(0) }
+    }
+    Page(stringResource(R.string.library), list.pageScroll()) { covered ->
+        LazyColumn(Modifier.fillMaxSize(), list, covered) {
+            item {
+                RowGroup {
+                    Collection.entries.forEach {
+                        GroupRow(stringResource(it.label), icon = it.icon) { nav.open(it.route) }
+                    }
+                }
+            }
+        }
+    }
+}

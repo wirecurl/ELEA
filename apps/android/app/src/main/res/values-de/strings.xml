@@ -7,6 +7,13 @@
     <string name="waiting">Bitte warten</string>
 
     <string name="photos">Fotos</string>
+    <string name="albums">Alben</string>
+    <string name="search">Suche</string>
+    <string name="library">Mediathek</string>
+    <string name="favourites">Favoriten</string>
+    <string name="archive">Archiv</string>
+    <string name="trash">Papierkorb</string>
+    <string name="places">Orte</string>
     <string name="coming_title">Noch nicht in der App</string>
     <string name="coming_text">Bis es so weit ist, nutze %1$s dafür im Browser.</string>
 
