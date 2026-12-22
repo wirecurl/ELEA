@@ -89,8 +89,8 @@ pub enum Event {
 /// Receives [`Event`]s on one of the library's threads.
 pub type EventSink = Box<dyn Fn(Event) + Send + Sync>;
 
-/// The library of the signed-in account. Cheap to clone; all clones share one store.
-#[derive(Clone)]
+/// The library of the signed-in account. Dropping it ends its events: work still running in the background, such as a
+/// refresh, finishes without reporting to whoever received them.
 pub struct Library {
     inner: Arc<Inner>,
 }
@@ -101,13 +101,35 @@ impl std::fmt::Debug for Library {
     }
 }
 
+impl Drop for Library {
+    fn drop(&mut self) {
+        self.inner.events.close();
+    }
+}
+
+/// Hands events to the [`EventSink`] until the library is dropped.
+struct Events(RwLock<Option<EventSink>>);
+
+impl Events {
+    fn send(&self, event: Event) {
+        if let Some(sink) = self.0.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
+            sink(event);
+        }
+    }
+
+    /// Waits for events being handed over, so none reaches the sink once this returns.
+    fn close(&self) {
+        self.0.write().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+    }
+}
+
 struct Inner {
     runtime: Runtime,
     store: Store,
     media: MediaCache,
     paths: Paths,
     secrets: Box<dyn Secrets>,
-    events: EventSink,
+    events: Events,
     session: RwLock<Option<Session>>,
     refreshing: AtomicBool,
     /// A refresh was asked for while one ran; it runs again when done, so no change is missed.
@@ -164,7 +186,7 @@ impl Library {
             media,
             paths,
             secrets,
-            events,
+            events: Events(RwLock::new(Some(events))),
             session: RwLock::new(session),
             refreshing: AtomicBool::new(false),
             again: AtomicBool::new(false),
@@ -281,8 +303,8 @@ impl Library {
         let account = file.account();
         *self.inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session);
         forget_notices(&self.inner);
-        (self.inner.events)(Event::AccountChanged);
-        (self.inner.events)(Event::QueueChanged);
+        self.inner.events.send(Event::AccountChanged);
+        self.inner.events.send(Event::QueueChanged);
         follow(&self.inner);
         self.inner.wake.notify_one();
         self.refresh();
@@ -313,9 +335,9 @@ impl Library {
         *lock(&self.inner.held_up) = None;
         *lock(&self.inner.filter) = LibraryFilter::All;
         forget_notices(&self.inner);
-        (self.inner.events)(Event::AccountChanged);
-        (self.inner.events)(Event::Changed);
-        (self.inner.events)(Event::QueueChanged);
+        self.inner.events.send(Event::AccountChanged);
+        self.inner.events.send(Event::Changed);
+        self.inner.events.send(Event::QueueChanged);
         Ok(())
     }
 
@@ -345,8 +367,8 @@ impl Library {
                 Err(error) => Err(error),
             };
             match result {
-                Ok(()) => (inner.events)(Event::Changed),
-                Err(error) => (inner.events)(Event::RefreshFailed(error.kind(), error.to_string())),
+                Ok(()) => inner.events.send(Event::Changed),
+                Err(error) => inner.events.send(Event::RefreshFailed(error.kind(), error.to_string())),
             }
         });
     }
@@ -404,7 +426,7 @@ impl Library {
             notice.seen = true;
         }
         drop(held);
-        (self.inner.events)(Event::NoticesChanged);
+        self.inner.events.send(Event::NoticesChanged);
         Ok(())
     }
 
@@ -432,7 +454,7 @@ impl Library {
     pub fn set_library_filter(&self, filter: LibraryFilter) {
         let changed = std::mem::replace(&mut *lock(&self.inner.filter), filter) != filter;
         if changed {
-            (self.inner.events)(Event::Changed);
+            self.inner.events.send(Event::Changed);
         }
     }
 
@@ -598,8 +620,8 @@ impl Library {
             ServerKind::Elea => change.split(MAX_COMMAND_ASSETS),
         };
         self.inner.store.enqueue(&changes)?;
-        (self.inner.events)(Event::Changed);
-        (self.inner.events)(Event::QueueChanged);
+        self.inner.events.send(Event::Changed);
+        self.inner.events.send(Event::QueueChanged);
         self.inner.wake.notify_one();
         Ok(())
     }
@@ -779,7 +801,7 @@ fn refresh(inner: &Arc<Inner>) {
     let task = Arc::clone(inner);
     inner.runtime.spawn(async move {
         let inner = task;
-        (inner.events)(Event::RefreshStarted);
+        inner.events.send(Event::RefreshStarted);
         let account = session.file.secret_name();
         let result = match &session.backend {
             Backend::Immich(client) => {
@@ -809,12 +831,12 @@ fn refresh(inner: &Arc<Inner>) {
         inner.refreshing.store(false, Ordering::Release);
         match result {
             Ok(()) => {
-                (inner.events)(Event::Changed);
-                (inner.events)(Event::RefreshFinished);
+                inner.events.send(Event::Changed);
+                inner.events.send(Event::RefreshFinished);
                 // The server answers again; changes that waited for it need not wait any longer.
                 inner.wake.notify_one();
             }
-            Err(error) => (inner.events)(Event::RefreshFailed(error.kind(), error.to_string())),
+            Err(error) => inner.events.send(Event::RefreshFailed(error.kind(), error.to_string())),
         }
         if inner.again.swap(false, Ordering::AcqRel) {
             refresh(&inner);
@@ -858,7 +880,7 @@ fn expire(inner: &Inner) {
     let _ = current.file.save(&account_path(&inner.paths));
     drop(session);
     stop_following(inner);
-    (inner.events)(Event::AccountChanged);
+    inner.events.send(Event::AccountChanged);
 }
 
 /// Sends queued changes in order, one at a time, for as long as the library is open. A change the
@@ -949,14 +971,14 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
             if let Err(error) = inner.store.reject(id) {
                 return sending.wait(inner, &error);
             }
-            (inner.events)(Event::Changed);
-            (inner.events)(Event::ChangeFailed(error.kind(), error.to_string()));
+            inner.events.send(Event::Changed);
+            inner.events.send(Event::ChangeFailed(error.kind(), error.to_string()));
         }
     }
     sending.failures = 0;
     sending.sent = true;
     hold_up(inner, None);
-    (inner.events)(Event::QueueChanged);
+    inner.events.send(Event::QueueChanged);
     Next::Now
 }
 
@@ -976,7 +998,7 @@ fn hold_up(inner: &Inner, reason: Option<(ErrorKind, String)>) {
     if *held_up != reason {
         *held_up = reason;
         drop(held_up);
-        (inner.events)(Event::QueueChanged);
+        inner.events.send(Event::QueueChanged);
     }
 }
 
@@ -1018,7 +1040,7 @@ fn update_account(inner: &Inner, account: &str, update: impl FnOnce(&mut Account
     file.save(&account_path(&inner.paths))?;
     current.file = file;
     drop(session);
-    (inner.events)(Event::AccountChanged);
+    inner.events.send(Event::AccountChanged);
     Ok(())
 }
 
@@ -1035,7 +1057,7 @@ fn keep_notices(inner: &Inner, account: &str, epoch: u64, notices: elea::notices
     }
     held.current = Some(notices);
     drop(held);
-    (inner.events)(Event::NoticesChanged);
+    inner.events.send(Event::NoticesChanged);
 }
 
 /// Starts a new epoch of the notices and returns it.
@@ -1050,7 +1072,7 @@ fn forget_notices(inner: &Inner) {
     held.epoch += 1;
     if held.current.take().is_some() {
         drop(held);
-        (inner.events)(Event::NoticesChanged);
+        inner.events.send(Event::NoticesChanged);
     }
 }
 
@@ -1070,7 +1092,7 @@ mod tests {
         let (library, _events) = open(&paths(&directory), &MemorySecrets::default());
         let (go, gone) = tokio::sync::oneshot::channel::<()>();
         let (closed, done) = std::sync::mpsc::channel();
-        let held = library.clone();
+        let held = std::sync::Arc::clone(&library.inner);
         library.inner.runtime.spawn(async move {
             let _ = gone.await;
             drop(held);

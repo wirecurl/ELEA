@@ -1,6 +1,10 @@
 //! The Elea backend against a real server.
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use elea_protocol::{AlbumAssets, AlbumName, AssetSelection, Command, LeaveKeep, LibraryKind};
 use uuid::Uuid;
@@ -97,6 +101,41 @@ fn signs_in_with_a_device_token_and_signs_out_by_revoking_it() {
     assert_eq!(library.timeline(&Scope::Library).expect("timeline").len(), 0);
 }
 
+#[test]
+fn a_refresh_that_outlives_the_library_reports_nothing() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    server.upload(&anna, 1);
+    let directory = tempfile::tempdir().expect("temp dir");
+    let dropped = Arc::new(AtomicBool::new(false));
+    let late = Arc::new(AtomicBool::new(false));
+    let (sender, events) = channel();
+    let sink = {
+        let (dropped, late, sender) = (Arc::clone(&dropped), Arc::clone(&late), Mutex::new(sender));
+        move |event| {
+            if dropped.load(Ordering::SeqCst) {
+                late.store(true, Ordering::SeqCst);
+            }
+            let _ = sender.lock().expect("lock").send(event);
+        }
+    };
+    let library = Library::open(paths(&directory), Box::new(MemorySecrets::default()), Box::new(sink)).expect("open");
+
+    // Signing in starts a refresh, which is still running when the library goes.
+    library.sign_in_elea(&server.url, &anna.username, PASSWORD, DEVICE).expect("sign in");
+    drop(library);
+    dropped.store(true, Ordering::SeqCst);
+
+    let ended = loop {
+        match events.recv_timeout(Duration::from_secs(20)) {
+            Ok(_) => {}
+            Err(ended) => break ended,
+        }
+    };
+    assert_eq!(ended, RecvTimeoutError::Disconnected, "the sink went with the library");
+    assert!(!late.load(Ordering::SeqCst), "an event arrived after the library was dropped");
+}
+
 fn pages() -> BrowserPages {
     BrowserPages { done: "Back to the app".to_owned(), refused: "Not for this app".to_owned() }
 }
@@ -104,10 +143,10 @@ fn pages() -> BrowserPages {
 /// Starts a sign-in through the browser on a thread of its own and returns the page the app opened.
 fn sign_in_with_browser(
     server: &TestServer,
-    library: &Library,
+    library: &Arc<Library>,
 ) -> (String, std::thread::JoinHandle<crate::Result<crate::Account>>) {
     let (opened, page) = std::sync::mpsc::channel();
-    let (library, url) = (library.clone(), server.url.clone());
+    let (library, url) = (Arc::clone(library), server.url.clone());
     let signing_in = std::thread::spawn(move || {
         library.sign_in_elea_with_browser(&url, DEVICE, &pages(), |page| opened.send(page.to_owned()).expect("send"))
     });
@@ -121,6 +160,7 @@ fn signs_in_through_the_browser() {
     let directory = tempfile::tempdir().expect("temp dir");
     let secrets = MemorySecrets::default();
     let (library, _events) = open(&paths(&directory), &secrets);
+    let library = Arc::new(library);
 
     let (page, signing_in) = sign_in_with_browser(&server, &library);
     assert!(page.starts_with(&format!("{}/app-sign-in?request=", server.url)), "{page}");
@@ -146,6 +186,7 @@ fn a_sign_in_cancelled_in_the_browser_ends_without_a_device() {
     let directory = tempfile::tempdir().expect("temp dir");
     let secrets = MemorySecrets::default();
     let (library, _events) = open(&paths(&directory), &secrets);
+    let library = Arc::new(library);
 
     let (page, signing_in) = sign_in_with_browser(&server, &library);
     let back = server.cancel_app_sign_in(&anna, &page);
@@ -167,6 +208,7 @@ fn a_sign_in_through_the_browser_can_be_cancelled_in_the_app() {
     let directory = tempfile::tempdir().expect("temp dir");
     let secrets = MemorySecrets::default();
     let (library, _events) = open(&paths(&directory), &secrets);
+    let library = Arc::new(library);
 
     let (page, signing_in) = sign_in_with_browser(&server, &library);
     library.cancel_browser_sign_in();
