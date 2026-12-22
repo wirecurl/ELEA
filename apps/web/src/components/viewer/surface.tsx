@@ -110,16 +110,17 @@ export function ViewerSurface({
   const box = useSize(stage, present)
   const loaded = useLoadedAspect(frame, assetId, present)
   const shape = aspect ?? loaded
-  const photoBox = shape ? boxOf(placement(FIT, { ...box, aspect: shape })) : undefined
-  const zoomFrame = zoomable && shape ? { ...box, aspect: shape } : undefined
+  const photoBox = shape && box ? boxOf(placement(FIT, { ...box, aspect: shape })) : undefined
+  const zoomFrame = zoomable && shape && box ? { ...box, aspect: shape } : undefined
   const zoom = useZoom(stage, present, assetId, zoomFrame)
-  const zoomed = zoomTransform(zoom.view, zoomFrame ?? { ...box, aspect: 1 })
+  const zoomed = zoomFrame && zoomTransform(zoom.view, zoomFrame)
   const detailed = Boolean(
     original && zoomFrame && needsOriginal(zoom.view, zoomFrame, original, window.devicePixelRatio || 1),
   )
   const leave = useTileMotion(
     { stage, frame, photo, ground: groundLayer, controls: overlay, panel: panelLayer },
-    { tileId, photo: photoBox, present, onClose },
+    // It comes in once the stage is measured, which happens before it is painted.
+    { tileId, photo: photoBox, present: box !== undefined, onClose },
   )
 
   // The whole photo goes back into its tile, so the zoom eases out as it goes.
@@ -275,7 +276,7 @@ export function ViewerSurface({
                         zoom.eased && 'transition-transform duration-300',
                       )}
                       style={
-                        zoom.zoomed
+                        zoom.zoomed && zoomed
                           ? { transform: `translate(${zoomed.x}px, ${zoomed.y}px) scale(${zoomed.scale})` }
                           : undefined
                       }
@@ -424,18 +425,16 @@ const boxOf = ({ left, top, width, height }: { left: number; top: number; width:
   height,
 })
 
-/**
- * The element's size; until it is first measured, that of the window, which the viewer fills as it opens. The
- * element is there once `present`.
- */
+/** The element's size, measured before it is first painted; the element is there once `present`. */
 function useSize(element: RefObject<HTMLElement | null>, present: boolean) {
-  const [size, setSize] = useState(() => ({
-    width: document.documentElement.clientWidth,
-    height: document.documentElement.clientHeight,
-  }))
-  useEffect(() => {
+  const [size, setSize] = useState<{ width: number; height: number }>()
+  useLayoutEffect(() => {
     const target = element.current
     if (!target) return
+    const { width, height } = target.getBoundingClientRect()
+    // The photo is laid out in the stage before it is painted, which only a layout effect can measure.
+    // oxlint-disable-next-line react/set-state-in-effect
+    setSize({ width, height })
     const observer = new ResizeObserver(([entry]) => {
       if (entry) setSize({ width: entry.contentRect.width, height: entry.contentRect.height })
     })

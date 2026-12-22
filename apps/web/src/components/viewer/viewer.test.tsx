@@ -6,6 +6,7 @@ import { formatCoordinates, formatPlace, formatWallClock } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
+import { withWindowLayout } from '@/test/layout'
 import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 import { withMotionTokens } from '@/test/tokens'
 
@@ -221,6 +222,19 @@ describe('opening and closing', () => {
     expect(tile.style.visibility).toBe('')
   })
 
+  it('grows the photo into the stage as measured, not the window', async () => {
+    viewerApi()
+    const { user } = renderApp('/')
+    await waitFor(() => expect(document.querySelector('[data-asset-id="b"]')).toBeTruthy())
+    withScreen({ stageWidth: 600 })
+
+    await user.click(document.querySelector<HTMLElement>('[data-asset-id="b"]') ?? document.body)
+    const frame = frameOf(await dialog())
+    expect(frame?.style.width).toBe('600px')
+    expect(frame?.style.top).toBe('200px')
+    expect(firstFrame(frame)?.transform).toMatch(/^translate\(/)
+  })
+
   it('takes its timing from the design tokens', async () => {
     document.documentElement.style.setProperty('--duration-open', '.5s')
     viewerApi()
@@ -363,10 +377,7 @@ describe('the controls over the photo', () => {
 })
 
 describe('swiping', () => {
-  beforeEach(() => {
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
-  })
+  beforeEach(() => withWindowLayout())
   afterEach(() => vi.restoreAllMocks())
 
   const stageOf = (viewer: HTMLElement) => viewer.querySelector<HTMLElement>('[data-viewer-stage]') ?? viewer
@@ -469,10 +480,7 @@ describe('swiping', () => {
 })
 
 describe('the photo on the stage', () => {
-  beforeEach(() => {
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
-  })
+  beforeEach(() => withWindowLayout())
   afterEach(() => vi.restoreAllMocks())
 
   const frameOf = (viewer: HTMLElement) => viewer.querySelector<HTMLElement>('[data-viewer-stage] > div > div')
@@ -531,10 +539,7 @@ describe('the photo on the stage', () => {
 })
 
 describe('zooming', () => {
-  beforeEach(() => {
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
-  })
+  beforeEach(() => withWindowLayout())
   afterEach(() => vi.restoreAllMocks())
 
   const stageOf = (viewer: HTMLElement) => viewer.querySelector<HTMLElement>('[data-viewer-stage]') ?? viewer

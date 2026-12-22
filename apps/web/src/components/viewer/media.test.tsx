@@ -6,6 +6,7 @@ import { ApiError } from '@/lib/api/client'
 import { m } from '@/paraglide/messages'
 import { apiError, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
+import { withWindowLayout } from '@/test/layout'
 import { bucket, detail, entry, personal, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
@@ -137,7 +138,7 @@ describe('a Live Photo in the viewer', () => {
   })
 
   it('moves in sight once zoomed out from its original', async () => {
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
+    withWindowLayout()
     mediaApi({ [video('l')]: () => new Response('x', { status: 206 }) })
     const { user } = renderApp('/photos/l')
     const badge = await screen.findByRole('button', { name: m.viewer_live_play() })
