@@ -17,7 +17,7 @@ import {
 import { isApiError } from '@/lib/api/client'
 import { signOut } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
-import type { Me } from '@/lib/api/types'
+import type { Me } from '@/lib/api/schema.gen'
 import { initials } from '@/lib/initials'
 import { m } from '@/paraglide/messages'
 

@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 
 import { apiError, empty, json, mockApi } from '@/test/api'
+import { me } from '@/test/app'
 
-import { ApiError, DecodeError, INVALID_RESPONSE, NETWORK_ERROR, requestEmpty, requestJson } from './client'
-
-const identity = (value: unknown) => value
+import { ApiError, INVALID_RESPONSE, NETWORK_ERROR, request } from './client'
+import type { Me, Settings } from './schema.gen'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -19,63 +19,80 @@ async function caught(promise: Promise<unknown>): Promise<unknown> {
   throw new Error('expected the promise to reject')
 }
 
-describe('requestJson', () => {
-  it('sends a same-origin JSON request and decodes the answer', async () => {
-    mockApi({ 'POST /api/things': () => json(201, { id: 1 }) })
-    const result = await requestJson('/api/things', identity, { method: 'POST', body: { name: 'x' } })
+const settings = { snapshotsEnabled: true, trashDays: 30 }
 
-    expect(result).toEqual({ id: 1 })
+describe('request', () => {
+  it('sends a same-origin JSON request and returns the answer', async () => {
+    mockApi({ 'PATCH /api/admin/settings': () => json(200, settings) })
+    const result = await request('patch', '/api/admin/settings', { body: { trashDays: 30 } })
+
+    expect(result).toEqual(settings)
     const [, init] = vi.mocked(fetch).mock.calls[0] ?? []
+    expect(init?.method).toBe('PATCH')
     expect(init?.credentials).toBe('same-origin')
-    expect(init?.body).toBe('{"name":"x"}')
+    expect(init?.body).toBe('{"trashDays":30}')
     const headers = new Headers(init?.headers)
     expect(headers.get('Accept')).toBe('application/json')
     expect(headers.get('Content-Type')).toBe('application/json')
   })
 
   it('sends no body and no content type without a body', async () => {
-    mockApi({ 'GET /api/things': () => json(200, []) })
-    await requestJson('/api/things', identity)
+    mockApi({ 'GET /api/devices': () => json(200, []) })
+    await request('get', '/api/devices')
 
     const [, init] = vi.mocked(fetch).mock.calls[0] ?? []
+    expect(init?.method).toBe('GET')
     expect(init?.body).toBeUndefined()
     expect(new Headers(init?.headers).has('Content-Type')).toBe(false)
   })
 
+  it('fills in and escapes path parameters', async () => {
+    const calls = mockApi({ 'DELETE /api/devices/a%2Fb%3Fc': () => empty() })
+    await request('delete', '/api/devices/{id}', { params: { id: 'a/b?c' } })
+
+    expect(calls.map((call) => call.path)).toEqual(['/api/devices/a%2Fb%3Fc'])
+  })
+
+  it('answers 204 with undefined', async () => {
+    mockApi({ 'DELETE /api/auth/session': () => empty() })
+    await expect(request('delete', '/api/auth/session')).resolves.toBeUndefined()
+  })
+
   it('turns the error body into an ApiError', async () => {
     mockApi({ 'GET /api/me': () => apiError(401, 'unauthenticated') })
-    const error = await caught(requestJson('/api/me', identity))
+    const error = await caught(request('get', '/api/me'))
 
     expect(error).toBeInstanceOf(ApiError)
     expect(error).toMatchObject({ status: 401, code: 'unauthenticated', message: 'test: unauthenticated' })
   })
 
+  it('reports errors of answers without a body', async () => {
+    mockApi({ 'POST /api/auth/session': () => apiError(429, 'too_many_attempts') })
+    const body = { username: 'anna', password: 'x' }
+    expect(await caught(request('post', '/api/auth/session', { body }))).toMatchObject({
+      status: 429,
+      code: 'too_many_attempts',
+    })
+  })
+
   it('reports an error answer without an error body as invalid', async () => {
     mockApi({ 'GET /api/me': () => new Response('<html>Bad Gateway</html>', { status: 502 }) })
-    expect(await caught(requestJson('/api/me', identity))).toMatchObject({ status: 502, code: INVALID_RESPONSE })
+    expect(await caught(request('get', '/api/me'))).toMatchObject({ status: 502, code: INVALID_RESPONSE })
   })
 
   it('reports an error body of the wrong shape as invalid', async () => {
     mockApi({ 'GET /api/me': () => json(400, { error: 42, message: 'x' }) })
-    expect(await caught(requestJson('/api/me', identity))).toMatchObject({ status: 400, code: INVALID_RESPONSE })
+    expect(await caught(request('get', '/api/me'))).toMatchObject({ status: 400, code: INVALID_RESPONSE })
   })
 
   it('reports a success answer that is not JSON as invalid', async () => {
-    mockApi({ 'GET /api/me': () => new Response('ok', { status: 200 }) })
-    expect(await caught(requestJson('/api/me', identity))).toMatchObject({ status: 200, code: INVALID_RESPONSE })
-  })
-
-  it('reports an answer the decoder rejects as invalid', async () => {
-    mockApi({ 'GET /api/me': () => json(200, {}) })
-    const decode = () => {
-      throw new DecodeError('id: expected a string')
-    }
-    expect(await caught(requestJson('/api/me', decode))).toMatchObject({ code: INVALID_RESPONSE })
+    mockApi({ 'GET /api/me': () => new Response('<html>ok</html>', { status: 200 }) })
+    expect(await caught(request('get', '/api/me'))).toMatchObject({ status: 200, code: INVALID_RESPONSE })
   })
 
   it('reports a failed connection as a network error', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
-    expect(await caught(requestJson('/api/me', identity))).toMatchObject({ status: 0, code: NETWORK_ERROR })
+    expect(await caught(request('get', '/api/me'))).toMatchObject({ status: 0, code: NETWORK_ERROR })
   })
 
   it('passes a cancellation through unchanged', async () => {
@@ -84,21 +101,30 @@ describe('requestJson', () => {
     const controller = new AbortController()
     controller.abort()
 
-    expect(await caught(requestJson('/api/me', identity, { signal: controller.signal }))).toBe(abort)
+    expect(await caught(request('get', '/api/me', { signal: controller.signal }))).toBe(abort)
   })
 })
 
-describe('requestEmpty', () => {
-  it('accepts an answer without a body', async () => {
-    mockApi({ 'DELETE /api/auth/session': () => empty() })
-    await expect(requestEmpty('/api/auth/session', { method: 'DELETE' })).resolves.toBeUndefined()
-  })
-
-  it('still reports errors', async () => {
-    mockApi({ 'POST /api/auth/session': () => apiError(429, 'too_many_attempts') })
-    expect(await caught(requestEmpty('/api/auth/session', { method: 'POST', body: {} }))).toMatchObject({
-      status: 429,
-      code: 'too_many_attempts',
+describe('request types', () => {
+  it('come from the OpenAPI document', async () => {
+    mockApi({
+      'GET /api/me': () => json(200, me),
+      'PATCH /api/admin/settings': () => json(200, settings),
+      'DELETE /api/devices/x': () => empty(),
     })
+
+    expectTypeOf(await request('get', '/api/me')).toEqualTypeOf<Me>()
+    expectTypeOf(await request('patch', '/api/admin/settings', { body: {} })).toEqualTypeOf<Settings>()
+    expectTypeOf(await request('delete', '/api/devices/{id}', { params: { id: 'x' } })).toEqualTypeOf<undefined>()
+
+    mockApi({})
+    // @ts-expect-error -- the path has no such method
+    await caught(request('post', '/api/me'))
+    // @ts-expect-error -- the path parameter is missing
+    await caught(request('delete', '/api/devices/{id}'))
+    // @ts-expect-error -- a GET takes no body
+    await caught(request('get', '/api/me', { body: {} }))
+    // @ts-expect-error -- the body has the wrong type
+    await caught(request('patch', '/api/admin/settings', { body: { trashDays: '30' } }))
   })
 })

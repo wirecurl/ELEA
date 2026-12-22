@@ -14,7 +14,7 @@ import { type AccountErrors, type AccountInput, PASSWORD_MIN_BYTES, validateAcco
 import { isApiError } from '@/lib/api/client'
 import { acceptInvitation, invitationQuery, meQuery, serverInfoQuery } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
-import type { AcceptInvitationRequest } from '@/lib/api/types'
+import type { InvitationAccept } from '@/lib/api/schema.gen'
 import { PRODUCT_NAME } from '@/lib/product'
 import { m } from '@/paraglide/messages'
 
@@ -63,7 +63,7 @@ function InvitationForm({ token }: { token: string }) {
   const [errors, setErrors] = useState<AccountErrors>({})
 
   const mutation = useMutation({
-    mutationFn: (request: AcceptInvitationRequest) => acceptInvitation(token, request),
+    mutationFn: (request: InvitationAccept) => acceptInvitation(token, request),
     onSuccess: async (me) => {
       queryClient.setQueryData(meQuery.queryKey, me)
       // The first account ends the setup; the next look at the server must not see the old answer.

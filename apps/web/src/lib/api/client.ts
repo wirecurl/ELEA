@@ -1,3 +1,5 @@
+import type { paths } from './schema.gen'
+
 /** Codes the client sets itself, beside the ones the server sends. */
 export const NETWORK_ERROR = 'network_error'
 export const INVALID_RESPONSE = 'invalid_response'
@@ -19,45 +21,71 @@ export function isApiError(error: unknown, code?: string): error is ApiError {
   return error instanceof ApiError && (code === undefined || error.code === code)
 }
 
-/** Thrown by a decoder when a body does not have the expected shape. */
-export class DecodeError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'DecodeError'
-  }
-}
+type Method = 'get' | 'post' | 'patch' | 'delete'
+type Path = keyof paths
 
-export type Decoder<T> = (value: unknown) => T
+/** The methods the server offers at `P`. */
+type MethodOf<P extends Path> = { [M in Method]: paths[P][M] extends undefined ? never : M }[Method]
 
-export interface RequestOptions {
-  method?: 'GET' | 'POST' | 'DELETE'
+type Operation<P extends Path, M extends MethodOf<P>> = NonNullable<paths[P][M]>
+
+type JsonContent<T> = T extends { content: { 'application/json': infer Body } } ? Body : undefined
+
+type RequestBody<O> = O extends { requestBody: infer Body } ? JsonContent<Body> : undefined
+
+type PathParams<O> = O extends { parameters: { path: infer Params extends Record<string, string> } }
+  ? Params
+  : undefined
+
+/** The body of the success answer, `undefined` for 204. */
+type ResponseBody<O> = O extends { responses: infer R } ? JsonContent<R[keyof R & (200 | 201 | 204)]> : never
+
+/** A key that must be given when the operation has it, and must be left out when it has not. */
+type Field<K extends string, T> = [T] extends [undefined] ? { [_ in K]?: never } : { [_ in K]: T }
+
+type Options<O> = { signal?: AbortSignal } & Field<'params', PathParams<O>> & Field<'body', RequestBody<O>>
+
+interface UntypedOptions {
+  params?: Record<string, string>
   body?: unknown
   signal?: AbortSignal
 }
 
-/** Calls the API and decodes the JSON answer. */
-export async function requestJson<T>(path: string, decode: Decoder<T>, options: RequestOptions = {}): Promise<T> {
-  const response = await send(path, options)
+/**
+ * Calls the API at the path as the OpenAPI document spells it (`/api/devices/{id}`), filling in `params`. The body
+ * and the answer have the generated types; the answer is not checked at run time, because the server serves this
+ * app and both are built from the same document.
+ */
+export function request<P extends Path, M extends MethodOf<P>>(
+  method: M,
+  path: P,
+  ...[options]: object extends Options<Operation<P, M>>
+    ? [options?: Options<Operation<P, M>>]
+    : [options: Options<Operation<P, M>>]
+): Promise<ResponseBody<Operation<P, M>>>
+export async function request(method: Method, path: string, options: UntypedOptions = {}): Promise<unknown> {
+  const url = path.replace(/\{(\w+)\}/g, (_, name: string) => {
+    const value = options.params?.[name]
+    if (value === undefined) throw new Error(`${path}: no value for {${name}}`)
+    return encodeURIComponent(value)
+  })
+  const response = await send(method, url, options)
+  if (response.status === 204) return undefined
   try {
-    return decode(await response.json())
+    return await response.json()
   } catch (error) {
-    throw new ApiError(response.status, INVALID_RESPONSE, `${path}: ${String(error)}`)
+    throw new ApiError(response.status, INVALID_RESPONSE, `${url}: ${String(error)}`)
   }
 }
 
-/** Calls the API for an answer without a body (204). */
-export async function requestEmpty(path: string, options: RequestOptions = {}): Promise<void> {
-  await send(path, options)
-}
-
-async function send(path: string, { method = 'GET', body, signal }: RequestOptions): Promise<Response> {
+async function send(method: Method, url: string, { body, signal }: UntypedOptions): Promise<Response> {
   const headers = new Headers({ Accept: 'application/json' })
   if (body !== undefined) headers.set('Content-Type', 'application/json')
 
   let response: Response
   try {
-    response = await fetch(path, {
-      method,
+    response = await fetch(url, {
+      method: method.toUpperCase(),
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: 'same-origin',
@@ -66,18 +94,18 @@ async function send(path: string, { method = 'GET', body, signal }: RequestOptio
   } catch (error) {
     // A cancelled query must stay a cancellation, not turn into a network error.
     if (signal?.aborted) throw error
-    throw new ApiError(0, NETWORK_ERROR, `${path}: ${String(error)}`)
+    throw new ApiError(0, NETWORK_ERROR, `${url}: ${String(error)}`)
   }
 
-  if (!response.ok) throw await errorFrom(path, response)
+  if (!response.ok) throw await errorFrom(url, response)
   return response
 }
 
-async function errorFrom(path: string, response: Response): Promise<ApiError> {
+async function errorFrom(url: string, response: Response): Promise<ApiError> {
   const body: unknown = await response.json().catch(() => undefined)
   if (typeof body === 'object' && body !== null && 'error' in body && 'message' in body) {
     const { error, message } = body
     if (typeof error === 'string' && typeof message === 'string') return new ApiError(response.status, error, message)
   }
-  return new ApiError(response.status, INVALID_RESPONSE, `${path}: HTTP ${response.status} without an error body`)
+  return new ApiError(response.status, INVALID_RESPONSE, `${url}: HTTP ${response.status} without an error body`)
 }

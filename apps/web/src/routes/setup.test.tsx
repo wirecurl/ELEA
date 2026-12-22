@@ -36,7 +36,7 @@ describe('setup', () => {
   })
 
   it('shows the error page when the server answers unexpectedly', async () => {
-    mockApi({ 'GET /api/server': () => json(200, { version: '0.1.0' }) })
+    mockApi({ 'GET /api/server': () => new Response('<html></html>', { status: 200 }) })
     renderApp('/setup')
 
     expect(await screen.findByText(m.error_title())).toBeTruthy()

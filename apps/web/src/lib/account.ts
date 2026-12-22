@@ -1,4 +1,4 @@
-import type { AcceptInvitationRequest } from '@/lib/api/types'
+import type { InvitationAccept } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 
 /** The server's limits for a new account; checked here as well so mistakes show before sending. */
@@ -19,7 +19,7 @@ export interface AccountInput {
 export type AccountErrors = Partial<Record<keyof AccountInput, string>>
 
 export type AccountValidation =
-  { request: AcceptInvitationRequest; errors?: never } | { errors: AccountErrors; request?: never }
+  { request: InvitationAccept; errors?: never } | { errors: AccountErrors; request?: never }
 
 /** Usernames are stored lowercased; surrounding spaces are never part of one. */
 export const normalizeUsername = (username: string) => username.trim().toLowerCase()

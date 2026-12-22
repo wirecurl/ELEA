@@ -91,7 +91,7 @@ describe('app shell', () => {
   })
 
   it('shows the error page when the user cannot be loaded', async () => {
-    mockApi({ 'GET /api/me': () => json(200, { id: 'only' }) })
+    mockApi({ 'GET /api/me': () => new Response('<html></html>', { status: 200 }) })
     renderApp('/')
 
     expect(await screen.findByText(m.error_invalid_response())).toBeTruthy()
