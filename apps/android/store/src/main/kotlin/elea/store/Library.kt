@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -24,6 +25,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
@@ -52,6 +56,8 @@ public data class SyncStatus(
     val problem: Problem? = null,
     /** The server signed this device out. Nothing is synced or sent any more; what the store holds stays. */
     val signedOut: Boolean = false,
+    /** Changes that have not reached the server yet. */
+    val waiting: Int = 0,
 )
 
 /**
@@ -63,13 +69,25 @@ public class Library private constructor(
     private val api: ApiClient,
 ) : AutoCloseable {
     private val mirror = Mirror(database)
+    private val changes = Changes(database)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Counts what changed in the store, for those who read from it. */
     private val revision = MutableStateFlow(0L)
-    private val mutableStatus = MutableStateFlow(SyncStatus(complete = mirror.isComplete()))
+    private val mutableStatus =
+        MutableStateFlow(SyncStatus(complete = mirror.isComplete(), waiting = changes.waiting()))
 
     public val status: StateFlow<SyncStatus> = mutableStatus.asStateFlow()
+
+    private val outbox = Channel<Unit>(Channel.CONFLATED)
+    private val refusals = Channel<RefusedChange>(Channel.UNLIMITED)
+
+    /** Changes that were undone, each told once, to whoever listens then. */
+    public val refused: Flow<RefusedChange> = refusals.receiveAsFlow()
+
+    init {
+        scope.launch { send() }
+    }
 
     /** What [view] shows, and again whenever that may have changed. */
     public fun timeline(view: TimelineView): Flow<Timeline> =
@@ -80,6 +98,71 @@ public class Library private constructor(
                 // A first sync changes the store many times a second, and a large timeline takes a while to read.
                 delay(maxOf(LEAST_PAUSE, started.elapsedNow() * 2))
             }.flowOn(Dispatchers.IO)
+
+    /**
+     * Changes the assets with these keys: at once in the store, and on the server as soon as it can be reached, in the
+     * order changes were made, also after the app was closed.
+     */
+    public suspend fun change(
+        change: Change,
+        keys: LongArray,
+    ) {
+        withContext(Dispatchers.IO) {
+            try {
+                if (!changes.enqueue(change, keys)) return@withContext
+            } catch (_: SQLiteException) {
+                refusals.send(RefusedChange(change, code = null))
+                return@withContext
+            }
+            changed()
+            outbox.trySend(Unit)
+        }
+    }
+
+    private fun changed() {
+        mutableStatus.update { it.copy(waiting = changes.waiting()) }
+        revision.update { it + 1 }
+    }
+
+    /** Sends queued changes one at a time. One that cannot get through now holds up those after it. */
+    private suspend fun send() {
+        var failures = 0
+        while (true) {
+            try {
+                val next = if (status.value.signedOut) null else changes.next()
+                if (next == null) outbox.receive() else send(next)
+                failures = 0
+            } catch (e: ApiException) {
+                report(e)
+                failures += 1
+            } catch (_: SQLiteException) {
+                mutableStatus.update { it.copy(problem = Problem.STORAGE) }
+                failures += 1
+            }
+            if (failures > 0) withTimeoutOrNull(backoff(failures)) { outbox.receive() }
+        }
+    }
+
+    /** Sends a change; throws when it cannot get through now. */
+    private suspend fun send(next: QueuedChange) {
+        val request =
+            buildJsonObject {
+                put("id", next.commandId)
+                put("command", next.change.command(next.assetIds))
+            }
+        try {
+            api.send<JsonObject, JsonObject>("POST", "api/commands", request)
+            changes.sent(next.id)
+            mutableStatus.update { it.copy(waiting = changes.waiting()) }
+        } catch (e: ApiException) {
+            if (e.passes()) throw e
+            changes.refused(next.id)
+            changed()
+            refusals.send(RefusedChange(next.change, (e as? ApiException.Refused)?.code))
+        }
+        // Brings what the server made of it, after which the change is no longer needed.
+        if (status.value.waiting == 0) scope.launch { refresh() }
+    }
 
     /**
      * Keeps the library in step with the server for as long as it runs, which is while the app is in front: it syncs,
@@ -153,6 +236,8 @@ public class Library private constructor(
             try {
                 pull()
                 mutableStatus.update { it.copy(complete = true, problem = null) }
+                // The server answers again; changes that wait for it need not wait any longer.
+                outbox.trySend(Unit)
             } catch (e: ApiException) {
                 report(e)
             } catch (_: SQLiteException) {
@@ -166,6 +251,7 @@ public class Library private constructor(
 
     /** Applies page after page. Each is applied with its cursor, so a sync that stops goes on from there. */
     private suspend fun pull() {
+        val sync = changes.beginSync()
         while (true) {
             val cursor = withContext(Dispatchers.IO) { mirror.cursor() }
             val page =
@@ -177,7 +263,7 @@ public class Library private constructor(
                     withContext(Dispatchers.IO) { mirror.beginResync() }
                     continue
                 }
-            withContext(Dispatchers.IO) { mirror.apply(page) }
+            withContext(Dispatchers.IO) { mirror.apply(page, sync) }
             revision.update { it + 1 }
             if (!page.hasMore) return
         }

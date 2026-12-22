@@ -1,0 +1,394 @@
+package elea.store
+
+import elea.core.ApiClient
+import elea.core.ApiException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/** The queue on its own, against the pages of a server. */
+class ChangesTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private lateinit var database: Database
+    private lateinit var mirror: Mirror
+    private lateinit var changes: Changes
+
+    @Before
+    fun open() {
+        database = Database(folder.root.resolve("library.sqlite"))
+        mirror = Mirror(database)
+        changes = Changes(database)
+    }
+
+    @After
+    fun close() = database.close()
+
+    private fun sync(
+        vararg assets: String,
+        number: Long = changes.beginSync(),
+        hasMore: Boolean = false,
+    ) = mirror.apply(parsed(page(assets = assets.toList(), hasMore = hasMore)), number)
+
+    private fun keys(vararg numbers: Int) =
+        database.look { connection ->
+            numbers
+                .map { number ->
+                    connection.query("SELECT key FROM assets WHERE id = ?", id(number)) { it.getLong(0) }.single()
+                }.toLongArray()
+        }
+
+    /** The assets for which the field holds, by number. */
+    private fun shown(field: String) =
+        database.look {
+            it.query("SELECT id FROM assets WHERE $field = 1 ORDER BY id") { row ->
+                row.getText(0).takeLast(4).toInt(16)
+            }
+        }
+
+    private fun next() = checkNotNull(changes.next())
+
+    @Test
+    fun `a change shows at once and waits for the server`() {
+        sync(asset(1), asset(2, favourite = true), asset(3))
+
+        assertTrue(changes.enqueue(Change.FAVOURITE, keys(1, 2)))
+
+        assertEquals(listOf(1, 2), shown("favourite"))
+        assertEquals("what is so already is left out", listOf(id(1)), next().assetIds)
+        assertEquals(1, changes.waiting())
+    }
+
+    @Test
+    fun `a change of nothing is none`() {
+        sync(asset(1))
+        assertFalse(changes.enqueue(Change.RESTORE, keys(1)))
+        assertFalse(changes.enqueue(Change.TRASH, longArrayOf()))
+        assertFalse("an asset that left the library", changes.enqueue(Change.TRASH, longArrayOf(4711)))
+        assertNull(changes.next())
+    }
+
+    @Test
+    fun `goes out in order under ids that stay`() {
+        sync(asset(1))
+        changes.enqueue(Change.TRASH, keys(1))
+        changes.enqueue(Change.RESTORE, keys(1))
+        assertEquals(emptyList<Int>(), shown("trashed"))
+
+        val first = next()
+        assertEquals(Change.TRASH, first.change)
+        assertEquals(7, UUID.fromString(first.commandId).version())
+
+        changes = Changes(database)
+        assertEquals("the same after a restart", first.commandId, next().commandId)
+        changes.sent(first.id)
+        val second = next()
+        assertEquals(Change.RESTORE, second.change)
+        assertNotEquals(first.commandId, second.commandId)
+    }
+
+    @Test
+    fun `a change of many assets goes out in commands the server takes`() {
+        sync(*(1..2500).map { asset(it) }.toTypedArray())
+        changes.enqueue(Change.ARCHIVE, keys(*(1..2500).toList().toIntArray()))
+
+        assertEquals(2500, shown("archived").size)
+        val sizes = List(3) { next().also { changes.sent(it.id) }.assetIds.size }
+        assertEquals(listOf(1000, 1000, 500), sizes)
+        assertNull(changes.next())
+    }
+
+    @Test
+    fun `a refused change is undone, those after it keep their effect`() {
+        sync(asset(1), asset(2, archived = true))
+        changes.enqueue(Change.FAVOURITE, keys(1, 2))
+        changes.enqueue(Change.ARCHIVE, keys(1))
+
+        changes.refused(next().id)
+
+        assertEquals(emptyList<Int>(), shown("favourite"))
+        assertEquals(listOf(1, 2), shown("archived"))
+        assertEquals(Change.ARCHIVE, next().change)
+    }
+
+    @Test
+    fun `undoing returns to what the server says now, not to what was`() {
+        sync(asset(1))
+        changes.enqueue(Change.FAVOURITE, keys(1))
+        sync(asset(1, favourite = true))
+
+        changes.refused(next().id)
+
+        assertEquals(listOf(1), shown("favourite"))
+    }
+
+    @Test
+    fun `of two changes of one field the latest shows, also when the first is refused`() {
+        sync(asset(1))
+        changes.enqueue(Change.FAVOURITE, keys(1))
+        changes.enqueue(Change.UNFAVOURITE, keys(1))
+        assertEquals(emptyList<Int>(), shown("favourite"))
+        changes.refused(next().id)
+        assertEquals(emptyList<Int>(), shown("favourite"))
+        changes.refused(next().id)
+        assertEquals(emptyList<Int>(), shown("favourite"))
+    }
+
+    @Test
+    fun `a page from before the change does not take it back`() {
+        sync(asset(1))
+        changes.enqueue(Change.TRASH, keys(1))
+        val under = changes.beginSync()
+        changes.sent(next().id)
+
+        sync(asset(1), number = under)
+        assertEquals("the sync under way may have missed it", listOf(1), shown("trashed"))
+
+        sync(asset(1, trashedAt = "2024-06-02T00:00:00Z"))
+        assertEquals(listOf(1), shown("trashed"))
+        // Restored by someone else since; nothing of the own change is left to hide it.
+        sync(asset(1))
+        assertEquals(emptyList<Int>(), shown("trashed"))
+    }
+
+    @Test
+    fun `a sent change stays until the last page of the sync that brings it`() {
+        sync(asset(1), asset(2))
+        changes.enqueue(Change.FAVOURITE, keys(1, 2))
+        changes.sent(next().id)
+        val number = changes.beginSync()
+
+        sync(asset(1, favourite = true), number = number, hasMore = true)
+        assertEquals(listOf(1, 2), shown("favourite"))
+        sync(number = number)
+        assertEquals("the server took it back meanwhile", listOf(1), shown("favourite"))
+    }
+
+    @Test
+    fun `what was sent before a restart shows until the next sync`() {
+        sync(asset(1))
+        repeat(5) { changes.beginSync() }
+        changes.enqueue(Change.FAVOURITE, keys(1))
+        changes.sent(next().id)
+
+        changes = Changes(database)
+        assertEquals(listOf(1), shown("favourite"))
+        assertNull(changes.next())
+
+        sync(asset(1, favourite = true))
+        sync(asset(1))
+        assertEquals(emptyList<Int>(), shown("favourite"))
+    }
+
+    @Test
+    fun `an asset that comes back with a resync still shows the queued change`() {
+        sync(asset(1))
+        changes.enqueue(Change.ARCHIVE, keys(1))
+        mirror.apply(parsed(page(tombstones = listOf(gone("asset", id(1))))), changes.beginSync())
+        mirror.beginResync()
+        sync(asset(1))
+        assertEquals(listOf(1), shown("archived"))
+    }
+}
+
+/** The queue on its way to a server. */
+class SendingTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val server = MockWebServer()
+    private val received = CopyOnWriteArrayList<JsonObject>()
+
+    @Volatile
+    private var assets = listOf(asset(1), asset(2))
+
+    @Volatile
+    private var answer: () -> MockResponse = { MockResponse.Builder().body("{}").build() }
+
+    @Before
+    fun start() {
+        server.dispatcher =
+            object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    if (request.url.encodedPath == "/api/commands") {
+                        received += Json.parseToJsonElement(request.body?.utf8().orEmpty()).jsonObject
+                        answer()
+                    } else {
+                        MockResponse.Builder().body(page(assets = assets)).build()
+                    }
+            }
+        server.start()
+    }
+
+    @After
+    fun stop() = server.close()
+
+    private fun test(block: suspend (Library) -> Unit) =
+        runBlocking {
+            Library.open(folder.root, ME, ApiClient(OkHttpClient(), server.url("/"), "secret")).use {
+                withTimeout(20.seconds) { block(it) }
+            }
+        }
+
+    private fun refusal(
+        status: Int,
+        code: String,
+    ): () -> MockResponse =
+        {
+            MockResponse
+                .Builder()
+                .code(status)
+                .body("""{"error":"$code","message":"","assetIds":["${id(1)}"]}""")
+                .build()
+        }
+
+    private suspend fun Library.all(): LongArray {
+        val timeline = timeline(TimelineView.LIBRARY).first { it.size > 0 }
+        return LongArray(timeline.size, timeline::key)
+    }
+
+    private suspend fun Library.sent() = status.first { it.waiting == 0 }
+
+    private suspend fun Library.favourites() = timeline(TimelineView.FAVOURITES).first().size
+
+    @Test
+    fun `sends each change as the command the server knows`() =
+        test { library ->
+            library.refresh()
+            val keys = library.all().copyOf(1)
+            Change.entries.forEach { library.change(it, keys) }
+            library.sent()
+
+            val commands = received.map { it.getValue("command").jsonObject }
+            assertEquals(
+                listOf("setFavourite", "setFavourite", "setArchived", "setArchived", "trash", "restore"),
+                commands.map { it.getValue("type").jsonPrimitive.content },
+            )
+            assertEquals(listOf("true", "false"), commands.mapNotNull { it["favourite"]?.jsonPrimitive?.content })
+            assertEquals(listOf("true", "false"), commands.mapNotNull { it["archived"]?.jsonPrimitive?.content })
+            assertTrue(
+                commands.all {
+                    it.getValue("assetIds").jsonArray.map { id -> id.jsonPrimitive.content } == listOf(id(2))
+                },
+            )
+        }
+
+    @Test
+    fun `a change made offline is sent under the same id once the server is back, also by the next process`() {
+        test { library ->
+            library.refresh()
+            answer = { MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build() }
+            library.change(Change.FAVOURITE, library.all())
+            assertEquals(2, library.favourites())
+            library.status.first { it.problem == Problem.OFFLINE }
+            assertEquals(1, library.status.value.waiting)
+        }
+        answer = { MockResponse.Builder().body("{}").build() }
+        test { library ->
+            assertEquals(2, library.favourites())
+            library.sent()
+        }
+        assertTrue(received.size >= 2)
+        assertEquals(1, received.map { it.getValue("id") }.toSet().size)
+    }
+
+    @Test
+    fun `a struggling server and a hotel's sign-in page keep the change waiting`() =
+        test { library ->
+            library.refresh()
+            for (away in listOf(
+                refusal(503, "unavailable"),
+                refusal(429, "slow_down"),
+                { MockResponse.Builder().body("<html>").build() },
+            )) {
+                answer = away
+                library.change(Change.FAVOURITE, library.all())
+                val before = received.size
+                while (received.size == before) delay(10)
+                assertNull(withTimeoutOrNull(100.milliseconds) { library.refused.first() })
+                assertEquals(1, library.status.value.waiting)
+                assertEquals(2, library.favourites())
+                answer = { MockResponse.Builder().body("{}").build() }
+                library.refresh()
+                library.sent()
+                library.change(Change.UNFAVOURITE, library.all())
+                library.sent()
+            }
+        }
+
+    @Test
+    fun `a refusal undoes the change and says why`() =
+        test { library ->
+            library.refresh()
+            answer = refusal(409, "asset_trashed")
+            library.change(Change.FAVOURITE, library.all())
+
+            val refused = library.refused.first()
+            assertEquals(Change.FAVOURITE, refused.change)
+            assertEquals("asset_trashed", refused.code)
+            assertEquals(0, library.favourites())
+            assertEquals(0, library.status.value.waiting)
+            assertEquals(1, received.size)
+        }
+
+    @Test
+    fun `a device that was signed out keeps its changes for later`() {
+        answer = refusal(401, "unauthenticated")
+        test { library ->
+            library.refresh()
+            library.change(Change.FAVOURITE, library.all())
+            library.status.first { it.signedOut }
+            assertEquals(2, library.favourites())
+            library.change(Change.ARCHIVE, library.all().copyOf(1))
+            assertEquals(2, library.status.value.waiting)
+            assertEquals(1, received.size)
+        }
+        answer = { MockResponse.Builder().body("{}").build() }
+        test { it.sent() }
+    }
+
+    @Test
+    fun `tells what waits from what is refused`() {
+        fun refused(
+            status: Int,
+            code: String = "x",
+        ) = ApiException.Refused(status, code, emptyList(), null, "")
+        assertTrue(ApiException.Unreachable(IOException()).passes())
+        assertTrue(ApiException.Unexpected(502).passes())
+        assertTrue(refused(500).passes())
+        assertTrue(refused(429).passes())
+        assertTrue(refused(401, "unauthenticated").passes())
+        assertFalse(refused(403, "delete_forbidden").passes())
+        assertFalse(refused(404, "assets_not_found").passes())
+        assertFalse(refused(409, "command_conflict").passes())
+    }
+}

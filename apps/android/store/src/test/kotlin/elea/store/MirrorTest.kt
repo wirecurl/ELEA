@@ -28,7 +28,7 @@ class MirrorTest {
     @After
     fun close() = database.close()
 
-    private fun apply(page: String) = mirror.apply(parsed(page))
+    private fun apply(page: String) = mirror.apply(parsed(page), sync = 1)
 
     private fun rows(sql: String) = database.look { it.query(sql) { row -> row.textOrNull(0) } }
 

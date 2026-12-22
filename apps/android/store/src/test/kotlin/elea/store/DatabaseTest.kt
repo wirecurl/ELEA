@@ -26,7 +26,7 @@ class DatabaseTest {
             Database(old).use { database ->
                 val state = database.look { it.query("PRAGMA user_version") { row -> row.getLong(0).toInt() } }
                 assertEquals(listOf(MIGRATIONS.size), state)
-                Mirror(database).apply(parsed(page(assets = listOf(asset(1)))))
+                Mirror(database).apply(parsed(page(assets = listOf(asset(1)))), sync = 1)
             }
         }
     }

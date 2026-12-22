@@ -21,15 +21,23 @@ internal class Mirror(
             it.execSQL("UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1")
         }
 
-    /** Applies a page in one transaction: what disappeared, then its rows, then its cursor. */
-    fun apply(page: SyncPage) =
-        database.write { connection ->
-            val generation = connection.query("SELECT generation FROM sync_state") { it.getLong(0) }.single()
-            page.tombstones.forEach { bury(connection, it) }
-            Rows(connection, generation).use { it.put(page) }
-            connection.run("UPDATE sync_state SET cursor = ?", page.cursor)
-            if (!page.hasMore) finish(connection)
+    /**
+     * Applies a page of sync number [sync] in one transaction: what disappeared, then its rows with the queued changes
+     * on top, then its cursor. After the last page, changes the server had when the sync began are no longer needed.
+     */
+    fun apply(
+        page: SyncPage,
+        sync: Long,
+    ) = database.write { connection ->
+        val generation = connection.query("SELECT generation FROM sync_state") { it.getLong(0) }.single()
+        page.tombstones.forEach { bury(connection, it) }
+        Rows(connection, generation).use { it.put(page) }
+        connection.run("UPDATE sync_state SET cursor = ?", page.cursor)
+        if (!page.hasMore) {
+            finish(connection)
+            forgetSent(connection, sync)
         }
+    }
 
     private fun bury(
         connection: SQLiteConnection,
@@ -93,8 +101,8 @@ private class Rows(
             """
             INSERT INTO assets (id, library_id, contributor_id, is_video, taken_at, offset_seconds, capture_source,
                 created_at, width, height, duration_ms, caption, display, thumbhash, stack_id, primary_resource_id,
-                place_id, city, region, country_code, latitude, longitude, favourite, archived, trashed, trashed_at,
-                trashed_by, generation)
+                place_id, city, region, country_code, latitude, longitude, server_favourite, server_archived,
+                server_trashed, trashed_at, trashed_by, generation)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET library_id = excluded.library_id, contributor_id = excluded.contributor_id,
                 is_video = excluded.is_video, taken_at = excluded.taken_at, offset_seconds = excluded.offset_seconds,
@@ -103,12 +111,14 @@ private class Rows(
                 display = excluded.display, thumbhash = excluded.thumbhash, stack_id = excluded.stack_id,
                 primary_resource_id = excluded.primary_resource_id, place_id = excluded.place_id,
                 city = excluded.city, region = excluded.region, country_code = excluded.country_code,
-                latitude = excluded.latitude, longitude = excluded.longitude, favourite = excluded.favourite,
-                archived = excluded.archived, trashed = excluded.trashed, trashed_at = excluded.trashed_at,
+                latitude = excluded.latitude, longitude = excluded.longitude,
+                server_favourite = excluded.server_favourite, server_archived = excluded.server_archived,
+                server_trashed = excluded.server_trashed, trashed_at = excluded.trashed_at,
                 trashed_by = excluded.trashed_by, generation = excluded.generation
             RETURNING key
             """,
         )
+    private val overlay = Overlay(connection)
     private val noResources = connection.prepare("DELETE FROM resources WHERE asset_key = ?")
 
     // A file moves to another asset when two are merged; the asset that had it may come later.
@@ -229,6 +239,7 @@ private class Rows(
         )
         val key = asset.getLong(0)
         asset.reset()
+        overlay.apply(row.id)
         noResources.again(key)
         row.resources.forEach {
             resource.again(
@@ -246,5 +257,5 @@ private class Rows(
         }
     }
 
-    override fun close() = listOf(asset, noResources, resource).forEach { it.close() }
+    override fun close() = listOf(asset, overlay, noResources, resource).forEach { it.close() }
 }

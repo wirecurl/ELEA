@@ -5,7 +5,8 @@ package elea.store
  *
  * Assets have a key of the store's own, which everything above the store uses, so that photos on the phone that the
  * server does not have can join the timeline later. `generation` tells the rows a resync brought from those it left
- * out. An album entry may arrive before its asset, so it refers to it by id only.
+ * out. An album entry may arrive before its asset, so it refers to it by id only. Of the fields a user changes, assets
+ * keep what the server said (`server_…`) and what is shown: that with the queued changes on top.
  */
 internal val MIGRATIONS =
     listOf(
@@ -70,9 +71,12 @@ internal val MIGRATIONS =
             country_code TEXT,
             latitude REAL,
             longitude REAL,
-            favourite INTEGER NOT NULL,
-            archived INTEGER NOT NULL,
-            trashed INTEGER NOT NULL,
+            server_favourite INTEGER NOT NULL,
+            server_archived INTEGER NOT NULL,
+            server_trashed INTEGER NOT NULL,
+            favourite INTEGER NOT NULL DEFAULT 0,
+            archived INTEGER NOT NULL DEFAULT 0,
+            trashed INTEGER NOT NULL DEFAULT 0,
             trashed_at INTEGER,
             trashed_by TEXT,
             generation INTEGER NOT NULL
@@ -109,6 +113,21 @@ internal val MIGRATIONS =
             generation INTEGER NOT NULL,
             PRIMARY KEY (album_id, asset_id)
         ) STRICT, WITHOUT ROWID;
-        CREATE INDEX album_assets_by_asset ON album_assets (asset_id)
+        CREATE INDEX album_assets_by_asset ON album_assets (asset_id);
+
+        CREATE TABLE changes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            command_id TEXT NOT NULL,
+            field TEXT NOT NULL,
+            value INTEGER NOT NULL,
+            sent_before_sync INTEGER
+        ) STRICT;
+
+        CREATE TABLE change_assets (
+            asset_id TEXT NOT NULL,
+            change_id INTEGER NOT NULL REFERENCES changes (id) ON DELETE CASCADE,
+            PRIMARY KEY (asset_id, change_id)
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX change_assets_by_change ON change_assets (change_id)
         """,
     )

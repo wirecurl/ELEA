@@ -29,6 +29,7 @@ class TimelineTest {
     private fun apply(vararg assets: String) =
         Mirror(database).apply(
             parsed(page(libraries = listOf(library(), library(SHARED, "shared")), assets = assets.toList())),
+            sync = 1,
         )
 
     private fun timeline(view: TimelineView = TimelineView.LIBRARY) = database.scan { readTimeline(it, view) }
