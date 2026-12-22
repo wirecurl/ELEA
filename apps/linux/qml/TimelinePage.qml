@@ -51,6 +51,9 @@ LibraryPage {
     readonly property bool inTrash: root.scope === Assets.Trash
     readonly property bool inArchive: root.scope === Assets.Archive
     readonly property bool inAlbum: root.scope === Assets.Album
+    // Albums, people, memories and searches show what they hold, whichever library it is in.
+    readonly property bool libraryFiltered: [Assets.Library, Assets.Favorites, Assets.Videos, Assets.RecentlyAdded,
+                                             Assets.Place, Assets.Archive, Assets.Trash].includes(root.scope)
     // A reload is when favourites change, so reading the count ties this to it.
     readonly property bool viewedFavorite: libraryAssets.count > 0 && viewer.index >= 0 && libraryAssets.isFavorite(viewer.index)
 
@@ -653,7 +656,17 @@ LibraryPage {
             }
         }
 
+        LibraryFilterButton {
+            anchors.right: selectRow.visible ? selectRow.left : parent.right
+            anchors.rightMargin: selectRow.visible ? 8 : Theme.margin + Theme.accountSpace
+            anchors.verticalCenter: parent.verticalCenter
+            opacity: viewer.active ? 0 : 1
+            visible: opacity > 0 && root.libraryFiltered && Library.hasSharedLibrary
+            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+        }
+
         Row {
+            id: selectRow
             anchors.right: parent.right
             anchors.rightMargin: Theme.margin + Theme.accountSpace
             anchors.verticalCenter: parent.verticalCenter

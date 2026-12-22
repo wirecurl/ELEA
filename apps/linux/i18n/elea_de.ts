@@ -93,6 +93,18 @@
 <context>
     <name>AssetInfo</name>
     <message>
+        <source>Personal library</source>
+        <translation>Persönliche Mediathek</translation>
+    </message>
+    <message>
+        <source>Shared library</source>
+        <translation>Geteilte Mediathek</translation>
+    </message>
+    <message>
+        <source>Added by %1</source>
+        <translation>Hinzugefügt von %1</translation>
+    </message>
+    <message>
         <source>N</source>
         <comment>north</comment>
         <translation>N</translation>
@@ -161,8 +173,31 @@
         <translation>Auf Karte zeigen</translation>
     </message>
     <message>
+        <source>Library</source>
+        <translation>Mediathek</translation>
+    </message>
+    <message>
         <source>File</source>
         <translation>Datei</translation>
+    </message>
+</context>
+<context>
+    <name>LibraryFilterButton</name>
+    <message>
+        <source>Both Libraries</source>
+        <translation>Beide Mediatheken</translation>
+    </message>
+    <message>
+        <source>Personal Library</source>
+        <translation>Persönliche Mediathek</translation>
+    </message>
+    <message>
+        <source>Shared Library</source>
+        <translation>Geteilte Mediathek</translation>
+    </message>
+    <message>
+        <source>Show Library</source>
+        <translation>Mediathek wählen</translation>
     </message>
 </context>
 <context>

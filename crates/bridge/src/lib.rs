@@ -44,6 +44,22 @@ mod ffi {
         expired: bool,
     }
 
+    /// Which of the user's libraries timelines show.
+    enum LibraryFilter {
+        All,
+        Personal,
+        Shared,
+    }
+
+    #[derive(Default)]
+    /// Where an asset is kept: nothing is `known` for an asset of an Immich server; the names are empty when unknown.
+    struct Origin {
+        known: bool,
+        shared: bool,
+        library_name: String,
+        contributor: String,
+    }
+
     enum ScopeKind {
         Library,
         Favorites,
@@ -242,6 +258,10 @@ mod ffi {
         fn refresh(self: &Library);
         fn refresh_members(self: &Library, scope: &Scope);
         fn timeline(self: &Library, scope: &Scope) -> Result<Vec<AssetRow>>;
+        fn library_filter(self: &Library) -> LibraryFilter;
+        fn set_library_filter(self: &Library, filter: LibraryFilter);
+        fn has_shared_library(self: &Library) -> Result<bool>;
+        fn origin(self: &Library, key: i64) -> Result<Origin>;
         fn albums(self: &Library) -> Result<Vec<AlbumSummary>>;
         fn people(self: &Library) -> Result<Vec<PersonSummary>>;
         fn places(self: &Library) -> Result<Vec<PlaceSummary>>;
@@ -352,6 +372,38 @@ impl Library {
                 duration_ms: row.duration_ms,
             })
             .collect())
+    }
+
+    fn library_filter(&self) -> ffi::LibraryFilter {
+        match self.0.library_filter() {
+            elea_library::LibraryFilter::All => ffi::LibraryFilter::All,
+            elea_library::LibraryFilter::Personal => ffi::LibraryFilter::Personal,
+            elea_library::LibraryFilter::Shared => ffi::LibraryFilter::Shared,
+        }
+    }
+
+    fn set_library_filter(&self, filter: ffi::LibraryFilter) {
+        self.0.set_library_filter(match filter {
+            ffi::LibraryFilter::Personal => elea_library::LibraryFilter::Personal,
+            ffi::LibraryFilter::Shared => elea_library::LibraryFilter::Shared,
+            _ => elea_library::LibraryFilter::All,
+        });
+    }
+
+    fn has_shared_library(&self) -> elea_library::Result<bool> {
+        self.0.has_shared_library()
+    }
+
+    fn origin(&self, key: i64) -> elea_library::Result<ffi::Origin> {
+        Ok(match self.0.origin(key)? {
+            Some(origin) => ffi::Origin {
+                known: true,
+                shared: origin.shared,
+                library_name: origin.library_name.unwrap_or_default(),
+                contributor: origin.contributor.unwrap_or_default(),
+            },
+            None => ffi::Origin::default(),
+        })
     }
 
     fn albums(&self) -> elea_library::Result<Vec<ffi::AlbumSummary>> {

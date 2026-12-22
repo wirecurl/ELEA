@@ -174,6 +174,29 @@ private slots:
         QCOMPARE(info.fileName(), u"IMG_0042.heic"_s);
         QTRY_COMPARE(info.status(), AssetInfo::Status::Failed);
     }
+
+    void namesTheLibraryAndWhoAddedTheAsset()
+    {
+        AssetInfo info;
+        QCOMPARE(info.libraryName(), QString());
+
+        info.setOrigin({true, false, text(""), text("")});
+        QCOMPARE(info.libraryName(), u"Personal library"_s);
+        QCOMPARE(info.contributor(), QString());
+
+        info.setOrigin({true, true, text("Family"), text("Ada")});
+        QCOMPARE(info.libraryName(), u"Family"_s);
+        QCOMPARE(info.contributor(), u"Added by Ada"_s);
+
+        info.setOrigin({true, true, text(""), text("")});
+        QCOMPARE(info.libraryName(), u"Shared library"_s);
+        QCOMPARE(info.contributor(), QString());
+
+        // An asset of an Immich server.
+        info.setOrigin({false, false, text(""), text("")});
+        QCOMPARE(info.libraryName(), QString());
+        QCOMPARE(info.contributor(), QString());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestAssetInfo)

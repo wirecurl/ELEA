@@ -46,6 +46,9 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(QString picture READ picture NOTIFY accountChanged)
     Q_PROPERTY(bool signingIn READ signingIn NOTIFY signingInChanged)
     Q_PROPERTY(bool signingOut READ signingOut NOTIFY signingOutChanged)
+    // The user is a member of a shared library, so timelines can show either library or both.
+    Q_PROPERTY(bool hasSharedLibrary READ hasSharedLibrary NOTIFY changed)
+    Q_PROPERTY(LibraryFilter libraryFilter READ libraryFilter WRITE setLibraryFilter NOTIFY libraryFilterChanged)
     Q_PROPERTY(bool refreshing READ refreshing NOTIFY refreshingChanged)
     // Why the last refresh failed; None once one succeeds.
     Q_PROPERTY(Problem problem READ problem NOTIFY problemChanged)
@@ -88,6 +91,8 @@ public:
     enum class Backend { Immich, Elea };
     Q_ENUM(Backend)
 
+    enum class LibraryFilter { All, Personal, Shared };
+    Q_ENUM(LibraryFilter)
 
     enum class MemoryKind { OnThisDay, Birthday, Other };
     Q_ENUM(MemoryKind)
@@ -115,6 +120,9 @@ public:
     QString picture() const;
     bool signingIn() const;
     bool signingOut() const;
+    bool hasSharedLibrary() const;
+    LibraryFilter libraryFilter() const;
+    void setLibraryFilter(LibraryFilter filter);
     bool refreshing() const;
     Problem problem() const;
     QString problemDetails() const;
@@ -162,6 +170,7 @@ signals:
     void signInFailed(PhotoLibrary::Problem problem, const QString &details);
     void signingOutChanged();
     void signOutFailed(PhotoLibrary::Problem problem, const QString &details);
+    void libraryFilterChanged();
     void refreshingChanged();
     void problemChanged();
     void queueChanged();

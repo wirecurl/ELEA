@@ -44,6 +44,23 @@ private slots:
         QCOMPARE(failed.count(), 2);
     }
 
+    void choosesWhichLibrariesTimelinesShow()
+    {
+        QTemporaryDir directory;
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        QSignalSpy changed(&library, &PhotoLibrary::libraryFilterChanged);
+        QCOMPARE(library.libraryFilter(), PhotoLibrary::LibraryFilter::All);
+        QVERIFY(!library.hasSharedLibrary());
+
+        library.setLibraryFilter(PhotoLibrary::LibraryFilter::Shared);
+        library.setLibraryFilter(PhotoLibrary::LibraryFilter::Shared);
+        QCOMPARE(library.libraryFilter(), PhotoLibrary::LibraryFilter::Shared);
+        QCOMPARE(changed.count(), 1);
+        library.setLibraryFilter(PhotoLibrary::LibraryFilter::Personal);
+        QCOMPARE(library.libraryFilter(), PhotoLibrary::LibraryFilter::Personal);
+        QCOMPARE(changed.count(), 2);
+    }
+
     void reportsWhySigningInFailed()
     {
         QTemporaryDir directory;

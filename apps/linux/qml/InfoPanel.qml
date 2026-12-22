@@ -326,6 +326,22 @@ Frost {
             }
 
             Group {
+                visible: info.libraryName !== ""
+
+                Heading { text: qsTr("Library") }
+
+                Value {
+                    Layout.topMargin: 4
+                    text: info.libraryName
+                }
+                Value {
+                    text: info.contributor
+                    color: Theme.secondaryText
+                    font.pixelSize: 13
+                }
+            }
+
+            Group {
                 visible: info.status === AssetInfo.Ready && info.fileName !== ""
 
                 Heading { text: qsTr("File") }

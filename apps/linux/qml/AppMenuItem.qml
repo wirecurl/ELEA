@@ -2,11 +2,13 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Elea
 
-// A row of an AppMenu, with the keys that do the same at its right end. A hidden row takes no room.
+// A row of an AppMenu, with the keys that do the same at its right end, or a check mark when it is checkable. A
+// hidden row takes no room.
 MenuItem {
     id: root
 
     property string hint
+    readonly property string trailing: subMenu !== null ? "›" : checkable ? (checked ? "✓" : "") : hint
 
     implicitHeight: 38
     height: visible ? implicitHeight : 0
@@ -16,7 +18,7 @@ MenuItem {
     font.weight: Font.Medium
 
     contentItem: Item {
-        implicitWidth: label.implicitWidth + (hintLabel.text !== "" ? hintLabel.implicitWidth + 24 : 0) + (root.subMenu !== null ? 24 : 0)
+        implicitWidth: label.implicitWidth + (root.trailing !== "" ? hintLabel.implicitWidth + 24 : 0) + (root.subMenu !== null ? 24 : 0)
         implicitHeight: label.implicitHeight
 
         Label {
@@ -35,11 +37,14 @@ MenuItem {
             id: hintLabel
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            text: root.subMenu !== null ? "›" : root.hint
+            text: root.trailing
             font.pixelSize: root.subMenu !== null ? 18 : 13
-            color: Theme.tertiaryText
+            color: root.checkable ? Theme.accent : Theme.tertiaryText
         }
     }
+
+    // The check mark shows at the end instead.
+    indicator: null
 
     background: Rectangle {
         radius: 8

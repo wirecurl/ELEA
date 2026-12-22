@@ -252,6 +252,38 @@ bool PhotoLibrary::signingOut() const
     return m_signingOut;
 }
 
+bool PhotoLibrary::hasSharedLibrary() const
+{
+    try {
+        return m_bridge->has_shared_library();
+    } catch (const rust::Error &) {
+        // As in albums().
+        return false;
+    }
+}
+
+PhotoLibrary::LibraryFilter PhotoLibrary::libraryFilter() const
+{
+    switch (m_bridge->library_filter()) {
+    case elea::bridge::LibraryFilter::Personal:
+        return LibraryFilter::Personal;
+    case elea::bridge::LibraryFilter::Shared:
+        return LibraryFilter::Shared;
+    default:
+        return LibraryFilter::All;
+    }
+}
+
+void PhotoLibrary::setLibraryFilter(LibraryFilter filter)
+{
+    if (filter == libraryFilter())
+        return;
+    m_bridge->set_library_filter(filter == LibraryFilter::Personal ? elea::bridge::LibraryFilter::Personal
+                                     : filter == LibraryFilter::Shared ? elea::bridge::LibraryFilter::Shared
+                                                                       : elea::bridge::LibraryFilter::All);
+    emit libraryFilterChanged();
+}
+
 bool PhotoLibrary::refreshing() const
 {
     return m_refreshing;
@@ -473,10 +505,13 @@ void PhotoLibrary::signOut()
         QMetaObject::invokeMethod(this, [this, outcome = std::move(outcome)] {
             m_signingOut = false;
             emit signingOutChanged();
-            if (outcome.error != elea::bridge::ErrorKind::None)
+            if (outcome.error != elea::bridge::ErrorKind::None) {
                 emit signOutFailed(toProblem(outcome.error), toQString(outcome.message));
-            else
+            } else {
                 setProblem(Problem::None, {});
+                // The next account starts with both libraries.
+                emit libraryFilterChanged();
+            }
             setAccount(m_bridge->account());
         }, Qt::QueuedConnection);
     });

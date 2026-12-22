@@ -78,6 +78,7 @@ void AssetInfo::setLibrary(PhotoLibrary *library)
             if (m_key >= 0) {
                 ++m_generation;
                 m_delay.start();
+                readOrigin();
             }
         });
     }
@@ -104,7 +105,25 @@ void AssetInfo::setKey(qint64 key)
         return;
     }
     clear(Status::Loading);
+    readOrigin();
     m_delay.start();
+}
+
+// Read from the local library, so it shows while the details are still on their way.
+void AssetInfo::readOrigin()
+{
+    try {
+        setOrigin(m_library->bridge().origin(m_key));
+    } catch (const rust::Error &) {
+        // The asset went away; the next change clears the key.
+        setOrigin({});
+    }
+}
+
+void AssetInfo::setOrigin(const elea::bridge::Origin &origin)
+{
+    m_origin = origin;
+    emit changed();
 }
 
 void AssetInfo::fetch()
@@ -139,6 +158,7 @@ void AssetInfo::setResult(const elea::bridge::DetailsResult &result)
 void AssetInfo::clear(Status status)
 {
     m_details = {};
+    m_origin = {};
     m_problem = PhotoLibrary::Problem::None;
     m_status = status;
     emit changed();
@@ -152,6 +172,23 @@ AssetInfo::Status AssetInfo::status() const
 PhotoLibrary::Problem AssetInfo::problem() const
 {
     return m_problem;
+}
+
+QString AssetInfo::libraryName() const
+{
+    if (!m_origin.known)
+        return {};
+    if (!m_origin.shared)
+        return tr("Personal library");
+    const QString name = toQString(m_origin.library_name);
+    return name.isEmpty() ? tr("Shared library") : name;
+}
+
+QString AssetInfo::contributor() const
+{
+    if (!m_origin.known || !m_origin.shared || m_origin.contributor.empty())
+        return {};
+    return tr("Added by %1").arg(toQString(m_origin.contributor));
 }
 
 QString AssetInfo::fileName() const

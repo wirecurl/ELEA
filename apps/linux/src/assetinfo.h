@@ -39,6 +39,10 @@ class AssetInfo : public QObject
     Q_PROPERTY(QString coordinates READ coordinates NOTIFY changed)
     // The place on OpenStreetMap; empty without coordinates.
     Q_PROPERTY(QUrl mapUrl READ mapUrl NOTIFY changed)
+    // The library the asset is in on an Elea server; empty on Immich.
+    Q_PROPERTY(QString libraryName READ libraryName NOTIFY changed)
+    // Who added the asset to the shared library; empty for a personal one or when unknown.
+    Q_PROPERTY(QString contributor READ contributor NOTIFY changed)
     // [{id, name}] of the named people in the photo.
     Q_PROPERTY(QVariantList people READ people NOTIFY changed)
 
@@ -69,10 +73,13 @@ public:
     QString location() const;
     QString coordinates() const;
     QUrl mapUrl() const;
+    QString libraryName() const;
+    QString contributor() const;
     QVariantList people() const;
 
     // Shows what the library returned; fetching ends here.
     void setResult(const elea::bridge::DetailsResult &result);
+    void setOrigin(const elea::bridge::Origin &origin);
 
 signals:
     void libraryChanged();
@@ -81,6 +88,7 @@ signals:
 
 private:
     void fetch();
+    void readOrigin();
     void clear(Status status);
 
     QPointer<PhotoLibrary> m_library;
@@ -91,4 +99,5 @@ private:
     Status m_status = Status::None;
     PhotoLibrary::Problem m_problem = PhotoLibrary::Problem::None;
     elea::bridge::Details m_details;
+    elea::bridge::Origin m_origin;
 };
