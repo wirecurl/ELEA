@@ -1,0 +1,150 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { Album } from '@/lib/api/schema.gen'
+import { m } from '@/paraglide/messages'
+import { applied, commandsIn, json, mockApi } from '@/test/api'
+import { me, renderApp, shellApi } from '@/test/app'
+import { bucket, detail, entry, personal, withLayoutWidth } from '@/test/timeline'
+
+let restoreWidth: () => void
+
+beforeEach(() => {
+  restoreWidth = withLayoutWidth(1000)
+})
+
+afterEach(() => {
+  restoreWidth()
+  vi.unstubAllGlobals()
+})
+
+const june = [entry('a', '2024-06', 20), entry('b', '2024-06', 10), entry('c', '2024-06', 5)]
+const lake: Album = {
+  id: '01890a5d-ac96-774b-bcce-b302099a8100',
+  name: 'Lake',
+  assetCount: 0,
+  coverAssetId: null,
+  createdAt: '2026-02-01T00:00:00Z',
+}
+
+function gridApi() {
+  return mockApi({
+    ...shellApi(),
+    'GET /api/me': () => json(200, me),
+    'GET /api/libraries': () => json(200, [personal]),
+    'GET /api/albums': () => json(200, [lake]),
+    'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 3)]),
+    'GET /api/timeline?scope=all&month=2024-06': () => json(200, june),
+    'GET /api/assets/b': () => json(200, detail(june[1] ?? entry('b', '2024-06'))),
+    'POST /api/commands': applied,
+  })
+}
+
+const tile = (id: string) => document.querySelector<HTMLElement>(`[data-asset-id="${id}"]`) ?? document.body
+const circle = (id: string) =>
+  within(tile(id).parentElement ?? document.body).getByRole('button', { name: m.tile_select() })
+const bar = () => screen.findByRole('toolbar', { name: m.selection_label() })
+const menu = () => screen.findByRole('menu')
+const item = async (name: string) => within(await menu()).findByRole('menuitem', { name })
+
+async function ready() {
+  const rendered = renderApp('/')
+  await waitFor(() => expect(document.querySelector('[data-asset-id="c"]')).toBeTruthy())
+  return rendered
+}
+
+async function rightClick(user: Awaited<ReturnType<typeof ready>>['user'], target: Element) {
+  await user.pointer({ keys: '[MouseRight]', target })
+}
+
+describe('the context menu of a tile', () => {
+  it('acts on an unselected tile alone and leaves the selection alone', async () => {
+    const calls = gridApi()
+    const { user } = await ready()
+    await user.click(circle('a'))
+    await user.click(circle('b'))
+
+    await rightClick(user, tile('c'))
+    expect(within(await menu()).queryByText(m.selection_count({ shown: '2' }))).toBeNull()
+    await user.click(await item(m.action_favourite()))
+
+    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'setFavourite', assetIds: ['c'], favourite: true }]))
+    expect(within(await bar()).getByText(m.selection_count({ shown: '2' }))).toBeTruthy()
+  })
+
+  it('acts on the whole selection from a selected tile, and clears it after taking the assets away', async () => {
+    const calls = gridApi()
+    const { user } = await ready()
+    await user.click(circle('a'))
+    await user.click(circle('b'))
+
+    await rightClick(user, tile('b'))
+    expect(within(await menu()).getByText(m.selection_count({ shown: '2' }))).toBeTruthy()
+    await user.click(await item(m.action_archive()))
+
+    await waitFor(() =>
+      expect(commandsIn(calls)).toEqual([{ type: 'setArchived', assetIds: ['a', 'b'], archived: true }]),
+    )
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: m.selection_label() })).toBeNull())
+  })
+
+  it('asks before moving to the trash', async () => {
+    const calls = gridApi()
+    const { user } = await ready()
+
+    await rightClick(user, tile('a'))
+    await user.click(await item(m.menu_trash()))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(commandsIn(calls)).toEqual([])
+
+    await user.click(within(dialog).getByRole('button', { name: m.ui_cancel() }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(commandsIn(calls)).toEqual([])
+
+    await rightClick(user, tile('a'))
+    await user.click(await item(m.menu_trash()))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.action_trash() }))
+    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'trash', assetIds: ['a'] }]))
+  })
+
+  it('adds to an album from the submenu, and opens the asset', async () => {
+    const calls = gridApi()
+    const { router, user } = await ready()
+
+    await rightClick(user, tile('b'))
+    await user.click(await item(m.action_add_to_album()))
+    await screen.findByRole('menuitem', { name: lake.name })
+    await user.keyboard('{ArrowRight}{Enter}')
+    expect(await screen.findByText(m.album_added({ count: 1, shown: '1', album: lake.name }))).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([{ type: 'addToAlbum', albumId: lake.id, assetIds: ['b'] }])
+
+    await rightClick(user, tile('b'))
+    await user.click(await item(m.menu_open()))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/b'))
+  })
+
+  it('opens with the context menu key and Shift+F10 on the focused tile', async () => {
+    gridApi()
+    const { user } = await ready()
+
+    tile('b').focus()
+    await user.keyboard('{ContextMenu}')
+    expect(await item(m.menu_open())).toBeTruthy()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+
+    tile('b').focus()
+    await user.keyboard('{Shift>}{F10}{/Shift}')
+    expect(await item(m.menu_open())).toBeTruthy()
+  })
+
+  it('leaves the browser its own menu outside the tiles', async () => {
+    gridApi()
+    await ready()
+    const heading = screen.getByRole('heading', { level: 2 })
+
+    expect(fireEvent.contextMenu(heading)).toBe(true)
+    expect(fireEvent.contextMenu(tile('a'))).toBe(false)
+    expect(await menu()).toBeTruthy()
+  })
+})

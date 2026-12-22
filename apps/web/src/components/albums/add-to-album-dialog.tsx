@@ -38,14 +38,16 @@ interface AlbumOption {
   label: string
 }
 
-/** Adds assets to one of the user's albums, or to a new one. */
+/** Adds assets to one of the user's albums, or to a new one, which `create` starts with. */
 export function AddToAlbumDialog({
   open,
+  create = false,
   onOpenChange,
   assetIds,
   onAdded,
 }: {
   open: boolean
+  create?: boolean
   onOpenChange: (open: boolean) => void
   assetIds: readonly string[]
   onAdded: () => void
@@ -57,6 +59,7 @@ export function AddToAlbumDialog({
         {open && (
           <AlbumForm
             count={assetIds.length}
+            create={create}
             pending={command.isPending}
             onSubmit={async (target) => {
               const albumId = 'id' in target ? target.id : uuidv7()
@@ -79,17 +82,19 @@ type Target = { id: string; name: string } | { name: string }
 
 function AlbumForm({
   count,
+  create,
   pending,
   onSubmit,
 }: {
   count: number
+  create: boolean
   pending: boolean
   onSubmit: (target: Target) => Promise<void>
 }) {
   const id = useId()
   const albums = useQuery(albumsQuery)
   const [chosen, setChosen] = useState<AlbumOption | null>(null)
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(create)
   const [name, setName] = useState('')
   const [error, setError] = useState<string>()
   const options: AlbumOption[] = (albums.data ?? []).map((album) => ({ value: album.id, label: album.name }))

@@ -8,11 +8,12 @@ import { formatDuration } from '@/lib/format'
 import type { SearchOf } from '@/lib/search'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import type { GridAsset } from '@/lib/timeline/layout'
-import { searchOf, type TimelineOf, VIEW_ROUTES } from '@/lib/timeline/views'
+import type { TimelineOf } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 import { assetLabel } from './labels'
 import { Thumbnail } from './thumbnail'
+import { tileLink } from './tile-link'
 
 /** Picking a tile into the selection of its grid. */
 export interface TilePick {
@@ -85,53 +86,13 @@ export function Tile({
   )
 
   return (
-    <div className="group absolute top-0" style={{ transform: `translateX(${x}px)`, width, height }}>
-      {open && 'albumId' in open ? (
-        <Link
-          to="/albums/$albumId/$assetId"
-          params={{ albumId: open.albumId, assetId: asset.id }}
-          state={{ fromTimeline: true }}
-          {...shared}
-        >
-          {content}
-        </Link>
-      ) : open && 'linkToken' in open ? (
-        <Link
-          to="/s/$token/$assetId"
-          params={{ token: open.linkToken, assetId: asset.id }}
-          state={{ fromTimeline: true }}
-          {...shared}
-        >
-          {content}
-        </Link>
-      ) : open && 'search' in open ? (
-        <Link
-          to="/search/$assetId"
-          params={{ assetId: asset.id }}
-          search={open.search}
-          state={{ fromTimeline: true }}
-          {...shared}
-        >
-          {content}
-        </Link>
-      ) : open && open.timeline.place !== undefined ? (
-        <Link
-          to="/places/$placeId/$assetId"
-          params={{ placeId: String(open.timeline.place), assetId: asset.id }}
-          search={searchOf(open.timeline.scope)}
-          state={{ fromTimeline: true }}
-          {...shared}
-        >
-          {content}
-        </Link>
-      ) : open ? (
-        <Link
-          to={VIEW_ROUTES[open.timeline.view].asset}
-          params={{ assetId: asset.id }}
-          search={searchOf(open.timeline.scope)}
-          state={{ fromTimeline: true }}
-          {...shared}
-        >
+    <div
+      data-tile={asset.id}
+      className="group absolute top-0"
+      style={{ transform: `translateX(${x}px)`, width, height }}
+    >
+      {open ? (
+        <Link {...tileLink(open, asset.id)} {...shared}>
           {content}
         </Link>
       ) : (

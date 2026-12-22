@@ -10,9 +10,12 @@ import { AssetGrid } from '@/components/grid/asset-grid'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { ActionButton } from '@/components/selection/action-button'
+import { AssetMenu } from '@/components/selection/asset-menu'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
 import { RevealContext, type RevealRequest } from '@/components/timeline/reveal'
+import { tileLink } from '@/components/timeline/tile-link'
 import { Button } from '@/components/ui/button'
+import { ContextMenuItem } from '@/components/ui/context-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { isApiError } from '@/lib/api/client'
@@ -130,43 +133,59 @@ function AlbumGrid({
   reveal?: RevealRequest
 }) {
   const command = useCommand()
+  const navigate = useNavigate()
   const tiles = useMemo(() => summaries.map(tileOf), [summaries])
   const byId = useMemo(() => new Map(summaries.map((asset) => [asset.id, asset])), [summaries])
+  const summariesOf = (ids: readonly string[]) =>
+    ids.flatMap((id) => {
+      const asset = byId.get(id)
+      return asset ? [asset] : []
+    })
   const more = useCallback(() => {
     if (!loadingMore) void onMore()
   }, [loadingMore, onMore])
+  const remove = (ids: readonly string[], onRemoved: () => void) =>
+    command.mutate(
+      { type: 'removeFromAlbum', albumId: album.id, assetIds: [...ids] },
+      {
+        onSuccess: () => {
+          toast.success(m.album_removed({ count: ids.length, shown: formatCount(ids.length) }))
+          onRemoved()
+        },
+      },
+    )
+  const open = { albumId: album.id }
 
   return (
     <AssetGrid
       assets={tiles}
-      open={{ albumId: album.id }}
+      open={open}
       hasMore={hasMore}
       onMore={more}
       reveal={reveal}
       selectionBar={(ids, clear) => (
-        <GridSelectionBar
-          assets={ids.flatMap((id) => {
-            const asset = byId.get(id)
-            return asset ? [asset] : []
-          })}
+        <GridSelectionBar assets={summariesOf(ids)} onClear={clear}>
+          <ActionButton label={m.album_remove()} icon={ImageMinusIcon} onClick={() => remove(ids, clear)} />
+        </GridSelectionBar>
+      )}
+      menu={(target, clear) => (
+        <AssetMenu
+          target={target}
+          assets={summariesOf(target.ids)}
+          onOpen={() => void navigate(tileLink(open, target.id))}
           onClear={clear}
         >
-          <ActionButton
-            label={m.album_remove()}
-            icon={ImageMinusIcon}
+          <ContextMenuItem
             onClick={() =>
-              command.mutate(
-                { type: 'removeFromAlbum', albumId: album.id, assetIds: [...ids] },
-                {
-                  onSuccess: () => {
-                    toast.success(m.album_removed({ count: ids.length, shown: formatCount(ids.length) }))
-                    clear()
-                  },
-                },
-              )
+              remove(target.ids, () => {
+                if (target.selection) clear()
+              })
             }
-          />
-        </GridSelectionBar>
+          >
+            <ImageMinusIcon />
+            {m.album_remove()}
+          </ContextMenuItem>
+        </AssetMenu>
       )}
     />
   )

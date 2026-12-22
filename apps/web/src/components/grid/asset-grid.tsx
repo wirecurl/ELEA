@@ -6,12 +6,13 @@ import { Tile, type TileOpen } from '@/components/timeline/tile'
 import { useSelection } from '@/hooks/use-selection'
 import { flatLayout, type GridAsset, metricsFor } from '@/lib/timeline/layout'
 
+import { type MenuTarget, TileContextMenu } from './tile-context-menu'
 import { useGridKeys } from './use-grid-keys'
 
 /**
  * A list of assets, such as an album or the trash, in justified rows without months. It asks for more once its end
  * comes into view while `hasMore`. Picked assets get the bar `selectionBar` makes for their ids, in grid order;
- * without it nothing can be picked.
+ * without it nothing can be picked. `menu` makes the context menu of a tile, given a way to clear the selection.
  */
 export function AssetGrid<A extends GridAsset>({
   assets,
@@ -20,6 +21,7 @@ export function AssetGrid<A extends GridAsset>({
   onMore,
   note,
   selectionBar,
+  menu,
   reveal,
 }: {
   assets: readonly A[]
@@ -30,6 +32,7 @@ export function AssetGrid<A extends GridAsset>({
   /** A line at the foot of a tile. */
   note?: (asset: A) => string | undefined
   selectionBar?: (ids: readonly string[], clear: () => void) => ReactNode
+  menu?: (target: MenuTarget, clear: () => void) => ReactNode
   reveal?: RevealRequest
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -70,8 +73,12 @@ export function AssetGrid<A extends GridAsset>({
 
   const keys = useGridKeys({ grid, virtualizer, container: containerRef, reveal, pick })
   const picked = order.filter((id) => selection.ids.has(id))
+  const assetOf = (element: Element) => {
+    const tile = element.closest<HTMLElement>('[data-tile]')
+    return tile && containerRef.current?.contains(tile) ? tile.dataset.tile : undefined
+  }
 
-  return (
+  const content = (
     <div ref={containerRef} className="relative -mx-3 md:-mx-4" style={{ height: virtualizer.getTotalSize() }}>
       {selectionBar && picked.length > 0 && selectionBar(picked, clear)}
       {virtualItems.map((virtualItem) => {
@@ -108,5 +115,11 @@ export function AssetGrid<A extends GridAsset>({
         )
       })}
     </div>
+  )
+  if (!menu) return content
+  return (
+    <TileContextMenu assetOf={assetOf} picked={picked} menu={(target) => menu(target, clear)}>
+      {content}
+    </TileContextMenu>
   )
 }

@@ -142,6 +142,18 @@ describe('an album', () => {
     expect(commandsIn(calls)).toEqual([{ type: 'removeFromAlbum', albumId: summer.id, assetIds: ['b'] }])
   })
 
+  it('removes the asset of a tile from the album through its context menu', async () => {
+    const calls = albumsApi()
+    const { user } = renderApp(`/albums/${summer.id}`)
+    const tile = await waitFor(() => document.querySelector<HTMLElement>('[data-asset-id="c"]') ?? Promise.reject())
+
+    await user.pointer({ keys: '[MouseRight]', target: tile })
+    await user.click(await screen.findByRole('menuitem', { name: m.album_remove() }))
+
+    expect(await screen.findByText(m.album_removed({ count: 1, shown: '1' }))).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([{ type: 'removeFromAlbum', albumId: summer.id, assetIds: ['c'] }])
+  })
+
   it('opens an asset in a viewer that steps through the album in its order', async () => {
     albumsApi(
       Object.fromEntries(entries.map((asset) => [`GET /api/assets/${asset.id}`, () => json(200, detail(asset))])),

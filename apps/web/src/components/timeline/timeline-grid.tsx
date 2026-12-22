@@ -17,6 +17,8 @@ import {
 import { createPortal } from 'react-dom'
 
 import { useHeaderSlots } from '@/components/header-slots'
+import { TileContextMenu } from '@/components/grid/tile-context-menu'
+import { AssetMenu } from '@/components/selection/asset-menu'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -348,10 +350,13 @@ export function TimelineGrid({
   }
 
   const { selection, pick, pickAll, clear: clearSelection } = useSelection(loaded.ids)
-  const selected = [...selection.ids].flatMap((id) => {
-    const asset = loaded.byId.get(id)
-    return asset ? [{ ...asset, archived: of.view === 'archive' }] : []
-  })
+  const picked = [...selection.ids]
+  const actionAssets = (ids: readonly string[]) =>
+    ids.flatMap((id) => {
+      const asset = loaded.byId.get(id)
+      return asset ? [{ ...asset, archived: of.view === 'archive' }] : []
+    })
+  const selected = actionAssets(picked)
 
   const hrefOf = useMemo(() => {
     const placeholder = '__asset__'
@@ -649,72 +654,86 @@ export function TimelineGrid({
   }
 
   return (
-    <div
-      ref={containerRef}
-      className="relative -mx-3 touch-pan-y md:-mx-4"
-      style={{ height: width > 0 ? grid.height : undefined }}
-      onClick={onClick}
-      onKeyDown={onKeyDown}
-      onFocus={(event) => {
-        const tile = tileOf(event.target)
-        if (tile) setFocusIndex(tile.index)
-      }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerEnd}
-      onPointerCancel={onPointerEnd}
+    <TileContextMenu
+      assetOf={(element) => tileOf(element)?.id}
+      picked={picked}
+      menu={(target) => (
+        <AssetMenu
+          target={target}
+          assets={actionAssets(target.ids)}
+          stacks={of}
+          onOpen={() => open(target.id)}
+          onClear={clearSelection}
+        />
+      )}
     >
-      {scrubbable && (
-        // At the right edge, over the photos as in the desktop app; it begins 12 pixels below the header.
-        <div className="pointer-events-none absolute inset-y-0 -right-1 z-[6] w-6 md:-right-2 md:w-10">
-          <div className="pointer-events-auto sticky top-16 h-[calc(100svh-4rem)] pt-3 pb-6">
-            <TimelineScrubber
-              buckets={buckets}
-              current={current}
-              onJump={jump}
-              scrollOf={scrollOf}
-              monthAt={monthAtScroll}
-            />
-          </div>
-        </div>
-      )}
-      {selected.length > 0 && <GridSelectionBar assets={selected} stacks={of} onClear={clearSelection} />}
-      {width > 0 && (
-        <div className="absolute inset-0 [contain:layout_style]">
-          {headings}
-          {blocks.map((block) => {
-            const section = grid.months[block.month]
-            const assets = assetsOf(block.month)
-            const placeholders = blurred && assets !== undefined && decoded.get(section?.month ?? '') === assets
-            return (
-              <GridBlock
-                key={block.key}
-                grid={grid}
-                from={block.from}
-                to={block.to}
-                first={section?.first ?? 0}
-                assets={assets}
-                placeholders={placeholders}
-                picked={selection.ids}
-                picking={selection.ids.size > 0}
-                tabbable={
-                  tabbable !== undefined && block.from <= tabbable && tabbable < block.to ? tabbable : undefined
-                }
-                hrefOf={hrefOf}
+      <div
+        ref={containerRef}
+        className="relative -mx-3 touch-pan-y md:-mx-4"
+        style={{ height: width > 0 ? grid.height : undefined }}
+        onClick={onClick}
+        onKeyDown={onKeyDown}
+        onFocus={(event) => {
+          const tile = tileOf(event.target)
+          if (tile) setFocusIndex(tile.index)
+        }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}
+      >
+        {scrubbable && (
+          // At the right edge, over the photos as in the desktop app; it begins 12 pixels below the header.
+          <div className="pointer-events-none absolute inset-y-0 -right-1 z-[6] w-6 md:-right-2 md:w-10">
+            <div className="pointer-events-auto sticky top-16 h-[calc(100svh-4rem)] pt-3 pb-6">
+              <TimelineScrubber
+                buckets={buckets}
+                current={current}
+                onJump={jump}
+                scrollOf={scrollOf}
+                monthAt={monthAtScroll}
               />
-            )
-          })}
-          {errors}
-        </div>
-      )}
-      {slots.title &&
-        createPortal(
-          <HeaderTitle grid={grid} buckets={buckets} placement={placement} showPlaces={of.place === undefined} />,
-          slots.title,
+            </div>
+          </div>
         )}
-      {slots.actions &&
-        createPortal(<ZoomControls level={level} levels={levels} onZoom={(step) => zoomBy(step)} />, slots.actions)}
-    </div>
+        {selected.length > 0 && <GridSelectionBar assets={selected} stacks={of} onClear={clearSelection} />}
+        {width > 0 && (
+          <div className="absolute inset-0 [contain:layout_style]">
+            {headings}
+            {blocks.map((block) => {
+              const section = grid.months[block.month]
+              const assets = assetsOf(block.month)
+              const placeholders = blurred && assets !== undefined && decoded.get(section?.month ?? '') === assets
+              return (
+                <GridBlock
+                  key={block.key}
+                  grid={grid}
+                  from={block.from}
+                  to={block.to}
+                  first={section?.first ?? 0}
+                  assets={assets}
+                  placeholders={placeholders}
+                  picked={selection.ids}
+                  picking={selection.ids.size > 0}
+                  tabbable={
+                    tabbable !== undefined && block.from <= tabbable && tabbable < block.to ? tabbable : undefined
+                  }
+                  hrefOf={hrefOf}
+                />
+              )
+            })}
+            {errors}
+          </div>
+        )}
+        {slots.title &&
+          createPortal(
+            <HeaderTitle grid={grid} buckets={buckets} placement={placement} showPlaces={of.place === undefined} />,
+            slots.title,
+          )}
+        {slots.actions &&
+          createPortal(<ZoomControls level={level} levels={levels} onZoom={(step) => zoomBy(step)} />, slots.actions)}
+      </div>
+    </TileContextMenu>
   )
 }
 

@@ -9,9 +9,17 @@ import { AssetGrid } from '@/components/grid/asset-grid'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { ActionButton } from '@/components/selection/action-button'
+import { Blocked } from '@/components/selection/asset-menu'
 import { SelectionBar } from '@/components/selection/selection-bar'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import {
+  ContextMenuContent,
+  ContextMenuGroup,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+} from '@/components/ui/context-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAccess } from '@/hooks/use-access'
 import { trashQuery } from '@/lib/api/endpoints'
@@ -120,6 +128,26 @@ function TrashGrid({
     [byId, viewer.userId],
   )
 
+  const deletable = (ids: readonly string[]) =>
+    ids.every((id) => {
+      const entry = byId.get(id)
+      return entry !== undefined && mayDeletePermanently(entry.asset, viewer)
+    })
+  const restore = (ids: readonly string[], onRestored: () => void) =>
+    command.mutate(
+      { type: 'restore', assetIds: [...ids] },
+      {
+        onSuccess: () => {
+          toast.success(m.trash_restored({ count: ids.length, shown: formatCount(ids.length) }))
+          onRestored()
+        },
+      },
+    )
+  const askDelete = (ids: readonly string[], onDeleted: () => void) => {
+    setConfirming({ ids, clear: onDeleted })
+    setConfirmOpen(true)
+  }
+
   const count = confirming?.ids.length ?? 0
   return (
     <>
@@ -128,38 +156,43 @@ function TrashGrid({
         hasMore={hasMore}
         onMore={more}
         note={note}
-        selectionBar={(ids, clear) => {
-          const deletable = ids.every((id) => {
-            const entry = byId.get(id)
-            return entry !== undefined && mayDeletePermanently(entry.asset, viewer)
-          })
+        selectionBar={(ids, clear) => (
+          <SelectionBar count={ids.length} onClear={clear}>
+            <ActionButton label={m.trash_restore()} icon={RotateCcwIcon} onClick={() => restore(ids, clear)} />
+            <ActionButton
+              label={m.trash_delete()}
+              icon={Trash2Icon}
+              blocked={deletable(ids) ? undefined : m.trash_delete_forbidden()}
+              onClick={() => askDelete(ids, clear)}
+            />
+          </SelectionBar>
+        )}
+        menu={(target, clear) => {
+          const done = () => {
+            if (target.selection) clear()
+          }
+          const blocked = deletable(target.ids) ? undefined : m.trash_delete_forbidden()
           return (
-            <SelectionBar count={ids.length} onClear={clear}>
-              <ActionButton
-                label={m.trash_restore()}
-                icon={RotateCcwIcon}
-                onClick={() =>
-                  command.mutate(
-                    { type: 'restore', assetIds: [...ids] },
-                    {
-                      onSuccess: () => {
-                        toast.success(m.trash_restored({ count: ids.length, shown: formatCount(ids.length) }))
-                        clear()
-                      },
-                    },
-                  )
-                }
-              />
-              <ActionButton
-                label={m.trash_delete()}
-                icon={Trash2Icon}
-                blocked={deletable ? undefined : m.trash_delete_forbidden()}
-                onClick={() => {
-                  setConfirming({ ids, clear })
-                  setConfirmOpen(true)
-                }}
-              />
-            </SelectionBar>
+            <ContextMenuContent className="w-64">
+              {target.selection && target.ids.length > 1 && (
+                <ContextMenuGroup>
+                  <ContextMenuLabel>{m.selection_count({ shown: formatCount(target.ids.length) })}</ContextMenuLabel>
+                </ContextMenuGroup>
+              )}
+              <ContextMenuItem onClick={() => restore(target.ids, done)}>
+                <RotateCcwIcon />
+                {m.trash_restore()}
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+              <ContextMenuItem
+                variant="destructive"
+                disabled={blocked !== undefined}
+                onClick={() => askDelete(target.ids, done)}
+              >
+                <Trash2Icon />
+                <Blocked label={m.menu_delete_permanently()} reason={blocked} />
+              </ContextMenuItem>
+            </ContextMenuContent>
           )
         }}
       />

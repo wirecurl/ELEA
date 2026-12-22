@@ -17,6 +17,9 @@ export interface Viewer {
 /** Why assets cannot move into a library. */
 export type MoveBlock = 'no_shared_library' | 'already_there' | 'not_contributor'
 
+/** The libraries assets move between, in the order the move menus list them. */
+export const LIBRARY_KINDS = ['shared', 'personal'] as const satisfies readonly LibraryKind[]
+
 /**
  * Whether the assets can all move into `target`: into the shared library from the personal one, back only by their
  * contributor. Assets in the target already stay as they are, so only a selection lying wholly there is refused.

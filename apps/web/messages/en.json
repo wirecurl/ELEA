@@ -1101,5 +1101,10 @@
   "smart_search_download": "Download the model",
   "smart_search_import": "On a server without internet access, put the model files in a folder and import them:",
   "smart_search_indexed": "{indexed} of {total} photos and videos looked at",
-  "smart_search_runtime_error": "The model process stopped"
+  "smart_search_runtime_error": "The model process stopped",
+  "menu_open": "Open",
+  "menu_album_other": "Other album…",
+  "menu_album_new": "New album…",
+  "menu_trash": "Move to trash…",
+  "menu_delete_permanently": "Delete permanently…"
 }

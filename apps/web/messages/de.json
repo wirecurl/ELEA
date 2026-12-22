@@ -1110,5 +1110,10 @@
   "smart_search_download": "Modell herunterladen",
   "smart_search_import": "Auf einem Server ohne Internetzugang legst du die Modelldateien in einen Ordner und importierst sie:",
   "smart_search_indexed": "{indexed} von {total} Fotos und Videos erfasst",
-  "smart_search_runtime_error": "Der Modellprozess wurde beendet"
+  "smart_search_runtime_error": "Der Modellprozess wurde beendet",
+  "menu_open": "Öffnen",
+  "menu_album_other": "Anderes Album …",
+  "menu_album_new": "Neues Album …",
+  "menu_trash": "In den Papierkorb …",
+  "menu_delete_permanently": "Endgültig löschen …"
 }

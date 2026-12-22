@@ -111,4 +111,56 @@ describe('trash', () => {
     expect(await screen.findByText(m.error_delete_forbidden())).toBeTruthy()
     expect(screen.getByRole('alertdialog')).toBeTruthy()
   })
+
+  describe('the context menu of a tile', () => {
+    const menuItem = async (name: string | RegExp) =>
+      within(await screen.findByRole('menu')).findByRole('menuitem', { name })
+
+    it('restores the tile alone when it is not picked, and leaves the selection', async () => {
+      const calls = trashApi([mine, due])
+      const { user } = renderApp('/trash')
+      await pick(user, 'mine')
+
+      await user.pointer({ keys: '[MouseRight]', target: await tile('due') })
+      expect(within(screen.getByRole('menu')).queryByText(m.selection_count({ shown: '1' }))).toBeNull()
+      await user.click(await menuItem(m.trash_restore()))
+
+      expect(await screen.findByText(m.trash_restored({ count: 1, shown: '1' }))).toBeTruthy()
+      expect(commandsIn(calls)).toEqual([{ type: 'restore', assetIds: ['due'] }])
+      expect(await action(m.trash_restore())).toBeTruthy()
+    })
+
+    it('deletes the selection for good only after asking, then clears it', async () => {
+      const calls = trashApi([mine, due])
+      const { user } = renderApp('/trash')
+      await pick(user, 'mine')
+      await user.click(await tile('due'))
+
+      await user.pointer({ keys: '[MouseRight]', target: await tile('due') })
+      expect(within(screen.getByRole('menu')).getByText(m.selection_count({ shown: '2' }))).toBeTruthy()
+      await user.click(await menuItem(m.menu_delete_permanently()))
+      const confirm = await screen.findByRole('alertdialog')
+      expect(within(confirm).getByText(m.trash_delete_title({ count: 2, shown: '2' }))).toBeTruthy()
+      expect(commandsIn(calls)).toEqual([])
+      await user.click(within(confirm).getByRole('button', { name: m.trash_delete() }))
+
+      expect(await screen.findByText(m.trash_deleted({ count: 2, shown: '2' }))).toBeTruthy()
+      expect(commandsIn(calls)).toEqual([{ type: 'deletePermanently', assetIds: ['mine', 'due'] }])
+      await waitFor(() => expect(screen.queryByRole('toolbar', { name: m.selection_label() })).toBeNull())
+    })
+
+    it('says why an asset of someone else cannot be deleted for good', async () => {
+      const calls = trashApi([bens])
+      const { user } = renderApp('/trash')
+
+      await user.pointer({ keys: '[MouseRight]', target: await tile('bens') })
+      const blocked = await menuItem(new RegExp(m.menu_delete_permanently()))
+      expect(blocked.getAttribute('aria-disabled')).toBe('true')
+      expect(blocked.textContent).toContain(m.trash_delete_forbidden())
+      await user.click(blocked)
+
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(commandsIn(calls)).toEqual([])
+    })
+  })
 })
