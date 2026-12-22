@@ -28,7 +28,7 @@ enum Command {
     Serve { addr: Option<SocketAddr> },
     /// Print a link that creates an admin account, then exit.
     InviteAdmin,
-    /// Make a snapshot the database of an empty data directory once all its originals are there.
+    /// Restore a snapshot into an empty data directory, once every original it refers to is there.
     Restore { snapshot: PathBuf },
     /// Check that every original the database refers to is there with the right hash.
     Verify,
@@ -116,7 +116,7 @@ async fn export(config: &Config, library: Library, target: &std::path::Path, lin
     for (asset, sha256) in &summary.missing {
         eprintln!("asset {asset}: the original {sha256} is missing");
     }
-    eprintln!("{} originals are missing; run elea-server verify", summary.missing.len());
+    eprintln!("missing originals: {}; run elea-server verify", summary.missing.len());
     ExitCode::FAILURE
 }
 
@@ -126,7 +126,7 @@ async fn restore(snapshot: PathBuf, config: Config) -> ExitCode {
     let restored = tokio::task::spawn_blocking(move || elea_server::restore(&snapshot, &data_dir, &mut progress)).await;
     match restored {
         Ok(Ok(restored)) => {
-            println!("restored: all {} originals ({}) are complete", restored.originals, size(restored.bytes));
+            println!("restored; originals checked and complete: {}, {}", restored.originals, size(restored.bytes));
             ExitCode::SUCCESS
         }
         Ok(Err(RestoreError::Incomplete(damaged))) => {
@@ -134,8 +134,8 @@ async fn restore(snapshot: PathBuf, config: Config) -> ExitCode {
                 eprintln!("{damaged}");
             }
             eprintln!(
-                "not restored: {} originals are missing or damaged; bring them back from the file backup and run \
-                 the restore again",
+                "not restored: missing or damaged originals: {}; bring them back from the file backup and run the \
+                 restore again",
                 damaged.len()
             );
             ExitCode::FAILURE
@@ -166,7 +166,7 @@ async fn verify(config: &Config) -> ExitCode {
             for damaged in &damaged {
                 eprintln!("{damaged}");
             }
-            eprintln!("{} originals are missing or damaged", damaged.len());
+            eprintln!("missing or damaged originals: {}", damaged.len());
             ExitCode::FAILURE
         }
         Err(error) => {

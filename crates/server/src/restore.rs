@@ -132,7 +132,7 @@ impl fmt::Display for RestoreError {
                 "the snapshot has schema version {found}, but this server knows only up to {latest}; \
                  restore it with a newer server"
             ),
-            Self::Incomplete(damaged) => write!(f, "{} originals are missing or damaged", damaged.len()),
+            Self::Incomplete(damaged) => write!(f, "missing or damaged originals: {}", damaged.len()),
             Self::Io(error) => write!(f, "file error: {error}"),
             Self::Database(error) => error.fmt(f),
         }
