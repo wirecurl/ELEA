@@ -9,6 +9,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Method, Request, Response, StatusCode, header, request};
 use elea_media::{Limits, Media, Tools};
+use elea_protocol::ResourceRole;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -22,6 +23,8 @@ use crate::auth::password;
 use crate::config::Config;
 use crate::derived::Derived;
 use crate::error::Error;
+use crate::ingest::{ClientFacts, Uploader, ingest};
+use crate::jobs::Priority;
 use crate::state::AppState;
 use crate::storage::Storage;
 use crate::store::Store;
@@ -158,6 +161,23 @@ impl TestApp {
 
     pub async fn query_text(&self, sql: &'static str) -> String {
         self.store().read(move |conn| Ok::<_, Error>(conn.query_row(sql, [], |row| row.get(0))?)).await.expect("SQL")
+    }
+
+    /// Adds a real file to `user`'s library as an upload would.
+    pub async fn ingest(&self, user: &str, file: &std::path::Path, role: ResourceRole, filename: &str) -> Uuid {
+        let bytes = std::fs::read(file).expect("fixture");
+        let staged = self.state.storage().stage(bytes.as_slice(), u64::MAX).await.expect("stage");
+        let uploader = Uploader { user: user.parse().expect("a user id"), device: None };
+        let facts = ClientFacts {
+            role,
+            original_filename: Some(filename.to_owned()),
+            created_at: None,
+            device_local_id: None,
+            cloud_id: None,
+            immich: None,
+            camera_photo: None,
+        };
+        ingest(&self.state, staged, uploader, facts, Priority::Upload).await.expect("ingest").asset
     }
 
     pub async fn query_i64(&self, sql: &'static str, params: impl rusqlite::Params + Send + 'static) -> i64 {

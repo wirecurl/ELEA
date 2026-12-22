@@ -11,7 +11,9 @@ mod extract;
 mod immich;
 mod ingest;
 mod jobs;
+mod lock;
 mod nightly;
+mod restore;
 mod secrets;
 mod snapshots;
 mod state;
@@ -29,9 +31,11 @@ pub use config::{Config, PublicUrl};
 pub use derived::Derived;
 pub use ingest::{ClientFacts, ImmichKey, Ingested, Outcome, Uploader, ingest};
 pub use jobs::{Priority, run as run_jobs};
+pub use lock::{DataLock, LockError, lock as lock_data_dir};
 pub use nightly::run as run_nightly;
+pub use restore::{Damaged, Progress, RestoreError, Restored, restore, verify};
 pub use state::AppState;
-pub use storage::{InvalidSha256, Placed, Sha256, StageError, StagedFile, Storage};
+pub use storage::{InvalidSha256, Placed, Problem, Sha256, StageError, StagedFile, Storage};
 pub use store::Store;
 
 /// The product's display name, kept in one place so a rename touches one line.

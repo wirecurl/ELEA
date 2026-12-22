@@ -1,0 +1,280 @@
+//! Restores of real snapshots into fresh data directories, and every way a restore is refused.
+
+use std::path::{Path, PathBuf};
+
+use axum::http::{Method, StatusCode};
+use elea_protocol::ResourceRole;
+use rusqlite::Connection;
+use tempfile::TempDir;
+use uuid::Uuid;
+
+use super::{RestoreError, Restored, restore, verify};
+use crate::config::DATABASE_FILE;
+use crate::storage::{Problem, Sha256, Storage};
+use crate::store::Store;
+use crate::testing::{PASSWORD, TestApp, fixtures, request};
+
+/// A server with two of Anna's assets and a snapshot of it.
+struct Source {
+    app: TestApp,
+    _media: TempDir,
+    photo: Uuid,
+    photo_bytes: Vec<u8>,
+    video: Uuid,
+    video_bytes: Vec<u8>,
+    snapshot: PathBuf,
+}
+
+async fn source() -> Source {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let media = tempfile::tempdir().expect("temporary directory");
+    let photo_file = fixtures::picture(media.path(), "photo.jpg", 0);
+    let video_file = fixtures::video(media.path(), "video.mp4");
+    let photo = app.ingest(&anna.id, &photo_file, ResourceRole::Photo, "IMG_0001.JPG").await;
+    let video = app.ingest(&anna.id, &video_file, ResourceRole::Video, "IMG_0002.MP4").await;
+    let snapshot = crate::snapshots::make(app.state()).await.expect("snapshot");
+    let snapshot = app.state().config().data_dir.join("snapshots").join(snapshot.name);
+    Source {
+        photo_bytes: std::fs::read(&photo_file).expect("photo"),
+        video_bytes: std::fs::read(&video_file).expect("video"),
+        app,
+        _media: media,
+        photo,
+        video,
+        snapshot,
+    }
+}
+
+/// An empty data directory with a copy of the source's originals, as a file backup brings them back.
+fn target(source: &Source) -> (TempDir, PathBuf) {
+    let root = tempfile::tempdir().expect("temporary directory");
+    let data = root.path().join("data");
+    copy_dir(&source.app.state().config().data_dir.join("originals"), &data.join("originals"));
+    (root, data)
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("directory");
+    for entry in std::fs::read_dir(from).expect("read") {
+        let entry = entry.expect("entry");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("type").is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).expect("copy");
+        }
+    }
+}
+
+fn run(snapshot: &Path, data: &Path) -> Result<Restored, RestoreError> {
+    restore(snapshot, data, &mut |_| {})
+}
+
+/// The files in the data directory besides the originals.
+fn files(data: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(data)
+        .expect("read")
+        .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+        .filter(|name| name != "originals")
+        .collect();
+    names.sort();
+    names
+}
+
+fn original(data: &Path, bytes: &[u8]) -> PathBuf {
+    Storage::at(data).original_path(Sha256::of(bytes))
+}
+
+#[tokio::test]
+async fn a_restored_snapshot_serves_the_same_assets() {
+    let source = source().await;
+    let (_root, data) = target(&source);
+    let mut reported = Vec::new();
+
+    let restored = restore(&source.snapshot, &data, &mut |progress| reported.push(progress)).expect("restore");
+
+    let bytes = u64::try_from(source.photo_bytes.len() + source.video_bytes.len()).expect("size");
+    assert_eq!(restored, Restored { originals: 2, bytes });
+    assert_eq!(reported.len(), 2);
+    assert_eq!(reported.last().map(|last| (last.checked, last.total, last.checked_bytes)), Some((2, 2, bytes)));
+    assert_eq!(files(&data), ["elea.lock", DATABASE_FILE]);
+
+    let app = TestApp::with(|config| config.data_dir.clone_from(&data));
+    let signed_in = app.sign_in("anna", PASSWORD).await;
+    assert_eq!(signed_in.status, StatusCode::NO_CONTENT);
+    let cookie = signed_in.session_cookie().expect("a session");
+    for (asset, bytes) in [(source.photo, &source.photo_bytes), (source.video, &source.video_bytes)] {
+        let shown =
+            app.send(request(Method::GET, &format!("/api/assets/{asset}")).header("cookie", &cookie).empty()).await;
+        assert_eq!(shown.status, StatusCode::OK);
+        let resource = shown.json()["resources"][0]["id"].as_str().expect("a resource").to_owned();
+        let served = app
+            .send(
+                request(Method::GET, &format!("/api/assets/{asset}/resources/{resource}/original"))
+                    .header("cookie", &cookie)
+                    .empty(),
+            )
+            .await;
+        assert_eq!((served.status, served.body.as_ref()), (StatusCode::OK, bytes.as_slice()));
+    }
+}
+
+#[tokio::test]
+async fn missing_and_damaged_originals_are_listed_and_nothing_is_restored() {
+    let source = source().await;
+    let (_root, data) = target(&source);
+    let photo = original(&data, &source.photo_bytes);
+    let video = original(&data, &source.video_bytes);
+    std::fs::remove_file(&photo).expect("remove");
+    let mut damaged = source.video_bytes.clone();
+    damaged[100] ^= 0xff;
+    std::fs::write(&video, damaged).expect("damage");
+
+    let result = run(&source.snapshot, &data);
+
+    let Err(RestoreError::Incomplete(listed)) = result else { panic!("restored: {result:?}") };
+    let mut listed: Vec<_> = listed.iter().map(|damaged| (damaged.path.clone(), damaged.problem.to_string())).collect();
+    listed.sort();
+    let mut expected = vec![(photo, Problem::Missing.to_string()), (video, Problem::Hash.to_string())];
+    expected.sort();
+    assert_eq!(listed, expected);
+    assert_eq!(files(&data), ["elea.lock"], "no database and no temporary copy");
+}
+
+#[tokio::test]
+async fn an_original_of_the_wrong_size_is_listed() {
+    let source = source().await;
+    let (_root, data) = target(&source);
+    std::fs::write(original(&data, &source.photo_bytes), b"short").expect("truncate");
+
+    let result = run(&source.snapshot, &data);
+
+    let Err(RestoreError::Incomplete(listed)) = result else { panic!("restored: {result:?}") };
+    assert_eq!(listed.len(), 1);
+    assert!(matches!(listed[0].problem, Problem::Size { found: 5 }));
+}
+
+#[tokio::test]
+async fn replaces_the_empty_database_of_a_fresh_server() {
+    let source = source().await;
+    let (_root, data) = target(&source);
+    drop(Store::open(&data.join(DATABASE_FILE)).expect("a fresh server's database"));
+
+    run(&source.snapshot, &data).expect("restore");
+
+    let app = TestApp::with(|config| config.data_dir.clone_from(&data));
+    assert_eq!(app.query_i64("SELECT count(*) FROM assets", []).await, 2);
+}
+
+#[tokio::test]
+async fn refuses_a_data_directory_with_a_library() {
+    let source = source().await;
+    let data = source.app.state().config().data_dir.clone();
+    let before = std::fs::read(data.join(DATABASE_FILE)).expect("database");
+
+    let result = run(&source.snapshot, &data);
+
+    assert!(matches!(result, Err(RestoreError::NotEmpty)), "{result:?}");
+    assert_eq!(std::fs::read(data.join(DATABASE_FILE)).expect("database"), before);
+}
+
+#[tokio::test]
+async fn refuses_while_a_server_uses_the_data_directory() {
+    let source = source().await;
+    let (_root, data) = target(&source);
+    let _server = crate::lock::lock(&data).expect("lock");
+
+    let result = run(&source.snapshot, &data);
+
+    assert!(matches!(result, Err(RestoreError::Locked(_))), "{result:?}");
+    assert!(!data.join(DATABASE_FILE).exists());
+}
+
+#[tokio::test]
+async fn refuses_snapshots_that_are_not_complete_elea_databases() {
+    let source = source().await;
+    let (root, data) = target(&source);
+    let snapshot = std::fs::read(&source.snapshot).expect("snapshot");
+    let truncated = root.path().join("truncated.sqlite");
+    std::fs::write(&truncated, &snapshot[..snapshot.len() / 2]).expect("truncated copy");
+    let text = root.path().join("text.sqlite");
+    std::fs::write(&text, "not a database at all, just some text that is long enough to look like a header")
+        .expect("text");
+    let empty = root.path().join("empty.sqlite");
+    Connection::open(&empty).expect("empty").execute_batch("CREATE TABLE other (x)").expect("another database");
+
+    for file in [truncated, text, empty, root.path().join("missing.sqlite")] {
+        let result = run(&file, &data);
+        assert!(matches!(result, Err(RestoreError::Unreadable(_))), "{}: {result:?}", file.display());
+        assert_eq!(files(&data), ["elea.lock"], "{}", file.display());
+    }
+}
+
+#[tokio::test]
+async fn refuses_a_snapshot_of_a_newer_server() {
+    let source = source().await;
+    let (root, data) = target(&source);
+    let newer = root.path().join("newer.sqlite");
+    std::fs::copy(&source.snapshot, &newer).expect("copy");
+    let conn = Connection::open(&newer).expect("open");
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).expect("version");
+    conn.execute_batch(&format!("PRAGMA user_version = {}", version + 1)).expect("newer");
+    drop(conn);
+
+    let result = run(&newer, &data);
+
+    assert!(matches!(result, Err(RestoreError::TooNew { found, latest }) if found == latest + 1), "{result:?}");
+    assert_eq!(files(&data), ["elea.lock"]);
+}
+
+#[tokio::test]
+async fn migrates_a_snapshot_of_an_older_server() {
+    let source = source().await;
+    let (root, data) = target(&source);
+    let older = root.path().join("older.sqlite");
+    std::fs::copy(&source.snapshot, &older).expect("copy");
+    let conn = Connection::open(&older).expect("open");
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).expect("version");
+    conn.execute_batch(&format!(
+        "{} PRAGMA user_version = {}",
+        include_str!("../../migrations/0009_nightly.down.sql"),
+        version - 1
+    ))
+    .expect("as before the latest migration");
+    drop(conn);
+
+    run(&older, &data).expect("restore");
+
+    let restored = Connection::open(data.join(DATABASE_FILE)).expect("open");
+    let migrated: i64 = restored.query_row("PRAGMA user_version", [], |row| row.get(0)).expect("version");
+    assert_eq!(migrated, version);
+    let journal: String = restored.query_row("PRAGMA journal_mode", [], |row| row.get(0)).expect("mode");
+    assert_eq!(journal, "delete");
+}
+
+#[tokio::test]
+async fn removes_what_an_interrupted_restore_left() {
+    let source = source().await;
+    let (_root, data) = target(&source);
+    std::fs::write(data.join(".elea-restore-abc.tmp"), "half a copy").expect("leftover");
+
+    run(&source.snapshot, &data).expect("restore");
+
+    assert_eq!(files(&data), ["elea.lock", DATABASE_FILE]);
+}
+
+#[tokio::test]
+async fn verify_lists_what_is_missing_beside_a_running_server() {
+    let source = source().await;
+    let data = source.app.state().config().data_dir.clone();
+
+    let complete = verify(source.app.store(), &data, |_| {}).await.expect("verify");
+    std::fs::remove_file(original(&data, &source.video_bytes)).expect("remove");
+    let incomplete = verify(source.app.store(), &data, |_| {}).await.expect("verify");
+
+    assert!(complete.is_empty());
+    assert_eq!(incomplete.len(), 1);
+    assert_eq!(incomplete[0].sha256, Sha256::of(&source.video_bytes));
+    assert!(matches!(incomplete[0].problem, Problem::Missing));
+}

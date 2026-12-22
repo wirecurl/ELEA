@@ -90,6 +90,13 @@ docker exec <container> elea-server invite-admin      # in the Docker image
 Open the link within seven days and choose a username and password. Further people are invited from the admin
 settings of the web app.
 
+## Maintenance
+
+```sh
+elea-server verify               # checks every original against its SHA-256; works beside a running server
+elea-server restore <snapshot>   # restores a snapshot into an empty data directory; the server must be stopped
+```
+
 ## Licence
 
 The server (`crates/server`) is licensed under the GNU AGPL 3.0, everything else under the GNU GPL 3.0. The texts

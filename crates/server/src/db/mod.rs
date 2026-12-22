@@ -54,7 +54,7 @@ fn unknown(index: usize, text: &str) -> rusqlite::Error {
 }
 
 /// A column that holds no negative integers.
-fn unsigned(index: usize, value: i64) -> rusqlite::Result<u64> {
+pub(crate) fn unsigned(index: usize, value: i64) -> rusqlite::Result<u64> {
     u64::try_from(value).map_err(|error| rusqlite::Error::FromSqlConversionFailure(index, Type::Integer, error.into()))
 }
 

@@ -118,6 +118,17 @@ impl Store {
     }
 }
 
+/// Brings the database of `conn` to the latest schema, as opening a [`Store`] does.
+pub fn migrate(conn: &mut Connection) -> Result<(), Error> {
+    configure(conn)?;
+    migrate::migrate_to(conn, migrate::MIGRATIONS, migrate::MIGRATIONS.len())
+}
+
+/// The schema version of the database of `conn`; 0 for a database the server never migrated.
+pub fn schema_version(conn: &Connection) -> Result<usize, Error> {
+    migrate::version(conn)
+}
+
 fn open_reader(path: &Path) -> Result<Connection, Error> {
     let reader = Connection::open_with_flags(
         path,

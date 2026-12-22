@@ -6,7 +6,7 @@
 
 use std::fmt;
 use std::fs::File;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -86,6 +86,30 @@ pub struct Storage {
     uploads: PathBuf,
 }
 
+/// What is wrong with a stored original.
+#[derive(Debug)]
+pub enum Problem {
+    Missing,
+    /// The file has a different size.
+    Size {
+        found: u64,
+    },
+    /// The file has the right size but different bytes.
+    Hash,
+    Unreadable(io::Error),
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missing => f.write_str("missing"),
+            Self::Size { found } => write!(f, "has the wrong size ({found} bytes)"),
+            Self::Hash => f.write_str("has different bytes (wrong SHA-256)"),
+            Self::Unreadable(error) => write!(f, "cannot be read: {error}"),
+        }
+    }
+}
+
 /// Bytes written to a temporary file and hashed, not yet stored. Dropping it removes the file.
 #[derive(Debug)]
 pub struct StagedFile {
@@ -163,8 +187,7 @@ impl Storage {
         std::fs::create_dir_all(data_dir.join(UPLOADS))?;
         // The media tools need absolute paths.
         let data_dir = data_dir.canonicalize()?;
-        let (originals, tmp, uploads) = (data_dir.join(ORIGINALS), data_dir.join(TMP), data_dir.join(UPLOADS));
-        for entry in std::fs::read_dir(&tmp)? {
+        for entry in std::fs::read_dir(data_dir.join(TMP))? {
             let entry = entry?;
             if entry.file_type()?.is_dir() {
                 std::fs::remove_dir_all(entry.path())?;
@@ -172,7 +195,37 @@ impl Storage {
                 std::fs::remove_file(entry.path())?;
             }
         }
-        Ok(Self { originals, tmp, uploads })
+        Ok(Self::at(&data_dir))
+    }
+
+    /// The storage below `data_dir`, without creating or cleaning anything, for reading it beside a running server.
+    #[must_use]
+    pub fn at(data_dir: &Path) -> Self {
+        Self { originals: data_dir.join(ORIGINALS), tmp: data_dir.join(TMP), uploads: data_dir.join(UPLOADS) }
+    }
+
+    /// Reads the original with this hash and checks its size and SHA-256. Blocks.
+    pub fn check(&self, sha256: Sha256, size: u64) -> Result<(), Problem> {
+        let mut file = match File::open(self.original_path(sha256)) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(Problem::Missing),
+            Err(error) => return Err(Problem::Unreadable(error)),
+        };
+        let found = file.metadata().map_err(Problem::Unreadable)?.len();
+        if found != size {
+            return Err(Problem::Size { found });
+        }
+        let mut hasher = Hasher::new();
+        let mut buffer = vec![0; CHUNK];
+        loop {
+            match file.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(read) => hasher.update(&buffer[..read]),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(Problem::Unreadable(error)),
+            }
+        }
+        if Sha256(hasher.finalize().into()) == sha256 { Ok(()) } else { Err(Problem::Hash) }
     }
 
     /// Where the bytes of a resumable upload collect.
@@ -289,7 +342,7 @@ mod tests {
 
     use tokio::io::{AsyncRead, ReadBuf};
 
-    use super::{Sha256, StageError, Storage};
+    use super::{Problem, Sha256, StageError, Storage};
 
     fn storage() -> (tempfile::TempDir, Storage) {
         let dir = tempfile::tempdir().expect("temporary directory");
@@ -446,6 +499,33 @@ mod tests {
         Storage::open(dir.path()).expect("open again");
 
         assert_eq!(std::fs::read(&path).expect("still there"), b"first half");
+    }
+
+    #[tokio::test]
+    async fn checks_an_original_against_its_size_and_hash() {
+        let (_dir, storage) = storage();
+        let placed = storage.place(storage.stage(&b"original"[..], 100).await.expect("stage")).await.expect("place");
+        let other = Sha256::of(b"never stored");
+
+        assert!(storage.check(placed.sha256, 8).is_ok());
+        assert!(matches!(storage.check(placed.sha256, 9), Err(Problem::Size { found: 8 })));
+        assert!(matches!(storage.check(other, 8), Err(Problem::Missing)));
+
+        let path = storage.original_path(placed.sha256);
+        std::fs::write(&path, b"0riginal").expect("damage");
+        assert!(matches!(storage.check(placed.sha256, 8), Err(Problem::Hash)));
+    }
+
+    #[test]
+    fn an_original_that_is_a_directory_cannot_be_read() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let storage = Storage::at(dir.path());
+        let sha256 = Sha256::of(b"x");
+        let path = storage.original_path(sha256);
+        std::fs::create_dir_all(&path).expect("a directory in its place");
+        let size = std::fs::metadata(&path).expect("metadata").len();
+
+        assert!(matches!(storage.check(sha256, size), Err(Problem::Unreadable(_))));
     }
 
     #[tokio::test]

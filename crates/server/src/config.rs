@@ -10,7 +10,7 @@ use crate::auth::token::Token;
 
 const DEFAULT_ADDR: &str = "127.0.0.1:8470";
 const DEFAULT_NIGHTLY_AT: Time = Time::constant(3, 0, 0, 0);
-const DATABASE_FILE: &str = "elea.sqlite";
+pub(crate) const DATABASE_FILE: &str = "elea.sqlite";
 const SECRET_KEY_FILE: &str = "secret.key";
 /// 50 GiB: more than any phone records in one video, and still a bound on a client that never stops sending.
 const DEFAULT_MAX_UPLOAD_BYTES: u64 = 50 * 1024 * 1024 * 1024;

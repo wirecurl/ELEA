@@ -352,6 +352,13 @@ Choices made when building stage 1, with the reason for each.
   hidden temporary file in `<data>/snapshots/`, switched to rollback-journal mode so it is one self-contained file,
   `fsync`ed and renamed to `elea-<UTC time>.sqlite`. Only after that are snapshots beyond the newest 14 deleted. An
   admin can list them and make one at any time.
+- **Restore:** `elea-server restore <snapshot>` takes the data directory's lock (`elea.lock`, which a running server
+  holds too), so it runs only while no server does. The data directory may have no database or one without accounts
+  and originals, as a fresh server leaves it; the originals come from the file backup. The snapshot is copied to a
+  hidden temporary file, checked for integrity, refused when a newer server wrote it and migrated when an older one
+  did. Then every original it refers to is read and compared by size and SHA-256. What is missing or damaged is
+  listed and the copy deleted; only a complete restore replaces the database. `elea-server verify` runs the same
+  check on the live database, beside a running server.
 - **Commands** are one tagged union on one endpoint. Each is validated, applied and recorded with a
   hash of its parsed content in one write transaction, which takes one sequence number for every row
   it changes; only rows whose value changes get it.

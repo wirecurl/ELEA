@@ -542,7 +542,7 @@ pub fn set_hashes(conn: &Connection, asset: Uuid, thumbhash: &[u8], phash: u64) 
     Ok(())
 }
 
-pub(super) fn sha256(row: &Row<'_>, index: usize) -> rusqlite::Result<Sha256> {
+pub(crate) fn sha256(row: &Row<'_>, index: usize) -> rusqlite::Result<Sha256> {
     let text: String = row.get(index)?;
     text.parse().map_err(|error: crate::storage::InvalidSha256| {
         rusqlite::Error::FromSqlConversionFailure(index, Type::Text, error.into())
