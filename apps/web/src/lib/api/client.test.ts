@@ -138,21 +138,26 @@ describe('request types', () => {
     expectTypeOf(
       await request('post', '/api/admin/immich-sources/{id}/run', { params: { id: 'x' } }),
     ).toEqualTypeOf<ImmichSource>()
+  })
 
-    mockApi({})
-    // @ts-expect-error -- the path has no such method
-    await caught(request('post', '/api/me'))
-    // @ts-expect-error -- the path parameter is missing
-    await caught(request('delete', '/api/devices/{id}'))
-    // @ts-expect-error -- a GET takes no body
-    await caught(request('get', '/api/me', { body: {} }))
-    // @ts-expect-error -- the body has the wrong type
-    await caught(request('patch', '/api/admin/settings', { body: { trashDays: '30' } }))
-    // @ts-expect-error -- the query parameters are missing
-    await caught(request('get', '/api/timeline/buckets'))
-    // @ts-expect-error -- the scope is not one the server knows
-    await caught(request('get', '/api/timeline/buckets', { query: { scope: 'everything' } }))
-    // @ts-expect-error -- the path takes no query parameters
-    await caught(request('get', '/api/me', { query: {} }))
+  it('refuse what the OpenAPI document does not allow', () => {
+    // Only the compiler checks these; sent, they would reach a server that refuses them.
+    const refused = async () => {
+      // @ts-expect-error -- the path has no such method
+      await request('post', '/api/me')
+      // @ts-expect-error -- the path parameter is missing
+      await request('delete', '/api/devices/{id}')
+      // @ts-expect-error -- a GET takes no body
+      await request('get', '/api/me', { body: {} })
+      // @ts-expect-error -- the body has the wrong type
+      await request('patch', '/api/admin/settings', { body: { trashDays: '30' } })
+      // @ts-expect-error -- the query parameters are missing
+      await request('get', '/api/timeline/buckets')
+      // @ts-expect-error -- the scope is not one the server knows
+      await request('get', '/api/timeline/buckets', { query: { scope: 'everything' } })
+      // @ts-expect-error -- the path takes no query parameters
+      await request('get', '/api/me', { query: {} })
+    }
+    expectTypeOf(refused).returns.resolves.toBeVoid()
   })
 })
