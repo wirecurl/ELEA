@@ -103,7 +103,10 @@ export function ViewerFrame({
     <ViewerSurface
       label={label}
       assetId={assetId}
-      aspect={listed?.aspectRatio}
+      aspect={
+        listed?.aspectRatio ??
+        (asset.data?.width && asset.data.height ? asset.data.width / asset.data.height : undefined)
+      }
       zoomable={(asset.data?.kind ?? listed?.kind) === 'image'}
       original={full && { url: originalUrl(assetId, full.resourceId), width: full.width, height: full.height }}
       tileId={gridId}

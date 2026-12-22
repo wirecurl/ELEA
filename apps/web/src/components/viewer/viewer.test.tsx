@@ -519,8 +519,30 @@ describe('the photo on the stage', () => {
     expect(Number.parseFloat(frameOf(viewer)?.style.top ?? '')).toBeCloseTo((300 - 400 / 1.5) / 2)
   })
 
-  it('lays out a photo the grid does not list by its image once it has loaded', async () => {
+  const unlisted = {
+    'GET /api/timeline?scope=all&month=2024-06': () => json(200, [june[0]]),
+    'GET /api/assets/b': () => json(200, detail(june[1] ?? entry('b', '2024-06'), { width: null, height: null })),
+  }
+
+  it('lays out a photo the grid does not list by its size once the asset has loaded', async () => {
     viewerApi({ 'GET /api/timeline?scope=all&month=2024-06': () => json(200, [june[0]]) })
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    await waitFor(() => expect(Number.parseFloat(frameOf(viewer)?.style.height ?? '')).toBeCloseTo(1000 / 1.5))
+  })
+
+  it('lays out a photo of unknown size by its image, also when it is loaded before the viewer listens', async () => {
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true)
+    vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(2000)
+    vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(1000)
+    viewerApi(unlisted)
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    await waitFor(() => expect(frameOf(viewer)?.style.height).toBe('500px'))
+  })
+
+  it('lays out a photo of unknown size by its image once it has loaded', async () => {
+    viewerApi(unlisted)
     renderApp('/photos/b')
     const viewer = await dialog()
     const image = await waitFor(() => {

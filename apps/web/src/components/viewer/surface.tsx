@@ -450,15 +450,17 @@ function useLoadedAspect(element: RefObject<HTMLElement | null>, assetId: string
   useEffect(() => {
     const target = element.current
     if (!target) return
-    // `load` does not bubble; React only hears it on the image itself.
-    const onLoad = (event: Event) => {
-      const image = event.target
+    const take = (image: EventTarget | null) => {
       if (image instanceof HTMLImageElement && image.naturalWidth > 0 && image.naturalHeight > 0)
         setLoaded((current) =>
           current?.assetId === assetId ? current : { assetId, aspect: image.naturalWidth / image.naturalHeight },
         )
     }
+    // `load` does not bubble; React only hears it on the image itself.
+    const onLoad = (event: Event) => take(event.target)
     target.addEventListener('load', onLoad, true)
+    // An image from the cache may have loaded before this listens.
+    for (const image of target.querySelectorAll('img')) if (image.complete) take(image)
     return () => target.removeEventListener('load', onLoad, true)
   }, [element, assetId, present])
   return loaded?.assetId === assetId ? loaded.aspect : undefined
