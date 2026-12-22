@@ -25,12 +25,13 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Speaks to the server at [server], signed in with the device token [token] unless it is null. Every failure is an
- * [ApiException].
+ * [ApiException]. [onSignedOut] is called on any thread when the server no longer accepts the token.
  */
 public class ApiClient(
     http: OkHttpClient,
     public val server: HttpUrl,
     private val token: String?,
+    private val onSignedOut: () -> Unit = {},
 ) {
     // A redirect would carry the request, and with it the token, to an address the user never entered.
     private val http = http.newBuilder().followRedirects(false).build()
@@ -105,13 +106,18 @@ public class ApiClient(
         return withContext(Dispatchers.IO) {
             response.use {
                 try {
-                    if (!it.isSuccessful) throw refusal(it)
+                    if (!it.isSuccessful) throw refusal(it).also(::notice)
                     read(it)
                 } catch (e: IOException) {
                     throw ApiException.Unreachable(e)
                 }
             }
         }
+    }
+
+    private fun notice(refusal: ApiException) {
+        // A proxy may answer 401 too, which says nothing about the token.
+        if (token != null && refusal is ApiException.Refused && refusal.code == "unauthenticated") onSignedOut()
     }
 
     private fun request(

@@ -10,7 +10,7 @@ public sealed class ApiException(
 ) : Exception(message, cause) {
     /** No answer arrived: offline, a wrong address, or a connection that broke off. */
     public class Unreachable(
-        cause: IOException,
+        override val cause: IOException,
     ) : ApiException("the server cannot be reached", cause)
 
     /** The server refused the request; [code] is the stable code that clients translate. */
