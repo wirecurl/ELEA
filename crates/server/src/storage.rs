@@ -215,17 +215,12 @@ impl Storage {
         if found != size {
             return Err(Problem::Size { found });
         }
-        let mut hasher = Hasher::new();
-        let mut buffer = vec![0; CHUNK];
-        loop {
-            match file.read(&mut buffer) {
-                Ok(0) => break,
-                Ok(read) => hasher.update(&buffer[..read]),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(Problem::Unreadable(error)),
-            }
-        }
-        if Sha256(hasher.finalize().into()) == sha256 { Ok(()) } else { Err(Problem::Hash) }
+        if hash(&mut file).map_err(Problem::Unreadable)? == sha256 { Ok(()) } else { Err(Problem::Hash) }
+    }
+
+    /// The SHA-256 of the file at `path`. Blocks.
+    pub fn hash_file(path: &Path) -> io::Result<Sha256> {
+        hash(&mut File::open(path)?)
     }
 
     /// Where the bytes of a resumable upload collect.
@@ -298,6 +293,19 @@ impl Storage {
         let destination = self.original_path(staged.sha256);
         let originals = self.originals.clone();
         tokio::task::spawn_blocking(move || place(&originals, staged, &destination)).await.map_err(io::Error::other)?
+    }
+}
+
+fn hash(file: &mut File) -> io::Result<Sha256> {
+    let mut hasher = Hasher::new();
+    let mut buffer = vec![0; CHUNK];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => return Ok(Sha256(hasher.finalize().into())),
+            Ok(read) => hasher.update(&buffer[..read]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
     }
 }
 

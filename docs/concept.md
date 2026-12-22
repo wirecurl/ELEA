@@ -359,6 +359,16 @@ Choices made when building stage 1, with the reason for each.
   did. Then every original it refers to is read and compared by size and SHA-256. What is missing or damaged is
   listed and the copy deleted; only a complete restore replaces the database. `elea-server verify` runs the same
   check on the live database, beside a running server.
+- **Export:** `elea-server export --library <personal:username|shared> [--link] <target>` reads the database a page
+  at a time beside a running server. Folders are `YYYY/MM` by local capture time, `undated` without one. Each file
+  keeps its original name, made safe for every common file system (no path, control or reserved characters, no
+  leading dot, no device names, at most 200 bytes); a second file of an asset with the same name gets its role after
+  the stem, and an asset whose names are taken gets ` (n)` on all of them, so its files stay together. The sidecar
+  `<file>.json` holds capture time with offset and source, caption, favourite, archive state, location, camera,
+  contributor and each file's role and SHA-256; albums follow once they exist. A manifest in the target makes reruns
+  copy only what is new and move what changed month; the export never overwrites or deletes a file it did not write,
+  and leaves the files of assets that left the library or went to the trash. `--link` hard-links instead of copying
+  when the target is on the same file system and makes the originals read-only, since a linked file is the original.
 - **Commands** are one tagged union on one endpoint. Each is validated, applied and recorded with a
   hash of its parsed content in one write transaction, which takes one sequence number for every row
   it changes; only rows whose value changes get it.

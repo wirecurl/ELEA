@@ -43,7 +43,7 @@ pub fn current_seq(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("SELECT value FROM sequence", [], |row| row.get(0))
 }
 
-fn uuid(row: &Row<'_>, index: usize) -> rusqlite::Result<Uuid> {
+pub(crate) fn uuid(row: &Row<'_>, index: usize) -> rusqlite::Result<Uuid> {
     let text: String = row.get(index)?;
     Uuid::parse_str(&text).map_err(|error| rusqlite::Error::FromSqlConversionFailure(index, Type::Text, error.into()))
 }

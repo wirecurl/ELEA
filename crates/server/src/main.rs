@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use elea_media::{Limits, Media, Tools};
 use elea_server::{
-    AppState, Config, DISPLAY_NAME, Derived, Passwords, Progress, PublicUrl, RestoreError, Storage, Store,
+    AppState, Config, DISPLAY_NAME, Derived, Library, Passwords, Progress, PublicUrl, RestoreError, Storage, Store,
     lock_data_dir, router, run_jobs, run_nightly,
 };
 use jiff::tz::TimeZone;
@@ -18,7 +18,8 @@ use tracing_subscriber::EnvFilter;
 const USAGE: &str = "usage: elea-server [--addr <host:port>]
        elea-server invite-admin
        elea-server restore <snapshot>
-       elea-server verify";
+       elea-server verify
+       elea-server export --library <personal:username|shared> [--link] <target-dir>";
 
 /// What the binary was asked to do.
 #[derive(Debug, PartialEq, Eq)]
@@ -31,6 +32,8 @@ enum Command {
     Restore { snapshot: PathBuf },
     /// Check that every original the database refers to is there with the right hash.
     Verify,
+    /// Write a readable copy of a library, with hard links to the originals when `link` is set.
+    Export { library: Library, target: PathBuf, link: bool },
 }
 
 #[tokio::main]
@@ -77,7 +80,44 @@ async fn main() -> ExitCode {
         }
         Command::Restore { snapshot } => restore(snapshot, config).await,
         Command::Verify => verify(&config).await,
+        Command::Export { library, target, link } => export(&config, library, &target, link).await,
     }
+}
+
+/// Works beside a running server: it reads the database a page at a time and never changes the library.
+async fn export(config: &Config, library: Library, target: &std::path::Path, link: bool) -> ExitCode {
+    let summary = match open_store(config).await {
+        Ok(store) => elea_server::export(&store, &config.data_dir, library, target, link).await.map_err(Into::into),
+        Err(error) => Err(error),
+    };
+    let summary = match summary {
+        Ok(summary) => summary,
+        Err(error) => {
+            eprintln!("export failed: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if summary.copied_instead_of_linked {
+        eprintln!("the target is on another file system than the originals, so files were copied, not linked");
+    }
+    println!(
+        "exported {} assets: {} files copied, {} linked, {} moved, {} unchanged",
+        summary.assets, summary.copied, summary.linked, summary.moved, summary.unchanged
+    );
+    if summary.left > 0 {
+        println!(
+            "{} assets of earlier exports are no longer in the library or in the trash; their files stay",
+            summary.left
+        );
+    }
+    if summary.missing.is_empty() {
+        return ExitCode::SUCCESS;
+    }
+    for (asset, sha256) in &summary.missing {
+        eprintln!("asset {asset}: the original {sha256} is missing");
+    }
+    eprintln!("{} originals are missing; run elea-server verify", summary.missing.len());
+    ExitCode::FAILURE
 }
 
 async fn restore(snapshot: PathBuf, config: Config) -> ExitCode {
@@ -231,6 +271,10 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let command = match args.peek().map(String::as_str) {
         Some("invite-admin") => Some(Command::InviteAdmin),
         Some("verify") => Some(Command::Verify),
+        Some("export") => {
+            args.next();
+            return parse_export(args);
+        }
         Some("restore") => {
             args.next();
             let snapshot = args.next().ok_or("restore needs the snapshot file")?;
@@ -260,8 +304,30 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
     Ok(Command::Serve { addr })
 }
 
+fn parse_export(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
+    let (mut library, mut target, mut link) = (None, None, false);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--library" => {
+                let value = args.next().ok_or("--library needs a value")?;
+                library = Some(value.parse().map_err(|error: &str| error.to_owned())?);
+            }
+            "--link" => link = true,
+            _ if arg.starts_with("--") || target.is_some() => return Err(format!("unknown argument: {arg}")),
+            _ => target = Some(PathBuf::from(arg)),
+        }
+    }
+    Ok(Command::Export {
+        library: library.ok_or("export needs --library")?,
+        target: target.ok_or("export needs the target directory")?,
+        link,
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    use elea_server::Library;
+
     use super::{Command, parse_args, size};
 
     fn parse(args: &[&str]) -> Result<Command, String> {
@@ -301,6 +367,32 @@ mod tests {
         assert_eq!(parse(&["restore", "a", "b"]), Err("unknown argument: b".to_owned()));
         assert_eq!(parse(&["verify"]), Ok(Command::Verify));
         assert_eq!(parse(&["verify", "now"]), Err("unknown argument: now".to_owned()));
+    }
+
+    #[test]
+    fn takes_the_export_command() {
+        assert_eq!(
+            parse(&["export", "--library", "personal:anna", "/backup/anna"]),
+            Ok(Command::Export {
+                library: Library::Personal("anna".to_owned()),
+                target: "/backup/anna".into(),
+                link: false
+            })
+        );
+        assert_eq!(
+            parse(&["export", "/backup/shared", "--link", "--library", "shared"]),
+            Ok(Command::Export { library: Library::Shared, target: "/backup/shared".into(), link: true })
+        );
+        for (args, error) in [
+            (&["export", "/x"][..], "export needs --library"),
+            (&["export", "--library", "shared"], "export needs the target directory"),
+            (&["export", "--library"], "--library needs a value"),
+            (&["export", "--library", "anna", "/x"], "a library is personal:<username> or shared"),
+            (&["export", "--library", "shared", "/x", "/y"], "unknown argument: /y"),
+            (&["export", "--library", "shared", "--copy", "/x"], "unknown argument: --copy"),
+        ] {
+            assert_eq!(parse(args), Err(error.to_owned()), "{args:?}");
+        }
     }
 
     #[test]
