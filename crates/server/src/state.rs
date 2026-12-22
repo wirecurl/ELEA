@@ -7,6 +7,7 @@ use rusqlite::Transaction;
 use tokio::sync::{Mutex, MutexGuard, Notify, watch};
 
 use crate::api::Streams;
+use crate::auth::app_sign_in::AppSignIns;
 use crate::auth::confirmation::Confirmations;
 use crate::auth::passkey::Passkeys;
 use crate::auth::password::Passwords;
@@ -39,6 +40,7 @@ struct Inner {
     passwords: Passwords,
     passkeys: Passkeys,
     confirmations: Confirmations,
+    app_sign_ins: AppSignIns,
     secrets: Secrets,
     throttle: Throttle,
     oidc: Oidc,
@@ -78,6 +80,7 @@ impl AppState {
                 passwords,
                 passkeys,
                 confirmations: Confirmations::default(),
+                app_sign_ins: AppSignIns::default(),
                 secrets,
                 throttle: Throttle::default(),
                 oidc: Oidc::default(),
@@ -159,6 +162,11 @@ impl AppState {
     /// The sessions and devices whose users proved themselves again lately.
     pub(crate) fn confirmations(&self) -> &Confirmations {
         &self.inner.confirmations
+    }
+
+    /// Sign-ins of apps through the browser in progress.
+    pub(crate) fn app_sign_ins(&self) -> &AppSignIns {
+        &self.inner.app_sign_ins
     }
 
     pub(crate) fn secrets(&self) -> &Secrets {

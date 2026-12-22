@@ -1,20 +1,19 @@
 //! A small table in memory whose entries count for a fixed time, for the short-lived state of sign-ins.
 
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use uuid::Uuid;
-
 /// Entries that count for a fixed time after they were added, at most `capacity` of them.
 #[derive(Debug)]
-pub(crate) struct Expiring<V> {
-    entries: Mutex<HashMap<Uuid, (Instant, V)>>,
+pub(crate) struct Expiring<K, V> {
+    entries: Mutex<HashMap<K, (Instant, V)>>,
     capacity: usize,
     lifetime: Duration,
 }
 
-impl<V> Expiring<V> {
+impl<K: Copy + Eq + Hash, V> Expiring<K, V> {
     pub(crate) fn new(capacity: usize, lifetime: Duration) -> Self {
         Self { entries: Mutex::new(HashMap::new()), capacity, lifetime }
     }
@@ -24,7 +23,7 @@ impl<V> Expiring<V> {
     }
 
     /// Adds or renews an entry. When full, expired entries go first, then the oldest.
-    pub(crate) fn insert(&self, key: Uuid, value: V, now: Instant) {
+    pub(crate) fn insert(&self, key: K, value: V, now: Instant) {
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         if !entries.contains_key(&key) && entries.len() >= self.capacity {
             entries.retain(|_, (added, _)| self.live(*added, now));
@@ -39,14 +38,23 @@ impl<V> Expiring<V> {
     }
 
     /// Removes an entry and returns it unless it expired.
-    pub(crate) fn take(&self, key: Uuid, now: Instant) -> Option<V> {
+    pub(crate) fn take(&self, key: K, now: Instant) -> Option<V> {
         let (added, value) = self.entries.lock().unwrap_or_else(PoisonError::into_inner).remove(&key)?;
         self.live(added, now).then_some(value)
     }
 
-    pub(crate) fn contains(&self, key: Uuid, now: Instant) -> bool {
+    pub(crate) fn contains(&self, key: K, now: Instant) -> bool {
         let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         entries.get(&key).is_some_and(|(added, _)| self.live(*added, now))
+    }
+
+    /// A copy of an entry that has not expired, which stays.
+    pub(crate) fn get(&self, key: K, now: Instant) -> Option<V>
+    where
+        V: Clone,
+    {
+        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        entries.get(&key).filter(|(added, _)| self.live(*added, now)).map(|(_, value)| value.clone())
     }
 }
 
@@ -70,6 +78,19 @@ mod tests {
         assert_eq!(expiring.take(a, now), None, "taken already");
         assert_eq!(expiring.take(b, now + Duration::from_secs(60)), None, "expired");
         assert_eq!(expiring.take(Uuid::now_v7(), now), None);
+    }
+
+    #[test]
+    fn getting_an_entry_leaves_it_until_it_expires() {
+        let expiring = Expiring::new(10, Duration::from_secs(60));
+        let now = Instant::now();
+        let key = Uuid::now_v7();
+        expiring.insert(key, "a", now);
+
+        assert_eq!(expiring.get(key, now), Some("a"));
+        assert_eq!(expiring.get(key, now + Duration::from_secs(59)), Some("a"));
+        assert_eq!(expiring.get(key, now + Duration::from_secs(60)), None);
+        assert_eq!(expiring.get(Uuid::now_v7(), now), None);
     }
 
     #[test]

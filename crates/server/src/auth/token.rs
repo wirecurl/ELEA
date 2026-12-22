@@ -47,7 +47,7 @@ impl fmt::Debug for Token {
 }
 
 /// The SHA-256 of a token, as stored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TokenHash([u8; 32]);
 
 impl ToSql for TokenHash {

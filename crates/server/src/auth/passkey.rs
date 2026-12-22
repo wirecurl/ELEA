@@ -42,8 +42,8 @@ const MOST_REGISTRATIONS: usize = 1_000;
 #[derive(Debug)]
 pub struct Passkeys {
     relying_party: Option<Webauthn>,
-    registrations: Expiring<(Uuid, PasskeyRegistration)>,
-    assertions: Expiring<Assertion>,
+    registrations: Expiring<Uuid, (Uuid, PasskeyRegistration)>,
+    assertions: Expiring<Uuid, Assertion>,
 }
 
 /// A ceremony in which a passkey answers a challenge.

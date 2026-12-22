@@ -12,6 +12,7 @@ use crate::error::Error;
 use crate::state::AppState;
 use token::Token;
 
+pub mod app_sign_in;
 pub mod confirmation;
 mod expiring;
 pub mod passkey;

@@ -137,8 +137,8 @@ pub(super) async fn start_link(
     request_body = OidcConfirmationStart,
     responses(
         (status = OK, description = "Open the URL to sign in again at the provider; when it sends the browser back with \
-          the identity linked to the account, this session may add a passkey, link an identity or set a first password \
-          for five minutes",
+          the identity linked to the account, this session may add a passkey, link an identity, set a first password \
+          or approve an app's sign-in for five minutes",
           body = OidcAuthorization),
         (status = BAD_REQUEST, description = "`invalid_request`, `oidc_issuer_blocked`, `oidc_issuer_mismatch` or \
           `oidc_unsupported`", body = ErrorBody),
@@ -167,7 +167,7 @@ pub(super) async fn start_confirmation(
 }
 
 /// The web session of the request: flows at a provider run in a browser.
-fn web_session(auth: &Auth) -> Result<Uuid, Error> {
+pub(super) fn web_session(auth: &Auth) -> Result<Uuid, Error> {
     auth.session().ok_or_else(|| {
         Error::client(StatusCode::FORBIDDEN, "session_required", "this happens in the web app, not in an app")
     })

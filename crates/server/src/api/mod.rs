@@ -21,6 +21,7 @@ pub(crate) use events::Streams;
 mod admin;
 mod album_links;
 mod albums;
+mod app_sign_in;
 mod assets;
 mod commands;
 mod contribution_rules;
@@ -106,6 +107,10 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(server::info))
         .routes(routes!(session::create, session::delete))
         .routes(routes!(devices::create))
+        .routes(routes!(app_sign_in::create_device))
+        .routes(routes!(app_sign_in::start))
+        .routes(routes!(app_sign_in::show, app_sign_in::cancel))
+        .routes(routes!(app_sign_in::approve))
         .routes(routes!(oidc::providers))
         .routes(routes!(oidc::start_sign_in))
         .routes(routes!(oidc::callback))

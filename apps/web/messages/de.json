@@ -929,5 +929,6 @@
   "notice_settings_title": "Benachrichtigungen",
   "notice_settings_description": "Worüber dich die Glocke oben informiert. Schaltest du etwas aus, gilt auch das bereits Gemeldete als gesehen.",
   "notice_settings_trashed": "Andere legen meine Fotos in den Papierkorb",
-  "notice_settings_trashed_description": "Wenn ein anderes Mitglied ein Foto, das du zur geteilten Mediathek hinzugefügt hast, in den Papierkorb legt."
+  "notice_settings_trashed_description": "Wenn ein anderes Mitglied ein Foto, das du zur geteilten Mediathek hinzugefügt hast, in den Papierkorb legt.",
+  "error_app_sign_in_not_found": "Diese Anmeldung wartet nicht mehr. Starte sie in der App noch einmal."
 }

@@ -142,6 +142,69 @@ impl fmt::Debug for DeviceCreated {
     }
 }
 
+/// An app starting to sign in through the system browser (RFC 8252) with PKCE (RFC 7636, S256).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AppSignInStart {
+    /// Where the browser brings the code: `http://127.0.0.1:<port>/<path>` or `http://[::1]:<port>/<path>`, without a
+    /// query or fragment.
+    pub redirect_uri: String,
+    /// Returned unchanged with the code, so the app knows the answer is to its request: 1 to 256 visible ASCII
+    /// characters.
+    pub state: String,
+    /// The unpadded base64url SHA-256 of the app's code verifier.
+    pub code_challenge: String,
+    /// 1 to 100 characters after trimming, such as "Anna's laptop".
+    pub device_name: String,
+    pub platform: DevicePlatform,
+}
+
+impl fmt::Debug for AppSignInStart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppSignInStart")
+            .field("device_name", &self.device_name)
+            .field("platform", &self.platform)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The page that signs the app in. With `ELEA_PUBLIC_URL` it is a full URL; without, it is relative to the server
+/// address the app used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSignInStarted {
+    pub url: String,
+}
+
+/// An app waiting to be signed in, as the person approving it sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSignInRequest {
+    pub device_name: String,
+    pub platform: DevicePlatform,
+}
+
+/// Where to send the browser: the app's redirect URI with a `code` and its `state`, or with `error=access_denied`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSignInAnswer {
+    pub url: String,
+}
+
+/// An app trading the code the browser brought it, with its PKCE code verifier, for a device token.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeviceCodeExchange {
+    pub code: String,
+    pub code_verifier: String,
+}
+
+impl fmt::Debug for DeviceCodeExchange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeviceCodeExchange").finish_non_exhaustive()
+    }
+}
+
 /// A signed-in app install.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

@@ -356,6 +356,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/app-sign-ins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["start_app_sign_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/app-sign-ins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_app_sign_in"];
+        put?: never;
+        post?: never;
+        delete: operations["cancel_app_sign_in"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/app-sign-ins/{id}/approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["approve_app_sign_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/device": {
         parameters: {
             query?: never;
@@ -366,6 +414,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["create_device"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/device/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_device_from_code"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1369,6 +1433,40 @@ export interface components {
             /** Format: uuid */
             albumId: string;
         };
+        /** @description Where to send the browser: the app's redirect URI with a `code` and its `state`, or with `error=access_denied`. */
+        AppSignInAnswer: {
+            url: string;
+        };
+        /** @description An app waiting to be signed in, as the person approving it sees it. */
+        AppSignInRequest: {
+            deviceName: string;
+            platform: components["schemas"]["DevicePlatform"];
+        };
+        /** @description An app starting to sign in through the system browser (RFC 8252) with PKCE (RFC 7636, S256). */
+        AppSignInStart: {
+            /** @description The unpadded base64url SHA-256 of the app's code verifier. */
+            codeChallenge: string;
+            /** @description 1 to 100 characters after trimming, such as "Anna's laptop". */
+            deviceName: string;
+            platform: components["schemas"]["DevicePlatform"];
+            /**
+             * @description Where the browser brings the code: `http://127.0.0.1:<port>/<path>` or `http://[::1]:<port>/<path>`, without a
+             *     query or fragment.
+             */
+            redirectUri: string;
+            /**
+             * @description Returned unchanged with the code, so the app knows the answer is to its request: 1 to 256 visible ASCII
+             *     characters.
+             */
+            state: string;
+        };
+        /**
+         * @description The page that signs the app in. With `ELEA_PUBLIC_URL` it is a full URL; without, it is relative to the server
+         *     address the app used.
+         */
+        AppSignInStarted: {
+            url: string;
+        };
         ArchiveChange: {
             archived: boolean;
             assetIds: string[];
@@ -1658,6 +1756,11 @@ export interface components {
             lastSeenAt: string;
             name: string;
             platform: components["schemas"]["DevicePlatform"];
+        };
+        /** @description An app trading the code the browser brought it, with its PKCE code verifier, for a device token. */
+        DeviceCodeExchange: {
+            code: string;
+            codeVerifier: string;
         };
         /** @description Signing in an app install, which gets its own device token. */
         DeviceCreate: {
@@ -2708,6 +2811,10 @@ export type AlbumLinkCreated = components['schemas']['AlbumLinkCreated'];
 export type AlbumLinkUpdate = components['schemas']['AlbumLinkUpdate'];
 export type AlbumName = components['schemas']['AlbumName'];
 export type AlbumSelection = components['schemas']['AlbumSelection'];
+export type AppSignInAnswer = components['schemas']['AppSignInAnswer'];
+export type AppSignInRequest = components['schemas']['AppSignInRequest'];
+export type AppSignInStart = components['schemas']['AppSignInStart'];
+export type AppSignInStarted = components['schemas']['AppSignInStarted'];
 export type ArchiveChange = components['schemas']['ArchiveChange'];
 export type Asset = components['schemas']['Asset'];
 export type AssetDisplay = components['schemas']['AssetDisplay'];
@@ -2731,6 +2838,7 @@ export type ContributionRule = components['schemas']['ContributionRule'];
 export type ContributionRules = components['schemas']['ContributionRules'];
 export type Coordinates = components['schemas']['Coordinates'];
 export type Device = components['schemas']['Device'];
+export type DeviceCodeExchange = components['schemas']['DeviceCodeExchange'];
 export type DeviceCreate = components['schemas']['DeviceCreate'];
 export type DeviceCreated = components['schemas']['DeviceCreated'];
 export type DevicePlatform = components['schemas']['DevicePlatform'];
@@ -4580,6 +4688,216 @@ export interface operations {
             };
         };
     };
+    start_app_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppSignInStart"];
+            };
+        };
+        responses: {
+            /** @description Open the URL in the system browser. Once the person approves, the browser opens the redirect URI with `code` and `state`; when they cancel, with `error=access_denied` and `state`. The request waits ten minutes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSignInStarted"];
+                };
+            };
+            /** @description `invalid_request`, `invalid_redirect_uri`, `invalid_state`, `invalid_code_challenge` or `invalid_device_name` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_app_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `request` of the page's URL */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The app waiting to be signed in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSignInRequest"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `session_required` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `app_sign_in_not_found`: unknown, answered or expired */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_attempts`; `Retry-After` says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    cancel_app_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `request` of the page's URL */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Send the browser to the URL: the app's redirect URI with `error=access_denied` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSignInAnswer"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` or `session_required` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `app_sign_in_not_found`: unknown, answered or expired */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_attempts`; `Retry-After` says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    approve_app_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `request` of the page's URL */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Send the browser to the URL: the app's redirect URI with a code for a device of this user, valid for a minute and once */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSignInAnswer"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `confirmation_required`: confirm with the password or at a linked provider first; `origin_not_allowed`; or `session_required` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `app_sign_in_not_found`: unknown, answered or expired */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_attempts`; `Retry-After` says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     create_device: {
         parameters: {
             query?: never;
@@ -4613,6 +4931,48 @@ export interface operations {
             };
             /** @description `invalid_credentials` */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_attempts`; `Retry-After` says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_device_from_code: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceCodeExchange"];
+            };
+        };
+        responses: {
+            /** @description The app install is signed in; the token is shown only here */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceCreated"];
+                };
+            };
+            /** @description `invalid_request`, or `invalid_code`: unknown, used or expired, the verifier does not match, or the user was disabled */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6635,7 +6995,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Open the URL to sign in again at the provider; when it sends the browser back with the identity linked to the account, this session may add a passkey, link an identity or set a first password for five minutes */
+            /** @description Open the URL to sign in again at the provider; when it sends the browser back with the identity linked to the account, this session may add a passkey, link an identity, set a first password or approve an app's sign-in for five minutes */
             200: {
                 headers: {
                     [name: string]: unknown;

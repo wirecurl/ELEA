@@ -186,6 +186,12 @@ impl PublicUrl {
         format!("{}/s/{}", self.origin, token.as_str())
     }
 
+    /// The page that signs an app in after its sign-in through the browser started.
+    #[must_use]
+    pub fn app_sign_in_url(&self, request: &Token) -> String {
+        format!("{}/app-sign-in?request={}", self.origin, request.as_str())
+    }
+
     /// Whether the server is reached through TLS, so cookies must be `Secure`.
     #[must_use]
     pub fn is_secure(&self) -> bool {

@@ -19,7 +19,7 @@ const MOST: usize = 1_000;
 
 /// The sessions and devices confirmed lately.
 #[derive(Debug)]
-pub struct Confirmations(Expiring<()>);
+pub struct Confirmations(Expiring<Uuid, ()>);
 
 impl Default for Confirmations {
     fn default() -> Self {
