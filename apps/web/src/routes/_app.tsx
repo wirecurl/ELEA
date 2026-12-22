@@ -65,11 +65,11 @@ function AppShell() {
       <SidebarInset id="main" tabIndex={-1} className="outline-none">
         <header
           ref={setHeader}
-          className="group/header sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 bg-frosted px-3 backdrop-blur-xl backdrop-saturate-150 sm:px-6 md:h-20 md:rounded-t-2xl md:px-8 lg:px-12"
+          className="group/header sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 bg-frosted px-3 backdrop-blur-xl backdrop-saturate-150 md:px-6"
         >
-          <SidebarTrigger className="md:-ml-2" />
+          <SidebarTrigger className="md:hidden" />
           <div className="relative flex min-w-0 flex-1 items-center self-stretch">
-            <h1 className="truncate text-headline transition-opacity group-has-[[data-header-title]]/header:opacity-0 md:text-title">
+            <h1 className="truncate text-headline transition-opacity group-has-[[data-header-title]]/header:opacity-0">
               {title}
             </h1>
             <div ref={setTitleSlot} className="absolute inset-0 flex items-center" />
@@ -81,7 +81,7 @@ function AppShell() {
           <NoticesMenu />
           <UserMenu me={me} />
         </header>
-        <div className="flex flex-1 flex-col px-4 pb-12 sm:px-6 md:px-8 lg:px-12">
+        <div className="flex flex-1 flex-col px-4 pb-12 md:px-6">
           <InvitationNotice />
           <HeaderSlotsContext value={slots}>
             <Outlet />

@@ -639,7 +639,7 @@ export function TimelineGrid({
   return (
     <div
       ref={containerRef}
-      className="relative touch-pan-y"
+      className="relative touch-pan-y md:mr-4"
       style={{ height: width > 0 ? grid.height : undefined }}
       onClick={onClick}
       onKeyDown={onKeyDown}
@@ -653,9 +653,9 @@ export function TimelineGrid({
       onPointerCancel={onPointerEnd}
     >
       {scrubbable && (
-        // In the gutter right of the grid, which the page's padding leaves; on phones it reaches a little over it.
-        <div className="pointer-events-none absolute inset-y-0 -right-4 z-[6] w-6 sm:-right-6 md:-right-8 md:w-8 lg:-right-12 lg:w-12">
-          <div className="pointer-events-auto sticky top-16 h-[calc(100svh-4rem)] pt-2 pb-6 md:top-20 md:h-[calc(100svh-5rem)]">
+        // In the gutter right of the grid, the page's padding and the grid's margin; on phones it reaches a little over it.
+        <div className="pointer-events-none absolute inset-y-0 -right-4 z-[6] w-6 md:-right-10 md:w-10">
+          <div className="pointer-events-auto sticky top-16 h-[calc(100svh-4rem)] pt-2 pb-6">
             <TimelineScrubber buckets={buckets} current={current} onJump={jump} />
           </div>
         </div>

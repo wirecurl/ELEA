@@ -89,7 +89,7 @@ function LinkPage() {
 function Album({ album, children }: { album: PublicAlbum; children: ReactNode }) {
   useDocumentTitle(album.title)
   return (
-    <div className="flex min-h-svh flex-col gap-6 px-4 pt-6 pb-12 sm:px-6 md:px-8 md:pt-10 lg:px-12">
+    <div className="flex min-h-svh flex-col gap-6 px-4 pt-6 pb-12 md:px-6 md:pt-10">
       <header className="flex flex-col gap-1">
         <p className="text-sm font-semibold tracking-wide text-primary">{PRODUCT_NAME}</p>
         <h1 className="text-title text-balance md:text-display">{album.title}</h1>

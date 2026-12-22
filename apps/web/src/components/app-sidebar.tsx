@@ -166,7 +166,7 @@ export function AppSidebar({ isAdmin }: { isAdmin: boolean }) {
   if (shown.view !== view) setShown({ view, switched: true })
 
   return (
-    <Sidebar collapsible="icon" variant="inset">
+    <Sidebar collapsible="icon">
       <div
         key={view}
         className={cn(

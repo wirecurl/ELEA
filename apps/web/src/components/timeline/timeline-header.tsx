@@ -53,11 +53,9 @@ export function HeaderTitle({
       aria-hidden
       className="flex min-w-0 animate-in items-baseline gap-3 duration-150 fade-in motion-reduce:animate-none"
     >
-      <span className="shrink-0 text-headline md:text-title">{title}</span>
+      <span className="shrink-0 text-headline">{title}</span>
       {grid.metrics.sections && (
-        <span className="truncate text-sm font-medium text-muted-foreground md:text-base">
-          {monthDetail(bucket, showPlaces)}
-        </span>
+        <span className="truncate text-sm font-medium text-muted-foreground">{monthDetail(bucket, showPlaces)}</span>
       )}
     </p>
   )
