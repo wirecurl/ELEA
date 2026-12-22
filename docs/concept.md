@@ -252,6 +252,14 @@ Choices made when building stage 1, with the reason for each.
   fastest. Transcodes are H.264 and AAC in MP4, at most 1080p.
 - **Perceptual hash:** a 64-bit DCT hash of a 32 x 32 greyscale rendering; time zones from GPS
   through an offline boundary dataset.
+- **Media:** metadata is read with `exiftool -json -n -G1 -a`, and that object is the raw metadata
+  kept per resource. A RAW is rendered from its largest embedded JPEG when that reaches the preview
+  size, otherwise decoded: the camera's own rendering, in a fraction of the time and memory.
+  Thumbhash and perceptual hash are computed from the thumbnail. A QuickTime `CreateDate`, which is
+  UTC, keeps offset +00:00 when there is no position; a local time in a DST gap or fold takes the
+  offset in force before the transition. A client gets the original video when it is MP4 and the
+  client decodes both its codecs; posters and transcodes tone-map HDR to SDR. Media jobs run
+  (memory − 1.5 GB) / 768 MB at a time, at least one and at most one per processor.
 - **Configuration:** environment variables (`ELEA_*`), listed in the README. Two directories: data
   (originals, database, snapshots) and derived files.
 - **First admin and restore:** a fresh server prints nothing secret to its log. `elea-server
