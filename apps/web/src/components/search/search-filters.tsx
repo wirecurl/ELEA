@@ -78,7 +78,7 @@ export function SearchFilters({ search }: { search: SearchOf }) {
 
   return (
     // One row that phones swipe through; wider screens wrap it.
-    <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 py-1 *:shrink-0 md:mx-0 md:flex-wrap md:overflow-visible md:px-0">
+    <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] *:shrink-0 md:mx-0 md:flex-wrap md:overflow-visible md:px-0">
       {libraries.data?.some((library) => library.kind === 'shared') && (
         <ScopeSwitch
           scope={scope}
