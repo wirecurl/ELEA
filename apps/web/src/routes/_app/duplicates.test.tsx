@@ -69,7 +69,7 @@ async function openDuplicates(
     ...shellApi(),
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal, shared]),
-    'GET /api/duplicates': () => json(200, current),
+    'GET /api/duplicates?offset=0&limit=50': () => json(200, current),
     ...handlers,
   })
   const rendered = renderApp(path)
@@ -96,7 +96,7 @@ describe('duplicates', () => {
 
   it('shows the assets side by side with the suggested one chosen and why', async () => {
     await openDuplicates([similar], {
-      'GET /api/duplicates': () => json(200, page([similar], true)),
+      'GET /api/duplicates?offset=0&limit=50': () => json(200, page([similar], true)),
     })
 
     const card = await group(m.duplicates_similar_photo({ count: 2 }))
@@ -108,7 +108,7 @@ describe('duplicates', () => {
       expect(within(card).getByText(text)).toBeTruthy()
     }
     expect(within(card).getByText(m.duplicates_trash_note({ days: 30 }))).toBeTruthy()
-    expect(screen.getByText(m.duplicates_more())).toBeTruthy()
+    expect(screen.getByRole('button', { name: m.duplicates_more() })).toBeTruthy()
   })
 
   it('merges into the asset the user chose and shows what is left', async () => {
@@ -224,7 +224,7 @@ describe('duplicates', () => {
     await rendered.user.click(within(card).getByRole('button', { name: m.duplicates_merge() }))
 
     expect(await screen.findByText(m.error_duplicates_changed())).toBeTruthy()
-    const loads = () => rendered.calls.filter((call) => call.path === '/api/duplicates').length
+    const loads = () => rendered.calls.filter((call) => call.path.startsWith('/api/duplicates?')).length
     await waitFor(() => expect(loads()).toBe(2), { timeout: 2000 })
   })
 
@@ -355,6 +355,67 @@ describe('comparison', () => {
     expect(rendered.router.state.location.search).toEqual({ group: second.id })
     await rendered.user.keyboard('{ArrowRight}')
     expect(rendered.router.state.location.search).toEqual({ group: second.id })
+  })
+
+  it('loads the next page when stepping past the last loaded group', async () => {
+    const rendered = await openDuplicates([], {
+      'GET /api/duplicates?offset=0&limit=50': () => json(200, page([similar], true)),
+      'GET /api/duplicates?offset=1&limit=50': () => json(200, page([second])),
+    })
+    const dialog = await open(rendered)
+    expect(within(dialog).getByText(m.duplicates_position_more({ index: 1, count: 1 }))).toBeTruthy()
+
+    await rendered.user.keyboard('{ArrowRight}')
+
+    await waitFor(() => expect(rendered.router.state.location.search).toEqual({ group: second.id }))
+    const next = await screen.findByRole('dialog', { name: title })
+    expect(await within(next).findByText(m.duplicates_position({ index: 2, count: 2 }))).toBeTruthy()
+    expect(screen.queryByRole('button', { name: m.duplicates_more() })).toBeNull()
+  })
+
+  it('stays on the group when the next page fails to load', async () => {
+    const rendered = await openDuplicates([], {
+      'GET /api/duplicates?offset=0&limit=50': () => json(200, page([similar], true)),
+      'GET /api/duplicates?offset=1&limit=50': () => apiError(500, 'internal'),
+    })
+    const dialog = await open(rendered)
+
+    await rendered.user.keyboard('{ArrowRight}')
+
+    expect(await screen.findByText(m.error_internal())).toBeTruthy()
+    expect(rendered.router.state.location.search).toEqual({ group: similar.id })
+    expect(within(dialog).getByText(m.duplicates_position_more({ index: 1, count: 1 }))).toBeTruthy()
+  })
+
+  it('opens the group that moved up after deciding the last loaded one', async () => {
+    let current = page([similar], true)
+    const rendered = await openDuplicates([], {
+      'GET /api/duplicates?offset=0&limit=50': () => json(200, current),
+      'POST /api/commands': () => {
+        current = page([second])
+        return json(200, { id: 'x', appliedAt: '2026-12-22T10:00:00Z' })
+      },
+    })
+    await open(rendered)
+
+    await rendered.user.keyboard('m')
+
+    await waitFor(() => expect(rendered.router.state.location.search).toEqual({ group: second.id }))
+    const next = await screen.findByRole('dialog', { name: title })
+    expect(await within(next).findByText(m.duplicates_position({ index: 1, count: 1 }))).toBeTruthy()
+  })
+
+  it('loads more groups into the list on request', async () => {
+    const rendered = await openDuplicates([], {
+      'GET /api/duplicates?offset=0&limit=50': () => json(200, page([similar], true)),
+      'GET /api/duplicates?offset=1&limit=50': () => json(200, page([similar, second])),
+    })
+    await group(title)
+
+    await rendered.user.click(screen.getByRole('button', { name: m.duplicates_more() }))
+
+    await waitFor(() => expect(screen.getAllByRole('region', { name: title })).toHaveLength(2))
+    expect(screen.queryByRole('button', { name: m.duplicates_more() })).toBeNull()
   })
 
   it('merges with M, tells how long the others stay in the trash and opens the next group', async () => {

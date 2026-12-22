@@ -49,7 +49,7 @@ describe('app shell', () => {
       'GET /api/libraries': () => json(200, []),
       ...shellApi(),
       'GET /api/timeline/buckets?scope=all': () => json(200, []),
-      'GET /api/duplicates': () => json(200, { groups: [], hasMore: false, trashDays: 30 }),
+      'GET /api/duplicates?offset=0&limit=50': () => json(200, { groups: [], hasMore: false, trashDays: 30 }),
       'GET /api/timeline/buckets?scope=all&view=favourites': () => json(200, []),
       'GET /api/timeline/buckets?scope=all&view=archive': () => json(200, []),
       'GET /api/albums': () => json(200, []),

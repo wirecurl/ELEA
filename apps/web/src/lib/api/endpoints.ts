@@ -319,9 +319,17 @@ export const originalUrl = (id: string, resourceId: string) =>
  */
 export const videoUrl = (id: string, codecs: readonly string[]) => `${assetPath(id)}/video?codecs=${codecs.join(',')}`
 
-export const duplicatesQuery = queryOptions({
+/** Groups are read a page at a time, as each card of the list shows its assets. */
+const DUPLICATES_PAGE_SIZE = 50
+
+/** The open groups of suggested duplicates, newest first; resolving them lets later ones move up. */
+export const duplicatesQuery = infiniteQueryOptions({
   queryKey: ['duplicates'],
-  queryFn: ({ signal }) => request('get', '/api/duplicates', { signal }),
+  queryFn: ({ pageParam, signal }) =>
+    request('get', '/api/duplicates', { query: { offset: pageParam, limit: DUPLICATES_PAGE_SIZE }, signal }),
+  initialPageParam: 0,
+  getNextPageParam: (last, pages) =>
+    last.hasMore ? pages.reduce((count, page) => count + page.groups.length, 0) : undefined,
 })
 
 /** Its assets are not suggested together again, for everyone who sees the group. */

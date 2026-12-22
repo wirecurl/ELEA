@@ -50,9 +50,9 @@ export function CompareView({
   group,
   trashDays,
   position,
-  previous,
-  next,
-  onShow,
+  onPrevious,
+  onNext,
+  onDecided,
   onClose,
   choice,
   onChoose,
@@ -61,20 +61,19 @@ export function CompareView({
   trashDays: number
   choice: Choice
   onChoose: (change: Choice) => void
-  /** Where the group is in the list, from 1, and how many the list holds. */
-  position: { index: number; count: number }
-  previous: string | undefined
-  next: string | undefined
-  onShow: (id: string) => void
+  /** Where the group is in the list, from 1, how many are loaded and whether more follow. */
+  position: { index: number; count: number; more: boolean }
+  /** Missing at the start of the list. */
+  onPrevious: (() => void) | undefined
+  /** Missing at the end of the list. */
+  onNext: (() => void) | undefined
+  /** Runs once the group was merged or dismissed, to show another. */
+  onDecided: () => void
   onClose: () => void
 }) {
   const popup = useRef<HTMLDivElement>(null)
   const libraries = useQuery(librariesQuery)
-  const decision = useDecision(group, trashDays, choice, onChoose, () => {
-    const following = next ?? previous
-    if (following) onShow(following)
-    else onClose()
-  })
+  const decision = useDecision(group, trashDays, choice, onChoose, onDecided)
   const ids = group.assets.map((asset) => asset.id)
   const [suggested] = group.assets
   const keep = decision.keep ?? suggested?.id ?? ''
@@ -114,10 +113,10 @@ export function CompareView({
   const run = (action: Action) => {
     switch (action.type) {
       case 'previousGroup':
-        if (previous) onShow(previous)
+        onPrevious?.()
         return
       case 'nextGroup':
-        if (next) onShow(next)
+        onNext?.()
         return
       case 'previousCompared':
       case 'nextCompared':
@@ -198,22 +197,24 @@ export function CompareView({
             <div className="flex min-w-0 flex-1 flex-col px-1">
               <span className="truncate font-medium">{title}</span>
               <span className="text-xs text-muted-foreground tabular-nums">
-                {m.duplicates_position({ index: position.index, count: position.count })}
+                {position.more
+                  ? m.duplicates_position_more({ index: position.index, count: position.count })
+                  : m.duplicates_position({ index: position.index, count: position.count })}
               </span>
             </div>
             <ToolbarButton
               label={m.duplicates_previous_group()}
               shortcut={{ key: 'ArrowLeft', hint: '←' }}
-              disabled={!previous}
-              onClick={() => previous && onShow(previous)}
+              disabled={!onPrevious}
+              onClick={() => onPrevious?.()}
             >
               <ChevronLeftIcon />
             </ToolbarButton>
             <ToolbarButton
               label={m.duplicates_next_group()}
               shortcut={{ key: 'ArrowRight', hint: '→' }}
-              disabled={!next}
-              onClick={() => next && onShow(next)}
+              disabled={!onNext}
+              onClick={() => onNext?.()}
             >
               <ChevronRightIcon />
             </ToolbarButton>
