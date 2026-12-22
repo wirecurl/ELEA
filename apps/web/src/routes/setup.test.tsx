@@ -29,6 +29,7 @@ describe('setup', () => {
     mockApi({
       'GET /api/me': () => apiError(401, 'unauthenticated'),
       'GET /api/server': () => json(200, { version: '0.1.0', needsSetup: false }),
+      'GET /api/auth/oidc/providers': () => json(200, []),
     })
     const { router } = renderApp('/setup')
 

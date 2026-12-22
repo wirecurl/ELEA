@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PRODUCT_NAME } from '@/lib/product'
 import { m } from '@/paraglide/messages'
 import { apiError, json, mockApi } from '@/test/api'
-import { me, renderApp } from '@/test/app'
+import { me, renderApp, shellApi } from '@/test/app'
+import { personal } from '@/test/timeline'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -14,6 +15,7 @@ afterEach(() => {
 
 const TOKEN = 'k3v9-token'
 const INVITATION = `/api/invitations/${TOKEN}`
+const noProviders = () => json(200, [])
 
 async function fillIn(user: ReturnType<typeof renderApp>['user'], values: Record<string, string>) {
   for (const [label, value] of Object.entries(values)) {
@@ -23,14 +25,14 @@ async function fillIn(user: ReturnType<typeof renderApp>['user'], values: Record
 
 describe('invitation', () => {
   it('asks the first user to create the administrator account', async () => {
-    mockApi({ [`GET ${INVITATION}`]: () => json(200, { admin: true }) })
+    mockApi({ [`GET ${INVITATION}`]: () => json(200, { admin: true }), 'GET /api/auth/oidc/providers': noProviders })
     renderApp(`/invite/${TOKEN}`)
 
     expect(await screen.findByRole('heading', { name: m.invite_admin_title() })).toBeTruthy()
   })
 
   it('welcomes an invited member', async () => {
-    mockApi({ [`GET ${INVITATION}`]: () => json(200, { admin: false }) })
+    mockApi({ [`GET ${INVITATION}`]: () => json(200, { admin: false }), 'GET /api/auth/oidc/providers': noProviders })
     renderApp(`/invite/${TOKEN}`)
 
     expect(await screen.findByRole('heading', { name: m.invite_title() })).toBeTruthy()
@@ -38,7 +40,10 @@ describe('invitation', () => {
   })
 
   it('keeps the form when the window regains focus', async () => {
-    const calls = mockApi({ [`GET ${INVITATION}`]: () => json(200, { admin: false }) })
+    const calls = mockApi({
+      [`GET ${INVITATION}`]: () => json(200, { admin: false }),
+      'GET /api/auth/oidc/providers': noProviders,
+    })
     renderApp(`/invite/${TOKEN}`)
     await screen.findByRole('heading', { name: m.invite_title() })
 
@@ -52,7 +57,10 @@ describe('invitation', () => {
   })
 
   it('escapes the token in the request', async () => {
-    const calls = mockApi({ 'GET /api/invitations/a%2Fb%3Fc': () => json(200, { admin: false }) })
+    const calls = mockApi({
+      'GET /api/invitations/a%2Fb%3Fc': () => json(200, { admin: false }),
+      'GET /api/auth/oidc/providers': noProviders,
+    })
     renderApp('/invite/a%2Fb%3Fc')
 
     expect(await screen.findByRole('heading', { name: m.invite_title() })).toBeTruthy()
@@ -75,7 +83,11 @@ describe('invitation', () => {
   it('creates the account, signs in and opens the app', async () => {
     const calls = mockApi({
       [`GET ${INVITATION}`]: () => json(200, { admin: true }),
+      'GET /api/auth/oidc/providers': noProviders,
       [`POST ${INVITATION}/accept`]: () => json(201, { ...me, isAdmin: true }),
+      'GET /api/libraries': () => json(200, [personal]),
+      ...shellApi(),
+      'GET /api/timeline/buckets?scope=all': () => json(200, []),
     })
     const { router, user } = renderApp(`/invite/${TOKEN}`)
     await screen.findByRole('heading', { name: m.invite_admin_title() })
@@ -99,7 +111,10 @@ describe('invitation', () => {
   })
 
   it('shows what is wrong before sending', async () => {
-    const calls = mockApi({ [`GET ${INVITATION}`]: () => json(200, { admin: false }) })
+    const calls = mockApi({
+      [`GET ${INVITATION}`]: () => json(200, { admin: false }),
+      'GET /api/auth/oidc/providers': noProviders,
+    })
     const { user } = renderApp(`/invite/${TOKEN}`)
     await screen.findByRole('heading', { name: m.invite_title() })
 
@@ -121,6 +136,7 @@ describe('invitation', () => {
   it('marks a taken username at its field', async () => {
     mockApi({
       [`GET ${INVITATION}`]: () => json(200, { admin: false }),
+      'GET /api/auth/oidc/providers': noProviders,
       [`POST ${INVITATION}/accept`]: () => apiError(409, 'username_taken'),
     })
     const { router, user } = renderApp(`/invite/${TOKEN}`)
@@ -143,6 +159,7 @@ describe('invitation', () => {
   it('explains an invitation that expired while filling in the form', async () => {
     mockApi({
       [`GET ${INVITATION}`]: () => json(200, { admin: false }),
+      'GET /api/auth/oidc/providers': noProviders,
       [`POST ${INVITATION}/accept`]: () => apiError(410, 'invitation_expired'),
     })
     const { user } = renderApp(`/invite/${TOKEN}`)

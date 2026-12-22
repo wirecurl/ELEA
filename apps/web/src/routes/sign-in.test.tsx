@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
-import { me, renderApp } from '@/test/app'
+import { me, renderApp, shellApi } from '@/test/app'
+import { personal } from '@/test/timeline'
 import { assertion, encoded, fakeWebAuthn, refusal, requestOptions } from '@/test/webauthn'
 
 afterEach(() => {
@@ -11,10 +12,23 @@ afterEach(() => {
 })
 
 const ready = () => json(200, { version: '0.1.0', needsSetup: false, passkeys: false })
+const noProviders = () => json(200, [])
+
+/** The pages a user lands on after signing in, with nothing in their library. */
+const landing = {
+  'GET /api/libraries': () => json(200, [personal]),
+  ...shellApi(),
+  'GET /api/timeline/buckets?scope=all': () => json(200, []),
+  'GET /api/albums': () => json(200, []),
+}
 
 describe('sign-in', () => {
   it('is where the app sends a visitor without a session, keeping the path', async () => {
-    mockApi({ 'GET /api/me': () => apiError(401, 'unauthenticated'), 'GET /api/server': ready })
+    mockApi({
+      'GET /api/me': () => apiError(401, 'unauthenticated'),
+      'GET /api/server': ready,
+      'GET /api/auth/oidc/providers': noProviders,
+    })
     const { router } = renderApp('/?view=all')
 
     expect(await screen.findByRole('heading', { name: m.sign_in_title() })).toBeTruthy()
@@ -26,11 +40,13 @@ describe('sign-in', () => {
     let signedIn = false
     const calls = mockApi({
       'GET /api/server': ready,
+      'GET /api/auth/oidc/providers': noProviders,
       'POST /api/auth/session': () => {
         signedIn = true
         return empty()
       },
       'GET /api/me': () => (signedIn ? json(200, me) : apiError(401, 'unauthenticated')),
+      ...landing,
     })
     const { router, user } = renderApp('/sign-in?redirect=%2F%3Fview%3Dall')
 
@@ -43,7 +59,13 @@ describe('sign-in', () => {
   })
 
   it('goes to the start page instead of another site', async () => {
-    mockApi({ 'GET /api/server': ready, 'POST /api/auth/session': () => empty(), 'GET /api/me': () => json(200, me) })
+    mockApi({
+      'GET /api/server': ready,
+      'GET /api/auth/oidc/providers': noProviders,
+      'POST /api/auth/session': () => empty(),
+      'GET /api/me': () => json(200, me),
+      ...landing,
+    })
     const { router, user } = renderApp('/sign-in?redirect=https%3A%2F%2Fevil.example%2F')
 
     await user.type(await screen.findByLabelText(m.field_username()), 'anna')
@@ -54,7 +76,7 @@ describe('sign-in', () => {
   })
 
   it('asks for both fields before sending anything', async () => {
-    const calls = mockApi({ 'GET /api/server': ready })
+    const calls = mockApi({ 'GET /api/server': ready, 'GET /api/auth/oidc/providers': noProviders })
     const { user } = renderApp('/sign-in')
 
     await user.click(await screen.findByRole('button', { name: m.sign_in_submit() }))
@@ -69,7 +91,11 @@ describe('sign-in', () => {
     ['invalid_credentials', 401, m.error_invalid_credentials],
     ['too_many_attempts', 429, m.error_too_many_attempts],
   ])('explains %s', async (code, status, message) => {
-    mockApi({ 'GET /api/server': ready, 'POST /api/auth/session': () => apiError(status, code) })
+    mockApi({
+      'GET /api/server': ready,
+      'GET /api/auth/oidc/providers': noProviders,
+      'POST /api/auth/session': () => apiError(status, code),
+    })
     const { router, user } = renderApp('/sign-in')
 
     await user.type(await screen.findByLabelText(m.field_username()), 'anna')
@@ -83,6 +109,7 @@ describe('sign-in', () => {
   it('explains when the server cannot be reached', async () => {
     mockApi({
       'GET /api/server': ready,
+      'GET /api/auth/oidc/providers': noProviders,
       'POST /api/auth/session': () => Promise.reject(new TypeError('Failed to fetch')),
     })
     const { user } = renderApp('/sign-in')
@@ -105,6 +132,8 @@ describe('signing in with a passkey', () => {
     let signedIn = false
     const calls = mockApi({
       'GET /api/server': offered,
+      'GET /api/auth/oidc/providers': noProviders,
+      ...landing,
       'POST /api/auth/passkey/challenge': () => challenge(++challenges),
       'POST /api/auth/passkey': () => {
         signedIn = true
@@ -122,7 +151,7 @@ describe('signing in with a passkey', () => {
 
   it('is not offered when the server has no passkeys', async () => {
     fakeWebAuthn()
-    mockApi({ 'GET /api/server': ready })
+    mockApi({ 'GET /api/server': ready, 'GET /api/auth/oidc/providers': noProviders })
     renderApp('/sign-in')
 
     expect(await screen.findByRole('button', { name: m.sign_in_submit() })).toBeTruthy()
