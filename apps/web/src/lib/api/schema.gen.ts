@@ -1999,7 +1999,7 @@ export interface components {
             notices: components["schemas"]["TrashNotice"][];
             /**
              * Format: int32
-             * @description How many of all the user's notices ask for attention, on every page.
+             * @description How many of all the user's notices are not seen, on every page.
              */
             unseen: number;
         };
@@ -2526,36 +2526,40 @@ export interface components {
             kind: "albumAsset";
         });
         /**
-         * @description Another member put assets the user contributed to the shared library in the trash, with one command.
+         * @description Other members put assets the user contributed to the shared library in the trash.
          *
-         *     It asks for attention while it is not seen and not every asset was restored. Assets deleted for good are
-         *     `count - restored` minus those still in `assetIds`.
+         *     While the user has not seen it, further assets put in the trash join it. A restored asset leaves it, and a notice
+         *     left without assets is gone. It asks for attention until it is seen.
          */
         TrashNotice: {
             /** @description Those still in the trash. */
             assetIds: string[];
             /**
              * Format: int32
-             * @description How many assets went to the trash.
+             * @description How many assets it names.
              */
             count: number;
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: uuid */
-            id: string;
-            /** @description The first few of them, to show. */
-            previews: components["schemas"]["AssetSummary"][];
             /**
              * Format: int32
-             * @description How many of them were restored since.
+             * @description How many of them were deleted for good since.
              */
-            restored: number;
+            deleted: number;
+            /** Format: uuid */
+            id: string;
+            /** @description The latest few of them, to show. */
+            previews: components["schemas"]["AssetSummary"][];
             /**
              * Format: date-time
              * @description When the user marked it as seen.
              */
             seenAt?: string | null;
-            trashedBy: components["schemas"]["LibraryMember"];
+            /** @description Who put them in the trash, the latest first. */
+            trashedBy: components["schemas"]["LibraryMember"][];
+            /**
+             * Format: date-time
+             * @description When an asset last joined it.
+             */
+            updatedAt: string;
         };
         /** @description The trash of the user's libraries, most recently trashed first. */
         TrashPage: {

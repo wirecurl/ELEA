@@ -1298,27 +1298,29 @@ pub struct TrashQuery {
     pub notice: Option<Uuid>,
 }
 
-/// Another member put assets the user contributed to the shared library in the trash, with one command.
+/// Other members put assets the user contributed to the shared library in the trash.
 ///
-/// It asks for attention while it is not seen and not every asset was restored. Assets deleted for good are
-/// `count - restored` minus those still in `assetIds`.
+/// While the user has not seen it, further assets put in the trash join it. A restored asset leaves it, and a notice
+/// left without assets is gone. It asks for attention until it is seen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TrashNotice {
     pub id: Uuid,
-    pub trashed_by: LibraryMember,
+    /// Who put them in the trash, the latest first.
+    pub trashed_by: Vec<LibraryMember>,
+    /// When an asset last joined it.
     #[serde(with = "time::serde::rfc3339")]
-    pub created_at: OffsetDateTime,
+    pub updated_at: OffsetDateTime,
     /// When the user marked it as seen.
     #[serde(with = "time::serde::rfc3339::option")]
     pub seen_at: Option<OffsetDateTime>,
-    /// How many assets went to the trash.
+    /// How many assets it names.
     pub count: u32,
-    /// How many of them were restored since.
-    pub restored: u32,
+    /// How many of them were deleted for good since.
+    pub deleted: u32,
     /// Those still in the trash.
     pub asset_ids: Vec<Uuid>,
-    /// The first few of them, to show.
+    /// The latest few of them, to show.
     pub previews: Vec<AssetSummary>,
 }
 
@@ -1327,7 +1329,7 @@ pub struct TrashNotice {
 #[serde(rename_all = "camelCase")]
 pub struct NoticePage {
     pub notices: Vec<TrashNotice>,
-    /// How many of all the user's notices ask for attention, on every page.
+    /// How many of all the user's notices are not seen, on every page.
     pub unseen: u32,
     /// More follow after this page.
     pub has_more: bool,

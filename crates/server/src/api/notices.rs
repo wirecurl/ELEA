@@ -117,29 +117,45 @@ pub(crate) mod tests {
         page["notices"][index]["id"].as_str().expect("an id").to_owned()
     }
 
+    fn ids(values: &Value) -> Vec<String> {
+        values
+            .as_array()
+            .expect("an array")
+            .iter()
+            .map(|value| value["id"].as_str().expect("an id").to_owned())
+            .collect()
+    }
+
+    fn strings(ids: &[Uuid]) -> Vec<String> {
+        ids.iter().map(Uuid::to_string).collect()
+    }
+
+    /// Moves every notice and its entries `seconds` into the past.
+    async fn age(app: &TestApp, seconds: i64) {
+        app.sql("UPDATE trash_notices SET updated_at = updated_at - ?1", [seconds]).await;
+        app.sql("UPDATE trash_notice_assets SET trashed_at = trashed_at - ?1", [seconds]).await;
+    }
+
     #[tokio::test]
-    async fn the_contributor_is_told_in_one_notice_per_command_and_the_one_who_trashed_is_not() {
+    async fn the_contributor_is_told_and_the_one_who_trashed_is_not() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
         let ben = app.sign_up("ben", false).await;
         shared_with(&app, &anna, &[&ben]).await;
-        let annas = shared_assets(&app, &anna, 3).await;
+        let annas = shared_assets(&app, &anna, 5).await;
         let bens = shared_assets(&app, &ben, 1).await;
         let personal = asset(&app, &ben).await;
 
-        trash(&app, &ben, &[annas[0], annas[1], annas[2], bens[0], personal]).await;
+        trash(&app, &ben, &[annas[0], annas[1], annas[2], annas[3], annas[4], bens[0], personal]).await;
 
         let page = notices(&app, &anna).await;
-        assert_eq!(page["unseen"], 1);
-        assert_eq!(page["hasMore"], false);
-        let notice = &page["notices"][0];
+        assert_eq!((&page["unseen"], &page["hasMore"]), (&json!(1), &json!(false)));
         assert_eq!(page["notices"].as_array().map(Vec::len), Some(1), "one command, one notice");
-        assert_eq!(notice["trashedBy"], json!({ "id": ben.id, "name": "ben" }));
-        assert_eq!((&notice["count"], &notice["restored"], &notice["seenAt"]), (&json!(3), &json!(0), &Value::Null));
+        let notice = &page["notices"][0];
+        assert_eq!(notice["trashedBy"], json!([{ "id": ben.id, "name": "ben" }]));
+        assert_eq!((&notice["count"], &notice["deleted"], &notice["seenAt"]), (&json!(5), &json!(0), &Value::Null));
         assert_eq!(notice["assetIds"], json!(annas));
-        let previews: Vec<&Value> =
-            notice["previews"].as_array().expect("previews").iter().map(|asset| &asset["id"]).collect();
-        assert_eq!(previews, [&json!(annas[0]), &json!(annas[1]), &json!(annas[2])]);
+        assert_eq!(ids(&notice["previews"]), strings(&annas[..4]), "a few of them");
         assert_eq!(notice["previews"][0]["resources"].as_array().map(Vec::len), Some(1));
         let bens_page = notices(&app, &ben).await;
         assert_eq!((&bens_page["notices"], &bens_page["unseen"]), (&json!([]), &json!(0)), "not for what ben trashed");
@@ -163,7 +179,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn each_contributor_gets_their_own_notice_of_one_command() {
+    async fn each_contributor_gets_their_own_notice() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
         let ben = app.sign_up("ben", false).await;
@@ -181,29 +197,73 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn restoring_takes_assets_out_and_resolves_the_notice_once_all_are_back() {
+    async fn trashing_across_commands_members_and_hours_joins_the_unseen_notice_and_once_seen_starts_a_new_one() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let cleo = app.sign_up("cleo", false).await;
+        shared_with(&app, &anna, &[&ben, &cleo]).await;
+        let annas = shared_assets(&app, &anna, 5).await;
+
+        trash(&app, &ben, &[annas[0]]).await;
+        age(&app, 2 * 3600).await;
+        trash(&app, &cleo, &[annas[1], annas[2]]).await;
+        age(&app, 3600).await;
+        let before = notices(&app, &anna).await["notices"][0]["updatedAt"].clone();
+        trash(&app, &ben, &[annas[3]]).await;
+
+        let page = notices(&app, &anna).await;
+        assert_eq!(page["notices"].as_array().map(Vec::len), Some(1));
+        assert_eq!(page["unseen"], 1, "the badge counts notices, not photos");
+        let notice = &page["notices"][0];
+        let (ben_member, cleo_member) =
+            (json!({ "id": ben.id, "name": "ben" }), json!({ "id": cleo.id, "name": "cleo" }));
+        assert_eq!(notice["trashedBy"], json!([ben_member, cleo_member]), "the latest first");
+        assert_eq!(notice["count"], 4);
+        assert_eq!(ids(&notice["previews"]), strings(&[annas[3], annas[1], annas[2], annas[0]]), "the latest first");
+        assert!(notice["updatedAt"].as_str() > before.as_str(), "the latest trashing moves it up");
+
+        let first = id_of(&page, 0);
+        assert_eq!(mark_seen(&app, &anna, &[&first]).await.status, StatusCode::NO_CONTENT);
+        trash(&app, &cleo, &[annas[4]]).await;
+
+        let page = notices(&app, &anna).await;
+        assert_eq!(page["unseen"], 1);
+        assert_eq!(page["notices"][0]["assetIds"], json!([annas[4]]));
+        assert_eq!(page["notices"][0]["trashedBy"], json!([cleo_member]));
+        assert_eq!((id_of(&page, 1), &page["notices"][1]["count"]), (first, &json!(4)), "the seen one stays as it was");
+    }
+
+    #[tokio::test]
+    async fn restoring_takes_assets_out_and_a_notice_left_empty_goes() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
         let ben = app.sign_up("ben", false).await;
         shared_with(&app, &anna, &[&ben]).await;
-        let annas = shared_assets(&app, &anna, 2).await;
-        trash(&app, &ben, &annas).await;
+        let annas = shared_assets(&app, &anna, 3).await;
+        trash(&app, &ben, &annas[..2]).await;
 
         restore(&app, &ben, &[annas[0]]).await;
         let page = notices(&app, &anna).await;
-        assert_eq!((&page["notices"][0]["assetIds"], &page["notices"][0]["restored"]), (&json!([annas[1]]), &json!(1)));
-        assert_eq!(page["unseen"], 1, "one is still in the trash");
+        assert_eq!((&page["notices"][0]["assetIds"], &page["notices"][0]["count"]), (&json!([annas[1]]), &json!(1)));
+        assert_eq!(page["unseen"], 1);
 
         restore(&app, &anna, &[annas[1]]).await;
-        let page = notices(&app, &anna).await;
-        assert_eq!((&page["notices"][0]["assetIds"], &page["notices"][0]["restored"]), (&json!([]), &json!(2)));
-        assert_eq!(page["unseen"], 0, "resolved: it asks for attention no more");
+        assert_eq!(notices(&app, &anna).await, json!({ "notices": [], "unseen": 0, "hasMore": false }));
+        assert_eq!(app.query_i64("SELECT count(*) FROM trash_notices", []).await, 0);
 
-        trash(&app, &ben, &[annas[0]]).await;
+        trash(&app, &ben, &[annas[0], annas[2]]).await;
+        let seen = id_of(&notices(&app, &anna).await, 0);
+        assert_eq!(mark_seen(&app, &anna, &[&seen]).await.status, StatusCode::NO_CONTENT);
+        restore(&app, &ben, &[annas[0]]).await;
         let page = notices(&app, &anna).await;
-        assert_eq!(page["notices"].as_array().map(Vec::len), Some(2), "trashed again, told again");
-        assert_eq!((&page["notices"][0]["assetIds"], &page["notices"][1]["restored"]), (&json!([annas[0]]), &json!(2)));
-        assert_eq!(page["unseen"], 1);
+        assert_eq!(
+            (&page["notices"][0]["assetIds"], &page["unseen"]),
+            (&json!([annas[2]]), &json!(0)),
+            "seen shrinks too"
+        );
+        restore(&app, &ben, &[annas[2]]).await;
+        assert_eq!(notices(&app, &anna).await["notices"], json!([]));
     }
 
     #[tokio::test]
@@ -245,14 +305,16 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn pages_through_the_notices_newest_first() {
+    async fn pages_through_the_notices_latest_first() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
         let ben = app.sign_up("ben", false).await;
         shared_with(&app, &anna, &[&ben]).await;
         let annas = shared_assets(&app, &anna, 3).await;
         for &asset in &annas {
+            app.sql("UPDATE trash_notices SET seen_at = 1 WHERE seen_at IS NULL", []).await;
             trash(&app, &ben, &[asset]).await;
+            age(&app, 60).await;
         }
 
         let get = |query: &'static str| app.send(request(Method::GET, query).session(&anna).empty());
@@ -261,15 +323,16 @@ pub(crate) mod tests {
 
         assert_eq!(first["notices"][0]["assetIds"], json!([annas[2]]));
         assert_eq!((first["notices"].as_array().map(Vec::len), &first["hasMore"]), (Some(2), &json!(true)));
+        assert_eq!(rest["notices"][0]["assetIds"], json!([annas[0]]));
         assert_eq!((rest["notices"].as_array().map(Vec::len), &rest["hasMore"]), (Some(1), &json!(false)));
-        assert_eq!((&first["unseen"], &rest["unseen"]), (&json!(3), &json!(3)), "the count is of all notices");
+        assert_eq!((&first["unseen"], &rest["unseen"]), (&json!(1), &json!(1)), "the count is of all notices");
         for query in ["/api/me/notices?limit=0", "/api/me/notices?limit=501", "/api/me/notices?page=2"] {
             assert_eq!(get(query).await.status, StatusCode::BAD_REQUEST, "{query}");
         }
     }
 
     #[tokio::test]
-    async fn deleting_for_good_takes_the_assets_out_and_the_notice_still_asks_for_attention() {
+    async fn deleting_for_good_keeps_telling_of_the_asset() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
         let ben = app.sign_up("ben", false).await;
@@ -281,10 +344,16 @@ pub(crate) mod tests {
         assert_eq!(deleted.status, StatusCode::OK);
 
         let page = notices(&app, &anna).await;
-        assert_eq!(page["notices"][0]["assetIds"], json!([annas[1]]));
-        assert_eq!((&page["notices"][0]["count"], &page["notices"][0]["restored"]), (&json!(2), &json!(0)));
-        assert_eq!(page["unseen"], 1);
-        assert_eq!(app.query_i64("SELECT count(*) FROM trash_notice_assets", []).await, 1);
+        let notice = &page["notices"][0];
+        assert_eq!(
+            (&notice["assetIds"], &notice["count"], &notice["deleted"]),
+            (&json!([annas[1]]), &json!(2), &json!(1))
+        );
+        assert_eq!(ids(&notice["previews"]), strings(&annas[1..]));
+        restore(&app, &ben, &[annas[1]]).await;
+        let page = notices(&app, &anna).await;
+        assert_eq!((&page["notices"][0]["count"], &page["notices"][0]["deleted"]), (&json!(1), &json!(1)));
+        assert_eq!(page["unseen"], 1, "it still tells of the deletion");
     }
 
     #[tokio::test]
@@ -312,7 +381,10 @@ pub(crate) mod tests {
         assert_eq!(app.query_i64("SELECT count(*) FROM trash_notices WHERE user_id = ?1", [anna.id.clone()]).await, 0);
         assert_eq!(leave(&app, &ben, "mine").await.status, StatusCode::NO_CONTENT);
         let page = notices(&app, &cleo).await;
-        assert_eq!(page["notices"][0]["trashedBy"]["name"], "ben", "a notice outlasts the membership of who trashed");
+        assert_eq!(
+            page["notices"][0]["trashedBy"][0]["name"], "ben",
+            "a notice outlasts the membership of who trashed"
+        );
     }
 
     #[tokio::test]

@@ -105,6 +105,7 @@ mod tests {
         shared_with(&app, &anna, &[&ben]).await;
         let annas = shared_assets(&app, &anna, 3).await;
         command(&app, &ben, &json!({ "type": "trash", "assetIds": [annas[0], annas[1]] })).await;
+        app.sql("UPDATE trash_notices SET seen_at = updated_at", []).await;
         command(&app, &ben, &json!({ "type": "trash", "assetIds": [annas[2]] })).await;
         command(&app, &ben, &json!({ "type": "restore", "assetIds": [annas[1]] })).await;
         let older = notices(&app, &anna).await["notices"][1]["id"].as_str().expect("id").to_owned();

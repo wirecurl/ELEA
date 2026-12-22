@@ -9275,7 +9275,7 @@
           "unseen": {
             "type": "integer",
             "format": "int32",
-            "description": "How many of all the user's notices ask for attention, on every page.",
+            "description": "How many of all the user's notices are not seen, on every page.",
             "minimum": 0
           }
         }
@@ -10756,13 +10756,13 @@
       },
       "TrashNotice": {
         "type": "object",
-        "description": "Another member put assets the user contributed to the shared library in the trash, with one command.\n\nIt asks for attention while it is not seen and not every asset was restored. Assets deleted for good are\n`count - restored` minus those still in `assetIds`.",
+        "description": "Other members put assets the user contributed to the shared library in the trash.\n\nWhile the user has not seen it, further assets put in the trash join it. A restored asset leaves it, and a notice\nleft without assets is gone. It asks for attention until it is seen.",
         "required": [
           "id",
           "trashedBy",
-          "createdAt",
+          "updatedAt",
           "count",
-          "restored",
+          "deleted",
           "assetIds",
           "previews"
         ],
@@ -10778,12 +10778,14 @@
           "count": {
             "type": "integer",
             "format": "int32",
-            "description": "How many assets went to the trash.",
+            "description": "How many assets it names.",
             "minimum": 0
           },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
+          "deleted": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of them were deleted for good since.",
+            "minimum": 0
           },
           "id": {
             "type": "string",
@@ -10794,13 +10796,7 @@
             "items": {
               "$ref": "#/components/schemas/AssetSummary"
             },
-            "description": "The first few of them, to show."
-          },
-          "restored": {
-            "type": "integer",
-            "format": "int32",
-            "description": "How many of them were restored since.",
-            "minimum": 0
+            "description": "The latest few of them, to show."
           },
           "seenAt": {
             "type": [
@@ -10811,7 +10807,16 @@
             "description": "When the user marked it as seen."
           },
           "trashedBy": {
-            "$ref": "#/components/schemas/LibraryMember"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryMember"
+            },
+            "description": "Who put them in the trash, the latest first."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When an asset last joined it."
           }
         }
       },

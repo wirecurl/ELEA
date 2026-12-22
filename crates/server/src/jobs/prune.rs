@@ -78,34 +78,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn forgets_notices_seen_or_resolved_longer_than_the_trash_period_ago_and_keeps_open_ones() {
+    async fn forgets_notices_seen_longer_than_the_trash_period_ago_and_keeps_unseen_ones() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
         let ben = app.sign_up("ben", false).await;
         shared_with(&app, &anna, &[&ben]).await;
         app.sql("UPDATE settings SET trash_days = 10", []).await;
-        let annas = shared_assets(&app, &anna, 4).await;
-        for &asset in &annas {
+        let annas = shared_assets(&app, &anna, 3).await;
+        let long_ago = db::now() - 10 * DAY - 60;
+        // Each asset starts a notice of its own once the one before is seen.
+        for (&asset, seen_at) in annas.iter().zip([Some(long_ago), Some(db::now() - 9 * DAY), None]) {
             let trashed = command(&app, &ben, &json!({ "type": "trash", "assetIds": [asset] })).await;
             assert_eq!(trashed.status, StatusCode::OK);
+            app.sql(
+                "UPDATE trash_notices SET updated_at = ?1, seen_at = ?2 WHERE seen_at IS NULL",
+                (long_ago, seen_at),
+            )
+            .await;
         }
-        let restored = command(&app, &ben, &json!({ "type": "restore", "assetIds": [annas[1]] })).await;
-        assert_eq!(restored.status, StatusCode::OK);
         let page = notices(&app, &anna).await;
         let id = |index: usize| page["notices"][index]["id"].as_str().expect("an id").to_owned();
-        // Newest first: the notices of the fourth, third, second (restored) and first asset.
-        let (open, seen_lately, resolved, seen_long_ago) = (id(0), id(1), id(2), id(3));
-        let long_ago = db::now() - 10 * DAY - 60;
-        app.sql("UPDATE trash_notices SET created_at = ?1", [long_ago]).await;
-        app.sql("UPDATE trash_notices SET seen_at = ?1 WHERE id = ?2", (long_ago, seen_long_ago)).await;
-        app.sql("UPDATE trash_notices SET seen_at = ?1 WHERE id = ?2", (db::now() - 9 * DAY, seen_lately.clone()))
-            .await;
+        let (unseen, seen_lately) = (id(0), id(1));
         let before = app.latest(&anna).await;
 
         run(app.state()).await.expect("prune");
 
         let kept = app.query_text("SELECT group_concat(id) FROM (SELECT id FROM trash_notices ORDER BY id DESC)").await;
-        assert_eq!(kept, format!("{open},{seen_lately}"), "{resolved} was resolved long ago");
+        assert_eq!(kept, format!("{unseen},{seen_lately}"));
         assert_eq!(app.query_i64("SELECT count(*) FROM trash_notice_assets", []).await, 2);
         assert!(app.latest(&anna).await > before, "anna's clients hear of it");
         let seq = app.query_i64("SELECT value FROM sequence", []).await;
