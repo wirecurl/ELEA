@@ -169,7 +169,8 @@ cases, false positives first: bursts, brackets and near-identical shots must nev
 
 - **Protocol:** IETF Resumable Uploads for HTTP. `URLSession` speaks it natively, which the PhotoKit
   extension uses, so a 1 GB video resumes instead of starting over. Clients without it send a plain
-  request; both paths end in the same import.
+  request; both paths end in the same import. [Uploads](uploads.md) describes the protocol for
+  client authors.
 - A resource is uploaded with its device, its local asset id and its resource type. Resources of
   one asset arrive independently and are grouped by `(device, local id)`; the asset appears once
   its primary resource has arrived.
@@ -306,6 +307,12 @@ Choices made when building stage 1, with the reason for each.
   and `fsync`ed; `tmp/` is emptied at start-up. Moving into place never replaces a file, and every
   decision of an import runs in the one write transaction, so two uploads of the same file at
   once make one blob and one asset.
+- **Resumable uploads** follow the current draft's wire format. hyper cannot send `104`, so a
+  client creates an upload with `Upload-Complete: ?0` and appends with `PATCH`. Parts are written
+  to `uploads/<id>` beside the originals, which start-up keeps, and the bytes of a broken append
+  are kept. The newest request for an upload stops an older one still writing. An upload belongs
+  to its user and device, holds the answer of its import for repeats, and is removed a day after
+  its last request by a job that looks again when it was used meanwhile.
 - **Jobs:** rows in a table with kind, typed payload, priority and attempts; the same work is queued
   once. Uploads come first, the backlog (the copies a leaving member keeps) after; backlog work a
   client waits for moves up. A failed job is retried after 30 seconds, four times as long each

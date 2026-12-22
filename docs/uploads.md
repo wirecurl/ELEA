@@ -1,0 +1,102 @@
+# Uploads
+
+How a client adds files to Elea. Each file of an asset (photo, video, the video of a Live Photo, an
+edit) is one upload; files of one asset may arrive in any order and are grouped by the device's
+local id. The OpenAPI document at `/api/openapi.json` has every field and error code.
+
+All requests need a session cookie (web) or a device token (`Authorization: Bearer`, apps). The
+device is always taken from the token, never from a header.
+
+## Facts about the file
+
+Both upload paths take the same request headers:
+
+| Header               | Required | Value                                                                                  |
+| -------------------- | -------- | -------------------------------------------------------------------------------------- |
+| `Elea-Resource-Role` | yes      | What the file is to its asset, e.g. `photo`, `video`, `pairedVideo`, `fullSizePhoto`.  |
+| `Elea-Local-Id`      | no       | The asset's id on the device, 1 to 512 visible ASCII characters. Needs a device token. |
+| `Elea-Cloud-Id`      | no       | The asset's id in the user's cloud library.                                            |
+| `Elea-Filename`      | no       | The file name, percent-encoded UTF-8.                                                  |
+| `Elea-Created`       | no       | When the device created the file, RFC 3339.                                            |
+| `Elea-Camera-Photo`  | no       | `?1` when the device's camera took it, `?0` when not.                                  |
+
+The roles are those of `PHAssetResourceType` in camelCase; the full list is `ResourceRole` in the
+OpenAPI document. Clients map their platform's names to these. A file in a role other than `photo`
+or `video` needs `Elea-Local-Id`, or the server cannot tell which asset it belongs to
+(`asset_key_required`). Each header appears at most once; a malformed one is `400
+invalid_upload_header`, before any byte of the body is read.
+
+## Before uploading
+
+`POST /api/uploads/check` with up to 200 files:
+
+```json
+{ "items": [{ "localId": "L1/001", "role": "photo", "sha256": "…" }] }
+```
+
+The answer lists each file in the same order with `found`: `key` when an asset the user sees has a
+file of this role under the device's local id (device tokens only), `sha256` when it has a file
+with these bytes, `null` otherwise. Skip the files that are found.
+
+## Plain upload
+
+`POST /api/uploads` with the file as the raw body (not multipart) and the headers above. Any
+`Content-Type` is accepted; a `Content-Encoding` other than `identity` is refused (`415`).
+
+The answer is `{ "assetId", "outcome" }`:
+
+- `201`, `created`: the file is the first of a new asset.
+- `200`, `extended`: the file was added to an existing asset.
+- `200`, `alreadyPresent`: an asset the user sees already has these bytes.
+
+A file larger than the server's limit (`ELEA_MAX_UPLOAD_BYTES`, 50 GiB by default) is `413
+payload_too_large`, at once when `Content-Length` says so. A file that is no photo or video the
+server reads is `415 unsupported_media`. A connection that drops loses the upload; use the
+resumable path for large files.
+
+## Resumable upload
+
+The server implements [Resumable Uploads for HTTP][draft] in the wire format of draft 16:
+`Upload-Complete`, `Upload-Offset`, `Upload-Length`, `Upload-Limit` and
+`Content-Type: application/partial-upload` for appends. `Upload-Draft-Interop-Version` is ignored.
+
+The server cannot send `104 Upload Resumption Supported` (its HTTP stack cannot send interim
+responses), so a client that sends the whole file in the creating request has nothing to resume
+from when it drops. Create the upload first, then append:
+
+1. **Create:** `POST /api/uploads` with the fact headers, `Upload-Complete: ?0`, `Upload-Length`
+   when known, and an empty body (or a first part). The answer is `201` with `Location`
+   (`/api/uploads/{id}`), `Upload-Offset` and `Upload-Limit` (`max-size`, `max-age=86400`).
+2. **Append:** `PATCH /api/uploads/{id}` with `Upload-Offset` (the bytes the server holds),
+   `Upload-Complete` (`?1` for the last part), `Content-Type: application/partial-upload` and the
+   bytes. A part that is not the last is answered `204` with the new `Upload-Offset`.
+3. **Finish:** the last part is answered like a plain upload, `201` or `200` with
+   `{ "assetId", "outcome" }` and `Upload-Complete: ?1`.
+
+After an interruption, `HEAD /api/uploads/{id}` answers `204` with `Upload-Offset`,
+`Upload-Complete` and `Upload-Length`; continue from that offset. Bytes of an append that broke off
+are kept. An append from a wrong offset is `409` with a problem body of type
+`…#mismatching-upload-offset` and the server's `expected-offset`. `Upload-Length` values that
+disagree with each other or with the bytes are `400` of type `…#inconsistent-upload-length`.
+
+If the answer to the last part is lost, send `PATCH` again with the final offset,
+`Upload-Complete: ?1` and an empty body: it repeats the answer.
+
+`DELETE /api/uploads/{id}` cancels an upload (`204`). `OPTIONS /api/uploads` needs no sign-in and
+answers with `Upload-Limit`.
+
+Rules:
+
+- An upload belongs to the user and device that created it (to the user's web sessions when
+  created with a cookie); anyone else gets `404 upload_not_found`.
+- An upload expires a day after its last request, finished or not, and is then `404`.
+- The newest request for an upload wins: a `HEAD`, `PATCH` or `DELETE` stops a request still
+  writing to it, which ends with `409 upload_superseded`.
+- The size limit holds across all appends; an upload that grows beyond it is removed (`413`).
+- A last part whose file cannot be imported ends the upload with the import's error and
+  `Upload-Complete: ?1`; upload it again as a new file.
+
+`POST /api/uploads` with `Upload-Complete: ?1` and the whole file is a plain upload that answers
+with `Upload-Complete: ?1`; it cannot be resumed.
+
+[draft]: https://datatracker.ietf.org/doc/draft-ietf-httpbis-resumable-upload/
