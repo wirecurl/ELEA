@@ -35,8 +35,10 @@ import androidx.navigation.toRoute
 import elea.android.EleaApp
 import elea.android.R
 import elea.android.session.rememberLocalNetworkAccess
+import elea.android.ui.albums.AlbumLinksPage
 import elea.android.ui.albums.AlbumPage
 import elea.android.ui.albums.AlbumsPage
+import elea.android.ui.albums.NewAlbumLinkPage
 import elea.android.ui.albums.rememberAlbums
 import elea.android.ui.backup.BackupFailedPage
 import elea.android.ui.backup.BackupFoldersPage
@@ -161,6 +163,10 @@ private fun SignedInApp(
                 composable<PhotosRoute> { PhotosTab(photos, nav, onCover = { covered = it }) }
                 composable<AlbumsRoute> { AlbumsPage(albums, nav) }
                 composable<AlbumRoute> { AlbumPage(albums, it.toRoute<AlbumRoute>().id, nav) }
+                composable<AlbumLinksRoute> { AlbumLinksPage(albums, it.toRoute<AlbumLinksRoute>().album, nav) }
+                composable<NewAlbumLinkRoute> {
+                    NewAlbumLinkPage(library, it.toRoute<NewAlbumLinkRoute>().album, nav)
+                }
                 composable<SearchRoute> { ComingPage(R.string.search, R.drawable.lucide_search) }
                 composable<LibraryRoute> { LibraryPage(account, nav) }
                 composable<FavouritesRoute> {

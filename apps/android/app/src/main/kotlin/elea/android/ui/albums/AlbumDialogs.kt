@@ -40,15 +40,17 @@ internal enum class AlbumQuestion { RENAME, DELETE }
 internal fun AlbumMenu(
     open: Boolean,
     onDismiss: () -> Unit,
+    onShare: () -> Unit,
     onAsk: (AlbumQuestion) -> Unit,
 ) {
     DropdownMenu(open, onDismiss) {
-        val ask = { question: AlbumQuestion ->
+        val choose = { action: () -> Unit ->
             onDismiss()
-            onAsk(question)
+            action()
         }
-        MenuItem(R.drawable.lucide_pencil, R.string.album_rename) { ask(AlbumQuestion.RENAME) }
-        MenuItem(R.drawable.lucide_trash, R.string.album_delete) { ask(AlbumQuestion.DELETE) }
+        MenuItem(R.drawable.lucide_pencil, R.string.album_rename) { choose { onAsk(AlbumQuestion.RENAME) } }
+        MenuItem(R.drawable.lucide_link, R.string.album_share) { choose(onShare) }
+        MenuItem(R.drawable.lucide_trash, R.string.album_delete) { choose { onAsk(AlbumQuestion.DELETE) } }
     }
 }
 

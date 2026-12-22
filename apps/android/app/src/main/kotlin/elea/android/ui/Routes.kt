@@ -38,6 +38,16 @@ data class AlbumRoute(
 ) : Route
 
 @Serializable
+data class AlbumLinksRoute(
+    val album: String,
+) : Route
+
+@Serializable
+data class NewAlbumLinkRoute(
+    val album: String,
+) : Route
+
+@Serializable
 data object SettingsRoute : Route
 
 @Serializable

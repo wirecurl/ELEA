@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
+import elea.android.ui.AlbumLinksRoute
 import elea.android.ui.AlbumRoute
 import elea.android.ui.AlbumsRoute
 import elea.android.ui.Nav
@@ -227,7 +228,7 @@ private fun AlbumTile(
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        AlbumMenu(asks, onDismiss = { asks = false }, onAsk)
+        AlbumMenu(asks, onDismiss = { asks = false }, onShare = { nav.open(AlbumLinksRoute(album.id)) }, onAsk)
     }
 }
 

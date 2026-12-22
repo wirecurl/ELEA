@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
+import elea.android.ui.AlbumLinksRoute
 import elea.android.ui.Nav
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.Page
@@ -51,7 +52,7 @@ fun AlbumPage(
             IconButton({ asks = true }) {
                 EleaIcon(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.album_actions))
             }
-            AlbumMenu(asks, onDismiss = { asks = false }) { asked = it }
+            AlbumMenu(asks, onDismiss = { asks = false }, onShare = { nav.open(AlbumLinksRoute(id)) }) { asked = it }
         }
     }
     asked?.let { question ->
