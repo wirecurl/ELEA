@@ -2,12 +2,14 @@ import { Link, type LinkProps, useMatchRoute } from '@tanstack/react-router'
 import {
   ArchiveIcon,
   CopyIcon,
+  DatabaseBackupIcon,
   HeartIcon,
   ImagesIcon,
   ImportIcon,
+  KeyRoundIcon,
   type LucideIcon,
   MapPinIcon,
-  SettingsIcon,
+  ShieldCheckIcon,
   SquareLibraryIcon,
   Trash2Icon,
   UsersIcon,
@@ -47,8 +49,11 @@ const LIBRARY: Destination[] = [
 
 const ADMIN: Destination[] = [
   { to: '/admin/users', label: m.nav_users, icon: UsersIcon },
+  { to: '/admin/sign-in', label: m.nav_sign_in, icon: KeyRoundIcon },
+  { to: '/admin/backups', label: m.nav_backups, icon: DatabaseBackupIcon },
+  { to: '/admin/trash', label: m.nav_trash, icon: Trash2Icon },
+  { to: '/admin/integrity', label: m.nav_integrity, icon: ShieldCheckIcon },
   { to: '/admin/immich', label: m.nav_immich, icon: ImportIcon },
-  { to: '/admin/settings', label: m.nav_settings, icon: SettingsIcon },
 ]
 
 function NavItem({ to, label, icon: Icon }: Destination) {

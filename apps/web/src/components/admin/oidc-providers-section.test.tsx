@@ -25,18 +25,15 @@ const pocket = { ...authentik, id: '01890a5d-ac96-774b-bcce-b302099a8302', name:
 
 type Handlers = Parameters<typeof mockApi>[0]
 
-async function openSettings(handlers: Handlers = {}, redirectUri: string | null = REDIRECT_URI) {
+async function openSignIn(handlers: Handlers = {}, redirectUri: string | null = REDIRECT_URI) {
   const calls = mockApi({
     'GET /api/me': () => json(200, { ...me, isAdmin: true }),
     'GET /api/libraries': () => json(200, [personal]),
     ...shellApi(),
-    'GET /api/admin/settings': () => json(200, { snapshotsEnabled: true, trashDays: 30 }),
-    'GET /api/admin/snapshots': () => json(200, []),
-    'GET /api/admin/integrity': () => json(200, { originals: 0, checked: 0, lastCheckedAt: null, problems: [] }),
     'GET /api/admin/oidc-providers': () => json(200, { redirectUri, providers: [authentik, pocket] }),
     ...handlers,
   })
-  const rendered = renderApp('/admin/settings')
+  const rendered = renderApp('/admin/sign-in')
   await screen.findByRole('heading', { name: m.oidc_title() })
   return { calls, ...rendered }
 }
@@ -52,7 +49,7 @@ const patches = (calls: ApiCall[]) => calls.filter((call) => call.method === 'PA
 
 describe('sign-in providers', () => {
   it('lists the providers and offers the redirect URI to copy', async () => {
-    const { user } = await openSettings()
+    const { user } = await openSignIn()
 
     const first = await row('Authentik')
     expect(within(first).getByText(m.oidc_linked_users({ count: '2' }), { exact: false })).toBeTruthy()
@@ -67,7 +64,7 @@ describe('sign-in providers', () => {
   })
 
   it('says why nothing can be added or turned on without the public address', async () => {
-    await openSettings({}, null)
+    await openSignIn({}, null)
 
     expect(await screen.findByText(m.oidc_public_url_missing())).toBeTruthy()
     expect(screen.getByRole('button', { name: m.oidc_add() }).hasAttribute('disabled')).toBe(true)
@@ -78,7 +75,7 @@ describe('sign-in providers', () => {
 
   it('adds a provider after checking the fields, and shows what the server refused at its field', async () => {
     let answer = () => apiError(400, 'oidc_issuer_mismatch')
-    const { calls, user } = await openSettings({ 'POST /api/admin/oidc-providers': () => answer() })
+    const { calls, user } = await openSignIn({ 'POST /api/admin/oidc-providers': () => answer() })
     await user.click(screen.getByRole('button', { name: m.oidc_add() }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText(REDIRECT_URI, { exact: false })).toBeTruthy()
@@ -119,7 +116,7 @@ describe('sign-in providers', () => {
   })
 
   it('sends only what changed, and keeps the stored secret unless a new one is entered', async () => {
-    const { calls, user } = await openSettings({
+    const { calls, user } = await openSignIn({
       'PATCH /api/admin/oidc-providers/01890a5d-ac96-774b-bcce-b302099a8301': (call) =>
         json(200, { ...authentik, ...Object(call.body) }),
     })
@@ -145,7 +142,7 @@ describe('sign-in providers', () => {
   })
 
   it('turns a provider off and on', async () => {
-    const { calls, user } = await openSettings({
+    const { calls, user } = await openSignIn({
       'PATCH /api/admin/oidc-providers/01890a5d-ac96-774b-bcce-b302099a8301': (call) =>
         json(200, { ...authentik, ...Object(call.body) }),
     })
@@ -160,7 +157,7 @@ describe('sign-in providers', () => {
 
   it('deletes a provider after asking, and says why the server refused', async () => {
     let answer = () => apiError(409, 'oidc_provider_in_use')
-    const { calls, user } = await openSettings({
+    const { calls, user } = await openSignIn({
       'DELETE /api/admin/oidc-providers/01890a5d-ac96-774b-bcce-b302099a8301': () => answer(),
     })
     const remove = async () => {

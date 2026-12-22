@@ -1,0 +1,103 @@
+import { screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { m } from '@/paraglide/messages'
+import { type ApiCall, apiError, json, mockApi } from '@/test/api'
+import { me, renderApp, shellApi } from '@/test/app'
+import { personal } from '@/test/timeline'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+const admin = { ...me, isAdmin: true }
+const saved = { snapshotsEnabled: true, trashDays: 30 }
+
+async function openTrash(patch?: (call: ApiCall) => Response | Promise<Response>) {
+  const calls = mockApi({
+    'GET /api/me': () => json(200, admin),
+    'GET /api/libraries': () => json(200, [personal]),
+    ...shellApi(),
+    'GET /api/admin/settings': () => json(200, saved),
+    ...(patch && { 'PATCH /api/admin/settings': patch }),
+  })
+  const rendered = renderApp('/admin/trash')
+  await screen.findByLabelText(m.settings_trash_days_label())
+  return { calls, ...rendered }
+}
+
+const trashDays = () => screen.getByLabelText<HTMLInputElement>(m.settings_trash_days_label())
+const save = () => screen.getByRole('button', { name: m.settings_save() })
+
+describe('days in the trash', () => {
+  it('shows the saved days', async () => {
+    await openTrash()
+
+    expect(trashDays().value).toBe('30')
+    expect(save().hasAttribute('disabled')).toBe(true)
+  })
+
+  it('saves the days and says so', async () => {
+    const { calls, user } = await openTrash((call) => json(200, { ...saved, ...Object(call.body) }))
+
+    await user.clear(trashDays())
+    await user.type(trashDays(), '90')
+    await user.click(save())
+
+    expect(await screen.findByText(m.settings_saved())).toBeTruthy()
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ trashDays: 90 })
+    await waitFor(() => expect(save().hasAttribute('disabled')).toBe(true))
+  })
+
+  it.each(['0', '366', '2.5', ''])('refuses %j days before sending', async (value) => {
+    const { calls, user } = await openTrash()
+
+    await user.clear(trashDays())
+    if (value) await user.type(trashDays(), value)
+    await user.click(save())
+
+    expect(screen.getByText(m.settings_trash_days_invalid())).toBeTruthy()
+    expect(trashDays().getAttribute('aria-invalid')).toBe('true')
+    expect(calls.filter((call) => call.method === 'PATCH')).toEqual([])
+  })
+
+  it('marks days the server refuses at their field', async () => {
+    const { user } = await openTrash(() => apiError(400, 'invalid_trash_days'))
+
+    await user.clear(trashDays())
+    await user.type(trashDays(), '60')
+    await user.click(save())
+
+    expect(await screen.findByText(m.error_invalid_trash_days())).toBeTruthy()
+    expect(trashDays().getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('keeps the days and says why when saving fails', async () => {
+    const { user } = await openTrash(() => Promise.reject(new TypeError('Failed to fetch')))
+
+    await user.clear(trashDays())
+    await user.type(trashDays(), '60')
+    await user.click(save())
+
+    expect(await screen.findByText(m.error_network())).toBeTruthy()
+    expect(trashDays().value).toBe('60')
+    expect(save().hasAttribute('disabled')).toBe(false)
+  })
+
+  it('offers to try again when the settings cannot be loaded', async () => {
+    let fail = true
+    mockApi({
+      'GET /api/me': () => json(200, admin),
+      'GET /api/libraries': () => json(200, [personal]),
+      ...shellApi(),
+      'GET /api/admin/settings': () => (fail ? new Response('<html></html>', { status: 200 }) : json(200, saved)),
+    })
+    const { user } = renderApp('/admin/trash')
+
+    expect(await screen.findByText(m.error_invalid_response())).toBeTruthy()
+    fail = false
+    await user.click(screen.getByRole('button', { name: m.error_retry() }))
+
+    expect(await screen.findByLabelText(m.settings_trash_days_label())).toBeTruthy()
+  })
+})

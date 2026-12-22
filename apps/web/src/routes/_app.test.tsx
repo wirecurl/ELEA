@@ -105,7 +105,7 @@ describe('app shell', () => {
     await heading(m.nav_photos())
 
     expect(screen.getByRole('link', { name: m.nav_users() })).toBeTruthy()
-    expect(screen.getByRole('link', { name: m.nav_settings() })).toBeTruthy()
+    expect(screen.getByRole('link', { name: m.nav_backups() })).toBeTruthy()
   })
 
   it('sends others away from administration', async () => {
@@ -125,6 +125,17 @@ describe('app shell', () => {
 
     expect(await heading(m.nav_users())).toBeTruthy()
     expect(router.state.location.pathname).toBe('/admin/users')
+  })
+
+  it('sends a bookmark of the former settings page to the backups', async () => {
+    signedIn(admin, {
+      'GET /api/admin/settings': () => json(200, { snapshotsEnabled: true, trashDays: 30 }),
+      'GET /api/admin/snapshots': () => json(200, []),
+    })
+    const { router } = renderApp('/admin/settings')
+
+    expect(await heading(m.nav_backups())).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/admin/backups')
   })
 
   it('shows the error page when the user cannot be loaded', async () => {

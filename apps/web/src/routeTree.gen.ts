@@ -24,8 +24,12 @@ import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as STokenRouteImport } from './routes/s.$token'
 import { Route as AppPhotosIndexRouteImport } from './routes/_app/_photos/index'
 import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
+import { Route as AppAdminBackupsRouteImport } from './routes/_app/admin/backups'
 import { Route as AppAdminImmichRouteImport } from './routes/_app/admin/immich'
+import { Route as AppAdminIntegrityRouteImport } from './routes/_app/admin/integrity'
 import { Route as AppAdminSettingsRouteImport } from './routes/_app/admin/settings'
+import { Route as AppAdminSignInRouteImport } from './routes/_app/admin/sign-in'
+import { Route as AppAdminTrashRouteImport } from './routes/_app/admin/trash'
 import { Route as AppAdminUsersRouteImport } from './routes/_app/admin/users'
 import { Route as AppAlbumsIndexRouteImport } from './routes/_app/albums/index'
 import { Route as AppAlbumsAlbumIdRouteImport } from './routes/_app/albums/$albumId'
@@ -113,14 +117,34 @@ const AppAdminIndexRoute = AppAdminIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppAdminRoute,
 } as any)
+const AppAdminBackupsRoute = AppAdminBackupsRouteImport.update({
+  id: '/backups',
+  path: '/backups',
+  getParentRoute: () => AppAdminRoute,
+} as any)
 const AppAdminImmichRoute = AppAdminImmichRouteImport.update({
   id: '/immich',
   path: '/immich',
   getParentRoute: () => AppAdminRoute,
 } as any)
+const AppAdminIntegrityRoute = AppAdminIntegrityRouteImport.update({
+  id: '/integrity',
+  path: '/integrity',
+  getParentRoute: () => AppAdminRoute,
+} as any)
 const AppAdminSettingsRoute = AppAdminSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminSignInRoute = AppAdminSignInRouteImport.update({
+  id: '/sign-in',
+  path: '/sign-in',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminTrashRoute = AppAdminTrashRouteImport.update({
+  id: '/trash',
+  path: '/trash',
   getParentRoute: () => AppAdminRoute,
 } as any)
 const AppAdminUsersRoute = AppAdminUsersRouteImport.update({
@@ -202,8 +226,12 @@ export interface FileRoutesByFullPath {
   '/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
   '/s/$token': typeof STokenRouteWithChildren
+  '/admin/backups': typeof AppAdminBackupsRoute
   '/admin/immich': typeof AppAdminImmichRoute
+  '/admin/integrity': typeof AppAdminIntegrityRoute
   '/admin/settings': typeof AppAdminSettingsRoute
+  '/admin/sign-in': typeof AppAdminSignInRoute
+  '/admin/trash': typeof AppAdminTrashRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
   '/archive/$assetId': typeof AppArchiveAssetIdRoute
@@ -229,8 +257,12 @@ export interface FileRoutesByTo {
   '/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
   '/s/$token': typeof STokenRouteWithChildren
+  '/admin/backups': typeof AppAdminBackupsRoute
   '/admin/immich': typeof AppAdminImmichRoute
+  '/admin/integrity': typeof AppAdminIntegrityRoute
   '/admin/settings': typeof AppAdminSettingsRoute
+  '/admin/sign-in': typeof AppAdminSignInRoute
+  '/admin/trash': typeof AppAdminTrashRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
   '/archive/$assetId': typeof AppArchiveAssetIdRoute
@@ -261,8 +293,12 @@ export interface FileRoutesById {
   '/_app/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
   '/s/$token': typeof STokenRouteWithChildren
+  '/_app/admin/backups': typeof AppAdminBackupsRoute
   '/_app/admin/immich': typeof AppAdminImmichRoute
+  '/_app/admin/integrity': typeof AppAdminIntegrityRoute
   '/_app/admin/settings': typeof AppAdminSettingsRoute
+  '/_app/admin/sign-in': typeof AppAdminSignInRoute
+  '/_app/admin/trash': typeof AppAdminTrashRoute
   '/_app/admin/users': typeof AppAdminUsersRoute
   '/_app/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
   '/_app/archive/$assetId': typeof AppArchiveAssetIdRoute
@@ -294,8 +330,12 @@ export interface FileRouteTypes {
     | '/trash'
     | '/invite/$token'
     | '/s/$token'
+    | '/admin/backups'
     | '/admin/immich'
+    | '/admin/integrity'
     | '/admin/settings'
+    | '/admin/sign-in'
+    | '/admin/trash'
     | '/admin/users'
     | '/albums/$albumId'
     | '/archive/$assetId'
@@ -321,8 +361,12 @@ export interface FileRouteTypes {
     | '/trash'
     | '/invite/$token'
     | '/s/$token'
+    | '/admin/backups'
     | '/admin/immich'
+    | '/admin/integrity'
     | '/admin/settings'
+    | '/admin/sign-in'
+    | '/admin/trash'
     | '/admin/users'
     | '/albums/$albumId'
     | '/archive/$assetId'
@@ -352,8 +396,12 @@ export interface FileRouteTypes {
     | '/_app/trash'
     | '/invite/$token'
     | '/s/$token'
+    | '/_app/admin/backups'
     | '/_app/admin/immich'
+    | '/_app/admin/integrity'
     | '/_app/admin/settings'
+    | '/_app/admin/sign-in'
+    | '/_app/admin/trash'
     | '/_app/admin/users'
     | '/_app/albums/$albumId'
     | '/_app/archive/$assetId'
@@ -487,6 +535,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminIndexRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/_app/admin/backups': {
+      id: '/_app/admin/backups'
+      path: '/backups'
+      fullPath: '/admin/backups'
+      preLoaderRoute: typeof AppAdminBackupsRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
     '/_app/admin/immich': {
       id: '/_app/admin/immich'
       path: '/immich'
@@ -494,11 +549,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminImmichRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/_app/admin/integrity': {
+      id: '/_app/admin/integrity'
+      path: '/integrity'
+      fullPath: '/admin/integrity'
+      preLoaderRoute: typeof AppAdminIntegrityRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
     '/_app/admin/settings': {
       id: '/_app/admin/settings'
       path: '/settings'
       fullPath: '/admin/settings'
       preLoaderRoute: typeof AppAdminSettingsRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/sign-in': {
+      id: '/_app/admin/sign-in'
+      path: '/sign-in'
+      fullPath: '/admin/sign-in'
+      preLoaderRoute: typeof AppAdminSignInRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/trash': {
+      id: '/_app/admin/trash'
+      path: '/trash'
+      fullPath: '/admin/trash'
+      preLoaderRoute: typeof AppAdminTrashRouteImport
       parentRoute: typeof AppAdminRoute
     }
     '/_app/admin/users': {
@@ -610,15 +686,23 @@ const AppPhotosRouteWithChildren = AppPhotosRoute._addFileChildren(
 )
 
 interface AppAdminRouteChildren {
+  AppAdminBackupsRoute: typeof AppAdminBackupsRoute
   AppAdminImmichRoute: typeof AppAdminImmichRoute
+  AppAdminIntegrityRoute: typeof AppAdminIntegrityRoute
   AppAdminSettingsRoute: typeof AppAdminSettingsRoute
+  AppAdminSignInRoute: typeof AppAdminSignInRoute
+  AppAdminTrashRoute: typeof AppAdminTrashRoute
   AppAdminUsersRoute: typeof AppAdminUsersRoute
   AppAdminIndexRoute: typeof AppAdminIndexRoute
 }
 
 const AppAdminRouteChildren: AppAdminRouteChildren = {
+  AppAdminBackupsRoute: AppAdminBackupsRoute,
   AppAdminImmichRoute: AppAdminImmichRoute,
+  AppAdminIntegrityRoute: AppAdminIntegrityRoute,
   AppAdminSettingsRoute: AppAdminSettingsRoute,
+  AppAdminSignInRoute: AppAdminSignInRoute,
+  AppAdminTrashRoute: AppAdminTrashRoute,
   AppAdminUsersRoute: AppAdminUsersRoute,
   AppAdminIndexRoute: AppAdminIndexRoute,
 }
