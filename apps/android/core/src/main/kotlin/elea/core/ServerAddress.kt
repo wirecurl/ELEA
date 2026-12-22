@@ -1,8 +1,11 @@
 package elea.core
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.InetAddress
+import java.net.UnknownHostException
 
 /** What a typed server address turned out to be. */
 public sealed interface ServerAddress {
@@ -66,6 +69,26 @@ public val HttpUrl.isLocal: Boolean
         }
     }
 
+/**
+ * Whether connecting to the host means connecting to the local network, which Android asks the person about: its
+ * address is a private or link-local one, whatever the name. False when the name leads nowhere, and for this device.
+ */
+public suspend fun HttpUrl.isOnLocalNetwork(
+    resolve: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).asList() },
+): Boolean =
+    withContext(Dispatchers.IO) {
+        val addresses =
+            try {
+                resolve(host)
+            } catch (_: UnknownHostException) {
+                // Resolving a name of the local network may itself need the permission.
+                return@withContext isLocal
+            }
+        addresses.any { it.isSiteLocalAddress || it.isLinkLocalAddress || it.isUniqueLocal }
+    }
+
+private val InetAddress.isUniqueLocal get() = address.size == 16 && address.first().toInt() and 0xFE == 0xFC
+
 private val LOCAL_SUFFIXES = listOf(".localhost", ".local", ".lan", ".home.arpa")
 
 private fun isLocalIpv4(octets: List<Int>): Boolean {
@@ -80,8 +103,7 @@ private fun isLocalIpv4(octets: List<Int>): Boolean {
 private fun isLocalIpv6(host: String): Boolean {
     // The host is a checked literal, so nothing is looked up.
     val address = InetAddress.getByName(host)
-    val uniqueLocal = address.address.first().toInt() and 0xFE == 0xFC
-    return address.isLoopbackAddress || address.isLinkLocalAddress || uniqueLocal
+    return address.isLoopbackAddress || address.isLinkLocalAddress || address.isUniqueLocal
 }
 
 private fun String.ipv4Octets(): List<Int>? {

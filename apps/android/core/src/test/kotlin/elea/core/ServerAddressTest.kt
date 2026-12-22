@@ -1,8 +1,14 @@
 package elea.core
 
 import elea.core.ServerAddress.Reason
+import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.InetAddress
+import java.net.UnknownHostException
 
 class ServerAddressTest {
     private fun url(input: String): String =
@@ -91,5 +97,22 @@ class ServerAddressTest {
             "https://:x@example.com",
         )
         assertRefused(Reason.QUERY_OR_FRAGMENT, "https://example.com/?a=b", "https://example.com/#top", "example.com?")
+    }
+
+    @Test
+    fun `knows the local network by the address a name leads to`() {
+        fun local(
+            url: String,
+            vararg addresses: String,
+        ) = runBlocking { url.toHttpUrl().isOnLocalNetwork { addresses.map(InetAddress::getByName) } }
+
+        assertTrue(local("https://photos.example.com", "2001:db8::1", "192.168.1.5"))
+        assertTrue(local("https://photos.example.com", "fd00::1"))
+        assertTrue(local("https://photos.example.com", "fe80::1"))
+        assertFalse(local("https://photos.example.com", "203.0.113.1", "2001:db8::1"))
+        assertFalse(local("http://localhost", "127.0.0.1", "::1"))
+        val nowhere = { _: String -> throw UnknownHostException() }
+        assertTrue(runBlocking { "http://nas.local".toHttpUrl().isOnLocalNetwork(nowhere) })
+        assertFalse(runBlocking { "https://photos.example.com".toHttpUrl().isOnLocalNetwork(nowhere) })
     }
 }
