@@ -230,8 +230,10 @@ async fn send(sender: &Sender, bytes: Vec<u8>) -> Result<(), Stop> {
 
 /// Completes once `credential` is signed out or its user disabled.
 async fn signed_out(state: &AppState, credential: Credential) {
+    // Checking once after subscribing also catches a sign-out that came before this task ran, which the
+    // subscription alone never reports.
     let mut sign_outs = state.sign_outs();
-    while sign_outs.changed().await.is_ok() {
+    loop {
         let now = db::now();
         let live = state.store().read(move |conn| Ok::<_, Error>(credential.is_live(conn, now)?)).await;
         match live {
@@ -239,15 +241,34 @@ async fn signed_out(state: &AppState, credential: Credential) {
             Ok(false) => return,
             Err(error) => tracing::warn!(%error, "could not check whether a download may go on"),
         }
+        if sign_outs.changed().await.is_err() {
+            break;
+        }
     }
     std::future::pending::<()>().await;
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use uuid::Uuid;
 
-    use super::{DOWNLOADS_PER_USER, Downloads, LIFETIME, STREAMS_PER_USER};
+    use super::{DOWNLOADS_PER_USER, Downloads, LIFETIME, STREAMS_PER_USER, signed_out};
+    use crate::auth::Credential;
+    use crate::testing::TestApp;
+
+    #[tokio::test]
+    async fn a_stream_notices_a_sign_out_that_came_before_it_watched() {
+        let app = TestApp::new();
+        app.state().signed_out();
+
+        let watched =
+            tokio::time::timeout(Duration::from_secs(10), signed_out(app.state(), Credential::Session(Uuid::now_v7())))
+                .await;
+
+        assert!(watched.is_ok(), "the ended session stops the stream");
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_download_is_kept_for_its_user_until_it_runs_out() {
