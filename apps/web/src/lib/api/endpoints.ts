@@ -1,7 +1,14 @@
 import { queryOptions } from '@tanstack/react-query'
 
 import { request } from './client'
-import type { InvitationAccept, PasswordChange, SessionCreate, SettingsUpdate, UserUpdate } from './schema.gen'
+import type {
+  InvitationAccept,
+  InvitationCreate,
+  PasswordChange,
+  SessionCreate,
+  SettingsUpdate,
+  UserUpdate,
+} from './schema.gen'
 
 export const serverInfoQuery = queryOptions({
   queryKey: ['server'],
@@ -54,3 +61,13 @@ export const usersQuery = queryOptions({
 /** Disabling an account also signs out its sessions and devices. */
 export const updateUser = (id: string, body: UserUpdate) =>
   request('patch', '/api/admin/users/{id}', { params: { id }, body })
+
+export const invitationsQuery = queryOptions({
+  queryKey: ['admin', 'invitations'],
+  queryFn: ({ signal }) => request('get', '/api/admin/invitations', { signal }),
+})
+
+/** Answers with the link, which the server shows only this once. */
+export const createInvitation = (body: InvitationCreate) => request('post', '/api/admin/invitations', { body })
+
+export const withdrawInvitation = (id: string) => request('delete', '/api/admin/invitations/{id}', { params: { id } })

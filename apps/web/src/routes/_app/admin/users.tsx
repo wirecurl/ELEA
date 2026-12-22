@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 
+import { InvitationsSection } from '@/components/admin/invitations-section'
 import { UsersSection } from '@/components/admin/users-section'
 import { SectionPage } from '@/components/section'
 import { meQuery } from '@/lib/api/endpoints'
@@ -16,6 +17,7 @@ function Users() {
   return (
     <SectionPage>
       <UsersSection meId={me.id} />
+      <InvitationsSection />
     </SectionPage>
   )
 }
