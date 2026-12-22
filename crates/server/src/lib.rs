@@ -8,6 +8,7 @@ mod db;
 mod error;
 mod extract;
 mod state;
+mod storage;
 mod store;
 #[cfg(test)]
 mod testing;
@@ -18,6 +19,7 @@ pub use api::{openapi, router};
 pub use auth::password::Passwords;
 pub use config::{Config, PublicUrl};
 pub use state::AppState;
+pub use storage::{InvalidSha256, Placed, Sha256, StageError, StagedFile, Storage};
 pub use store::Store;
 
 /// The product's display name, kept in one place so a rename touches one line.

@@ -1,0 +1,397 @@
+//! Content-addressed storage of originals: `<data>/originals/<2 hex>/<2 hex>/<sha256>`.
+//!
+//! Bytes are staged in `<data>/tmp/`, hashed while they stream in, `fsync`ed and then renamed into place. The rename
+//! never replaces an existing file, so an original, once stored, is never overwritten or modified.
+
+use std::fmt;
+use std::fs::File;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+
+use sha2::{Digest, Sha256 as Hasher};
+use tempfile::{NamedTempFile, TempPath};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+
+const ORIGINALS: &str = "originals";
+const TMP: &str = "tmp";
+const CHUNK: usize = 256 * 1024;
+
+/// The SHA-256 of a file's bytes, shown and stored as lower-case hex.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Sha256([u8; 32]);
+
+impl Sha256 {
+    #[cfg(test)]
+    #[must_use]
+    pub fn of(bytes: &[u8]) -> Self {
+        Self(Hasher::digest(bytes).into())
+    }
+}
+
+impl fmt::Display for Sha256 {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
+    }
+}
+
+impl fmt::Debug for Sha256 {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Sha256({self})")
+    }
+}
+
+/// Parsing accepts exactly 64 lower-case hex digits, the form the database stores.
+impl FromStr for Sha256 {
+    type Err = InvalidSha256;
+
+    fn from_str(text: &str) -> Result<Self, InvalidSha256> {
+        let digit = |byte: u8| match byte {
+            b'0'..=b'9' => Ok(byte - b'0'),
+            b'a'..=b'f' => Ok(byte - b'a' + 10),
+            _ => Err(InvalidSha256),
+        };
+        let (pairs, []) = text.as_bytes().as_chunks::<2>() else {
+            return Err(InvalidSha256);
+        };
+        if pairs.len() != 32 {
+            return Err(InvalidSha256);
+        }
+        let mut hash = [0; 32];
+        for (out, [high, low]) in hash.iter_mut().zip(pairs) {
+            *out = digit(*high)? << 4 | digit(*low)?;
+        }
+        Ok(Self(hash))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidSha256;
+
+impl fmt::Display for InvalidSha256 {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("not a lower-case hex SHA-256")
+    }
+}
+
+impl std::error::Error for InvalidSha256 {}
+
+/// Where originals are kept.
+#[derive(Debug, Clone)]
+pub struct Storage {
+    originals: PathBuf,
+    tmp: PathBuf,
+}
+
+/// Bytes written to a temporary file and hashed, not yet stored. Dropping it removes the file.
+#[derive(Debug)]
+pub struct StagedFile {
+    path: TempPath,
+    sha256: Sha256,
+    size: u64,
+}
+
+impl StagedFile {
+    /// The temporary file, for reading its metadata before it is stored.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    #[must_use]
+    pub fn sha256(&self) -> Sha256 {
+        self.sha256
+    }
+
+    #[must_use]
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+}
+
+/// A stored original.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placed {
+    pub sha256: Sha256,
+    pub size: u64,
+    /// The file was new; otherwise the same bytes were stored already and the staged copy was discarded.
+    pub created: bool,
+}
+
+/// Why staging failed. The temporary file is gone in every case.
+#[derive(Debug)]
+pub enum StageError {
+    /// The input is longer than the limit.
+    TooLarge { limit: u64 },
+    /// Reading the input or writing the file failed.
+    Io(io::Error),
+}
+
+impl fmt::Display for StageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooLarge { limit } => write!(f, "the file is larger than {limit} bytes"),
+            Self::Io(error) => write!(f, "staging the file failed: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for StageError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::TooLarge { .. } => None,
+            Self::Io(error) => Some(error),
+        }
+    }
+}
+
+impl From<io::Error> for StageError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl Storage {
+    /// Opens the storage below `data_dir`, creating its directories, and removes temporary files a crash left
+    /// behind. Blocks; call it at start-up, before anything is staged.
+    pub fn open(data_dir: &Path) -> io::Result<Self> {
+        let originals = data_dir.join(ORIGINALS);
+        let tmp = data_dir.join(TMP);
+        std::fs::create_dir_all(&originals)?;
+        std::fs::create_dir_all(&tmp)?;
+        for entry in std::fs::read_dir(&tmp)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                std::fs::remove_dir_all(entry.path())?;
+            } else {
+                std::fs::remove_file(entry.path())?;
+            }
+        }
+        Ok(Self { originals, tmp })
+    }
+
+    /// Where the original with this hash is (or would be) stored.
+    #[must_use]
+    pub fn original_path(&self, sha256: Sha256) -> PathBuf {
+        let hex = sha256.to_string();
+        self.originals.join(&hex[..2]).join(&hex[2..4]).join(hex)
+    }
+
+    /// Writes `input` to a temporary file, hashing it on the way, and `fsync`s it. Input longer than `limit` bytes
+    /// is rejected as soon as the limit is passed.
+    pub async fn stage(&self, mut input: impl AsyncRead + Unpin, limit: u64) -> Result<StagedFile, StageError> {
+        let tmp = self.tmp.clone();
+        let (file, path) = tokio::task::spawn_blocking(move || NamedTempFile::new_in(tmp))
+            .await
+            .map_err(io::Error::other)??
+            .into_parts();
+        let mut file = tokio::fs::File::from_std(file);
+        let mut hasher = Hasher::new();
+        let mut size: u64 = 0;
+        let mut buffer = vec![0; CHUNK];
+        loop {
+            let read = input.read(&mut buffer).await?;
+            if read == 0 {
+                break;
+            }
+            size += u64::try_from(read).map_err(io::Error::other)?;
+            if size > limit {
+                return Err(StageError::TooLarge { limit });
+            }
+            hasher.update(&buffer[..read]);
+            file.write_all(&buffer[..read]).await?;
+        }
+        file.flush().await?;
+        file.sync_all().await?;
+        Ok(StagedFile { path, sha256: Sha256(hasher.finalize().into()), size })
+    }
+
+    /// Moves a staged file into place, unless the same bytes are stored already; then the staged file is removed.
+    pub async fn place(&self, staged: StagedFile) -> io::Result<Placed> {
+        let destination = self.original_path(staged.sha256);
+        let originals = self.originals.clone();
+        tokio::task::spawn_blocking(move || place(&originals, staged, &destination)).await.map_err(io::Error::other)?
+    }
+}
+
+fn place(originals: &Path, staged: StagedFile, destination: &Path) -> io::Result<Placed> {
+    let StagedFile { path, sha256, size } = staged;
+    let placed = |created| Placed { sha256, size, created };
+    // Both parents are derived from the hash, so they exist exactly when a sibling was stored before.
+    let Some(parent) = destination.parent() else {
+        return Err(io::Error::other("an original's path has no parent"));
+    };
+    let new_dirs = !parent.is_dir();
+    std::fs::create_dir_all(parent)?;
+    if destination.exists() {
+        return Ok(placed(false));
+    }
+    match path.persist_noclobber(destination) {
+        Ok(()) => {}
+        // Another upload of the same bytes was faster; its file is identical.
+        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => return Ok(placed(false)),
+        Err(error) => return Err(error.error),
+    }
+    sync_dir(parent)?;
+    if new_dirs {
+        if let Some(grandparent) = parent.parent() {
+            sync_dir(grandparent)?;
+        }
+        sync_dir(originals)?;
+    }
+    Ok(placed(true))
+}
+
+/// Makes a directory's entries durable, so a renamed file survives a power loss.
+fn sync_dir(dir: &Path) -> io::Result<()> {
+    File::open(dir)?.sync_all()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    use tokio::io::{AsyncRead, ReadBuf};
+
+    use super::{Sha256, StageError, Storage};
+
+    fn storage() -> (tempfile::TempDir, Storage) {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let storage = Storage::open(dir.path()).expect("open the storage");
+        (dir, storage)
+    }
+
+    fn tmp_entries(dir: &tempfile::TempDir) -> usize {
+        std::fs::read_dir(dir.path().join("tmp")).expect("tmp").count()
+    }
+
+    /// Yields `data`, then fails.
+    struct Failing<'a>(&'a [u8]);
+
+    impl AsyncRead for Failing<'_> {
+        fn poll_read(mut self: Pin<&mut Self>, _: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+            if self.0.is_empty() {
+                return Poll::Ready(Err(io::Error::new(io::ErrorKind::ConnectionReset, "client went away")));
+            }
+            let data = self.0;
+            buf.put_slice(data);
+            self.0 = &[];
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    #[test]
+    fn hashes_print_and_parse_as_lower_case_hex() {
+        let hash = Sha256::of(b"abc");
+        let hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+        assert_eq!(hash.to_string(), hex);
+        assert_eq!(hex.parse(), Ok(hash));
+        assert!(hex.to_uppercase().parse::<Sha256>().is_err());
+        assert!(hex[..62].parse::<Sha256>().is_err());
+        assert!(format!("{hex}00").parse::<Sha256>().is_err());
+        assert!(format!("{}g", &hex[..63]).parse::<Sha256>().is_err());
+    }
+
+    #[tokio::test]
+    async fn stages_hashes_and_places_by_content() {
+        let (dir, storage) = storage();
+        let data = vec![7_u8; 600 * 1024];
+
+        let staged = storage.stage(data.as_slice(), 1024 * 1024).await.expect("stage");
+        assert_eq!((staged.sha256(), staged.size()), (Sha256::of(&data), 600 * 1024));
+        assert_eq!(std::fs::read(staged.path()).expect("staged bytes"), data);
+        let placed = storage.place(staged).await.expect("place");
+
+        assert!(placed.created);
+        let hex = Sha256::of(&data).to_string();
+        let path = dir.path().join("originals").join(&hex[..2]).join(&hex[2..4]).join(&hex);
+        assert_eq!(storage.original_path(placed.sha256), path);
+        assert_eq!(std::fs::read(path).expect("original"), data);
+        assert_eq!(tmp_entries(&dir), 0);
+    }
+
+    #[tokio::test]
+    async fn keeps_the_stored_file_when_the_same_bytes_arrive_again() {
+        let (dir, storage) = storage();
+        let first = storage.place(storage.stage(&b"same"[..], 10).await.expect("stage")).await.expect("place");
+        let path = storage.original_path(first.sha256);
+        let modified = std::fs::metadata(&path).expect("metadata").modified().expect("mtime");
+
+        let second = storage.place(storage.stage(&b"same"[..], 10).await.expect("stage")).await.expect("place");
+
+        assert!(first.created);
+        assert!(!second.created);
+        assert_eq!(second.sha256, first.sha256);
+        assert_eq!(std::fs::metadata(&path).expect("metadata").modified().expect("mtime"), modified);
+        assert_eq!(tmp_entries(&dir), 0);
+    }
+
+    #[tokio::test]
+    async fn never_replaces_an_existing_original() {
+        let (dir, storage) = storage();
+        let staged = storage.stage(&b"bytes"[..], 10).await.expect("stage");
+        let path = storage.original_path(staged.sha256());
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("directories");
+        std::fs::write(&path, b"already here").expect("existing file");
+
+        let placed = storage.place(staged).await.expect("place");
+
+        assert!(!placed.created);
+        assert_eq!(std::fs::read(&path).expect("original"), b"already here");
+        assert_eq!(tmp_entries(&dir), 0);
+    }
+
+    #[tokio::test]
+    async fn concurrent_uploads_of_the_same_bytes_store_one_file() {
+        let (dir, storage) = storage();
+        let data = vec![1_u8; 64 * 1024];
+        let first = storage.stage(data.as_slice(), u64::MAX).await.expect("stage");
+        let second = storage.stage(data.as_slice(), u64::MAX).await.expect("stage");
+
+        let (a, b) = tokio::join!(storage.place(first), storage.place(second));
+
+        let (a, b) = (a.expect("place"), b.expect("place"));
+        assert!(a.created != b.created, "exactly one stores the file");
+        assert_eq!(std::fs::read(storage.original_path(a.sha256)).expect("original"), data);
+        assert_eq!(tmp_entries(&dir), 0);
+    }
+
+    #[tokio::test]
+    async fn rejects_input_over_the_limit_and_leaves_no_file() {
+        let (dir, storage) = storage();
+
+        let exact = storage.stage(&[0_u8; 10][..], 10).await;
+        assert!(exact.is_ok(), "exactly the limit is allowed");
+        drop(exact);
+        let over = storage.stage(&[0_u8; 11][..], 10).await;
+
+        assert!(matches!(over, Err(StageError::TooLarge { limit: 10 })));
+        assert_eq!(tmp_entries(&dir), 0);
+    }
+
+    #[tokio::test]
+    async fn a_failing_stream_leaves_no_file() {
+        let (dir, storage) = storage();
+
+        let result = storage.stage(Failing(b"partial"), 100).await;
+
+        assert!(matches!(result, Err(StageError::Io(error)) if error.kind() == io::ErrorKind::ConnectionReset));
+        assert_eq!(tmp_entries(&dir), 0);
+        assert_eq!(std::fs::read_dir(dir.path().join("originals")).expect("originals").count(), 0);
+    }
+
+    #[tokio::test]
+    async fn opening_removes_what_a_crash_left_in_tmp() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        std::fs::create_dir_all(dir.path().join("tmp/work")).expect("leftover directory");
+        std::fs::write(dir.path().join("tmp/.tmpabc"), b"half an upload").expect("leftover file");
+        std::fs::write(dir.path().join("tmp/work/x"), b"x").expect("leftover nested file");
+
+        Storage::open(dir.path()).expect("open");
+
+        assert_eq!(tmp_entries(&dir), 0);
+    }
+}
