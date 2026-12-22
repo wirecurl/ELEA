@@ -58,11 +58,13 @@ private val SyncStatus.trouble: Trouble?
             null -> null
         }
 
-/** Tells over the photos what keeps them from being up to date, or how far the first sync is. */
+/**
+ * Tells over the photos what keeps them from being up to date, or how far the first sync is with [size] of them there.
+ */
 @Composable
 internal fun StatusPill(
     status: SyncStatus,
-    size: Int,
+    size: Int?,
     labels: Labels,
     modifier: Modifier = Modifier,
 ) {
@@ -75,7 +77,7 @@ internal fun StatusPill(
             }
 
             !status.complete -> {
-                listOf(stringResource(R.string.sync_first), labels.number(size))
+                listOfNotNull(stringResource(R.string.sync_first), size?.let(labels::number))
             }
 
             else -> {
@@ -169,7 +171,7 @@ fun StoreTrouble() =
 
 /** A few words in the middle of a page; without an [icon] something is still going on. */
 @Composable
-private fun Statement(
+internal fun Statement(
     @DrawableRes icon: Int?,
     @StringRes title: Int,
     @StringRes text: Int,

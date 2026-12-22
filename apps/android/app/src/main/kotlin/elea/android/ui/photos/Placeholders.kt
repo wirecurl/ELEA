@@ -4,6 +4,10 @@ import android.graphics.Bitmap
 import android.util.LruCache
 import elea.store.Timeline
 
+/** The blurred image that a thumbhash stands for; null for a damaged one. */
+internal fun placeholder(thumbhash: ByteArray): Bitmap? =
+    decodeThumbhash(thumbhash)?.let { Bitmap.createBitmap(it.argb, it.width, it.height, Bitmap.Config.ARGB_8888) }
+
 /** Placeholders decoded as they are drawn: a few microseconds each, so that no frame ever shows an empty tile. */
 internal class Placeholders {
     private class Entry(
@@ -20,8 +24,7 @@ internal class Placeholders {
         val key = timeline.key(index)
         val version = timeline.version(index)
         entries[key]?.let { if (it.version == version) return it.image }
-        val pixels = timeline.thumbhash(index)?.let(::decodeThumbhash)
-        val image = pixels?.let { Bitmap.createBitmap(it.argb, it.width, it.height, Bitmap.Config.ARGB_8888) }
+        val image = timeline.thumbhash(index)?.let(::placeholder)
         entries.put(key, Entry(version, image))
         return image
     }

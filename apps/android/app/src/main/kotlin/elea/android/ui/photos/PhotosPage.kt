@@ -11,6 +11,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -150,14 +151,15 @@ fun PhotosTab(
     PhotosPage(photos, stringResource(R.string.photos), state)
 }
 
-/** The favourites, the archive or the trash. */
+/** The favourites, the archive, the trash or an album. */
 @Composable
 fun CollectionPage(
     library: Library,
     view: TimelineView,
     title: String,
     onBack: () -> Unit,
-) = PhotosPage(rememberPhotos(library, view), title, rememberPhotosState(), onBack)
+    actions: @Composable RowScope.() -> Unit = {},
+) = PhotosPage(rememberPhotos(library, view), title, rememberPhotosState(), onBack, actions)
 
 /** Photos and videos month by month from edge to edge, and the one that is open above everything. */
 @Composable
@@ -166,6 +168,7 @@ private fun PhotosPage(
     title: String,
     state: PhotosState,
     onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
 ) {
     val (library, view) = photos.library to photos.view
     val grid = state.grid
@@ -193,6 +196,7 @@ private fun PhotosPage(
             // A screen reader must not wander through what the viewer covers.
             if (state.views) Modifier.clearAndSetSemantics {} else Modifier,
             onBack,
+            actions = actions,
             inView = rememberMonthsInView(grid, labels),
         ) { covered ->
             Timeline(photos, state, status, labels, covered.withRoomForBar()) { key ->
@@ -323,7 +327,7 @@ private fun Timeline(
 }
 
 @Composable
-private fun Refreshing(
+internal fun Refreshing(
     library: Library,
     contentPadding: PaddingValues,
     content: @Composable () -> Unit,

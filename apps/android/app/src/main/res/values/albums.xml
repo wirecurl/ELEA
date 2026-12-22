@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="albums_empty_title">No albums yet</string>
+    <string name="albums_empty_text">Albums you create will appear here.</string>
     <string name="album_new">New album</string>
+    <string name="album_create">Create</string>
+    <string name="album_rename">Rename</string>
+    <string name="album_rename_title">Rename album</string>
+    <string name="album_delete">Delete album</string>
+    <string name="album_delete_title">Delete “%1$s”?</string>
+    <string name="album_delete_text">The album is removed for good. Its photos and videos stay in the library.</string>
+    <string name="album_actions">Album actions</string>
+    <string name="album_not_found_title">Album not found</string>
+    <string name="album_not_found_text">It may have been deleted.</string>
     <string name="album_empty_title">This album is empty</string>
     <string name="album_empty_text">Select photos in the library and add them to this album.</string>
     <string name="album_add_title">Add to album</string>

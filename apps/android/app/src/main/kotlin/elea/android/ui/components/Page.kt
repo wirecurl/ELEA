@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -65,6 +66,12 @@ fun LazyListState.pageScroll() =
         // The first visible item is no measure: an item counts as gone while it still shows under the title.
         val first = layoutInfo.visibleItemsInfo.firstOrNull()
         if (first == null || first.index == 0) -(first?.offset ?: 0) else Int.MAX_VALUE
+    }
+
+fun LazyGridState.pageScroll() =
+    PageScroll {
+        val first = layoutInfo.visibleItemsInfo.firstOrNull()
+        if (first == null || first.index == 0) -(first?.offset?.y ?: 0) else Int.MAX_VALUE
     }
 
 /** What the floating tab bar covers at the bottom of the window. */

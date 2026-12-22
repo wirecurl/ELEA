@@ -21,15 +21,16 @@ private val decoding = Dispatchers.Default.limitedParallelism(4)
 /** Smaller images are drawn faster, and in greater numbers than the graphics chip likes to have open. */
 private const val HARDWARE_FROM = 128
 
-/** Thumbnails of the library's assets, as bitmaps. */
+/** Thumbnails of the library's assets, as bitmaps, up to [most] bytes of them or what suits the phone. */
 internal fun thumbnails(
     context: Context,
     library: Library,
     scope: CoroutineScope,
+    most: Long = 256L shl 20,
 ): ImageLoader<Bitmap> {
     val memory = ActivityManager.MemoryInfo()
     context.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
-    val limit = (memory.totalMem / 32).coerceIn(64L shl 20, 256L shl 20)
+    val limit = (memory.totalMem / 32).coerceIn(64L shl 20, most)
     return ImageLoader(scope, ThumbnailSource(library), limit) { it.allocationByteCount }
 }
 

@@ -33,6 +33,11 @@ data object TrashRoute : Route
 data object PlacesRoute : Route
 
 @Serializable
+data class AlbumRoute(
+    val id: String,
+) : Route
+
+@Serializable
 data object SettingsRoute : Route
 
 @Serializable

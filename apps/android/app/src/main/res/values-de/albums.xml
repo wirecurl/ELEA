@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="albums_empty_title">Noch keine Alben</string>
+    <string name="albums_empty_text">Alben, die du anlegst, erscheinen hier.</string>
     <string name="album_new">Neues Album</string>
+    <string name="album_create">Erstellen</string>
+    <string name="album_rename">Umbenennen</string>
+    <string name="album_rename_title">Album umbenennen</string>
+    <string name="album_delete">Album löschen</string>
+    <string name="album_delete_title">„%1$s“ löschen?</string>
+    <string name="album_delete_text">Das Album wird endgültig entfernt. Seine Fotos und Videos bleiben in der Mediathek.</string>
+    <string name="album_actions">Albumaktionen</string>
+    <string name="album_not_found_title">Album nicht gefunden</string>
+    <string name="album_not_found_text">Es wurde vielleicht gelöscht.</string>
     <string name="album_empty_title">Dieses Album ist leer</string>
     <string name="album_empty_text">Wähle Fotos in der Mediathek aus und füge sie diesem Album hinzu.</string>
     <string name="album_add_title">Zu Album hinzufügen</string>

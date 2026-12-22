@@ -35,6 +35,9 @@ import androidx.navigation.toRoute
 import elea.android.EleaApp
 import elea.android.R
 import elea.android.session.rememberLocalNetworkAccess
+import elea.android.ui.albums.AlbumPage
+import elea.android.ui.albums.AlbumsPage
+import elea.android.ui.albums.rememberAlbums
 import elea.android.ui.backup.BackupFailedPage
 import elea.android.ui.backup.BackupFoldersPage
 import elea.android.ui.backup.BackupPage
@@ -144,8 +147,9 @@ private fun SignedInApp(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { library.follow(networks(app)) }
     }
 
-    // Here, so that the photos stay in memory while another tab is open.
+    // Here, so that they stay in memory while another tab is open.
     val photos = rememberPhotos(library, TimelineView.LIBRARY)
+    val albums = rememberAlbums(library)
     var covered by remember { mutableStateOf(false) }
 
     // The bar floats over the pages and takes no room from them, so nothing moves when it comes or goes.
@@ -155,7 +159,8 @@ private fun SignedInApp(
         CompositionLocalProvider(LocalTabBarHeight provides barHeight) {
             PageHost(controller, PhotosRoute, Tab.entries.map { it.route::class }) {
                 composable<PhotosRoute> { PhotosTab(photos, nav, onCover = { covered = it }) }
-                composable<AlbumsRoute> { ComingPage(R.string.albums, R.drawable.lucide_square_library) }
+                composable<AlbumsRoute> { AlbumsPage(albums, nav) }
+                composable<AlbumRoute> { AlbumPage(albums, it.toRoute<AlbumRoute>().id, nav) }
                 composable<SearchRoute> { ComingPage(R.string.search, R.drawable.lucide_search) }
                 composable<LibraryRoute> { LibraryPage(account, nav) }
                 composable<FavouritesRoute> {
