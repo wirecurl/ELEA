@@ -42,7 +42,7 @@ export interface TilePick {
 }
 
 /** Where a tile opens its asset: the viewer over a timeline view or over an album. */
-export type TileOpen = { view: TimelineView; search: PhotosSearch } | { albumId: string }
+export type TileOpen = { view: TimelineView; search: PhotosSearch } | { albumId: string } | { linkToken: string }
 
 export function Tile({
   asset,
@@ -132,6 +132,15 @@ export function Tile({
         <Link
           to="/albums/$albumId/$assetId"
           params={{ albumId: open.albumId, assetId: asset.id }}
+          state={{ fromTimeline: true }}
+          {...shared}
+        >
+          {content}
+        </Link>
+      ) : open && 'linkToken' in open ? (
+        <Link
+          to="/s/$token/$assetId"
+          params={{ token: open.linkToken, assetId: asset.id }}
           state={{ fromTimeline: true }}
           {...shared}
         >

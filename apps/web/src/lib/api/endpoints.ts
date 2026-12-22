@@ -272,6 +272,44 @@ export const albumAssetsQuery = (id: string) =>
     getNextPageParam: nextOffset,
   })
 
+const linkAssetPath = (token: string, id: string) =>
+  `/api/public/links/${encodeURIComponent(token)}/assets/${encodeURIComponent(id)}`
+
+/** The album behind a link, for a visitor without an account. */
+export const linkAlbumQuery = (token: string) =>
+  queryOptions({
+    queryKey: ['link', token],
+    queryFn: ({ signal }) => request('get', '/api/public/links/{token}', { params: { token }, signal }),
+  })
+
+/** The assets of the album behind a link, in the album's order. */
+export const linkAssetsQuery = (token: string) =>
+  infiniteQueryOptions({
+    queryKey: ['link', token, 'assets'],
+    queryFn: ({ pageParam, signal }) =>
+      request('get', '/api/public/links/{token}/assets', {
+        params: { token },
+        query: { offset: pageParam, limit: PAGE_SIZE },
+        signal,
+      }),
+    initialPageParam: 0,
+    getNextPageParam: nextOffset,
+  })
+
+/** Checks a link's password; the browser then holds a cookie that opens the link for a while. */
+export const unlockLink = (token: string, password: string) =>
+  request('post', '/api/public/links/{token}/unlock', { params: { token }, body: { password } })
+
+/** Where the images and videos of a link's assets come from. */
+export const linkMediaUrls = (token: string) => ({
+  thumbnail: (id: string) => `${linkAssetPath(token, id)}/thumbnail`,
+  preview: (id: string) => `${linkAssetPath(token, id)}/preview`,
+  video: (id: string, codecs: readonly string[]) => `${linkAssetPath(token, id)}/video?codecs=${codecs.join(',')}`,
+})
+
+/** The original of a link's asset, as a download; only when the link allows downloads. */
+export const linkOriginalUrl = (token: string, id: string) => `${linkAssetPath(token, id)}/original`
+
 /** The trash of the user's libraries, most recently trashed first. */
 export const trashQuery = infiniteQueryOptions({
   queryKey: ['trash'],

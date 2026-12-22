@@ -12,7 +12,7 @@ export function AuthLayout({
 }: {
   title: string
   description?: ReactNode
-  children: ReactNode
+  children?: ReactNode
 }) {
   useDocumentTitle(title)
   return (

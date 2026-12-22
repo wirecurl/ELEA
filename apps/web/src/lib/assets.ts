@@ -1,4 +1,5 @@
-import type { AssetSummary, TimelineAsset } from '@/lib/api/schema.gen'
+import type { AssetSummary, PublicAsset, TimelineAsset } from '@/lib/api/schema.gen'
+import type { GridAsset } from '@/lib/timeline/layout'
 
 /** An asset of a list, such as an album or the trash, as a grid tile shows it: on its own, never as a stack. */
 export function tileOf(asset: AssetSummary): TimelineAsset {
@@ -14,5 +15,20 @@ export function tileOf(asset: AssetSummary): TimelineAsset {
     durationMs: asset.durationMs,
     favourite: asset.favourite,
     raw: asset.resources.some((resource) => resource.cameraRaw),
+  }
+}
+
+/** An asset seen through an album link, as a grid tile shows it. */
+export function linkTileOf(asset: PublicAsset): GridAsset {
+  const { width, height } = asset
+  return {
+    id: asset.id,
+    kind: asset.kind,
+    aspectRatio: width && height ? width / height : 1,
+    thumbhash: asset.thumbhash,
+    capture: asset.capturedLocal ? { local: asset.capturedLocal } : null,
+    durationMs: asset.durationMs,
+    favourite: false,
+    raw: false,
   }
 }

@@ -20,6 +20,7 @@ import { Route as AppDuplicatesRouteImport } from './routes/_app/duplicates'
 import { Route as AppFavouritesRouteImport } from './routes/_app/favourites'
 import { Route as AppTrashRouteImport } from './routes/_app/trash'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
+import { Route as STokenRouteImport } from './routes/s.$token'
 import { Route as AppPhotosIndexRouteImport } from './routes/_app/_photos/index'
 import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
 import { Route as AppAdminImmichRouteImport } from './routes/_app/admin/immich'
@@ -31,6 +32,7 @@ import { Route as AppArchiveIndexRouteImport } from './routes/_app/archive/index
 import { Route as AppArchiveAssetIdRouteImport } from './routes/_app/archive/$assetId'
 import { Route as AppFavouritesIndexRouteImport } from './routes/_app/favourites/index'
 import { Route as AppFavouritesAssetIdRouteImport } from './routes/_app/favourites/$assetId'
+import { Route as STokenAssetIdRouteImport } from './routes/s.$token.$assetId'
 import { Route as AppPhotosPhotosAssetIdRouteImport } from './routes/_app/_photos/photos.$assetId'
 import { Route as AppAlbumsAlbumIdAssetIdRouteImport } from './routes/_app/albums/$albumId/$assetId'
 
@@ -85,6 +87,11 @@ const AppTrashRoute = AppTrashRouteImport.update({
 const InviteTokenRoute = InviteTokenRouteImport.update({
   id: '/invite/$token',
   path: '/invite/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const STokenRoute = STokenRouteImport.update({
+  id: '/s/$token',
+  path: '/s/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppPhotosIndexRoute = AppPhotosIndexRouteImport.update({
@@ -142,6 +149,11 @@ const AppFavouritesAssetIdRoute = AppFavouritesAssetIdRouteImport.update({
   path: '/$assetId',
   getParentRoute: () => AppFavouritesRoute,
 } as any)
+const STokenAssetIdRoute = STokenAssetIdRouteImport.update({
+  id: '/$assetId',
+  path: '/$assetId',
+  getParentRoute: () => STokenRoute,
+} as any)
 const AppPhotosPhotosAssetIdRoute = AppPhotosPhotosAssetIdRouteImport.update({
   id: '/photos/$assetId',
   path: '/photos/$assetId',
@@ -164,12 +176,14 @@ export interface FileRoutesByFullPath {
   '/favourites': typeof AppFavouritesRouteWithChildren
   '/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/s/$token': typeof STokenRouteWithChildren
   '/admin/immich': typeof AppAdminImmichRoute
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
   '/archive/$assetId': typeof AppArchiveAssetIdRoute
   '/favourites/$assetId': typeof AppFavouritesAssetIdRoute
+  '/s/$token/$assetId': typeof STokenAssetIdRoute
   '/admin/': typeof AppAdminIndexRoute
   '/albums/': typeof AppAlbumsIndexRoute
   '/archive/': typeof AppArchiveIndexRoute
@@ -185,12 +199,14 @@ export interface FileRoutesByTo {
   '/duplicates': typeof AppDuplicatesRoute
   '/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/s/$token': typeof STokenRouteWithChildren
   '/admin/immich': typeof AppAdminImmichRoute
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
   '/archive/$assetId': typeof AppArchiveAssetIdRoute
   '/favourites/$assetId': typeof AppFavouritesAssetIdRoute
+  '/s/$token/$assetId': typeof STokenAssetIdRoute
   '/admin': typeof AppAdminIndexRoute
   '/albums': typeof AppAlbumsIndexRoute
   '/archive': typeof AppArchiveIndexRoute
@@ -211,12 +227,14 @@ export interface FileRoutesById {
   '/_app/favourites': typeof AppFavouritesRouteWithChildren
   '/_app/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/s/$token': typeof STokenRouteWithChildren
   '/_app/admin/immich': typeof AppAdminImmichRoute
   '/_app/admin/settings': typeof AppAdminSettingsRoute
   '/_app/admin/users': typeof AppAdminUsersRoute
   '/_app/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
   '/_app/archive/$assetId': typeof AppArchiveAssetIdRoute
   '/_app/favourites/$assetId': typeof AppFavouritesAssetIdRoute
+  '/s/$token/$assetId': typeof STokenAssetIdRoute
   '/_app/_photos/': typeof AppPhotosIndexRoute
   '/_app/admin/': typeof AppAdminIndexRoute
   '/_app/albums/': typeof AppAlbumsIndexRoute
@@ -238,12 +256,14 @@ export interface FileRouteTypes {
     | '/favourites'
     | '/trash'
     | '/invite/$token'
+    | '/s/$token'
     | '/admin/immich'
     | '/admin/settings'
     | '/admin/users'
     | '/albums/$albumId'
     | '/archive/$assetId'
     | '/favourites/$assetId'
+    | '/s/$token/$assetId'
     | '/admin/'
     | '/albums/'
     | '/archive/'
@@ -259,12 +279,14 @@ export interface FileRouteTypes {
     | '/duplicates'
     | '/trash'
     | '/invite/$token'
+    | '/s/$token'
     | '/admin/immich'
     | '/admin/settings'
     | '/admin/users'
     | '/albums/$albumId'
     | '/archive/$assetId'
     | '/favourites/$assetId'
+    | '/s/$token/$assetId'
     | '/admin'
     | '/albums'
     | '/archive'
@@ -284,12 +306,14 @@ export interface FileRouteTypes {
     | '/_app/favourites'
     | '/_app/trash'
     | '/invite/$token'
+    | '/s/$token'
     | '/_app/admin/immich'
     | '/_app/admin/settings'
     | '/_app/admin/users'
     | '/_app/albums/$albumId'
     | '/_app/archive/$assetId'
     | '/_app/favourites/$assetId'
+    | '/s/$token/$assetId'
     | '/_app/_photos/'
     | '/_app/admin/'
     | '/_app/albums/'
@@ -304,6 +328,7 @@ export interface RootRouteChildren {
   SetupRoute: typeof SetupRoute
   SignInRoute: typeof SignInRoute
   InviteTokenRoute: typeof InviteTokenRoute
+  STokenRoute: typeof STokenRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -385,6 +410,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InviteTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/s/$token': {
+      id: '/s/$token'
+      path: '/s/$token'
+      fullPath: '/s/$token'
+      preLoaderRoute: typeof STokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/_photos/': {
       id: '/_app/_photos/'
       path: '/'
@@ -461,6 +493,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/favourites/$assetId'
       preLoaderRoute: typeof AppFavouritesAssetIdRouteImport
       parentRoute: typeof AppFavouritesRoute
+    }
+    '/s/$token/$assetId': {
+      id: '/s/$token/$assetId'
+      path: '/$assetId'
+      fullPath: '/s/$token/$assetId'
+      preLoaderRoute: typeof STokenAssetIdRouteImport
+      parentRoute: typeof STokenRoute
     }
     '/_app/_photos/photos/$assetId': {
       id: '/_app/_photos/photos/$assetId'
@@ -576,11 +615,23 @@ const AppRouteChildren: AppRouteChildren = {
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
+interface STokenRouteChildren {
+  STokenAssetIdRoute: typeof STokenAssetIdRoute
+}
+
+const STokenRouteChildren: STokenRouteChildren = {
+  STokenAssetIdRoute: STokenAssetIdRoute,
+}
+
+const STokenRouteWithChildren =
+  STokenRoute._addFileChildren(STokenRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   SetupRoute: SetupRoute,
   SignInRoute: SignInRoute,
   InviteTokenRoute: InviteTokenRoute,
+  STokenRoute: STokenRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
