@@ -309,5 +309,6 @@
   "upload_cancel_all": "Cancel all",
   "upload_drop_title": "Drop to upload",
   "upload_drop_description": "Photos and videos go into your library, or the shared one if your rules say so.",
-  "upload_folders_skipped": "Folders aren't uploaded. Open the folder and drop its files instead."
+  "upload_folders_skipped": "Folders aren't uploaded. Open the folder and drop its files instead.",
+  "video_preparing": "Preparing video…"
 }

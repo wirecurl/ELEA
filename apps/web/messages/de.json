@@ -309,5 +309,6 @@
   "upload_cancel_all": "Alle abbrechen",
   "upload_drop_title": "Zum Hochladen loslassen",
   "upload_drop_description": "Fotos und Videos kommen in deine Mediathek, oder in die geteilte, wenn deine Regeln das sagen.",
-  "upload_folders_skipped": "Ordner werden nicht hochgeladen. Öffne den Ordner und zieh seine Dateien hierher."
+  "upload_folders_skipped": "Ordner werden nicht hochgeladen. Öffne den Ordner und zieh seine Dateien hierher.",
+  "video_preparing": "Video wird vorbereitet …"
 }

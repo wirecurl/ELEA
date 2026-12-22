@@ -118,6 +118,6 @@ export function apiErrorOf(url: string, status: number, body: unknown): ApiError
   return new ApiError(status, INVALID_RESPONSE, `${url}: HTTP ${status} without an error body`)
 }
 
-async function errorFrom(url: string, response: Response): Promise<ApiError> {
+export async function errorFrom(url: string, response: Response): Promise<ApiError> {
   return apiErrorOf(url, response.status, await response.json().catch(() => undefined))
 }

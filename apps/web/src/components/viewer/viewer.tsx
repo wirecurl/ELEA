@@ -23,12 +23,13 @@ import {
 } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { Asset, TimelineAsset, TimelineScope } from '@/lib/api/schema.gen'
-import { formatDuration, formatWallClock } from '@/lib/format'
+import { formatWallClock } from '@/lib/format'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import { monthOf, neighbours } from '@/lib/timeline/neighbours'
 import { m } from '@/paraglide/messages'
 
 import { InfoPanel } from './info-panel'
+import { Media } from './media'
 import { resourceName } from './resource'
 
 /** The month query, waiting while the month is not known. */
@@ -101,6 +102,8 @@ export function Viewer({ assetId, scope }: { assetId: string; scope: TimelineSco
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return
+    // A focused video takes the arrow keys and space for itself.
+    if (event.target instanceof HTMLMediaElement) return
     // Keys in an open menu belong to the menu.
     if (event.target instanceof Element && event.target.closest('[role="menu"]')) return
     if (event.key === 'ArrowLeft') show(around.previous)
@@ -172,7 +175,12 @@ export function Viewer({ assetId, scope }: { assetId: string; scope: TimelineSco
                   )}
                 </div>
               ) : (
-                <Stage key={assetId} assetId={assetId} />
+                <Media
+                  key={assetId}
+                  assetId={assetId}
+                  kind={asset.data?.kind ?? current?.kind}
+                  still={<Stage assetId={assetId} />}
+                />
               )}
               <ToolbarButton
                 label={m.viewer_next()}
@@ -186,9 +194,6 @@ export function Viewer({ assetId, scope }: { assetId: string; scope: TimelineSco
               <div className="pointer-events-none absolute right-4 bottom-4 flex gap-1 sm:right-6 sm:bottom-6">
                 {(current?.raw ?? asset.data?.resources.some((resource) => resource.cameraRaw)) && (
                   <MediaBadge>{m.tile_raw()}</MediaBadge>
-                )}
-                {asset.data?.kind === 'video' && typeof asset.data.durationMs === 'number' && (
-                  <MediaBadge>{formatDuration(asset.data.durationMs)}</MediaBadge>
                 )}
               </div>
             </div>

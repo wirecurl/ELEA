@@ -107,3 +107,9 @@ export const previewUrl = (id: string) => `${assetPath(id)}/preview`
 
 export const originalUrl = (id: string, resourceId: string) =>
   `${assetPath(id)}/resources/${encodeURIComponent(resourceId)}/original`
+
+/**
+ * The video an asset plays, or the motion video of a Live Photo, as the original when the browser decodes its
+ * `codecs`, else as a transcode. Answers 202 while the transcode is being made.
+ */
+export const videoUrl = (id: string, codecs: readonly string[]) => `${assetPath(id)}/video?codecs=${codecs.join(',')}`
