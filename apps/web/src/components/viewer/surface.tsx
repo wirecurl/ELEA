@@ -265,6 +265,7 @@ export function ViewerSurface({
                 zoom.onPointerEnd(event)
                 swipe.onPointerCancel(event)
               }}
+              onLostPointerCapture={zoom.onPointerEnd}
               onDoubleClick={zoom.onDoubleClick}
             >
               <div ref={track} className="absolute inset-0">

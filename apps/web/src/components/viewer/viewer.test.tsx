@@ -745,6 +745,35 @@ describe('zooming', () => {
     expect(zoomOf(viewer)).toMatch(/scale\(2\)$/)
   })
 
+  it('holds on to each finger, and forgets one the stage lost', async () => {
+    const capture = vi.spyOn(Element.prototype, 'setPointerCapture').mockReturnValue(undefined)
+    viewerApi()
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready(viewer)
+    const stage = stageOf(viewer)
+    const finger = (pointerId: number) => ({ pointerType: 'touch', isPrimary: pointerId === 1, pointerId })
+
+    fireEvent.pointerDown(stage, { ...finger(1), clientX: 400, clientY: 400 })
+    expect(capture.mock.contexts).toEqual([stage])
+    // What the finger went down on went away, and it was lifted elsewhere.
+    fireEvent.lostPointerCapture(stage, finger(1))
+    fireEvent.pointerDown(stage, { ...finger(2), clientX: 600, clientY: 400 })
+    fireEvent.pointerMove(stage, { ...finger(2), clientX: 800, clientY: 400 })
+    expect(zoomOf(viewer)).toBeUndefined()
+  })
+
+  it('leaves the click to a button on the stage', async () => {
+    const capture = vi.spyOn(Element.prototype, 'setPointerCapture').mockReturnValue(undefined)
+    viewerApi({ 'GET /api/assets/b': () => apiError(500, 'internal') })
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    const retry = await within(stageOf(viewer)).findByRole('button', { name: m.error_retry() })
+
+    fireEvent.pointerDown(retry, { pointerType: 'mouse', button: 0, pointerId: 1 })
+    expect(capture).not.toHaveBeenCalled()
+  })
+
   it('starts each asset fitting', async () => {
     viewerApi()
     const { router, user } = renderApp('/photos/b')

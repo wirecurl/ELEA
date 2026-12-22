@@ -103,7 +103,10 @@ export function useZoom(
     onPointerDown: (event: PointerEvent) => {
       lastPointer.current = event.pointerType
       if (!latest.current.frame || (event.pointerType === 'mouse' && event.button !== 0)) return
-      if (event.pointerType === 'mouse') event.currentTarget.setPointerCapture(event.pointerId)
+      // A held pointer clicks the stage, not a button on it, such as one to load the photo again.
+      if (event.target instanceof Element && event.target.closest('button, a')) return
+      // Held, its end comes to the stage, even once what it went down on is gone.
+      event.currentTarget.setPointerCapture(event.pointerId)
       pointers.current.set(event.pointerId, at(event))
     },
     onPointerMove: (event: PointerEvent) => {
@@ -132,6 +135,7 @@ export function useZoom(
         change((current, frame) => pan(current, frame, point.x - previous.x, point.y - previous.y), false)
       }
     },
+    /** At the end of a pointer, or once the stage no longer holds it. */
     onPointerEnd: (event: PointerEvent) => {
       pointers.current.delete(event.pointerId)
     },
