@@ -217,6 +217,9 @@ impl Oidc {
             .append_pair("nonce", nonce.as_str())
             .append_pair("code_challenge", &challenge)
             .append_pair("code_challenge_method", "S256");
+        if purpose.reauthenticates() {
+            url.query_pairs_mut().append_pair("prompt", "login").append_pair("max_age", "0");
+        }
         let flow = Flow {
             provider: provider.id,
             nonce: nonce.as_str().to_owned(),
@@ -267,6 +270,7 @@ impl Oidc {
             client_id: &provider.client_id,
             nonce: &flow.nonce,
             started: now.saturating_sub(flow.started.elapsed().as_secs()),
+            reauthenticated: flow.purpose.reauthenticates(),
             now,
         };
         let verified = match token::verify(&tokens.id_token, &known.keys, &expected) {

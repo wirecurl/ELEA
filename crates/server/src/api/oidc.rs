@@ -1,5 +1,5 @@
-//! Sign-in with an OIDC provider: starting a flow, the provider's answer at the callback, and the identities of the
-//! signed-in user.
+//! Sign-in with an OIDC provider: starting a flow, the provider's answer at the callback, the identities of the
+//! signed-in user, and signing in again with one to confirm a session.
 //!
 //! A flow is bound to the browser that started it by a cookie holding its `state`, so an answer carried to another
 //! browser does nothing there.
@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::me::last_sign_in_method;
 use super::{invitations, user_agent};
 use crate::auth::throttle::Key;
-use crate::auth::token::Token;
+use crate::auth::token::{Token, TokenHash};
 use crate::auth::{self, Auth, session_cookie_header};
 use crate::config::PublicUrl;
 use crate::db::oidc::Provider;
@@ -102,7 +102,8 @@ pub(super) async fn start_sign_in(
         (status = BAD_REQUEST, description = "`invalid_request`, `oidc_issuer_blocked`, `oidc_issuer_mismatch` or \
           `oidc_unsupported`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`origin_not_allowed`, or `session_required`: apps cannot link", body = ErrorBody),
+        (status = FORBIDDEN, description = "`confirmation_required`: confirm with the password or at a linked provider \
+          first; `origin_not_allowed`; or `session_required`: apps cannot link", body = ErrorBody),
         (status = NOT_FOUND, description = "`oidc_provider_not_found`", body = ErrorBody),
         (status = CONFLICT, description = "`oidc_already_linked` or `oidc_public_url_missing`", body = ErrorBody),
         (status = BAD_GATEWAY, description = "`oidc_unreachable`", body = ErrorBody),
@@ -113,14 +114,60 @@ pub(super) async fn start_link(
     auth: Auth,
     Path(id): Path<Uuid>,
 ) -> Result<WithCookie<axum::Json<OidcAuthorization>>, Error> {
-    let session = auth.session().ok_or_else(|| {
-        Error::client(StatusCode::FORBIDDEN, "session_required", "identities are linked in the web app")
-    })?;
+    let session = web_session(&auth)?;
+    state.confirmations().require(session, Instant::now())?;
     let user = auth.user;
     if state.store().read(move |conn| Ok::<_, Error>(db::oidc::is_linked(conn, user, id)?)).await? {
         return Err(already_linked());
     }
     start(&state, id, Purpose::Link { user, session }).await
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/me/oidc-identities/{id}/confirmation",
+    operation_id = "start_oidc_confirmation",
+    tag = "account",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "A provider the account is linked to")),
+    responses(
+        (status = OK, description = "Open the URL to sign in again at the provider; when it sends the browser back with \
+          the identity linked to the account, this session may add a passkey, link an identity or set a first password \
+          for five minutes",
+          body = OidcAuthorization),
+        (status = BAD_REQUEST, description = "`oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported`",
+          body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`, or `session_required`: apps confirm with the password",
+          body = ErrorBody),
+        (status = NOT_FOUND, description = "`oidc_identity_not_found`: the account has no identity at this provider; or \
+          `oidc_provider_not_found`", body = ErrorBody),
+        (status = CONFLICT, description = "`oidc_public_url_missing`", body = ErrorBody),
+        (status = BAD_GATEWAY, description = "`oidc_unreachable`", body = ErrorBody),
+    )
+)]
+pub(super) async fn start_confirmation(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+) -> Result<WithCookie<axum::Json<OidcAuthorization>>, Error> {
+    let session = web_session(&auth)?;
+    let user = auth.user;
+    if !state.store().read(move |conn| Ok::<_, Error>(db::oidc::is_linked(conn, user, id)?)).await? {
+        return Err(identity_not_found());
+    }
+    start(&state, id, Purpose::Confirm { user, session }).await
+}
+
+/// The web session of the request: flows at a provider run in a browser.
+fn web_session(auth: &Auth) -> Result<Uuid, Error> {
+    auth.session().ok_or_else(|| {
+        Error::client(StatusCode::FORBIDDEN, "session_required", "this happens in the web app, not in an app")
+    })
+}
+
+fn identity_not_found() -> Error {
+    Error::not_found("oidc_identity_not_found")
 }
 
 #[utoipa::path(
@@ -232,9 +279,10 @@ pub(super) struct Answer {
     responses(
         (status = SEE_OTHER, description = "Back to the web app. Signed in, also with a new account from an \
           invitation: to the page the sign-in asked for with the session cookie set; linked: to \
-          `/account?oidc=linked`. Otherwise to the sign-in, account or invitation page, the latter with `username` and \
-          `name` again, and `oidcError` set to `oidc_flow_expired`, `oidc_denied`, `oidc_failed`, \
-          `oidc_identity_unknown`, `oidc_identity_taken`, `oidc_already_linked`, `oidc_provider_not_found`, \
+          `/account?oidc=linked`; confirmed: to `/account?oidc=confirmed`. Otherwise to the sign-in, account or invitation \
+          page, the latter with `username` and `name` again, and `oidcError` set to `oidc_flow_expired`, `oidc_denied`, \
+          `oidc_failed`, `oidc_identity_unknown`, `oidc_identity_taken`, `oidc_identity_mismatch`, \
+          `oidc_already_linked`, `oidc_provider_not_found`, \
           `oidc_unreachable`, `username_taken`, `invitation_expired`, `invitation_used`, `unauthenticated`, \
           `too_many_attempts` or `internal`"),
     )
@@ -260,6 +308,7 @@ pub(super) async fn callback(
             response
         }
         Ok(Landing::Linked) => see_other("/account?oidc=linked"),
+        Ok(Landing::Confirmed) => see_other("/account?oidc=confirmed"),
         Err(error) => {
             let code = match &error {
                 Error::Client { code, message, .. } => {
@@ -294,6 +343,7 @@ fn see_other(location: &str) -> Response {
 enum Landing {
     SignedIn { redirect: Option<String>, session: Token },
     Linked,
+    Confirmed,
 }
 
 /// The page that shows why a flow failed.
@@ -314,7 +364,7 @@ impl Back {
     fn of(purpose: &Purpose) -> Self {
         match purpose {
             Purpose::SignIn { redirect } => Self::SignIn { redirect: redirect.clone() },
-            Purpose::Link { .. } => Self::Account,
+            Purpose::Link { .. } | Purpose::Confirm { .. } => Self::Account,
             Purpose::Invitation { token, username, name } => {
                 Self::Invitation { token: token.clone(), username: username.clone(), name: name.clone() }
             }
@@ -393,13 +443,7 @@ async fn complete(state: &AppState, headers: &HeaderMap, answer: Answer, flow: &
             state
                 .store()
                 .write(move |tx| {
-                    let live = match current {
-                        Some(hash) => db::sessions::find_live(tx, hash, now)?,
-                        None => None,
-                    };
-                    if !live.is_some_and(|live| live.id == session && live.user == user) {
-                        return Err(Error::unauthenticated());
-                    }
+                    check_session(tx, current, user, session, now)?;
                     match db::oidc::user_of(tx, provider, &subject)? {
                         Some((owner, _)) if owner == user => return Ok(()),
                         Some(_) => return Err(identity_taken()),
@@ -432,6 +476,44 @@ async fn complete(state: &AppState, headers: &HeaderMap, answer: Answer, flow: &
                 .await?;
             Ok(Landing::SignedIn { redirect: None, session })
         }
+        &Purpose::Confirm { user, session } => {
+            let current = auth::session_cookie(headers).map(|token| token.hash());
+            state
+                .store()
+                .read(move |conn| {
+                    check_session(conn, current, user, session, now)?;
+                    match db::oidc::user_of(conn, provider, &subject)? {
+                        Some((owner, _)) if owner == user => Ok(()),
+                        _ => Err(Error::client(
+                            StatusCode::FORBIDDEN,
+                            "oidc_identity_mismatch",
+                            "the person signed in at the provider with an identity not linked to this account",
+                        )),
+                    }
+                })
+                .await?;
+            state.confirmations().confirm(session, Instant::now());
+            Ok(Landing::Confirmed)
+        }
+    }
+}
+
+/// Refuses unless the browser still sends the live session `session` of `user` that started the flow.
+fn check_session(
+    conn: &rusqlite::Connection,
+    current: Option<TokenHash>,
+    user: Uuid,
+    session: Uuid,
+    now: i64,
+) -> Result<(), Error> {
+    let live = match current {
+        Some(hash) => db::sessions::find_live(conn, hash, now)?,
+        None => None,
+    };
+    if live.is_some_and(|live| live.id == session && live.user == user) {
+        Ok(())
+    } else {
+        Err(Error::unauthenticated())
     }
 }
 
@@ -508,7 +590,7 @@ pub(super) async fn unlink(
         .store()
         .write(move |tx| {
             if !db::oidc::unlink(tx, user, id)? {
-                return Err(Error::not_found("oidc_identity_not_found"));
+                return Err(identity_not_found());
             }
             if !db::users::can_sign_in(tx, user)? {
                 return Err(last_sign_in_method());

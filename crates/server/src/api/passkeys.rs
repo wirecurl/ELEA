@@ -5,17 +5,16 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use elea_protocol::{
     ErrorBody, Passkey, PasskeyCreate, PasskeyRegistration, PasskeySignIn, PasskeySignInStart, PasskeyUpdate,
-    PasswordConfirmation,
 };
 use uuid::Uuid;
 use webauthn_rs::prelude::WebauthnError;
 
-use super::me::{check_current_password, last_sign_in_method};
+use super::me::last_sign_in_method;
 use super::user_agent;
 use crate::auth::passkey::{self, MOST_PER_USER};
 use crate::auth::throttle::Key;
 use crate::auth::token::Token;
-use crate::auth::{self, Auth, Credential, session_cookie_header};
+use crate::auth::{self, Auth, session_cookie_header};
 use crate::db::passkeys::NewPasskey;
 use crate::error::Error;
 use crate::extract::{Json, Path};
@@ -39,41 +38,6 @@ fn sign_in_rejected() -> Error {
     Error::client(StatusCode::UNAUTHORIZED, "passkey_rejected", "the passkey was not accepted")
 }
 
-/// The session or device a request comes from.
-fn credential_id(auth: &Auth) -> Uuid {
-    match auth.credential {
-        Credential::Session(id) | Credential::Device(id) => id,
-    }
-}
-
-#[utoipa::path(
-    post,
-    path = "/api/me/passkeys/confirmation",
-    operation_id = "confirm_password_for_passkeys",
-    tag = "passkeys",
-    security(("session" = []), ("device" = [])),
-    request_body = PasswordConfirmation,
-    responses(
-        (status = NO_CONTENT, description = "Confirmed; for five minutes this session or device may start registering passkeys"),
-        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
-        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`wrong_password` or `origin_not_allowed`", body = ErrorBody),
-        (status = NOT_FOUND, description = "`passkeys_disabled`", body = ErrorBody),
-        (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`; `Retry-After` says when to try again", body = ErrorBody),
-    )
-)]
-pub(super) async fn confirm(
-    State(state): State<AppState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    auth: Auth,
-    Json(body): Json<PasswordConfirmation>,
-) -> Result<StatusCode, Error> {
-    state.passkeys().relying_party()?;
-    check_current_password(&state, auth.user, body.password, peer).await?;
-    state.passkeys().confirm_password(credential_id(&auth), Instant::now());
-    Ok(StatusCode::NO_CONTENT)
-}
-
 #[utoipa::path(
     post,
     path = "/api/me/passkeys/registration",
@@ -83,7 +47,8 @@ pub(super) async fn confirm(
     responses(
         (status = OK, description = "The options for `navigator.credentials.create()`", body = PasskeyRegistration),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`password_confirmation_required`: confirm the password first, unless the account has none; or `origin_not_allowed`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`confirmation_required`: confirm with the password or at a linked provider \
+          first; or `origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`passkeys_disabled`", body = ErrorBody),
         (status = CONFLICT, description = "`too_many_passkeys`", body = ErrorBody),
     )
@@ -95,25 +60,12 @@ pub(super) async fn start_registration(
     let relying_party = state.passkeys().relying_party()?;
     let now = Instant::now();
     let user = auth.user;
-    let (me, has_password, existing) = state
+    state.confirmations().require(auth.credential_id(), now)?;
+    let (me, existing) = state
         .store()
-        .read(move |conn| {
-            Ok::<_, Error>((
-                db::users::me(conn, user)?,
-                db::users::has_password(conn, user)?,
-                db::passkeys::credential_ids(conn, user)?,
-            ))
-        })
+        .read(move |conn| Ok::<_, Error>((db::users::me(conn, user)?, db::passkeys::credential_ids(conn, user)?)))
         .await?;
     let me = me.ok_or_else(Error::unauthenticated)?;
-    // An account without a password has none to confirm; its session is trusted as when it sets a first password.
-    if has_password != Some(false) && !state.passkeys().password_confirmed(credential_id(&auth), now) {
-        return Err(Error::client(
-            StatusCode::FORBIDDEN,
-            "password_confirmation_required",
-            "confirm the password before registering a passkey",
-        ));
-    }
     if i64::try_from(existing.len()).is_ok_and(|count| count >= MOST_PER_USER) {
         return Err(too_many());
     }
@@ -363,7 +315,8 @@ mod tests {
     use sha2::{Digest, Sha256};
     use uuid::Uuid;
 
-    use crate::auth::passkey::{CHALLENGE_LIFETIME, CONFIRMATION_LIFETIME};
+    use crate::auth::confirmation;
+    use crate::auth::passkey::CHALLENGE_LIFETIME;
     use crate::config::PublicUrl;
     use crate::testing::{PASSWORD, Session, TestApp, TestResponse, request};
 
@@ -505,12 +458,8 @@ mod tests {
     }
 
     async fn confirm(app: &TestApp, session: &Session, password: &str) -> TestResponse {
-        app.send(
-            request(Method::POST, "/api/me/passkeys/confirmation")
-                .session(session)
-                .json(&json!({ "password": password })),
-        )
-        .await
+        app.send(request(Method::POST, "/api/me/confirmation").session(session).json(&json!({ "password": password })))
+            .await
     }
 
     async fn start_registration(app: &TestApp, session: &Session) -> TestResponse {
@@ -619,34 +568,35 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn registering_needs_a_fresh_password_confirmation_of_this_session() {
+    async fn registering_needs_a_fresh_confirmation_of_this_session() {
         let app = app();
         let anna = app.sign_up("anna", false).await;
         let other =
             Session { cookie: app.sign_in("anna", PASSWORD).await.session_cookie().expect("cookie"), ..anna.clone() };
 
-        assert_error(&start_registration(&app, &anna).await, StatusCode::FORBIDDEN, "password_confirmation_required");
+        assert_error(&start_registration(&app, &anna).await, StatusCode::FORBIDDEN, "confirmation_required");
         assert_error(&confirm(&app, &anna, "wrong password").await, StatusCode::FORBIDDEN, "wrong_password");
-        assert_error(&start_registration(&app, &anna).await, StatusCode::FORBIDDEN, "password_confirmation_required");
+        assert_error(&start_registration(&app, &anna).await, StatusCode::FORBIDDEN, "confirmation_required");
 
         assert_eq!(confirm(&app, &anna, PASSWORD).await.status, StatusCode::NO_CONTENT);
         assert_eq!(start_registration(&app, &anna).await.status, StatusCode::OK);
-        assert_error(&start_registration(&app, &other).await, StatusCode::FORBIDDEN, "password_confirmation_required");
+        assert_error(&start_registration(&app, &other).await, StatusCode::FORBIDDEN, "confirmation_required");
 
         let session = app.query_text("SELECT id FROM sessions ORDER BY id LIMIT 1").await;
-        let long_ago = Instant::now().checked_sub(CONFIRMATION_LIFETIME).expect("an earlier instant");
-        app.state().passkeys().confirm_password(session.parse().expect("an id"), long_ago);
-        assert_error(&start_registration(&app, &anna).await, StatusCode::FORBIDDEN, "password_confirmation_required");
+        let long_ago = Instant::now().checked_sub(confirmation::LIFETIME).expect("an earlier instant");
+        app.state().confirmations().confirm(session.parse().expect("an id"), long_ago);
+        assert_error(&start_registration(&app, &anna).await, StatusCode::FORBIDDEN, "confirmation_required");
     }
 
     #[tokio::test]
-    async fn an_account_without_a_password_registers_without_confirming_one() {
+    async fn an_account_without_a_password_needs_a_confirmation_too() {
         let app = app();
         let anna = app.sign_up("anna", false).await;
         app.sql("UPDATE users SET password_hash = NULL", []).await;
 
-        assert_eq!(start_registration(&app, &anna).await.status, StatusCode::OK);
+        assert_error(&start_registration(&app, &anna).await, StatusCode::FORBIDDEN, "confirmation_required");
         assert_error(&confirm(&app, &anna, PASSWORD).await, StatusCode::FORBIDDEN, "wrong_password");
+        assert_error(&start_registration(&app, &anna).await, StatusCode::FORBIDDEN, "confirmation_required");
     }
 
     #[tokio::test]
@@ -972,7 +922,7 @@ mod tests {
 
             assert_eq!(app.send(request(Method::GET, "/api/server").empty()).await.json()["passkeys"], false);
             let off = |response: TestResponse| assert_error(&response, StatusCode::NOT_FOUND, "passkeys_disabled");
-            off(confirm(&app, &anna, PASSWORD).await);
+            assert_eq!(confirm(&app, &anna, PASSWORD).await.status, StatusCode::NO_CONTENT, "linking needs it too");
             off(start_registration(&app, &anna).await);
             off(app.send(request(Method::POST, "/api/auth/passkey/challenge").empty()).await);
             let credential = Authenticator::new().get(&json!({ "challenge": "AAAA" }));

@@ -25,6 +25,16 @@ pub enum Purpose {
     Link { user: Uuid, session: Uuid },
     /// Accept the invitation with `token` as a new account with the identity and no password.
     Invitation { token: Token, username: String, name: String },
+    /// Confirm the web session of `user` that started the flow: the person signed in again with the identity linked
+    /// to the account.
+    Confirm { user: Uuid, session: Uuid },
+}
+
+impl Purpose {
+    /// Whether the provider must have the person sign in again, even with a session of its own.
+    pub fn reauthenticates(&self) -> bool {
+        matches!(self, Self::Confirm { .. })
+    }
 }
 
 /// A started flow.

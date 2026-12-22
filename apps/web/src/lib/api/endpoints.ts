@@ -93,8 +93,7 @@ export const passkeysQuery = queryOptions({
 })
 
 /** Lets this session start registering passkeys for a few minutes. */
-export const confirmPasswordForPasskeys = (password: string) =>
-  request('post', '/api/me/passkeys/confirmation', { body: { password } })
+export const confirmPassword = (password: string) => request('post', '/api/me/confirmation', { body: { password } })
 
 export const startPasskeyRegistration = () => request('post', '/api/me/passkeys/registration')
 

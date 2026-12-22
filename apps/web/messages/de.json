@@ -89,7 +89,7 @@
   "error_caption_conflict": "Die Beschreibungen unterscheiden sich. Wähle die, die bleiben soll.",
   "error_capture_conflict": "Die Aufnahmezeiten unterscheiden sich. Wähle die, die bleiben soll.",
   "error_passkeys_disabled": "Passkeys sind auf diesem Server nicht eingerichtet.",
-  "error_password_confirmation_required": "Bestätige dein Passwort und versuche es dann noch einmal.",
+  "error_confirmation_required": "Bestätige, dass du es bist, und versuche es dann noch einmal.",
   "error_too_many_passkeys": "Du hast schon 10 Passkeys. Lösche einen, den du nicht mehr brauchst.",
   "error_passkey_challenge_expired": "Das hat zu lange gedauert. Versuche es noch einmal.",
   "error_passkey_rejected": "Der Passkey wurde nicht angenommen. Versuche es noch einmal oder nimm einen anderen.",

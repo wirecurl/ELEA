@@ -772,6 +772,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirm_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/contribution-rules": {
         parameters: {
             query?: never;
@@ -804,6 +820,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/oidc-identities/{id}/confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["start_oidc_confirmation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/passkeys": {
         parameters: {
             query?: never;
@@ -814,22 +846,6 @@ export interface paths {
         get: operations["list_passkeys"];
         put?: never;
         post: operations["create_passkey"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/me/passkeys/confirmation": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["confirm_password_for_passkeys"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4461,7 +4477,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Back to the web app. Signed in, also with a new account from an invitation: to the page the sign-in asked for with the session cookie set; linked: to `/account?oidc=linked`. Otherwise to the sign-in, account or invitation page, the latter with `username` and `name` again, and `oidcError` set to `oidc_flow_expired`, `oidc_denied`, `oidc_failed`, `oidc_identity_unknown`, `oidc_identity_taken`, `oidc_already_linked`, `oidc_provider_not_found`, `oidc_unreachable`, `username_taken`, `invitation_expired`, `invitation_used`, `unauthenticated`, `too_many_attempts` or `internal` */
+            /** @description Back to the web app. Signed in, also with a new account from an invitation: to the page the sign-in asked for with the session cookie set; linked: to `/account?oidc=linked`; confirmed: to `/account?oidc=confirmed`. Otherwise to the sign-in, account or invitation page, the latter with `username` and `name` again, and `oidcError` set to `oidc_flow_expired`, `oidc_denied`, `oidc_failed`, `oidc_identity_unknown`, `oidc_identity_taken`, `oidc_identity_mismatch`, `oidc_already_linked`, `oidc_provider_not_found`, `oidc_unreachable`, `username_taken`, `invitation_expired`, `invitation_used`, `unauthenticated`, `too_many_attempts` or `internal` */
             303: {
                 headers: {
                     [name: string]: unknown;
@@ -5837,6 +5853,64 @@ export interface operations {
             };
         };
     };
+    confirm_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Confirmed; for five minutes this session or device may add a passkey or link an identity */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `wrong_password`, also for an account without one; or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_attempts`; `Retry-After` says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     show_contribution_rules: {
         parameters: {
             query?: never;
@@ -5965,7 +6039,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `origin_not_allowed`, or `session_required`: apps cannot link */
+            /** @description `confirmation_required`: confirm with the password or at a linked provider first; `origin_not_allowed`; or `session_required`: apps cannot link */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6060,6 +6134,83 @@ export interface operations {
             };
             /** @description `last_sign_in_method`: the account could not sign in without it, with no password, passkey or identity at another enabled provider */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_oidc_confirmation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A provider the account is linked to */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open the URL to sign in again at the provider; when it sends the browser back with the identity linked to the account, this session may add a passkey, link an identity or set a first password for five minutes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcAuthorization"];
+                };
+            };
+            /** @description `oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed`, or `session_required`: apps confirm with the password */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_identity_not_found`: the account has no identity at this provider; or `oidc_provider_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_public_url_missing` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_unreachable` */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6176,73 +6327,6 @@ export interface operations {
             };
         };
     };
-    confirm_password_for_passkeys: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PasswordConfirmation"];
-            };
-        };
-        responses: {
-            /** @description Confirmed; for five minutes this session or device may start registering passkeys */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description `invalid_request` */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description `unauthenticated` */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description `wrong_password` or `origin_not_allowed` */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description `passkeys_disabled` */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description `too_many_attempts`; `Retry-After` says when to try again */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
     start_passkey_registration: {
         parameters: {
             query?: never;
@@ -6270,7 +6354,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `password_confirmation_required`: confirm the password first, unless the account has none; or `origin_not_allowed` */
+            /** @description `confirmation_required`: confirm with the password or at a linked provider first; or `origin_not_allowed` */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6466,7 +6550,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `wrong_password` or `origin_not_allowed` */
+            /** @description `wrong_password`; `confirmation_required`: an account without a password confirms at a linked provider before setting one; or `origin_not_allowed` */
             403: {
                 headers: {
                     [name: string]: unknown;

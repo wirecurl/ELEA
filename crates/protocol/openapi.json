@@ -2421,7 +2421,7 @@
         ],
         "responses": {
           "303": {
-            "description": "Back to the web app. Signed in, also with a new account from an invitation: to the page the sign-in asked for with the session cookie set; linked: to `/account?oidc=linked`. Otherwise to the sign-in, account or invitation page, the latter with `username` and `name` again, and `oidcError` set to `oidc_flow_expired`, `oidc_denied`, `oidc_failed`, `oidc_identity_unknown`, `oidc_identity_taken`, `oidc_already_linked`, `oidc_provider_not_found`, `oidc_unreachable`, `username_taken`, `invitation_expired`, `invitation_used`, `unauthenticated`, `too_many_attempts` or `internal`"
+            "description": "Back to the web app. Signed in, also with a new account from an invitation: to the page the sign-in asked for with the session cookie set; linked: to `/account?oidc=linked`; confirmed: to `/account?oidc=confirmed`. Otherwise to the sign-in, account or invitation page, the latter with `username` and `name` again, and `oidcError` set to `oidc_flow_expired`, `oidc_denied`, `oidc_failed`, `oidc_identity_unknown`, `oidc_identity_taken`, `oidc_identity_mismatch`, `oidc_already_linked`, `oidc_provider_not_found`, `oidc_unreachable`, `username_taken`, `invitation_expired`, `invitation_used`, `unauthenticated`, `too_many_attempts` or `internal`"
           }
         }
       }
@@ -4144,6 +4144,77 @@
         ]
       }
     },
+    "/api/me/confirmation": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "confirm_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Confirmed; for five minutes this session or device may add a passkey or link an identity"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`wrong_password`, also for an account without one; or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/me/contribution-rules": {
       "get": {
         "tags": [
@@ -4308,7 +4379,7 @@
             }
           },
           "403": {
-            "description": "`origin_not_allowed`, or `session_required`: apps cannot link",
+            "description": "`confirmation_required`: confirm with the password or at a linked provider first; `origin_not_allowed`; or `session_required`: apps cannot link",
             "content": {
               "application/json": {
                 "schema": {
@@ -4432,6 +4503,103 @@
           },
           {
             "device": []
+          }
+        ]
+      }
+    },
+    "/api/me/oidc-identities/{id}/confirmation": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "start_oidc_confirmation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A provider the account is linked to",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Open the URL to sign in again at the provider; when it sends the browser back with the identity linked to the account, this session may add a passkey, link an identity or set a first password for five minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcAuthorization"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`, or `session_required`: apps confirm with the password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`oidc_identity_not_found`: the account has no identity at this provider; or `oidc_provider_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`oidc_public_url_missing`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`oidc_unreachable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -4573,87 +4741,6 @@
         ]
       }
     },
-    "/api/me/passkeys/confirmation": {
-      "post": {
-        "tags": [
-          "passkeys"
-        ],
-        "operationId": "confirm_password_for_passkeys",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PasswordConfirmation"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Confirmed; for five minutes this session or device may start registering passkeys"
-          },
-          "400": {
-            "description": "`invalid_request`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`wrong_password` or `origin_not_allowed`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`passkeys_disabled`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "`too_many_attempts`; `Retry-After` says when to try again",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "device": []
-          }
-        ]
-      }
-    },
     "/api/me/passkeys/registration": {
       "post": {
         "tags": [
@@ -4682,7 +4769,7 @@
             }
           },
           "403": {
-            "description": "`password_confirmation_required`: confirm the password first, unless the account has none; or `origin_not_allowed`",
+            "description": "`confirmation_required`: confirm with the password or at a linked provider first; or `origin_not_allowed`",
             "content": {
               "application/json": {
                 "schema": {
@@ -4934,7 +5021,7 @@
             }
           },
           "403": {
-            "description": "`wrong_password` or `origin_not_allowed`",
+            "description": "`wrong_password`; `confirmation_required`: an account without a password confirms at a linked provider before setting one; or `origin_not_allowed`",
             "content": {
               "application/json": {
                 "schema": {

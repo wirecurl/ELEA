@@ -12,6 +12,8 @@ use crate::error::Error;
 use crate::state::AppState;
 use token::Token;
 
+pub mod confirmation;
+mod expiring;
 pub mod passkey;
 pub mod password;
 pub mod throttle;
@@ -64,6 +66,13 @@ impl Auth {
         match self.credential {
             Credential::Session(id) => Some(id),
             Credential::Device(_) => None,
+        }
+    }
+
+    /// The session or device the request comes from.
+    pub fn credential_id(&self) -> Uuid {
+        match self.credential {
+            Credential::Session(id) | Credential::Device(id) => id,
         }
     }
 }

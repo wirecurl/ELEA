@@ -1,11 +1,8 @@
-//! Passkeys: the relying party the public URL defines, the ceremonies in progress and the password confirmations
-//! that allow registering one.
+//! Passkeys: the relying party the public URL defines and the ceremonies in progress.
 //!
-//! Ceremonies and confirmations live in memory, each single-use or short-lived and bounded in number; a restart drops
-//! them, and with them nothing but a sign-in or registration the user starts again.
+//! Ceremonies live in memory, each single-use and bounded in number; a restart drops them, and with them nothing but
+//! a sign-in or registration the user starts again.
 
-use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
@@ -27,19 +24,18 @@ use webauthn_rs_proto::{
     UserVerificationPolicy,
 };
 
+use super::expiring::Expiring;
 use crate::DISPLAY_NAME;
 use crate::config::PublicUrl;
 use crate::error::Error;
 
 /// How long a challenge can be answered: the authenticator timeout WebAuthn recommends.
 pub const CHALLENGE_LIFETIME: Duration = Duration::from_secs(5 * 60);
-/// How long a confirmed password allows starting passkey registrations.
-pub const CONFIRMATION_LIFETIME: Duration = Duration::from_secs(5 * 60);
 /// The most passkeys a user can have.
 pub const MOST_PER_USER: i64 = 10;
 /// Bounds the memory that sign-ins, which anyone can start, take; the oldest gives way.
 const MOST_SIGN_INS: usize = 10_000;
-/// Registrations and confirmations need a signed-in user, of whom a server has few.
+/// Registrations need a signed-in user, of whom a server has few.
 const MOST_REGISTRATIONS: usize = 1_000;
 
 /// The relying party, when passkeys are on, and the ceremonies in progress.
@@ -48,7 +44,6 @@ pub struct Passkeys {
     relying_party: Option<Webauthn>,
     registrations: Expiring<(Uuid, PasskeyRegistration)>,
     sign_ins: Expiring<DiscoverableAuthentication>,
-    confirmations: Expiring<()>,
 }
 
 impl Passkeys {
@@ -61,7 +56,6 @@ impl Passkeys {
             relying_party,
             registrations: Expiring::new(MOST_REGISTRATIONS, CHALLENGE_LIFETIME),
             sign_ins: Expiring::new(MOST_SIGN_INS, CHALLENGE_LIFETIME),
-            confirmations: Expiring::new(MOST_REGISTRATIONS, CONFIRMATION_LIFETIME),
         }
     }
 
@@ -74,16 +68,6 @@ impl Passkeys {
         self.relying_party.as_ref().ok_or_else(|| {
             Error::client(StatusCode::NOT_FOUND, "passkeys_disabled", "passkeys need ELEA_PUBLIC_URL to be set")
         })
-    }
-
-    /// Records that the user of `credential`, a session or device, just entered their password.
-    pub fn confirm_password(&self, credential: Uuid, now: Instant) {
-        self.confirmations.insert(credential, (), now);
-    }
-
-    /// Whether the user of `credential` entered their password within [`CONFIRMATION_LIFETIME`].
-    pub fn password_confirmed(&self, credential: Uuid, now: Instant) -> bool {
-        self.confirmations.contains(credential, now)
     }
 
     /// Keeps a registration of `user` and returns the id that finishes it.
@@ -122,50 +106,6 @@ fn relying_party(public_url: &PublicUrl) -> Result<Webauthn, &'static str> {
     WebauthnBuilder::new(host, &origin)
         .and_then(|builder| builder.rp_name(DISPLAY_NAME).build())
         .map_err(|_| "is not a valid relying party")
-}
-
-/// Entries that count for a fixed time after they were added, at most `capacity` of them.
-#[derive(Debug)]
-struct Expiring<V> {
-    entries: Mutex<HashMap<Uuid, (Instant, V)>>,
-    capacity: usize,
-    lifetime: Duration,
-}
-
-impl<V> Expiring<V> {
-    fn new(capacity: usize, lifetime: Duration) -> Self {
-        Self { entries: Mutex::new(HashMap::new()), capacity, lifetime }
-    }
-
-    fn live(&self, added: Instant, now: Instant) -> bool {
-        now.saturating_duration_since(added) < self.lifetime
-    }
-
-    /// Adds or renews an entry. When full, expired entries go first, then the oldest.
-    fn insert(&self, key: Uuid, value: V, now: Instant) {
-        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        if !entries.contains_key(&key) && entries.len() >= self.capacity {
-            entries.retain(|_, (added, _)| self.live(*added, now));
-            if entries.len() >= self.capacity {
-                let oldest = entries.iter().min_by_key(|(_, (added, _))| *added).map(|(key, _)| *key);
-                if let Some(oldest) = oldest {
-                    entries.remove(&oldest);
-                }
-            }
-        }
-        entries.insert(key, (now, value));
-    }
-
-    /// Removes an entry and returns it unless it expired.
-    fn take(&self, key: Uuid, now: Instant) -> Option<V> {
-        let (added, value) = self.entries.lock().unwrap_or_else(PoisonError::into_inner).remove(&key)?;
-        self.live(added, now).then_some(value)
-    }
-
-    fn contains(&self, key: Uuid, now: Instant) -> bool {
-        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        entries.get(&key).is_some_and(|(added, _)| self.live(*added, now))
-    }
 }
 
 fn requirement(policy: UserVerificationPolicy) -> PasskeyRequirement {
@@ -288,11 +228,7 @@ pub fn assertion(credential: &PasskeyAssertion) -> Result<PublicKeyCredential, E
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
-
-    use uuid::Uuid;
-
-    use super::{Expiring, Passkeys};
+    use super::Passkeys;
     use crate::config::PublicUrl;
 
     fn passkeys(url: &str) -> Passkeys {
@@ -318,50 +254,5 @@ mod tests {
             passkeys.relying_party().expect("on").start_discoverable_authentication().expect("a challenge");
 
         assert_eq!(challenge.public_key.rp_id, "photos.example.org");
-    }
-
-    #[test]
-    fn entries_are_taken_once_and_expire() {
-        let expiring = Expiring::new(10, Duration::from_secs(60));
-        let now = Instant::now();
-        let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
-        expiring.insert(a, "a", now);
-        expiring.insert(b, "b", now);
-
-        assert_eq!(expiring.take(a, now + Duration::from_secs(59)), Some("a"));
-        assert_eq!(expiring.take(a, now), None, "taken already");
-        assert_eq!(expiring.take(b, now + Duration::from_secs(60)), None, "expired");
-        assert_eq!(expiring.take(Uuid::now_v7(), now), None);
-    }
-
-    #[test]
-    fn a_renewed_entry_counts_from_its_renewal() {
-        let expiring = Expiring::new(10, Duration::from_secs(60));
-        let now = Instant::now();
-        let key = Uuid::now_v7();
-        expiring.insert(key, (), now);
-        expiring.insert(key, (), now + Duration::from_secs(50));
-
-        assert!(expiring.contains(key, now + Duration::from_secs(100)));
-        assert!(!expiring.contains(key, now + Duration::from_secs(110)));
-    }
-
-    #[test]
-    fn when_full_expired_entries_go_first_then_the_oldest() {
-        let expiring = Expiring::new(3, Duration::from_secs(60));
-        let start = Instant::now();
-        let keys: Vec<Uuid> = (0..3).map(|_| Uuid::now_v7()).collect();
-        expiring.insert(keys[0], 0, start);
-        expiring.insert(keys[1], 1, start + Duration::from_secs(30));
-        expiring.insert(keys[2], 2, start + Duration::from_secs(40));
-
-        let later = start + Duration::from_secs(60);
-        expiring.insert(Uuid::now_v7(), 3, later);
-        assert!(expiring.contains(keys[1], later) && expiring.contains(keys[2], later), "only the expired one went");
-
-        expiring.insert(Uuid::now_v7(), 4, later);
-        assert!(!expiring.contains(keys[1], later), "the oldest gave way");
-        assert!(expiring.contains(keys[2], later));
-        assert_eq!(expiring.entries.lock().expect("lock").len(), 3);
     }
 }

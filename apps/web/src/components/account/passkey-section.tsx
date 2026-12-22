@@ -26,7 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { isApiError } from '@/lib/api/client'
 import {
-  confirmPasswordForPasskeys,
+  confirmPassword,
   deletePasskey,
   passkeysQuery,
   registerPasskey,
@@ -67,7 +67,7 @@ function Passkeys({ username }: { username: string }) {
     },
     onSuccess: (passkey) => toast.success(m.passkeys_added({ name: passkey.name })),
     onError: (error) => {
-      if (isApiError(error, 'password_confirmation_required')) {
+      if (isApiError(error, 'confirmation_required')) {
         setConfirming(true)
         return
       }
@@ -237,7 +237,7 @@ function ConfirmPasswordDialog({
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string>()
   const confirm = useMutation({
-    mutationFn: confirmPasswordForPasskeys,
+    mutationFn: confirmPassword,
     onSuccess: () => {
       setPassword('')
       onConfirmed()

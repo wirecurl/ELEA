@@ -29,6 +29,9 @@ pub struct Expected<'a> {
     pub nonce: &'a str,
     /// When the flow started, in Unix seconds; a token issued before it belongs to another flow.
     pub started: u64,
+    /// The person had to sign in again at the provider during the flow: an `auth_time` it sends must be after
+    /// `started`.
+    pub reauthenticated: bool,
     /// The current time in Unix seconds.
     pub now: u64,
 }
@@ -46,6 +49,7 @@ pub enum Invalid {
     IssuedAt,
     AuthorizedParty,
     Subject,
+    AuthTime,
 }
 
 impl std::fmt::Display for Invalid {
@@ -59,6 +63,7 @@ impl std::fmt::Display for Invalid {
             Self::IssuedAt => f.write_str("the ID token was not issued during this sign-in"),
             Self::AuthorizedParty => f.write_str("the ID token was issued to another client (azp)"),
             Self::Subject => f.write_str("the ID token has no valid subject"),
+            Self::AuthTime => f.write_str("the provider did not have the person sign in again (auth_time)"),
         }
     }
 }
@@ -74,6 +79,8 @@ struct Claims {
     aud: serde_json::Value,
     #[serde(default)]
     azp: Option<String>,
+    #[serde(default)]
+    auth_time: Option<u64>,
 }
 
 /// The subject of `token` when it is valid for `expected`.
@@ -105,6 +112,12 @@ pub fn verify(token: &str, keys: &JwkSet, expected: &Expected<'_>) -> Result<Str
     }
     if claims.sub.is_empty() || claims.sub.len() > SUBJECT_MAX_LENGTH || !claims.sub.is_ascii() {
         return Err(Invalid::Subject);
+    }
+    // Providers that ignore `max_age` may leave `auth_time` out; then only `prompt=login` asked them to.
+    if expected.reauthenticated
+        && claims.auth_time.is_some_and(|auth_time| auth_time.saturating_add(LEEWAY) < expected.started)
+    {
+        return Err(Invalid::AuthTime);
     }
     Ok(claims.sub)
 }
@@ -197,7 +210,7 @@ pub(crate) mod tests {
     }
 
     fn expected(started: u64) -> Expected<'static> {
-        Expected { issuer: ISSUER, client_id: CLIENT, nonce: NONCE, started, now: now() }
+        Expected { issuer: ISSUER, client_id: CLIENT, nonce: NONCE, started, reauthenticated: false, now: now() }
     }
 
     fn set(keys: &[&SigningKey]) -> JwkSet {
@@ -320,6 +333,30 @@ pub(crate) mod tests {
         ] {
             assert!(verify(&key.sign(&claims), &keys, &expected(now())).is_err(), "{refused}");
         }
+    }
+
+    #[test]
+    fn a_reauthentication_needs_an_auth_time_after_the_flow_started_when_there_is_one() {
+        let key = SigningKey::es256("k1");
+        let keys = set(&[&key]);
+        let started = now() - 120;
+        let again = Expected { reauthenticated: true, ..expected(started) };
+
+        for (claims, accepted) in [
+            (with(&[("auth_time", json!(started + 30))]), true),
+            (with(&[("auth_time", json!(started - LEEWAY + 5))]), true),
+            (with(&[]), true),
+            (with(&[("auth_time", json!(started - LEEWAY - 5))]), false),
+            (with(&[("auth_time", json!(started - 86_400))]), false),
+        ] {
+            let result = verify(&key.sign(&claims), &keys, &again);
+            assert_eq!(result.is_ok(), accepted, "{claims}: {result:?}");
+            if !accepted {
+                assert!(matches!(result, Err(Invalid::AuthTime)), "{result:?}");
+            }
+        }
+        let old = with(&[("auth_time", json!(started - 86_400))]);
+        assert!(verify(&key.sign(&old), &keys, &expected(started)).is_ok(), "a sign-in takes an earlier login");
     }
 
     #[test]

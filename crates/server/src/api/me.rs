@@ -1,9 +1,10 @@
 use std::net::SocketAddr;
+use std::time::Instant;
 
 use axum::Json;
 use axum::extract::{ConnectInfo, State};
 use axum::http::StatusCode;
-use elea_protocol::{ErrorBody, Me, PasswordChange};
+use elea_protocol::{ErrorBody, Me, PasswordChange, PasswordConfirmation};
 use uuid::Uuid;
 
 use super::session::check_password;
@@ -30,6 +31,34 @@ pub(super) async fn show(State(state): State<AppState>, auth: Auth) -> Result<Js
 
 #[utoipa::path(
     post,
+    path = "/api/me/confirmation",
+    operation_id = "confirm_password",
+    tag = "account",
+    security(("session" = []), ("device" = [])),
+    request_body = PasswordConfirmation,
+    responses(
+        (status = NO_CONTENT, description = "Confirmed; for five minutes this session or device may add a passkey or \
+          link an identity"),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`wrong_password`, also for an account without one; or \
+          `origin_not_allowed`", body = ErrorBody),
+        (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`; `Retry-After` says when to try again", body = ErrorBody),
+    )
+)]
+pub(super) async fn confirm(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    auth: Auth,
+    extract::Json(body): extract::Json<PasswordConfirmation>,
+) -> Result<StatusCode, Error> {
+    check_current_password(&state, auth.user, body.password, peer).await?;
+    state.confirmations().confirm(auth.credential_id(), Instant::now());
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
     path = "/api/me/password",
     tag = "account",
     security(("session" = []), ("device" = [])),
@@ -39,7 +68,8 @@ pub(super) async fn show(State(state): State<AppState>, auth: Auth) -> Result<Js
           sessions are signed out, devices stay"),
         (status = BAD_REQUEST, description = "`invalid_request` or `invalid_password`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`wrong_password` or `origin_not_allowed`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`wrong_password`; `confirmation_required`: an account without a password \
+          confirms at a linked provider before setting one; or `origin_not_allowed`", body = ErrorBody),
         (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`; `Retry-After` says when to try again", body = ErrorBody),
     )
 )]
@@ -59,7 +89,8 @@ pub(super) async fn change_password(
     match (has_password, body.current_password) {
         (true, Some(current)) => check_current_password(&state, user, current, peer).await?,
         (true, None) => return Err(wrong_password()),
-        (false, None) => {}
+        // Without a password to give, the user proves themselves at a linked provider instead.
+        (false, None) => state.confirmations().require(auth.credential_id(), Instant::now())?,
         (false, Some(_)) => return Err(Error::invalid_request("the account has no password to give")),
     }
     let password_hash = state.passwords().hash(body.new_password).await?;
@@ -108,13 +139,14 @@ fn wrong_password() -> Error {
 
 #[cfg(test)]
 mod tests {
-    use axum::http::{Method, StatusCode};
+    use std::time::Instant;
 
-    use crate::auth::SESSION_COOKIE;
-    use crate::auth::token::Token;
+    use axum::http::{Method, StatusCode};
     use serde_json::json;
 
-    use crate::testing::{PASSWORD, TestApp, TestRequest, TestResponse, request};
+    use crate::auth::token::Token;
+    use crate::auth::{SESSION_COOKIE, confirmation};
+    use crate::testing::{PASSWORD, Session, TestApp, TestRequest, TestResponse, request};
 
     async fn me(app: &TestApp, cookie: Option<&str>) -> TestResponse {
         let request = request(Method::GET, "/api/me");
@@ -241,22 +273,66 @@ mod tests {
         assert_eq!(app.sign_in("anna", PASSWORD).await.status, StatusCode::NO_CONTENT);
     }
 
+    /// Confirms the session `sql` selects at `when`, as the password or a provider would.
+    async fn confirm_at(app: &TestApp, sql: &'static str, when: Instant) {
+        let session = app.query_text(sql).await;
+        app.state().confirmations().confirm(session.parse().expect("an id"), when);
+    }
+
+    const FIRST_SESSION: &str = "SELECT id FROM sessions ORDER BY id LIMIT 1";
+    const SECOND_SESSION: &str = "SELECT id FROM sessions ORDER BY id DESC LIMIT 1";
+
     #[tokio::test]
-    async fn an_account_without_a_password_sets_one_without_giving_a_current_one() {
+    async fn an_account_without_a_password_sets_one_with_a_fresh_confirmation_of_this_session() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
+        let other =
+            Session { cookie: app.sign_in("anna", PASSWORD).await.session_cookie().expect("cookie"), ..anna.clone() };
         let set = |request: TestRequest| app.send(request.json(&json!({ "newPassword": NEW })));
         let missing = set(post().session(&anna)).await;
         assert_eq!((missing.status, missing.error()), (StatusCode::FORBIDDEN, "wrong_password".to_owned()));
         app.sql("UPDATE users SET password_hash = NULL", []).await;
+        let required = |response: TestResponse| {
+            assert_eq!(
+                (response.status, response.error()),
+                (StatusCode::FORBIDDEN, "confirmation_required".to_owned())
+            );
+        };
 
         let given = change(&app, post().session(&anna), PASSWORD, NEW).await;
         assert_eq!((given.status, given.error()), (StatusCode::BAD_REQUEST, "invalid_request".to_owned()));
-        assert_eq!(set(post().session(&anna)).await.status, StatusCode::NO_CONTENT);
+        required(set(post().session(&anna)).await);
+        let expired = Instant::now().checked_sub(confirmation::LIFETIME).expect("an earlier instant");
+        confirm_at(&app, FIRST_SESSION, expired).await;
+        required(set(post().session(&anna)).await);
+        confirm_at(&app, SECOND_SESSION, Instant::now()).await;
+        required(set(post().session(&anna)).await);
+        assert_eq!(set(post().session(&other)).await.status, StatusCode::NO_CONTENT, "the confirmed session");
 
         assert_eq!(app.sign_in("anna", NEW).await.status, StatusCode::NO_CONTENT);
-        let again = set(post().session(&anna)).await;
+        let again = set(post().session(&other)).await;
         assert_eq!((again.status, again.error()), (StatusCode::FORBIDDEN, "wrong_password".to_owned()));
+    }
+
+    #[tokio::test]
+    async fn confirming_the_password_confirms_only_this_session() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let confirm = |password: &'static str| {
+            app.send(
+                request(Method::POST, "/api/me/confirmation").session(&anna).json(&json!({ "password": password })),
+            )
+        };
+
+        let wrong = confirm("wrong password").await;
+        assert_eq!((wrong.status, wrong.error()), (StatusCode::FORBIDDEN, "wrong_password".to_owned()));
+        let session = app.query_text(FIRST_SESSION).await.parse().expect("an id");
+        assert!(app.state().confirmations().require(session, Instant::now()).is_err());
+
+        assert_eq!(confirm(PASSWORD).await.status, StatusCode::NO_CONTENT);
+        assert!(app.state().confirmations().require(session, Instant::now()).is_ok());
+        let later = Instant::now() + confirmation::LIFETIME;
+        assert!(app.state().confirmations().require(session, later).is_err(), "runs out");
     }
 
     #[tokio::test]

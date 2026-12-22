@@ -313,9 +313,8 @@ describe('passkeys', () => {
     const added = { ...fingerprint, name: defaultPasskeyName(navigator.userAgent), lastUsedAt: null }
     const { calls, user } = await openPasskeys([], {
       'GET /api/me/passkeys': () => json(200, passkeys),
-      'POST /api/me/passkeys/registration': () =>
-        confirmed ? registration() : apiError(403, 'password_confirmation_required'),
-      'POST /api/me/passkeys/confirmation': () => {
+      'POST /api/me/passkeys/registration': () => (confirmed ? registration() : apiError(403, 'confirmation_required')),
+      'POST /api/me/confirmation': () => {
         confirmed = true
         return empty()
       },
@@ -334,7 +333,7 @@ describe('passkeys', () => {
     expect(await screen.findByText(m.passkeys_added({ name: added.name }))).toBeTruthy()
     expect(await screen.findByText(added.name)).toBeTruthy()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(calls.find((call) => call.path === '/api/me/passkeys/confirmation')?.body).toEqual({
+    expect(calls.find((call) => call.path === '/api/me/confirmation')?.body).toEqual({
       password: 'correct horse',
     })
     expect(calls.find((call) => call.method === 'POST' && call.path === '/api/me/passkeys')?.body).toEqual({
@@ -351,8 +350,8 @@ describe('passkeys', () => {
   it('mark a wrong password at its field and add nothing', async () => {
     const { create } = fakeWebAuthn()
     const { user } = await openPasskeys([], {
-      'POST /api/me/passkeys/registration': () => apiError(403, 'password_confirmation_required'),
-      'POST /api/me/passkeys/confirmation': () => apiError(403, 'wrong_password'),
+      'POST /api/me/passkeys/registration': () => apiError(403, 'confirmation_required'),
+      'POST /api/me/confirmation': () => apiError(403, 'wrong_password'),
     })
 
     await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))

@@ -7,6 +7,7 @@ use rusqlite::Transaction;
 use tokio::sync::{Mutex, MutexGuard, Notify, watch};
 
 use crate::api::Streams;
+use crate::auth::confirmation::Confirmations;
 use crate::auth::passkey::Passkeys;
 use crate::auth::password::Passwords;
 use crate::auth::throttle::Throttle;
@@ -37,6 +38,7 @@ struct Inner {
     media: Media,
     passwords: Passwords,
     passkeys: Passkeys,
+    confirmations: Confirmations,
     secrets: Secrets,
     throttle: Throttle,
     oidc: Oidc,
@@ -75,6 +77,7 @@ impl AppState {
                 media,
                 passwords,
                 passkeys,
+                confirmations: Confirmations::default(),
                 secrets,
                 throttle: Throttle::default(),
                 oidc: Oidc::default(),
@@ -151,6 +154,11 @@ impl AppState {
 
     pub(crate) fn passkeys(&self) -> &Passkeys {
         &self.inner.passkeys
+    }
+
+    /// The sessions and devices whose users proved themselves again lately.
+    pub(crate) fn confirmations(&self) -> &Confirmations {
+        &self.inner.confirmations
     }
 
     pub(crate) fn secrets(&self) -> &Secrets {

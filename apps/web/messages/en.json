@@ -89,7 +89,7 @@
   "error_caption_conflict": "The captions differ. Pick the one to keep.",
   "error_capture_conflict": "The capture times differ. Pick the one to keep.",
   "error_passkeys_disabled": "Passkeys are not set up on this server.",
-  "error_password_confirmation_required": "Confirm your password, then try again.",
+  "error_confirmation_required": "Confirm it is you, then try again.",
   "error_too_many_passkeys": "You already have 10 passkeys. Delete one you no longer use.",
   "error_passkey_challenge_expired": "That took too long. Try again.",
   "error_passkey_rejected": "The passkey was not accepted. Try again or use another one.",

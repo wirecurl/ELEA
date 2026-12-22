@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use axum::http::{Method, StatusCode, header};
 use base64ct::{Base64, Base64UrlUnpadded, Encoding};
 use serde_json::{Value, json};
@@ -5,6 +7,7 @@ use sha2::{Digest, Sha256};
 use wiremock::ResponseTemplate;
 
 use crate::api::admin::oidc_providers::tests::{add, public_app};
+use crate::auth::confirmation;
 use crate::oidc::testing::{CLIENT, MockProvider, SECRET, SigningKey, now, query};
 use crate::testing::{PASSWORD, Session, TestApp, TestResponse, captured, request};
 
@@ -67,9 +70,26 @@ async fn start_sign_in_response(setup: &Setup, body: &Value) -> TestResponse {
     setup.app.send(request(Method::POST, &uri).json(body)).await
 }
 
+/// Starts linking after confirming the password of `session`, as linking needs.
 async fn start_link(setup: &Setup, session: &Session) -> TestResponse {
+    let response = confirm_password(&setup.app, session).await;
+    assert_eq!(response.status, StatusCode::NO_CONTENT, "{:?}", response.body);
+    start_link_unconfirmed(setup, session).await
+}
+
+async fn start_link_unconfirmed(setup: &Setup, session: &Session) -> TestResponse {
     let uri = format!("/api/me/oidc-identities/{}", setup.id);
     setup.app.send(request(Method::POST, &uri).session(session).empty()).await
+}
+
+async fn confirm_password(app: &TestApp, session: &Session) -> TestResponse {
+    app.send(request(Method::POST, "/api/me/confirmation").session(session).json(&json!({ "password": PASSWORD })))
+        .await
+}
+
+async fn start_confirmation(app: &TestApp, provider: &str, session: &Session) -> TestResponse {
+    let uri = format!("/api/me/oidc-identities/{provider}/confirmation");
+    app.send(request(Method::POST, &uri).session(session).empty()).await
 }
 
 /// The browser coming back from the provider with `query`, sending `cookies`.
@@ -594,4 +614,126 @@ async fn a_passkey_is_a_way_to_sign_in_and_its_last_one_stays_too() {
     let uri = format!("/api/me/oidc-identities/{}", setup.id);
     let response = setup.app.send(request(Method::DELETE, &uri).session(&setup.anna).empty()).await;
     assert_eq!(response.status, StatusCode::NO_CONTENT, "{:?}", response.body);
+}
+
+/// Anna's web session, the one `setup` signed her up with.
+const ANNAS_SESSION: &str =
+    "SELECT id FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = 'anna') ORDER BY id LIMIT 1";
+
+/// Sets a first password for the user of `session`, which needs a fresh confirmation.
+async fn set_first_password(app: &TestApp, session: &Session) -> TestResponse {
+    app.send(
+        request(Method::POST, "/api/me/password").session(session).json(&json!({ "newPassword": "a new password" })),
+    )
+    .await
+}
+
+/// Another web session of Anna's, signed in with her password and not confirmed.
+async fn unconfirmed_session(setup: &Setup) -> Session {
+    let cookie = setup.app.sign_in("anna", PASSWORD).await.session_cookie().expect("cookie");
+    Session { cookie, ..setup.anna.clone() }
+}
+
+fn assert_error(response: &TestResponse, status: StatusCode, code: &str) {
+    assert_eq!((response.status, response.error()), (status, code.to_owned()), "{:?}", response.body);
+}
+
+#[tokio::test]
+async fn linking_needs_a_fresh_confirmation_of_this_session() {
+    let setup = setup().await;
+    let other = Session {
+        cookie: setup.app.sign_in("anna", PASSWORD).await.session_cookie().expect("cookie"),
+        ..setup.anna.clone()
+    };
+
+    assert_error(&start_link_unconfirmed(&setup, &setup.anna).await, StatusCode::FORBIDDEN, "confirmation_required");
+    let session = setup.app.query_text(ANNAS_SESSION).await.parse().expect("an id");
+    let expired = Instant::now().checked_sub(confirmation::LIFETIME).expect("an earlier instant");
+    setup.app.state().confirmations().confirm(session, expired);
+    assert_error(&start_link_unconfirmed(&setup, &setup.anna).await, StatusCode::FORBIDDEN, "confirmation_required");
+    assert_eq!(confirm_password(&setup.app, &other).await.status, StatusCode::NO_CONTENT);
+    assert_error(&start_link_unconfirmed(&setup, &setup.anna).await, StatusCode::FORBIDDEN, "confirmation_required");
+
+    assert_eq!(confirm_password(&setup.app, &setup.anna).await.status, StatusCode::NO_CONTENT);
+    started(&start_link_unconfirmed(&setup, &setup.anna).await);
+}
+
+#[tokio::test]
+async fn an_account_without_a_password_confirms_by_signing_in_again_at_its_provider() {
+    let setup = setup().await;
+    link(&setup, &setup.anna, "anna-at-provider").await;
+    let anna = unconfirmed_session(&setup).await;
+    setup.app.sql("UPDATE users SET password_hash = NULL WHERE username = 'anna'", []).await;
+    assert_error(&set_first_password(&setup.app, &anna).await, StatusCode::FORBIDDEN, "confirmation_required");
+
+    let flow = started(&start_confirmation(&setup.app, &setup.id, &anna).await);
+    assert_eq!(query(&flow.url, "prompt"), "login");
+    assert_eq!(query(&flow.url, "max_age"), "0");
+    let mut claims = setup.provider.claims("anna-at-provider", &flow.nonce());
+    claims["auth_time"] = json!(now());
+    setup.provider.issue(&setup.provider.key.sign(&claims));
+    let cookies = format!("{}; {}", flow.cookie, anna.cookie);
+    let response = callback(&setup.app, &format!("state={}&code=c", flow.state()), &cookies).await;
+
+    assert_eq!(location(&response), "/account?oidc=confirmed");
+    assert!(response.session_cookie().is_none(), "confirming signs no one in");
+    assert_eq!(set_first_password(&setup.app, &anna).await.status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn a_confirmation_needs_the_linked_identity_this_session_and_a_fresh_sign_in() {
+    let setup = setup().await;
+    let ben = setup.app.sign_up("ben", false).await;
+    link(&setup, &ben, "ben-at-provider").await;
+    assert_error(
+        &start_confirmation(&setup.app, &setup.id, &setup.anna).await,
+        StatusCode::NOT_FOUND,
+        "oidc_identity_not_found",
+    );
+    link(&setup, &setup.anna, "anna-at-provider").await;
+    let anna = unconfirmed_session(&setup).await;
+    let (_, device) = setup.app.device("anna").await;
+    setup.app.sql("UPDATE users SET password_hash = NULL WHERE username = 'anna'", []).await;
+    let failed = |response: &TestResponse, code: &str| {
+        assert_eq!(location(response), format!("/account?oidcError={code}"));
+    };
+
+    let flow = started(&start_confirmation(&setup.app, &setup.id, &anna).await);
+    failed(&come_back(&setup, &flow, "ben-at-provider", &anna.cookie).await, "oidc_identity_mismatch");
+    let flow = started(&start_confirmation(&setup.app, &setup.id, &anna).await);
+    failed(&come_back(&setup, &flow, "someone-unknown", &anna.cookie).await, "oidc_identity_mismatch");
+    let flow = started(&start_confirmation(&setup.app, &setup.id, &anna).await);
+    failed(&come_back(&setup, &flow, "anna-at-provider", &ben.cookie).await, "unauthenticated");
+    let flow = started(&start_confirmation(&setup.app, &setup.id, &anna).await);
+    failed(&come_back(&setup, &flow, "anna-at-provider", "").await, "unauthenticated");
+
+    let flow = started(&start_confirmation(&setup.app, &setup.id, &anna).await);
+    let mut claims = setup.provider.claims("anna-at-provider", &flow.nonce());
+    claims["auth_time"] = json!(now() - 3600);
+    setup.provider.issue(&setup.provider.key.sign(&claims));
+    let cookies = format!("{}; {}", flow.cookie, anna.cookie);
+    failed(&callback(&setup.app, &format!("state={}&code=c", flow.state()), &cookies).await, "oidc_failed");
+
+    assert_error(&set_first_password(&setup.app, &anna).await, StatusCode::FORBIDDEN, "confirmation_required");
+    let uri = format!("/api/me/oidc-identities/{}/confirmation", setup.id);
+    let response = setup.app.send(request(Method::POST, &uri).bearer(&device).empty()).await;
+    assert_error(&response, StatusCode::FORBIDDEN, "session_required");
+}
+
+#[tokio::test]
+async fn a_confirmation_runs_through_a_provider_the_account_is_linked_to() {
+    let setup = setup().await;
+    link(&setup, &setup.anna, "anna-at-provider").await;
+    let other = MockProvider::start().await;
+    let admin = setup.app.sign_in("admin", PASSWORD).await.session_cookie().expect("cookie");
+    let other_id = add(&setup.app, &Session { id: String::new(), cookie: admin }, &other).await;
+
+    let response = start_confirmation(&setup.app, &other_id, &setup.anna).await;
+
+    assert_error(&response, StatusCode::NOT_FOUND, "oidc_identity_not_found");
+    assert_error(
+        &start_confirmation(&setup.app, &uuid::Uuid::now_v7().to_string(), &setup.anna).await,
+        StatusCode::NOT_FOUND,
+        "oidc_identity_not_found",
+    );
 }
