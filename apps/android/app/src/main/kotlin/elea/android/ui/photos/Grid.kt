@@ -78,11 +78,12 @@ internal data class GridMetrics(
     val monthGap: Float,
 )
 
-/** The sizes for a grid [width] pixels wide on a screen of [density]. */
+/** The sizes for a grid [width] pixels wide on a screen of [density]; headings have room for larger text. */
 internal fun gridMetrics(
     width: Int,
     density: Float,
     level: Int,
+    fontScale: Float = 1f,
 ): GridMetrics {
     val dp = width / density
     val columns = LEVELS[level]
@@ -97,7 +98,7 @@ internal fun gridMetrics(
         gap = gap,
         justified = sections && roomy,
         sections = sections,
-        headingHeight = (if (narrow) 52f else 68f) * density,
+        headingHeight = (if (narrow) 52f else 68f) * density * max(1f, fontScale),
         monthGap = (if (narrow) 16f else 24f) * density,
     )
 }
