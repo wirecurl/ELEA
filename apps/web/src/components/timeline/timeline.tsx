@@ -1,16 +1,18 @@
 import { queryOptions, type QueryObserverResult, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
-import { ImagesIcon } from 'lucide-react'
+import { ArchiveIcon, HeartIcon, ImagesIcon } from 'lucide-react'
 import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
+import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { librariesQuery, timelineBucketsQuery, timelineMonthQuery } from '@/lib/api/endpoints'
-import type { TimelineAsset, TimelineBucket, TimelineScope } from '@/lib/api/schema.gen'
+import type { TimelineAsset, TimelineBucket, TimelineScope, TimelineView } from '@/lib/api/schema.gen'
 import { formatCount, formatMonth } from '@/lib/format'
+import { EMPTY_SELECTION, extend, keepShown, type Selection, toggle } from '@/lib/selection'
 import {
   type Direction,
   type Item,
@@ -21,18 +23,26 @@ import {
   type MonthState,
   neighbour,
 } from '@/lib/timeline/layout'
+import { searchOf } from '@/lib/timeline/views'
 import { awaitsThumbnail } from '@/lib/upload'
 import { m } from '@/paraglide/messages'
-import type { PhotosSearch } from '@/routes/_app/_photos'
 
 import type { RevealRequest } from './reveal'
 import { ScopeSwitch } from './scope-switch'
 import { Tile } from './tile'
 
-/** The user's photos and videos by month, newest first, in one or both libraries. */
-export function Timeline({ scope, reveal }: { scope: TimelineScope; reveal?: RevealRequest }) {
+/** The user's photos and videos by month, newest first, in one or both libraries, in one of the timeline's views. */
+export function Timeline({
+  view,
+  scope,
+  reveal,
+}: {
+  view: TimelineView
+  scope: TimelineScope
+  reveal?: RevealRequest
+}) {
   const libraries = useQuery(librariesQuery)
-  const buckets = useQuery(timelineBucketsQuery('library', scope))
+  const buckets = useQuery(timelineBucketsQuery(view, scope))
   const failed = libraries.isError ? libraries : buckets.isError ? buckets : undefined
 
   let content
@@ -41,15 +51,15 @@ export function Timeline({ scope, reveal }: { scope: TimelineScope; reveal?: Rev
   } else if (!libraries.isSuccess || !buckets.isSuccess) {
     content = <TimelineSkeleton />
   } else if (buckets.data.length === 0) {
-    content = <EmptyTimeline scope={scope} />
+    content = <EmptyTimeline view={view} scope={scope} />
   } else {
-    content = <TimelineGrid key={scope} scope={scope} buckets={buckets.data} reveal={reveal} />
+    content = <TimelineGrid key={scope} view={view} scope={scope} buckets={buckets.data} reveal={reveal} />
   }
   return (
     <div className="flex flex-1 flex-col">
       {libraries.data?.some((library) => library.kind === 'shared') && (
         <div className="pt-1 pb-2">
-          <ScopeSwitch scope={scope} />
+          <ScopeSwitch view={view} scope={scope} />
         </div>
       )}
       {content}
@@ -57,7 +67,21 @@ export function Timeline({ scope, reveal }: { scope: TimelineScope; reveal?: Rev
   )
 }
 
-function EmptyTimeline({ scope }: { scope: TimelineScope }) {
+function EmptyTimeline({ view, scope }: { view: TimelineView; scope: TimelineScope }) {
+  if (view === 'favourites') {
+    return (
+      <PagePlaceholder
+        icon={HeartIcon}
+        title={m.favourites_empty_title()}
+        description={m.favourites_empty_description()}
+      />
+    )
+  }
+  if (view === 'archive') {
+    return (
+      <PagePlaceholder icon={ArchiveIcon} title={m.archive_empty_title()} description={m.archive_empty_description()} />
+    )
+  }
   const [title, description] = {
     all: [m.photos_empty_title, m.photos_empty_description],
     personal: [m.photos_empty_personal_title, m.photos_empty_personal_description],
@@ -85,9 +109,9 @@ const PENDING: MonthState = { status: 'pending' }
 const THUMBNAIL_POLL_MS = 3_000
 
 /** A month holding a file just uploaded from this page is asked for again until its thumbnail is made. */
-const polledMonthQuery = (scope: TimelineScope, month: string) =>
+const polledMonthQuery = (view: TimelineView, scope: TimelineScope, month: string) =>
   queryOptions({
-    ...timelineMonthQuery('library', scope, month),
+    ...timelineMonthQuery(view, scope, month),
     refetchInterval: (query) =>
       query.state.data?.some((asset) => asset.thumbhash === null && awaitsThumbnail(asset.id))
         ? THUMBNAIL_POLL_MS
@@ -114,16 +138,18 @@ const ARROWS: Partial<Record<string, Direction>> = {
 }
 
 function TimelineGrid({
+  view,
   scope,
   buckets,
   reveal,
 }: {
+  view: TimelineView
   scope: TimelineScope
   buckets: TimelineBucket[]
   reveal?: RevealRequest
 }) {
   const queryClient = useQueryClient()
-  const search: PhotosSearch = scope === 'all' ? {} : { scope }
+  const open = { view, search: searchOf(scope) }
   const containerRef = useRef<HTMLDivElement>(null)
   const pinnedRef = useRef<HTMLDivElement>(null)
   const [geometry, setGeometry] = useState<Geometry>({ width: 0, top: 0, stickyTop: 0 })
@@ -156,7 +182,7 @@ function TimelineGrid({
       new Map(wanted.map((month, index) => [month, results[index] ? monthState(results[index]) : PENDING])),
     [wanted],
   )
-  const months = useQueries({ queries: wanted.map((month) => polledMonthQuery(scope, month)), combine })
+  const months = useQueries({ queries: wanted.map((month) => polledMonthQuery(view, scope, month)), combine })
 
   const metrics = useMemo(() => metricsFor(geometry.width), [geometry.width])
   const timeline = useMemo(
@@ -244,7 +270,28 @@ function TimelineGrid({
     if (reveal) latestMoveTo.current(reveal.id)
   }, [reveal])
 
+  const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION)
+  const shown = useMemo(
+    () =>
+      new Map(
+        timeline.items.flatMap((item) =>
+          item.kind === 'row' ? item.row.tiles.map((tile) => [tile.asset.id, tile.asset] as const) : [],
+        ),
+      ),
+    [timeline],
+  )
+  const order = useMemo(() => [...shown.keys()], [shown])
+  useEffect(() => setSelection((current) => keepShown(current, (id) => shown.has(id))), [shown])
+  const clearSelection = useCallback(() => setSelection(EMPTY_SELECTION), [])
+  const pick = (id: string, range: boolean) =>
+    setSelection((current) => (range ? extend(current, id, order) : toggle(current, id)))
+
   const onKeyDown = (id: string) => (event: KeyboardEvent) => {
+    if (event.key === ' ' && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault()
+      pick(id, event.shiftKey)
+      return
+    }
     const direction = ARROWS[event.key]
     if (!direction || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     event.preventDefault()
@@ -258,8 +305,14 @@ function TimelineGrid({
   })
   const tabbable = focusId && renderedTiles.includes(focusId) ? focusId : renderedTiles[0]
 
+  const selected = [...selection.ids].flatMap((id) => {
+    const asset = shown.get(id)
+    return asset ? [{ ...asset, archived: view === 'archive' }] : []
+  })
+
   return (
     <div ref={containerRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
+      {selected.length > 0 && <GridSelectionBar assets={selected} onClear={clearSelection} />}
       <div
         ref={pinnedRef}
         aria-hidden
@@ -299,7 +352,12 @@ function TimelineGrid({
                     x={tile.x}
                     width={tile.width}
                     height={item.row.height}
-                    search={search}
+                    open={open}
+                    pick={{
+                      selected: selection.ids.has(tile.asset.id),
+                      active: selection.ids.size > 0,
+                      onPick: (range) => pick(tile.asset.id, range),
+                    }}
                     focusable={tile.asset.id === tabbable}
                     onFocus={() => setFocusId(tile.asset.id)}
                     onKeyDown={onKeyDown(tile.asset.id)}
@@ -317,7 +375,7 @@ function TimelineGrid({
                     size="sm"
                     onClick={() =>
                       void queryClient.refetchQueries({
-                        queryKey: timelineMonthQuery('library', scope, item.month).queryKey,
+                        queryKey: timelineMonthQuery(view, scope, item.month).queryKey,
                       })
                     }
                   >

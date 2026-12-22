@@ -427,5 +427,81 @@
   "immich_add_submit": "Check and add",
   "immich_edit_submit": "Check and save",
   "immich_added": "The import for {name} is set up. It runs every night, or now with Run now.",
-  "immich_saved": "The import for {name} is changed."
+  "immich_saved": "The import for {name} is changed.",
+  "nav_archive": "Archive",
+  "archive_empty_title": "Nothing archived",
+  "archive_empty_description": "Archived photos and videos stay out of the library and show up here.",
+  "tile_selected": "selected",
+  "tile_select": "Select",
+  "tile_deselect": "Deselect",
+  "selection_label": "Selection",
+  "selection_clear": "Clear selection",
+  "selection_count": "{shown} selected",
+  "key_escape": "Esc",
+  "key_delete": "Delete",
+  "action_favourite": "Add to favourites",
+  "action_unfavourite": "Remove from favourites",
+  "action_add_to_album": "Add to album",
+  "action_archive": "Archive",
+  "action_unarchive": "Take out of the archive",
+  "action_move": "Move to another library",
+  "action_trash": "Move to trash",
+  "move_to_shared": "Move to the shared library",
+  "move_to_personal": "Move to your personal library",
+  "move_no_shared_library": "There is no shared library to move to.",
+  "move_already_there": "Already there.",
+  "move_not_contributor": "Only the person who added a photo to the shared library can move it back.",
+  "move_done_shared": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item moved to the shared library.",
+        "category=*": "{shown} items moved to the shared library."
+      }
+    }
+  ],
+  "move_done_personal": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item moved to your personal library.",
+        "category=*": "{shown} items moved to your personal library."
+      }
+    }
+  ],
+  "trash_confirm_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Move {shown} item to the trash?",
+        "category=*": "Move {shown} items to the trash?"
+      }
+    }
+  ],
+  "trash_confirm_personal": "You can restore them from the trash until they are deleted for good.",
+  "trash_confirm_shared": "Assets of the shared library disappear for every member. Any member can restore them from the trash until they are deleted for good.",
+  "album_name_missing": "Enter a name.",
+  "album_name_too_long": "Use at most {max} characters.",
+  "album_choose_missing": "Choose an album.",
+  "album_add_title": "Add to album",
+  "album_new_name": "Name of the new album",
+  "album_choose": "Album",
+  "album_search": "Search albums",
+  "album_search_empty": "No album by that name.",
+  "album_new": "New album",
+  "album_create_and_add": "Create and add",
+  "album_add": "Add",
+  "album_added": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item added to {album}.",
+        "category=*": "{shown} items added to {album}."
+      }
+    }
+  ]
 }

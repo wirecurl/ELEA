@@ -22,10 +22,11 @@ import {
   timelineMonthQuery,
 } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
-import type { Asset, TimelineAsset, TimelineScope } from '@/lib/api/schema.gen'
+import type { Asset, TimelineAsset, TimelineScope, TimelineView } from '@/lib/api/schema.gen'
 import { formatWallClock } from '@/lib/format'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import { monthOf, neighbours } from '@/lib/timeline/neighbours'
+import { searchOf, VIEW_ROUTES } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 import { InfoPanel } from './info-panel'
@@ -33,13 +34,13 @@ import { Media } from './media'
 import { isLivePhoto, resourceName } from './resource'
 
 /** The month query, waiting while the month is not known. */
-const monthQuery = (scope: TimelineScope, month: string | undefined) => ({
-  ...timelineMonthQuery('library', scope, month ?? ''),
+const monthQuery = (view: TimelineView, scope: TimelineScope, month: string | undefined) => ({
+  ...timelineMonthQuery(view, scope, month ?? ''),
   enabled: month !== undefined,
 })
 
 /** A photo or video as large as the window, over a blurred ground in its colours, with its neighbours a key away. */
-export function Viewer({ assetId, scope }: { assetId: string; scope: TimelineScope }) {
+export function Viewer({ view, assetId, scope }: { view: TimelineView; assetId: string; scope: TimelineScope }) {
   const navigate = useNavigate()
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -47,28 +48,32 @@ export function Viewer({ assetId, scope }: { assetId: string; scope: TimelineSco
   const reveal = useContext(RevealContext)
   const [infoOpen, setInfoOpen] = useState(false)
   const popup = useRef<HTMLDivElement>(null)
-  const search = scope === 'all' ? {} : { scope }
+  const search = searchOf(scope)
 
   const asset = useQuery(assetQuery(assetId))
-  const buckets = useQuery(timelineBucketsQuery('library', scope))
+  const buckets = useQuery(timelineBucketsQuery(view, scope))
   const cachedMonth = queryClient
-    .getQueriesData<TimelineAsset[]>({ queryKey: ['timeline', 'library', scope, 'month'] })
+    .getQueriesData<TimelineAsset[]>({ queryKey: ['timeline', view, scope, 'month'] })
     .find(([, assets]) => assets?.some((entry) => entry.id === assetId))?.[0][4]
   const month = typeof cachedMonth === 'string' ? cachedMonth : asset.data && monthOf(asset.data)
-  const monthAssets = useQuery(monthQuery(scope, month))
+  const monthAssets = useQuery(monthQuery(view, scope, month))
   const around =
     month && buckets.data
       ? neighbours(
           buckets.data,
-          (key) => queryClient.getQueryData(timelineMonthQuery('library', scope, key).queryKey),
+          (key) => queryClient.getQueryData(timelineMonthQuery(view, scope, key).queryKey),
           month,
           assetId,
         )
       : {}
   const index = monthAssets.data?.findIndex((entry) => entry.id === assetId) ?? -1
-  useQuery(monthQuery(scope, index === 0 ? around.newerMonth : undefined))
+  useQuery(monthQuery(view, scope, index === 0 ? around.newerMonth : undefined))
   useQuery(
-    monthQuery(scope, index >= 0 && index === (monthAssets.data?.length ?? 0) - 1 ? around.olderMonth : undefined),
+    monthQuery(
+      view,
+      scope,
+      index >= 0 && index === (monthAssets.data?.length ?? 0) - 1 ? around.olderMonth : undefined,
+    ),
   )
 
   const shownId = useRef(assetId)
@@ -86,12 +91,12 @@ export function Viewer({ assetId, scope }: { assetId: string; scope: TimelineSco
 
   const close = () => {
     if (fromTimeline) router.history.back()
-    else void navigate({ to: '/', search, resetScroll: false })
+    else void navigate({ to: VIEW_ROUTES[view].list, search, resetScroll: false })
   }
   const show = (target: TimelineAsset | undefined) => {
     if (!target) return
     void navigate({
-      to: '/photos/$assetId',
+      to: VIEW_ROUTES[view].asset,
       params: { assetId: target.id },
       search,
       state: { fromTimeline },

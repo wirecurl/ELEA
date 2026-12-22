@@ -1,0 +1,249 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { m } from '@/paraglide/messages'
+import { apiError, applied, commandOf, commandsIn, empty, json, mockApi } from '@/test/api'
+import { me, renderApp } from '@/test/app'
+import { ben, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
+
+let restoreWidth: () => void
+
+beforeEach(() => {
+  restoreWidth = withLayoutWidth(1000)
+})
+
+afterEach(() => {
+  restoreWidth()
+  vi.unstubAllGlobals()
+})
+
+const june = [
+  entry('a', '2024-06', 20, { favourite: true }),
+  entry('b', '2024-06', 10),
+  entry('c', '2024-06', 5, { libraryId: shared.id }),
+  entry('d', '2024-06', 2, { libraryId: shared.id, contributorId: ben.id }),
+]
+
+function gridApi(overrides: Record<string, Parameters<typeof mockApi>[0][string]> = {}) {
+  return mockApi({
+    'GET /api/me': () => json(200, me),
+    'GET /api/libraries': () => json(200, [personal, shared]),
+    'GET /api/timeline/buckets?scope=all': () => json(200, [{ month: '2024-06', count: 4 }]),
+    'GET /api/timeline?scope=all&month=2024-06': () => json(200, june),
+    'POST /api/commands': applied,
+    ...overrides,
+  })
+}
+
+const tile = (id: string) => document.querySelector<HTMLElement>(`[data-asset-id="${id}"]`) ?? document.body
+const circle = (id: string) =>
+  within(tile(id).parentElement ?? document.body).getByRole('button', {
+    name: (name) => name === m.tile_select() || name === m.tile_deselect(),
+  })
+const bar = () => screen.findByRole('toolbar', { name: m.selection_label() })
+const count = (shown: number) => m.selection_count({ shown: String(shown) })
+
+async function ready() {
+  await waitFor(() => expect(document.querySelector('[data-asset-id="d"]')).toBeTruthy())
+}
+
+describe('selection', () => {
+  it('picks with the circle, then with clicks and Shift-clicks, and clears with Escape', async () => {
+    gridApi()
+    const { router, user } = renderApp('/')
+    await ready()
+
+    await user.click(circle('a'))
+    expect(within(await bar()).getByText(count(1))).toBeTruthy()
+    await user.click(tile('c'))
+    expect(router.state.location.pathname).toBe('/')
+    expect(within(await bar()).getByText(count(2))).toBeTruthy()
+    await user.keyboard('{Shift>}')
+    await user.click(tile('a'))
+    await user.keyboard('{/Shift}')
+    expect(within(await bar()).getByText(count(3))).toBeTruthy()
+    await user.click(circle('a'))
+    await user.keyboard('{Shift>}')
+    await user.click(tile('d'))
+    await user.keyboard('{/Shift}')
+    expect(within(await bar()).getByText(count(4))).toBeTruthy()
+    expect(tile('b').getAttribute('aria-label')).toContain(m.tile_selected())
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('toolbar', { name: m.selection_label() })).toBeNull()
+    await user.click(tile('b'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/b'))
+  })
+
+  it('picks with Space and extends with Shift+Space from the keyboard', async () => {
+    gridApi()
+    const { user } = renderApp('/')
+    await ready()
+
+    tile('a').focus()
+    await user.keyboard(' ')
+    await user.keyboard('{ArrowRight}{ArrowRight}{Shift>} {/Shift}')
+
+    expect(within(await bar()).getByText(count(3))).toBeTruthy()
+  })
+
+  it('favourites what is picked at once, and with F', async () => {
+    const favourites = new Set(['a'])
+    const calls = gridApi({
+      'GET /api/timeline?scope=all&month=2024-06': () =>
+        json(
+          200,
+          june.map((asset) => ({ ...asset, favourite: favourites.has(asset.id) })),
+        ),
+      'POST /api/commands': (call) => {
+        const { command } = commandOf(call)
+        if (command.type === 'setFavourite') {
+          for (const id of command.assetIds) {
+            if (command.favourite) favourites.add(id)
+            else favourites.delete(id)
+          }
+        }
+        return applied(call)
+      },
+    })
+    const { user } = renderApp('/')
+    await ready()
+    await user.click(circle('b'))
+    await user.click(tile('c'))
+
+    await user.click(within(await bar()).getByRole('button', { name: m.action_favourite() }))
+
+    expect(commandsIn(calls)).toEqual([{ type: 'setFavourite', assetIds: ['b', 'c'], favourite: true }])
+    expect(tile('b').getAttribute('aria-label')).toContain(m.tile_favourite())
+    await user.click(tile('a'))
+    await user.keyboard('f')
+    await waitFor(() =>
+      expect(commandsIn(calls).at(-1)).toEqual({ type: 'setFavourite', assetIds: ['b', 'c', 'a'], favourite: false }),
+    )
+  })
+
+  it('archives what is picked and lets go of it', async () => {
+    let archived = false
+    const calls = gridApi({
+      'GET /api/timeline?scope=all&month=2024-06': () => json(200, archived ? june.slice(1) : june),
+      'POST /api/commands': (call) => {
+        archived = true
+        return applied(call)
+      },
+    })
+    const { user } = renderApp('/')
+    await ready()
+    await user.click(circle('a'))
+
+    await user.click(within(await bar()).getByRole('button', { name: m.action_archive() }))
+
+    await waitFor(() => expect(document.querySelector('[data-asset-id="a"]')).toBeNull())
+    expect(commandsIn(calls)).toEqual([{ type: 'setArchived', assetIds: ['a'], archived: true }])
+    expect(screen.queryByRole('toolbar', { name: m.selection_label() })).toBeNull()
+  })
+
+  it('moves only where it may, says why not, and reports a refused move', async () => {
+    const calls = gridApi({ 'POST /api/assets/move': () => apiError(403, 'move_forbidden') })
+    const { user } = renderApp('/')
+    await ready()
+    await user.click(circle('c'))
+    await user.click(tile('d'))
+
+    await user.click(within(await bar()).getByRole('button', { name: m.action_move() }))
+    const back = await screen.findByRole('menuitem', { name: new RegExp(m.move_to_personal()) })
+    expect(back.getAttribute('aria-disabled')).toBe('true')
+    expect(within(back).getByText(m.move_not_contributor())).toBeTruthy()
+    const there = screen.getByRole('menuitem', { name: new RegExp(m.move_to_shared()) })
+    expect(within(there).getByText(m.move_already_there())).toBeTruthy()
+
+    await user.keyboard('{Escape}')
+    await user.click(tile('d'))
+    await user.click(tile('b'))
+    await user.click(within(await bar()).getByRole('button', { name: m.action_move() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.move_to_shared() }))
+
+    expect(await screen.findByText(m.error_move_forbidden())).toBeTruthy()
+    expect(calls.find((call) => call.path === '/api/assets/move')?.body).toEqual({
+      assetIds: ['c', 'b'],
+      target: 'shared',
+    })
+  })
+
+  it('moves personal assets into the shared library', async () => {
+    const calls = gridApi({ 'POST /api/assets/move': () => empty() })
+    const { user } = renderApp('/')
+    await ready()
+    await user.click(circle('b'))
+
+    await user.click(within(await bar()).getByRole('button', { name: m.action_move() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.move_to_shared() }))
+
+    expect(await screen.findByText(m.move_done_shared({ count: 1, shown: '1' }))).toBeTruthy()
+    expect(calls.find((call) => call.path === '/api/assets/move')?.body).toEqual({ assetIds: ['b'], target: 'shared' })
+    expect(screen.queryByRole('toolbar', { name: m.selection_label() })).toBeNull()
+  })
+
+  it('asks before moving to the trash, also with Delete', async () => {
+    const calls = gridApi()
+    const { user } = renderApp('/')
+    await ready()
+    await user.click(circle('c'))
+
+    await user.keyboard('{Delete}')
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText(m.trash_confirm_shared())).toBeTruthy()
+    await user.click(within(dialog).getByRole('button', { name: m.ui_cancel() }))
+    expect(commandsIn(calls)).toEqual([])
+
+    await user.click(within(await bar()).getByRole('button', { name: m.action_trash() }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.action_trash() }))
+
+    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'trash', assetIds: ['c'] }]))
+  })
+
+  it('adds to an album, or to a new one under an id it made', async () => {
+    const calls = gridApi({
+      'GET /api/albums': () =>
+        json(200, [
+          { id: 'summer', name: 'Summer', createdAt: '2026-01-01T00:00:00Z', assetCount: 3, coverAssetId: null },
+        ]),
+    })
+    const { user } = renderApp('/')
+    await ready()
+    await user.click(circle('a'))
+
+    await user.click(within(await bar()).getByRole('button', { name: m.action_add_to_album() }))
+    let dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: m.album_add() }))
+    expect(within(dialog).getByText(m.album_choose_missing())).toBeTruthy()
+    await user.click(within(dialog).getByRole('combobox'))
+    await user.click(await screen.findByRole('option', { name: 'Summer' }))
+    await user.click(within(dialog).getByRole('button', { name: m.album_add() }))
+
+    expect(await screen.findByText(m.album_added({ count: 1, shown: '1', album: 'Summer' }))).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([{ type: 'addToAlbum', albumId: 'summer', assetIds: ['a'] }])
+
+    await user.click(circle('b'))
+    await user.click(within(await bar()).getByRole('button', { name: m.action_add_to_album() }))
+    dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: m.album_new() }))
+    await user.click(within(dialog).getByRole('button', { name: m.album_create_and_add() }))
+    expect(within(dialog).getByText(m.album_name_missing())).toBeTruthy()
+    await user.type(within(dialog).getByLabelText(m.album_new_name()), '  Lake  ')
+    await user.click(within(dialog).getByRole('button', { name: m.album_create_and_add() }))
+
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(3))
+    const [create, add] = commandsIn(calls).slice(1)
+    expect(create).toMatchObject({ type: 'createAlbum', name: 'Lake' })
+    expect(add).toEqual({
+      type: 'addToAlbum',
+      albumId: create?.type === 'createAlbum' ? create.albumId : '',
+      assetIds: ['b'],
+    })
+    const [createId, addId] = calls
+      .filter((call) => call.path === '/api/commands')
+      .slice(1)
+      .map((call) => commandOf(call).id)
+    expect(createId).not.toBe(addId)
+  })
+})

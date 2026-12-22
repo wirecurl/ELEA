@@ -4,6 +4,7 @@ import { uuidv7 } from '@/lib/uuid'
 
 import { request } from './client'
 import type {
+  AssetMove,
   Command,
   ImmichSourceCreate,
   ImmichSourceUpdate,
@@ -166,3 +167,11 @@ export const dismissDuplicates = (id: string) => request('post', '/api/duplicate
 
 /** Applies a change under a new command id. */
 export const applyCommand = (command: Command) => request('post', '/api/commands', { body: { id: uuidv7(), command } })
+
+/** Assets already in the target stay as they are; the move happens for all of them or none. */
+export const moveAssets = (body: AssetMove) => request('post', '/api/assets/move', { body })
+
+export const albumsQuery = queryOptions({
+  queryKey: ['albums'],
+  queryFn: ({ signal }) => request('get', '/api/albums', { signal }),
+})

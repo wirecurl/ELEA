@@ -1,0 +1,29 @@
+import { type ReactNode, useCallback, useRef } from 'react'
+
+import { type ActionAsset, AssetActions, type AssetActionsHandle } from './asset-actions'
+import { SelectionBar } from './selection-bar'
+
+/** The selection bar of a grid, with the shortcuts F to favourite and Delete to trash. */
+export function GridSelectionBar({
+  assets,
+  onClear,
+  children,
+}: {
+  assets: readonly ActionAsset[]
+  onClear: () => void
+  children?: ReactNode
+}) {
+  const actions = useRef<AssetActionsHandle>(null)
+  const onKey = useCallback((event: KeyboardEvent) => {
+    if (event.key === 'f') actions.current?.toggleFavourite()
+    else if (event.key === 'Delete') actions.current?.askTrash()
+    else return
+    event.preventDefault()
+  }, [])
+  return (
+    <SelectionBar count={assets.length} onClear={onClear} onKey={onKey}>
+      {children}
+      <AssetActions ref={actions} assets={assets} onDone={onClear} />
+    </SelectionBar>
+  )
+}

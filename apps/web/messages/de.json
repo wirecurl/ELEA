@@ -427,5 +427,81 @@
   "immich_add_submit": "Prüfen und hinzufügen",
   "immich_edit_submit": "Prüfen und speichern",
   "immich_added": "Der Import für {name} ist eingerichtet. Er läuft jede Nacht oder gleich mit „Jetzt ausführen“.",
-  "immich_saved": "Der Import für {name} ist geändert."
+  "immich_saved": "Der Import für {name} ist geändert.",
+  "nav_archive": "Archiv",
+  "archive_empty_title": "Nichts archiviert",
+  "archive_empty_description": "Archivierte Fotos und Videos erscheinen nicht in der Mediathek, sondern hier.",
+  "tile_selected": "ausgewählt",
+  "tile_select": "Auswählen",
+  "tile_deselect": "Nicht mehr auswählen",
+  "selection_label": "Auswahl",
+  "selection_clear": "Auswahl aufheben",
+  "selection_count": "{shown} ausgewählt",
+  "key_escape": "Esc",
+  "key_delete": "Entf",
+  "action_favourite": "Zu Favoriten hinzufügen",
+  "action_unfavourite": "Aus Favoriten entfernen",
+  "action_add_to_album": "Zu Album hinzufügen",
+  "action_archive": "Archivieren",
+  "action_unarchive": "Aus dem Archiv holen",
+  "action_move": "In andere Mediathek verschieben",
+  "action_trash": "In den Papierkorb",
+  "move_to_shared": "In die geteilte Mediathek",
+  "move_to_personal": "In deine persönliche Mediathek",
+  "move_no_shared_library": "Es gibt keine geteilte Mediathek.",
+  "move_already_there": "Schon dort.",
+  "move_not_contributor": "Nur wer ein Foto zur geteilten Mediathek beigetragen hat, kann es zurückholen.",
+  "move_done_shared": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt in die geteilte Mediathek verschoben.",
+        "category=*": "{shown} Objekte in die geteilte Mediathek verschoben."
+      }
+    }
+  ],
+  "move_done_personal": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt in deine persönliche Mediathek verschoben.",
+        "category=*": "{shown} Objekte in deine persönliche Mediathek verschoben."
+      }
+    }
+  ],
+  "trash_confirm_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt in den Papierkorb legen?",
+        "category=*": "{shown} Objekte in den Papierkorb legen?"
+      }
+    }
+  ],
+  "trash_confirm_personal": "Bis sie endgültig gelöscht werden, kannst du sie aus dem Papierkorb wiederherstellen.",
+  "trash_confirm_shared": "Objekte der geteilten Mediathek verschwinden für alle Mitglieder. Bis sie endgültig gelöscht werden, kann jedes Mitglied sie aus dem Papierkorb wiederherstellen.",
+  "album_name_missing": "Gib einen Namen ein.",
+  "album_name_too_long": "Höchstens {max} Zeichen.",
+  "album_choose_missing": "Wähle ein Album.",
+  "album_add_title": "Zu Album hinzufügen",
+  "album_new_name": "Name des neuen Albums",
+  "album_choose": "Album",
+  "album_search": "Alben durchsuchen",
+  "album_search_empty": "Kein Album mit diesem Namen.",
+  "album_new": "Neues Album",
+  "album_create_and_add": "Erstellen und hinzufügen",
+  "album_add": "Hinzufügen",
+  "album_added": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt zu {album} hinzugefügt.",
+        "category=*": "{shown} Objekte zu {album} hinzugefügt."
+      }
+    }
+  ]
 }

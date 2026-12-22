@@ -1,20 +1,16 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { HeartIcon } from 'lucide-react'
 
-import { PagePlaceholder } from '@/components/page-placeholder'
+import { TimelinePage } from '@/components/timeline/timeline-page'
+import { validatePhotosSearch } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/favourites')({
   staticData: { title: m.nav_favourites },
+  validateSearch: validatePhotosSearch,
   component: Favourites,
 })
 
 function Favourites() {
-  return (
-    <PagePlaceholder
-      icon={HeartIcon}
-      title={m.favourites_empty_title()}
-      description={m.favourites_empty_description()}
-    />
-  )
+  const { scope } = Route.useSearch()
+  return <TimelinePage view="favourites" scope={scope ?? 'all'} />
 }

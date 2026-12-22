@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { formatMonth } from '@/lib/format'
 import { m } from '@/paraglide/messages'
-import { apiError, json, mockApi } from '@/test/api'
+import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp } from '@/test/app'
-import { entry, personal, shared, withLayoutWidth } from '@/test/timeline'
+import { detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
 
@@ -129,5 +129,53 @@ describe('timeline', () => {
     tile('b')?.focus()
     await user.keyboard('{Enter}')
     await waitFor(() => expect(router.state.location.pathname).toBe('/photos/b'))
+  })
+
+  it('shows the favourites by month and opens one in a viewer of the favourites', async () => {
+    mockApi({
+      'GET /api/me': () => json(200, me),
+      'GET /api/libraries': () => json(200, [personal, shared]),
+      'GET /api/timeline/buckets?scope=all&view=favourites': () => json(200, [{ month: '2024-06', count: 1 }]),
+      'GET /api/timeline?scope=all&month=2024-06&view=favourites': () => json(200, june.slice(0, 1)),
+      'GET /api/timeline/buckets?scope=shared&view=favourites': () => json(200, []),
+      'GET /api/assets/a': () => json(200, detail(june[0] ?? entry('a', '2024-06'))),
+    })
+    const { router, user } = renderApp('/favourites')
+    await waitFor(() => expect(tile('a')).toBeTruthy())
+    expect(tile('b')).toBeNull()
+
+    await user.click(tile('a') ?? document.body)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/favourites/a'))
+    await screen.findByRole('dialog')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/favourites'))
+
+    await user.click(screen.getByRole('button', { name: m.scope_shared() }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ scope: 'shared' }))
+    expect(router.state.location.pathname).toBe('/favourites')
+    expect(await screen.findByText(m.favourites_empty_title())).toBeTruthy()
+  })
+
+  it('takes picked assets out of the archive', async () => {
+    let restored = false
+    const calls = mockApi({
+      'GET /api/me': () => json(200, me),
+      'GET /api/libraries': () => json(200, [personal]),
+      'GET /api/timeline/buckets?scope=all&view=archive': () => json(200, [{ month: '2024-05', count: 2 }]),
+      'GET /api/timeline?scope=all&month=2024-05&view=archive': () => json(200, restored ? may.slice(1) : may),
+      'POST /api/commands': (call) => {
+        restored = true
+        return applied(call)
+      },
+    })
+    const { user } = renderApp('/archive')
+    await waitFor(() => expect(tile('e')).toBeTruthy())
+
+    tile('d')?.focus()
+    await user.keyboard(' ')
+    await user.click(await screen.findByRole('button', { name: m.action_unarchive() }))
+
+    expect(commandsIn(calls)).toEqual([{ type: 'setArchived', assetIds: ['d'], archived: false }])
+    await waitFor(() => expect(tile('d')).toBeNull())
   })
 })

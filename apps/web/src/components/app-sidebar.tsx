@@ -1,5 +1,6 @@
 import { Link, type LinkProps, useMatchRoute } from '@tanstack/react-router'
 import {
+  ArchiveIcon,
   CopyIcon,
   HeartIcon,
   ImagesIcon,
@@ -37,6 +38,7 @@ const LIBRARY: Destination[] = [
   { to: '/', label: m.nav_photos, icon: ImagesIcon },
   { to: '/albums', label: m.nav_albums, icon: SquareLibraryIcon },
   { to: '/favourites', label: m.nav_favourites, icon: HeartIcon },
+  { to: '/archive', label: m.nav_archive, icon: ArchiveIcon },
   { to: '/duplicates', label: m.nav_duplicates, icon: CopyIcon },
   { to: '/trash', label: m.nav_trash, icon: Trash2Icon },
 ]

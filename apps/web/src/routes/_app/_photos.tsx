@@ -1,33 +1,21 @@
-import { createFileRoute, Outlet } from '@tanstack/react-router'
-import { useState } from 'react'
+import { createFileRoute } from '@tanstack/react-router'
 
-import { RevealContext, type RevealRequest } from '@/components/timeline/reveal'
-import { Timeline } from '@/components/timeline/timeline'
+import { TimelinePage } from '@/components/timeline/timeline-page'
 import { FileDropZone } from '@/components/upload/drop-zone'
-import type { TimelineScope } from '@/lib/api/schema.gen'
+import { validatePhotosSearch } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
-export interface PhotosSearch {
-  /** Absent for both libraries. */
-  scope?: Exclude<TimelineScope, 'all'>
-}
-
-/** The timeline, which stays in place under the viewer so closing it returns to the same spot. */
 export const Route = createFileRoute('/_app/_photos')({
   staticData: { title: m.nav_photos, uploads: true },
-  validateSearch: (search: Record<string, unknown>): PhotosSearch =>
-    search.scope === 'personal' || search.scope === 'shared' ? { scope: search.scope } : {},
+  validateSearch: validatePhotosSearch,
   component: Photos,
 })
 
 function Photos() {
   const { scope } = Route.useSearch()
-  const [reveal, setReveal] = useState<RevealRequest>()
   return (
-    <RevealContext value={setReveal}>
-      <Timeline scope={scope ?? 'all'} reveal={reveal} />
-      <Outlet />
+    <TimelinePage view="library" scope={scope ?? 'all'}>
       <FileDropZone />
-    </RevealContext>
+    </TimelinePage>
   )
 }

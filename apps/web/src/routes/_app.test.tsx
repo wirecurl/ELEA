@@ -24,6 +24,7 @@ describe('app shell', () => {
     ['/', m.nav_photos, m.photos_empty_title],
     ['/albums', m.nav_albums, m.albums_empty_title],
     ['/favourites', m.nav_favourites, m.favourites_empty_title],
+    ['/archive', m.nav_archive, m.archive_empty_title],
     ['/duplicates', m.nav_duplicates, m.duplicates_empty_title],
     ['/trash', m.nav_trash, m.trash_empty_title],
   ])('shows %s with its title and empty state', async (path, title, empty) => {
@@ -32,6 +33,8 @@ describe('app shell', () => {
       'GET /api/libraries': () => json(200, []),
       'GET /api/timeline/buckets?scope=all': () => json(200, []),
       'GET /api/duplicates': () => json(200, { groups: [], hasMore: false, trashDays: 30 }),
+      'GET /api/timeline/buckets?scope=all&view=favourites': () => json(200, []),
+      'GET /api/timeline/buckets?scope=all&view=archive': () => json(200, []),
     })
     renderApp(path)
 
