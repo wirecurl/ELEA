@@ -4,10 +4,11 @@ import { CheckIcon, HeartIcon, Layers2Icon } from 'lucide-react'
 import { type KeyboardEvent, type MouseEvent, useEffect, useState } from 'react'
 
 import { MediaBadge } from '@/components/media-badge'
-import { thumbnailUrl } from '@/lib/api/endpoints'
-import type { TimelineAsset, TimelineView } from '@/lib/api/schema.gen'
+import { useMediaUrls } from '@/components/media-urls'
+import type { TimelineView } from '@/lib/api/schema.gen'
 import { formatDuration, formatWallClock } from '@/lib/format'
 import { thumbhashUrl } from '@/lib/thumbhash'
+import type { GridAsset } from '@/lib/timeline/layout'
 import { type PhotosSearch, VIEW_ROUTES } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
@@ -19,7 +20,7 @@ const REQUEST_DELAY_MS = 80
 const RETRY_DELAYS_MS = [2_000, 6_000, 18_000]
 
 /** What a tile is called for assistive technology, such as "Photo, 31 May 2024 at 23:30, favourite". */
-function assetLabel(asset: TimelineAsset, selected: boolean, note: string | undefined): string {
+function assetLabel(asset: GridAsset, selected: boolean, note: string | undefined): string {
   return [
     asset.kind === 'video' ? m.tile_video() : m.tile_photo(),
     asset.capture && formatWallClock(asset.capture.local),
@@ -55,7 +56,7 @@ export function Tile({
   onKeyDown,
   note,
 }: {
-  asset: TimelineAsset
+  asset: GridAsset
   x: number
   width: number
   height: number
@@ -172,6 +173,7 @@ export function Tile({
 }
 
 function Thumbnail({ id }: { id: string }) {
+  const { thumbnail } = useMediaUrls()
   const [requested, setRequested] = useState(() => shown.has(id))
   const [attempt, setAttempt] = useState(0)
   const [failed, setFailed] = useState(false)
@@ -197,7 +199,7 @@ function Thumbnail({ id }: { id: string }) {
   return (
     <img
       key={attempt}
-      src={attempt === 0 ? thumbnailUrl(id) : `${thumbnailUrl(id)}?attempt=${attempt}`}
+      src={attempt === 0 ? thumbnail(id) : `${thumbnail(id)}?attempt=${attempt}`}
       alt=""
       decoding="async"
       draggable={false}

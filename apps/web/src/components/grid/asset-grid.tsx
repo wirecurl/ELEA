@@ -4,16 +4,16 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import type { RevealRequest } from '@/components/timeline/reveal'
 import { Tile, type TileOpen } from '@/components/timeline/tile'
 import { useSelection } from '@/hooks/use-selection'
-import type { TimelineAsset } from '@/lib/api/schema.gen'
-import { flatLayout, metricsFor } from '@/lib/timeline/layout'
+import { flatLayout, type GridAsset, metricsFor } from '@/lib/timeline/layout'
 
 import { useGridKeys } from './use-grid-keys'
 
 /**
  * A list of assets, such as an album or the trash, in justified rows without months. It asks for more once its end
- * comes into view while `hasMore`. Picked assets get the bar `selectionBar` makes for their ids, in grid order.
+ * comes into view while `hasMore`. Picked assets get the bar `selectionBar` makes for their ids, in grid order;
+ * without it nothing can be picked.
  */
-export function AssetGrid({
+export function AssetGrid<A extends GridAsset>({
   assets,
   open,
   hasMore,
@@ -22,14 +22,14 @@ export function AssetGrid({
   selectionBar,
   reveal,
 }: {
-  assets: readonly TimelineAsset[]
+  assets: readonly A[]
   /** Without it, a click picks a tile. */
   open?: TileOpen
   hasMore: boolean
   onMore: () => void
   /** A line at the foot of a tile. */
-  note?: (asset: TimelineAsset) => string | undefined
-  selectionBar: (ids: readonly string[], clear: () => void) => ReactNode
+  note?: (asset: A) => string | undefined
+  selectionBar?: (ids: readonly string[], clear: () => void) => ReactNode
   reveal?: RevealRequest
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -73,7 +73,7 @@ export function AssetGrid({
 
   return (
     <div ref={containerRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
-      {picked.length > 0 && selectionBar(picked, clear)}
+      {selectionBar && picked.length > 0 && selectionBar(picked, clear)}
       {virtualItems.map((virtualItem) => {
         const item = grid.items[virtualItem.index]
         if (item?.kind !== 'row') return null
@@ -91,11 +91,13 @@ export function AssetGrid({
                 width={tile.width}
                 height={item.row.height}
                 open={open}
-                pick={{
-                  selected: selection.ids.has(tile.asset.id),
-                  active: selection.ids.size > 0,
-                  onPick: (range) => pick(tile.asset.id, range),
-                }}
+                pick={
+                  selectionBar && {
+                    selected: selection.ids.has(tile.asset.id),
+                    active: selection.ids.size > 0,
+                    onPick: (range) => pick(tile.asset.id, range),
+                  }
+                }
                 focusable={tile.asset.id === keys.tabbable}
                 onFocus={keys.onFocus(tile.asset.id)}
                 onKeyDown={keys.onKeyDown(tile.asset.id)}

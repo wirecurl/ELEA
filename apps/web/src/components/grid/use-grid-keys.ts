@@ -2,7 +2,7 @@ import type { Virtualizer } from '@tanstack/react-virtual'
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { RevealRequest } from '@/components/timeline/reveal'
-import { type Direction, type Layout, neighbour } from '@/lib/timeline/layout'
+import { type Direction, type GridAsset, type Layout, neighbour } from '@/lib/timeline/layout'
 
 const ARROWS: Partial<Record<string, Direction>> = {
   ArrowLeft: 'left',
@@ -22,7 +22,7 @@ export function useGridKeys({
   reveal,
   pick,
 }: {
-  grid: Layout
+  grid: Layout<GridAsset>
   virtualizer: Virtualizer<Window, Element>
   container: RefObject<HTMLElement | null>
   reveal?: RevealRequest

@@ -1,9 +1,9 @@
 import { CircleDotDashedIcon } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
+import { useMediaUrls } from '@/components/media-urls'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import { previewUrl, videoUrl } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { AssetKind } from '@/lib/api/schema.gen'
 import { browserCodecs, useVideo } from '@/lib/video'
@@ -32,14 +32,15 @@ export function Media({
 const NOTICE = 'flex items-center gap-2 rounded-full bg-scrim px-4 py-2 text-sm text-scrim-foreground backdrop-blur-sm'
 
 function VideoStage({ assetId, still }: { assetId: string; still: ReactNode }) {
-  const url = videoUrl(assetId, browserCodecs())
+  const urls = useMediaUrls()
+  const url = urls.video(assetId, browserCodecs())
   const { state, retry } = useVideo(url)
   if (state.status === 'ready') {
     return (
       <div className="relative size-full">
         <video
           src={url}
-          poster={previewUrl(assetId)}
+          poster={urls.preview(assetId)}
           controls
           playsInline
           preload="metadata"
@@ -86,7 +87,7 @@ function LivePhoto({ assetId, still }: { assetId: string; still: ReactNode }) {
   const [wanted, setWanted] = useState(false)
   const [playing, setPlaying] = useState(false)
   const video = useRef<HTMLVideoElement>(null)
-  const url = videoUrl(assetId, browserCodecs())
+  const url = useMediaUrls().video(assetId, browserCodecs())
   const { state, retry } = useVideo(wanted ? url : undefined)
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import type { TimelineAsset, TimelineBucket } from '@/lib/api/schema.gen'
+import type { AssetKind, TimelineAsset, TimelineBucket, TimelineStack } from '@/lib/api/schema.gen'
 
 /** Sizes of the timeline for one container width. */
 export interface Metrics {
@@ -24,26 +24,40 @@ export function metricsFor(width: number): Metrics {
   return { width, rowHeight: 224, gap: 4, headerHeight: 120, labelHeight: 72 }
 }
 
-export interface Tile {
-  asset: TimelineAsset
+/** What a grid needs of an asset to lay out and draw its tile. */
+export interface GridAsset {
+  id: string
+  kind: AssetKind
+  /** Width over height as displayed. */
+  aspectRatio: number
+  thumbhash?: string | null
+  capture?: { local: string } | null
+  durationMs?: number | null
+  favourite: boolean
+  raw: boolean
+  stack?: TimelineStack | null
+}
+
+export interface Tile<A extends GridAsset = TimelineAsset> {
+  asset: A
   x: number
   width: number
 }
 
-export interface Row {
-  tiles: Tile[]
+export interface Row<A extends GridAsset = TimelineAsset> {
+  tiles: Tile<A>[]
   height: number
 }
 
-const tileAspect = (asset: TimelineAsset) => Math.min(MAX_ASPECT, Math.max(MIN_ASPECT, asset.aspectRatio))
+const tileAspect = (asset: GridAsset) => Math.min(MAX_ASPECT, Math.max(MIN_ASPECT, asset.aspectRatio))
 
 /**
  * Lays the assets out in rows that fill the width at about the target height, keeping their order. The last row
  * keeps the target height instead of being stretched.
  */
-export function justify(assets: readonly TimelineAsset[], { width, rowHeight, gap }: Metrics): Row[] {
-  const rows: Row[] = []
-  let pending: TimelineAsset[] = []
+export function justify<A extends GridAsset>(assets: readonly A[], { width, rowHeight, gap }: Metrics): Row<A>[] {
+  const rows: Row<A>[] = []
+  let pending: A[] = []
   let aspectSum = 0
   const place = (height: number) => {
     let x = 0
@@ -78,9 +92,9 @@ export function estimateHeight(count: number, { width, rowHeight, gap }: Metrics
 /** A month's state while it loads. */
 export type MonthState = { status: 'loaded'; assets: TimelineAsset[] } | { status: 'pending' } | { status: 'error' }
 
-export type Item =
+export type Item<A extends GridAsset = TimelineAsset> =
   | { kind: 'header'; key: string; month: string; count: number; size: number }
-  | { kind: 'row'; key: string; month: string; row: Row; size: number }
+  | { kind: 'row'; key: string; month: string; row: Row<A>; size: number }
   | { kind: 'placeholder'; key: string; month: string; size: number }
   | { kind: 'error'; key: string; month: string; size: number }
 
@@ -90,8 +104,8 @@ export interface Position {
   tile: number
 }
 
-export interface Layout {
-  items: Item[]
+export interface Layout<A extends GridAsset = TimelineAsset> {
+  items: Item<A>[]
   positions: Map<string, Position>
 }
 
@@ -118,13 +132,18 @@ export function layout(
 }
 
 /** The virtual list of a grid without months: its rows, in order. */
-export function flatLayout(assets: readonly TimelineAsset[], metrics: Metrics): Layout {
-  const grid: Layout = { items: [], positions: new Map() }
+export function flatLayout<A extends GridAsset>(assets: readonly A[], metrics: Metrics): Layout<A> {
+  const grid: Layout<A> = { items: [], positions: new Map() }
   addRows(grid, justify(assets, metrics), '', metrics)
   return grid
 }
 
-function addRows({ items, positions }: Layout, rows: readonly Row[], month: string, metrics: Metrics) {
+function addRows<A extends GridAsset>(
+  { items, positions }: Layout<A>,
+  rows: readonly Row<A>[],
+  month: string,
+  metrics: Metrics,
+) {
   rows.forEach((row, index) => {
     row.tiles.forEach((tile, tileIndex) => positions.set(tile.asset.id, { item: items.length, tile: tileIndex }))
     items.push({ kind: 'row', key: `row:${month}:${index}`, month, row, size: row.height + metrics.gap })
@@ -138,7 +157,11 @@ export type Direction = 'left' | 'right' | 'up' | 'down'
  * the tile of the row above or below whose middle is nearest to the middle of the current one. `undefined` at the ends
  * and where the next row is not loaded.
  */
-export function neighbour({ items, positions }: Layout, id: string, direction: Direction): string | undefined {
+export function neighbour(
+  { items, positions }: Layout<GridAsset>,
+  id: string,
+  direction: Direction,
+): string | undefined {
   const position = positions.get(id)
   const item = position && items[position.item]
   if (!position || item?.kind !== 'row') return undefined
@@ -153,12 +176,12 @@ export function neighbour({ items, positions }: Layout, id: string, direction: D
   const current = tiles[position.tile]
   const next = adjacentRow(items, position.item, direction === 'down' ? 1 : -1)
   if (!current || !next) return undefined
-  const distance = (tile: Tile) => Math.abs(tile.x + tile.width / 2 - (current.x + current.width / 2))
+  const distance = (tile: Tile<GridAsset>) => Math.abs(tile.x + tile.width / 2 - (current.x + current.width / 2))
   return next.tiles.reduce((best, tile) => (distance(tile) < distance(best) ? tile : best)).asset.id
 }
 
 /** The next row from item `index` in `step` direction, past headings; none when a month in between is not loaded. */
-function adjacentRow(items: readonly Item[], index: number, step: 1 | -1): Row | undefined {
+function adjacentRow(items: readonly Item<GridAsset>[], index: number, step: 1 | -1): Row<GridAsset> | undefined {
   for (let next = index + step; next >= 0 && next < items.length; next += step) {
     const item = items[next]
     if (item?.kind === 'row') return item.row

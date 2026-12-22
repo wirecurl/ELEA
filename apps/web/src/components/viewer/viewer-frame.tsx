@@ -6,14 +6,14 @@ import { type KeyboardEvent, useContext, useEffect, useRef, useState } from 'rea
 
 import { LoadError } from '@/components/load-error'
 import { MediaBadge } from '@/components/media-badge'
+import { useMediaUrls } from '@/components/media-urls'
 import { type AssetActionsHandle, type AssetChange, AssetActions } from '@/components/selection/asset-actions'
 import { RevealContext } from '@/components/timeline/reveal'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { isApiError } from '@/lib/api/client'
-import { assetQuery, originalUrl, previewUrl, thumbnailUrl } from '@/lib/api/endpoints'
+import { assetQuery, originalUrl } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { Asset, TimelineAsset } from '@/lib/api/schema.gen'
 import { formatWallClock } from '@/lib/format'
@@ -24,6 +24,8 @@ import { DisplaySwitch } from './display-switch'
 import { InfoPanel } from './info-panel'
 import { Media } from './media'
 import { isLivePhoto, resourceName } from './resource'
+import { Stage } from './stage'
+import { TOOLBAR_BUTTON, ToolbarButton } from './toolbar-button'
 
 const actionAsset = (asset: Asset) => ({
   id: asset.id,
@@ -61,6 +63,7 @@ export function ViewerFrame({
   const [infoOpen, setInfoOpen] = useState(false)
   const popup = useRef<HTMLDivElement>(null)
   const asset = useQuery(assetQuery(assetId))
+  const urls = useMediaUrls()
 
   const shownId = useRef(assetId)
   useEffect(() => {
@@ -70,9 +73,9 @@ export function ViewerFrame({
 
   useEffect(() => {
     for (const neighbour of [previous, next]) {
-      if (neighbour) new Image().src = previewUrl(neighbour)
+      if (neighbour) new Image().src = urls.preview(neighbour)
     }
-  }, [previous, next])
+  }, [previous, next, urls])
 
   const show = (target: string | undefined) => {
     if (target) onShow(target)
@@ -105,7 +108,7 @@ export function ViewerFrame({
     event.preventDefault()
   }
 
-  const ground = (current?.thumbhash && thumbhashUrl(current.thumbhash)) || thumbnailUrl(assetId)
+  const ground = (current?.thumbhash && thumbhashUrl(current.thumbhash)) || urls.thumbnail(assetId)
   const kind = (asset.data?.kind ?? current?.kind) === 'video' ? m.tile_video() : m.tile_photo()
   const label = asset.data?.capture
     ? m.viewer_title_dated({ kind, date: formatWallClock(asset.data.capture.local) })
@@ -211,88 +214,6 @@ export function ViewerFrame({
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
-  )
-}
-
-/** The thumbnail at once, then the preview over it once it has loaded. */
-function Stage({ assetId }: { assetId: string }) {
-  const [thumbnail, setThumbnail] = useState<'loading' | 'loaded' | 'failed'>('loading')
-  const [preview, setPreview] = useState<'loading' | 'loaded' | 'failed'>('loading')
-  return (
-    <div className="relative size-full">
-      {thumbnail !== 'failed' && (
-        <img
-          src={thumbnailUrl(assetId)}
-          alt=""
-          draggable={false}
-          onLoad={() => setThumbnail('loaded')}
-          onError={() => setThumbnail('failed')}
-          className="absolute inset-0 size-full object-contain"
-        />
-      )}
-      {preview !== 'failed' && (
-        <img
-          src={previewUrl(assetId)}
-          alt=""
-          draggable={false}
-          onLoad={() => setPreview('loaded')}
-          onError={() => setPreview('failed')}
-          className="absolute inset-0 size-full object-contain opacity-0 transition-opacity data-[loaded]:opacity-100"
-          data-loaded={preview === 'loaded' ? '' : undefined}
-        />
-      )}
-      {preview === 'loading' && thumbnail !== 'loaded' && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <Spinner className="size-6 text-muted-foreground" />
-        </div>
-      )}
-      {preview === 'failed' && thumbnail === 'failed' && (
-        <p className="absolute inset-0 flex items-center justify-center text-muted-foreground">
-          {m.viewer_preview_unavailable()}
-        </p>
-      )}
-    </div>
-  )
-}
-
-const TOOLBAR_BUTTON = 'rounded-full bg-background/40 backdrop-blur-md'
-
-function ToolbarButton({
-  label,
-  shortcut,
-  pressed,
-  className,
-  children,
-  ...props
-}: {
-  label: string
-  /** The key as `aria-keyshortcuts` names it, and as the tooltip shows it. */
-  shortcut?: { key: string; hint: string }
-  pressed?: boolean
-  disabled?: boolean
-  onClick: () => void
-  className?: string
-  children: React.ReactNode
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            aria-label={label}
-            aria-keyshortcuts={shortcut?.key}
-            aria-pressed={pressed}
-            className={cn(TOOLBAR_BUTTON, 'disabled:opacity-0', className)}
-            {...props}
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{shortcut ? `${label} (${shortcut.hint})` : label}</TooltipContent>
-    </Tooltip>
   )
 }
 
