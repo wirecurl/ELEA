@@ -199,6 +199,8 @@ export function ViewerSurface({
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return
+    // Keys in a dialog or menu over the viewer reach it through React's portals; they are not the viewer's.
+    if (!(event.target instanceof Node) || !popup.current?.contains(event.target)) return
     controls.report('key')
     // A focused video takes the arrow keys and space for itself.
     if (event.target instanceof HTMLMediaElement) return

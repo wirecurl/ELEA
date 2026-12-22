@@ -720,6 +720,26 @@ describe('viewer actions', () => {
     expect(screen.getByRole('dialog')).toBeTruthy()
   })
 
+  it('leaves the keys in the question to trash to it, and trashes the asset asked about', async () => {
+    const calls = viewerApi({ 'POST /api/commands': applied })
+    const { router, user } = renderApp('/photos/b')
+    await button(m.action_trash())
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: m.viewer_next() }).hasAttribute('disabled')).toBe(false),
+    )
+
+    await user.keyboard('{Delete}')
+    const confirm = await screen.findByRole('alertdialog')
+    within(confirm).getByRole('button', { name: m.action_trash() }).focus()
+    await user.keyboard('{ArrowRight}f+')
+    expect(router.state.location.pathname).toBe('/photos/b')
+    expect(commandsIn(calls)).toEqual([])
+    expect(screen.getByRole('dialog', { hidden: true }).querySelector('[data-zoomed]')).toBeNull()
+
+    await user.click(within(confirm).getByRole('button', { name: m.action_trash() }))
+    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'trash', assetIds: ['b'] }]))
+  })
+
   it('shows the asset before once the last one is archived', async () => {
     const calls = viewerApi({ 'POST /api/commands': applied })
     const { router, user } = renderApp('/photos/c')
