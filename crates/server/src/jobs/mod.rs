@@ -286,6 +286,17 @@ mod tests {
         (stop, task)
     }
 
+    /// Waits until `count` finds a row: the runner records a run just after the job returns.
+    async fn until(app: &TestApp, count: &'static str) {
+        for _ in 0..500 {
+            if app.query_i64(count, []).await > 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("never found: {count}");
+    }
+
     fn asset_of(job: &Job) -> Uuid {
         match job {
             Job::Derive(Derive { asset }) => *asset,
@@ -351,17 +362,14 @@ mod tests {
         });
 
         ran.recv().await.expect("first run");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        assert_eq!(
-            app.query_i64("SELECT run_after - unixepoch() FROM jobs WHERE state = 'queued' AND attempts = 1", []).await,
-            30
-        );
+        until(&app, "SELECT count(*) FROM jobs WHERE state = 'queued' AND attempts = 1").await;
+        assert_eq!(app.query_i64("SELECT run_after - updated_at FROM jobs", []).await, 30);
         assert_eq!(app.query_text("SELECT last_error FROM jobs").await, "vips failed");
         for attempt in 2..=5 {
             app.sql("UPDATE jobs SET run_after = 0", []).await;
             app.state().jobs_queued();
             ran.recv().await.expect("another run");
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            until(&app, "SELECT count(*) FROM jobs WHERE state <> 'running'").await;
             let expected = if attempt < 5 { "queued" } else { "failed" };
             assert_eq!(app.query_text("SELECT state FROM jobs").await, expected, "after attempt {attempt}");
         }
@@ -384,7 +392,7 @@ mod tests {
         });
 
         ran.recv().await.expect("ran");
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        until(&app, "SELECT count(*) FROM jobs WHERE state = 'queued'").await;
         stop.send(()).expect("stop");
         task.await.expect("runner");
 
@@ -402,7 +410,7 @@ mod tests {
         .await;
 
         let (stop, task) = start(&app, 1, |_, _| async { Ok(()) });
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        until(&app, "SELECT count(*) FROM jobs WHERE state = 'failed'").await;
         stop.send(()).expect("stop");
         task.await.expect("runner");
 
