@@ -1239,10 +1239,6 @@ pub struct TimelineBucket {
     pub month: String,
     /// The assets the month shows; a stack counts once.
     pub count: u32,
-    /// The shape of each of these assets, in the order the month lists them, so a client can lay the month out before
-    /// its assets load: `l` for wider than 5:4, `p` for narrower than 4:5, `s` for the rest; upper case for a
-    /// favourite.
-    pub shapes: String,
     /// The aspect ratio of each of these assets, in the order the month lists them, so a client can lay the month out
     /// before its assets load. One character per asset from `A`–`Z`, `a`–`z`, `0`–`9`, `-`, `_`; the n-th of them,
     /// counted from 0, stands for a width over height of 2^((n − 32) / 16): 1:4 for `A`, 1:1 for `g`, 3.8:1 for `_`.

@@ -12192,7 +12192,6 @@
         "required": [
           "month",
           "count",
-          "shapes",
           "aspects",
           "places",
           "morePlaces"
@@ -12224,10 +12223,6 @@
               "type": "string"
             },
             "description": "The cities the month's assets were taken in, the one with the most first; at most two."
-          },
-          "shapes": {
-            "type": "string",
-            "description": "The shape of each of these assets, in the order the month lists them, so a client can lay the month out before\nits assets load: `l` for wider than 5:4, `p` for narrower than 4:5, `s` for the rest; upper case for a\nfavourite."
           }
         }
       },

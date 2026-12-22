@@ -145,8 +145,8 @@ mod tests {
         assert_eq!(
             get(&app, &anna, &format!("/api/timeline/buckets?scope=all&{basel}")).await,
             json!([
-                { "month": "2024-06", "count": 1, "shapes": "s", "aspects": "g", "places": ["Basel"], "morePlaces": 0 },
-                { "month": "2024-05", "count": 1, "shapes": "s", "aspects": "g", "places": ["Basel"], "morePlaces": 0 },
+                { "month": "2024-06", "count": 1, "aspects": "g", "places": ["Basel"], "morePlaces": 0 },
+                { "month": "2024-05", "count": 1, "aspects": "g", "places": ["Basel"], "morePlaces": 0 },
             ])
         );
         // The stack's key is elsewhere, so the place shows the stack as its asset taken there.

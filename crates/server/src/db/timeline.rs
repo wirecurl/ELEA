@@ -128,7 +128,7 @@ fn shown(filter: Filter) -> String {
 /// The months with assets, newest first.
 pub fn buckets(conn: &Connection, libraries: Libraries, filter: Filter) -> rusqlite::Result<Vec<TimelineBucket>> {
     let sql = format!(
-        "SELECT strftime('%Y-%m', {PLACED}, 'unixepoch'), a.width, a.height, a.favourite, pl.city FROM assets a \
+        "SELECT strftime('%Y-%m', {PLACED}, 'unixepoch'), a.width, a.height, pl.city FROM assets a \
          LEFT JOIN places pl ON pl.id = a.place_id WHERE {shown} ORDER BY {MONTH_ORDER}",
         shown = shown(filter),
     );
@@ -145,7 +145,7 @@ pub fn buckets(conn: &Connection, libraries: Libraries, filter: Filter) -> rusql
             month = Some(MonthBucket::new(key));
         }
         if let Some(current) = month.as_mut() {
-            current.add(aspect_ratio(row.get(1)?, row.get(2)?), row.get(3)?, row.get(4)?);
+            current.add(aspect_ratio(row.get(1)?, row.get(2)?), row.get(3)?);
         }
     }
     buckets.extend(month.map(MonthBucket::finish));
@@ -164,20 +164,12 @@ struct MonthBucket {
 
 impl MonthBucket {
     fn new(month: String) -> Self {
-        let bucket = TimelineBucket {
-            month,
-            count: 0,
-            shapes: String::new(),
-            aspects: String::new(),
-            places: Vec::new(),
-            more_places: 0,
-        };
+        let bucket = TimelineBucket { month, count: 0, aspects: String::new(), places: Vec::new(), more_places: 0 };
         Self { bucket, cities: HashMap::new() }
     }
 
-    fn add(&mut self, aspect_ratio: f64, favourite: bool, city: Option<String>) {
+    fn add(&mut self, aspect_ratio: f64, city: Option<String>) {
         self.bucket.count += 1;
-        self.bucket.shapes.push(shape(aspect_ratio, favourite));
         self.bucket.aspects.push(aspect_code(aspect_ratio));
         if let Some(city) = city {
             *self.cities.entry(city).or_default() += 1;
@@ -199,18 +191,6 @@ fn aspect_ratio(width: Option<u32>, height: Option<u32>) -> f64 {
         (Some(width), Some(height)) => f64::from(width) / f64::from(height),
         _ => 1.0,
     }
-}
-
-/// The letter of an asset in [`TimelineBucket::shapes`].
-fn shape(aspect_ratio: f64, favourite: bool) -> char {
-    let shape = if aspect_ratio > 1.25 {
-        'l'
-    } else if aspect_ratio < 0.8 {
-        'p'
-    } else {
-        's'
-    };
-    if favourite { shape.to_ascii_uppercase() } else { shape }
 }
 
 /// The characters of [`TimelineBucket::aspects`], from the narrowest aspect ratio to the widest.

@@ -255,9 +255,9 @@ pub(super) mod tests {
         assert_eq!(
             buckets,
             json!([
-                { "month": "2024-06", "count": 2, "shapes": "ss", "aspects": "gg", "places": [], "morePlaces": 0 },
-                { "month": "2024-05", "count": 2, "shapes": "ss", "aspects": "gg", "places": [], "morePlaces": 0 },
-                { "month": "1969-12", "count": 1, "shapes": "s", "aspects": "g", "places": [], "morePlaces": 0 },
+                { "month": "2024-06", "count": 2, "aspects": "gg", "places": [], "morePlaces": 0 },
+                { "month": "2024-05", "count": 2, "aspects": "gg", "places": [], "morePlaces": 0 },
+                { "month": "1969-12", "count": 1, "aspects": "g", "places": [], "morePlaces": 0 },
             ])
         );
     }
@@ -305,7 +305,7 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
-    async fn a_month_has_the_shapes_and_aspect_ratios_of_its_assets_in_their_order_and_its_cities() {
+    async fn a_month_has_the_aspect_ratios_of_its_assets_in_their_order_and_its_cities() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
         let wide = add(&app, &anna, "personal", 1, Some(MAY + 4)).await;
@@ -319,7 +319,6 @@ pub(super) mod tests {
             app.sql("UPDATE assets SET width = ?1, height = ?2 WHERE id = ?3", (width, height, asset.to_string()))
                 .await;
         }
-        set(&app, "UPDATE assets SET favourite = 1 WHERE id = ?1", tall).await;
         app.sql(
             "INSERT INTO places (id, city, country, latitude, longitude) VALUES \
                (1, 'Basel', 'CH', 47.56, 7.59), (2, 'Bern', 'CH', 46.95, 7.45), (3, 'Chur', 'CH', 46.85, 9.53)",
@@ -339,12 +338,11 @@ pub(super) mod tests {
                 {
                     "month": "2024-05",
                     "count": 5,
-                    "shapes": "lPsss",
                     "aspects": "pUglg",
                     "places": ["Chur", "Basel"],
                     "morePlaces": 1,
                 },
-                { "month": "2024-04", "count": 1, "shapes": "s", "aspects": "g", "places": ["Bern"], "morePlaces": 0 },
+                { "month": "2024-04", "count": 1, "aspects": "g", "places": ["Bern"], "morePlaces": 0 },
             ])
         );
     }
@@ -368,7 +366,7 @@ pub(super) mod tests {
         assert_eq!(ids(&app, &anna, "all", "2024-05").await, [kept]);
         assert_eq!(
             get(&app, &anna, "/api/timeline/buckets?scope=all").await,
-            json!([{ "month": "2024-05", "count": 1, "shapes": "s", "aspects": "g", "places": [], "morePlaces": 0 }])
+            json!([{ "month": "2024-05", "count": 1, "aspects": "g", "places": [], "morePlaces": 0 }])
         );
     }
 
@@ -401,11 +399,11 @@ pub(super) mod tests {
         assert_eq!(ids_in(&app, &anna, &month("archive")).await, [both, archived]);
         assert_eq!(
             get(&app, &anna, "/api/timeline/buckets?scope=all&view=favourites").await,
-            json!([{ "month": "2024-05", "count": 2, "shapes": "SS", "aspects": "gg", "places": [], "morePlaces": 0 }])
+            json!([{ "month": "2024-05", "count": 2, "aspects": "gg", "places": [], "morePlaces": 0 }])
         );
         assert_eq!(
             get(&app, &anna, "/api/timeline/buckets?scope=personal&view=archive").await,
-            json!([{ "month": "2024-05", "count": 2, "shapes": "Ss", "aspects": "gg", "places": [], "morePlaces": 0 }])
+            json!([{ "month": "2024-05", "count": 2, "aspects": "gg", "places": [], "morePlaces": 0 }])
         );
         assert_eq!(get(&app, &anna, "/api/timeline/buckets?scope=shared&view=archive").await, json!([]));
     }
