@@ -36,6 +36,7 @@ describe('app shell', () => {
       'GET /api/timeline/buckets?scope=all&view=favourites': () => json(200, []),
       'GET /api/timeline/buckets?scope=all&view=archive': () => json(200, []),
       'GET /api/albums': () => json(200, []),
+      'GET /api/trash?offset=0&limit=200': () => json(200, { assets: [], hasMore: false }),
     })
     renderApp(path)
 

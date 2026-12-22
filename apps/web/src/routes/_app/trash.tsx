@@ -1,7 +1,23 @@
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { Trash2Icon } from 'lucide-react'
+import { RotateCcwIcon, Trash2Icon } from 'lucide-react'
+import { useCallback, useMemo, useState } from 'react'
+import { toast } from 'sonner'
 
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { AssetGrid } from '@/components/grid/asset-grid'
+import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
+import { ActionButton } from '@/components/selection/action-button'
+import { SelectionBar } from '@/components/selection/selection-bar'
+import { Skeleton } from '@/components/ui/skeleton'
+import { useAccess } from '@/hooks/use-access'
+import { trashQuery } from '@/lib/api/endpoints'
+import type { TimelineAsset, TrashedAsset } from '@/lib/api/schema.gen'
+import { tileOf } from '@/lib/assets'
+import { useCommand } from '@/lib/commands/use-command'
+import { formatCount } from '@/lib/format'
+import { mayDeletePermanently, type Viewer } from '@/lib/permissions'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/trash')({
@@ -10,5 +26,141 @@ export const Route = createFileRoute('/_app/trash')({
 })
 
 function Trash() {
-  return <PagePlaceholder icon={Trash2Icon} title={m.trash_empty_title()} description={m.trash_empty_description()} />
+  const trash = useInfiniteQuery(trashQuery)
+  const access = useAccess()
+
+  let content
+  if (trash.isError) {
+    content = <LoadError error={trash.error} onRetry={() => void trash.refetch()} />
+  } else if (!trash.data || !access) {
+    content = <Skeleton role="status" aria-label={m.ui_loading()} className="h-48" />
+  } else if (trash.data.pages[0]?.assets.length === 0) {
+    content = (
+      <PagePlaceholder icon={Trash2Icon} title={m.trash_empty_title()} description={m.trash_empty_description()} />
+    )
+  } else {
+    content = (
+      <>
+        <p className="text-sm text-muted-foreground">{m.trash_note()}</p>
+        <TrashGrid
+          entries={trash.data.pages.flatMap((page) => page.assets)}
+          viewer={access}
+          hasMore={trash.hasNextPage}
+          loadingMore={trash.isFetchingNextPage}
+          onMore={trash.fetchNextPage}
+        />
+      </>
+    )
+  }
+  return <div className="flex flex-1 flex-col gap-4 pt-1">{content}</div>
+}
+
+function TrashGrid({
+  entries,
+  viewer,
+  hasMore,
+  loadingMore,
+  onMore,
+}: {
+  entries: readonly TrashedAsset[]
+  viewer: Viewer
+  hasMore: boolean
+  loadingMore: boolean
+  onMore: () => Promise<unknown>
+}) {
+  const command = useCommand()
+  // Kept after closing, so the dialog's text stays while it fades out.
+  const [confirming, setConfirming] = useState<{ ids: readonly string[]; clear: () => void }>()
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  // The trash offers no favourite action, so its tiles leave out the heart; their foot shows the days left.
+  const tiles = useMemo(() => entries.map((entry) => ({ ...tileOf(entry.asset), favourite: false })), [entries])
+  const byId = useMemo(() => new Map(entries.map((entry) => [entry.asset.id, entry])), [entries])
+  const more = useCallback(() => {
+    if (!loadingMore) void onMore()
+  }, [loadingMore, onMore])
+
+  const note = useCallback(
+    (tile: TimelineAsset) => {
+      const entry = byId.get(tile.id)
+      if (!entry) return undefined
+      const left =
+        entry.daysLeft === 0
+          ? m.trash_due()
+          : m.trash_days_left({ count: entry.daysLeft, shown: formatCount(entry.daysLeft) })
+      return entry.trashedBy.id === viewer.userId
+        ? left
+        : `${left} · ${m.trash_deleted_by({ name: entry.trashedBy.name })}`
+    },
+    [byId, viewer.userId],
+  )
+
+  const count = confirming?.ids.length ?? 0
+  return (
+    <>
+      <AssetGrid
+        assets={tiles}
+        hasMore={hasMore}
+        onMore={more}
+        note={note}
+        selectionBar={(ids, clear) => {
+          const deletable = ids.every((id) => {
+            const entry = byId.get(id)
+            return entry !== undefined && mayDeletePermanently(entry.asset, viewer)
+          })
+          return (
+            <SelectionBar count={ids.length} onClear={clear}>
+              <ActionButton
+                label={m.trash_restore()}
+                icon={RotateCcwIcon}
+                onClick={() =>
+                  command.mutate(
+                    { type: 'restore', assetIds: [...ids] },
+                    {
+                      onSuccess: () => {
+                        toast.success(m.trash_restored({ count: ids.length, shown: formatCount(ids.length) }))
+                        clear()
+                      },
+                    },
+                  )
+                }
+              />
+              <ActionButton
+                label={m.trash_delete()}
+                icon={Trash2Icon}
+                blocked={deletable ? undefined : m.trash_delete_forbidden()}
+                onClick={() => {
+                  setConfirming({ ids, clear })
+                  setConfirmOpen(true)
+                }}
+              />
+            </SelectionBar>
+          )
+        }}
+      />
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        pending={command.isPending}
+        confirmation={{
+          title: m.trash_delete_title({ count, shown: formatCount(count) }),
+          description: m.trash_delete_description(),
+          confirm: m.trash_delete(),
+          destructive: true,
+        }}
+        onConfirm={() => {
+          if (!confirming) return
+          command.mutate(
+            { type: 'deletePermanently', assetIds: [...confirming.ids] },
+            {
+              onSuccess: () => {
+                toast.success(m.trash_deleted({ count, shown: formatCount(count) }))
+                confirming.clear()
+                setConfirmOpen(false)
+              },
+            },
+          )
+        }}
+      />
+    </>
+  )
 }

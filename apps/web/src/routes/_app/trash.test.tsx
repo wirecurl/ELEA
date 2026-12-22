@@ -1,0 +1,113 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { TrashedAsset } from '@/lib/api/schema.gen'
+import { m } from '@/paraglide/messages'
+import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
+import { me, renderApp } from '@/test/app'
+import { ben, entry, personal, shared, summary, withLayoutWidth } from '@/test/timeline'
+
+let restoreWidth: () => void
+
+beforeEach(() => {
+  restoreWidth = withLayoutWidth(1000)
+})
+
+afterEach(() => {
+  restoreWidth()
+  vi.unstubAllGlobals()
+})
+
+const trashed = (
+  id: string,
+  daysLeft: number,
+  extra: Partial<Parameters<typeof entry>[3]> = {},
+  by = { id: me.id, name: me.name },
+): TrashedAsset => ({
+  asset: summary(entry(id, '2024-05', 1, { favourite: true, ...extra }), { trashedAt: '2026-12-01T00:00:00Z' }),
+  daysLeft,
+  expiresAt: '2026-12-31T00:00:00Z',
+  trashedBy: by,
+})
+
+const mine = trashed('mine', 12)
+const due = trashed('due', 0, { libraryId: shared.id }, ben)
+const bens = trashed('bens', 3, { libraryId: shared.id, contributorId: ben.id }, ben)
+
+function trashApi(assets: TrashedAsset[], overrides: Record<string, Parameters<typeof mockApi>[0][string]> = {}) {
+  return mockApi({
+    'GET /api/me': () => json(200, me),
+    'GET /api/libraries': () => json(200, [personal, shared]),
+    'GET /api/trash?offset=0&limit=200': () => json(200, { assets, hasMore: false }),
+    'POST /api/commands': applied,
+    ...overrides,
+  })
+}
+
+const tile = (id: string) =>
+  waitFor(() => document.querySelector<HTMLElement>(`[data-asset-id="${id}"]`) ?? Promise.reject(new Error(id)))
+const pick = async (user: ReturnType<typeof renderApp>['user'], id: string) =>
+  user.click(within((await tile(id)).parentElement ?? document.body).getByRole('button', { name: m.tile_select() }))
+const action = async (name: string) =>
+  within(await screen.findByRole('toolbar', { name: m.selection_label() })).getByRole('button', { name })
+
+describe('trash', () => {
+  it('shows the days each asset has left and who else deleted it', async () => {
+    trashApi([mine, due, bens])
+    renderApp('/trash')
+
+    expect((await tile('mine')).getAttribute('aria-label')).toContain(m.trash_days_left({ count: 12, shown: '12' }))
+    expect((await tile('mine')).getAttribute('aria-label')).not.toContain(m.trash_deleted_by({ name: me.name }))
+    expect((await tile('mine')).getAttribute('aria-label')).not.toContain(m.tile_favourite())
+    expect(screen.getByText(`${m.trash_due()} · ${m.trash_deleted_by({ name: ben.name })}`)).toBeTruthy()
+    expect(
+      screen.getByText(`${m.trash_days_left({ count: 3, shown: '3' })} · ${m.trash_deleted_by({ name: ben.name })}`),
+    ).toBeTruthy()
+  })
+
+  it('restores picked assets', async () => {
+    const calls = trashApi([mine, due])
+    const { user } = renderApp('/trash')
+
+    await pick(user, 'mine')
+    await user.click(await tile('due'))
+    await user.click(await action(m.trash_restore()))
+
+    expect(await screen.findByText(m.trash_restored({ count: 2, shown: '2' }))).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([{ type: 'restore', assetIds: ['mine', 'due'] }])
+  })
+
+  it('deletes for good only after asking, and only what the user may delete', async () => {
+    const calls = trashApi([mine, bens])
+    const { user } = renderApp('/trash')
+
+    await pick(user, 'bens')
+    const blocked = await action(m.trash_delete())
+    expect(blocked.getAttribute('aria-disabled')).toBe('true')
+    expect(blocked.getAttribute('aria-description')).toBe(m.trash_delete_forbidden())
+    await user.click(blocked)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+
+    await user.click(await tile('bens'))
+    await pick(user, 'mine')
+    await user.click(await action(m.trash_delete()))
+    const confirm = await screen.findByRole('alertdialog')
+    expect(within(confirm).getByText(m.trash_delete_title({ count: 1, shown: '1' }))).toBeTruthy()
+    await user.click(within(confirm).getByRole('button', { name: m.trash_delete() }))
+
+    expect(await screen.findByText(m.trash_deleted({ count: 1, shown: '1' }))).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([{ type: 'deletePermanently', assetIds: ['mine'] }])
+  })
+
+  it('keeps the dialog open with the reason when the server refuses', async () => {
+    trashApi([mine], { 'POST /api/commands': () => apiError(403, 'delete_forbidden') })
+    const { user } = renderApp('/trash')
+
+    await pick(user, 'mine')
+    await user.click(await action(m.trash_delete()))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.trash_delete() }))
+
+    expect(await screen.findByText(m.error_delete_forbidden())).toBeTruthy()
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+  })
+})

@@ -528,5 +528,52 @@
         "category=*": "{shown} Objekte aus dem Album entfernt."
       }
     }
-  ]
+  ],
+  "trash_days_left": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Noch {shown} Tag",
+        "category=*": "Noch {shown} Tage"
+      }
+    }
+  ],
+  "trash_due": "Wird bald gelöscht",
+  "trash_deleted_by": "Gelöscht von {name}",
+  "trash_note": "Fotos und Videos hier werden endgültig gelöscht, wenn ihre Tage abgelaufen sind.",
+  "trash_restore": "Wiederherstellen",
+  "trash_restored": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt wiederhergestellt.",
+        "category=*": "{shown} Objekte wiederhergestellt."
+      }
+    }
+  ],
+  "trash_delete": "Endgültig löschen",
+  "trash_delete_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt endgültig löschen?",
+        "category=*": "{shown} Objekte endgültig löschen?"
+      }
+    }
+  ],
+  "trash_delete_description": "Das lässt sich nicht rückgängig machen. Die Originaldateien werden vom Server entfernt.",
+  "trash_deleted": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt endgültig gelöscht.",
+        "category=*": "{shown} Objekte endgültig gelöscht."
+      }
+    }
+  ],
+  "trash_delete_forbidden": "Nur wer ein Foto zur geteilten Mediathek hinzugefügt hat, kann es endgültig löschen."
 }

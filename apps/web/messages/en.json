@@ -528,5 +528,52 @@
         "category=*": "{shown} items removed from the album."
       }
     }
-  ]
+  ],
+  "trash_days_left": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} day left",
+        "category=*": "{shown} days left"
+      }
+    }
+  ],
+  "trash_due": "Deleted soon",
+  "trash_deleted_by": "Deleted by {name}",
+  "trash_note": "Photos and videos here are deleted for good once their days run out.",
+  "trash_restore": "Restore",
+  "trash_restored": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item restored.",
+        "category=*": "{shown} items restored."
+      }
+    }
+  ],
+  "trash_delete": "Delete permanently",
+  "trash_delete_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Delete {shown} item permanently?",
+        "category=*": "Delete {shown} items permanently?"
+      }
+    }
+  ],
+  "trash_delete_description": "This can't be undone. The original files are removed from the server.",
+  "trash_deleted": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item deleted permanently.",
+        "category=*": "{shown} items deleted permanently."
+      }
+    }
+  ],
+  "trash_delete_forbidden": "Only the person who added a photo to the shared library can delete it permanently."
 }

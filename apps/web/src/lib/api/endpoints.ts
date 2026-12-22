@@ -195,3 +195,12 @@ export const albumAssetsQuery = (id: string) =>
     initialPageParam: 0,
     getNextPageParam: nextOffset,
   })
+
+/** The trash of the user's libraries, most recently trashed first. */
+export const trashQuery = infiniteQueryOptions({
+  queryKey: ['trash'],
+  queryFn: ({ pageParam, signal }) =>
+    request('get', '/api/trash', { query: { offset: pageParam, limit: PAGE_SIZE }, signal }),
+  initialPageParam: 0,
+  getNextPageParam: nextOffset,
+})
