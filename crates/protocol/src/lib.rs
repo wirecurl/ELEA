@@ -868,6 +868,88 @@ pub struct TrashPage {
     pub has_more: bool,
 }
 
+/// What a group of suggested duplicates holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum DuplicateKind {
+    /// The same photo or video in different files of one library: recompressed, resized, stripped of its metadata or
+    /// converted, such as a HEIC and its JPEG.
+    Similar,
+    /// A personal asset whose file the shared library holds as well; merging removes the personal copy.
+    PersonalCopy,
+}
+
+/// Why a group suggests keeping the asset it does, by the first rule that tells it from the next best.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum KeepReason {
+    /// The asset of the shared library stays and the personal copy goes.
+    SharedLibrary,
+    /// It has the most pixels.
+    MorePixels,
+    /// As many pixels in a more original format: RAW, HEIC, AVIF, PNG, TIFF or MOV before JPEG or MP4 before
+    /// anything else.
+    OriginalFormat,
+    /// It kept more of the metadata.
+    MoreMetadata,
+    /// Its file is larger.
+    LargerFile,
+    /// Nothing else tells them apart; it arrived first.
+    ArrivedFirst,
+}
+
+/// An asset of a group of suggested duplicates, with what tells it from the others.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateAsset {
+    pub id: Uuid,
+    pub library_id: Uuid,
+    pub kind: AssetKind,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+    /// The media type of its primary file.
+    pub mime_type: Option<String>,
+    /// It has a camera RAW.
+    pub raw: bool,
+    /// The size of its primary file in bytes.
+    pub size: u64,
+    pub capture: Option<Capture>,
+    pub caption: Option<String>,
+    pub favourite: bool,
+    /// How many of the user's albums hold it.
+    pub album_count: u32,
+    pub has_location: bool,
+    /// A tiny placeholder of the thumbnail, base64.
+    pub thumbhash: Option<String>,
+}
+
+/// Assets that look like the same photo or video. Merging keeps one and moves the others to the trash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateGroup {
+    pub id: Uuid,
+    pub kind: DuplicateKind,
+    /// Best first: the first is the one to keep.
+    pub assets: Vec<DuplicateAsset>,
+    pub keep_reason: KeepReason,
+    /// When the captions differ, one asset per caption to pick from as `captionFrom` when merging; empty otherwise.
+    pub caption_choices: Vec<Uuid>,
+    /// When the capture times differ, one asset per time to pick from as `captureFrom`; empty otherwise.
+    pub capture_choices: Vec<Uuid>,
+}
+
+/// The suggested duplicates the user can resolve, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicatePage {
+    pub groups: Vec<DuplicateGroup>,
+    /// More follow after this page.
+    pub has_more: bool,
+    /// How many days merged assets stay in the trash, where restoring them undoes the merge.
+    pub trash_days: u16,
+}
+
 /// A change a client asks for, under an id the client made (a UUIDv7) so that a retry is safe. Sent again with the
 /// same id and content, an applied command is not applied again and answers with its first result; the same id with
 /// other content is refused with `command_conflict`. A command that was refused changed nothing and may be sent again.

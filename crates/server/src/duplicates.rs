@@ -1,11 +1,15 @@
 //! Level 3 of duplicates: the same photo in different files, found by perceptual hash, capture time and aspect ratio,
-//! and only ever suggested. [`matches`] decides whether two assets are such a pair.
+//! and only ever suggested. [`matches`] decides whether two assets are such a pair, [`rank`] which of a group to
+//! keep, and the choices tell where a group disagrees on caption or capture time.
 //!
 //! The thresholds were tuned against the corpus in `jobs::duplicates`, false positives first: a recompressed, resized
 //! or stripped copy and a HEIC with its JPEG are 0 to 2 bits apart and render the same colours, while frames of a
 //! burst and shots seconds apart are just as close in hash and are told apart only by their time and camera ids.
 
+use std::cmp::Ordering;
+
 use elea_media::{MediaKind, PerceptualHash};
+use elea_protocol::{CaptureSource, KeepReason};
 use uuid::Uuid;
 
 /// The most bits two photos taken at the same moment may differ in; a crop of 2 % is 6 to 8 bits away.
@@ -158,6 +162,125 @@ pub fn colours(thumbhash: &[u8]) -> Option<Vec<f32>> {
     Some(grid)
 }
 
+/// What decides which asset of a group is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Quality {
+    pub id: Uuid,
+    pub pixels: u64,
+    /// The asset has a camera RAW.
+    pub raw: bool,
+    pub mime_type: Option<String>,
+    /// How many metadata tags its primary file kept.
+    pub metadata_tags: usize,
+    /// The size of its primary file in bytes.
+    pub size: u64,
+    pub created_at: i64,
+    /// It is in the shared library, which wins over a personal copy.
+    pub shared: bool,
+}
+
+/// How original a format is: what a camera writes, then JPEG, then formats that are mostly re-encodings.
+fn format_tier(quality: &Quality) -> u8 {
+    if quality.raw {
+        return 0;
+    }
+    match quality.mime_type.as_deref() {
+        Some("image/heic" | "image/heif" | "image/avif" | "image/png" | "image/tiff" | "video/quicktime") => 0,
+        Some("image/jpeg" | "video/mp4") => 1,
+        _ => 2,
+    }
+}
+
+/// Orders best first: the shared library's asset in a personal copy, then most pixels, the more original format, more
+/// metadata, the larger file, and the one that arrived first.
+fn compare(a: &Quality, b: &Quality) -> Ordering {
+    b.shared
+        .cmp(&a.shared)
+        .then(b.pixels.cmp(&a.pixels))
+        .then(format_tier(a).cmp(&format_tier(b)))
+        .then(b.metadata_tags.cmp(&a.metadata_tags))
+        .then(b.size.cmp(&a.size))
+        .then(a.created_at.cmp(&b.created_at))
+        .then(a.id.cmp(&b.id))
+}
+
+/// Sorts a group best first and tells why the first one is kept.
+pub fn rank(group: &mut [Quality]) -> KeepReason {
+    group.sort_by(compare);
+    let [best, second, ..] = group else {
+        return KeepReason::ArrivedFirst;
+    };
+    if best.shared != second.shared {
+        KeepReason::SharedLibrary
+    } else if best.pixels != second.pixels {
+        KeepReason::MorePixels
+    } else if format_tier(best) != format_tier(second) {
+        KeepReason::OriginalFormat
+    } else if best.metadata_tags != second.metadata_tags {
+        KeepReason::MoreMetadata
+    } else if best.size != second.size {
+        KeepReason::LargerFile
+    } else {
+        KeepReason::ArrivedFirst
+    }
+}
+
+/// What a member of a group says about its caption and capture time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    pub id: Uuid,
+    pub caption: Option<String>,
+    pub capture: Option<(Moment, CaptureSource)>,
+}
+
+/// When the captions differ, one asset per caption in the order given; empty when there is at most one.
+#[must_use]
+pub fn caption_choices(group: &[Said]) -> Vec<Uuid> {
+    let mut choices: Vec<(&str, Uuid)> = Vec::new();
+    for said in group {
+        if let Some(caption) = &said.caption
+            && !choices.iter().any(|(known, _)| known == caption)
+        {
+            choices.push((caption, said.id));
+        }
+    }
+    if choices.len() > 1 { choices.into_iter().map(|(_, id)| id).collect() } else { Vec::new() }
+}
+
+/// The capture times a merge picks from, as classes of the same moment, each led by its best-sourced member: the
+/// times from metadata, or when none has one, the times clients gave.
+fn capture_classes(group: &[Said]) -> Vec<Vec<(Uuid, Moment, CaptureSource)>> {
+    let source_rank = |source: CaptureSource| match source {
+        CaptureSource::Offset => 0,
+        CaptureSource::Gps => 1,
+        CaptureSource::Local => 2,
+        CaptureSource::Client => 3,
+    };
+    let mut captures: Vec<_> =
+        group.iter().filter_map(|said| said.capture.map(|(moment, source)| (said.id, moment, source))).collect();
+    if captures.iter().any(|(_, _, source)| *source != CaptureSource::Client) {
+        captures.retain(|(_, _, source)| *source != CaptureSource::Client);
+    }
+    let mut classes: Vec<Vec<(Uuid, Moment, CaptureSource)>> = Vec::new();
+    for capture in captures {
+        match classes.iter_mut().find(|class| class[0].1.same(capture.1)) {
+            Some(class) => class.push(capture),
+            None => classes.push(vec![capture]),
+        }
+    }
+    for class in &mut classes {
+        class.sort_by_key(|(_, _, source)| source_rank(*source));
+    }
+    classes
+}
+
+/// When the capture times differ, one asset per time, each the best-sourced of those with it; empty when they agree.
+#[must_use]
+pub fn capture_choices(group: &[Said]) -> Vec<Uuid> {
+    let classes = capture_classes(group);
+    if classes.len() > 1 { classes.iter().map(|class| class[0].0).collect() } else { Vec::new() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,5 +403,92 @@ mod tests {
         assert_eq!(grid.len(), GRID * GRID * 3);
         assert!(grid[0] > 150.0 && grid[1] < 90.0, "{:?}", &grid[..3]);
         assert_eq!(colours(&[]), None);
+    }
+    fn quality(pixels: u64, mime_type: &str) -> Quality {
+        Quality {
+            id: Uuid::now_v7(),
+            pixels,
+            raw: false,
+            mime_type: Some(mime_type.to_owned()),
+            metadata_tags: 100,
+            size: 1_000_000,
+            created_at: 10,
+            shared: false,
+        }
+    }
+
+    #[test]
+    fn the_kept_asset_has_the_most_pixels_then_the_most_original_format() {
+        let mut group = [quality(100, "image/jpeg"), quality(200, "image/webp")];
+        assert_eq!(rank(&mut group), KeepReason::MorePixels);
+        assert_eq!(group[0].mime_type.as_deref(), Some("image/webp"));
+
+        let mut group = [quality(100, "image/webp"), quality(100, "image/jpeg"), quality(100, "image/heic")];
+        assert_eq!(rank(&mut group), KeepReason::OriginalFormat);
+        let order: Vec<_> = group.iter().map(|quality| quality.mime_type.clone().unwrap_or_default()).collect();
+        assert_eq!(order, ["image/heic", "image/jpeg", "image/webp"]);
+
+        let mut group = [quality(100, "image/jpeg"), Quality { raw: true, ..quality(100, "image/jpeg") }];
+        assert_eq!(rank(&mut group), KeepReason::OriginalFormat);
+        assert!(group[0].raw);
+    }
+
+    #[test]
+    fn ties_go_to_more_metadata_the_larger_file_and_the_first_to_arrive() {
+        let stripped = Quality { metadata_tags: 10, ..quality(100, "image/jpeg") };
+        let mut group = [stripped, quality(100, "image/jpeg")];
+        assert_eq!(rank(&mut group), KeepReason::MoreMetadata);
+        assert_eq!(group[0].metadata_tags, 100);
+
+        let mut group = [quality(100, "image/jpeg"), Quality { size: 2_000_000, ..quality(100, "image/jpeg") }];
+        assert_eq!(rank(&mut group), KeepReason::LargerFile);
+        assert_eq!(group[0].size, 2_000_000);
+
+        let mut group = [Quality { created_at: 20, ..quality(100, "image/jpeg") }, quality(100, "image/jpeg")];
+        assert_eq!(rank(&mut group), KeepReason::ArrivedFirst);
+        assert_eq!(group[0].created_at, 10);
+    }
+
+    #[test]
+    fn the_shared_librarys_asset_stays_over_a_personal_copy() {
+        let mut group = [quality(200, "image/heic"), Quality { shared: true, ..quality(100, "image/jpeg") }];
+        assert_eq!(rank(&mut group), KeepReason::SharedLibrary);
+        assert!(group[0].shared);
+    }
+
+    fn said(caption: Option<&str>, capture: Option<(i64, Option<i32>, CaptureSource)>) -> Said {
+        Said {
+            id: Uuid::now_v7(),
+            caption: caption.map(str::to_owned),
+            capture: capture.map(|(local, offset, source)| (Moment { local, nanos: 0, offset }, source)),
+        }
+    }
+
+    #[test]
+    fn differing_captions_are_offered_once_each_and_a_single_one_is_kept() {
+        let group = [said(Some("Lake"), None), said(None, None), said(Some("Lake"), None), said(Some("Sea"), None)];
+        assert_eq!(caption_choices(&group), [group[0].id, group[3].id]);
+
+        let agreeing = [said(None, None), said(Some("Lake"), None), said(Some("Lake"), None)];
+        assert_eq!(caption_choices(&agreeing), Vec::<Uuid>::new());
+    }
+
+    #[test]
+    fn capture_times_from_metadata_win_over_those_clients_gave_and_the_best_source_is_kept() {
+        let local = said(None, Some((7200, None, CaptureSource::Local)));
+        let offset = said(None, Some((7200, Some(3600), CaptureSource::Offset)));
+        let client = said(None, Some((99_999, Some(0), CaptureSource::Client)));
+        let group = [local.clone(), client.clone(), offset.clone()];
+        assert_eq!(
+            capture_choices(&group),
+            Vec::<Uuid>::new(),
+            "the client's time does not count against the metadata"
+        );
+
+        let other = said(None, Some((9000, None, CaptureSource::Gps)));
+        assert_eq!(capture_choices(&[local.clone(), other.clone(), offset.clone()]), [offset.id, other.id]);
+
+        let second_client = said(None, Some((5, Some(0), CaptureSource::Client)));
+        assert_eq!(capture_choices(&[client.clone(), second_client.clone()]), [client.id, second_client.id]);
     }
 }

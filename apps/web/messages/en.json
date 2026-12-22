@@ -78,6 +78,7 @@
   "error_album_exists": "The album could not be created. Try again.",
   "error_resync_required": "This device has been away too long to catch up. It will load the library again.",
   "error_too_many_streams": "Too many windows and devices are listening for changes. Close some and try again.",
+  "error_duplicate_group_not_found": "These duplicates were already merged or are no longer visible to you. Reload the page.",
   "not_found_title": "This page doesn't exist.",
   "not_found_home": "Go to your photos",
   "preferences_label": "Appearance and language",

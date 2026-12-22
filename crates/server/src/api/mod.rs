@@ -24,6 +24,7 @@ mod assets;
 mod commands;
 mod contribution_rules;
 mod devices;
+mod duplicates;
 mod events;
 mod invitations;
 mod libraries;
@@ -125,6 +126,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(uploads::check::check))
         .routes(routes!(commands::apply))
         .routes(routes!(trash::list))
+        .routes(routes!(duplicates::list))
+        .routes(routes!(duplicates::dismiss))
         .routes(routes!(albums::list))
         .routes(routes!(albums::assets))
         .routes(routes!(sync::page))

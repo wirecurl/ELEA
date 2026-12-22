@@ -2004,6 +2004,151 @@
         ]
       }
     },
+    "/api/duplicates": {
+      "get": {
+        "tags": [
+          "duplicates"
+        ],
+        "operationId": "list_duplicates",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many items to skip; none when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 500; 100 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The open groups of suggested duplicates in the user's libraries, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicatePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/duplicates/{id}/dismiss": {
+      "post": {
+        "tags": [
+          "duplicates"
+        ],
+        "operationId": "dismiss_duplicates",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A group of suggested duplicates",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The group is dismissed for everyone who sees it, and its assets are not suggested together again; dismissing it again changes nothing"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`duplicate_group_not_found`: unknown, merged, or in a library the user is not a member of",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/events": {
       "get": {
         "tags": [
@@ -5120,6 +5265,191 @@
         },
         "additionalProperties": false
       },
+      "DuplicateAsset": {
+        "type": "object",
+        "description": "An asset of a group of suggested duplicates, with what tells it from the others.",
+        "required": [
+          "id",
+          "libraryId",
+          "kind",
+          "raw",
+          "size",
+          "favourite",
+          "albumCount",
+          "hasLocation"
+        ],
+        "properties": {
+          "albumCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of the user's albums hold it.",
+            "minimum": 0
+          },
+          "caption": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "capture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Capture"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "favourite": {
+            "type": "boolean"
+          },
+          "hasLocation": {
+            "type": "boolean"
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AssetKind"
+          },
+          "libraryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mimeType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The media type of its primary file."
+          },
+          "raw": {
+            "type": "boolean",
+            "description": "It has a camera RAW."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The size of its primary file in bytes.",
+            "minimum": 0
+          },
+          "thumbhash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A tiny placeholder of the thumbnail, base64."
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "DuplicateGroup": {
+        "type": "object",
+        "description": "Assets that look like the same photo or video. Merging keeps one and moves the others to the trash.",
+        "required": [
+          "id",
+          "kind",
+          "assets",
+          "keepReason",
+          "captionChoices",
+          "captureChoices"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateAsset"
+            },
+            "description": "Best first: the first is the one to keep."
+          },
+          "captionChoices": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "When the captions differ, one asset per caption to pick from as `captionFrom` when merging; empty otherwise."
+          },
+          "captureChoices": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "When the capture times differ, one asset per time to pick from as `captureFrom`; empty otherwise."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "keepReason": {
+            "$ref": "#/components/schemas/KeepReason"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DuplicateKind"
+          }
+        }
+      },
+      "DuplicateKind": {
+        "type": "string",
+        "description": "What a group of suggested duplicates holds.",
+        "enum": [
+          "similar",
+          "personalCopy"
+        ]
+      },
+      "DuplicatePage": {
+        "type": "object",
+        "description": "The suggested duplicates the user can resolve, newest first.",
+        "required": [
+          "groups",
+          "hasMore",
+          "trashDays"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateGroup"
+            }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "More follow after this page."
+          },
+          "trashDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many days merged assets stay in the trash, where restoring them undoes the merge.",
+            "minimum": 0
+          }
+        }
+      },
       "ErrorBody": {
         "type": "object",
         "description": "The body of every error response. Clients map `error` to translated text; `message` is for logs.",
@@ -5530,6 +5860,18 @@
             "description": "The account will be an admin."
           }
         }
+      },
+      "KeepReason": {
+        "type": "string",
+        "description": "Why a group suggests keeping the asset it does, by the first rule that tells it from the next best.",
+        "enum": [
+          "sharedLibrary",
+          "morePixels",
+          "originalFormat",
+          "moreMetadata",
+          "largerFile",
+          "arrivedFirst"
+        ]
       },
       "LeaveKeep": {
         "type": "string",

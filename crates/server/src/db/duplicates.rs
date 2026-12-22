@@ -4,13 +4,19 @@
 //! besides being the shared side of personal copies. A group shows the members that are visible, not in the trash and
 //! in its library, or for a personal copy in the shared library.
 
+use base64ct::{Base64, Encoding};
 use elea_media::{MediaKind, PerceptualHash};
+use elea_protocol::{Coordinates, DuplicateAsset, DuplicateGroup, DuplicateKind, KeepReason};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use super::uuid;
-use crate::duplicates::{Candidate, Moment, Shot, colours, matches};
+use crate::duplicates::{
+    Candidate, Moment, Quality, Said, Shot, caption_choices, capture_choices, colours, matches, rank,
+};
+use crate::error::Error;
 
 /// The most assets a group holds; one more that matches is left out rather than suggested with all of them.
 const MAX_GROUP: usize = 12;
@@ -30,6 +36,15 @@ impl GroupKind {
             Self::PersonalCopy => "personal_copy",
         }
     }
+
+    fn of(row: &Row<'_>, index: usize) -> rusqlite::Result<Self> {
+        let name: String = row.get(index)?;
+        match name.as_str() {
+            "similar" => Ok(Self::Similar),
+            "personal_copy" => Ok(Self::PersonalCopy),
+            _ => Err(super::unknown(index, &name)),
+        }
+    }
 }
 
 /// An asset the finder has not looked at with its current hash and library.
@@ -40,6 +55,11 @@ pub struct Unchecked {
     pub kind: MediaKind,
     pub phash: PerceptualHash,
 }
+
+/// Whether member `a` of group `g` is shown: visible to user `?1` through `m`, outside the trash and in the group's
+/// library, or for a personal copy in the shared library.
+const SHOWN: &str = "a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL \
+    AND (a.library_id = g.library_id OR g.kind = 'personal_copy')";
 
 fn phash(row: &Row<'_>, index: usize) -> rusqlite::Result<PerceptualHash> {
     Ok(PerceptualHash(u64::from_be_bytes(row.get::<_, i64>(index)?.to_be_bytes())))
@@ -382,6 +402,179 @@ pub fn recheck_personal(conn: &Connection, user: Uuid) -> rusqlite::Result<()> {
         "DELETE FROM duplicate_checks WHERE asset_id IN (SELECT a.id FROM assets a \
          JOIN libraries l ON l.id = a.library_id WHERE l.kind = 'personal' AND l.owner_id = ?1)",
         [user.to_string()],
+    )?;
+    Ok(())
+}
+
+/// A shown member of a group with what the review and a merge need.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Member {
+    pub asset: DuplicateAsset,
+    pub shared: bool,
+    pub created_at: i64,
+    pub metadata_tags: usize,
+    pub moment: Option<Moment>,
+    pub location: Option<Coordinates>,
+}
+
+impl Member {
+    fn quality(&self) -> Quality {
+        let pixels = u64::from(self.asset.width.unwrap_or(0)) * u64::from(self.asset.height.unwrap_or(0));
+        Quality {
+            id: self.asset.id,
+            pixels,
+            raw: self.asset.raw,
+            mime_type: self.asset.mime_type.clone(),
+            metadata_tags: self.metadata_tags,
+            size: self.asset.size,
+            created_at: self.created_at,
+            shared: self.shared,
+        }
+    }
+
+    pub fn said(&self) -> Said {
+        Said {
+            id: self.asset.id,
+            caption: self.asset.caption.clone(),
+            capture: self.moment.zip(self.asset.capture.map(|capture| capture.source)),
+        }
+    }
+}
+
+/// The members of a group that `user` is shown, best first, with why the first is kept.
+pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(Vec<Member>, KeepReason)> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT a.id, a.library_id, l.kind = 'shared', a.kind, a.width, a.height, a.duration_ms, a.captured_local, \
+           a.captured_nanos, a.captured_offset, a.capture_source, a.caption, a.favourite, a.thumbhash, a.latitude, \
+           a.longitude, a.altitude, a.created_at, p.mime_type, p.metadata, b.size, \
+           EXISTS (SELECT 1 FROM resources r WHERE r.asset_id = a.id AND r.camera_raw = 1 AND r.metadata IS NOT NULL), \
+           (SELECT count(*) FROM album_assets e JOIN albums al ON al.id = e.album_id \
+             WHERE e.asset_id = a.id AND al.user_id = ?1) \
+         FROM duplicate_members d JOIN duplicate_groups g ON g.id = d.group_id \
+         JOIN assets a ON a.id = d.asset_id JOIN libraries l ON l.id = a.library_id \
+         JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
+         JOIN resources p ON p.id = a.primary_resource_id JOIN blobs b ON b.sha256 = p.blob_sha256 \
+         WHERE d.group_id = ?2 AND {SHOWN}"
+    ))?;
+    let mut members = statement
+        .query_map((user.to_string(), group.to_string()), |row| {
+            let capture = super::assets::capture(row, 7)?;
+            let moment = match (row.get::<_, Option<i64>>(7)?, row.get::<_, Option<i64>>(8)?) {
+                (Some(local), Some(nanos)) => Some(Moment {
+                    local,
+                    nanos: u32::try_from(nanos)
+                        .map_err(|error| rusqlite::Error::FromSqlConversionFailure(8, Type::Integer, error.into()))?,
+                    offset: row.get(9)?,
+                }),
+                _ => None,
+            };
+            let raw: Option<Map<String, Value>> =
+                row.get::<_, Option<String>>(19)?.and_then(|metadata| serde_json::from_str(&metadata).ok());
+            let gps = raw.as_ref().and_then(|raw| elea_media::parse(raw).ok()).and_then(|parsed| parsed.gps);
+            let location = match (row.get::<_, Option<f64>>(14)?, row.get::<_, Option<f64>>(15)?) {
+                (Some(latitude), Some(longitude)) => Some(Coordinates { latitude, longitude, altitude: row.get(16)? }),
+                _ => gps.map(|gps| Coordinates {
+                    latitude: gps.latitude,
+                    longitude: gps.longitude,
+                    altitude: gps.altitude,
+                }),
+            };
+            Ok(Member {
+                asset: DuplicateAsset {
+                    id: uuid(row, 0)?,
+                    library_id: uuid(row, 1)?,
+                    kind: super::assets::asset_kind(row, 3)?,
+                    width: row.get(4)?,
+                    height: row.get(5)?,
+                    duration_ms: super::assets::optional_unsigned(row, 6)?,
+                    mime_type: row.get(18)?,
+                    raw: row.get(21)?,
+                    size: super::unsigned(20, row.get(20)?)?,
+                    capture,
+                    caption: row.get(11)?,
+                    favourite: row.get(12)?,
+                    album_count: row.get(22)?,
+                    has_location: location.is_some(),
+                    thumbhash: row.get::<_, Option<Vec<u8>>>(13)?.map(|bytes| Base64::encode_string(&bytes)),
+                },
+                shared: row.get(2)?,
+                created_at: row.get(17)?,
+                metadata_tags: raw.as_ref().map_or(0, Map::len),
+                moment,
+                location,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut qualities: Vec<Quality> = members.iter().map(Member::quality).collect();
+    let reason = rank(&mut qualities);
+    members.sort_by_key(|member| qualities.iter().position(|quality| quality.id == member.asset.id));
+    Ok((members, reason))
+}
+
+/// Up to `limit` open groups `user` is shown after skipping `offset`, newest first, and whether more follow. A group
+/// is shown with at least two members, for a personal copy with the personal asset and one of the shared library.
+pub fn list(conn: &Connection, user: Uuid, offset: u32, limit: u16) -> rusqlite::Result<(Vec<DuplicateGroup>, bool)> {
+    let mut statement = conn.prepare(&format!(
+        "WITH shown AS (SELECT d.group_id, a.library_id = g.library_id AS own FROM duplicate_members d \
+           JOIN duplicate_groups g ON g.id = d.group_id JOIN assets a ON a.id = d.asset_id \
+           JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
+           WHERE g.status = 'open' AND {SHOWN}) \
+         SELECT g.id, g.kind FROM duplicate_groups g \
+         JOIN library_members m ON m.library_id = g.library_id AND m.user_id = ?1 \
+         WHERE g.status = 'open' AND CASE g.kind \
+           WHEN 'similar' THEN (SELECT count(*) FROM shown s WHERE s.group_id = g.id) >= 2 \
+           ELSE EXISTS (SELECT 1 FROM shown s WHERE s.group_id = g.id AND s.own) \
+             AND EXISTS (SELECT 1 FROM shown s WHERE s.group_id = g.id AND NOT s.own) END \
+         ORDER BY g.created_at DESC, g.id DESC LIMIT ?2 OFFSET ?3"
+    ))?;
+    let mut found = statement
+        .query_map((user.to_string(), i64::from(limit) + 1, offset), |row| Ok((uuid(row, 0)?, GroupKind::of(row, 1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let has_more = found.len() > usize::from(limit);
+    found.truncate(usize::from(limit));
+    let mut groups = Vec::with_capacity(found.len());
+    for (id, kind) in found {
+        let (members, keep_reason) = members(conn, user, id)?;
+        let said: Vec<Said> = members.iter().map(Member::said).collect();
+        groups.push(DuplicateGroup {
+            id,
+            kind: match kind {
+                GroupKind::Similar => DuplicateKind::Similar,
+                GroupKind::PersonalCopy => DuplicateKind::PersonalCopy,
+            },
+            caption_choices: caption_choices(&said),
+            capture_choices: capture_choices(&said),
+            assets: members.into_iter().map(|member| member.asset).collect(),
+            keep_reason,
+        });
+    }
+    Ok((groups, has_more))
+}
+
+/// `user` dismisses an open group they see, so its assets are not suggested together again; a dismissed one stays.
+pub fn dismiss(conn: &Connection, user: Uuid, id: Uuid, now: i64) -> Result<(), Error> {
+    let found = conn
+        .query_row(
+            "SELECT g.status FROM duplicate_groups g \
+             JOIN library_members m ON m.library_id = g.library_id AND m.user_id = ?1 WHERE g.id = ?2",
+            (user.to_string(), id.to_string()),
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    match found.as_deref() {
+        Some("open") => {
+            resolve(conn, user, id, "dismissed", now)?;
+            Ok(())
+        }
+        Some("dismissed") => Ok(()),
+        _ => Err(Error::not_found("duplicate_group_not_found")),
+    }
+}
+
+fn resolve(conn: &Connection, user: Uuid, group: Uuid, status: &str, now: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE duplicate_groups SET status = ?1, resolved_by = ?2, resolved_at = ?3 WHERE id = ?4",
+        (status, user.to_string(), now, group.to_string()),
     )?;
     Ok(())
 }

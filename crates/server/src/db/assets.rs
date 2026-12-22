@@ -485,7 +485,7 @@ fn resources_of(conn: &Connection, asset: Uuid) -> rusqlite::Result<Vec<AssetRes
         .collect()
 }
 
-fn asset_kind(row: &Row<'_>, index: usize) -> rusqlite::Result<AssetKind> {
+pub(super) fn asset_kind(row: &Row<'_>, index: usize) -> rusqlite::Result<AssetKind> {
     Ok(match kind(row, index)? {
         MediaKind::Image => AssetKind::Image,
         MediaKind::Video => AssetKind::Video,

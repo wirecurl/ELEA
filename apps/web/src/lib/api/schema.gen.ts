@@ -372,6 +372,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_duplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/duplicates/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["dismiss_duplicates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -1065,6 +1097,69 @@ export interface components {
             assetIds: string[];
             display: components["schemas"]["AssetDisplay"];
         };
+        /** @description An asset of a group of suggested duplicates, with what tells it from the others. */
+        DuplicateAsset: {
+            /**
+             * Format: int32
+             * @description How many of the user's albums hold it.
+             */
+            albumCount: number;
+            caption?: string | null;
+            capture?: components["schemas"]["Capture"] | null;
+            /** Format: int64 */
+            durationMs?: number | null;
+            favourite: boolean;
+            hasLocation: boolean;
+            /** Format: int32 */
+            height?: number | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["AssetKind"];
+            /** Format: uuid */
+            libraryId: string;
+            /** @description The media type of its primary file. */
+            mimeType?: string | null;
+            /** @description It has a camera RAW. */
+            raw: boolean;
+            /**
+             * Format: int64
+             * @description The size of its primary file in bytes.
+             */
+            size: number;
+            /** @description A tiny placeholder of the thumbnail, base64. */
+            thumbhash?: string | null;
+            /** Format: int32 */
+            width?: number | null;
+        };
+        /** @description Assets that look like the same photo or video. Merging keeps one and moves the others to the trash. */
+        DuplicateGroup: {
+            /** @description Best first: the first is the one to keep. */
+            assets: components["schemas"]["DuplicateAsset"][];
+            /** @description When the captions differ, one asset per caption to pick from as `captionFrom` when merging; empty otherwise. */
+            captionChoices: string[];
+            /** @description When the capture times differ, one asset per time to pick from as `captureFrom`; empty otherwise. */
+            captureChoices: string[];
+            /** Format: uuid */
+            id: string;
+            keepReason: components["schemas"]["KeepReason"];
+            kind: components["schemas"]["DuplicateKind"];
+        };
+        /**
+         * @description What a group of suggested duplicates holds.
+         * @enum {string}
+         */
+        DuplicateKind: "similar" | "personalCopy";
+        /** @description The suggested duplicates the user can resolve, newest first. */
+        DuplicatePage: {
+            groups: components["schemas"]["DuplicateGroup"][];
+            /** @description More follow after this page. */
+            hasMore: boolean;
+            /**
+             * Format: int32
+             * @description How many days merged assets stay in the trash, where restoring them undoes the merge.
+             */
+            trashDays: number;
+        };
         /** @description The body of every error response. Clients map `error` to translated text; `message` is for logs. */
         ErrorBody: {
             /** @description For errors about some of the assets a request names: those assets. */
@@ -1248,6 +1343,11 @@ export interface components {
             /** @description The account will be an admin. */
             admin: boolean;
         };
+        /**
+         * @description Why a group suggests keeping the asset it does, by the first rule that tells it from the next best.
+         * @enum {string}
+         */
+        KeepReason: "sharedLibrary" | "morePixels" | "originalFormat" | "moreMetadata" | "largerFile" | "arrivedFirst";
         /**
          * @description What a member who leaves the shared library keeps.
          * @enum {string}
@@ -1618,6 +1718,10 @@ export type DeviceCreate = components['schemas']['DeviceCreate'];
 export type DeviceCreated = components['schemas']['DeviceCreated'];
 export type DevicePlatform = components['schemas']['DevicePlatform'];
 export type DisplayChange = components['schemas']['DisplayChange'];
+export type DuplicateAsset = components['schemas']['DuplicateAsset'];
+export type DuplicateGroup = components['schemas']['DuplicateGroup'];
+export type DuplicateKind = components['schemas']['DuplicateKind'];
+export type DuplicatePage = components['schemas']['DuplicatePage'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type FavouriteChange = components['schemas']['FavouriteChange'];
 export type Gone = components['schemas']['Gone'];
@@ -1634,6 +1738,7 @@ export type InvitationAccept = components['schemas']['InvitationAccept'];
 export type InvitationCreate = components['schemas']['InvitationCreate'];
 export type InvitationCreated = components['schemas']['InvitationCreated'];
 export type InvitationInfo = components['schemas']['InvitationInfo'];
+export type KeepReason = components['schemas']['KeepReason'];
 export type LeaveKeep = components['schemas']['LeaveKeep'];
 export type Library = components['schemas']['Library'];
 export type LibraryKind = components['schemas']['LibraryKind'];
@@ -3209,6 +3314,106 @@ export interface operations {
                 };
             };
             /** @description `device_not_found`: no such device of this user, or already revoked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_duplicates: {
+        parameters: {
+            query?: {
+                /** @description How many items to skip; none when left out. */
+                offset?: number;
+                /** @description 1 to 500; 100 when left out. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The open groups of suggested duplicates in the user's libraries, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicatePage"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dismiss_duplicates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A group of suggested duplicates */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group is dismissed for everyone who sees it, and its assets are not suggested together again; dismissing it again changes nothing */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `duplicate_group_not_found`: unknown, merged, or in a library the user is not a member of */
             404: {
                 headers: {
                     [name: string]: unknown;
