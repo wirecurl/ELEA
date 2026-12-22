@@ -1,0 +1,71 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { ApiError, NETWORK_ERROR } from '@/lib/api/client'
+import type { Command } from '@/lib/api/schema.gen'
+import { apiError, applied, commandOf, mockApi } from '@/test/api'
+
+import { sendCommand } from './send'
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+const command: Command = { type: 'setFavourite', assetIds: ['a'], favourite: true }
+
+/** Runs `promise` while letting the retry delays pass. */
+async function settle<T>(promise: Promise<T>): Promise<PromiseSettledResult<T>> {
+  const settled = Promise.allSettled([promise])
+  await vi.runAllTimersAsync()
+  const [result] = await settled
+  if (!result) throw new Error('no result')
+  return result
+}
+
+describe('sendCommand', () => {
+  it('sends the command under a new UUIDv7', async () => {
+    const calls = mockApi({ 'POST /api/commands': applied })
+
+    const result = await sendCommand(command)
+
+    expect(calls).toHaveLength(1)
+    const body = commandOf(calls[0])
+    expect(body.command).toEqual(command)
+    expect(body.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/)
+    expect(result.id).toBe(body.id)
+    expect((await sendCommand(command)).id).not.toBe(body.id)
+  })
+
+  it('sends it again under the same id when no answer came or the server failed', async () => {
+    vi.useFakeTimers()
+    const answers = [() => Promise.reject(new TypeError('Failed to fetch')), () => apiError(503, 'internal'), applied]
+    const calls = mockApi({ 'POST /api/commands': (call) => (answers.shift() ?? applied)(call) })
+
+    const result = await settle(sendCommand(command))
+
+    expect(result.status).toBe('fulfilled')
+    const ids = calls.map((call) => commandOf(call).id)
+    expect(ids).toHaveLength(3)
+    expect(new Set(ids).size).toBe(1)
+  })
+
+  it('gives up after its retries', async () => {
+    vi.useFakeTimers()
+    const calls = mockApi({ 'POST /api/commands': () => Promise.reject(new TypeError('Failed to fetch')) })
+
+    const result = await settle(sendCommand(command))
+
+    expect(calls).toHaveLength(4)
+    expect(result).toMatchObject({ status: 'rejected', reason: { code: NETWORK_ERROR } })
+  })
+
+  it('does not repeat a command the server refused', async () => {
+    const calls = mockApi({ 'POST /api/commands': () => apiError(409, 'command_conflict') })
+
+    const error: unknown = await sendCommand(command).catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 409, code: 'command_conflict' })
+    expect(calls).toHaveLength(1)
+  })
+})

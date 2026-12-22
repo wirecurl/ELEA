@@ -1,15 +1,12 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
 
-import { ApiError, isApiError, NETWORK_ERROR } from './client'
+import { isApiError, isTransient } from './client'
 import { meQuery } from './endpoints'
 
 const MAX_RETRIES = 2
 
-/** Only failures that may pass are retried: no answer, or a server error. */
-function shouldRetry(failureCount: number, error: unknown): boolean {
-  const transient = error instanceof ApiError && (error.code === NETWORK_ERROR || error.status >= 500)
-  return transient && failureCount < MAX_RETRIES
-}
+/** Only failures that may pass are retried. */
+const shouldRetry = (failureCount: number, error: unknown) => isTransient(error) && failureCount < MAX_RETRIES
 
 /**
  * The app's query client. When a request finds the session gone while a user is signed in, it drops

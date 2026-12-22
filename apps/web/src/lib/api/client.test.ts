@@ -60,6 +60,17 @@ describe('request', () => {
     expect(calls.map((call) => call.path)).toEqual(['/api/timeline?scope=shared&month=2024-05'])
   })
 
+  it('sends numbers and leaves out undefined query parameters', async () => {
+    const calls = mockApi({
+      'GET /api/trash?limit=50': () => json(200, { assets: [], hasMore: false }),
+      'GET /api/timeline/buckets?scope=all': () => json(200, []),
+    })
+    await request('get', '/api/trash', { query: { offset: undefined, limit: 50 } })
+    await request('get', '/api/timeline/buckets', { query: { scope: 'all', view: undefined } })
+
+    expect(calls.map((call) => call.path)).toEqual(['/api/trash?limit=50', '/api/timeline/buckets?scope=all'])
+  })
+
   it('answers 204 with undefined', async () => {
     mockApi({ 'DELETE /api/auth/session': () => empty() })
     await expect(request('delete', '/api/auth/session')).resolves.toBeUndefined()

@@ -1,5 +1,7 @@
 import { vi } from 'vitest'
 
+import type { CommandRequest } from '@/lib/api/schema.gen'
+
 export interface ApiCall {
   method: string
   path: string
@@ -36,3 +38,26 @@ export function mockApi(handlers: Record<string, Handler>): ApiCall[] {
   )
   return calls
 }
+
+const isCommandRequest = (body: unknown): body is CommandRequest =>
+  typeof body === 'object' &&
+  body !== null &&
+  'id' in body &&
+  typeof body.id === 'string' &&
+  'command' in body &&
+  typeof body.command === 'object' &&
+  body.command !== null &&
+  'type' in body.command
+
+/** The body of a call to `POST /api/commands`. */
+export function commandOf(call: ApiCall | undefined): CommandRequest {
+  if (!isCommandRequest(call?.body)) throw new Error(`not a command: ${JSON.stringify(call?.body)}`)
+  return call.body
+}
+
+/** The commands among the calls, in order. */
+export const commandsIn = (calls: ApiCall[]) =>
+  calls.filter((call) => call.method === 'POST' && call.path === '/api/commands').map((call) => commandOf(call).command)
+
+/** Answers a command as applied. */
+export const applied = (call: ApiCall) => json(200, { id: commandOf(call).id, appliedAt: '2026-12-22T12:00:00Z' })

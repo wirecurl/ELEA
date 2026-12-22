@@ -32,7 +32,7 @@ import { Tile } from './tile'
 /** The user's photos and videos by month, newest first, in one or both libraries. */
 export function Timeline({ scope, reveal }: { scope: TimelineScope; reveal?: RevealRequest }) {
   const libraries = useQuery(librariesQuery)
-  const buckets = useQuery(timelineBucketsQuery(scope))
+  const buckets = useQuery(timelineBucketsQuery('library', scope))
   const failed = libraries.isError ? libraries : buckets.isError ? buckets : undefined
 
   let content
@@ -87,7 +87,7 @@ const THUMBNAIL_POLL_MS = 3_000
 /** A month holding a file just uploaded from this page is asked for again until its thumbnail is made. */
 const polledMonthQuery = (scope: TimelineScope, month: string) =>
   queryOptions({
-    ...timelineMonthQuery(scope, month),
+    ...timelineMonthQuery('library', scope, month),
     refetchInterval: (query) =>
       query.state.data?.some((asset) => asset.thumbhash === null && awaitsThumbnail(asset.id))
         ? THUMBNAIL_POLL_MS
@@ -316,7 +316,9 @@ function TimelineGrid({
                     variant="outline"
                     size="sm"
                     onClick={() =>
-                      void queryClient.refetchQueries({ queryKey: timelineMonthQuery(scope, item.month).queryKey })
+                      void queryClient.refetchQueries({
+                        queryKey: timelineMonthQuery('library', scope, item.month).queryKey,
+                      })
                     }
                   >
                     {m.error_retry()}

@@ -1,0 +1,110 @@
+import { QueryClient } from '@tanstack/react-query'
+import { describe, expect, it } from 'vitest'
+
+import type { Asset, TimelineAsset } from '@/lib/api/schema.gen'
+import { detail, entry } from '@/test/timeline'
+
+import { applyOptimistic, invalidateAfter } from './cache'
+
+const month = (view: string) => ['timeline', view, 'all', 'month', '2024-06']
+const ids = (assets: TimelineAsset[] | undefined) => assets?.map((asset) => asset.id)
+
+function seeded() {
+  const queryClient = new QueryClient()
+  queryClient.setQueryData(month('library'), [entry('a', '2024-06', 3), entry('b', '2024-06', 2)])
+  queryClient.setQueryData(month('favourites'), [entry('a', '2024-06', 3, { favourite: true })])
+  queryClient.setQueryData(month('archive'), [entry('c', '2024-06', 1)])
+  queryClient.setQueryData(['timeline', 'library', 'all', 'buckets'], [{ month: '2024-06', count: 2 }])
+  queryClient.setQueryData(['assets', 'a'], detail(entry('a', '2024-06', 3, { favourite: true })))
+  return queryClient
+}
+
+describe('applyOptimistic', () => {
+  it('shows a favourite change at once and takes it back', async () => {
+    const queryClient = seeded()
+
+    const rollback = await applyOptimistic(queryClient, {
+      type: 'setFavourite',
+      assetIds: ['a', 'b'],
+      favourite: false,
+    })
+
+    const library = queryClient.getQueryData<TimelineAsset[]>(month('library'))
+    expect(library?.map((asset) => asset.favourite)).toEqual([false, false])
+    expect(queryClient.getQueryData<TimelineAsset[]>(month('favourites'))).toEqual([])
+    expect(queryClient.getQueryData<Asset>(['assets', 'a'])?.favourite).toBe(false)
+
+    rollback()
+    expect(ids(queryClient.getQueryData(month('favourites')))).toEqual(['a'])
+    expect(queryClient.getQueryData<Asset>(['assets', 'a'])?.favourite).toBe(true)
+    expect(queryClient.getQueryData<TimelineAsset[]>(month('library'))?.map((asset) => asset.favourite)).toEqual([
+      false,
+      false,
+    ])
+  })
+
+  it('keeps a new favourite in every view', async () => {
+    const queryClient = seeded()
+
+    await applyOptimistic(queryClient, { type: 'setFavourite', assetIds: ['b'], favourite: true })
+
+    expect(queryClient.getQueryData<TimelineAsset[]>(month('library'))?.[1]?.favourite).toBe(true)
+  })
+
+  it('moves archived assets out of the library and the favourites, and restored ones out of the archive', async () => {
+    const queryClient = seeded()
+
+    await applyOptimistic(queryClient, { type: 'setArchived', assetIds: ['a'], archived: true })
+    expect(ids(queryClient.getQueryData(month('library')))).toEqual(['b'])
+    expect(ids(queryClient.getQueryData(month('favourites')))).toEqual([])
+    expect(queryClient.getQueryData<Asset>(['assets', 'a'])?.archived).toBe(true)
+
+    await applyOptimistic(queryClient, { type: 'setArchived', assetIds: ['c'], archived: false })
+    expect(ids(queryClient.getQueryData(month('archive')))).toEqual([])
+  })
+
+  it('leaves the cache alone for commands whose outcome only the server knows', async () => {
+    const queryClient = seeded()
+    const before = queryClient.getQueryData(month('library'))
+
+    const rollback = await applyOptimistic(queryClient, { type: 'trash', assetIds: ['a'] })
+    rollback()
+
+    expect(queryClient.getQueryData(month('library'))).toBe(before)
+  })
+})
+
+describe('invalidateAfter', () => {
+  const stale = (queryClient: QueryClient, key: unknown[]) => queryClient.getQueryState(key)?.isInvalidated
+
+  it('refetches what the command touched and nothing else', async () => {
+    const queryClient = seeded()
+    queryClient.setQueryData(['albums'], [])
+    queryClient.setQueryData(['trash'], [])
+    queryClient.setQueryData(['assets', 'b'], detail(entry('b', '2024-06')))
+
+    await invalidateAfter(queryClient, { type: 'setCaption', assetId: 'a', caption: 'Lake' })
+    expect([stale(queryClient, ['assets', 'a']), stale(queryClient, ['assets', 'b'])]).toEqual([true, false])
+    expect(stale(queryClient, month('library'))).toBe(false)
+
+    await invalidateAfter(queryClient, { type: 'renameAlbum', albumId: 'x', name: 'Summer' })
+    expect([stale(queryClient, ['albums']), stale(queryClient, ['trash'])]).toEqual([true, false])
+
+    await invalidateAfter(queryClient, { type: 'trash', assetIds: ['b'] })
+    expect([
+      stale(queryClient, ['trash']),
+      stale(queryClient, month('archive')),
+      stale(queryClient, ['assets', 'b']),
+    ]).toEqual([true, true, true])
+  })
+
+  it('refetches the duplicates and the trash after a merge', async () => {
+    const queryClient = seeded()
+    queryClient.setQueryData(['duplicates'], [])
+    queryClient.setQueryData(['trash'], [])
+
+    await invalidateAfter(queryClient, { type: 'mergeDuplicates', groupId: 'g', assetIds: ['a'], keepAssetId: 'a' })
+
+    expect([stale(queryClient, ['duplicates']), stale(queryClient, ['trash'])]).toEqual([true, true])
+  })
+})

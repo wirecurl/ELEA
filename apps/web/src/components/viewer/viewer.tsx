@@ -34,7 +34,7 @@ import { isLivePhoto, resourceName } from './resource'
 
 /** The month query, waiting while the month is not known. */
 const monthQuery = (scope: TimelineScope, month: string | undefined) => ({
-  ...timelineMonthQuery(scope, month ?? ''),
+  ...timelineMonthQuery('library', scope, month ?? ''),
   enabled: month !== undefined,
 })
 
@@ -50,17 +50,17 @@ export function Viewer({ assetId, scope }: { assetId: string; scope: TimelineSco
   const search = scope === 'all' ? {} : { scope }
 
   const asset = useQuery(assetQuery(assetId))
-  const buckets = useQuery(timelineBucketsQuery(scope))
+  const buckets = useQuery(timelineBucketsQuery('library', scope))
   const cachedMonth = queryClient
-    .getQueriesData<TimelineAsset[]>({ queryKey: ['timeline', scope, 'month'] })
-    .find(([, assets]) => assets?.some((entry) => entry.id === assetId))?.[0][3]
+    .getQueriesData<TimelineAsset[]>({ queryKey: ['timeline', 'library', scope, 'month'] })
+    .find(([, assets]) => assets?.some((entry) => entry.id === assetId))?.[0][4]
   const month = typeof cachedMonth === 'string' ? cachedMonth : asset.data && monthOf(asset.data)
   const monthAssets = useQuery(monthQuery(scope, month))
   const around =
     month && buckets.data
       ? neighbours(
           buckets.data,
-          (key) => queryClient.getQueryData(timelineMonthQuery(scope, key).queryKey),
+          (key) => queryClient.getQueryData(timelineMonthQuery('library', scope, key).queryKey),
           month,
           assetId,
         )

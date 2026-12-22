@@ -21,7 +21,11 @@ export function isApiError(error: unknown, code?: string): error is ApiError {
   return error instanceof ApiError && (code === undefined || error.code === code)
 }
 
-type Method = 'get' | 'post' | 'patch' | 'delete'
+/** A failure that may pass when the same request is sent again: no answer, or a server error. */
+export const isTransient = (error: unknown) =>
+  error instanceof ApiError && (error.code === NETWORK_ERROR || error.status >= 500)
+
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 type Path = keyof paths
 
 /** The methods the server offers at `P`. */
@@ -37,9 +41,16 @@ type PathParams<O> = O extends { parameters: { path: infer Params extends Record
   ? Params
   : undefined
 
-type QueryParams<O> = O extends { parameters: { query: infer Params extends Record<string, string> } }
-  ? Params
-  : undefined
+type QueryValue = string | number | undefined
+
+/** Query parameters that must be given when one of them is required, and may be given when all are optional. */
+type QueryField<O> = O extends { parameters: { query?: never } }
+  ? { query?: never }
+  : O extends { parameters: { query: infer Params extends Record<string, QueryValue> } }
+    ? { query: Params }
+    : O extends { parameters: { query?: infer Params extends Record<string, QueryValue> } }
+      ? { query?: Params }
+      : { query?: never }
 
 /** The body of the success answer, `undefined` for 204. */
 type ResponseBody<O> = O extends { responses: infer R } ? JsonContent<R[keyof R & (200 | 201 | 202 | 204)]> : never
@@ -48,19 +59,19 @@ type ResponseBody<O> = O extends { responses: infer R } ? JsonContent<R[keyof R 
 type Field<K extends string, T> = [T] extends [undefined] ? { [_ in K]?: never } : { [_ in K]: T }
 
 type Options<O> = { signal?: AbortSignal } & Field<'params', PathParams<O>> &
-  Field<'query', QueryParams<O>> &
+  QueryField<O> &
   Field<'body', RequestBody<O>>
 
 interface UntypedOptions {
   params?: Record<string, string>
-  query?: Record<string, string>
+  query?: Record<string, QueryValue>
   body?: unknown
   signal?: AbortSignal
 }
 
 /**
  * Calls the API at the path as the OpenAPI document spells it (`/api/devices/{id}`), filling in `params` and
- * appending `query`. The body and the answer have the generated types; the answer is not checked at run time,
+ * appending `query` without its undefined values. The body and the answer have the generated types; the answer is not checked at run time,
  * because the server serves this app and both are built from the same document.
  */
 export function request<P extends Path, M extends MethodOf<P>>(
@@ -76,7 +87,10 @@ export async function request(method: Method, path: string, options: UntypedOpti
     if (value === undefined) throw new Error(`${path}: no value for {${name}}`)
     return encodeURIComponent(value)
   })
-  const url = options.query ? `${filled}?${new URLSearchParams(options.query).toString()}` : filled
+  const query = Object.entries(options.query ?? {}).flatMap(([name, value]) =>
+    value === undefined ? [] : [[name, String(value)]],
+  )
+  const url = query.length > 0 ? `${filled}?${new URLSearchParams(query).toString()}` : filled
   const response = await send(method, url, options)
   if (response.status === 204) return undefined
   try {

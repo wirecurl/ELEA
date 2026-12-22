@@ -13,6 +13,7 @@ import type {
   SessionCreate,
   SettingsUpdate,
   TimelineScope,
+  TimelineView,
   UserUpdate,
 } from './schema.gen'
 
@@ -114,18 +115,23 @@ export const librariesQuery = queryOptions({
   queryFn: ({ signal }) => request('get', '/api/libraries', { signal }),
 })
 
-export const timelineBucketsQuery = (scope: TimelineScope) =>
+export const timelineBucketsQuery = (view: TimelineView, scope: TimelineScope) =>
   queryOptions({
-    queryKey: ['timeline', scope, 'buckets'],
-    queryFn: ({ signal }) => request('get', '/api/timeline/buckets', { query: { scope }, signal }),
+    queryKey: ['timeline', view, scope, 'buckets'],
+    queryFn: ({ signal }) =>
+      request('get', '/api/timeline/buckets', { query: { scope, view: viewParam(view) }, signal }),
   })
 
 /** The assets of a month, `YYYY-MM`, newest first. */
-export const timelineMonthQuery = (scope: TimelineScope, month: string) =>
+export const timelineMonthQuery = (view: TimelineView, scope: TimelineScope, month: string) =>
   queryOptions({
-    queryKey: ['timeline', scope, 'month', month],
-    queryFn: ({ signal }) => request('get', '/api/timeline', { query: { scope, month }, signal }),
+    queryKey: ['timeline', view, scope, 'month', month],
+    queryFn: ({ signal }) =>
+      request('get', '/api/timeline', { query: { scope, month, view: viewParam(view) }, signal }),
   })
+
+/** The library view is the server's default and goes unnamed. */
+const viewParam = (view: TimelineView) => (view === 'library' ? undefined : view)
 
 export const assetQuery = (id: string) =>
   queryOptions({
