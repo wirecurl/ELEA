@@ -218,6 +218,21 @@ Clients keep a full local store and read only from it; the server is the source 
 - Everything lands in the personal library of the user whose Immich account it came from. What goes
   into the shared library is decided afterwards, by the contribution rules or by hand.
 - Faces and search vectors are not imported; they are recomputed.
+- An admin sets up the sources: one Immich account per Elea user, with an API key that only needs
+  to read. The server checks address and key against Immich before it saves them, stores the key
+  encrypted and never returns it. A key may be replaced only by one of the same Immich account.
+  Deleting a source keeps what it imported.
+- A run lists every asset of the account, since Immich does not mark an asset as changed when only
+  its description changes. It takes the account's own assets on the timeline or in the archive;
+  locked assets and those of partners stay out, Live Photo videos come with their photo. It fetches
+  an original only when its checksum differs from the last run's, so an asset deleted in Elea is not
+  imported again while its file stays the same.
+- Favourite, archive and description follow Immich only while the Elea asset still has the value
+  the import last set, or already has Immich's; a change made in Elea is never overwritten. For a
+  RAW and a JPEG that became one asset, it is a favourite if either is, archived if both are, and
+  takes the first description.
+- An asset that fails is recorded and tried again in the next run; the run goes on. Admins see the
+  last run's counts and error and can start a run; one source never runs twice at once.
 
 ## Accounts and access
 
@@ -324,7 +339,15 @@ Choices made when building stage 1, with the reason for each.
 - **Invitations** are valid for 7 days unless the admin picks 1 hour to 30 days, and work once.
   The web app offers 1, 7 and 30 days and shows the link only once.
 - **Secrets** such as Immich API keys are encrypted with XChaCha20-Poly1305 under a server key
-  kept outside the data directory when configured, else in `secret.key` beside the database.
+  kept outside the data directory when configured, else in `secret.key` beside the database,
+  created with mode 0600 when the first secret is stored. The record's id is the associated data,
+  so a sealed key cannot be moved to another record.
+- **Outgoing requests** to addresses an admin configured, such as an Immich server, resolve the
+  host once, refuse it when any address is link-local (cloud metadata included), multicast,
+  unspecified or reserved, and connect only to the checked addresses, so a second lookup cannot
+  point elsewhere. Private and loopback addresses are allowed, since a household's Immich runs
+  there. Plain HTTP only on the local network, no proxy, no redirects to another origin. An
+  original from Immich may be up to 64 GiB.
 - **Shared crates:** `crates/media` (`elea-media`, GPL-3.0) wraps the media tools and parses
   metadata, so a client can reuse it. `crates/immich` (`elea-immich`, GPL-3.0) is the read-only
   Immich client carried over from the desktop app.
