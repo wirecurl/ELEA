@@ -88,7 +88,12 @@ async fn rendition(
         return Ok(response);
     }
     match status {
-        Status::Pending => Err(not_ready()),
+        // Copies of a member who left wait in the backlog; one a client asks for moves up.
+        Status::Queued { .. } if jobs::waits_behind(status, Priority::Upload) => {
+            state.store().write(move |tx| jobs::raise(tx, &job, Priority::Upload)).await?;
+            Err(not_ready())
+        }
+        Status::Queued { .. } | Status::Running => Err(not_ready()),
         Status::Failed => Err(Error::not_found("rendition_unavailable")),
         Status::Absent => {
             state.store().write(move |tx| jobs::enqueue(tx, &job, Priority::Upload)).await?;
@@ -181,13 +186,14 @@ pub(super) async fn move_assets(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use axum::http::{Method, StatusCode, header};
     use serde_json::{Value, json};
     use uuid::Uuid;
 
     use crate::api::libraries::tests::{create_shared, shared_with};
     use crate::derived::Rendition;
+    use crate::jobs::{self, Derive, Job, Priority};
     use crate::testing::{Session, TestApp, TestResponse, request};
 
     /// A visible image asset in `session`'s personal library, without any derived files.
@@ -280,6 +286,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_rendition_waiting_in_the_backlog_moves_up_when_asked_for() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let id = asset(&app, &anna).await;
+        let job = Job::Derive(Derive { asset: id });
+        app.store().write(move |tx| jobs::enqueue(tx, &job, Priority::Backlog)).await.expect("queued");
+
+        let response = app.send(get(&format!("/api/assets/{id}/thumbnail"), &anna)).await;
+
+        assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "not_ready".to_owned()));
+        assert_eq!(app.query_i64("SELECT priority FROM jobs WHERE state = 'queued'", []).await, 0);
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs", []).await, 1);
+    }
+
+    #[tokio::test]
     async fn other_users_and_unknown_assets_get_not_found() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
@@ -310,12 +331,12 @@ mod tests {
         assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "asset_not_found".to_owned()));
     }
 
-    async fn move_to(app: &TestApp, session: &Session, assets: &[Uuid], target: &str) -> TestResponse {
+    pub(crate) async fn move_to(app: &TestApp, session: &Session, assets: &[Uuid], target: &str) -> TestResponse {
         let body = json!({ "assetIds": assets, "target": target });
         app.send(request(Method::POST, "/api/assets/move").session(session).json(&body)).await
     }
 
-    async fn library_kind(app: &TestApp, asset: Uuid) -> String {
+    pub(crate) async fn library_kind(app: &TestApp, asset: Uuid) -> String {
         app.store()
             .read(move |conn| {
                 let kind = conn.query_row(
@@ -329,7 +350,7 @@ mod tests {
             .expect("library")
     }
 
-    async fn sees(app: &TestApp, session: &Session, asset: Uuid) -> bool {
+    pub(crate) async fn sees(app: &TestApp, session: &Session, asset: Uuid) -> bool {
         let response = app.send(get(&format!("/api/assets/{asset}/thumbnail"), session)).await;
         response.error() != "asset_not_found"
     }

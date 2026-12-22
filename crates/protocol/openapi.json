@@ -1553,6 +1553,77 @@
         ]
       }
     },
+    "/api/libraries/shared/leave": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "operationId": "leave_shared_library",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedLibraryLeave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The user left. Their personal library holds copies of what they chose to keep, except what is in the trash; the copies share the originals. When they were the last member, every asset of the shared library moved into their personal library instead and the shared library and all contribution rules are gone"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_a_member` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`shared_library_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/me": {
       "get": {
         "tags": [
@@ -2122,6 +2193,14 @@
           }
         }
       },
+      "LeaveKeep": {
+        "type": "string",
+        "description": "What a member who leaves the shared library keeps.",
+        "enum": [
+          "everything",
+          "mine"
+        ]
+      },
       "Library": {
         "type": "object",
         "description": "A library the user sees.",
@@ -2339,6 +2418,19 @@
           "userId": {
             "type": "string",
             "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SharedLibraryLeave": {
+        "type": "object",
+        "description": "Leaving the shared library.",
+        "required": [
+          "keep"
+        ],
+        "properties": {
+          "keep": {
+            "$ref": "#/components/schemas/LeaveKeep"
           }
         },
         "additionalProperties": false

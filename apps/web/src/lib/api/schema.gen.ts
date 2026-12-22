@@ -324,6 +324,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/libraries/shared/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["leave_shared_library"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me": {
         parameters: {
             query?: never;
@@ -511,6 +527,11 @@ export interface components {
             /** @description The account will be an admin. */
             admin: boolean;
         };
+        /**
+         * @description What a member who leaves the shared library keeps.
+         * @enum {string}
+         */
+        LeaveKeep: "everything" | "mine";
         /** @description A library the user sees. */
         Library: {
             /** Format: uuid */
@@ -590,6 +611,10 @@ export interface components {
             /** Format: uuid */
             userId: string;
         };
+        /** @description Leaving the shared library. */
+        SharedLibraryLeave: {
+            keep: components["schemas"]["LeaveKeep"];
+        };
         /** @description Creating or renaming the shared library. */
         SharedLibraryName: {
             /** @description 1 to 100 characters after trimming. */
@@ -633,6 +658,7 @@ export type InvitationAccept = components['schemas']['InvitationAccept'];
 export type InvitationCreate = components['schemas']['InvitationCreate'];
 export type InvitationCreated = components['schemas']['InvitationCreated'];
 export type InvitationInfo = components['schemas']['InvitationInfo'];
+export type LeaveKeep = components['schemas']['LeaveKeep'];
 export type Library = components['schemas']['Library'];
 export type LibraryKind = components['schemas']['LibraryKind'];
 export type LibraryMember = components['schemas']['LibraryMember'];
@@ -644,6 +670,7 @@ export type Settings = components['schemas']['Settings'];
 export type SettingsUpdate = components['schemas']['SettingsUpdate'];
 export type SharedLibraryInvitation = components['schemas']['SharedLibraryInvitation'];
 export type SharedLibraryInvitationCreate = components['schemas']['SharedLibraryInvitationCreate'];
+export type SharedLibraryLeave = components['schemas']['SharedLibraryLeave'];
 export type SharedLibraryName = components['schemas']['SharedLibraryName'];
 export type User = components['schemas']['User'];
 export type UserUpdate = components['schemas']['UserUpdate'];
@@ -1851,6 +1878,64 @@ export interface operations {
                 };
             };
             /** @description `library_invitation_not_found`: unknown, answered or not addressed to the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    leave_shared_library: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedLibraryLeave"];
+            };
+        };
+        responses: {
+            /** @description The user left. Their personal library holds copies of what they chose to keep, except what is in the trash; the copies share the originals. When they were the last member, every asset of the shared library moved into their personal library instead and the shared library and all contribution rules are gone */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_a_member` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `shared_library_not_found` */
             404: {
                 headers: {
                     [name: string]: unknown;

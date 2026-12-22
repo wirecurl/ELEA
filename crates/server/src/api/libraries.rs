@@ -1,11 +1,14 @@
 use axum::extract::State;
 use axum::http::StatusCode;
-use elea_protocol::{ErrorBody, Library, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryName};
+use elea_protocol::{
+    ErrorBody, Library, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName,
+};
 use uuid::Uuid;
 
 use crate::auth::Auth;
 use crate::error::Error;
 use crate::extract::{Json, Path};
+use crate::jobs::{self, Derive, Job, Priority};
 use crate::state::AppState;
 use crate::{db, validate};
 
@@ -195,10 +198,54 @@ pub(super) async fn decline(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    operation_id = "leave_shared_library",
+    path = "/api/libraries/shared/leave",
+    tag = "libraries",
+    security(("session" = []), ("device" = [])),
+    request_body = SharedLibraryLeave,
+    responses(
+        (status = NO_CONTENT, description = "The user left. Their personal library holds copies of what they chose to keep, except what is in the trash; the copies share the originals. When they were the last member, every asset of the shared library moved into their personal library instead and the shared library and all contribution rules are gone"),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`not_a_member` or `origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`shared_library_not_found`", body = ErrorBody),
+    )
+)]
+pub(super) async fn leave(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(body): Json<SharedLibraryLeave>,
+) -> Result<StatusCode, Error> {
+    let (user, now) = (auth.user, db::now());
+    let queued = state
+        .change(move |tx| {
+            let library = db::libraries::shared_of_member(tx, user)?;
+            if db::libraries::member_count(tx, library)? == 1 {
+                db::libraries::dissolve(tx, library, user, now)?;
+                return Ok(false);
+            }
+            let copies = db::libraries::leave(tx, library, user, body.keep, now)?;
+            for &asset in &copies {
+                jobs::enqueue(tx, &Job::Derive(Derive { asset }), Priority::Backlog)?;
+            }
+            Ok::<_, Error>(!copies.is_empty())
+        })
+        .await?;
+    if queued {
+        state.jobs_queued();
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use axum::http::{Method, StatusCode};
     use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    use crate::api::assets::tests::{asset, library_kind, move_to, sees};
 
     use crate::testing::{Session, TestApp, TestResponse, request};
 
@@ -390,5 +437,215 @@ pub(crate) mod tests {
         assert_eq!(invite(&app, &anna, &ben.id).await.status, StatusCode::CREATED);
         assert_eq!(error(invite(&app, &anna, &ben.id).await), (StatusCode::CONFLICT, "already_invited".to_owned()));
         assert_eq!(invitations(&app, &cleo).await, json!([]), "others see nothing");
+    }
+
+    async fn leave(app: &TestApp, session: &Session, keep: &str) -> TestResponse {
+        let body = json!({ "keep": keep });
+        app.send(request(Method::POST, "/api/libraries/shared/leave").session(session).json(&body)).await
+    }
+
+    /// Assets of `library_kind` contributed by `contributor`, oldest first.
+    async fn assets_in(app: &TestApp, kind: &'static str, owner: &Session) -> Vec<(String, String, Option<String>)> {
+        let owner = owner.id.clone();
+        app.store()
+            .read(move |conn| {
+                let mut statement = conn.prepare(
+                    "SELECT a.id, a.contributor_id, a.caption FROM assets a JOIN libraries l ON l.id = a.library_id \
+                     WHERE l.kind = ?1 AND (?1 = 'shared' OR l.owner_id = ?2) ORDER BY a.id",
+                )?;
+                let rows = statement
+                    .query_map((kind, owner), |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                Ok::<_, crate::store::Error>(rows)
+            })
+            .await
+            .expect("assets")
+    }
+
+    /// Anna's and Ben's asset in the shared library, one burst with Anna's first, and a trashed asset of Anna's.
+    async fn shared_assets(app: &TestApp, anna: &Session, ben: &Session) -> (Uuid, Uuid, Uuid) {
+        let (annas, bens, trashed) = (asset(app, anna).await, asset(app, ben).await, asset(app, anna).await);
+        for (index, id) in [annas, bens].iter().enumerate() {
+            app.sql(
+                "UPDATE assets SET burst_id = 'b', captured_local = ?1, captured_nanos = 0, capture_source = 'local', \
+                 caption = 'Lake', favourite = 1 WHERE id = ?2",
+                (i64::try_from(index).expect("small"), id.to_string()),
+            )
+            .await;
+        }
+        assert_eq!(move_to(app, anna, &[annas, trashed], "shared").await.status, StatusCode::NO_CONTENT);
+        assert_eq!(move_to(app, ben, &[bens], "shared").await.status, StatusCode::NO_CONTENT);
+        app.sql(
+            "UPDATE assets SET trashed_at = 1, trashed_by = ?1 WHERE id = ?2",
+            [anna.id.clone(), trashed.to_string()],
+        )
+        .await;
+        (annas, bens, trashed)
+    }
+
+    async fn put_rules(app: &TestApp, session: &Session) {
+        let body = json!({ "rules": [{ "cameraOnly": false }] });
+        let response = app.send(request(Method::PUT, "/api/me/contribution-rules").session(session).json(&body)).await;
+        assert_eq!(response.status, StatusCode::OK);
+    }
+
+    async fn key_owner(app: &TestApp, kind: &'static str, scope: String) -> String {
+        app.store()
+            .read(move |conn| {
+                let asset = conn.query_row(
+                    "SELECT asset_id FROM asset_keys WHERE kind = ?1 AND scope = ?2",
+                    (kind, scope),
+                    |row| row.get(0),
+                )?;
+                Ok::<_, crate::store::Error>(asset)
+            })
+            .await
+            .expect("key")
+    }
+
+    #[tokio::test]
+    async fn a_member_who_leaves_keeps_copies_and_the_others_keep_the_library() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let (annas, bens, trashed) = shared_assets(&app, &anna, &ben).await;
+        let (device, _) = app.device("ben").await;
+        let keys = "INSERT INTO asset_keys (kind, scope, key, asset_id, created_at) VALUES \
+                    ('device_local', ?1, 'k1', ?3, 0), ('cloud', ?2, 'k2', ?4, 0), ('cloud', ?5, 'k3', ?4, 0), \
+                    ('immich', 'source', 'k4', ?3, 0)";
+        app.sql(keys, [device.clone(), ben.id.clone(), bens.to_string(), annas.to_string(), anna.id.clone()]).await;
+        put_rules(&app, &anna).await;
+        put_rules(&app, &ben).await;
+        let changes = app.state().changes();
+        let before = *changes.borrow();
+
+        let left = leave(&app, &ben, "everything").await;
+
+        assert_eq!(left.status, StatusCode::NO_CONTENT);
+        assert!(*changes.borrow() > before);
+        let backlog = "SELECT count(*) FROM jobs WHERE kind = 'derive' AND priority = 10";
+        assert_eq!(app.query_i64(backlog, []).await, 2, "the copies' renditions are made when nothing else waits");
+        let copies = assets_in(&app, "personal", &ben).await;
+        let lake = Some("Lake".to_owned());
+        assert_eq!(copies.iter().map(|(_, by, caption)| (by, caption)).collect::<Vec<_>>(), [(&ben.id, &lake); 2]);
+        let (annas_copy, bens_copy) =
+            (copies[0].0.parse::<Uuid>().expect("id"), copies[1].0.parse::<Uuid>().expect("id"));
+        assert!(![annas, bens, trashed].contains(&annas_copy) && ![annas, bens, trashed].contains(&bens_copy));
+        let shared: Vec<String> = assets_in(&app, "shared", &anna).await.into_iter().map(|(id, ..)| id).collect();
+        assert_eq!(shared, [annas, bens, trashed].map(|id| id.to_string()), "the shared library keeps everything");
+        assert!(sees(&app, &ben, annas_copy).await && !sees(&app, &ben, annas).await && sees(&app, &anna, bens).await);
+        let blobs = "SELECT count(DISTINCT blob_sha256) || ' ' || count(*) FROM resources";
+        assert_eq!(app.query_text(blobs).await, "1 5", "the copies share the original");
+        let stacked = "SELECT count(DISTINCT s.id) FROM assets a JOIN stacks s ON s.id = a.stack_id \
+                       JOIN libraries l ON l.id = a.library_id AND l.owner_id = ?1";
+        assert_eq!(app.query_i64(stacked, [ben.id.clone()]).await, 1, "the burst is stacked among the copies");
+
+        assert_eq!(
+            key_owner(&app, "device_local", device).await,
+            bens_copy.to_string(),
+            "Ben's keys follow his copies"
+        );
+        assert_eq!(key_owner(&app, "cloud", ben.id.clone()).await, annas_copy.to_string());
+        assert_eq!(key_owner(&app, "cloud", anna.id.clone()).await, annas.to_string());
+        assert_eq!(key_owner(&app, "immich", "source".to_owned()).await, bens.to_string());
+
+        assert_eq!(libraries(&app, &ben).await.as_array().map(Vec::len), Some(1));
+        assert_eq!(libraries(&app, &anna).await[1]["members"], json!([{ "id": anna.id, "name": "anna" }]));
+        assert_eq!(
+            app.query_i64("SELECT count(*) FROM contribution_rules WHERE user_id = ?1", [ben.id.clone()]).await,
+            0
+        );
+        assert_eq!(
+            app.query_i64("SELECT count(*) FROM contribution_rules WHERE user_id = ?1", [anna.id.clone()]).await,
+            1
+        );
+        assert_eq!(
+            app.query_i64("SELECT count(*) FROM member_departures WHERE user_id = ?1", [ben.id.clone()]).await,
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn leaving_with_what_one_contributed_copies_only_that() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let cleo = app.sign_up("cleo", false).await;
+        shared_with(&app, &anna, &[&ben, &cleo]).await;
+        shared_assets(&app, &anna, &ben).await;
+
+        assert_eq!(leave(&app, &ben, "mine").await.status, StatusCode::NO_CONTENT);
+        assert_eq!(leave(&app, &cleo, "mine").await.status, StatusCode::NO_CONTENT);
+
+        assert_eq!(assets_in(&app, "personal", &ben).await.len(), 1);
+        assert_eq!(assets_in(&app, "personal", &cleo).await.len(), 0);
+        assert_eq!(app.query_i64("SELECT count(*) FROM stacks", []).await, 1, "one copy is no stack");
+        assert_eq!(assets_in(&app, "shared", &anna).await.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn the_last_member_leaving_dissolves_the_library_into_their_personal_library() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let cleo = app.sign_up("cleo", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let (annas, bens, trashed) = shared_assets(&app, &anna, &ben).await;
+        let hidden = asset(&app, &anna).await;
+        move_to(&app, &anna, &[hidden], "shared").await;
+        app.sql("UPDATE assets SET primary_resource_id = NULL WHERE id = ?1", [hidden.to_string()]).await;
+        invite(&app, &anna, &cleo.id).await;
+        put_rules(&app, &anna).await;
+        assert_eq!(leave(&app, &ben, "mine").await.status, StatusCode::NO_CONTENT);
+
+        let dissolved = leave(&app, &anna, "mine").await;
+
+        assert_eq!(dissolved.status, StatusCode::NO_CONTENT);
+        let kept: Vec<String> = assets_in(&app, "personal", &anna).await.into_iter().map(|(id, ..)| id).collect();
+        assert_eq!(kept, [annas, bens, trashed, hidden].map(|id| id.to_string()), "everything, the same assets");
+        assert_eq!(library_kind(&app, bens).await, "personal");
+        assert_eq!(app.query_i64("SELECT count(*) FROM assets WHERE trashed_at IS NOT NULL", []).await, 1);
+        assert_eq!(app.query_i64("SELECT count(*) FROM stacks", []).await, 1, "the burst came along");
+        assert_eq!(libraries(&app, &anna).await.as_array().map(Vec::len), Some(1));
+        assert_eq!(invitations(&app, &cleo).await, json!([]));
+        for table in ["libraries WHERE kind = 'shared'", "contribution_rules", "library_invitations"] {
+            let count = app
+                .store()
+                .read(move |conn| {
+                    Ok::<i64, crate::store::Error>(conn.query_row(
+                        &format!("SELECT count(*) FROM {table}"),
+                        [],
+                        |row| row.get(0),
+                    )?)
+                })
+                .await
+                .expect("count");
+            assert_eq!(count, 0, "{table}");
+        }
+        assert_eq!(app.query_i64("SELECT count(*) FROM member_departures", []).await, 2);
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE priority = 10", []).await, 1, "only Ben's copy");
+        assert_eq!(create_shared(&app, &cleo, "Again").await.status, StatusCode::CREATED);
+    }
+
+    #[tokio::test]
+    async fn only_members_leave_and_say_what_to_keep() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let error = |response: TestResponse| (response.status, response.error());
+
+        assert_eq!(
+            error(leave(&app, &anna, "mine").await),
+            (StatusCode::NOT_FOUND, "shared_library_not_found".to_owned())
+        );
+        create_shared(&app, &anna, "Family").await;
+        assert_eq!(error(leave(&app, &ben, "mine").await), (StatusCode::FORBIDDEN, "not_a_member".to_owned()));
+        for body in [json!({ "keep": "nothing" }), json!({}), json!({ "keep": "mine", "delete": true })] {
+            let response =
+                app.send(request(Method::POST, "/api/libraries/shared/leave").session(&anna).json(&body)).await;
+            assert_eq!(error(response), (StatusCode::BAD_REQUEST, "invalid_request".to_owned()));
+        }
+        assert_eq!(libraries(&app, &anna).await.as_array().map(Vec::len), Some(2));
     }
 }

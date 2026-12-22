@@ -72,12 +72,15 @@ impl Job {
 pub enum Priority {
     /// For what a user just added or is looking at.
     Upload,
+    /// For work nobody waits for, such as the copies a member keeps when leaving the shared library.
+    Backlog,
 }
 
 impl Priority {
     fn value(self) -> i64 {
         match self {
             Self::Upload => 0,
+            Self::Backlog => 10,
         }
     }
 }
@@ -93,6 +96,18 @@ pub fn enqueue(conn: &Connection, job: &Job, priority: Priority) -> Result<(), E
 pub fn status(conn: &Connection, job: &Job) -> Result<db::jobs::Status, Error> {
     let payload = job.payload().map_err(Error::internal)?;
     Ok(db::jobs::status(conn, job.kind(), &payload)?)
+}
+
+/// Moves `job` up to `priority` when it is queued at a lower one.
+pub fn raise(conn: &Connection, job: &Job, priority: Priority) -> Result<(), Error> {
+    let payload = job.payload().map_err(Error::internal)?;
+    db::jobs::raise(conn, job.kind(), &payload, priority.value())?;
+    Ok(())
+}
+
+/// Whether `status` is a queued job waiting at a lower priority than `priority`.
+pub fn waits_behind(status: db::jobs::Status, priority: Priority) -> bool {
+    matches!(status, db::jobs::Status::Queued { priority: queued } if queued > priority.value())
 }
 
 /// Runs jobs until `shutdown` completes, as many at once as the media tools allow.

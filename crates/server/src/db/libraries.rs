@@ -1,6 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
-use elea_protocol::{Library, LibraryKind, LibraryMember, SharedLibraryInvitation};
+use elea_protocol::{LeaveKeep, Library, LibraryKind, LibraryMember, SharedLibraryInvitation};
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
@@ -100,6 +100,82 @@ pub fn rename(conn: &Connection, library: Uuid, name: &str) -> rusqlite::Result<
 /// Marks the library as changed, as when its members change.
 pub fn touch(conn: &Connection, library: Uuid) -> rusqlite::Result<()> {
     conn.execute("UPDATE libraries SET seq = ?1 WHERE id = ?2", (next_seq(conn)?, library.to_string()))?;
+    Ok(())
+}
+
+/// `user` leaves the shared library, which keeps other members, with copies in their personal library of its visible
+/// assets that are not in the trash: all of them, or those they contributed. Their own keys follow the copies; the
+/// rest of their keys on the library's assets and their contribution rules are removed. Returns the copies.
+pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now: i64) -> rusqlite::Result<Vec<Uuid>> {
+    let personal = personal(conn, user)?;
+    let mut statement = conn.prepare(
+        "SELECT id, burst_id FROM assets WHERE library_id = ?1 AND primary_resource_id IS NOT NULL \
+         AND trashed_at IS NULL AND (?3 OR contributor_id = ?2) ORDER BY id",
+    )?;
+    let originals: Vec<(Uuid, Option<String>)> = statement
+        .query_map((library.to_string(), user.to_string(), keep == LeaveKeep::Everything), |row| {
+            Ok((uuid(row, 0)?, row.get(1)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    let mut copies = Vec::with_capacity(originals.len());
+    let mut bursts = BTreeSet::new();
+    for (original, burst) in originals {
+        let copy = super::assets::copy(conn, original, personal, user, now)?;
+        conn.execute(
+            &format!("UPDATE asset_keys SET asset_id = ?3 WHERE asset_id = ?1 AND {OWN_KEYS}"),
+            (original.to_string(), user.to_string(), copy.to_string()),
+        )?;
+        copies.push(copy);
+        bursts.extend(burst);
+    }
+    for burst in bursts {
+        super::stacks::restack_burst(conn, personal, &burst, now)?;
+    }
+    conn.execute(
+        &format!(
+            "DELETE FROM asset_keys WHERE asset_id IN (SELECT id FROM assets WHERE library_id = ?1) AND {OWN_KEYS}"
+        ),
+        (library.to_string(), user.to_string()),
+    )?;
+    conn.execute("DELETE FROM contribution_rules WHERE user_id = ?1", [user.to_string()])?;
+    remove_member(conn, library, user, now)?;
+    touch(conn, library)?;
+    Ok(copies)
+}
+
+/// Keys only `?2` can use: the local ids of their devices and their cloud ids.
+const OWN_KEYS: &str = "((kind = 'device_local' AND scope IN (SELECT id FROM devices WHERE user_id = ?2)) \
+                        OR (kind = 'cloud' AND scope = ?2))";
+
+/// The last member, `user`, leaves the shared library: its assets move into their personal library, then the library,
+/// its invitations and every contribution rule are deleted.
+pub fn dissolve(conn: &Connection, library: Uuid, user: Uuid, now: i64) -> rusqlite::Result<()> {
+    let mut statement = conn.prepare("SELECT id FROM assets WHERE library_id = ?1")?;
+    let assets: Vec<Uuid> =
+        statement.query_map([library.to_string()], |row| uuid(row, 0))?.collect::<Result<_, _>>()?;
+    super::assets::move_into(conn, &assets, personal(conn, user)?, now)?;
+    conn.execute("DELETE FROM library_invitations WHERE library_id = ?1", [library.to_string()])?;
+    conn.execute("DELETE FROM contribution_rules", [])?;
+    remove_member(conn, library, user, now)?;
+    conn.execute("DELETE FROM libraries WHERE id = ?1", [library.to_string()])?;
+    Ok(())
+}
+
+pub fn member_count(conn: &Connection, library: Uuid) -> rusqlite::Result<i64> {
+    conn.query_row("SELECT count(*) FROM library_members WHERE library_id = ?1", [library.to_string()], |row| {
+        row.get(0)
+    })
+}
+
+fn remove_member(conn: &Connection, library: Uuid, user: Uuid, now: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM library_members WHERE library_id = ?1 AND user_id = ?2",
+        (library.to_string(), user.to_string()),
+    )?;
+    conn.execute(
+        "INSERT INTO member_departures (library_id, user_id, seq, created_at) VALUES (?1, ?2, ?3, ?4)",
+        (library.to_string(), user.to_string(), next_seq(conn)?, now),
+    )?;
     Ok(())
 }
 

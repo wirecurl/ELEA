@@ -55,26 +55,41 @@ pub fn succeed(conn: &Connection, id: Uuid) -> rusqlite::Result<()> {
 /// Where the given work stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
-    /// Queued or running.
-    Pending,
+    /// Waiting at this priority.
+    Queued {
+        priority: i64,
+    },
+    Running,
     /// Ran out of attempts.
     Failed,
-    /// Neither: done, or never queued.
+    /// None of these: done, or never queued.
     Absent,
 }
 
 pub fn status(conn: &Connection, kind: &str, payload: &str) -> rusqlite::Result<Status> {
-    let states: (bool, bool) = conn.query_row(
-        "SELECT coalesce(max(state != 'failed'), 0), coalesce(max(state = 'failed'), 0) FROM jobs \
-         WHERE kind = ?1 AND payload = ?2",
-        (kind, payload),
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    Ok(match states {
-        (true, _) => Status::Pending,
-        (false, true) => Status::Failed,
-        (false, false) => Status::Absent,
+    let row: Option<(String, i64)> = conn
+        .query_row(
+            "SELECT state, priority FROM jobs WHERE kind = ?1 AND payload = ?2 \
+             ORDER BY state = 'queued' DESC, state = 'running' DESC LIMIT 1",
+            (kind, payload),
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(match row {
+        Some((state, priority)) if state == "queued" => Status::Queued { priority },
+        Some((state, _)) if state == "running" => Status::Running,
+        Some(_) => Status::Failed,
+        None => Status::Absent,
     })
+}
+
+/// Moves a queued job up to `priority` when it waits at a lower one.
+pub fn raise(conn: &Connection, kind: &str, payload: &str, priority: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE jobs SET priority = ?3 WHERE kind = ?1 AND payload = ?2 AND state = 'queued' AND priority > ?3",
+        (kind, payload, priority),
+    )?;
+    Ok(())
 }
 
 /// Records a failed run: queued again from `retry_at`, or failed for good without one. When the same job was queued

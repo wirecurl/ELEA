@@ -182,6 +182,45 @@ pub fn move_into(conn: &Connection, assets: &[Uuid], library: Uuid, now: i64) ->
     Ok(())
 }
 
+/// Copies an asset with its resources into `library` for `contributor`: the copy shares the blobs and duplicates the
+/// metadata, but not the keys, the stack or the trash.
+pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, now: i64) -> rusqlite::Result<Uuid> {
+    let copy = Uuid::now_v7();
+    conn.execute(
+        "INSERT INTO assets (id, library_id, contributor_id, kind, captured_local, captured_nanos, captured_offset, \
+           capture_source, width, height, duration_ms, camera_photo, favourite, archived, caption, display, burst_id, \
+           thumbhash, phash, created_at, seq) \
+         SELECT ?1, ?2, ?3, kind, captured_local, captured_nanos, captured_offset, capture_source, width, height, \
+           duration_ms, camera_photo, favourite, archived, caption, display, burst_id, thumbhash, phash, ?4, ?5 \
+         FROM assets WHERE id = ?6",
+        (copy.to_string(), library.to_string(), contributor.to_string(), now, next_seq(conn)?, asset.to_string()),
+    )?;
+    let primary: Option<String> =
+        conn.query_row("SELECT primary_resource_id FROM assets WHERE id = ?1", [asset.to_string()], |row| row.get(0))?;
+    let mut statement = conn.prepare("SELECT id FROM resources WHERE asset_id = ?1 ORDER BY id")?;
+    let resources: Vec<String> =
+        statement.query_map([asset.to_string()], |row| row.get(0))?.collect::<Result<_, _>>()?;
+    for resource in resources {
+        let id = Uuid::now_v7().to_string();
+        conn.execute(
+            "INSERT INTO resources (id, asset_id, blob_sha256, role, original_filename, client_created_at, \
+               camera_report, metadata, metadata_version, kind, mime_type, width, height, duration_ms, captured_local, \
+               captured_nanos, captured_offset, capture_source, camera_make, camera_model, camera_serial, \
+               image_number, image_unique_id, content_id, burst_id, camera_raw, created_at) \
+             SELECT ?1, ?2, blob_sha256, role, original_filename, client_created_at, camera_report, metadata, \
+               metadata_version, kind, mime_type, width, height, duration_ms, captured_local, captured_nanos, \
+               captured_offset, capture_source, camera_make, camera_model, camera_serial, image_number, \
+               image_unique_id, content_id, burst_id, camera_raw, created_at \
+             FROM resources WHERE id = ?3",
+            (&id, copy.to_string(), &resource),
+        )?;
+        if primary.as_ref() == Some(&resource) {
+            conn.execute("UPDATE assets SET primary_resource_id = ?1 WHERE id = ?2", (&id, copy.to_string()))?;
+        }
+    }
+    Ok(copy)
+}
+
 /// Whether `user` may see the asset: it is in one of their libraries and its primary resource has arrived.
 pub fn is_visible(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<bool> {
     conn.query_row(

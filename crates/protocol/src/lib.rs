@@ -338,6 +338,23 @@ pub struct SharedLibraryInvitation {
     pub created_at: OffsetDateTime,
 }
 
+/// What a member who leaves the shared library keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum LeaveKeep {
+    /// A copy of every asset in the shared library.
+    Everything,
+    /// A copy of each asset they contributed.
+    Mine,
+}
+
+/// Leaving the shared library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SharedLibraryLeave {
+    pub keep: LeaveKeep,
+}
+
 /// New assets that match a rule go into the shared library while the user is a member.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
