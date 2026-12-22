@@ -51,6 +51,7 @@ class BrowserSignInTest {
         files: SessionFiles,
         clock: Clock,
     ) {
+        var answers = 0
         val session = Session(OkHttpClient(), files, scope)
         val browser =
             BrowserSignIn(
@@ -60,7 +61,7 @@ class BrowserSignInTest {
                 scope,
                 { BrowserPages("done", "refused", BrowserPages.Link("back", "elea:")) },
                 clock,
-            )
+            ) { answers += 1 }
 
         suspend inline fun <reified S : BrowserSignInState> awaitState(): S =
             withTimeout(5.seconds) { browser.state.first { it is S } as S }
@@ -98,6 +99,7 @@ class BrowserSignInTest {
 
             assertEquals("Anna's phone", process.awaitSignedIn().device.name)
             process.awaitState<BrowserSignInState.Idle>()
+            assertEquals(1, process.answers)
             assertNull(files.loadSignIn())
         }
 
@@ -183,6 +185,8 @@ class BrowserSignInTest {
             process.browser.start(server.url, "phone")
             process.awaitState<BrowserSignInState.Starting>()
             assertEquals(Problem.Unreachable, process.awaitState<BrowserSignInState.Failed>().problem)
+            process.browser.dismissFailure()
+            assertEquals(BrowserSignInState.Idle, process.browser.state.value)
             assertEquals(SessionState.SignedOut, process.session.state.value)
         }
 
@@ -197,6 +201,7 @@ class BrowserSignInTest {
             coroutineContext.job.cancelChildrenAndWait()
 
             assertEquals(BrowserSignInState.Idle, process.browser.state.value)
+            assertEquals(0, process.answers)
             assertNull(files.loadSignIn())
             assertTrue(runCatching { open(url) }.isFailure)
         }

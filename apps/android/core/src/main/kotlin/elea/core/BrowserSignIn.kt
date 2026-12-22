@@ -44,6 +44,7 @@ public sealed interface BrowserSignInState {
 /**
  * Signs in through the browser. It belongs to the process, not to a screen, and goes on after the process was ended
  * while the browser was in front. [scope] must run on a single thread, such as the main one; so must every call.
+ * [onAnswered] is called when the browser has brought its answer and has nothing left to do.
  */
 public class BrowserSignIn(
     private val http: OkHttpClient,
@@ -52,6 +53,7 @@ public class BrowserSignIn(
     private val scope: CoroutineScope,
     private val pages: () -> BrowserPages,
     private val clock: Clock = Clock.systemUTC(),
+    private val onAnswered: () -> Unit,
 ) {
     private val _state = MutableStateFlow<BrowserSignInState>(BrowserSignInState.Idle)
     public val state: StateFlow<BrowserSignInState> = _state.asStateFlow()
@@ -91,10 +93,14 @@ public class BrowserSignIn(
             Loopback.bind(pending.port).use { finish(it, pending) }
         }
 
-    /** Stops waiting, or clears away a failure. */
+    /** Stops waiting. */
     public fun cancel() {
         job?.cancel()
         _state.value = BrowserSignInState.Idle
+    }
+
+    public fun dismissFailure() {
+        if (_state.value is BrowserSignInState.Failed) _state.value = BrowserSignInState.Idle
     }
 
     /** The page could not be shown in any browser. */
@@ -136,6 +142,7 @@ public class BrowserSignIn(
         val answer =
             withTimeoutOrNull(left.coerceAtMost(TIMEOUT)) { Answer(loopback.await(pending.state, pages())) }
                 ?: return Problem.TimedOut
+        onAnswered()
         val code = answer.code ?: return Problem.Cancelled
         _state.value = BrowserSignInState.Finishing
         return session.adopt(server, exchange(server, code, pending.verifier), pending.deviceName)
