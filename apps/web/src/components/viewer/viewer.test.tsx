@@ -477,6 +477,49 @@ describe('swiping', () => {
     const frames = effect instanceof KeyframeEffect ? effect.getKeyframes() : []
     expect(frames.map((frame) => frame.transform)).toEqual(['translateX(1032px)', 'none'])
   })
+
+  /** Puts the track 400 px across, as half way through a slide. */
+  const halfWay = (track: HTMLElement) =>
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      return DOMRect.fromRect({ x: this === track ? 400 : 0, width: 1000, height: 800 })
+    })
+
+  it('takes the photo where a slide under way has it, as a finger catches it', async () => {
+    viewerApi()
+    const { router, user } = renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready()
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/c'))
+    const track = trackOf(viewer)
+    halfWay(track)
+
+    const touch = { pointerType: 'touch', isPrimary: true, pointerId: 1 }
+    fireEvent.pointerDown(stageOf(viewer), { ...touch, clientX: 500, clientY: 400 })
+    expect(track.getAnimations()).toEqual([])
+    expect(track.style.transform).toBe('translateX(400px)')
+    fireEvent.pointerMove(stageOf(viewer), { ...touch, clientX: 600, clientY: 400 })
+    expect(track.style.transform).toBe('translateX(500px)')
+  })
+
+  it('lets a slide caught by a tap go on to its end', async () => {
+    viewerApi()
+    const { router, user } = renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready()
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/c'))
+    const track = trackOf(viewer)
+    halfWay(track)
+
+    const touch = { pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: 500, clientY: 400 }
+    fireEvent.pointerDown(stageOf(viewer), touch)
+    fireEvent.pointerUp(stageOf(viewer), touch)
+    expect(track.style.transform).toBe('')
+    const effect = track.getAnimations()[0]?.effect
+    const frames = effect instanceof KeyframeEffect ? effect.getKeyframes() : []
+    expect(frames.map((frame) => frame.transform)).toEqual(['translateX(400px)', 'none'])
+  })
 })
 
 describe('the photo on the stage', () => {

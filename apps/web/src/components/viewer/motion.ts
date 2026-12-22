@@ -31,6 +31,10 @@ export const SLIDE_GAP = 32
 export const slideStart = (towards: 'previous' | 'next', offset: number, width: number) =>
   offset + (towards === 'next' ? 1 : -1) * (width + SLIDE_GAP)
 
+/** How far the track, which fills the stage at rest, is moved across by a drag or a slide under way. */
+export const offsetOf = (track: HTMLElement, stage: HTMLElement) =>
+  track.getBoundingClientRect().left - stage.getBoundingClientRect().left
+
 export const easeOutQuint = (t: number) => 1 - (1 - t) ** 5
 export const easeOutQuart = (t: number) => 1 - (1 - t) ** 4
 

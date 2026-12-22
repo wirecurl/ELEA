@@ -10,7 +10,7 @@ import {
   swipeOutcome,
   velocity,
 } from './gestures'
-import { viewerMotion } from './motion'
+import { offsetOf, viewerMotion } from './motion'
 
 /** The parts of the viewer a swipe moves. */
 export interface SwipeParts {
@@ -27,6 +27,8 @@ interface Drag {
   pointerId: number
   samples: Sample[]
   axis?: 'x' | 'y'
+  /** Where the track was when a slide under way was caught. */
+  caught?: number
 }
 
 /** Enough samples to measure the speed at the end of a drag. */
@@ -54,6 +56,16 @@ function springBack(element: HTMLElement | null) {
     const motion = viewerMotion()
     element.animate([from, to], { duration: motion.spring, easing: motion.sliding })
   }
+}
+
+/** Stops a slide or a spring back of `track` where it is, for a finger to take it on; says where that is. */
+function catchSlide(track: HTMLElement | null, stage: HTMLElement | null) {
+  const moving = track?.getAnimations() ?? []
+  if (!track || !stage || moving.length === 0) return undefined
+  const offset = offsetOf(track, stage)
+  for (const animation of moving) animation.cancel()
+  track.style.setProperty('transform', `translateX(${offset}px)`)
+  return offset
 }
 
 /**
@@ -91,7 +103,8 @@ export function useSwipe(
     const dy = last.y - first.y
     if (current.axis === 'x') {
       stage.setAttribute('data-sliding', '')
-      parts.track.current?.style.setProperty('transform', `translateX(${resist(dx, dx < 0 ? next : previous)}px)`)
+      const across = (current.caught ?? 0) + resist(dx, dx < 0 ? next : previous)
+      parts.track.current?.style.setProperty('transform', `translateX(${across}px)`)
       return
     }
     const frame = parts.frame.current
@@ -128,6 +141,7 @@ export function useSwipe(
     if (!first || !last || !stage) return
     if (!current.axis) {
       if (lifted && isTap(first, last)) onTap(last)
+      if (current.caught !== undefined) release()
       return
     }
     const outcome = lifted
@@ -158,7 +172,11 @@ export function useSwipe(
       if (event.pointerType !== 'touch' || !event.isPrimary) return
       const video = event.target instanceof Element ? event.target.closest('video[controls]') : null
       if (video && onVideoControls(event.clientY, video.getBoundingClientRect())) return
-      drag.current = { pointerId: event.pointerId, samples: [sample(event)] }
+      drag.current = {
+        pointerId: event.pointerId,
+        samples: [sample(event)],
+        caught: catchSlide(parts.track.current, parts.stage.current),
+      }
     },
     onPointerMove: (event: PointerEvent) => {
       const current = drag.current

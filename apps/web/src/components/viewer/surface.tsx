@@ -21,7 +21,7 @@ import { m } from '@/paraglide/messages'
 import { type ControlsEvent, HELD_CONTROL, hidesWhenIdle, IDLE_MS, initialControls, nextControls } from './controls'
 import { DOUBLE_TAP_MS, isDoubleTap, type Sample } from './gestures'
 import { Ground } from './ground'
-import { type Rect, SLIDE_GAP, slideStart, viewerMotion } from './motion'
+import { offsetOf, type Rect, SLIDE_GAP, slideStart, viewerMotion } from './motion'
 import { GLASS, ToolbarButton } from './toolbar-button'
 import { useSwipe } from './use-swipe'
 import { useTileMotion } from './use-tile-motion'
@@ -140,7 +140,8 @@ export function ViewerSurface({
     const target = towards === 'next' ? next : previous
     const width = stage.current?.clientWidth
     if (!target) return
-    if (track.current && width) slide.current = slideStart(towards, offsetOf(track.current), width)
+    if (track.current && stage.current && width)
+      slide.current = slideStart(towards, offsetOf(track.current, stage.current), width)
     onShow(target)
   }
   useLayoutEffect(() => {
@@ -404,12 +405,6 @@ function Neighbour({ assetId, offset }: { assetId: string; offset: -1 | 1 }) {
 }
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-/** How far `element` is moved across, by a drag or a slide under way. */
-function offsetOf(element: HTMLElement) {
-  const transform = getComputedStyle(element).transform
-  return transform && transform !== 'none' ? new DOMMatrixReadOnly(transform).m41 : 0
-}
 
 /** Where `element` is, as it is moved, in the stage. */
 function relativeTo(stage: HTMLElement, element: HTMLElement): Rect {
