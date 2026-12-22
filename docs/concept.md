@@ -369,17 +369,8 @@ Planned for stage 5: simple, non-destructive editing with looks.
   extension. An upload probe on an iPhone with iCloud Photos validated it in everyday use: overnight, with the app
   never opened, each new Live Photo (HEIC and paired MOV) arrived 45–72 s after capture; each transfer took under a
   second and the extension ran about 4 s.
-- **Android:** a native Kotlin and Compose app, also a full gallery. The probe's JobScheduler design, a
-  content-trigger job for new media plus a periodic 15-minute job, is not enough on its own. On a Samsung S25+ with
-  Android 17 the system put the rarely opened app into the RARE standby bucket 1.5 h after its last use. Off the charger no
-  job then ran for three hours, and a photo whose content trigger had fired waited 37 minutes on the job quota
-  until the app was opened; on the charger the periodic job ran every 15 minutes. Prompt uploads therefore need one
-  of two things: the user sets the app's battery usage to "Unrestricted", which the app asks for with an
-  explanation, or, once new media is noticed, the upload runs as a user-visible transfer (a user-initiated data
-  transfer job or a foreground service with a notification). Whether Android 14 and later allow starting that from
-  the background, or only while the app is open, is still to be checked. Being a gallery the user opens often keeps
-  the bucket higher, but nothing relies on it. The app is in `apps/android`; `core` is
-  its API client and session, without Android.
+- **Android:** a native Kotlin and Compose app, also a full gallery, in `apps/android`; `core` is its API client and
+  session, without Android, and `backup` the backup (see [Backup on Android](#backup-on-android)).
   - Signing in works as on the desktop, with the password or in the browser with an address of the device itself, so
     it needs no link that belongs to a domain. The browser opens within the app's own task, from where the app may
     bring itself back to the front. A short foreground service keeps the app from being frozen meanwhile; should its
@@ -398,6 +389,44 @@ Planned for stage 5: simple, non-destructive editing with looks.
 
 API types are defined once in Rust; clients in other languages get them from a generated OpenAPI
 document.
+
+### Backup on Android
+
+The user turns the backup on and picks its folders, the camera's to begin with. New photos go up before what was on
+the phone earlier, over Wi-Fi unless mobile data is allowed for photos or videos.
+
+**What Android allows.** An upload probe on a Samsung S25+ with Android 17 waited hours for new photos: after 1.5 h
+without use the app was in the RARE standby bucket, where a job that wakes for new media runs three times a day off
+the charger, and the probe's 15-minute job used those up. From the documentation, the sources of Android 14 to 17 and
+tests on Android 16:
+
+- A user-initiated data transfer job can only be scheduled while the app is on the screen, whatever its battery
+  setting. Once scheduled it waits for its network and runs for hours, without the quota of other jobs.
+- A foreground service can start from the background only when the user has set the app's battery usage to
+  "Unrestricted". By then it is not needed: such an app keeps a generous job quota in any bucket and in Doze.
+- Without that setting there is no way to be prompt. New photos wait for the charger or for the app to be opened.
+
+So the app asks for unrestricted battery use, with an explanation, and works without it, only later. It has three
+jobs: one waits for new media, one for the conditions under which the files left may go, and one looks every six hours
+while charging in case something was missed. A backlog that is found while the app is open goes up as a user-initiated
+transfer with a notification, from Android 14 on; before that in ordinary jobs, ten minutes at a time.
+
+A process that dies while the job for new media runs leaves that job with Android, ready and never started again.
+Every run therefore asks for its continuation first, and a new process asks for the job anew.
+
+**What counts as backed up.** A file is hashed, checked against the server and sent with its last bytes held back
+until the bytes read match the hash, so one that changes meanwhile never arrives whole. Without access to the location
+Android hands out files without their position; nothing goes up then until the user accepts that, and those files are
+sent again once access is given. Nothing on the phone is changed, and deleting a photo there deletes nothing on the
+server.
+
+**Local ids.** The id the server knows an item by is a random one from the app's own record. Android's ids start over
+when the media store is rebuilt and could then name another photo. The record follows an item through edits, renames
+and moves, and after a rebuild finds it again by folder, name, size and time. A new sign-in is a new device and starts
+a new record of what the server has; the hashes keep it from sending anything twice.
+
+**Whose record.** The record and the settings of the backup belong to the user who is signed in. They stay while the
+server has signed the device out, and are deleted when the user signs out or someone else signs in.
 
 ## Implementation
 
@@ -729,8 +758,7 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
    backing up during this stage and the import carries their uploads across.
 2. **Web app** (done): browsing and managing the library in the browser, album links for people without an
    account, passkeys and OIDC.
-3. **Mobile apps:** iOS and Android, gallery and background upload. On Android, uploads stay prompt for a rarely
-   opened app through unrestricted battery use or a user-visible transfer (see Clients). From here on Immich is no
+3. **Mobile apps:** iOS and Android, gallery and background upload (see Clients). From here on Immich is no
    longer needed for backups.
 4. **Search and faces:** smart search with SigLIP 2 through ONNX Runtime, and places from an offline geocoding
    dataset, are done. Face recognition and memories follow; faces stay off unless an admin turns them on.
