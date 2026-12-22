@@ -97,6 +97,13 @@ describe('viewer', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: m.viewer_next() }).hasAttribute('disabled')).toBe(true),
     )
+    // On a touch screen the buttons give way to swipes, yet a screen reader still finds them.
+    expect(screen.getByRole('button', { name: m.viewer_previous() }).parentElement?.className).toMatch(
+      /pointer-coarse:not-focus-within:sr-only/,
+    )
+    expect(screen.getByRole('button', { name: m.viewer_previous() }).parentElement?.className).not.toMatch(
+      /pointer-coarse:hidden/,
+    )
     // At an end, the button towards it leaves the photo alone.
     expect(screen.getByRole('button', { name: m.viewer_next() }).className).toMatch(/disabled:opacity-0/)
     await user.click(screen.getByRole('button', { name: m.viewer_previous() }))

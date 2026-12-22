@@ -31,6 +31,9 @@ import { useZoom } from './use-zoom'
 export const CONTROL =
   'pointer-events-auto transition-opacity duration-200 group-data-[controls=hidden]/viewer:pointer-events-none group-data-[controls=hidden]/viewer:opacity-0'
 
+/** On touch screens a swipe steps; the buttons stay for screen readers and show while focused. */
+const SWIPED = 'pointer-coarse:not-focus-within:sr-only'
+
 /** The keys the stack's strip takes for itself. */
 const STRIP_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Enter', ' '])
 
@@ -314,10 +317,7 @@ export function ViewerSurface({
                   {info}
                 </div>
               )}
-              <div
-                data-viewer-control
-                className={`${CONTROL} flex self-center [grid-area:previous] pointer-coarse:hidden`}
-              >
+              <div data-viewer-control className={`${CONTROL} ${SWIPED} flex self-center [grid-area:previous]`}>
                 <ToolbarButton
                   label={m.viewer_previous()}
                   shortcut={{ key: 'ArrowLeft', hint: '←' }}
@@ -328,7 +328,7 @@ export function ViewerSurface({
                   <ChevronLeftIcon />
                 </ToolbarButton>
               </div>
-              <div data-viewer-control className={`${CONTROL} flex self-center [grid-area:next] pointer-coarse:hidden`}>
+              <div data-viewer-control className={`${CONTROL} ${SWIPED} flex self-center [grid-area:next]`}>
                 <ToolbarButton
                   label={m.viewer_next()}
                   shortcut={{ key: 'ArrowRight', hint: '→' }}
