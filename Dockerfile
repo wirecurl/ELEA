@@ -7,6 +7,8 @@ RUN npm install --global --no-fund --no-audit --ignore-scripts pnpm@12
 COPY apps/web/package.json apps/web/pnpm-lock.yaml apps/web/.pnpmfile.cjs ./
 RUN --mount=type=cache,id=elea-pnpm,target=/pnpm-store,sharing=locked \
     pnpm install --frozen-lockfile --store-dir /pnpm-store
+# The web app's tests and type generation read the API document beside it, as in the repository.
+COPY crates/protocol/openapi.json /crates/protocol/openapi.json
 COPY apps/web/ ./
 RUN pnpm build
 
