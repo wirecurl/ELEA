@@ -103,8 +103,8 @@ pub(super) async fn start_sign_in(
         (status = BAD_REQUEST, description = "`invalid_request`, `oidc_issuer_blocked`, `oidc_issuer_mismatch` or \
           `oidc_unsupported`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`confirmation_required`: confirm with the password or at a linked provider \
-          first; `origin_not_allowed`; or `session_required`: apps cannot link", body = ErrorBody),
+        (status = FORBIDDEN, description = "`confirmation_required`: confirm with the password, a passkey or at a linked \
+          provider first; `origin_not_allowed`; or `session_required`: apps cannot link", body = ErrorBody),
         (status = NOT_FOUND, description = "`oidc_provider_not_found`", body = ErrorBody),
         (status = CONFLICT, description = "`oidc_already_linked` or `oidc_public_url_missing`", body = ErrorBody),
         (status = BAD_GATEWAY, description = "`oidc_unreachable`", body = ErrorBody),

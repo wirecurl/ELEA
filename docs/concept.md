@@ -302,8 +302,8 @@ Clients keep a full local store and read only from it; the server is the source 
   or identity at an enabled provider. Apps sign in with the password, so an account without one
   uses the web app only until it sets one.
 - **Adding a way to sign in** (a passkey, a first password, a connected provider) needs the session
-  to be confirmed within the last five minutes: with the password, or by signing in again at a
-  provider the account is connected to. A stolen session alone cannot add one.
+  to be confirmed within the last five minutes: with the password, one of the account's passkeys, or
+  by signing in again at a provider the account is connected to. A stolen session alone cannot add one.
 - Each phone or desktop install gets its own **device token** at sign-in, stored in the Keychain,
   Keystore or Secret Service and revocable from any client. Tokens are stored hashed.
 - Every request body is parsed into typed structs and rejected when malformed; uploads have a size
@@ -501,8 +501,8 @@ Choices made when building stage 1, with the reason for each.
   behind HTTPS or localhost; otherwise passkeys are off and `/api/server` says so. Registration asks for user
   verification and, where the authenticator can make one, a discoverable credential, since sign-in names no user.
   Registrations start only from a confirmed session or device (see Confirmations). Challenges are
-  single-use, valid for five minutes and kept in memory (at most 10,000 sign-ins, the oldest giving way, and 1,000
-  registrations), so a restart only drops ceremonies in progress. Sign-in counts against the password throttle,
+  single-use, valid for five minutes and kept in memory (at most 10,000 sign-ins and confirmations, the oldest giving
+  way, and 1,000 registrations), so a restart only drops ceremonies in progress. Sign-in counts against the password throttle,
   per address and, once the passkey is known, per username. A disabled user's passkeys stay but are refused. The
   signature counter and backup flags are stored after each sign-in; a counter that did not increase is refused and
   logged as a possibly cloned authenticator. Changing the password keeps the passkeys, and deleting one keeps the
@@ -520,9 +520,12 @@ Choices made when building stage 1, with the reason for each.
   page the sign-in came from with a session like a password sign-in, or back to the sign-in, account
   or invitation page with an error code. A disabled user and an unknown identity get the same answer.
   The issuer of a provider cannot change, since subjects are unique only per issuer.
-- **Confirmations:** the password at `POST /api/me/confirmation`, or a flow at a connected provider
-  with `prompt=login` and `max_age=0`, confirms the session or device for five minutes, kept in memory
-  (at most 1,000). The provider's answer must name the identity linked to the account and come back
+- **Confirmations:** the password at `POST /api/me/confirmation`, a passkey at
+  `POST /api/me/confirmation/passkey`, or a flow at a connected provider with `prompt=login` and
+  `max_age=0`, confirms the session or device for five minutes, kept in memory (at most 1,000). A
+  passkey confirmation allows only the user's own passkeys, needs user verification, is finished by the
+  session or device that started it, counts against the sign-in throttle per address and username, and
+  signs nobody in. The provider's answer must name the identity linked to the account and come back
   to the session that started it, and an `auth_time` it sends must lie within the flow. A provider
   that ignores `prompt` and `max_age` and sends no `auth_time` can confirm with a sign-in it already
   had. Registering a passkey, setting a first password and linking an identity need a confirmation.

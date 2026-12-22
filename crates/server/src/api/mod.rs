@@ -112,6 +112,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(oidc::start_invitation))
         .routes(routes!(me::show))
         .routes(routes!(me::confirm))
+        .routes(routes!(passkeys::start_confirmation))
+        .routes(routes!(passkeys::confirm))
         .routes(routes!(me::change_password))
         .routes(routes!(passkeys::start_registration))
         .routes(routes!(passkeys::create, passkeys::list))

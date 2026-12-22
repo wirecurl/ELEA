@@ -95,5 +95,6 @@ export const requestOptions: PasskeyRequestOptions = {
   challenge: encoded('sign-in challenge'),
   rpId: 'localhost',
   timeout: 300000,
+  allowCredentials: [],
   userVerification: 'required',
 }

@@ -1,5 +1,5 @@
-//! Fresh confirmations: the user of a session or device just proved themselves again, with their password or at a
-//! provider their account is linked to. For a few minutes that session or device may then add a lasting way to sign
+//! Fresh confirmations: the user of a session or device just proved themselves again, with their password, a passkey
+//! or at a provider their account is linked to. For a few minutes that session or device may then add a lasting way to sign
 //! in, so a stolen session alone cannot.
 //!
 //! Confirmations live in memory; a restart drops them, and the user confirms again.
@@ -41,7 +41,7 @@ impl Confirmations {
         Err(Error::client(
             StatusCode::FORBIDDEN,
             "confirmation_required",
-            "confirm with the password or at a linked provider first",
+            "confirm with the password, a passkey or at a linked provider first",
         ))
     }
 }

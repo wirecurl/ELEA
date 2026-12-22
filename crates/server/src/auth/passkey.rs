@@ -15,8 +15,8 @@ use elea_protocol::{
 use url::Url;
 use uuid::Uuid;
 use webauthn_rs::prelude::{
-    CreationChallengeResponse, DiscoverableAuthentication, PasskeyRegistration, PublicKeyCredential,
-    RegisterPublicKeyCredential, RequestChallengeResponse, Webauthn, WebauthnBuilder,
+    CreationChallengeResponse, DiscoverableAuthentication, PasskeyAuthentication, PasskeyRegistration,
+    PublicKeyCredential, RegisterPublicKeyCredential, RequestChallengeResponse, Webauthn, WebauthnBuilder,
 };
 use webauthn_rs_proto::{
     AttestationConveyancePreference, AuthenticationExtensionsClientOutputs, AuthenticatorAssertionResponseRaw,
@@ -33,8 +33,8 @@ use crate::error::Error;
 pub const CHALLENGE_LIFETIME: Duration = Duration::from_secs(5 * 60);
 /// The most passkeys a user can have.
 pub const MOST_PER_USER: i64 = 10;
-/// Bounds the memory that sign-ins, which anyone can start, take; the oldest gives way.
-const MOST_SIGN_INS: usize = 10_000;
+/// Bounds the memory that sign-ins, which anyone can start, and confirmations take; the oldest gives way.
+const MOST_ASSERTIONS: usize = 10_000;
 /// Registrations need a signed-in user, of whom a server has few.
 const MOST_REGISTRATIONS: usize = 1_000;
 
@@ -43,7 +43,18 @@ const MOST_REGISTRATIONS: usize = 1_000;
 pub struct Passkeys {
     relying_party: Option<Webauthn>,
     registrations: Expiring<(Uuid, PasskeyRegistration)>,
-    sign_ins: Expiring<DiscoverableAuthentication>,
+    assertions: Expiring<Assertion>,
+}
+
+/// A ceremony in which a passkey answers a challenge.
+#[derive(Debug)]
+enum Assertion {
+    SignIn(DiscoverableAuthentication),
+    /// Confirming the user of a session or device, with one of their passkeys.
+    Confirmation {
+        credential: Uuid,
+        state: PasskeyAuthentication,
+    },
 }
 
 impl Passkeys {
@@ -55,7 +66,7 @@ impl Passkeys {
         Self {
             relying_party,
             registrations: Expiring::new(MOST_REGISTRATIONS, CHALLENGE_LIFETIME),
-            sign_ins: Expiring::new(MOST_SIGN_INS, CHALLENGE_LIFETIME),
+            assertions: Expiring::new(MOST_ASSERTIONS, CHALLENGE_LIFETIME),
         }
     }
 
@@ -85,13 +96,31 @@ impl Passkeys {
     /// Keeps a sign-in and returns the id that finishes it.
     pub fn open_sign_in(&self, state: DiscoverableAuthentication, now: Instant) -> Uuid {
         let id = Uuid::now_v7();
-        self.sign_ins.insert(id, state, now);
+        self.assertions.insert(id, Assertion::SignIn(state), now);
         id
     }
 
     /// The sign-in `id`, once.
     pub fn take_sign_in(&self, id: Uuid, now: Instant) -> Option<DiscoverableAuthentication> {
-        self.sign_ins.take(id, now)
+        match self.assertions.take(id, now)? {
+            Assertion::SignIn(state) => Some(state),
+            Assertion::Confirmation { .. } => None,
+        }
+    }
+
+    /// Keeps a confirmation of `credential`, a session or device, and returns the id that finishes it.
+    pub fn open_confirmation(&self, credential: Uuid, state: PasskeyAuthentication, now: Instant) -> Uuid {
+        let id = Uuid::now_v7();
+        self.assertions.insert(id, Assertion::Confirmation { credential, state }, now);
+        id
+    }
+
+    /// The confirmation `id` of `credential`, once.
+    pub fn take_confirmation(&self, id: Uuid, credential: Uuid, now: Instant) -> Option<PasskeyAuthentication> {
+        match self.assertions.take(id, now)? {
+            Assertion::Confirmation { credential: started_by, state } if started_by == credential => Some(state),
+            Assertion::Confirmation { .. } | Assertion::SignIn(_) => None,
+        }
     }
 }
 
@@ -180,13 +209,21 @@ pub fn creation_options(challenge: CreationChallengeResponse) -> PasskeyCreation
     }
 }
 
-/// The options of a sign-in as the browser takes them.
+/// The options of a sign-in or confirmation as the browser takes them.
 pub fn request_options(challenge: RequestChallengeResponse) -> PasskeyRequestOptions {
     let options = challenge.public_key;
     PasskeyRequestOptions {
         challenge: Base64UrlUnpadded::encode_string(&options.challenge),
         timeout: options.timeout,
         rp_id: options.rp_id,
+        allow_credentials: options
+            .allow_credentials
+            .into_iter()
+            .map(|credential| PasskeyDescriptor {
+                kind: PasskeyCredentialType::PublicKey,
+                id: Base64UrlUnpadded::encode_string(&credential.id),
+            })
+            .collect(),
         user_verification: requirement(options.user_verification),
     }
 }
@@ -210,7 +247,7 @@ pub fn attestation(credential: &PasskeyAttestation) -> Result<RegisterPublicKeyC
     })
 }
 
-/// What the browser sent at sign-in, as the relying party checks it.
+/// What the browser sent at sign-in or confirmation, as the relying party checks it.
 pub fn assertion(credential: &PasskeyAssertion) -> Result<PublicKeyCredential, Error> {
     Ok(PublicKeyCredential {
         id: credential.id.clone(),

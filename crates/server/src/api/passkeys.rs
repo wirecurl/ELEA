@@ -3,10 +3,11 @@ use std::time::Instant;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use elea_protocol::{
-    ErrorBody, Passkey, PasskeyCreate, PasskeyRegistration, PasskeySignIn, PasskeySignInStart, PasskeyUpdate,
+    ErrorBody, Passkey, PasskeyConfirmation, PasskeyConfirmationStart, PasskeyCreate, PasskeyRegistration,
+    PasskeySignIn, PasskeySignInStart, PasskeyUpdate,
 };
 use uuid::Uuid;
-use webauthn_rs::prelude::WebauthnError;
+use webauthn_rs::prelude::{AuthenticationResult, WebauthnError};
 
 use super::me::last_sign_in_method;
 use super::user_agent;
@@ -38,6 +39,25 @@ fn sign_in_rejected() -> Error {
     Error::client(StatusCode::UNAUTHORIZED, "passkey_rejected", "the passkey was not accepted")
 }
 
+/// The same answer for another user's passkey and a signature that does not verify. The request is signed in, so it
+/// is not `401`.
+fn confirmation_rejected() -> Error {
+    Error::client(StatusCode::FORBIDDEN, "passkey_rejected", "the passkey was not accepted")
+}
+
+/// Logs why the relying party refused passkey `id`, warning of one whose signature counter did not increase.
+fn log_refusal(error: &WebauthnError, id: Uuid, user: Uuid, ceremony: &str) {
+    if matches!(error, WebauthnError::CredentialPossibleCompromise) {
+        tracing::warn!(
+            passkey = %id,
+            %user,
+            "refused a passkey whose signature counter did not increase; the authenticator may have been cloned"
+        );
+    } else {
+        tracing::info!(passkey = %id, %error, "refused a passkey {ceremony}");
+    }
+}
+
 #[utoipa::path(
     post,
     path = "/api/me/passkeys/registration",
@@ -47,8 +67,8 @@ fn sign_in_rejected() -> Error {
     responses(
         (status = OK, description = "The options for `navigator.credentials.create()`", body = PasskeyRegistration),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`confirmation_required`: confirm with the password or at a linked provider \
-          first; or `origin_not_allowed`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`confirmation_required`: confirm with the password, a passkey or at a linked \
+          provider first; or `origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`passkeys_disabled`", body = ErrorBody),
         (status = CONFLICT, description = "`too_many_passkeys`", body = ErrorBody),
     )
@@ -271,22 +291,10 @@ pub(super) async fn sign_in(
     let mut stored: webauthn_rs::prelude::Passkey = serde_json::from_str(&found.credential).map_err(Error::internal)?;
     let result =
         relying_party.finish_discoverable_authentication_v2(&credential, sign_in, &stored).map_err(|error| {
-            if matches!(error, WebauthnError::CredentialPossibleCompromise) {
-                tracing::warn!(
-                    passkey = %found.id,
-                    user = %found.user,
-                    "refused a passkey whose signature counter did not increase; the authenticator may have been cloned"
-                );
-            } else {
-                tracing::info!(passkey = %found.id, %error, "refused a passkey sign-in");
-            }
+            log_refusal(&error, found.id, found.user, "sign-in");
             sign_in_rejected()
         })?;
-    // The library's record follows the signature counter and the backup state; it is written back when it changed.
-    let changed = match stored.update_credential(&result) {
-        Some(true) => Some(serde_json::to_string(&stored).map_err(Error::internal)?),
-        Some(false) | None => None,
-    };
+    let changed = updated_record(&mut stored, &result)?;
     let token = Token::generate().map_err(Error::internal)?;
     let hash = token.hash();
     let user_agent = user_agent(&headers);
@@ -301,6 +309,113 @@ pub(super) async fn sign_in(
         .await?;
     state.throttle().succeeded(&keys);
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, session_cookie_header(&token, public_url))]))
+}
+
+/// The library's record of a passkey after it answered, when the signature counter or backup state changed it.
+fn updated_record(
+    stored: &mut webauthn_rs::prelude::Passkey,
+    result: &AuthenticationResult,
+) -> Result<Option<String>, Error> {
+    match stored.update_credential(result) {
+        Some(true) => serde_json::to_string(stored).map(Some).map_err(Error::internal),
+        Some(false) | None => Ok(None),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/me/confirmation/passkey/challenge",
+    operation_id = "start_passkey_confirmation",
+    tag = "account",
+    security(("session" = []), ("device" = [])),
+    responses(
+        (status = OK, description = "The options for `navigator.credentials.get()`, allowing the user's own passkeys",
+          body = PasskeyConfirmationStart),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`passkeys_disabled`, or `passkey_not_found`: the user has no passkey",
+          body = ErrorBody),
+    )
+)]
+pub(super) async fn start_confirmation(
+    State(state): State<AppState>,
+    auth: Auth,
+) -> Result<axum::Json<PasskeyConfirmationStart>, Error> {
+    let relying_party = state.passkeys().relying_party()?;
+    let user = auth.user;
+    let records = state.store().read(move |conn| Ok::<_, Error>(db::passkeys::credentials(conn, user)?)).await?;
+    let passkeys = records
+        .iter()
+        .map(|record| serde_json::from_str::<webauthn_rs::prelude::Passkey>(record))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Error::internal)?;
+    if passkeys.is_empty() {
+        return Err(not_found());
+    }
+    let (challenge, confirmation) = relying_party.start_passkey_authentication(&passkeys).map_err(Error::internal)?;
+    let challenge_id = state.passkeys().open_confirmation(auth.credential_id(), confirmation, Instant::now());
+    Ok(axum::Json(PasskeyConfirmationStart { challenge_id, options: passkey::request_options(challenge) }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/me/confirmation/passkey",
+    operation_id = "confirm_with_passkey",
+    tag = "account",
+    security(("session" = []), ("device" = [])),
+    request_body = PasskeyConfirmation,
+    responses(
+        (status = NO_CONTENT, description = "Confirmed; for five minutes this session or device may add a passkey, link \
+          an identity or set a first password"),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`passkey_rejected`: not one of the user's passkeys, or its answer does not \
+          verify; or `origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`passkeys_disabled`", body = ErrorBody),
+        (status = GONE, description = "`passkey_challenge_expired`: unknown, used, expired or started by another \
+          session or device", body = ErrorBody),
+        (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`; `Retry-After` says when to try again", body = ErrorBody),
+    )
+)]
+pub(super) async fn confirm(
+    State(state): State<AppState>,
+    ClientAddress(client): ClientAddress,
+    auth: Auth,
+    Json(body): Json<PasskeyConfirmation>,
+) -> Result<StatusCode, Error> {
+    let relying_party = state.passkeys().relying_party()?;
+    let credential = passkey::assertion(&body.credential)?;
+    let confirmation = state
+        .passkeys()
+        .take_confirmation(body.challenge_id, auth.credential_id(), Instant::now())
+        .ok_or_else(challenge_expired)?;
+    let user = auth.user;
+    let credential_id = credential.raw_id.clone();
+    let (username, found) = state
+        .store()
+        .read(move |conn| Ok::<_, Error>((db::users::username(conn, user)?, db::passkeys::find(conn, &credential_id)?)))
+        .await?;
+    let username = username.ok_or_else(Error::unauthenticated)?;
+    // The same counters as signing in, so a stolen session cannot be used to try passkeys either.
+    let keys = [Key::address(client), Key::Username(username)];
+    state.throttle().attempt(&keys, Instant::now()).map_err(|retry_after| Error::TooManyAttempts { retry_after })?;
+    let Some(found) = found.filter(|found| found.user == user) else {
+        return Err(confirmation_rejected());
+    };
+    let mut stored: webauthn_rs::prelude::Passkey = serde_json::from_str(&found.credential).map_err(Error::internal)?;
+    let result = relying_party.finish_passkey_authentication(&credential, &confirmation).map_err(|error| {
+        log_refusal(&error, found.id, user, "confirmation");
+        confirmation_rejected()
+    })?;
+    let changed = updated_record(&mut stored, &result)?;
+    let now = db::now();
+    state
+        .store()
+        .write(move |tx| Ok::<_, Error>(db::passkeys::record_use(tx, found.id, changed.as_deref(), now)?))
+        .await?;
+    state.throttle().succeeded(&keys);
+    state.confirmations().confirm(auth.credential_id(), Instant::now());
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
@@ -564,7 +679,7 @@ mod tests {
         let sign_in = start_sign_in(&app).await["options"].clone();
         assert_eq!(sign_in["rpId"], "localhost");
         assert_eq!(sign_in["userVerification"], "required");
-        assert_eq!(sign_in.get("allowCredentials"), None);
+        assert_eq!(sign_in["allowCredentials"], json!([]), "the browser offers every passkey");
     }
 
     #[tokio::test]
@@ -926,10 +1041,258 @@ mod tests {
             off(start_registration(&app, &anna).await);
             off(app.send(request(Method::POST, "/api/auth/passkey/challenge").empty()).await);
             let credential = Authenticator::new().get(&json!({ "challenge": "AAAA" }));
-            off(finish_sign_in(&app, &json!(Uuid::now_v7()), credential).await);
+            off(finish_sign_in(&app, &json!(Uuid::now_v7()), credential.clone()).await);
+            off(start_confirmation(&app, &anna).await);
+            off(finish_confirmation(&app, &anna, &json!(Uuid::now_v7()), credential).await);
             assert_eq!(list(&app, &anna).await, json!([]));
         }
         let on = app();
         assert_eq!(on.send(request(Method::GET, "/api/server").empty()).await.json()["passkeys"], true);
+    }
+
+    async fn start_confirmation(app: &TestApp, session: &Session) -> TestResponse {
+        app.send(request(Method::POST, "/api/me/confirmation/passkey/challenge").session(session).empty()).await
+    }
+
+    async fn finish_confirmation(
+        app: &TestApp,
+        session: &Session,
+        challenge_id: &Value,
+        credential: Value,
+    ) -> TestResponse {
+        let body = json!({ "challengeId": challenge_id, "credential": credential });
+        app.send(request(Method::POST, "/api/me/confirmation/passkey").session(session).json(&body)).await
+    }
+
+    /// Confirms the user of `session` with the passkey of `authenticator`.
+    async fn confirm_with(app: &TestApp, session: &Session, authenticator: &mut Authenticator) -> TestResponse {
+        let started = start_confirmation(app, session).await;
+        assert_eq!(started.status, StatusCode::OK, "{:?}", started.body);
+        let started = started.json();
+        let credential = authenticator.get(&started["options"]);
+        finish_confirmation(app, session, &started["challengeId"], credential).await
+    }
+
+    /// Another web session of the user of `session`, signed in with `authenticator` and not confirmed.
+    async fn passkey_session(app: &TestApp, session: &Session, authenticator: &mut Authenticator) -> Session {
+        let cookie = sign_in(app, authenticator).await.session_cookie().expect("cookie");
+        Session { cookie, ..session.clone() }
+    }
+
+    fn assert_unconfirmed(response: &TestResponse) {
+        assert_error(response, StatusCode::FORBIDDEN, "confirmation_required");
+    }
+
+    #[tokio::test]
+    async fn an_account_with_only_passkeys_confirms_with_one_to_add_another() {
+        let app = app();
+        let anna = app.sign_up("anna", false).await;
+        let mut first = Authenticator::new();
+        register(&app, &anna, &mut first).await;
+        app.sql("UPDATE users SET password_hash = NULL", []).await;
+        let session = passkey_session(&app, &anna, &mut first).await;
+        assert_unconfirmed(&start_registration(&app, &session).await);
+
+        let started = start_confirmation(&app, &session).await.json();
+        assert_eq!(
+            started["options"]["allowCredentials"],
+            json!([{ "type": "public-key", "id": b64(&first.credential_id) }])
+        );
+        assert_eq!(started["options"]["userVerification"], "required");
+        let credential = first.get(&started["options"]);
+        let confirmed = finish_confirmation(&app, &session, &started["challengeId"], credential).await;
+
+        assert_eq!(confirmed.status, StatusCode::NO_CONTENT, "{:?}", confirmed.body);
+        assert!(confirmed.set_cookie().is_none(), "confirming signs nobody in");
+        let started = start_registration(&app, &session).await.json();
+        let second = Authenticator::new().create(&started["options"]);
+        let created = finish_registration(&app, &session, &started["challengeId"], second).await;
+        assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.body);
+        assert_eq!(app.query_i64("SELECT count(*) FROM passkeys WHERE credential LIKE '%\"counter\":2%'", []).await, 1);
+        assert_eq!(sign_in(&app, &mut first).await.status, StatusCode::NO_CONTENT, "the counter moved on");
+    }
+
+    #[tokio::test]
+    async fn refuses_another_users_passkey() {
+        let app = app();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let mut annas = Authenticator::new();
+        register(&app, &anna, &mut annas).await;
+        let mut bens = Authenticator::new();
+        register(&app, &ben, &mut bens).await;
+        let ben = passkey_session(&app, &ben, &mut bens).await;
+
+        let started = start_confirmation(&app, &ben).await.json();
+        assert_eq!(
+            started["options"]["allowCredentials"],
+            json!([{ "type": "public-key", "id": b64(&bens.credential_id) }])
+        );
+        let response = finish_confirmation(&app, &ben, &started["challengeId"], annas.get(&started["options"])).await;
+
+        assert_error(&response, StatusCode::FORBIDDEN, "passkey_rejected");
+        assert_unconfirmed(&start_registration(&app, &ben).await);
+        let mut stranger = Authenticator::new();
+        stranger.user_handle.clone_from(&bens.user_handle);
+        assert_error(&confirm_with(&app, &ben, &mut stranger).await, StatusCode::FORBIDDEN, "passkey_rejected");
+        assert_eq!(confirm_with(&app, &ben, &mut bens).await.status, StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn a_confirmation_challenge_works_once_and_expires() {
+        let app = app();
+        let anna = app.sign_up("anna", false).await;
+        let mut authenticator = Authenticator::new();
+        register(&app, &anna, &mut authenticator).await;
+        let started = start_confirmation(&app, &anna).await.json();
+        let credential = authenticator.get(&started["options"]);
+        let first = finish_confirmation(&app, &anna, &started["challengeId"], credential.clone()).await;
+        assert_eq!(first.status, StatusCode::NO_CONTENT);
+
+        let replayed = finish_confirmation(&app, &anna, &started["challengeId"], credential).await;
+        assert_error(&replayed, StatusCode::GONE, "passkey_challenge_expired");
+
+        let passkey = serde_json::from_str(&app.query_text("SELECT credential FROM passkeys").await).expect("a record");
+        let relying_party = app.state().passkeys().relying_party().expect("on");
+        let (challenge, state) = relying_party.start_passkey_authentication(&[passkey]).expect("a challenge");
+        let session = app.query_text("SELECT id FROM sessions").await.parse().expect("an id");
+        let long_ago = Instant::now().checked_sub(CHALLENGE_LIFETIME).expect("an earlier instant");
+        let id = app.state().passkeys().open_confirmation(session, state, long_ago);
+        let options = serde_json::to_value(challenge.public_key).expect("options");
+        let expired = finish_confirmation(&app, &anna, &json!(id), authenticator.get(&options)).await;
+        assert_error(&expired, StatusCode::GONE, "passkey_challenge_expired");
+        let unknown = finish_confirmation(&app, &anna, &json!(Uuid::now_v7()), authenticator.get(&options)).await;
+        assert_error(&unknown, StatusCode::GONE, "passkey_challenge_expired");
+    }
+
+    #[tokio::test]
+    async fn sign_in_and_confirmation_challenges_do_not_stand_in_for_each_other() {
+        let app = app();
+        let anna = app.sign_up("anna", false).await;
+        let mut authenticator = Authenticator::new();
+        register(&app, &anna, &mut authenticator).await;
+        let session = passkey_session(&app, &anna, &mut authenticator).await;
+
+        let sign_in = start_sign_in(&app).await;
+        let credential = authenticator.get(&sign_in["options"]);
+        let as_confirmation = finish_confirmation(&app, &session, &sign_in["challengeId"], credential).await;
+        assert_error(&as_confirmation, StatusCode::GONE, "passkey_challenge_expired");
+
+        let confirmation = start_confirmation(&app, &session).await.json();
+        let credential = authenticator.get(&confirmation["options"]);
+        let as_sign_in = finish_sign_in(&app, &confirmation["challengeId"], credential).await;
+        assert_error(&as_sign_in, StatusCode::GONE, "passkey_challenge_expired");
+        assert_unconfirmed(&start_registration(&app, &session).await);
+    }
+
+    #[tokio::test]
+    async fn a_confirmation_counts_only_for_the_session_that_started_it() {
+        let app = app();
+        let anna = app.sign_up("anna", false).await;
+        let mut authenticator = Authenticator::new();
+        register(&app, &anna, &mut authenticator).await;
+        let one = passkey_session(&app, &anna, &mut authenticator).await;
+        let other = passkey_session(&app, &anna, &mut authenticator).await;
+
+        let started = start_confirmation(&app, &one).await.json();
+        let credential = authenticator.get(&started["options"]);
+        let elsewhere = finish_confirmation(&app, &other, &started["challengeId"], credential).await;
+        assert_error(&elsewhere, StatusCode::GONE, "passkey_challenge_expired");
+        assert_unconfirmed(&start_registration(&app, &one).await);
+        assert_unconfirmed(&start_registration(&app, &other).await);
+
+        assert_eq!(confirm_with(&app, &one, &mut authenticator).await.status, StatusCode::NO_CONTENT);
+        assert_eq!(start_registration(&app, &one).await.status, StatusCode::OK);
+        assert_unconfirmed(&start_registration(&app, &other).await);
+    }
+
+    #[tokio::test]
+    async fn refuses_a_confirmation_that_does_not_check_out() {
+        let app = app();
+        let anna = app.sign_up("anna", false).await;
+        let mut authenticator = Authenticator::new();
+        register(&app, &anna, &mut authenticator).await;
+        let session = passkey_session(&app, &anna, &mut authenticator).await;
+        let copy = |counter: u32| {
+            let mut copy = Authenticator { key: authenticator.key.clone(), counter, ..Authenticator::new() };
+            copy.credential_id.clone_from(&authenticator.credential_id);
+            copy.user_handle.clone_from(&authenticator.user_handle);
+            copy
+        };
+
+        let spoilers: [(&str, Spoil); 5] = [
+            ("no user verification", |authenticator, _| authenticator.flags = UP | BE | BS),
+            ("another origin", |authenticator, _| authenticator.origin = "http://evil.localhost".to_owned()),
+            ("another relying party", |authenticator, _| authenticator.rp_id = "evil.example".to_owned()),
+            ("another key", |authenticator, _| authenticator.key = Authenticator::new().key),
+            ("a counter that went back", |authenticator, _| authenticator.counter = 0),
+        ];
+        for (case, spoil) in spoilers {
+            let mut spoiled = copy(10);
+            spoil(&mut spoiled, &session);
+
+            let response = confirm_with(&app, &session, &mut spoiled).await;
+
+            assert_error(&response, StatusCode::FORBIDDEN, "passkey_rejected");
+            assert_unconfirmed(&start_registration(&app, &session).await);
+            assert!(response.set_cookie().is_none(), "{case}");
+        }
+        assert_eq!(confirm_with(&app, &session, &mut copy(20)).await.status, StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn refuses_a_passkey_deleted_after_the_challenge() {
+        let app = app();
+        let anna = app.sign_up("anna", false).await;
+        let mut authenticator = Authenticator::new();
+        let id = register(&app, &anna, &mut authenticator).await["id"].as_str().expect("an id").to_owned();
+        let started = start_confirmation(&app, &anna).await.json();
+        let deleted = app.send(request(Method::DELETE, &format!("/api/me/passkeys/{id}")).session(&anna).empty()).await;
+        assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+
+        let response =
+            finish_confirmation(&app, &anna, &started["challengeId"], authenticator.get(&started["options"])).await;
+
+        assert_error(&response, StatusCode::FORBIDDEN, "passkey_rejected");
+    }
+
+    #[tokio::test]
+    async fn a_user_without_passkeys_cannot_start_one() {
+        let app = app();
+        let anna = app.sign_up("anna", false).await;
+
+        assert_error(&start_confirmation(&app, &anna).await, StatusCode::NOT_FOUND, "passkey_not_found");
+    }
+
+    #[tokio::test]
+    async fn confirming_with_a_passkey_shares_the_sign_in_throttle() {
+        let app = app();
+        let anna = app.sign_up("anna", false).await;
+        let mut authenticator = Authenticator::new();
+        register(&app, &anna, &mut authenticator).await;
+        for _ in 0..6 {
+            app.sign_in("anna", "wrong password").await;
+        }
+
+        let response = confirm_with(&app, &anna, &mut authenticator).await;
+
+        assert_error(&response, StatusCode::TOO_MANY_REQUESTS, "too_many_attempts");
+    }
+
+    #[tokio::test]
+    async fn failed_confirmations_count_against_the_user() {
+        let app = app();
+        let anna = app.sign_up("anna", false).await;
+        let mut authenticator = Authenticator::new();
+        register(&app, &anna, &mut authenticator).await;
+        for _ in 0..6 {
+            let mut unverified = Authenticator { flags: UP, ..Authenticator::new() };
+            unverified.credential_id.clone_from(&authenticator.credential_id);
+            unverified.key = authenticator.key.clone();
+            unverified.counter = 100;
+            confirm_with(&app, &anna, &mut unverified).await;
+        }
+
+        assert_error(&app.sign_in("anna", PASSWORD).await, StatusCode::TOO_MANY_REQUESTS, "too_many_attempts");
     }
 }

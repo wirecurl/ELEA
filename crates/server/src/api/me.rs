@@ -38,8 +38,8 @@ pub(super) async fn show(State(state): State<AppState>, auth: Auth) -> Result<Js
     security(("session" = []), ("device" = [])),
     request_body = PasswordConfirmation,
     responses(
-        (status = NO_CONTENT, description = "Confirmed; for five minutes this session or device may add a passkey or \
-          link an identity"),
+        (status = NO_CONTENT, description = "Confirmed; for five minutes this session or device may add a passkey, link \
+          an identity or set a first password"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`wrong_password`, also for an account without one; or \
@@ -70,7 +70,7 @@ pub(super) async fn confirm(
         (status = BAD_REQUEST, description = "`invalid_request` or `invalid_password`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`wrong_password`; `confirmation_required`: an account without a password \
-          confirms at a linked provider before setting one; or `origin_not_allowed`", body = ErrorBody),
+          confirms with a passkey or at a linked provider before setting one; or `origin_not_allowed`", body = ErrorBody),
         (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`; `Retry-After` says when to try again", body = ErrorBody),
     )
 )]
@@ -90,7 +90,7 @@ pub(super) async fn change_password(
     match (has_password, body.current_password) {
         (true, Some(current)) => check_current_password(&state, user, current, client).await?,
         (true, None) => return Err(wrong_password()),
-        // Without a password to give, the user proves themselves at a linked provider instead.
+        // Without a password to give, the user proves themselves with a passkey or at a linked provider instead.
         (false, None) => state.confirmations().require(auth.credential_id(), Instant::now())?,
         (false, Some(_)) => return Err(Error::invalid_request("the account has no password to give")),
     }

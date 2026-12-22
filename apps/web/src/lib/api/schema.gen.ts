@@ -788,6 +788,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/confirmation/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirm_with_passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/confirmation/passkey/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["start_passkey_confirmation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/contribution-rules": {
         parameters: {
             query?: never;
@@ -2023,7 +2055,7 @@ export interface components {
             id: string;
             /**
              * Format: date-time
-             * @description When it last signed in, if ever.
+             * @description When it last signed in or confirmed its user, if ever.
              */
             lastUsedAt?: string | null;
             name: string;
@@ -2055,6 +2087,24 @@ export interface components {
         };
         /** @enum {string} */
         PasskeyAttestationConveyance: "none" | "indirect" | "direct";
+        /** @description Confirming with one of the user's passkeys. The confirmation holds for a few minutes. */
+        PasskeyConfirmation: {
+            /** Format: uuid */
+            challengeId: string;
+            credential: components["schemas"]["PasskeyAssertion"];
+        };
+        /**
+         * @description A started passkey confirmation: the options for `navigator.credentials.get()`, which allow only the user's own
+         *     passkeys, and the challenge to finish it with.
+         */
+        PasskeyConfirmationStart: {
+            /**
+             * Format: uuid
+             * @description Valid for five minutes, once and only for the session or device that started it.
+             */
+            challengeId: string;
+            options: components["schemas"]["PasskeyRequestOptions"];
+        };
         /** @description Finishing a passkey registration with what the authenticator created. */
         PasskeyCreate: {
             /** Format: uuid */
@@ -2113,8 +2163,10 @@ export interface components {
             id: string;
             name: string;
         };
-        /** @description `PublicKeyCredentialRequestOptionsJSON` of WebAuthn for a discoverable credential, without `allowCredentials`. */
+        /** @description `PublicKeyCredentialRequestOptionsJSON` of WebAuthn, as far as the server uses it. */
         PasskeyRequestOptions: {
+            /** @description The passkeys that may answer; empty for a sign-in, which leaves the choice to the browser. */
+            allowCredentials: components["schemas"]["PasskeyDescriptor"][];
             challenge: string;
             rpId: string;
             /**
@@ -2615,6 +2667,8 @@ export type PasskeyAlgorithm = components['schemas']['PasskeyAlgorithm'];
 export type PasskeyAssertion = components['schemas']['PasskeyAssertion'];
 export type PasskeyAttestation = components['schemas']['PasskeyAttestation'];
 export type PasskeyAttestationConveyance = components['schemas']['PasskeyAttestationConveyance'];
+export type PasskeyConfirmation = components['schemas']['PasskeyConfirmation'];
+export type PasskeyConfirmationStart = components['schemas']['PasskeyConfirmationStart'];
 export type PasskeyCreate = components['schemas']['PasskeyCreate'];
 export type PasskeyCreationOptions = components['schemas']['PasskeyCreationOptions'];
 export type PasskeyCredentialProtection = components['schemas']['PasskeyCredentialProtection'];
@@ -5866,7 +5920,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Confirmed; for five minutes this session or device may add a passkey or link an identity */
+            /** @description Confirmed; for five minutes this session or device may add a passkey, link an identity or set a first password */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -5902,6 +5956,129 @@ export interface operations {
             };
             /** @description `too_many_attempts`; `Retry-After` says when to try again */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    confirm_with_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Confirmed; for five minutes this session or device may add a passkey, link an identity or set a first password */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `passkey_rejected`: not one of the user's passkeys, or its answer does not verify; or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `passkeys_disabled` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `passkey_challenge_expired`: unknown, used, expired or started by another session or device */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_attempts`; `Retry-After` says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_passkey_confirmation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The options for `navigator.credentials.get()`, allowing the user's own passkeys */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyConfirmationStart"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `passkeys_disabled`, or `passkey_not_found`: the user has no passkey */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6039,7 +6216,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `confirmation_required`: confirm with the password or at a linked provider first; `origin_not_allowed`; or `session_required`: apps cannot link */
+            /** @description `confirmation_required`: confirm with the password, a passkey or at a linked provider first; `origin_not_allowed`; or `session_required`: apps cannot link */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6354,7 +6531,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `confirmation_required`: confirm with the password or at a linked provider first; or `origin_not_allowed` */
+            /** @description `confirmation_required`: confirm with the password, a passkey or at a linked provider first; or `origin_not_allowed` */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6550,7 +6727,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `wrong_password`; `confirmation_required`: an account without a password confirms at a linked provider before setting one; or `origin_not_allowed` */
+            /** @description `wrong_password`; `confirmation_required`: an account without a password confirms with a passkey or at a linked provider before setting one; or `origin_not_allowed` */
             403: {
                 headers: {
                     [name: string]: unknown;

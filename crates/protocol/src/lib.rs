@@ -196,7 +196,7 @@ pub struct Passkey {
     pub name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
-    /// When it last signed in, if ever.
+    /// When it last signed in or confirmed its user, if ever.
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_used_at: Option<OffsetDateTime>,
 }
@@ -355,7 +355,7 @@ pub struct PasskeySignInStart {
     pub options: PasskeyRequestOptions,
 }
 
-/// `PublicKeyCredentialRequestOptionsJSON` of WebAuthn for a discoverable credential, without `allowCredentials`.
+/// `PublicKeyCredentialRequestOptionsJSON` of WebAuthn, as far as the server uses it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyRequestOptions {
@@ -364,6 +364,8 @@ pub struct PasskeyRequestOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout: Option<u32>,
     pub rp_id: String,
+    /// The passkeys that may answer; empty for a sign-in, which leaves the choice to the browser.
+    pub allow_credentials: Vec<PasskeyDescriptor>,
     pub user_verification: PasskeyRequirement,
 }
 
@@ -371,6 +373,24 @@ pub struct PasskeyRequestOptions {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PasskeySignIn {
+    pub challenge_id: Uuid,
+    pub credential: PasskeyAssertion,
+}
+
+/// A started passkey confirmation: the options for `navigator.credentials.get()`, which allow only the user's own
+/// passkeys, and the challenge to finish it with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyConfirmationStart {
+    /// Valid for five minutes, once and only for the session or device that started it.
+    pub challenge_id: Uuid,
+    pub options: PasskeyRequestOptions,
+}
+
+/// Confirming with one of the user's passkeys. The confirmation holds for a few minutes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PasskeyConfirmation {
     pub challenge_id: Uuid,
     pub credential: PasskeyAssertion,
 }

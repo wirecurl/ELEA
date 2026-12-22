@@ -4162,7 +4162,7 @@
         },
         "responses": {
           "204": {
-            "description": "Confirmed; for five minutes this session or device may add a passkey or link an identity"
+            "description": "Confirmed; for five minutes this session or device may add a passkey, link an identity or set a first password"
           },
           "400": {
             "description": "`invalid_request`",
@@ -4196,6 +4196,155 @@
           },
           "429": {
             "description": "`too_many_attempts`; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/me/confirmation/passkey": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "confirm_with_passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Confirmed; for five minutes this session or device may add a passkey, link an identity or set a first password"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`passkey_rejected`: not one of the user's passkeys, or its answer does not verify; or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`passkeys_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`passkey_challenge_expired`: unknown, used, expired or started by another session or device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/me/confirmation/passkey/challenge": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "start_passkey_confirmation",
+        "responses": {
+          "200": {
+            "description": "The options for `navigator.credentials.get()`, allowing the user's own passkeys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyConfirmationStart"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`passkeys_disabled`, or `passkey_not_found`: the user has no passkey",
             "content": {
               "application/json": {
                 "schema": {
@@ -4379,7 +4528,7 @@
             }
           },
           "403": {
-            "description": "`confirmation_required`: confirm with the password or at a linked provider first; `origin_not_allowed`; or `session_required`: apps cannot link",
+            "description": "`confirmation_required`: confirm with the password, a passkey or at a linked provider first; `origin_not_allowed`; or `session_required`: apps cannot link",
             "content": {
               "application/json": {
                 "schema": {
@@ -4769,7 +4918,7 @@
             }
           },
           "403": {
-            "description": "`confirmation_required`: confirm with the password or at a linked provider first; or `origin_not_allowed`",
+            "description": "`confirmation_required`: confirm with the password, a passkey or at a linked provider first; or `origin_not_allowed`",
             "content": {
               "application/json": {
                 "schema": {
@@ -5021,7 +5170,7 @@
             }
           },
           "403": {
-            "description": "`wrong_password`; `confirmation_required`: an account without a password confirms at a linked provider before setting one; or `origin_not_allowed`",
+            "description": "`wrong_password`; `confirmation_required`: an account without a password confirms with a passkey or at a linked provider before setting one; or `origin_not_allowed`",
             "content": {
               "application/json": {
                 "schema": {
@@ -9193,7 +9342,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When it last signed in, if ever."
+            "description": "When it last signed in or confirmed its user, if ever."
           },
           "name": {
             "type": "string"
@@ -9279,6 +9428,42 @@
           "indirect",
           "direct"
         ]
+      },
+      "PasskeyConfirmation": {
+        "type": "object",
+        "description": "Confirming with one of the user's passkeys. The confirmation holds for a few minutes.",
+        "required": [
+          "challengeId",
+          "credential"
+        ],
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "credential": {
+            "$ref": "#/components/schemas/PasskeyAssertion"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PasskeyConfirmationStart": {
+        "type": "object",
+        "description": "A started passkey confirmation: the options for `navigator.credentials.get()`, which allow only the user's own\npasskeys, and the challenge to finish it with.",
+        "required": [
+          "challengeId",
+          "options"
+        ],
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Valid for five minutes, once and only for the session or device that started it."
+          },
+          "options": {
+            "$ref": "#/components/schemas/PasskeyRequestOptions"
+          }
+        }
       },
       "PasskeyCreate": {
         "type": "object",
@@ -9452,13 +9637,21 @@
       },
       "PasskeyRequestOptions": {
         "type": "object",
-        "description": "`PublicKeyCredentialRequestOptionsJSON` of WebAuthn for a discoverable credential, without `allowCredentials`.",
+        "description": "`PublicKeyCredentialRequestOptionsJSON` of WebAuthn, as far as the server uses it.",
         "required": [
           "challenge",
           "rpId",
+          "allowCredentials",
           "userVerification"
         ],
         "properties": {
+          "allowCredentials": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PasskeyDescriptor"
+            },
+            "description": "The passkeys that may answer; empty for a sign-in, which leaves the choice to the browser."
+          },
           "challenge": {
             "type": "string"
           },

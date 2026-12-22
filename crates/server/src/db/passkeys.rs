@@ -51,6 +51,12 @@ pub fn credential_ids(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<Vec
     statement.query_map([user.to_string()], |row| row.get(0))?.collect()
 }
 
+/// The relying party's records of `user`'s passkeys.
+pub fn credentials(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<String>> {
+    let mut statement = conn.prepare("SELECT credential FROM passkeys WHERE user_id = ?1 ORDER BY id")?;
+    statement.query_map([user.to_string()], |row| row.get(0))?.collect()
+}
+
 /// `user`'s passkeys, oldest first.
 pub fn list(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<Passkey>> {
     let mut statement = conn.prepare(&format!("SELECT {COLUMNS} FROM passkeys WHERE user_id = ?1 ORDER BY id"))?;
@@ -100,7 +106,7 @@ pub fn find(conn: &Connection, credential_id: &[u8]) -> rusqlite::Result<Option<
     .optional()
 }
 
-/// Records a sign-in with passkey `id`, and the relying party's updated record of it when it changed.
+/// Records a sign-in or confirmation with passkey `id`, and the relying party's updated record of it when it changed.
 pub fn record_use(conn: &Connection, id: Uuid, credential: Option<&str>, now: i64) -> rusqlite::Result<()> {
     conn.execute(
         "UPDATE passkeys SET last_used_at = ?1, credential = coalesce(?2, credential) WHERE id = ?3",
