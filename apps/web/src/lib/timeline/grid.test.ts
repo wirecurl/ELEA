@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { aspectCode, aspectOf } from './aspects'
 import {
   defaultLevel,
   type Grid,
@@ -10,8 +11,8 @@ import {
   monthOfIndex,
   monthsIn,
   neighbourOf,
+  type Rect,
   rectOf,
-  shapeOf,
   tileAt,
   tilesIn,
 } from './grid'
@@ -22,13 +23,37 @@ const DESKTOP = 1570
 /** The level with `columns` columns. */
 const level = (columns: number) => [2, 3, 5, 8, 12, 18, 28, 44].indexOf(columns)
 
+/** The characters of `TimelineBucket.aspects` for these aspect ratios. */
+const aspects = (...ratios: number[]) => ratios.map(aspectCode).join('')
+
+/** Photos of a household: landscape and portrait of 4:3, 3:2 and 16:9, squares, a panorama and a screenshot. */
+const MIXED = aspects(1.5, 0.75, 1, 1.78, 0.5625, 1.33, 4, 1.5, 0.66, 0.2, 1, 1.5, 0.75, 1.78, 1.33, 1.5, 0.75, 1.5, 2)
+
+const rects = (grid: Grid) => Array.from({ length: grid.x.length }, (_, index) => rectOf(grid, index))
+
 function overlaps(grid: Grid) {
-  const rects = Array.from({ length: grid.x.length }, (_, index) => rectOf(grid, index))
-  return rects.some((a, i) =>
-    rects.some(
+  const all = rects(grid)
+  return all.some((a, i) =>
+    all.some(
       (b, j) => i < j && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height,
     ),
   )
+}
+
+/** The tiles of a grid in rows: tiles that share their top. */
+function rowsOf(grid: Grid): Rect[][] {
+  const rows: Rect[][] = []
+  for (const rect of rects(grid)) {
+    const row = rows.at(-1)
+    if (row?.[0]?.y === rect.y) row.push(rect)
+    else rows.push([rect])
+  }
+  return rows
+}
+
+const right = (row: readonly Rect[]) => {
+  const last = row.at(-1)
+  return last ? last.x + last.width : 0
 }
 
 describe('zoom levels', () => {
@@ -45,11 +70,11 @@ describe('zoom levels', () => {
 
   it('keeps photos close together, a hairline apart at dense levels, with headings up to 18 columns', () => {
     const roomy = gridMetrics(DESKTOP, level(8))
-    expect(roomy).toMatchObject({ columns: 8, gap: 3, mosaic: true, sections: true })
+    expect(roomy).toMatchObject({ columns: 8, gap: 3, justified: true, sections: true })
     expect(roomy.cell * 8 + 7 * 3).toBeCloseTo(DESKTOP)
-    expect(gridMetrics(DESKTOP, level(12))).toMatchObject({ gap: 1, mosaic: false, sections: true })
-    expect(gridMetrics(DESKTOP, level(28))).toMatchObject({ sections: false })
-    expect(gridMetrics(PHONE, level(8))).toMatchObject({ gap: 3, mosaic: true })
+    expect(gridMetrics(DESKTOP, level(12))).toMatchObject({ gap: 1, justified: false, sections: true })
+    expect(gridMetrics(DESKTOP, level(28))).toMatchObject({ justified: false, sections: false })
+    expect(gridMetrics(PHONE, level(8))).toMatchObject({ gap: 3, justified: true })
     expect(gridMetrics(PHONE, 0).headingHeight).toBeLessThan(roomy.headingHeight)
   })
 })
@@ -57,36 +82,30 @@ describe('zoom levels', () => {
 describe('wide screens', () => {
   const WIDE = 2300
 
-  it('open at 12 columns and keep them a mosaic, their cells being as large as on a smaller screen', () => {
+  it('open at 12 columns in justified rows as high as the cells of a smaller screen', () => {
     const metrics = gridMetrics(WIDE, defaultLevel(WIDE))
-    expect(metrics).toMatchObject({ columns: 12, gap: 3, mosaic: true })
+    expect(metrics).toMatchObject({ columns: 12, gap: 3, justified: true })
     expect(metrics.cell * 12 + 11 * 3).toBeCloseTo(WIDE)
-    const grid = gridLayout([{ month: '2024-06', shapes: 'S' + 's'.repeat(30) }], metrics)
-    expect(rectOf(grid, 0).width).toBeCloseTo(metrics.cell * 2 + metrics.gap)
+    const grid = gridLayout([{ month: '2024-06', aspects: aspects(1, 1) }], metrics)
+    expect(rectOf(grid, 1)).toMatchObject({ height: metrics.cell, width: metrics.cell })
   })
 
-  it('leave denser levels with small cells as plain rows', () => {
-    expect(gridMetrics(WIDE, level(18))).toMatchObject({ gap: 1, mosaic: false })
+  it('leave denser levels with small cells as square cells', () => {
+    expect(gridMetrics(WIDE, level(18))).toMatchObject({ gap: 1, justified: false })
   })
-})
 
-describe('shapes', () => {
-  it('tells wide, tall and square assets apart, upper case for a favourite, as the server does', () => {
-    expect(shapeOf({ aspectRatio: 1.5, favourite: false })).toBe('l')
-    expect(shapeOf({ aspectRatio: 1.25, favourite: false })).toBe('s')
-    expect(shapeOf({ aspectRatio: 0.8, favourite: false })).toBe('s')
-    expect(shapeOf({ aspectRatio: 0.75, favourite: true })).toBe('P')
-    expect(shapeOf({ aspectRatio: 1, favourite: true })).toBe('S')
+  it('run the months on in square cells without headings, however large the cells', () => {
+    expect(gridMetrics(5000, level(28))).toMatchObject({ gap: 3, justified: false, sections: false })
   })
 })
 
 describe('grid layout', () => {
-  it('heads each month and lays its photos out in rows below, with room between months', () => {
+  it('heads each month and lays its photos out in square cells below at dense levels, with room between months', () => {
     const metrics = gridMetrics(1000, level(12))
     const grid = gridLayout(
       [
-        { month: '2024-06', shapes: 's'.repeat(13) },
-        { month: '2024-05', shapes: 'lp' },
+        { month: '2024-06', aspects: aspects(...Array<number>(13).fill(1.5)) },
+        { month: '2024-05', aspects: aspects(1.5, 0.75) },
       ],
       metrics,
     )
@@ -115,8 +134,8 @@ describe('grid layout', () => {
     const metrics = gridMetrics(1000, level(28))
     const grid = gridLayout(
       [
-        { month: '2024-06', shapes: 's'.repeat(30) },
-        { month: '2024-05', shapes: 's'.repeat(3) },
+        { month: '2024-06', aspects: 'g'.repeat(30) },
+        { month: '2024-05', aspects: 'g'.repeat(3) },
       ],
       metrics,
     )
@@ -125,62 +144,113 @@ describe('grid layout', () => {
     expect(grid.months[1]).toMatchObject({ top: pitch, rowsTop: pitch })
     expect(grid.height).toBeCloseTo(2 * pitch - metrics.gap)
   })
+})
 
-  it('lays a month out as a mosaic that fills the width in reading order without overlaps', () => {
-    const metrics = gridMetrics(DESKTOP, level(8))
-    const shapes = 'lpslSllpssplslspPslpllsspslsslpssllpslps'
-    const grid = gridLayout([{ month: '2023-08', shapes }], metrics)
+describe('justified rows', () => {
+  const metrics = gridMetrics(DESKTOP, level(8))
+  const month = (text: string, month = '2023-08') => gridLayout([{ month, aspects: text }], metrics)
 
+  it('fill the width exactly in reading order without overlaps, every photo in its own shape', () => {
+    const text = MIXED.repeat(3)
+    const grid = month(text)
+    const rows = rowsOf(grid)
+
+    expect(rows.length).toBeGreaterThan(3)
     expect(overlaps(grid)).toBe(false)
-    const rects = Array.from({ length: shapes.length }, (_, index) => rectOf(grid, index))
-    for (const [index, rect] of rects.entries()) {
-      expect(rect.x + rect.width).toBeLessThanOrEqual(DESKTOP + 0.01)
-      expect(rect.y).toBeGreaterThanOrEqual(rects[index - 1]?.y ?? 0)
+    for (const row of rows.slice(0, -1)) expect(right(row)).toBeCloseTo(DESKTOP, 6)
+    for (const [index, row] of rows.entries()) {
+      expect(row[0]?.x).toBe(0)
+      for (const [position, rect] of row.entries()) {
+        expect(rect.height).toBe(row[0]?.height)
+        if (position > 0) expect(rect.x).toBeCloseTo(right(row.slice(0, position)) + metrics.gap)
+      }
+      const above = rows[index - 1]?.[0]
+      if (above) expect(row[0]?.y).toBeCloseTo(above.y + above.height + metrics.gap)
     }
-    // A favourite takes four cells.
-    expect(rects[4]).toMatchObject({ width: 2 * metrics.cell + metrics.gap, height: 2 * metrics.cell + metrics.gap })
-    expect(gridLayout([{ month: '2023-08', shapes }], metrics)).toEqual(grid)
+    // The 4:3 photo keeps its shape, within a step of the summary's resolution.
+    const fourThirds = rectOf(grid, 5)
+    expect(fourThirds.width / fourThirds.height).toBeCloseTo(1.33, 1)
+    const last = rows.at(-1)?.[0]
+    expect(grid.months[0]?.bottom).toBeCloseTo((last?.y ?? 0) + (last?.height ?? 0))
   })
 
-  it('lets some wide photos span two cells across and some tall ones two cells down', () => {
-    const metrics = gridMetrics(DESKTOP, level(8))
-    const wide = gridLayout([{ month: '2023-08', shapes: 'l'.repeat(60) }], metrics)
-    const tall = gridLayout([{ month: '2023-08', shapes: 'p'.repeat(60) }], metrics)
-    const spans = (grid: Grid, across: boolean) =>
-      Array.from({ length: 60 }, (_, index) => rectOf(grid, index)).filter((rect) =>
-        across
-          ? rect.width > metrics.cell && rect.height === metrics.cell
-          : rect.height > metrics.cell && rect.width === metrics.cell,
-      ).length
-    expect(spans(wide, true)).toBeGreaterThan(5)
-    expect(spans(wide, false)).toBe(0)
-    expect(spans(tall, false)).toBeGreaterThan(3)
-    expect(overlaps(wide) || overlaps(tall)).toBe(false)
-  })
-
-  it('keeps a mosaic of a few photos to single cells', () => {
-    const metrics = gridMetrics(DESKTOP, level(8))
-    const grid = gridLayout([{ month: '2023-08', shapes: 'LPl' }], metrics)
-    for (let index = 0; index < 3; index += 1) {
-      expect(rectOf(grid, index)).toMatchObject({ y: metrics.headingHeight, height: metrics.cell })
+  it('keep their heights near the target of the level', () => {
+    for (const row of rowsOf(month(MIXED.repeat(3))).slice(0, -1)) {
+      expect(row[0]?.height).toBeGreaterThan(metrics.cell * 0.7)
+      expect(row[0]?.height).toBeLessThan(metrics.cell * 1.4)
     }
-    expect(grid.height).toBeCloseTo(metrics.headingHeight + metrics.cell)
   })
 
-  it('lays a mosaic out the same whatever other months there are', () => {
-    const metrics = gridMetrics(DESKTOP, level(5))
-    const alone = gridLayout([{ month: '2023-08', shapes: 'lpslsllpss' }], metrics)
+  it('leave the last row of a month at the target height instead of stretching it', () => {
+    const grid = month(aspects(1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5))
+    const last = rowsOf(grid).at(-1) ?? []
+
+    expect(last[0]?.height).toBe(metrics.cell)
+    expect(right(last)).toBeLessThan(DESKTOP - metrics.cell)
+  })
+
+  it('crop a panorama and a long screenshot to a shape that neither fills a row nor makes a sliver', () => {
+    const grid = month(aspects(8, 0.1))
+    const [panorama, screenshot] = rects(grid)
+
+    expect((panorama?.width ?? 0) / (panorama?.height ?? 1)).toBeCloseTo(2.5)
+    expect(panorama?.width).toBeLessThan(DESKTOP / 2)
+    expect((screenshot?.width ?? 0) / (screenshot?.height ?? 1)).toBeCloseTo(0.5)
+  })
+
+  it('give a month of one photo a single tile at the target height and an empty month no room', () => {
+    const grid = gridLayout(
+      [
+        { month: '2023-09', aspects: aspects(0.75) },
+        { month: '2023-08', aspects: '' },
+        { month: '2023-07', aspects: aspects(1) },
+      ],
+      metrics,
+    )
+    const [september, august, july] = grid.months
+
+    expect(rectOf(grid, 0)).toMatchObject({ x: 0, y: metrics.headingHeight, height: metrics.cell })
+    expect(rectOf(grid, 0).width).toBeCloseTo(metrics.cell * aspectOf(aspectCode(0.75)))
+    expect(september?.bottom).toBe(metrics.headingHeight + metrics.cell)
+    expect(august).toMatchObject({ first: 1, count: 0, bottom: august?.rowsTop })
+    expect(rectOf(grid, 1).y).toBe(july?.rowsTop)
+  })
+
+  it('treat a character the grid does not know as a square', () => {
+    expect(rectOf(month('*'), 0).width).toBe(metrics.cell)
+  })
+
+  it('come out the same for the same photos, and the same once the assets of a month load', () => {
+    const ratios = [1.5, 0.75, 1, 1.7777777777777777, 0.5625, 1.3333333333333333, 4.2, 0.6666666666666666]
+    const summary = aspects(...ratios)
+    const loaded = ratios.map((ratio) => aspectCode(ratio)).join('')
+
+    expect(loaded).toBe(summary)
+    expect(month(loaded)).toEqual(month(summary))
+  })
+
+  it('lay a month out the same whatever other months there are', () => {
+    const alone = month(MIXED)
     const after = gridLayout(
       [
-        { month: '2023-09', shapes: 'ssss' },
-        { month: '2023-08', shapes: 'lpslsllpss' },
+        { month: '2023-09', aspects: aspects(1, 1, 1, 1) },
+        { month: '2023-08', aspects: MIXED },
       ],
       metrics,
     )
     const shift = (after.months[1]?.rowsTop ?? 0) - (alone.months[0]?.rowsTop ?? 0)
-    for (let index = 0; index < 10; index += 1) {
+    for (let index = 0; index < MIXED.length; index += 1) {
       expect(rectOf(after, index + 4)).toEqual({ ...rectOf(alone, index), y: rectOf(alone, index).y + shift })
     }
+  })
+
+  it('fill a phone too', () => {
+    const phone = gridMetrics(PHONE, defaultLevel(PHONE))
+    const grid = gridLayout([{ month: '2023-08', aspects: MIXED }], phone)
+
+    expect(phone.justified).toBe(true)
+    expect(overlaps(grid)).toBe(false)
+    for (const row of rowsOf(grid).slice(0, -1)) expect(right(row)).toBeCloseTo(PHONE, 6)
   })
 })
 
@@ -189,9 +259,9 @@ describe('finding tiles', () => {
   const pitch = metrics.cell + metrics.gap
   const grid = gridLayout(
     [
-      { month: '2024-06', shapes: 's'.repeat(26) },
-      { month: '2024-05', shapes: 's'.repeat(5) },
-      { month: '2024-04', shapes: 's' },
+      { month: '2024-06', aspects: 'g'.repeat(26) },
+      { month: '2024-05', aspects: 'g'.repeat(5) },
+      { month: '2024-04', aspects: 'g' },
     ],
     metrics,
   )
@@ -236,14 +306,82 @@ describe('finding tiles', () => {
     expect(neighbourOf(grid, 28, 'up')).toBe(25)
     expect(neighbourOf(grid, 31, 'up')).toBe(26)
     expect(neighbourOf(grid, 31, 'down')).toBeUndefined()
+    expect(neighbourOf(grid, -1, 'down')).toBeUndefined()
   })
 
-  it('moves down past a tile two cells tall in a mosaic', () => {
-    const mosaic = gridLayout([{ month: '2024-06', shapes: 'S' + 's'.repeat(30) }], gridMetrics(DESKTOP, level(8)))
-    expect(rectOf(mosaic, 0).height).toBeGreaterThan(gridMetrics(DESKTOP, level(8)).cell)
-    const below = neighbourOf(mosaic, 0, 'down')
-    expect(below).toBeDefined()
-    expect(rectOf(mosaic, below ?? 0).y).toBeGreaterThan(rectOf(mosaic, 0).y + rectOf(mosaic, 0).height)
-    expect(neighbourOf(mosaic, below ?? 0, 'up')).toBe(0)
+  it('moves across months that run on in one grid', () => {
+    const dense = gridLayout(
+      [
+        { month: '2024-06', aspects: 'g'.repeat(30) },
+        { month: '2024-05', aspects: 'g'.repeat(40) },
+      ],
+      gridMetrics(1000, level(28)),
+    )
+    expect(neighbourOf(dense, 3, 'down')).toBe(31)
+    expect(neighbourOf(dense, 31, 'up')).toBe(3)
+  })
+})
+
+describe('finding tiles in justified rows', () => {
+  const metrics = gridMetrics(1280, level(8))
+  const grid = gridLayout(
+    [
+      { month: '2024-06', aspects: MIXED },
+      { month: '2024-05', aspects: MIXED },
+    ],
+    metrics,
+  )
+  const rows = rowsOf(grid)
+  /** The grid index of the first tile of each row. */
+  const starts = rows.map((_, row) => rows.slice(0, row).reduce((sum, tiles) => sum + tiles.length, 0))
+
+  it('moves down and up to the tile under the middle of the current one', () => {
+    for (const [row, tiles] of rows.entries()) {
+      for (const [position, rect] of tiles.entries()) {
+        const index = (starts[row] ?? 0) + position
+        const middle = rect.x + rect.width / 2
+        for (const [direction, next] of [
+          ['down', rows[row + 1]],
+          ['up', rows[row - 1]],
+        ] as const) {
+          const found = neighbourOf(grid, index, direction)
+          if (!next) {
+            expect(found).toBeUndefined()
+            continue
+          }
+          const target = rectOf(grid, found ?? -1)
+          expect(target.y).toBe(next[0]?.y)
+          if (next.some((tile) => tile.x <= middle && middle <= tile.x + tile.width)) {
+            expect(target.x <= middle && middle <= target.x + target.width).toBe(true)
+          }
+        }
+      }
+    }
+  })
+
+  it('moves from the last row of a month to the first of the next and back', () => {
+    const may = grid.months[1]
+    const lastOfJune = (may?.first ?? 0) - 1
+    const below = neighbourOf(grid, lastOfJune, 'down')
+    expect(rectOf(grid, below ?? 0).y).toBe(may?.rowsTop)
+    expect(neighbourOf(grid, may?.first ?? 0, 'up')).toBeDefined()
+    expect(rectOf(grid, neighbourOf(grid, may?.first ?? 0, 'up') ?? 0).y).toBe(rectOf(grid, lastOfJune).y)
+  })
+
+  it('finds the tile under a point however wide its neighbours are', () => {
+    for (let index = 0; index < grid.x.length; index += 1) {
+      const rect = rectOf(grid, index)
+      expect(tileAt(grid, rect.x + rect.width - 1, rect.y + 1)).toBe(index)
+      expect(tileAt(grid, rect.x + 1, rect.y + rect.height - 1)).toBe(index)
+    }
+  })
+
+  it('finds every tile that reaches into a range', () => {
+    for (let index = 0; index < grid.x.length; index += 1) {
+      const rect = rectOf(grid, index)
+      const [from, to] = tilesIn(grid, rect.y + rect.height - 1, rect.y + rect.height)
+      expect(from).toBeLessThanOrEqual(index)
+      expect(to).toBeGreaterThan(index)
+    }
   })
 })

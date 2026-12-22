@@ -26,6 +26,7 @@ import { timelineMonthQuery } from '@/lib/api/endpoints'
 import type { TimelineAsset, TimelineBucket } from '@/lib/api/schema.gen'
 import { formatMonth } from '@/lib/format'
 import { decodeThumbhashes } from '@/lib/thumbhash'
+import { aspectCode } from '@/lib/timeline/aspects'
 import {
   defaultLevel,
   type Grid,
@@ -38,7 +39,6 @@ import {
   monthsIn,
   neighbourOf,
   rectOf,
-  shapeOf,
   tileAt,
   tilesIn,
 } from '@/lib/timeline/grid'
@@ -56,7 +56,7 @@ import { TimelineScrubber } from './scrubber'
 import { HeaderTitle, type Placement, ZoomControls } from './timeline-header'
 
 type MonthState =
-  { status: 'loaded'; assets: TimelineAsset[]; shapes: string } | { status: 'pending' } | { status: 'error' }
+  { status: 'loaded'; assets: TimelineAsset[]; aspects: string } | { status: 'pending' } | { status: 'error' }
 
 const PENDING: MonthState = { status: 'pending' }
 const THUMBNAIL_POLL_MS = 3_000
@@ -88,17 +88,17 @@ const polledMonthQuery = (of: TimelineOf, month: string) =>
         : false,
   })
 
-const shapesOfMonth = new WeakMap<TimelineAsset[], string>()
+const aspectsOfMonth = new WeakMap<TimelineAsset[], string>()
 
 function monthState(result: QueryObserverResult<TimelineAsset[]>): MonthState {
   const assets = result.data
   if (assets) {
-    let shapes = shapesOfMonth.get(assets)
-    if (shapes === undefined) {
-      shapes = assets.map(shapeOf).join('')
-      shapesOfMonth.set(assets, shapes)
+    let aspects = aspectsOfMonth.get(assets)
+    if (aspects === undefined) {
+      aspects = assets.map((asset) => aspectCode(asset.aspectRatio)).join('')
+      aspectsOfMonth.set(assets, aspects)
     }
-    return { status: 'loaded', assets, shapes }
+    return { status: 'loaded', assets, aspects }
   }
   return result.isError ? { status: 'error' } : PENDING
 }
@@ -201,11 +201,11 @@ export function TimelineGrid({
   )
   const months = useQueries({ queries: wanted.map((month) => polledMonthQuery(of, month)), combine })
 
-  // Laid out by the shapes of the loaded months, else those the buckets promise; the same until a month changes.
+  // Laid out by the aspect ratios of the loaded months, else those the buckets promise; the same until a month changes.
   const sectionsKey = buckets
-    .map(({ month, shapes }) => {
+    .map(({ month, aspects }) => {
       const state = months.get(month)
-      return `${month}:${state?.status === 'loaded' ? state.shapes : shapes}`
+      return `${month}:${state?.status === 'loaded' ? state.aspects : aspects}`
     })
     .join(',')
   const sections = useMemo(
@@ -213,8 +213,8 @@ export function TimelineGrid({
       sectionsKey === ''
         ? []
         : sectionsKey.split(',').map((section) => {
-            const [month = '', shapes = ''] = section.split(':')
-            return { month, shapes }
+            const [month = '', aspects = ''] = section.split(':')
+            return { month, aspects }
           }),
     [sectionsKey],
   )

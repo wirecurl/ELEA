@@ -1,13 +1,12 @@
-import type { TimelineAsset } from '@/lib/api/schema.gen'
-
-import type { Direction } from './layout'
+import { aspectOf } from './aspects'
+import { type Direction, justifiedRows, tileAspect } from './layout'
 
 /** Columns of the zoom levels, from the largest tiles to the densest overview. */
 const LEVELS = [2, 3, 5, 8, 12, 18, 28, 44] as const
-/** Up to this many columns each month is a mosaic in which some photos span two cells. */
-const MOSAIC_UP_TO = 8
-/** Cells at least this wide make a mosaic at any level, as on a wide screen that opens at 12 columns. */
-const MOSAIC_FROM_CELL = 150
+/** Up to this many columns each month is laid out in justified rows, its photos in their own shapes. */
+const JUSTIFIED_UP_TO = 8
+/** Cells at least this wide make justified rows at any level, as on a wide screen that opens at 12 columns. */
+const JUSTIFIED_FROM_CELL = 150
 /** Denser levels show the library as one grid without month headings. */
 const SECTIONS_UP_TO = 18
 /** A level is offered only while its cells are at least this many pixels wide. */
@@ -19,9 +18,11 @@ const NARROW = 640
 export interface GridMetrics {
   width: number
   columns: number
+  /** The side of a square cell; the height justified rows aim for. */
   cell: number
   gap: number
-  mosaic: boolean
+  /** Whether months are laid out in justified rows; denser levels are square cells. */
+  justified: boolean
   /** Whether months have headings; the densest levels run on without them. */
   sections: boolean
   /** A month's heading, above its photos. */
@@ -36,14 +37,14 @@ function cellOf(width: number, columns: number, gap: number) {
   return (width - gap * (columns - 1)) / columns
 }
 
-/** The space between photos in a mosaic; denser levels leave a hairline. */
-const MOSAIC_GAP = 3
+/** The space between photos at roomy levels; denser levels leave a hairline. */
+const ROOMY_GAP = 3
 
-/** Whether a level lays months out as a mosaic; denser ones are plain rows. */
-const mosaicAt = (width: number, columns: number) =>
-  columns <= MOSAIC_UP_TO || cellOf(width, columns, MOSAIC_GAP) >= MOSAIC_FROM_CELL
+/** Whether a level is roomy enough for justified rows; denser ones are square cells. */
+const roomyAt = (width: number, columns: number) =>
+  columns <= JUSTIFIED_UP_TO || cellOf(width, columns, ROOMY_GAP) >= JUSTIFIED_FROM_CELL
 
-const gapOf = (width: number, columns: number) => (mosaicAt(width, columns) ? MOSAIC_GAP : 1)
+const gapOf = (width: number, columns: number) => (roomyAt(width, columns) ? ROOMY_GAP : 1)
 
 /** How many zoom levels a grid this wide offers; the densest ones would leave cells too small to see. */
 export function levelCount(width: number): number {
@@ -69,22 +70,24 @@ export function gridMetrics(width: number, level: number): GridMetrics {
   const columns = columnsOf(level)
   const gap = gapOf(width, columns)
   const narrow = width < NARROW
+  const sections = columns <= SECTIONS_UP_TO
   return {
     width,
     columns,
     cell: Math.max(1, cellOf(width, columns, gap)),
     gap,
-    mosaic: mosaicAt(width, columns),
-    sections: columns <= SECTIONS_UP_TO,
+    // Without headings the months run on in one grid of cells.
+    justified: sections && roomyAt(width, columns),
+    sections,
     headingHeight: narrow ? 52 : 68,
     monthGap: narrow ? 16 : 24,
   }
 }
 
-/** A month as the grid lays it out: one letter per asset, as `TimelineBucket.shapes` has them. */
+/** A month as the grid lays it out: one character per asset, as `TimelineBucket.aspects` has them. */
 export interface GridSection {
   month: string
-  shapes: string
+  aspects: string
 }
 
 /** Where a month sits in the grid. */
@@ -101,10 +104,15 @@ export interface GridMonth {
   bottom: number
 }
 
-/** Where every asset sits at one width and zoom level, from the shapes alone, so it does not move as assets load. */
+/**
+ * Where every asset sits at one width and zoom level, from the aspect ratios of the bucket summaries alone, so it does
+ * not move as assets load.
+ */
 export interface Grid {
   metrics: GridMetrics
   height: number
+  /** The height of the tallest row. */
+  tallest: number
   months: GridMonth[]
   /** Per asset, in grid order: where its tile starts and how large it is. */
   x: Float64Array
@@ -120,17 +128,12 @@ export interface Rect {
   height: number
 }
 
-/** The letter of an asset in `TimelineBucket.shapes`; the server derives it the same way. */
-export function shapeOf({ aspectRatio, favourite }: Pick<TimelineAsset, 'aspectRatio' | 'favourite'>): string {
-  const shape = aspectRatio > 1.25 ? 'l' : aspectRatio < 0.8 ? 'p' : 's'
-  return favourite ? shape.toUpperCase() : shape
-}
-
 export function gridLayout(sections: readonly GridSection[], metrics: GridMetrics): Grid {
-  const total = sections.reduce((sum, section) => sum + section.shapes.length, 0)
+  const total = sections.reduce((sum, section) => sum + section.aspects.length, 0)
   const grid: Grid = {
     metrics,
     height: 0,
+    tallest: metrics.cell,
     months: [],
     x: new Float64Array(total),
     y: new Float64Array(total),
@@ -142,16 +145,15 @@ export function gridLayout(sections: readonly GridSection[], metrics: GridMetric
   let first = 0
   // Without headings the months run on in one grid, each starting in the cell after the last one's.
   let slot = 0
-  sections.forEach(({ month, shapes }, index) => {
-    const count = shapes.length
+  sections.forEach(({ month, aspects }, index) => {
+    const count = aspects.length
     let top: number
     if (metrics.sections) {
       top = index === 0 ? 0 : y + metrics.monthGap
       const rowsTop = top + metrics.headingHeight
-      const rows = metrics.mosaic
-        ? placeMosaic(grid, month, shapes, first, rowsTop, metrics)
-        : placeRows(grid, first, count, 0, rowsTop, metrics)
-      y = rowsTop + Math.max(0, rows * pitch - metrics.gap)
+      y = metrics.justified
+        ? placeJustified(grid, aspects, first, rowsTop, metrics)
+        : rowsTop + Math.max(0, placeRows(grid, first, count, 0, rowsTop, metrics) * pitch - metrics.gap)
       grid.months.push({ month, first, count, top, rowsTop, bottom: y })
     } else {
       top = Math.floor(slot / metrics.columns) * pitch
@@ -181,92 +183,28 @@ function placeRows(grid: Grid, first: number, count: number, slot: number, top: 
   return count === 0 ? 0 : Math.floor((slot + count - 1) / columns) + 1
 }
 
-/** A number in [0, 1) that stays the same for an asset of a month at every level and in every session. */
-function chance(seed: number, local: number, salt: number) {
-  let value = (Math.imul(local + 1, 2654435761) ^ seed ^ Math.imul(salt, 40503)) >>> 0
-  value = Math.imul(value ^ (value >>> 15), 2246822519) >>> 0
-  value = Math.imul(value ^ (value >>> 13), 3266489917) >>> 0
-  return ((value ^ (value >>> 16)) >>> 8) / 2 ** 24
-}
-
-function seedOf(month: string) {
-  let seed = 2166136261
-  for (let index = 0; index < month.length; index += 1) seed = Math.imul(seed ^ month.charCodeAt(index), 16777619)
-  return seed >>> 0
-}
-
-interface Span {
-  w: number
-  h: number
-}
-
-/**
- * Places a month as a mosaic, as the desktop app does: each tile goes into the first free cell, so the mosaic reads
- * in order; some span two cells, and a span that does not fit there shrinks rather than leaving a hole. Returns the
- * rows it fills.
- */
-function placeMosaic(grid: Grid, month: string, shapes: string, first: number, top: number, metrics: GridMetrics) {
-  const { columns, cell, gap } = metrics
-  const pitch = cell + gap
-  const seed = seedOf(month)
-  const count = shapes.length
-  let lastFeature = -100
-  const spanFor = (local: number): Span => {
-    const shape = shapes[local] ?? 's'
-    const favourite = shape !== shape.toLowerCase()
-    const roomy = columns >= 3 && count >= 4 && local - lastFeature >= 5
-    if (roomy && ((local === 0 && chance(seed, local, 1) < 0.65) || favourite || chance(seed, local, 2) < 0.07)) {
-      lastFeature = local
-      return { w: 2, h: 2 }
+/** Places a month in justified rows from `top`, from its characters in `TimelineBucket.aspects`; returns its bottom. */
+function placeJustified(grid: Grid, aspects: string, first: number, top: number, metrics: GridMetrics) {
+  const { width, cell, gap } = metrics
+  const ratios = Array.from(aspects, aspectOf)
+  let y = top
+  let start = 0
+  for (const { end, height } of justifiedRows(ratios, { width, rowHeight: cell, gap })) {
+    let x = 0
+    for (let local = start; local < end; local += 1) {
+      const index = first + local
+      const tileWidth = tileAspect(ratios[local] ?? 1) * height
+      grid.x[index] = x
+      grid.y[index] = y
+      grid.w[index] = tileWidth
+      grid.h[index] = height
+      x += tileWidth + gap
     }
-    const lower = shape.toLowerCase()
-    if (lower === 'l' && chance(seed, local, 3) < 0.3) return { w: Math.min(2, columns), h: 1 }
-    if (lower === 'p' && columns >= 3 && count >= 3 && chance(seed, local, 4) < 0.2) return { w: 1, h: 2 }
-    return { w: 1, h: 1 }
+    grid.tallest = Math.max(grid.tallest, height)
+    y += height + gap
+    start = end
   }
-
-  const cells: boolean[][] = []
-  const ensure = (rows: number) => {
-    while (cells.length < rows) cells.push(Array.from({ length: columns }, () => false))
-  }
-  const fits = (row: number, column: number, span: Span) => {
-    if (column + span.w > columns) return false
-    ensure(row + span.h)
-    for (let r = row; r < row + span.h; r += 1) {
-      for (let c = column; c < column + span.w; c += 1) if (cells[r]?.[c]) return false
-    }
-    return true
-  }
-  let row = 0
-  let column = 0
-  for (let local = 0; local < count; local += 1) {
-    for (;;) {
-      ensure(row + 1)
-      if (column === columns) {
-        row += 1
-        column = 0
-      } else if (cells[row]?.[column]) {
-        column += 1
-      } else {
-        break
-      }
-    }
-    let span = spanFor(local)
-    if (!fits(row, column, span)) span = { w: span.w, h: 1 }
-    if (!fits(row, column, span)) span = { w: 1, h: span.h }
-    if (!fits(row, column, span)) span = { w: 1, h: 1 }
-    for (let r = row; r < row + span.h; r += 1) {
-      const cellsOfRow = cells[r]
-      if (cellsOfRow) for (let c = column; c < column + span.w; c += 1) cellsOfRow[c] = true
-    }
-    const index = first + local
-    grid.x[index] = column * pitch
-    grid.y[index] = top + row * pitch
-    grid.w[index] = span.w * cell + (span.w - 1) * gap
-    grid.h[index] = span.h * cell + (span.h - 1) * gap
-  }
-  while (cells.length > 0 && !cells.at(-1)?.some(Boolean)) cells.pop()
-  return cells.length
+  return start === 0 ? top : y - gap
 }
 
 export function rectOf(grid: Grid, index: number): Rect {
@@ -294,8 +232,7 @@ function firstStartingAt(grid: Grid, y: number) {
 
 /** The tiles that reach into `[top, bottom]`, as indices `[from, to)`, with a few around them. */
 export function tilesIn(grid: Grid, top: number, bottom: number): [number, number] {
-  // A tile may reach two cells down from where it starts.
-  const from = firstStartingAt(grid, top - 2 * (grid.metrics.cell + grid.metrics.gap))
+  const from = firstStartingAt(grid, top - grid.tallest)
   const to = firstStartingAt(grid, bottom + 1)
   return [from, Math.max(from, to)]
 }
@@ -343,14 +280,14 @@ export function monthOfIndex(grid: Grid, index: number): number {
 
 const centre = (rect: Rect) => rect.x + rect.width / 2
 
-/** The tiles around `near` that cover height `y`, nearest across to `x` first; `undefined` without any. */
+/** Of the tiles `[from, to)` that cover height `y`, the one nearest across to `x`; `undefined` without any. */
 function tileAcross(grid: Grid, y: number, x: number, from: number, to: number): number | undefined {
   let best: number | undefined
   let bestDistance = Number.POSITIVE_INFINITY
   for (let index = Math.max(0, from); index < Math.min(tileCount(grid), to); index += 1) {
     const rect = rectOf(grid, index)
     if (rect.y > y || rect.y + rect.height < y) continue
-    const distance = Math.abs(centre(rect) - x)
+    const distance = Math.max(rect.x - x, x - rect.x - rect.width, 0)
     if (distance < bestDistance) {
       best = index
       bestDistance = distance
@@ -372,30 +309,30 @@ export function tileAt(grid: Grid, x: number, y: number): number | undefined {
 
 /**
  * The tile an arrow key moves to from `index`: along the reading order for left and right, for up and down to the
- * tile of the row above or below whose middle is nearest across. `undefined` at the ends.
+ * tile of the row above or below that lies under the middle of this one, or is nearest to it. `undefined` at the ends.
  */
 export function neighbourOf(grid: Grid, index: number, direction: Direction): number | undefined {
   const total = tileCount(grid)
   if (index < 0 || index >= total) return undefined
   if (direction === 'left') return index > 0 ? index - 1 : undefined
   if (direction === 'right') return index + 1 < total ? index + 1 : undefined
-  const rect = rectOf(grid, index)
-  const { gap, columns } = grid.metrics
-  const reach = 4 * columns
-  const month = monthOfIndex(grid, index)
+  // Rows run in reading order and the tiles of a row share their top, across months too.
+  const top = grid.y[index] ?? 0
+  const middle = centre(rectOf(grid, index))
   if (direction === 'down') {
-    const y = rect.y + rect.height + gap + 0.5
-    const found = tileAcross(grid, y, centre(rect), index - reach, index + reach)
-    if (found !== undefined && found !== index) return found
-    const next = grid.months[month + 1]
-    if (!next || next.count === 0) return undefined
-    return tileAcross(grid, next.rowsTop + 0.5, centre(rect), next.first, next.first + reach)
+    let start = index + 1
+    while (start < total && (grid.y[start] ?? 0) <= top) start += 1
+    const rowTop = grid.y[start]
+    if (rowTop === undefined) return undefined
+    let end = start
+    while (end < total && grid.y[end] === rowTop) end += 1
+    return tileAcross(grid, rowTop, middle, start, end)
   }
-  const y = rect.y - gap - 0.5
-  const found = tileAcross(grid, y, centre(rect), index - reach, index + 1)
-  if (found !== undefined && found !== index) return found
-  const previous = grid.months[month - 1]
-  if (!previous || previous.count === 0) return undefined
-  const end = previous.first + previous.count
-  return tileAcross(grid, previous.bottom - 0.5, centre(rect), end - reach, end)
+  let last = index - 1
+  while (last >= 0 && (grid.y[last] ?? 0) >= top) last -= 1
+  const rowTop = grid.y[last]
+  if (rowTop === undefined) return undefined
+  let start = last
+  while (start > 0 && grid.y[start - 1] === rowTop) start -= 1
+  return tileAcross(grid, rowTop, middle, start, last + 1)
 }
