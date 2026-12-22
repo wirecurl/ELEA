@@ -16,6 +16,7 @@ const LONGEST_HOURS: u32 = 30 * 24;
 #[utoipa::path(
     post,
     path = "/api/admin/invitations",
+    operation_id = "create_invitation",
     tag = "admin",
     security(("session" = []), ("device" = [])),
     request_body = InvitationCreate,
@@ -49,6 +50,7 @@ pub(in crate::api) async fn create(
 #[utoipa::path(
     get,
     path = "/api/admin/invitations",
+    operation_id = "list_invitations",
     tag = "admin",
     security(("session" = []), ("device" = [])),
     responses(
@@ -69,6 +71,7 @@ pub(in crate::api) async fn list(
 #[utoipa::path(
     delete,
     path = "/api/admin/invitations/{id}",
+    operation_id = "withdraw_invitation",
     tag = "admin",
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "The invitation to withdraw")),

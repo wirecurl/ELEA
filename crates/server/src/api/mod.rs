@@ -120,6 +120,7 @@ fn to_json(doc: &utoipa::openapi::OpenApi) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::path::Path;
 
     use axum::http::{Method, StatusCode};
@@ -139,6 +140,22 @@ mod tests {
         }
         let checked_in = std::fs::read_to_string(Path::new(CHECKED_IN)).unwrap_or_default();
         assert!(checked_in == current, "crates/protocol/openapi.json is stale; regenerate it with `mise run openapi`");
+    }
+
+    /// Client generators name their functions and types after operation ids, so two equal ids break them.
+    #[test]
+    fn every_operation_has_its_own_id() {
+        let doc = openapi();
+        let operations = doc.paths.paths.values().flat_map(|item| {
+            [&item.get, &item.put, &item.post, &item.delete, &item.options, &item.head, &item.patch, &item.trace]
+                .into_iter()
+                .flatten()
+        });
+        let mut ids = BTreeSet::new();
+        for operation in operations {
+            let id = operation.operation_id.clone().unwrap_or_default();
+            assert!(!id.is_empty() && ids.insert(id.clone()), "operation id `{id}` is missing or used twice");
+        }
     }
 
     #[tokio::test]

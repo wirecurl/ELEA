@@ -14,6 +14,7 @@ use crate::{db, extract, validate};
 #[utoipa::path(
     get,
     path = "/api/me",
+    operation_id = "show_me",
     tag = "account",
     security(("session" = []), ("device" = [])),
     responses(

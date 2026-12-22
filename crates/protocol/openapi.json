@@ -15,7 +15,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "list",
+        "operationId": "list_invitations",
         "responses": {
           "200": {
             "description": "Invitations that are neither used nor expired, oldest first",
@@ -64,7 +64,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "create",
+        "operationId": "create_invitation",
         "requestBody": {
           "content": {
             "application/json": {
@@ -142,7 +142,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "delete",
+        "operationId": "withdraw_invitation",
         "parameters": [
           {
             "name": "id",
@@ -215,7 +215,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "show",
+        "operationId": "show_settings",
         "responses": {
           "200": {
             "description": "The server's settings",
@@ -261,7 +261,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "update",
+        "operationId": "update_settings",
         "requestBody": {
           "content": {
             "application/json": {
@@ -329,7 +329,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "list",
+        "operationId": "list_users",
         "responses": {
           "200": {
             "description": "Every account, oldest first",
@@ -380,7 +380,7 @@
         "tags": [
           "admin"
         ],
-        "operationId": "update",
+        "operationId": "update_user",
         "parameters": [
           {
             "name": "id",
@@ -480,7 +480,7 @@
         "tags": [
           "auth"
         ],
-        "operationId": "create",
+        "operationId": "create_device",
         "requestBody": {
           "content": {
             "application/json": {
@@ -540,7 +540,7 @@
         "tags": [
           "auth"
         ],
-        "operationId": "create",
+        "operationId": "create_session",
         "requestBody": {
           "content": {
             "application/json": {
@@ -601,7 +601,7 @@
         "tags": [
           "auth"
         ],
-        "operationId": "delete",
+        "operationId": "delete_session",
         "responses": {
           "204": {
             "description": "Signed out; the session ended and the cookie is cleared"
@@ -624,7 +624,7 @@
         "tags": [
           "devices"
         ],
-        "operationId": "list",
+        "operationId": "list_devices",
         "responses": {
           "200": {
             "description": "The user's signed-in app installs, oldest first",
@@ -665,7 +665,7 @@
         "tags": [
           "devices"
         ],
-        "operationId": "revoke",
+        "operationId": "revoke_device",
         "parameters": [
           {
             "name": "id",
@@ -758,7 +758,7 @@
         "tags": [
           "invitations"
         ],
-        "operationId": "show",
+        "operationId": "show_invitation",
         "parameters": [
           {
             "name": "token",
@@ -809,7 +809,7 @@
         "tags": [
           "invitations"
         ],
-        "operationId": "accept",
+        "operationId": "accept_invitation",
         "parameters": [
           {
             "name": "token",
@@ -900,7 +900,7 @@
         "tags": [
           "account"
         ],
-        "operationId": "show",
+        "operationId": "show_me",
         "responses": {
           "200": {
             "description": "The signed-in user",
@@ -1009,7 +1009,7 @@
         "tags": [
           "server"
         ],
-        "operationId": "info",
+        "operationId": "server_info",
         "responses": {
           "200": {
             "description": "The server's version and state",

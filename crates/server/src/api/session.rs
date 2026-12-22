@@ -20,6 +20,7 @@ type WithCookie = (StatusCode, [(HeaderName, HeaderValue); 1]);
 #[utoipa::path(
     post,
     path = "/api/auth/session",
+    operation_id = "create_session",
     tag = "auth",
     request_body = SessionCreate,
     responses(
@@ -57,6 +58,7 @@ pub(super) async fn create(
 #[utoipa::path(
     delete,
     path = "/api/auth/session",
+    operation_id = "delete_session",
     tag = "auth",
     responses(
         (status = NO_CONTENT, description = "Signed out; the session ended and the cookie is cleared"),

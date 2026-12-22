@@ -11,6 +11,7 @@ use crate::state::AppState;
 #[utoipa::path(
     get,
     path = "/api/admin/users",
+    operation_id = "list_users",
     tag = "admin",
     security(("session" = []), ("device" = [])),
     responses(
@@ -26,6 +27,7 @@ pub(in crate::api) async fn list(State(state): State<AppState>, _: Admin) -> Res
 #[utoipa::path(
     patch,
     path = "/api/admin/users/{id}",
+    operation_id = "update_user",
     tag = "admin",
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "The account to change")),

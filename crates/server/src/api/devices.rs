@@ -16,6 +16,7 @@ use crate::{db, validate};
 #[utoipa::path(
     post,
     path = "/api/auth/device",
+    operation_id = "create_device",
     tag = "auth",
     request_body = DeviceCreate,
     responses(
@@ -45,6 +46,7 @@ pub(super) async fn create(
 #[utoipa::path(
     get,
     path = "/api/devices",
+    operation_id = "list_devices",
     tag = "devices",
     security(("session" = []), ("device" = [])),
     responses(
@@ -61,6 +63,7 @@ pub(super) async fn list(State(state): State<AppState>, auth: Auth) -> Result<ax
 #[utoipa::path(
     delete,
     path = "/api/devices/{id}",
+    operation_id = "revoke_device",
     tag = "devices",
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "The device to revoke")),

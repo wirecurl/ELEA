@@ -10,6 +10,7 @@ use crate::state::AppState;
 #[utoipa::path(
     get,
     path = "/api/admin/settings",
+    operation_id = "show_settings",
     tag = "admin",
     security(("session" = []), ("device" = [])),
     responses(
@@ -25,6 +26,7 @@ pub(in crate::api) async fn show(State(state): State<AppState>, _: Admin) -> Res
 #[utoipa::path(
     patch,
     path = "/api/admin/settings",
+    operation_id = "update_settings",
     tag = "admin",
     security(("session" = []), ("device" = [])),
     request_body = SettingsUpdate,

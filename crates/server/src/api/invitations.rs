@@ -15,6 +15,7 @@ use crate::{db, validate};
 #[utoipa::path(
     get,
     path = "/api/invitations/{token}",
+    operation_id = "show_invitation",
     tag = "invitations",
     params(("token" = String, Path, description = "The token from the invitation link")),
     responses(
@@ -37,6 +38,7 @@ pub(super) async fn show(
 #[utoipa::path(
     post,
     path = "/api/invitations/{token}/accept",
+    operation_id = "accept_invitation",
     tag = "invitations",
     params(("token" = String, Path, description = "The token from the invitation link")),
     request_body = InvitationAccept,

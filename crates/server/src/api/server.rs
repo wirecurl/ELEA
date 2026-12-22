@@ -14,6 +14,7 @@ pub(super) async fn health(State(state): State<AppState>) -> Json<Health> {
 #[utoipa::path(
     get,
     path = "/api/server",
+    operation_id = "server_info",
     tag = "server",
     responses(
         (status = OK, description = "The server's version and state", body = ServerInfo),
