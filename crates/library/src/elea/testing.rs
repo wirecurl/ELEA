@@ -69,8 +69,14 @@ impl TestServer {
     /// A fresh server with an admin, `anna`.
     pub fn start() -> Self {
         let directory = tempfile::tempdir().expect("temp dir");
-        let port = TcpListener::bind("127.0.0.1:0").expect("free port").local_addr().expect("address").port();
-        let child = spawn(directory.path(), port);
+        // A port found free may be taken by a server another test starts before this one binds it; then try another.
+        let (port, child) = (0..5)
+            .find_map(|_| {
+                let port = TcpListener::bind("127.0.0.1:0").expect("free port").local_addr().expect("address").port();
+                let mut child = spawn(directory.path(), port);
+                listening(directory.path(), &mut child).then_some((port, child))
+            })
+            .expect("the server listens on a free port");
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("rt");
         let mut server = Self {
             url: format!("http://127.0.0.1:{port}"),
@@ -81,7 +87,6 @@ impl TestServer {
             runtime,
             admin: None,
         };
-        server.wait_until_up();
         let output = std::process::Command::new(binary())
             .arg("invite-admin")
             .envs(environment(server.directory.path(), port))
@@ -117,7 +122,7 @@ impl TestServer {
     /// Starts the stopped server again at the same address, with the same data.
     pub fn restart(&mut self) {
         self.child = spawn(self.directory.path(), self.port);
-        self.wait_until_up();
+        assert!(listening(self.directory.path(), &mut self.child), "the server listens on its port again");
     }
 
     /// Uploads a small JPEG that differs for each `seed` and returns its asset.
@@ -373,21 +378,6 @@ impl TestServer {
             None => request,
         }
     }
-
-    fn wait_until_up(&self) {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        self.runtime.block_on(async {
-            while Instant::now() < deadline {
-                if let Ok(response) = self.http.get(format!("{}/api/health", self.url)).send().await
-                    && response.status().is_success()
-                {
-                    return;
-                }
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-            panic!("the server did not come up");
-        });
-    }
 }
 
 impl Drop for TestServer {
@@ -433,7 +423,7 @@ fn environment(directory: &Path, port: u16) -> Vec<(&'static str, String)> {
         ("ELEA_DERIVED_DIR", directory.join("derived").display().to_string()),
         ("ELEA_ADDR", format!("127.0.0.1:{port}")),
         ("ELEA_PUBLIC_URL", format!("http://127.0.0.1:{port}")),
-        ("RUST_LOG", "warn".to_owned()),
+        ("RUST_LOG", "warn,elea_server=info".to_owned()),
     ]
 }
 
@@ -441,10 +431,26 @@ fn spawn(directory: &Path, port: u16) -> Child {
     let log = std::fs::File::create(directory.join("server.log")).expect("log file");
     std::process::Command::new(binary())
         .envs(environment(directory, port))
-        .stdout(Stdio::null())
+        .stdout(log.try_clone().expect("log file"))
         .stderr(log)
         .spawn()
         .expect("the server starts")
+}
+
+/// Waits until `child` itself listens, not a server of another test that holds the port; `false` when it exited.
+fn listening(directory: &Path, child: &mut Child) -> bool {
+    let log = directory.join("server.log");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
+        if std::fs::read_to_string(&log).is_ok_and(|text| text.contains("listening app=")) {
+            return true;
+        }
+        if child.try_wait().expect("the server's state").is_some() {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("the server did not come up");
 }
 
 /// Keeps secrets in memory, so no test reaches the user's keyring.
