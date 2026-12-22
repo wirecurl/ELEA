@@ -25,9 +25,22 @@ export type AccountValidation =
 export const normalizeUsername = (username: string) => username.trim().toLowerCase()
 
 export function validateAccount(input: AccountInput): AccountValidation {
+  const { username, name, errors } = validateNames(input)
+  const { password, confirmation } = input
+  errors.password = passwordError(password)
+  if (confirmation !== password) errors.confirmation = m.account_password_mismatch()
+
+  return hasErrors(errors) ? { errors } : { request: { username, name, password } }
+}
+
+/** The username and display name of a new account, normalized, with what is wrong with them. */
+export function validateNames(input: Pick<AccountInput, 'username' | 'name'>): {
+  username: string
+  name: string
+  errors: AccountErrors
+} {
   const username = normalizeUsername(input.username)
   const name = input.name.trim()
-  const { password, confirmation } = input
   const errors: AccountErrors = {}
 
   if (username === '') errors.username = m.account_username_missing()
@@ -38,10 +51,7 @@ export function validateAccount(input: AccountInput): AccountValidation {
   if (name === '') errors.name = m.account_name_missing()
   else if ([...name].length > NAME_MAX_LENGTH) errors.name = m.account_too_long({ max: NAME_MAX_LENGTH.toString() })
 
-  errors.password = passwordError(password)
-  if (confirmation !== password) errors.confirmation = m.account_password_mismatch()
-
-  return hasErrors(errors) ? { errors } : { request: { username, name, password } }
+  return { username, name, errors }
 }
 
 export interface PasswordChangeInput {

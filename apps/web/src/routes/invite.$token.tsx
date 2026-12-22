@@ -4,24 +4,43 @@ import { CircleAlertIcon } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 
 import { AuthLayout } from '@/components/auth-layout'
+import { OidcButtons } from '@/components/oidc-buttons'
 import { TextField } from '@/components/text-field'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { FieldGroup } from '@/components/ui/field'
+import { FieldGroup, FieldSeparator } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
-import { type AccountErrors, type AccountInput, PASSWORD_MIN_BYTES, validateAccount } from '@/lib/account'
+import {
+  type AccountErrors,
+  type AccountInput,
+  NAME_MAX_LENGTH,
+  PASSWORD_MIN_BYTES,
+  USERNAME_MAX_LENGTH,
+  validateAccount,
+  validateNames,
+} from '@/lib/account'
 import { isApiError } from '@/lib/api/client'
-import { acceptInvitation, invitationQuery, meQuery, serverInfoQuery } from '@/lib/api/endpoints'
-import { errorMessage } from '@/lib/api/errors'
+import { acceptInvitation, invitationQuery, meQuery, serverInfoQuery, startOidcInvitation } from '@/lib/api/endpoints'
+import { codeMessage, errorMessage } from '@/lib/api/errors'
+import { errorCode } from '@/lib/error-code'
 import type { InvitationAccept } from '@/lib/api/schema.gen'
 import { PRODUCT_NAME } from '@/lib/product'
 import { m } from '@/paraglide/messages'
 
 /** Accepting an invitation: the invited person creates their account and is signed in with it. */
 export const Route = createFileRoute('/invite/$token')({
+  // A provider that failed sends the browser back here with the code and the form as it was filled in.
+  validateSearch: (search): { oidcError?: string; username?: string; name?: string } => ({
+    oidcError: errorCode(search.oidcError),
+    username: text(search.username, USERNAME_MAX_LENGTH),
+    name: text(search.name, NAME_MAX_LENGTH),
+  }),
   component: Invite,
 })
+
+const text = (value: unknown, max: number) =>
+  typeof value === 'string' && value !== '' && [...value].length <= max ? value : undefined
 
 function Invite() {
   const { token } = Route.useParams()
@@ -59,8 +78,16 @@ function Invite() {
 function InvitationForm({ token }: { token: string }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [input, setInput] = useState<AccountInput>({ username: '', name: '', password: '', confirmation: '' })
-  const [errors, setErrors] = useState<AccountErrors>({})
+  const search = Route.useSearch()
+  const [input, setInput] = useState<AccountInput>({
+    username: search.username ?? '',
+    name: search.name ?? '',
+    password: '',
+    confirmation: '',
+  })
+  const [errors, setErrors] = useState<AccountErrors>(
+    search.oidcError === 'username_taken' ? { username: codeMessage(search.oidcError) } : {},
+  )
 
   const mutation = useMutation({
     mutationFn: (request: InvitationAccept) => acceptInvitation(token, request),
@@ -90,16 +117,27 @@ function InvitationForm({ token }: { token: string }) {
     if (result.request) mutation.mutate(result.request)
   }
 
+  /** The provider needs no password; only the names are checked before going there. */
+  const namesReady = () => {
+    const names = validateNames(input)
+    setErrors(names.errors)
+    return Object.keys(names.errors).length === 0
+  }
+
   const showAlert = mutation.isError && !isApiError(mutation.error, 'username_taken')
+  const returned =
+    search.oidcError !== undefined && search.oidcError !== 'username_taken' && !mutation.isError
+      ? codeMessage(search.oidcError)
+      : undefined
 
   return (
     <Card>
       <CardContent>
         <form noValidate onSubmit={submit} className="flex flex-col gap-6">
-          {showAlert && (
+          {(showAlert || returned !== undefined) && (
             <Alert variant="destructive">
               <CircleAlertIcon />
-              <AlertDescription>{errorMessage(mutation.error)}</AlertDescription>
+              <AlertDescription>{showAlert ? errorMessage(mutation.error) : returned}</AlertDescription>
             </Alert>
           )}
           <FieldGroup>
@@ -136,6 +174,18 @@ function InvitationForm({ token }: { token: string }) {
             {mutation.isPending && <Spinner data-icon="inline-start" />}
             {m.invite_submit()}
           </Button>
+          <OidcButtons
+            ready={namesReady}
+            start={(provider) => {
+              const { username, name } = validateNames(input)
+              return startOidcInvitation(token, { providerId: provider.id, username, name })
+            }}
+            before={
+              <FieldSeparator className="*:data-[slot=field-separator-content]:bg-card">
+                {m.invite_or_provider()}
+              </FieldSeparator>
+            }
+          />
         </form>
       </CardContent>
     </Card>

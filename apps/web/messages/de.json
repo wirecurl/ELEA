@@ -165,6 +165,7 @@
   "invite_admin_title": "Administratorkonto anlegen",
   "invite_admin_description": "Mit diesem Konto verwaltest du den Server: Du lädst die anderen ein und änderst die Einstellungen.",
   "invite_submit": "Konto anlegen",
+  "invite_or_provider": "oder ohne Passwort anlegen",
   "invite_invalid_title": "Diese Einladung kann nicht verwendet werden",
   "invite_sign_in": "Zur Anmeldung",
   "skip_to_content": "Zum Inhalt springen",

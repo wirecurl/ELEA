@@ -77,3 +77,65 @@ describe('signing in with a provider', () => {
     expect(screen.queryByText(m.error_unexpected())).toBeNull()
   })
 })
+
+const TOKEN = 'k3v9-token'
+
+function openInvitation(path: string, handlers: Handlers = {}) {
+  const calls = mockApi({
+    [`GET /api/invitations/${TOKEN}`]: () => json(200, { admin: false }),
+    'GET /api/auth/oidc/providers': providers,
+    ...handlers,
+  })
+  const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => undefined)
+  return { calls, assign, ...renderApp(path) }
+}
+
+describe('accepting an invitation with a provider', () => {
+  it('checks only the names, then goes to the provider without a password', async () => {
+    const { calls, assign, user } = openInvitation(`/invite/${TOKEN}`, {
+      [`POST /api/invitations/${TOKEN}/oidc`]: () => json(200, { url: PROVIDER_URL }),
+    })
+    const authentik = await screen.findByRole('button', { name: m.sign_in_oidc({ name: 'Authentik' }) })
+    expect(screen.getByText(m.invite_or_provider())).toBeTruthy()
+
+    await user.click(authentik)
+    expect(screen.getByText(m.account_username_missing())).toBeTruthy()
+    expect(screen.getByText(m.account_name_missing())).toBeTruthy()
+    expect(screen.queryByText(m.account_password_too_short({ min: '10' }))).toBeNull()
+    expect(calls.some((call) => call.method === 'POST')).toBe(false)
+
+    await user.type(screen.getByLabelText(m.field_username()), ' Carla ')
+    await user.type(screen.getByLabelText(m.field_name()), ' Carla Berg ')
+    await user.click(authentik)
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(PROVIDER_URL))
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+      providerId: AUTHENTIK,
+      username: 'carla',
+      name: 'Carla Berg',
+    })
+  })
+
+  it('comes back with the form filled in and says why it failed', async () => {
+    openInvitation(`/invite/${TOKEN}?oidcError=oidc_identity_taken&username=carla&name=Carla+Berg`)
+
+    expect(await screen.findByText(m.error_oidc_identity_taken())).toBeTruthy()
+    expect(screen.getByLabelText<HTMLInputElement>(m.field_username()).value).toBe('carla')
+    expect(screen.getByLabelText<HTMLInputElement>(m.field_name()).value).toBe('Carla Berg')
+  })
+
+  it('shows a taken username at its field', async () => {
+    openInvitation(`/invite/${TOKEN}?oidcError=username_taken&username=anna&name=Anna`)
+
+    const username = await screen.findByLabelText(m.field_username())
+    expect(username.getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByText(m.error_username_taken())).toBeTruthy()
+  })
+
+  it('offers no provider when the server has none', async () => {
+    openInvitation(`/invite/${TOKEN}`, { 'GET /api/auth/oidc/providers': () => json(200, []) })
+
+    expect(await screen.findByRole('button', { name: m.invite_submit() })).toBeTruthy()
+    expect(screen.queryByText(m.invite_or_provider())).toBeNull()
+  })
+})

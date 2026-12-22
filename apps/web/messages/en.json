@@ -165,6 +165,7 @@
   "invite_admin_title": "Create the administrator account",
   "invite_admin_description": "This account runs the server: it invites the others and changes the settings.",
   "invite_submit": "Create account",
+  "invite_or_provider": "or create it without a password",
   "invite_invalid_title": "This invitation can't be used",
   "invite_sign_in": "Go to sign-in",
   "skip_to_content": "Skip to content",
