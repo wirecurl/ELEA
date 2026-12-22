@@ -26,8 +26,7 @@ const laptop = { ...phone, id: '01890a5d-ac96-774b-bcce-b302099a8102', name: 'Wo
 
 type User = ReturnType<typeof renderApp>['user']
 
-// The first visit loads the account's code, which takes over a second while the whole check runs at once.
-const accountShown = () => screen.findByRole('heading', { level: 1, name: m.nav_account() }, { timeout: 5000 })
+const accountShown = () => screen.findByRole('heading', { level: 1, name: m.nav_account() })
 
 const server = (passkeys: boolean) => () => json(200, { version: '0.1.0', needsSetup: false, passkeys })
 

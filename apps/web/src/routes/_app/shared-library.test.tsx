@@ -32,8 +32,7 @@ const received = invitation(self, ben)
 type Handlers = Parameters<typeof mockApi>[0]
 type User = ReturnType<typeof renderApp>['user']
 
-// The first visit loads the account's code, which takes over a second while the whole check runs at once.
-const accountShown = () => screen.findByRole('heading', { level: 1, name: m.nav_account() }, { timeout: 5000 })
+const accountShown = () => screen.findByRole('heading', { level: 1, name: m.nav_account() })
 
 /** A list the server answers with `before` until `change` passes a response through, then with `after`. */
 function changing(before: unknown, after: unknown) {

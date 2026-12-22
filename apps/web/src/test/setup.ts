@@ -1,8 +1,11 @@
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, vi } from 'vitest'
 
 import { FakeEventSource } from './event-source'
+
+// Routes load their code on first visit, which takes over a second while the whole check runs at once.
+configure({ asyncUtilTimeout: 5000 })
 
 // Testing Library only cleans up by itself when Vitest's globals are on.
 afterEach(cleanup)
