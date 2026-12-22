@@ -365,26 +365,15 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
              WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL",
             (asset.to_string(), user.to_string()),
             |row| {
-                let parsed = primary_metadata(row.get(20)?);
+                let (camera, location) = camera_and_location(row.get(20)?);
                 Ok(Asset {
                     id: asset,
                     library_id: uuid(row, 0)?,
                     contributor: LibraryMember { id: uuid(row, 1)?, name: row.get(2)? },
                     kind: asset_kind(row, 3)?,
                     capture: capture(row, 4)?,
-                    camera: parsed.as_ref().and_then(|parsed| {
-                        let camera = Camera {
-                            make: parsed.make.clone(),
-                            model: parsed.model.clone(),
-                            lens: parsed.lens.clone(),
-                        };
-                        (camera.make.is_some() || camera.model.is_some() || camera.lens.is_some()).then_some(camera)
-                    }),
-                    location: parsed.as_ref().and_then(|parsed| parsed.gps).map(|gps| Coordinates {
-                        latitude: gps.latitude,
-                        longitude: gps.longitude,
-                        altitude: gps.altitude,
-                    }),
+                    camera,
+                    location,
                     width: row.get(8)?,
                     height: row.get(9)?,
                     duration_ms: optional_unsigned(row, 10)?,
@@ -504,6 +493,18 @@ fn optional_uuid(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Uuid>> 
 }
 
 /// The parsed metadata of a primary resource; `None` without metadata or when it no longer parses.
+/// The camera and the place that the metadata of a primary resource names.
+pub(crate) fn camera_and_location(metadata: Option<String>) -> (Option<Camera>, Option<Coordinates>) {
+    let Some(parsed) = primary_metadata(metadata) else {
+        return (None, None);
+    };
+    let location =
+        parsed.gps.map(|gps| Coordinates { latitude: gps.latitude, longitude: gps.longitude, altitude: gps.altitude });
+    let camera = Camera { make: parsed.make, model: parsed.model, lens: parsed.lens };
+    let camera = (camera.make.is_some() || camera.model.is_some() || camera.lens.is_some()).then_some(camera);
+    (camera, location)
+}
+
 fn primary_metadata(raw: Option<String>) -> Option<elea_media::Parsed> {
     let raw: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&raw?).ok()?;
     elea_media::parse(&raw).ok()

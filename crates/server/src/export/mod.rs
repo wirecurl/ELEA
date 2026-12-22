@@ -14,7 +14,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use elea_protocol::ResourceRole;
+use elea_protocol::{Camera, Coordinates, ResourceRole};
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::Offset;
@@ -203,10 +203,8 @@ struct Asset {
     archived: bool,
     contributor_username: String,
     contributor_name: String,
-    /// exiftool's JSON object of the primary resource.
-    metadata: Option<String>,
-    camera_make: Option<String>,
-    camera_model: Option<String>,
+    camera: Option<Camera>,
+    location: Option<Coordinates>,
     /// The primary resource first.
     resources: Vec<Resource>,
 }
@@ -232,7 +230,7 @@ struct Resource {
 fn page(conn: &Connection, library: Uuid, after: &str) -> rusqlite::Result<Vec<Asset>> {
     let mut statement = conn.prepare(
         "SELECT a.id, a.kind, a.captured_local, a.captured_nanos, a.captured_offset, a.capture_source, a.caption, \
-           a.favourite, a.archived, u.username, u.name, p.metadata, p.camera_make, p.camera_model, p.id \
+           a.favourite, a.archived, u.username, u.name, p.metadata, p.id \
          FROM assets a JOIN users u ON u.id = a.contributor_id JOIN resources p ON p.id = a.primary_resource_id \
          WHERE a.library_id = ?1 AND a.trashed_at IS NULL AND a.id > ?2 ORDER BY a.id LIMIT ?3",
     )?;
@@ -247,6 +245,7 @@ fn page(conn: &Connection, library: Uuid, after: &str) -> rusqlite::Result<Vec<A
             }
             _ => None,
         };
+        let (camera, location) = db::assets::camera_and_location(row.get(11)?);
         let asset = Asset {
             id: db::uuid(row, 0)?,
             kind: row.get(1)?,
@@ -256,12 +255,11 @@ fn page(conn: &Connection, library: Uuid, after: &str) -> rusqlite::Result<Vec<A
             archived: row.get(8)?,
             contributor_username: row.get(9)?,
             contributor_name: row.get(10)?,
-            metadata: row.get(11)?,
-            camera_make: row.get(12)?,
-            camera_model: row.get(13)?,
+            camera,
+            location,
             resources: Vec::new(),
         };
-        Ok((asset, row.get::<_, String>(14)?))
+        Ok((asset, row.get::<_, String>(12)?))
     })?;
     let mut resources = conn.prepare(
         "SELECT r.id, r.role, r.blob_sha256, b.size, r.original_filename, r.mime_type \
@@ -678,8 +676,8 @@ struct Sidecar<'a> {
     caption: Option<&'a str>,
     favourite: bool,
     archived: bool,
-    location: Option<Location>,
-    camera: Option<Camera>,
+    location: Option<&'a Coordinates>,
+    camera: Option<&'a Camera>,
     contributor: Contributor<'a>,
     resources: Vec<SidecarResource<'a>>,
 }
@@ -691,20 +689,6 @@ struct SidecarCapture<'a> {
     /// The UTC offset, when known.
     offset: Option<String>,
     source: &'a str,
-}
-
-#[derive(Debug, Serialize)]
-struct Location {
-    latitude: f64,
-    longitude: f64,
-    altitude: Option<f64>,
-}
-
-#[derive(Debug, Serialize)]
-struct Camera {
-    make: Option<String>,
-    model: Option<String>,
-    lens: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -732,17 +716,6 @@ fn offset_text(seconds: i32) -> String {
 }
 
 fn sidecar<'a>(asset: &'a Asset, files: &'a [String]) -> Sidecar<'a> {
-    let parsed = asset
-        .metadata
-        .as_deref()
-        .and_then(|metadata| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(metadata).ok())
-        .and_then(|raw| elea_media::parse(&raw).ok());
-    let lens = parsed.as_ref().and_then(|parsed| parsed.lens.clone());
-    let camera = (asset.camera_make.is_some() || asset.camera_model.is_some() || lens.is_some()).then(|| Camera {
-        make: asset.camera_make.clone(),
-        model: asset.camera_model.clone(),
-        lens,
-    });
     Sidecar {
         asset_id: asset.id,
         kind: &asset.kind,
@@ -754,12 +727,8 @@ fn sidecar<'a>(asset: &'a Asset, files: &'a [String]) -> Sidecar<'a> {
         caption: asset.caption.as_deref(),
         favourite: asset.favourite,
         archived: asset.archived,
-        location: parsed.and_then(|parsed| parsed.gps).map(|gps| Location {
-            latitude: gps.latitude,
-            longitude: gps.longitude,
-            altitude: gps.altitude,
-        }),
-        camera,
+        location: asset.location.as_ref(),
+        camera: asset.camera.as_ref(),
         contributor: Contributor { username: &asset.contributor_username, name: &asset.contributor_name },
         resources: asset
             .resources
