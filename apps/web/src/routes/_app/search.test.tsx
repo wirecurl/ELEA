@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { PlaceSummary, SearchQuery } from '@/lib/api/schema.gen'
@@ -102,18 +102,15 @@ describe('search', () => {
     expect(searches(calls)).toEqual([])
   })
 
-  it('narrows a search with filters shown as chips, each removable on its own', async () => {
+  it('narrows a search with filters shown and cleared each on its own', async () => {
     const calls = searchApi()
     const { router, user } = renderApp('/search?q=%22cake%22')
     await tile('a')
 
-    await user.click(screen.getByRole('button', { name: m.search_filters() }))
-    const popover = await screen.findByRole('dialog')
-    await user.click(within(popover).getByRole('switch', { name: m.search_favourites() }))
+    await user.click(screen.getByRole('button', { name: m.search_favourites() }))
     await waitFor(() => expect(router.state.location.search).toEqual({ q: 'cake', favourites: true }))
-    await user.click(within(popover).getByRole('combobox', { name: m.search_kind() }))
-    await user.click(await screen.findByRole('option', { name: m.search_kind_video() }))
-    await user.click(within(popover).getByRole('combobox', { name: m.search_place() }))
+    await user.click(screen.getByRole('button', { name: m.search_kind_video() }))
+    await user.click(screen.getByRole('combobox', { name: m.search_place() }))
     await user.click(await screen.findByRole('option', { name: formatPlace(basel.place) }))
 
     await waitFor(() =>
@@ -136,19 +133,33 @@ describe('search', () => {
         limit: 100,
       }),
     )
-    // Escape in the place field would clear the place first, as comboboxes do.
-    await user.click(screen.getByRole('button', { name: m.search_filters() }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByRole('button', { name: m.search_kind_video() }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole<HTMLInputElement>('combobox', { name: m.search_place() }).value).toBe(
+      formatPlace(basel.place),
+    )
 
-    const remove = (label: string) => screen.getByRole('button', { name: m.search_remove_filter({ filter: label }) })
-    await user.click(remove(m.search_kind_video()))
+    // Pressing the chosen kind again shows photos and videos both.
+    await user.click(screen.getByRole('button', { name: m.search_kind_video() }))
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ q: 'cake', favourites: true, place: basel.place.id }),
     )
-    expect(remove(formatPlace(basel.place))).toBeTruthy()
     await user.click(screen.getByRole('button', { name: m.search_clear_filters() }))
     await waitFor(() => expect(router.state.location.search).toEqual({ q: 'cake' }))
-    expect(screen.queryByRole('button', { name: m.search_remove_filter({ filter: m.search_favourites() }) })).toBeNull()
+    expect(screen.getByRole('button', { name: m.search_favourites() }).getAttribute('aria-pressed')).toBe('false')
+    expect(screen.queryByRole('button', { name: m.search_clear_filters() })).toBeNull()
+  })
+
+  it('sets and removes when the assets were taken', async () => {
+    searchApi()
+    const { router, user } = renderApp('/search?q=%22cake%22&from=%222024-01-05%22')
+    await tile('a')
+
+    const from = m.search_dates_from({ from: formatDay('2024-01-05') })
+    expect(screen.getByRole('button', { name: from })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: m.search_remove_filter({ filter: from }) }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'cake' }))
+    expect(screen.getByRole('button', { name: m.search_dates() })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: m.search_remove_filter({ filter: from }) })).toBeNull()
   })
 
   it('takes a date range and the archive from the address, and drops what it cannot use', async () => {
@@ -170,7 +181,8 @@ describe('search', () => {
     ])
     const range = m.search_dates_range({ from: formatDay('2024-01-05'), to: formatDay('2024-02-29') })
     expect(screen.getByRole('button', { name: m.search_remove_filter({ filter: range }) })).toBeTruthy()
-    expect(screen.getByRole('button', { name: m.search_remove_filter({ filter: m.search_archived() }) })).toBeTruthy()
+    expect(screen.getByRole('button', { name: m.search_archived() }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: m.search_kind_image() }).getAttribute('aria-pressed')).toBe('false')
   })
 
   it('offers both libraries only to members of the shared one, and drops a place when the library changes', async () => {

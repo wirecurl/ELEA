@@ -555,8 +555,8 @@ Choices made when building stage 1, with the reason for each.
   (photos or videos, favourites, archive, place, first and last day) and pages the results; it answers
   `search_disabled` while an admin has turned smart search off, which also stops downloads and indexing,
   `search_not_ready` until the model is in place and `search_unavailable` when it cannot run. Album links never
-  reach it. The web app searches from the header (`/` or Ctrl+K) and shows the results in the grid and viewer with
-  each filter as a removable chip; the desktop app sends its search to the server when signed in to one.
+  reach it. The web app searches from the header (`/` or Ctrl+K) and shows the results in the grid and viewer, with
+  each filter above them as a control of its own; the desktop app sends its search to the server when signed in to one.
 - **Timeline:** months by local capture date, an asset without one by when it arrived. It leaves out the trash,
   the archive and assets still missing their primary resource. A stack shows as its key photo, or its earliest shown
   asset when the key is left out. In the combined view a personal asset is left out while the shared library shows
