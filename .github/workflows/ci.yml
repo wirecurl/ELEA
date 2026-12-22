@@ -42,6 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
         arch: [amd64, arm64]
     steps:
@@ -59,7 +60,8 @@ jobs:
           cache-to: type=gha,mode=max,scope=image-${{ matrix.arch }}
       - name: Start the image and check that it answers
         run: |
-          docker run -d --name elea --platform linux/${{ matrix.arch }} -p 8470:8470 elea:ci
+          docker run -d --name elea --platform linux/${{ matrix.arch }} -p 8470:8470 \
+            -e ELEA_PUBLIC_URL=http://localhost:8470 elea:ci
           for _ in $(seq 1 60); do curl -sf localhost:8470/api/health && break; sleep 2; done
           curl -sf localhost:8470/api/server
           curl -sf -o /dev/null localhost:8470/
