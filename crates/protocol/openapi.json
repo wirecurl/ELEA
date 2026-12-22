@@ -2820,6 +2820,86 @@
         }
       }
     },
+    "/api/sync": {
+      "get": {
+        "tags": [
+          "sync"
+        ],
+        "operationId": "sync",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The `cursor` of the previous page; left out for a first sync.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 1000 rows; 500 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What changed for the user after the cursor, in the order it changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`resync_required`: the cursor cannot go on; sync from the start without one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/timeline": {
       "get": {
         "tags": [
@@ -3715,6 +3795,46 @@
           }
         },
         "additionalProperties": false
+      },
+      "AlbumEntry": {
+        "type": "object",
+        "description": "An asset in one of the user's albums.",
+        "required": [
+          "albumId",
+          "assetId",
+          "addedAt"
+        ],
+        "properties": {
+          "addedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "albumId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AlbumEntryGone": {
+        "type": "object",
+        "required": [
+          "albumId",
+          "assetId"
+        ],
+        "properties": {
+          "albumId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       },
       "AlbumName": {
         "type": "object",
@@ -4840,6 +4960,18 @@
         },
         "additionalProperties": false
       },
+      "Gone": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "description": "The answer of the health check.",
@@ -5395,6 +5527,136 @@
         },
         "additionalProperties": false
       },
+      "Stack": {
+        "type": "object",
+        "description": "Separate exposures shown as one by their key asset.",
+        "required": [
+          "id",
+          "libraryId",
+          "kind",
+          "keyAssetId"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "keyAssetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StackKind"
+          },
+          "libraryId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "StackKind": {
+        "type": "string",
+        "enum": [
+          "burst",
+          "bracket"
+        ]
+      },
+      "SyncAlbum": {
+        "type": "object",
+        "description": "One of the user's albums as sync carries it; its assets come as album entries.",
+        "required": [
+          "id",
+          "name",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "SyncPage": {
+        "type": "object",
+        "description": "Every row the user sees that changed after the cursor, and every row that disappeared for them as a tombstone.\n\nApply the tombstones first, then the rows; a row replaces what the client has under its id. Pages follow the\norder of changes, so a client that applied every page up to `hasMore: false` holds what the server holds. A\nlibrary tombstone removes the library with the assets and stacks the client has in it; an asset tombstone removes\nthe asset with its album entries.",
+        "required": [
+          "users",
+          "libraries",
+          "stacks",
+          "assets",
+          "albums",
+          "albumAssets",
+          "tombstones",
+          "cursor",
+          "hasMore",
+          "trashDays"
+        ],
+        "properties": {
+          "albumAssets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlbumEntry"
+            }
+          },
+          "albums": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncAlbum"
+            }
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetSummary"
+            }
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Pass it as `after` for the next page, or once `hasMore` is false, for the next sync."
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "libraries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Library"
+            }
+          },
+          "stacks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Stack"
+            }
+          },
+          "tombstones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tombstone"
+            }
+          },
+          "trashDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many days assets stay in the trash, for showing when they go.",
+            "minimum": 0
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryMember"
+            },
+            "description": "Every user of the server, by name."
+          }
+        }
+      },
       "TimelineAsset": {
         "type": "object",
         "description": "An asset as the timeline shows it.",
@@ -5517,6 +5779,122 @@
             "minimum": 0
           }
         }
+      },
+      "Tombstone": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Gone",
+                "description": "The user left the library."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "library"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "The user left the library."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Gone",
+                "description": "The asset was deleted, or left a library for one the user does not see."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "asset"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "The asset was deleted, or left a library for one the user does not see."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Gone"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "stack"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Gone"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "album"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AlbumEntryGone",
+                "description": "The asset was taken out of the album."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "albumAsset"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "The asset was taken out of the album."
+          }
+        ],
+        "description": "Something that disappeared for the user."
       },
       "TrashPage": {
         "type": "object",

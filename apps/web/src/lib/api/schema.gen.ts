@@ -548,6 +548,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["sync"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/timeline": {
         parameters: {
             query?: never;
@@ -667,6 +683,21 @@ export interface components {
             /** Format: uuid */
             albumId: string;
             assetIds: string[];
+        };
+        /** @description An asset in one of the user's albums. */
+        AlbumEntry: {
+            /** Format: date-time */
+            addedAt: string;
+            /** Format: uuid */
+            albumId: string;
+            /** Format: uuid */
+            assetId: string;
+        };
+        AlbumEntryGone: {
+            /** Format: uuid */
+            albumId: string;
+            /** Format: uuid */
+            assetId: string;
         };
         AlbumName: {
             /** Format: uuid */
@@ -991,6 +1022,10 @@ export interface components {
             assetIds: string[];
             favourite: boolean;
         };
+        Gone: {
+            /** Format: uuid */
+            id: string;
+        };
         /** @description The answer of the health check. */
         Health: {
             status: string;
@@ -1216,6 +1251,52 @@ export interface components {
             /** @description 1 to 100 characters after trimming. */
             name: string;
         };
+        /** @description Separate exposures shown as one by their key asset. */
+        Stack: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            keyAssetId: string;
+            kind: components["schemas"]["StackKind"];
+            /** Format: uuid */
+            libraryId: string;
+        };
+        /** @enum {string} */
+        StackKind: "burst" | "bracket";
+        /** @description One of the user's albums as sync carries it; its assets come as album entries. */
+        SyncAlbum: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /**
+         * @description Every row the user sees that changed after the cursor, and every row that disappeared for them as a tombstone.
+         *
+         *     Apply the tombstones first, then the rows; a row replaces what the client has under its id. Pages follow the
+         *     order of changes, so a client that applied every page up to `hasMore: false` holds what the server holds. A
+         *     library tombstone removes the library with the assets and stacks the client has in it; an asset tombstone removes
+         *     the asset with its album entries.
+         */
+        SyncPage: {
+            albumAssets: components["schemas"]["AlbumEntry"][];
+            albums: components["schemas"]["SyncAlbum"][];
+            assets: components["schemas"]["AssetSummary"][];
+            /** @description Pass it as `after` for the next page, or once `hasMore` is false, for the next sync. */
+            cursor: string;
+            hasMore: boolean;
+            libraries: components["schemas"]["Library"][];
+            stacks: components["schemas"]["Stack"][];
+            tombstones: components["schemas"]["Tombstone"][];
+            /**
+             * Format: int32
+             * @description How many days assets stay in the trash, for showing when they go.
+             */
+            trashDays: number;
+            /** @description Every user of the server, by name. */
+            users: components["schemas"]["LibraryMember"][];
+        };
         /** @description An asset as the timeline shows it. */
         TimelineAsset: {
             /**
@@ -1263,6 +1344,23 @@ export interface components {
              */
             size: number;
         };
+        /** @description Something that disappeared for the user. */
+        Tombstone: (components["schemas"]["Gone"] & {
+            /** @enum {string} */
+            kind: "library";
+        }) | (components["schemas"]["Gone"] & {
+            /** @enum {string} */
+            kind: "asset";
+        }) | (components["schemas"]["Gone"] & {
+            /** @enum {string} */
+            kind: "stack";
+        }) | (components["schemas"]["Gone"] & {
+            /** @enum {string} */
+            kind: "album";
+        }) | (components["schemas"]["AlbumEntryGone"] & {
+            /** @enum {string} */
+            kind: "albumAsset";
+        });
         /** @description The trash of the user's libraries, most recently trashed first. */
         TrashPage: {
             assets: components["schemas"]["TrashedAsset"][];
@@ -1373,6 +1471,8 @@ export interface components {
 }
 export type Album = components['schemas']['Album'];
 export type AlbumAssets = components['schemas']['AlbumAssets'];
+export type AlbumEntry = components['schemas']['AlbumEntry'];
+export type AlbumEntryGone = components['schemas']['AlbumEntryGone'];
 export type AlbumName = components['schemas']['AlbumName'];
 export type AlbumSelection = components['schemas']['AlbumSelection'];
 export type ArchiveChange = components['schemas']['ArchiveChange'];
@@ -1403,6 +1503,7 @@ export type DevicePlatform = components['schemas']['DevicePlatform'];
 export type DisplayChange = components['schemas']['DisplayChange'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type FavouriteChange = components['schemas']['FavouriteChange'];
+export type Gone = components['schemas']['Gone'];
 export type Health = components['schemas']['Health'];
 export type ImmichImport = components['schemas']['ImmichImport'];
 export type ImmichImportState = components['schemas']['ImmichImportState'];
@@ -1429,10 +1530,15 @@ export type SharedLibraryInvitation = components['schemas']['SharedLibraryInvita
 export type SharedLibraryInvitationCreate = components['schemas']['SharedLibraryInvitationCreate'];
 export type SharedLibraryLeave = components['schemas']['SharedLibraryLeave'];
 export type SharedLibraryName = components['schemas']['SharedLibraryName'];
+export type Stack = components['schemas']['Stack'];
+export type StackKind = components['schemas']['StackKind'];
+export type SyncAlbum = components['schemas']['SyncAlbum'];
+export type SyncPage = components['schemas']['SyncPage'];
 export type TimelineAsset = components['schemas']['TimelineAsset'];
 export type TimelineBucket = components['schemas']['TimelineBucket'];
 export type TimelineScope = components['schemas']['TimelineScope'];
 export type TimelineStack = components['schemas']['TimelineStack'];
+export type Tombstone = components['schemas']['Tombstone'];
 export type TrashPage = components['schemas']['TrashPage'];
 export type TrashedAsset = components['schemas']['TrashedAsset'];
 export type UploadCheck = components['schemas']['UploadCheck'];
@@ -3628,6 +3734,58 @@ export interface operations {
             };
             /** @description The database failed */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    sync: {
+        parameters: {
+            query?: {
+                /** @description The `cursor` of the previous page; left out for a first sync. */
+                after?: string;
+                /** @description 1 to 1000 rows; 500 when left out. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What changed for the user after the cursor, in the order it changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncPage"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `resync_required`: the cursor cannot go on; sync from the start without one */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -70,6 +70,7 @@ const messages = new Map<string, () => string>([
   ['invalid_album_name', m.error_invalid_album_name],
   ['album_not_found', m.error_album_not_found],
   ['album_exists', m.error_album_exists],
+  ['resync_required', m.error_resync_required],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

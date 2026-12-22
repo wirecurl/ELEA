@@ -439,7 +439,7 @@ pub(crate) mod tests {
         assert_eq!(invitations(&app, &cleo).await, json!([]), "others see nothing");
     }
 
-    async fn leave(app: &TestApp, session: &Session, keep: &str) -> TestResponse {
+    pub(crate) async fn leave(app: &TestApp, session: &Session, keep: &str) -> TestResponse {
         let body = json!({ "keep": keep });
         app.send(request(Method::POST, "/api/libraries/shared/leave").session(session).json(&body)).await
     }

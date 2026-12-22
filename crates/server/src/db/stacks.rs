@@ -20,7 +20,7 @@ pub fn restack_burst(conn: &Connection, library: Uuid, burst_id: &str, now: i64)
         )
         .optional()?;
     let &[first, _, ..] = members.as_slice() else {
-        return dissolve(conn, stack);
+        return dissolve(conn, stack, now);
     };
     let id = if let Some((id, key)) = stack {
         if !members.contains(&key) {
@@ -57,7 +57,7 @@ pub fn restack_burst(conn: &Connection, library: Uuid, burst_id: &str, now: i64)
     Ok(())
 }
 
-fn dissolve(conn: &Connection, stack: Option<(Uuid, Uuid)>) -> rusqlite::Result<()> {
+fn dissolve(conn: &Connection, stack: Option<(Uuid, Uuid)>, now: i64) -> rusqlite::Result<()> {
     let Some((id, _)) = stack else {
         return Ok(());
     };
@@ -69,6 +69,11 @@ fn dissolve(conn: &Connection, stack: Option<(Uuid, Uuid)>) -> rusqlite::Result<
             (next_seq(conn)?, asset.to_string()),
         )?;
     }
+    conn.execute(
+        "INSERT INTO stack_deletions (stack_id, library_id, seq, created_at) \
+         SELECT id, library_id, ?2, ?3 FROM stacks WHERE id = ?1",
+        (id.to_string(), next_seq(conn)?, now),
+    )?;
     conn.execute("DELETE FROM stacks WHERE id = ?1", [id.to_string()])?;
     Ok(())
 }

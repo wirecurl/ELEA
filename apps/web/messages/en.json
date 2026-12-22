@@ -76,6 +76,7 @@
   "error_invalid_album_name": "Enter a name of at most 100 characters.",
   "error_album_not_found": "This album no longer exists. Reload the page.",
   "error_album_exists": "The album could not be created. Try again.",
+  "error_resync_required": "This device has been away too long to catch up. It will load the library again.",
   "not_found_title": "This page doesn't exist.",
   "not_found_home": "Go to your photos",
   "preferences_label": "Appearance and language",

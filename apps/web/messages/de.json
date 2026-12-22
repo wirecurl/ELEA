@@ -76,6 +76,7 @@
   "error_invalid_album_name": "Gib einen Namen mit höchstens 100 Zeichen ein.",
   "error_album_not_found": "Dieses Album gibt es nicht mehr. Lade die Seite neu.",
   "error_album_exists": "Das Album ließ sich nicht anlegen. Versuche es noch einmal.",
+  "error_resync_required": "Dieses Gerät war zu lange offline, um aufzuholen. Es lädt die Mediathek neu.",
   "not_found_title": "Diese Seite gibt es nicht.",
   "not_found_home": "Zu deinen Fotos",
   "preferences_label": "Darstellung und Sprache",

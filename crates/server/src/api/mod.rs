@@ -28,6 +28,7 @@ mod log;
 mod me;
 mod server;
 mod session;
+mod sync;
 mod timeline;
 mod trash;
 mod uploads;
@@ -117,6 +118,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(trash::list))
         .routes(routes!(albums::list))
         .routes(routes!(albums::assets))
+        .routes(routes!(sync::page))
 }
 
 /// The OpenAPI document of the API.

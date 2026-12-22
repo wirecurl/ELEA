@@ -941,6 +941,109 @@ pub struct CommandResult {
     pub applied_at: OffsetDateTime,
 }
 
+/// Where a sync continues.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct SyncQuery {
+    /// The `cursor` of the previous page; left out for a first sync.
+    #[serde(default)]
+    pub after: Option<String>,
+    /// 1 to 1000 rows; 500 when left out.
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+/// Every row the user sees that changed after the cursor, and every row that disappeared for them as a tombstone.
+///
+/// Apply the tombstones first, then the rows; a row replaces what the client has under its id. Pages follow the
+/// order of changes, so a client that applied every page up to `hasMore: false` holds what the server holds. A
+/// library tombstone removes the library with the assets and stacks the client has in it; an asset tombstone removes
+/// the asset with its album entries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncPage {
+    /// Every user of the server, by name.
+    pub users: Vec<LibraryMember>,
+    pub libraries: Vec<Library>,
+    pub stacks: Vec<Stack>,
+    pub assets: Vec<AssetSummary>,
+    pub albums: Vec<SyncAlbum>,
+    pub album_assets: Vec<AlbumEntry>,
+    pub tombstones: Vec<Tombstone>,
+    /// Pass it as `after` for the next page, or once `hasMore` is false, for the next sync.
+    pub cursor: String,
+    pub has_more: bool,
+    /// How many days assets stay in the trash, for showing when they go.
+    pub trash_days: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum StackKind {
+    /// Taken in one burst; stacked by the camera's burst id.
+    Burst,
+    /// An exposure bracket.
+    Bracket,
+}
+
+/// Separate exposures shown as one by their key asset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Stack {
+    pub id: Uuid,
+    pub library_id: Uuid,
+    pub kind: StackKind,
+    pub key_asset_id: Uuid,
+}
+
+/// One of the user's albums as sync carries it; its assets come as album entries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncAlbum {
+    pub id: Uuid,
+    pub name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+/// An asset in one of the user's albums.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumEntry {
+    pub album_id: Uuid,
+    pub asset_id: Uuid,
+    #[serde(with = "time::serde::rfc3339")]
+    pub added_at: OffsetDateTime,
+}
+
+/// Something that disappeared for the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Tombstone {
+    /// The user left the library.
+    Library(Gone),
+    /// The asset was deleted, or left a library for one the user does not see.
+    Asset(Gone),
+    Stack(Gone),
+    Album(Gone),
+    /// The asset was taken out of the album.
+    AlbumAsset(AlbumEntryGone),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Gone {
+    pub id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumEntryGone {
+    pub album_id: Uuid,
+    pub asset_id: Uuid,
+}
+
 /// A wall-clock time without offset in ISO 8601 with nanoseconds, strictly: an offset is an error, not ignored.
 mod local_date_time {
     use serde::de::Error as _;

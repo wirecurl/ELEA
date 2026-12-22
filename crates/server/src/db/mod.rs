@@ -21,6 +21,7 @@ pub mod rules;
 pub mod sessions;
 pub mod settings;
 pub mod stacks;
+pub mod sync;
 pub mod timeline;
 pub mod trash;
 pub mod uploads;

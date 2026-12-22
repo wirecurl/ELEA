@@ -244,6 +244,7 @@ mod tests {
         trash_since(&app, &anna, burst[1], 31 * DAY).await;
         purge(app.state()).await.expect("purge");
         assert_eq!(app.query_i64("SELECT count(*) FROM stacks", []).await, 0, "one photo is no stack");
+        assert_eq!(app.query_i64("SELECT count(*) FROM stack_deletions", []).await, 1);
     }
 
     #[tokio::test]
