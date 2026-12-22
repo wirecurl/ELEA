@@ -841,6 +841,15 @@ pub enum Command {
     /// Delete assets in the trash for good, with their files unless another asset shares them. In the shared
     /// library only the contributor may.
     DeletePermanently(AssetSelection),
+    /// Create an album of the user's under an id the client made (a UUIDv7).
+    CreateAlbum(AlbumName),
+    RenameAlbum(AlbumName),
+    /// Delete one of the user's albums; its assets stay where they are.
+    DeleteAlbum(AlbumSelection),
+    /// Add assets the user sees to one of their albums; those in it already stay as they are.
+    AddToAlbum(AlbumAssets),
+    /// Take assets out of one of the user's albums; those not in it are ignored.
+    RemoveFromAlbum(AlbumAssets),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -878,6 +887,49 @@ pub struct DisplayChange {
     /// To show the RAW, every asset must have one.
     pub asset_ids: Vec<Uuid>,
     pub display: AssetDisplay,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AlbumName {
+    pub album_id: Uuid,
+    /// 1 to 100 characters after trimming.
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AlbumSelection {
+    pub album_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AlbumAssets {
+    pub album_id: Uuid,
+    pub asset_ids: Vec<Uuid>,
+}
+
+/// One of the user's albums. Assets in the trash and assets the user no longer sees are left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Album {
+    pub id: Uuid,
+    pub name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    pub asset_count: u32,
+    /// The asset added last, to show for the album.
+    pub cover_asset_id: Option<Uuid>,
+}
+
+/// A part of a list of assets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetPage {
+    pub assets: Vec<AssetSummary>,
+    /// More follow after this page.
+    pub has_more: bool,
 }
 
 /// An applied command. A retry of the command gets the same answer.

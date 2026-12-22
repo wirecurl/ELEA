@@ -961,6 +961,139 @@
         ]
       }
     },
+    "/api/albums": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "list_albums",
+        "responses": {
+          "200": {
+            "description": "The user's albums, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Album"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/albums/{id}/assets": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "list_album_assets",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "One of the user's albums",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many items to skip; none when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 500; 100 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The album's assets by capture time, oldest first, without those in the trash",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`album_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/assets/move": {
       "post": {
         "tags": [
@@ -1552,7 +1685,7 @@
             }
           },
           "400": {
-            "description": "`invalid_request` or `invalid_caption`; nothing changed",
+            "description": "`invalid_request`, `invalid_caption` or `invalid_album_name`; nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1582,7 +1715,7 @@
             }
           },
           "404": {
-            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; nothing changed",
+            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1592,7 +1725,7 @@
             }
           },
           "409": {
-            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show. Nothing changed",
+            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3526,6 +3659,94 @@
   },
   "components": {
     "schemas": {
+      "Album": {
+        "type": "object",
+        "description": "One of the user's albums. Assets in the trash and assets the user no longer sees are left out.",
+        "required": [
+          "id",
+          "name",
+          "createdAt",
+          "assetCount"
+        ],
+        "properties": {
+          "assetCount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "coverAssetId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The asset added last, to show for the album."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "AlbumAssets": {
+        "type": "object",
+        "required": [
+          "albumId",
+          "assetIds"
+        ],
+        "properties": {
+          "albumId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlbumName": {
+        "type": "object",
+        "required": [
+          "albumId",
+          "name"
+        ],
+        "properties": {
+          "albumId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "1 to 100 characters after trimming."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlbumSelection": {
+        "type": "object",
+        "required": [
+          "albumId"
+        ],
+        "properties": {
+          "albumId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "ArchiveChange": {
         "type": "object",
         "required": [
@@ -3762,6 +3983,26 @@
           }
         },
         "additionalProperties": false
+      },
+      "AssetPage": {
+        "type": "object",
+        "description": "A part of a list of assets.",
+        "required": [
+          "assets",
+          "hasMore"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetSummary"
+            }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "More follow after this page."
+          }
+        }
       },
       "AssetResource": {
         "type": "object",
@@ -4223,6 +4464,119 @@
               }
             ],
             "description": "Delete assets in the trash for good, with their files unless another asset shares them. In the shared\nlibrary only the contributor may."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AlbumName",
+                "description": "Create an album of the user's under an id the client made (a UUIDv7)."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "createAlbum"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Create an album of the user's under an id the client made (a UUIDv7)."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AlbumName"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "renameAlbum"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AlbumSelection",
+                "description": "Delete one of the user's albums; its assets stay where they are."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "deleteAlbum"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Delete one of the user's albums; its assets stay where they are."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AlbumAssets",
+                "description": "Add assets the user sees to one of their albums; those in it already stay as they are."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "addToAlbum"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Add assets the user sees to one of their albums; those in it already stay as they are."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AlbumAssets",
+                "description": "Take assets out of one of the user's albums; those not in it are ignored."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "removeFromAlbum"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Take assets out of one of the user's albums; those not in it are ignored."
           }
         ],
         "description": "What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all\nof them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:\na deletion wins over an edit made at the same time."

@@ -67,6 +67,9 @@ const messages = new Map<string, () => string>([
   ['no_raw', m.error_no_raw],
   ['delete_forbidden', m.error_delete_forbidden],
   ['asset_not_trashed', m.error_asset_not_trashed],
+  ['invalid_album_name', m.error_invalid_album_name],
+  ['album_not_found', m.error_album_not_found],
+  ['album_exists', m.error_album_exists],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

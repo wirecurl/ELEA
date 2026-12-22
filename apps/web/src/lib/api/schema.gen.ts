@@ -132,6 +132,38 @@ export interface paths {
         patch: operations["update_user"];
         trace?: never;
     };
+    "/api/albums": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_albums"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/albums/{id}/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_album_assets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/move": {
         parameters: {
             query?: never;
@@ -616,6 +648,36 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description One of the user's albums. Assets in the trash and assets the user no longer sees are left out. */
+        Album: {
+            /** Format: int32 */
+            assetCount: number;
+            /**
+             * Format: uuid
+             * @description The asset added last, to show for the album.
+             */
+            coverAssetId?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        AlbumAssets: {
+            /** Format: uuid */
+            albumId: string;
+            assetIds: string[];
+        };
+        AlbumName: {
+            /** Format: uuid */
+            albumId: string;
+            /** @description 1 to 100 characters after trimming. */
+            name: string;
+        };
+        AlbumSelection: {
+            /** Format: uuid */
+            albumId: string;
+        };
         ArchiveChange: {
             archived: boolean;
             assetIds: string[];
@@ -688,6 +750,12 @@ export interface components {
             assetIds: string[];
             /** @description The user's personal library or the shared library. */
             target: components["schemas"]["LibraryKind"];
+        };
+        /** @description A part of a list of assets. */
+        AssetPage: {
+            assets: components["schemas"]["AssetSummary"][];
+            /** @description More follow after this page. */
+            hasMore: boolean;
         };
         /** @description One of the files behind an asset. */
         AssetResource: {
@@ -810,6 +878,21 @@ export interface components {
         }) | (components["schemas"]["AssetSelection"] & {
             /** @enum {string} */
             type: "deletePermanently";
+        }) | (components["schemas"]["AlbumName"] & {
+            /** @enum {string} */
+            type: "createAlbum";
+        }) | (components["schemas"]["AlbumName"] & {
+            /** @enum {string} */
+            type: "renameAlbum";
+        }) | (components["schemas"]["AlbumSelection"] & {
+            /** @enum {string} */
+            type: "deleteAlbum";
+        }) | (components["schemas"]["AlbumAssets"] & {
+            /** @enum {string} */
+            type: "addToAlbum";
+        }) | (components["schemas"]["AlbumAssets"] & {
+            /** @enum {string} */
+            type: "removeFromAlbum";
         });
         /**
          * @description A change a client asks for, under an id the client made (a UUIDv7) so that a retry is safe. Sent again with the
@@ -1288,6 +1371,10 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type Album = components['schemas']['Album'];
+export type AlbumAssets = components['schemas']['AlbumAssets'];
+export type AlbumName = components['schemas']['AlbumName'];
+export type AlbumSelection = components['schemas']['AlbumSelection'];
 export type ArchiveChange = components['schemas']['ArchiveChange'];
 export type Asset = components['schemas']['Asset'];
 export type AssetDisplay = components['schemas']['AssetDisplay'];
@@ -1295,6 +1382,7 @@ export type AssetKey = components['schemas']['AssetKey'];
 export type AssetKeyKind = components['schemas']['AssetKeyKind'];
 export type AssetKind = components['schemas']['AssetKind'];
 export type AssetMove = components['schemas']['AssetMove'];
+export type AssetPage = components['schemas']['AssetPage'];
 export type AssetResource = components['schemas']['AssetResource'];
 export type AssetSelection = components['schemas']['AssetSelection'];
 export type AssetSummary = components['schemas']['AssetSummary'];
@@ -2085,6 +2173,90 @@ export interface operations {
             };
         };
     };
+    list_albums: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user's albums, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Album"][];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_album_assets: {
+        parameters: {
+            query?: {
+                /** @description How many items to skip; none when left out. */
+                offset?: number;
+                /** @description 1 to 500; 100 when left out. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description One of the user's albums */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The album's assets by capture time, oldest first, without those in the trash */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetPage"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `album_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     move_assets: {
         parameters: {
             query?: never;
@@ -2573,7 +2745,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommandResult"];
                 };
             };
-            /** @description `invalid_request` or `invalid_caption`; nothing changed */
+            /** @description `invalid_request`, `invalid_caption` or `invalid_album_name`; nothing changed */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2600,7 +2772,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; nothing changed */
+            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's. Nothing changed */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2609,7 +2781,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show. Nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;

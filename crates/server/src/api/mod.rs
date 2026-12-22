@@ -17,6 +17,7 @@ use crate::error::Error;
 use crate::state::AppState;
 
 mod admin;
+mod albums;
 mod assets;
 mod commands;
 mod contribution_rules;
@@ -114,6 +115,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(uploads::check::check))
         .routes(routes!(commands::apply))
         .routes(routes!(trash::list))
+        .routes(routes!(albums::list))
+        .routes(routes!(albums::assets))
 }
 
 /// The OpenAPI document of the API.

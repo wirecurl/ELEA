@@ -5,20 +5,20 @@ use std::collections::HashSet;
 use axum::extract::State;
 use axum::http::StatusCode;
 use elea_protocol::{
-    ArchiveChange, AssetDisplay, AssetSelection, CaptionChange, Command, CommandRequest, CommandResult, DisplayChange,
-    ErrorBody, FavouriteChange,
+    AlbumAssets, AlbumName, AlbumSelection, ArchiveChange, AssetDisplay, AssetSelection, CaptionChange, Command,
+    CommandRequest, CommandResult, DisplayChange, ErrorBody, FavouriteChange,
 };
 use rusqlite::Transaction;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::auth::Auth;
-use crate::db;
 use crate::error::Error;
 use crate::extract::Json;
 use crate::jobs::{self, Derive, Job, Priority};
 use crate::state::AppState;
 use crate::storage::Sha256;
+use crate::{db, validate};
 
 /// The most assets one command names.
 const MAX_ASSETS: usize = 1000;
@@ -34,11 +34,11 @@ const MAX_CAPTION: usize = 2000;
     request_body = CommandRequest,
     responses(
         (status = OK, description = "The command is applied, by this request or an earlier one with the same id", body = CommandResult),
-        (status = BAD_REQUEST, description = "`invalid_request` or `invalid_caption`; nothing changed", body = ErrorBody),
+        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption` or `invalid_album_name`; nothing changed", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
-        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; nothing changed", body = ErrorBody),
-        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show. Nothing changed", body = ErrorBody),
+        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's. Nothing changed", body = ErrorBody),
+        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id. Nothing changed", body = ErrorBody),
     )
 )]
 pub(super) async fn apply(
@@ -87,6 +87,11 @@ fn kind(command: &Command) -> &'static str {
         Command::Trash(_) => "trash",
         Command::Restore(_) => "restore",
         Command::DeletePermanently(_) => "deletePermanently",
+        Command::CreateAlbum(_) => "createAlbum",
+        Command::RenameAlbum(_) => "renameAlbum",
+        Command::DeleteAlbum(_) => "deleteAlbum",
+        Command::AddToAlbum(_) => "addToAlbum",
+        Command::RemoveFromAlbum(_) => "removeFromAlbum",
     }
 }
 
@@ -113,6 +118,22 @@ fn normalize(command: Command) -> Result<Command, Error> {
         }
         Command::DeletePermanently(AssetSelection { asset_ids }) => {
             Command::DeletePermanently(AssetSelection { asset_ids: asset_ids_of(asset_ids)? })
+        }
+        Command::CreateAlbum(AlbumName { album_id, name }) => {
+            if album_id.get_version_num() != 7 {
+                return Err(Error::invalid_request("an album id is a UUIDv7"));
+            }
+            Command::CreateAlbum(AlbumName { album_id, name: validate::display_name(&name, "invalid_album_name")? })
+        }
+        Command::RenameAlbum(AlbumName { album_id, name }) => {
+            Command::RenameAlbum(AlbumName { album_id, name: validate::display_name(&name, "invalid_album_name")? })
+        }
+        Command::DeleteAlbum(selection) => Command::DeleteAlbum(selection),
+        Command::AddToAlbum(AlbumAssets { album_id, asset_ids }) => {
+            Command::AddToAlbum(AlbumAssets { album_id, asset_ids: asset_ids_of(asset_ids)? })
+        }
+        Command::RemoveFromAlbum(AlbumAssets { album_id, asset_ids }) => {
+            Command::RemoveFromAlbum(AlbumAssets { album_id, asset_ids: asset_ids_of(asset_ids)? })
         }
     })
 }
@@ -187,6 +208,24 @@ fn execute(tx: &Transaction<'_>, user: Uuid, command: &Command, now: i64) -> Res
             db::trash::delete_permanently(tx, user, asset_ids, now)?;
             jobs::enqueue(tx, &Job::RemoveFiles, Priority::Backlog)?;
             return Ok(true);
+        }
+        Command::CreateAlbum(AlbumName { album_id, name }) => db::albums::create(tx, user, *album_id, name, now)?,
+        Command::RenameAlbum(AlbumName { album_id, name }) => {
+            db::albums::check_owned(tx, user, *album_id)?;
+            db::albums::rename(tx, *album_id, name)?;
+        }
+        Command::DeleteAlbum(AlbumSelection { album_id }) => {
+            db::albums::check_owned(tx, user, *album_id)?;
+            db::albums::delete(tx, user, *album_id, now)?;
+        }
+        Command::AddToAlbum(AlbumAssets { album_id, asset_ids }) => {
+            db::albums::check_owned(tx, user, *album_id)?;
+            db::assets::check_editable(tx, user, asset_ids)?;
+            db::albums::add(tx, *album_id, asset_ids, now)?;
+        }
+        Command::RemoveFromAlbum(AlbumAssets { album_id, asset_ids }) => {
+            db::albums::check_owned(tx, user, *album_id)?;
+            db::albums::remove(tx, user, *album_id, asset_ids, now)?;
         }
     }
     Ok(false)
