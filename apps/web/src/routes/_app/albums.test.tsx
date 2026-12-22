@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Album } from '@/lib/api/schema.gen'
+import { ASSETS_TYPE } from '@/lib/asset-drag'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
@@ -183,6 +184,23 @@ describe('an album', () => {
 
     expect(await screen.findByText(m.album_removed({ count: 1, shown: '1' }))).toBeTruthy()
     expect(commandsIn(calls)).toEqual([{ type: 'removeFromAlbum', albumId: summer.id, assetIds: ['c'] }])
+  })
+
+  it('lets a tile be dragged onto another album', async () => {
+    const calls = albumsApi()
+    renderApp(`/albums/${summer.id}`)
+    const tile = await waitFor(() => document.querySelector<HTMLElement>('[data-asset-id="b"]') ?? Promise.reject())
+    const transfer = new DataTransfer()
+
+    fireEvent.pointerDown(tile, { pointerType: 'mouse' })
+    fireEvent.dragStart(tile, { dataTransfer: transfer })
+    const other = await screen.findByRole('link', { name: empty.name })
+    fireEvent.dragEnter(other, { dataTransfer: transfer })
+    fireEvent.drop(other, { dataTransfer: transfer })
+
+    expect(await screen.findByText(m.album_added({ count: 1, shown: '1', album: empty.name }))).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([{ type: 'addToAlbum', albumId: empty.id, assetIds: ['b'] }])
+    expect(transfer.getData(ASSETS_TYPE)).toBe('["b"]')
   })
 
   it('opens an asset in a viewer that steps through the album in its order', async () => {

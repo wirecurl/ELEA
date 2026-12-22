@@ -80,7 +80,6 @@ export const GridBlock = memo(function GridBlock({
         data-asset-id={asset.id}
         tabIndex={index === tabbable ? 0 : -1}
         aria-label={assetLabel(asset, selected, undefined)}
-        draggable={false}
         className={cn(
           'absolute overflow-hidden bg-muted bg-cover bg-center outline-none focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
           pickable ? 'inset-0' : 'origin-top-left',

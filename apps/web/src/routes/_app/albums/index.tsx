@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { cn } from 'cn'
 import { PlusIcon, SquareLibraryIcon } from 'lucide-react'
 import { useState } from 'react'
 
 import { AlbumContextMenu } from '@/components/albums/album-context-menu'
 import { AlbumMenu } from '@/components/albums/album-menu'
 import { useAlbumActions } from '@/components/albums/use-album-actions'
+import { useAlbumDrop } from '@/components/albums/use-album-drop'
 import { NameDialog } from '@/components/name-dialog'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
@@ -86,15 +88,21 @@ function Albums() {
 
 function AlbumCard({ album }: { album: Album }) {
   const actions = useAlbumActions(album)
+  const drop = useAlbumDrop(album)
   return (
     <>
-      <AlbumContextMenu album={album} actions={actions} render={<li className="group relative" />}>
+      <AlbumContextMenu album={album} actions={actions} render={<li className="group relative" {...drop.handlers} />}>
         <Link
           to="/albums/$albumId"
           params={{ albumId: album.id }}
           className="flex flex-col gap-2 rounded-2xl outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
-          <span className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl bg-muted">
+          <span
+            className={cn(
+              'flex aspect-square items-center justify-center overflow-hidden rounded-2xl bg-muted',
+              drop.over && 'ring-3 ring-primary ring-offset-2 ring-offset-background',
+            )}
+          >
             {album.coverAssetId ? (
               <img
                 src={thumbnailUrl(album.coverAssetId)}

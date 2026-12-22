@@ -18,6 +18,7 @@ import { createPortal } from 'react-dom'
 
 import { useHeaderSlots } from '@/components/header-slots'
 import { TileContextMenu } from '@/components/grid/tile-context-menu'
+import { useTileDrag } from '@/components/grid/use-tile-drag'
 import { AssetMenu } from '@/components/selection/asset-menu'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
@@ -505,7 +506,9 @@ export function TimelineGrid({
     const [a, b] = [...touches.current.values()]
     return a && b ? { distance: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : undefined
   }
+  const drag = useTileDrag({ assetOf: (element) => tileOf(element)?.id, picked })
   const onPointerDown = (event: PointerEvent) => {
+    drag.onPointerDown(event)
     if (event.pointerType !== 'touch') return
     touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
     pinch.current = spread()?.distance
@@ -678,6 +681,7 @@ export function TimelineGrid({
           if (tile) setFocusIndex(tile.index)
         }}
         onPointerDown={onPointerDown}
+        onDragStart={drag.onDragStart}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
         onPointerCancel={onPointerEnd}

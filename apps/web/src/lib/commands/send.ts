@@ -2,6 +2,18 @@ import { isTransient, request } from '@/lib/api/client'
 import type { Command, CommandResult } from '@/lib/api/schema.gen'
 import { uuidv7 } from '@/lib/uuid'
 
+/** The most assets one command names, as the server takes them. */
+export const MAX_COMMAND_ASSETS = 1000
+
+/** Splits ids into runs that one command each can take. */
+export function inBatches(ids: readonly string[]): string[][] {
+  const batches: string[][] = []
+  for (let start = 0; start < ids.length; start += MAX_COMMAND_ASSETS) {
+    batches.push(ids.slice(start, start + MAX_COMMAND_ASSETS))
+  }
+  return batches
+}
+
 /** A command that got no answer is sent again after these delays. */
 const RETRY_DELAYS_MS = [1_000, 3_000, 9_000]
 

@@ -118,6 +118,7 @@ function Results({ search, reveal }: { search: SearchOf; reveal?: RevealRequest 
         selectionBar={(ids, clear) => (
           <GridSelectionBar assets={actionAssets(ids)} stacks={timelineOfSearch(search)} onClear={clear} />
         )}
+        draggable
         menu={(target, clear) => (
           <AssetMenu
             target={target}

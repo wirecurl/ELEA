@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Album } from '@/lib/api/schema.gen'
+import { ASSETS_TYPE } from '@/lib/asset-drag'
 import { m } from '@/paraglide/messages'
 import { applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
@@ -146,5 +147,77 @@ describe('the context menu of a tile', () => {
     expect(fireEvent.contextMenu(heading)).toBe(true)
     expect(fireEvent.contextMenu(tile('a'))).toBe(false)
     expect(await menu()).toBeTruthy()
+  })
+})
+
+describe('dragging tiles onto an album', () => {
+  const dragged = (target: Element) => {
+    const transfer = new DataTransfer()
+    fireEvent.pointerDown(target, { pointerType: 'mouse' })
+    fireEvent.dragStart(target, { dataTransfer: transfer })
+    return transfer
+  }
+  const sidebarAlbum = () => screen.findByRole('link', { name: lake.name })
+
+  it('adds the selection when a selected tile is dropped on an album, in one command', async () => {
+    const calls = gridApi()
+    const { user } = await ready()
+    await user.click(circle('a'))
+    await user.click(circle('c'))
+
+    const transfer = dragged(tile('c'))
+    expect(JSON.parse(transfer.getData(ASSETS_TYPE))).toEqual(['a', 'c'])
+    const album = await sidebarAlbum()
+    fireEvent.dragEnter(album, { dataTransfer: transfer })
+    expect(album.classList).toContain('ring-2')
+    fireEvent.dragOver(album, { dataTransfer: transfer })
+    fireEvent.drop(album, { dataTransfer: transfer })
+
+    expect(await screen.findByText(m.album_added({ count: 2, shown: '2', album: lake.name }))).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([{ type: 'addToAlbum', albumId: lake.id, assetIds: ['a', 'c'] }])
+    expect(album.classList).not.toContain('ring-2')
+    expect(within(await bar()).getByText(m.selection_count({ shown: '2' }))).toBeTruthy()
+  })
+
+  it('carries an unselected tile alone', async () => {
+    gridApi()
+    const { user } = await ready()
+    await user.click(circle('a'))
+
+    expect(JSON.parse(dragged(tile('b')).getData(ASSETS_TYPE))).toEqual(['b'])
+  })
+
+  it('never starts from a touch, which scrolls instead', async () => {
+    gridApi()
+    await ready()
+
+    fireEvent.pointerDown(tile('a'), { pointerType: 'touch' })
+    expect(fireEvent.dragStart(tile('a'), { dataTransfer: new DataTransfer() })).toBe(false)
+  })
+
+  it('ignores a drop whose ids are malformed', async () => {
+    const calls = gridApi()
+    await ready()
+    const transfer = new DataTransfer()
+    transfer.setData(ASSETS_TYPE, '{"not":"a list"}')
+
+    fireEvent.drop(await sidebarAlbum(), { dataTransfer: transfer })
+
+    expect(commandsIn(calls)).toEqual([])
+  })
+
+  it('keeps clicks on tiles picking and opening after a drag', async () => {
+    gridApi()
+    const { router, user } = await ready()
+    fireEvent.dragEnd(tile('a'), { dataTransfer: dragged(tile('a')) })
+
+    await user.click(circle('a'))
+    await user.keyboard('{Shift>}')
+    await user.click(tile('c'))
+    await user.keyboard('{/Shift}')
+    expect(within(await bar()).getByText(m.selection_count({ shown: '3' }))).toBeTruthy()
+    await user.keyboard('{Escape}')
+    await user.click(tile('b'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/b'))
   })
 })

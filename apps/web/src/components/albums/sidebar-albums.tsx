@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useMatchRoute, useNavigate } from '@tanstack/react-router'
+import { cn } from 'cn'
 import { ChevronRightIcon, RotateCwIcon, SquareLibraryIcon } from 'lucide-react'
 import { useState } from 'react'
 
 import { AlbumContextMenu } from '@/components/albums/album-context-menu'
 import { useAlbumActions } from '@/components/albums/use-album-actions'
+import { useAlbumDrop } from '@/components/albums/use-album-drop'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
   SidebarGroup,
@@ -100,12 +102,13 @@ function AlbumItem({ album, onNavigate }: { album: Album; onNavigate: () => void
   const actions = useAlbumActions(album, () => {
     if (open) void navigate({ to: '/albums' })
   })
+  const drop = useAlbumDrop(album)
   return (
     <>
-      <AlbumContextMenu album={album} actions={actions} render={<SidebarMenuItem />}>
+      <AlbumContextMenu album={album} actions={actions} render={<SidebarMenuItem {...drop.handlers} />}>
         <SidebarMenuButton
           isActive={open}
-          className="px-2"
+          className={cn('px-2', drop.over && 'bg-sidebar-accent ring-2 ring-sidebar-ring')}
           render={<Link to="/albums/$albumId" params={{ albumId: album.id }} onClick={onNavigate} />}
         >
           {album.coverAssetId ? (

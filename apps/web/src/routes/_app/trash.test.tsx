@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { TrashedAsset } from '@/lib/api/schema.gen'
+import { ASSETS_TYPE } from '@/lib/asset-drag'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
@@ -110,6 +111,17 @@ describe('trash', () => {
 
     expect(await screen.findByText(m.error_delete_forbidden())).toBeTruthy()
     expect(screen.getByRole('alertdialog')).toBeTruthy()
+  })
+
+  it('lets no tile be dragged onto an album', async () => {
+    trashApi([mine])
+    renderApp('/trash')
+    const transfer = new DataTransfer()
+
+    fireEvent.pointerDown(await tile('mine'), { pointerType: 'mouse' })
+    fireEvent.dragStart(await tile('mine'), { dataTransfer: transfer })
+
+    expect(transfer.types).not.toContain(ASSETS_TYPE)
   })
 
   describe('the context menu of a tile', () => {

@@ -172,6 +172,7 @@ function AlbumGrid({
           <ActionButton label={m.album_remove()} icon={ImageMinusIcon} onClick={() => remove(ids, clear)} />
         </GridSelectionBar>
       )}
+      draggable
       menu={(target, clear) => (
         <AssetMenu
           target={target}

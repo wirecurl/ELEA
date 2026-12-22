@@ -4,7 +4,7 @@ import { ApiError, NETWORK_ERROR } from '@/lib/api/client'
 import type { Command } from '@/lib/api/schema.gen'
 import { apiError, applied, commandOf, mockApi } from '@/test/api'
 
-import { sendCommand } from './send'
+import { inBatches, MAX_COMMAND_ASSETS, sendCommand } from './send'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -67,5 +67,21 @@ describe('sendCommand', () => {
     expect(error).toBeInstanceOf(ApiError)
     expect(error).toMatchObject({ status: 409, code: 'command_conflict' })
     expect(calls).toHaveLength(1)
+  })
+})
+
+describe('inBatches', () => {
+  it('splits ids into runs that one command each takes, in their order', () => {
+    const ids = Array.from({ length: MAX_COMMAND_ASSETS * 2 + 1 }, (_, index) => `id-${index}`)
+
+    const batches = inBatches(ids)
+
+    expect(batches.map((batch) => batch.length)).toEqual([MAX_COMMAND_ASSETS, MAX_COMMAND_ASSETS, 1])
+    expect(batches.flat()).toEqual(ids)
+  })
+
+  it('keeps a run that fits in one, and makes none of nothing', () => {
+    expect(inBatches(['a', 'b'])).toEqual([['a', 'b']])
+    expect(inBatches([])).toEqual([])
   })
 })
