@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 pub mod assets;
 pub mod devices;
+pub mod immich;
 pub mod invitations;
 pub mod jobs;
 pub mod keys;

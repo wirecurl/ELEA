@@ -11,6 +11,8 @@ publish.workspace = true
 argon2.workspace = true
 axum.workspace = true
 base64ct.workspace = true
+chacha20poly1305.workspace = true
+elea-immich.workspace = true
 elea-media.workspace = true
 elea-protocol.workspace = true
 getrandom.workspace = true
@@ -26,12 +28,14 @@ tower.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+url.workspace = true
 utoipa.workspace = true
 utoipa-axum.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 http-body-util.workspace = true
+wiremock.workspace = true
 
 [lints]
 workspace = true

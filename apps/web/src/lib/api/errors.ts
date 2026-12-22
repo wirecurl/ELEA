@@ -39,6 +39,15 @@ const messages = new Map<string, () => string>([
   ['invalid_contribution_rules', m.error_invalid_contribution_rules],
   ['move_forbidden', m.error_move_forbidden],
   ['resource_not_found', m.error_resource_not_found],
+  ['invalid_immich_address', m.error_invalid_immich_address],
+  ['invalid_immich_key', m.error_invalid_immich_key],
+  ['immich_address_blocked', m.error_immich_address_blocked],
+  ['immich_key_rejected', m.error_immich_key_rejected],
+  ['immich_unsupported', m.error_immich_unsupported],
+  ['immich_unreachable', m.error_immich_unreachable],
+  ['immich_source_exists', m.error_immich_source_exists],
+  ['immich_source_not_found', m.error_immich_source_not_found],
+  ['immich_account_changed', m.error_immich_account_changed],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

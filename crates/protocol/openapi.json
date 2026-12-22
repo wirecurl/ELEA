@@ -10,6 +10,412 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/admin/immich-sources": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "list_immich_sources",
+        "responses": {
+          "200": {
+            "description": "Every import source, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ImmichSource"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "create_immich_source",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImmichSourceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new source. The server checked the address and the key by reading the account from Immich",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImmichSource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, `invalid_immich_address`, `invalid_immich_key`, `immich_address_blocked`, `immich_key_rejected` or `immich_unsupported`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`user_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`immich_source_exists`: the user has a source already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`immich_unreachable`: no Immich answered at the address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/admin/immich-sources/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "show_immich_source",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The source",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImmichSource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`immich_source_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "delete_immich_source",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The source",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The source is gone"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`immich_source_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_immich_source",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The source",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImmichSourceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The changed source, checked as on creation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImmichSource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, `invalid_immich_address`, `invalid_immich_key`, `immich_address_blocked`, `immich_key_rejected` or `immich_unsupported`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`immich_source_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`immich_account_changed`: the key belongs to another Immich account; delete the source and add a new one instead",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`immich_unreachable`: no Immich answered at the address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/admin/invitations": {
       "get": {
         "tags": [
@@ -2507,6 +2913,83 @@
             "type": "string"
           }
         }
+      },
+      "ImmichSource": {
+        "type": "object",
+        "description": "An Immich account whose assets are imported into the personal library of an Elea user. Its API key is stored\nencrypted and never returned.",
+        "required": [
+          "id",
+          "baseUrl",
+          "user",
+          "immichUserName",
+          "createdAt"
+        ],
+        "properties": {
+          "baseUrl": {
+            "type": "string",
+            "description": "The address of the Immich server as it is used, such as `http://192.168.1.5:2283/`."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "immichUserName": {
+            "type": "string",
+            "description": "The name of the Immich account the API key belongs to."
+          },
+          "user": {
+            "$ref": "#/components/schemas/LibraryMember",
+            "description": "The user whose personal library the assets go to."
+          }
+        }
+      },
+      "ImmichSourceCreate": {
+        "type": "object",
+        "description": "An admin setting up the import of an Immich account.",
+        "required": [
+          "baseUrl",
+          "apiKey",
+          "userId"
+        ],
+        "properties": {
+          "apiKey": {
+            "type": "string",
+            "description": "An API key of the Immich account. Reading is all the import does."
+          },
+          "baseUrl": {
+            "type": "string",
+            "description": "The Immich server, such as `192.168.1.5:2283` or `https://photos.example.org`. Plain HTTP only on the\nlocal network."
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The user whose personal library the assets go to; each user has at most one source."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImmichSourceUpdate": {
+        "type": "object",
+        "description": "An admin changing a source's address or API key. Fields left out stay as they are; the key must still belong to\nthe same Immich account.",
+        "properties": {
+          "apiKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "baseUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "Invitation": {
         "type": "object",

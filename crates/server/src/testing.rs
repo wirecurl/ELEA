@@ -47,6 +47,7 @@ impl TestApp {
             derived_dir: dir.path().join("derived"),
             web_dir: None,
             public_url: None,
+            secret_key_file: dir.path().join("data/secret.key"),
         };
         configure(&mut config);
         config.prepare().expect("a valid configuration");

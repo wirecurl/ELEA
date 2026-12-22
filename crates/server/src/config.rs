@@ -8,6 +8,7 @@ use crate::auth::token::Token;
 
 const DEFAULT_ADDR: &str = "127.0.0.1:8470";
 const DATABASE_FILE: &str = "elea.sqlite";
+const SECRET_KEY_FILE: &str = "secret.key";
 
 /// The validated configuration.
 #[derive(Debug, Clone)]
@@ -22,6 +23,8 @@ pub struct Config {
     pub web_dir: Option<PathBuf>,
     /// The address users reach the server at, used for invitation links and the origin check.
     pub public_url: Option<PublicUrl>,
+    /// The key that seals secrets in the database; `secret.key` in the data directory unless set.
+    pub secret_key_file: PathBuf,
 }
 
 impl Config {
@@ -41,13 +44,15 @@ impl Config {
         };
         let addr = get("ELEA_ADDR")?.unwrap_or_else(|| DEFAULT_ADDR.to_owned());
         let addr = addr.parse().map_err(|_| Error::Invalid { name: "ELEA_ADDR", reason: "not a host:port address" })?;
-        let data_dir = get("ELEA_DATA_DIR")?.ok_or(Error::Missing("ELEA_DATA_DIR"))?.into();
+        let data_dir: PathBuf = get("ELEA_DATA_DIR")?.ok_or(Error::Missing("ELEA_DATA_DIR"))?.into();
         let derived_dir = get("ELEA_DERIVED_DIR")?.ok_or(Error::Missing("ELEA_DERIVED_DIR"))?.into();
         let web_dir = get("ELEA_WEB_DIR")?.map(PathBuf::from);
         let public_url = get("ELEA_PUBLIC_URL")?
             .map(|url| PublicUrl::parse(&url).map_err(|reason| Error::Invalid { name: "ELEA_PUBLIC_URL", reason }))
             .transpose()?;
-        Ok(Self { addr, data_dir, derived_dir, web_dir, public_url })
+        let secret_key_file =
+            get("ELEA_SECRET_KEY_FILE")?.map_or_else(|| data_dir.join(SECRET_KEY_FILE), PathBuf::from);
+        Ok(Self { addr, data_dir, derived_dir, web_dir, public_url, secret_key_file })
     }
 
     /// Creates the data directories if they are missing and checks the directories against each other.
@@ -211,6 +216,7 @@ mod tests {
         assert_eq!(config.database_path(), PathBuf::from("/srv/data/elea.sqlite"));
         assert_eq!(config.web_dir, None);
         assert_eq!(config.public_url, None);
+        assert_eq!(config.secret_key_file, PathBuf::from("/srv/data/secret.key"));
     }
 
     #[test]
@@ -221,12 +227,14 @@ mod tests {
             ("ELEA_ADDR", "0.0.0.0:9000"),
             ("ELEA_WEB_DIR", "/app/web"),
             ("ELEA_PUBLIC_URL", "https://photos.example.org/"),
+            ("ELEA_SECRET_KEY_FILE", "/run/secrets/elea.key"),
         ])
         .expect("valid");
 
         assert_eq!(config.addr.to_string(), "0.0.0.0:9000");
         assert_eq!(config.web_dir, Some(PathBuf::from("/app/web")));
         assert_eq!(config.public_url.as_ref().map(PublicUrl::origin), Some("https://photos.example.org"));
+        assert_eq!(config.secret_key_file, PathBuf::from("/run/secrets/elea.key"));
     }
 
     #[test]

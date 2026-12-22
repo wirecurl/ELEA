@@ -498,6 +498,61 @@ pub struct Asset {
     pub keys: Vec<AssetKey>,
 }
 
+/// An Immich account whose assets are imported into the personal library of an Elea user. Its API key is stored
+/// encrypted and never returned.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImmichSource {
+    pub id: Uuid,
+    /// The address of the Immich server as it is used, such as `http://192.168.1.5:2283/`.
+    pub base_url: String,
+    /// The user whose personal library the assets go to.
+    pub user: LibraryMember,
+    /// The name of the Immich account the API key belongs to.
+    pub immich_user_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+/// An admin setting up the import of an Immich account.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ImmichSourceCreate {
+    /// The Immich server, such as `192.168.1.5:2283` or `https://photos.example.org`. Plain HTTP only on the
+    /// local network.
+    pub base_url: String,
+    /// An API key of the Immich account. Reading is all the import does.
+    pub api_key: String,
+    /// The user whose personal library the assets go to; each user has at most one source.
+    pub user_id: Uuid,
+}
+
+impl fmt::Debug for ImmichSourceCreate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ImmichSourceCreate")
+            .field("base_url", &self.base_url)
+            .field("user_id", &self.user_id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An admin changing a source's address or API key. Fields left out stay as they are; the key must still belong to
+/// the same Immich account.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ImmichSourceUpdate {
+    #[serde(default)]
+    pub base_url: Option<String>,
+    #[serde(default)]
+    pub api_key: Option<String>,
+}
+
+impl fmt::Debug for ImmichSourceUpdate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ImmichSourceUpdate").field("base_url", &self.base_url).finish_non_exhaustive()
+    }
+}
+
 /// A wall-clock time without offset in ISO 8601 with nanoseconds, strictly: an offset is an error, not ignored.
 mod local_date_time {
     use serde::de::Error as _;
@@ -528,7 +583,7 @@ mod tests {
     use serde_json::json;
     use time::{Date, Month, PrimitiveDateTime, Time};
 
-    use super::{Capture, CaptureSource};
+    use super::{Capture, CaptureSource, ImmichSourceCreate, ImmichSourceUpdate};
 
     #[test]
     fn a_capture_time_has_no_offset_in_its_local_time() {
@@ -552,5 +607,20 @@ mod tests {
                 serde_json::from_value::<Capture>(json!({ "local": local, "offsetSeconds": 0, "source": "gps" }));
             assert!(parsed.is_err(), "{local}");
         }
+    }
+
+    #[test]
+    fn immich_api_keys_never_show_up_in_debug_output() {
+        let create = ImmichSourceCreate {
+            base_url: "nas:2283".to_owned(),
+            api_key: "secret-value".to_owned(),
+            user_id: uuid::Uuid::nil(),
+        };
+        let update = ImmichSourceUpdate { base_url: None, api_key: Some("secret-value".to_owned()) };
+
+        for debug in [format!("{create:?}"), format!("{update:?}")] {
+            assert!(!debug.contains("secret-value"), "{debug}");
+        }
+        assert!(format!("{create:?}").contains("nas:2283"));
     }
 }

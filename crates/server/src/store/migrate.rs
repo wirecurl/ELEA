@@ -24,7 +24,7 @@ macro_rules! migration {
 
 /// Every migration in order; the version after applying `MIGRATIONS[i]` is `i + 1`.
 pub(super) const MIGRATIONS: &[Migration] =
-    &[migration!("0001_accounts"), migration!("0002_library"), migration!("0003_jobs")];
+    &[migration!("0001_accounts"), migration!("0002_library"), migration!("0003_jobs"), migration!("0004_immich")];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
 pub(super) fn migrate_to(conn: &mut Connection, migrations: &[Migration], target: usize) -> Result<(), Error> {

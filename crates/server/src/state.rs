@@ -12,6 +12,7 @@ use crate::config::Config;
 use crate::db;
 use crate::derived::Derived;
 use crate::error::Error;
+use crate::secrets::Secrets;
 use crate::storage::Storage;
 use crate::store::Store;
 
@@ -30,6 +31,7 @@ struct Inner {
     derived: Derived,
     media: Media,
     passwords: Passwords,
+    secrets: Secrets,
     throttle: Throttle,
     jobs_queued: Notify,
     changes: watch::Sender<i64>,
@@ -47,6 +49,7 @@ impl AppState {
         media: Media,
         passwords: Passwords,
     ) -> Self {
+        let secrets = Secrets::new(config.secret_key_file.clone());
         Self {
             inner: Arc::new(Inner {
                 version,
@@ -56,6 +59,7 @@ impl AppState {
                 derived,
                 media,
                 passwords,
+                secrets,
                 throttle: Throttle::default(),
                 jobs_queued: Notify::new(),
                 changes: watch::Sender::new(0),
@@ -96,6 +100,10 @@ impl AppState {
 
     pub(crate) fn passwords(&self) -> &Passwords {
         &self.inner.passwords
+    }
+
+    pub(crate) fn secrets(&self) -> &Secrets {
+        &self.inner.secrets
     }
 
     pub(crate) fn throttle(&self) -> &Throttle {
