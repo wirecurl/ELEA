@@ -2,6 +2,7 @@ package elea.android.ui
 
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import elea.android.ui.settings.Licence
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -30,6 +31,17 @@ data object TrashRoute : Route
 
 @Serializable
 data object PlacesRoute : Route
+
+@Serializable
+data object SettingsRoute : Route
+
+@Serializable
+data object LicencesRoute : Route
+
+@Serializable
+data class LicenceRoute(
+    val licence: Licence,
+) : Route
 
 /** Where pages can go; keeps the navigation library out of them. */
 class Nav(

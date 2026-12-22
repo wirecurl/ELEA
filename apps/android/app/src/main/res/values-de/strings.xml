@@ -67,4 +67,25 @@
     <string name="problem_expired">Diese Anmeldung wurde unterbrochen oder gilt nicht mehr. Versuche es noch einmal.</string>
     <string name="problem_no_browser">Auf diesem Gerät gibt es keinen Browser. Melde dich stattdessen mit deinem Passwort an.</string>
     <string name="problem_not_stored">Dieses Gerät konnte die Anmeldung nicht sicher speichern. Starte es neu und versuche es noch einmal.</string>
+
+    <string name="account_and_settings">Konto und Einstellungen</string>
+    <string name="settings">Einstellungen</string>
+    <string name="account">Konto</string>
+    <string name="server">Server</string>
+    <string name="version">Version</string>
+    <string name="version_with_server">%1$s, Server %2$s</string>
+    <string name="theme">Darstellung</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Hell</string>
+    <string name="theme_dark">Dunkel</string>
+    <string name="language">Sprache</string>
+    <string name="language_system">System</string>
+    <string name="this_device">Dieses Gerät</string>
+    <string name="this_device_summary">Unter diesem Namen steht das Gerät in deinem Konto. Du kannst es auch dort abmelden.</string>
+    <string name="sign_out">Abmelden</string>
+    <string name="sign_out_title">Von diesem Gerät abmelden?</string>
+    <string name="sign_out_text">%1$s entzieht diesem Gerät den Zugang. Deine Mediathek auf dem Server bleibt, wie sie ist.</string>
+    <string name="sign_out_failed">Du bist noch angemeldet.</string>
+    <string name="licences">Open-Source-Lizenzen</string>
+    <string name="licences_components">Bestandteile</string>
 </resources>

@@ -16,11 +16,14 @@ import elea.android.ui.LibraryRoute
 import elea.android.ui.Nav
 import elea.android.ui.PlacesRoute
 import elea.android.ui.Route
+import elea.android.ui.SettingsRoute
 import elea.android.ui.TrashRoute
 import elea.android.ui.components.GroupRow
+import elea.android.ui.components.Initials
 import elea.android.ui.components.Page
 import elea.android.ui.components.RowGroup
 import elea.android.ui.components.pageScroll
+import elea.core.SessionState
 import kotlinx.coroutines.flow.filter
 
 private enum class Collection(
@@ -34,9 +37,12 @@ private enum class Collection(
     Trash(TrashRoute, R.string.trash, R.drawable.lucide_trash),
 }
 
-/** What lies beside the photos and albums. */
+/** What lies beside the photos and albums, and the way to the account and the settings. */
 @Composable
-fun LibraryPage(nav: Nav) {
+fun LibraryPage(
+    account: SessionState.SignedIn,
+    nav: Nav,
+) {
     val list = rememberLazyListState()
     LaunchedEffect(nav, list) {
         nav.reselected.filter { it == LibraryRoute }.collect { list.animateScrollToItem(0) }
@@ -48,6 +54,15 @@ fun LibraryPage(nav: Nav) {
                     Collection.entries.forEach {
                         GroupRow(stringResource(it.label), icon = it.icon) { nav.open(it.route) }
                     }
+                }
+            }
+            item {
+                RowGroup(label = stringResource(R.string.account_and_settings)) {
+                    GroupRow(
+                        account.me.name,
+                        summary = account.api.server.host,
+                        leading = { Initials(account.me.name) },
+                    ) { nav.open(SettingsRoute) }
                 }
             }
         }

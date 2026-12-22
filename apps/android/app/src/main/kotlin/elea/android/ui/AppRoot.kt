@@ -28,6 +28,7 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import elea.android.EleaApp
 import elea.android.R
 import elea.android.session.rememberLocalNetworkAccess
@@ -35,6 +36,9 @@ import elea.android.ui.components.GlassGround
 import elea.android.ui.components.LocalTabBarHeight
 import elea.android.ui.components.TabItem
 import elea.android.ui.library.LibraryPage
+import elea.android.ui.settings.LicencePage
+import elea.android.ui.settings.LicencesPage
+import elea.android.ui.settings.SettingsPage
 import elea.android.ui.signin.SignInFlow
 import elea.android.ui.theme.Motion
 import elea.core.SessionState
@@ -108,11 +112,14 @@ private fun SignedInApp(
                 composable<PhotosRoute> { ComingPage(R.string.photos, R.drawable.lucide_images) }
                 composable<AlbumsRoute> { ComingPage(R.string.albums, R.drawable.lucide_square_library) }
                 composable<SearchRoute> { ComingPage(R.string.search, R.drawable.lucide_search) }
-                composable<LibraryRoute> { LibraryPage(nav) }
+                composable<LibraryRoute> { LibraryPage(account, nav) }
                 composable<FavouritesRoute> { ComingPage(R.string.favourites, R.drawable.lucide_heart, nav::back) }
                 composable<ArchiveRoute> { ComingPage(R.string.archive, R.drawable.lucide_archive, nav::back) }
                 composable<TrashRoute> { ComingPage(R.string.trash, R.drawable.lucide_trash, nav::back) }
                 composable<PlacesRoute> { ComingPage(R.string.places, R.drawable.lucide_map_pin, nav::back) }
+                composable<SettingsRoute> { SettingsPage(app, account, nav) }
+                composable<LicencesRoute> { LicencesPage(nav) }
+                composable<LicenceRoute> { LicencePage(it.toRoute<LicenceRoute>().licence, nav) }
             }
         }
         FloatingTabBar(

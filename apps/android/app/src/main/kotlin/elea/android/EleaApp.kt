@@ -30,6 +30,7 @@ class EleaApp : Application() {
     }
     private val sessionFiles by lazy { SessionFiles(noBackupFilesDir.resolve("session"), KeystoreBox("session")) }
 
+    val appearance by lazy { Appearance(this) }
     val session by lazy { Session(http, sessionFiles, scope) }
     val browserSignIn by lazy {
         BrowserSignIn(http, session, sessionFiles, scope, ::browserPages) {

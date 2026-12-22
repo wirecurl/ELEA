@@ -12,4 +12,4 @@ Building needs the Android SDK, in `~/Android/Sdk` or where `ANDROID_HOME` point
 - `mise run android:install`: build the app and install it on the connected device or emulator.
 
 `node scripts/lucide.mjs heart map-pin` writes icons of Lucide as drawables; it reads them from the web app's packages
-(`pnpm install` in `apps/web`).
+(`pnpm install` in `apps/web`). A new library goes on the licence page, into `Components` in `ui/settings/Licences.kt`.
