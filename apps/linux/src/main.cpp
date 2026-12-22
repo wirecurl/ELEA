@@ -100,13 +100,11 @@ int signInFromTerminal(PhotoLibrary &library, const QString &server, const QStri
     std::fprintf(stderr, user.isEmpty() ? "API key: " : "Password: ");
     const QString secret = QTextStream(stdin).readLine();
     int status = 1;
-    QObject::connect(&library, &PhotoLibrary::accountChanged, &library, [&] {
-        if (library.signedIn()) {
-            std::fprintf(stderr, "Signed in as %s on %s%s\n", qPrintable(library.userName()),
-                         qPrintable(library.server()), library.readOnly() ? " (read-only)" : "");
-            status = 0;
-            QCoreApplication::quit();
-        }
+    QObject::connect(&library, &PhotoLibrary::signInSucceeded, &library, [&] {
+        std::fprintf(stderr, "Signed in as %s on %s%s\n", qPrintable(library.userName()), qPrintable(library.server()),
+                     library.readOnly() ? " (read-only)" : "");
+        status = 0;
+        QCoreApplication::quit();
     });
     QObject::connect(&library, &PhotoLibrary::signInFailed, &library,
                      [](PhotoLibrary::Problem problem, const QString &details) {

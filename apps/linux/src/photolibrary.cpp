@@ -695,6 +695,7 @@ void PhotoLibrary::startSignIn(std::function<elea::bridge::SignInResult()> call)
             if (result.error == elea::bridge::ErrorKind::None) {
                 setProblem(Problem::None, {});
                 setAccount(result.account);
+                emit signInSucceeded();
             } else if (result.error != elea::bridge::ErrorKind::Cancelled || !m_cancellingBrowserSignIn) {
                 emit signInFailed(toProblem(result.error), toQString(result.message));
             }

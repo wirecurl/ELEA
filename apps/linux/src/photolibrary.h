@@ -196,6 +196,8 @@ signals:
     void changed();
     void accountChanged();
     void signingInChanged();
+    // Also when signing in again as the same account, which changes nothing.
+    void signInSucceeded();
     void signInFailed(PhotoLibrary::Problem problem, const QString &details);
     void signingOutChanged();
     void browserPageChanged();

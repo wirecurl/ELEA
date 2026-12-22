@@ -66,6 +66,7 @@ private slots:
         QTemporaryDir directory;
         PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
         QSignalSpy failed(&library, &PhotoLibrary::signInFailed);
+        QSignalSpy succeeded(&library, &PhotoLibrary::signInSucceeded);
 
         library.signInElea(u"not a server"_s, u"ada"_s, u"a long enough password"_s);
         QVERIFY(library.signingIn());
@@ -73,6 +74,7 @@ private slots:
         QCOMPARE(failed.first().first().value<PhotoLibrary::Problem>(), PhotoLibrary::Problem::InvalidAddress);
         QVERIFY(!library.signingIn());
         QVERIFY(!library.signedIn());
+        QCOMPARE(succeeded.count(), 0);
     }
 
     void signsOutInTheBackground()
