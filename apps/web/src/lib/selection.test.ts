@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { EMPTY_SELECTION, extend, keepShown, toggle } from './selection'
+import { EMPTY_SELECTION, extend, keepShown, toggle, toggleAll } from './selection'
 
 const order = ['a', 'b', 'c', 'd', 'e']
 const ids = (selection: { ids: ReadonlySet<string> }) => [...selection.ids].sort()
@@ -48,6 +48,15 @@ describe('selection', () => {
     expect(ids(range)).toEqual(['b', 'c', 'd'])
     expect(range.anchor).toBe('b')
     expect(ids(extend(range, 'c', order, 'd'))).toEqual(['b', 'c'])
+  })
+
+  it('picks a whole group, or puts it back when all of it is picked', () => {
+    const some = toggle(EMPTY_SELECTION, 'b')
+    const all = toggleAll(some, ['a', 'b', 'c'])
+    expect(ids(all)).toEqual(['a', 'b', 'c'])
+    expect(all.anchor).toBe('b')
+    expect(ids(toggleAll(toggle(all, 'e'), ['a', 'b', 'c']))).toEqual(['e'])
+    expect(ids(toggleAll(EMPTY_SELECTION, []))).toEqual([])
   })
 
   it('drops assets the grid no longer shows', () => {

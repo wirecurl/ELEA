@@ -33,6 +33,14 @@ export function extend(selection: Selection, id: string, order: readonly string[
   return { ids: next, anchor, range }
 }
 
+/** Picks all of `ids`, or puts them all back when they are all picked already. */
+export function toggleAll(selection: Selection, ids: readonly string[]): Selection {
+  const next = new Set(selection.ids)
+  if (ids.every((id) => next.has(id))) for (const id of ids) next.delete(id)
+  else for (const id of ids) next.add(id)
+  return { ids: next, anchor: selection.anchor }
+}
+
 /** Drops assets the grid no longer shows, such as those just archived or trashed elsewhere. */
 export function keepShown(selection: Selection, shown: (id: string) => boolean): Selection {
   if ([...selection.ids].every(shown)) return selection

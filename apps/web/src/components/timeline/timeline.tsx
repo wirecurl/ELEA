@@ -1,6 +1,7 @@
 import { queryOptions, type QueryObserverResult, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
-import { ArchiveIcon, HeartIcon, ImagesIcon } from 'lucide-react'
+import { cn } from 'cn'
+import { ArchiveIcon, CircleCheckIcon, CircleIcon, HeartIcon, ImagesIcon } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { LoadError } from '@/components/load-error'
@@ -10,6 +11,7 @@ import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useSelection } from '@/hooks/use-selection'
 import { librariesQuery, timelineBucketsQuery, timelineMonthQuery } from '@/lib/api/endpoints'
 import type { TimelineAsset, TimelineBucket, TimelineScope, TimelineView } from '@/lib/api/schema.gen'
@@ -233,7 +235,7 @@ function TimelineGrid({
     [timeline],
   )
   const order = useMemo(() => [...shown.keys()], [shown])
-  const { selection, pick, clear: clearSelection } = useSelection(order)
+  const { selection, pick, pickAll, clear: clearSelection } = useSelection(order)
   const keys = useGridKeys({ grid: timeline, virtualizer, container: containerRef, reveal, pick })
 
   const selected = [...selection.ids].flatMap((id) => {
@@ -270,8 +272,16 @@ function TimelineGrid({
             style={{ height: item.size, transform: `translateY(${virtualItem.start - geometry.top}px)` }}
           >
             {item.kind === 'header' && (
-              <div className="flex h-full flex-col justify-end">
+              <div className="group/month flex h-full items-end justify-between gap-2">
                 <MonthLabel month={item.month} count={item.count} height={metrics.labelHeight} heading />
+                <MonthPick
+                  month={item.month}
+                  state={months.get(item.month) ?? PENDING}
+                  picked={selection.ids}
+                  active={selection.ids.size > 0}
+                  height={metrics.labelHeight}
+                  onPick={pickAll}
+                />
               </div>
             )}
             {item.kind === 'row' && (
@@ -384,6 +394,56 @@ function MonthLabel({
     <div className="flex flex-col justify-center" style={{ height }}>
       <Title className="text-headline md:text-title">{formatMonth(month)}</Title>
       <p className="text-sm text-muted-foreground">{m.timeline_count({ count, shown: formatCount(count) })}</p>
+    </div>
+  )
+}
+
+/** Picks every asset of a month, or puts them back. */
+function MonthPick({
+  month,
+  state,
+  picked,
+  active,
+  height,
+  onPick,
+}: {
+  month: string
+  state: MonthState
+  picked: ReadonlySet<string>
+  /** Some asset is picked, so the control shows without hovering. */
+  active: boolean
+  height: number
+  onPick: (ids: readonly string[]) => void
+}) {
+  const ids = state.status === 'loaded' ? state.assets.map((asset) => asset.id) : []
+  const all = ids.length > 0 && ids.every((id) => picked.has(id))
+  const label = all
+    ? m.timeline_deselect_month({ month: formatMonth(month) })
+    : m.timeline_select_month({ month: formatMonth(month) })
+  return (
+    <div className="flex shrink-0 items-center" style={{ height }}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={label}
+              aria-pressed={all}
+              disabled={ids.length === 0}
+              onClick={() => onPick(ids)}
+              className={cn(
+                'rounded-full text-muted-foreground opacity-0 transition-opacity group-hover/month:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none pointer-coarse:opacity-100',
+                (active || all) && 'opacity-100',
+                all && 'text-primary',
+              )}
+            />
+          }
+        >
+          {all ? <CircleCheckIcon /> : <CircleIcon />}
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
     </div>
   )
 }

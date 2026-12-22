@@ -770,5 +770,7 @@
       }
     }
   ],
-  "trash_confirm_stacks": "Stapel kommen mit allen ihren Fotos in den Papierkorb."
+  "trash_confirm_stacks": "Stapel kommen mit allen ihren Fotos in den Papierkorb.",
+  "timeline_select_month": "Alles aus {month} auswählen",
+  "timeline_deselect_month": "Auswahl für {month} aufheben"
 }

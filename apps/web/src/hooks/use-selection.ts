@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 
-import { EMPTY_SELECTION, extend, keepShown, type Selection, toggle } from '@/lib/selection'
+import { EMPTY_SELECTION, extend, keepShown, type Selection, toggle, toggleAll } from '@/lib/selection'
 
 /** The assets picked in a grid that shows `order`; those that leave the grid leave the selection. */
 export function useSelection(order: readonly string[]) {
@@ -19,5 +19,6 @@ export function useSelection(order: readonly string[]) {
       setSelection((current) => (range ? extend(current, id, order, from) : toggle(current, id))),
     [order],
   )
-  return { selection, pick, clear }
+  const pickAll = useCallback((ids: readonly string[]) => setSelection((current) => toggleAll(current, ids)), [])
+  return { selection, pick, pickAll, clear }
 }

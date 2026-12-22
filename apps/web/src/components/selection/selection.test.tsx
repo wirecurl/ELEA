@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { formatMonth } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandOf, commandsIn, empty, json, mockApi } from '@/test/api'
 import { me, renderApp } from '@/test/app'
@@ -100,6 +101,19 @@ describe('selection', () => {
     await user.keyboard('{Shift>}{ArrowLeft}{/Shift}')
     expect(within(await bar()).getByText(count(2))).toBeTruthy()
     expect(tile('c').getAttribute('aria-label')).not.toContain(m.tile_selected())
+  })
+
+  it('picks a whole month and puts it back', async () => {
+    gridApi()
+    const { user } = renderApp('/')
+    await ready()
+    const month = formatMonth('2024-06')
+
+    await user.click(screen.getByRole('button', { name: m.timeline_select_month({ month }) }))
+    expect(within(await bar()).getByText(count(4))).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: m.timeline_deselect_month({ month }) }))
+
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: m.selection_label() })).toBeNull())
   })
 
   it('favourites what is picked at once, and with F', async () => {
