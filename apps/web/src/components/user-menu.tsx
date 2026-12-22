@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
-import { LogOutIcon } from 'lucide-react'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { CircleUserIcon, LogOutIcon } from 'lucide-react'
 
 import { PreferencesGroups } from '@/components/preferences'
 import { Button } from '@/components/ui/button'
@@ -50,6 +50,11 @@ export function UserMenu({ me }: { me: Me }) {
             <span className="truncate">{me.username}</span>
           </DropdownMenuLabel>
         </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem render={<Link to="/account" />}>
+          <CircleUserIcon />
+          {m.nav_account()}
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <PreferencesGroups />
         <DropdownMenuSeparator />

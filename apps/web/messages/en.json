@@ -86,6 +86,7 @@
   "nav_admin": "Administration",
   "nav_users": "Users and invitations",
   "nav_settings": "Settings",
+  "nav_account": "Account",
   "photos_empty_title": "No photos yet",
   "photos_empty_description": "Photos you upload or import will appear here.",
   "albums_empty_title": "No albums yet",
@@ -99,5 +100,13 @@
   "users_empty_title": "No invitations yet",
   "users_empty_description": "Invite the people in your household and manage their accounts here.",
   "settings_empty_title": "Nothing to set yet",
-  "settings_empty_description": "Settings for this server, such as backups, will appear here."
+  "settings_empty_description": "Settings for this server, such as backups, will appear here.",
+  "password_title": "Password",
+  "password_description": "Changing your password signs you out in every other browser. Apps on your devices stay signed in.",
+  "field_current_password": "Current password",
+  "field_changed_password": "New password",
+  "field_changed_password_confirmation": "Repeat new password",
+  "password_current_missing": "Enter your current password.",
+  "password_submit": "Change password",
+  "password_changed": "Password changed. Other browsers are signed out."
 }

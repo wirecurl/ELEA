@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { m } from '@/paraglide/messages'
 
-import { type AccountInput, validateAccount } from './account'
+import { type AccountInput, validateAccount, validatePasswordChange } from './account'
 
 const valid: AccountInput = {
   username: 'anna',
@@ -69,5 +69,38 @@ describe('validateAccount', () => {
     expect(
       Object.keys(validateAccount({ username: '', name: '', password: '', confirmation: 'x' }).errors ?? {}),
     ).toEqual(['username', 'name', 'password', 'confirmation'])
+  })
+})
+
+describe('validatePasswordChange', () => {
+  const change = { current: 'old password', password: 'correct horse', confirmation: 'correct horse' }
+
+  it('turns a valid change into a request, keeping both passwords exactly as typed', () => {
+    expect(validatePasswordChange({ ...change, current: ' old ' })).toEqual({
+      request: { currentPassword: ' old ', newPassword: 'correct horse' },
+    })
+  })
+
+  it('asks for the current password', () => {
+    expect(validatePasswordChange({ ...change, current: '' }).errors?.current).toBe(m.password_current_missing())
+  })
+
+  it('checks the new password like a new account does', () => {
+    const short = '123456789'
+    expect(validatePasswordChange({ ...change, password: short, confirmation: short }).errors).toEqual({
+      current: undefined,
+      password: m.account_password_too_short({ min: '10' }),
+      confirmation: undefined,
+    })
+    const long = 'ü'.repeat(513)
+    expect(validatePasswordChange({ ...change, password: long, confirmation: long }).errors?.password).toBe(
+      m.account_password_too_long(),
+    )
+  })
+
+  it('asks for the same new password twice', () => {
+    expect(validatePasswordChange({ ...change, confirmation: 'correct horse ' }).errors?.confirmation).toBe(
+      m.account_password_mismatch(),
+    )
   })
 })

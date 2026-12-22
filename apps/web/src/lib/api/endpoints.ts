@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 
 import { request } from './client'
-import type { InvitationAccept, SessionCreate } from './schema.gen'
+import type { InvitationAccept, PasswordChange, SessionCreate } from './schema.gen'
 
 export const serverInfoQuery = queryOptions({
   queryKey: ['server'],
@@ -28,3 +28,6 @@ export const signOut = () => request('delete', '/api/auth/session')
 /** Creates the account and signs it in; answers with the new user. */
 export const acceptInvitation = (token: string, body: InvitationAccept) =>
   request('post', '/api/invitations/{token}/accept', { params: { token }, body })
+
+/** Signs out the user's other web sessions; devices stay signed in. */
+export const changePassword = (body: PasswordChange) => request('post', '/api/me/password', { body })

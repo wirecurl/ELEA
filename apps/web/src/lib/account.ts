@@ -1,4 +1,4 @@
-import type { InvitationAccept } from '@/lib/api/schema.gen'
+import type { InvitationAccept, PasswordChange } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 
 /** The server's limits for a new account; checked here as well so mistakes show before sending. */
@@ -28,7 +28,6 @@ export function validateAccount(input: AccountInput): AccountValidation {
   const username = normalizeUsername(input.username)
   const name = input.name.trim()
   const { password, confirmation } = input
-  const passwordBytes = new TextEncoder().encode(password).length
   const errors: AccountErrors = {}
 
   if (username === '') errors.username = m.account_username_missing()
@@ -39,11 +38,42 @@ export function validateAccount(input: AccountInput): AccountValidation {
   if (name === '') errors.name = m.account_name_missing()
   else if ([...name].length > NAME_MAX_LENGTH) errors.name = m.account_too_long({ max: NAME_MAX_LENGTH.toString() })
 
-  if (passwordBytes < PASSWORD_MIN_BYTES)
-    errors.password = m.account_password_too_short({ min: PASSWORD_MIN_BYTES.toString() })
-  else if (passwordBytes > PASSWORD_MAX_BYTES) errors.password = m.account_password_too_long()
-
+  errors.password = passwordError(password)
   if (confirmation !== password) errors.confirmation = m.account_password_mismatch()
 
-  return Object.keys(errors).length > 0 ? { errors } : { request: { username, name, password } }
+  return hasErrors(errors) ? { errors } : { request: { username, name, password } }
 }
+
+export interface PasswordChangeInput {
+  current: string
+  password: string
+  confirmation: string
+}
+
+export type PasswordChangeErrors = Partial<Record<keyof PasswordChangeInput, string>>
+
+export type PasswordChangeValidation =
+  { request: PasswordChange; errors?: never } | { errors: PasswordChangeErrors; request?: never }
+
+export function validatePasswordChange({
+  current,
+  password,
+  confirmation,
+}: PasswordChangeInput): PasswordChangeValidation {
+  const errors: PasswordChangeErrors = {
+    current: current === '' ? m.password_current_missing() : undefined,
+    password: passwordError(password),
+    confirmation: confirmation === password ? undefined : m.account_password_mismatch(),
+  }
+  return hasErrors(errors) ? { errors } : { request: { currentPassword: current, newPassword: password } }
+}
+
+/** The server counts a password's length in bytes. */
+function passwordError(password: string): string | undefined {
+  const bytes = new TextEncoder().encode(password).length
+  if (bytes < PASSWORD_MIN_BYTES) return m.account_password_too_short({ min: PASSWORD_MIN_BYTES.toString() })
+  if (bytes > PASSWORD_MAX_BYTES) return m.account_password_too_long()
+  return undefined
+}
+
+const hasErrors = (errors: Record<string, string | undefined>) => Object.values(errors).some((e) => e !== undefined)

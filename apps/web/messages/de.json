@@ -86,6 +86,7 @@
   "nav_admin": "Verwaltung",
   "nav_users": "Benutzer und Einladungen",
   "nav_settings": "Einstellungen",
+  "nav_account": "Konto",
   "photos_empty_title": "Noch keine Fotos",
   "photos_empty_description": "Fotos, die du hochlädst oder importierst, erscheinen hier.",
   "albums_empty_title": "Noch keine Alben",
@@ -99,5 +100,13 @@
   "users_empty_title": "Noch keine Einladungen",
   "users_empty_description": "Lade hier die Menschen in deinem Haushalt ein und verwalte ihre Konten.",
   "settings_empty_title": "Noch nichts einzustellen",
-  "settings_empty_description": "Einstellungen für diesen Server, etwa Sicherungen, erscheinen hier."
+  "settings_empty_description": "Einstellungen für diesen Server, etwa Sicherungen, erscheinen hier.",
+  "password_title": "Passwort",
+  "password_description": "Wenn du dein Passwort änderst, wirst du in allen anderen Browsern abgemeldet. Apps auf deinen Geräten bleiben angemeldet.",
+  "field_current_password": "Aktuelles Passwort",
+  "field_changed_password": "Neues Passwort",
+  "field_changed_password_confirmation": "Neues Passwort wiederholen",
+  "password_current_missing": "Gib dein aktuelles Passwort ein.",
+  "password_submit": "Passwort ändern",
+  "password_changed": "Passwort geändert. Andere Browser sind abgemeldet."
 }

@@ -1,0 +1,21 @@
+import { useSuspenseQuery } from '@tanstack/react-query'
+import { createFileRoute } from '@tanstack/react-router'
+
+import { PasswordSection } from '@/components/account/password-section'
+import { SectionPage } from '@/components/section'
+import { meQuery } from '@/lib/api/endpoints'
+import { m } from '@/paraglide/messages'
+
+export const Route = createFileRoute('/_app/account')({
+  staticData: { title: m.nav_account },
+  component: Account,
+})
+
+function Account() {
+  const { data: me } = useSuspenseQuery(meQuery)
+  return (
+    <SectionPage>
+      <PasswordSection username={me.username} />
+    </SectionPage>
+  )
+}
