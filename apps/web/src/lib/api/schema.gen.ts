@@ -916,6 +916,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/timeline/stacks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["timeline_stack"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/trash": {
         parameters: {
             query?: never;
@@ -2002,6 +2018,18 @@ export interface components {
             /** Format: uuid */
             libraryId: string;
         };
+        /** @description A stack's assets as a timeline view shows them. */
+        StackAssets: {
+            /** @description Earliest first. */
+            assets: components["schemas"]["TimelineAsset"][];
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The key photo. When the view leaves it out, the timeline shows the earliest of `assets` instead.
+             */
+            keyAssetId: string;
+        };
         /** @enum {string} */
         StackKind: "burst" | "bracket";
         /** @description One of the user's albums as sync carries it; its assets come as album entries. */
@@ -2322,6 +2350,7 @@ export type SharedLibraryLeave = components['schemas']['SharedLibraryLeave'];
 export type SharedLibraryName = components['schemas']['SharedLibraryName'];
 export type Snapshot = components['schemas']['Snapshot'];
 export type Stack = components['schemas']['Stack'];
+export type StackAssets = components['schemas']['StackAssets'];
 export type StackKind = components['schemas']['StackKind'];
 export type SyncAlbum = components['schemas']['SyncAlbum'];
 export type SyncPage = components['schemas']['SyncPage'];
@@ -6065,6 +6094,60 @@ export interface operations {
             };
             /** @description `unauthenticated` */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    timeline_stack: {
+        parameters: {
+            query: {
+                scope: components["schemas"]["TimelineScope"];
+                /** @description `library` when left out. */
+                view?: components["schemas"]["TimelineView"];
+            };
+            header?: never;
+            path: {
+                /** @description The stack */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stack's assets the timeline shows in the scope and view, earliest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackAssets"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `stack_not_found` when the scope and view show none of its assets */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

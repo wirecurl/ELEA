@@ -4885,6 +4885,93 @@
         ]
       }
     },
+    "/api/timeline/stacks/{id}": {
+      "get": {
+        "tags": [
+          "timeline"
+        ],
+        "operationId": "timeline_stack",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The stack",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineScope"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "description": "`library` when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineView"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stack's assets the timeline shows in the scope and view, earliest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackAssets"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`stack_not_found` when the scope and view show none of its assets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/trash": {
       "get": {
         "tags": [
@@ -8510,6 +8597,33 @@
           "libraryId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "StackAssets": {
+        "type": "object",
+        "description": "A stack's assets as a timeline view shows them.",
+        "required": [
+          "id",
+          "keyAssetId",
+          "assets"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineAsset"
+            },
+            "description": "Earliest first."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "keyAssetId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The key photo. When the view leaves it out, the timeline shows the earliest of `assets` instead."
           }
         }
       },

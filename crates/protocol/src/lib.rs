@@ -947,6 +947,17 @@ pub struct TimelineAsset {
     pub stack: Option<TimelineStack>,
 }
 
+/// A stack's assets as a timeline view shows them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StackAssets {
+    pub id: Uuid,
+    /// The key photo. When the view leaves it out, the timeline shows the earliest of `assets` instead.
+    pub key_asset_id: Uuid,
+    /// Earliest first.
+    pub assets: Vec<TimelineAsset>,
+}
+
 /// What an upload did to the library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

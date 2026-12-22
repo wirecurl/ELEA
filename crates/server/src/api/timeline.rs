@@ -1,14 +1,15 @@
 use axum::extract::State;
-use elea_protocol::{ErrorBody, TimelineAsset, TimelineBucket, TimelineScope, TimelineView};
+use elea_protocol::{ErrorBody, StackAssets, TimelineAsset, TimelineBucket, TimelineScope, TimelineView};
 use serde::Deserialize;
 use time::Month;
 use utoipa::IntoParams;
+use uuid::Uuid;
 
 use crate::auth::Auth;
 use crate::db;
 use crate::db::timeline::Libraries;
 use crate::error::Error;
-use crate::extract::Query;
+use crate::extract::{Path, Query};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -92,6 +93,36 @@ pub(super) async fn month(
     Ok(axum::Json(assets))
 }
 
+#[utoipa::path(
+    get,
+    operation_id = "timeline_stack",
+    path = "/api/timeline/stacks/{id}",
+    tag = "timeline",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The stack"), BucketsQuery),
+    responses(
+        (status = OK, description = "The stack's assets the timeline shows in the scope and view, earliest first", body = StackAssets),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`stack_not_found` when the scope and view show none of its assets", body = ErrorBody),
+    )
+)]
+pub(super) async fn stack(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+    Query(query): Query<BucketsQuery>,
+) -> Result<axum::Json<StackAssets>, Error> {
+    let stack = state
+        .store()
+        .read(move |conn| {
+            let libraries = Libraries::of(conn, auth.user, query.scope)?;
+            Ok::<_, Error>(db::timeline::stack(conn, libraries, query.view, id)?)
+        })
+        .await?;
+    stack.map(axum::Json).ok_or_else(|| Error::not_found("stack_not_found"))
+}
+
 /// A month as `YYYY-MM` with exactly four and two digits.
 fn parse_month(text: &str) -> Option<(i32, Month)> {
     let (year, month) = text.split_once('-')?;
@@ -155,7 +186,7 @@ mod tests {
     }
 
     /// Puts the assets into one burst stack of their library with `key` as its key photo.
-    async fn stack(app: &TestApp, members: &[Uuid], key: Uuid) {
+    async fn stack(app: &TestApp, members: &[Uuid], key: Uuid) -> Uuid {
         let id = Uuid::now_v7();
         app.sql(
             "INSERT INTO stacks (id, library_id, kind, burst_id, key_asset_id, created_at, seq) \
@@ -166,6 +197,7 @@ mod tests {
         for member in members {
             app.sql("UPDATE assets SET stack_id = ?1 WHERE id = ?2", [id.to_string(), member.to_string()]).await;
         }
+        id
     }
 
     async fn get(app: &TestApp, session: &Session, uri: &str) -> Value {
@@ -179,7 +211,10 @@ mod tests {
     }
 
     async fn ids_in(app: &TestApp, session: &Session, uri: &str) -> Vec<Uuid> {
-        let assets = get(app, session, uri).await;
+        ids_of(&get(app, session, uri).await)
+    }
+
+    fn ids_of(assets: &Value) -> Vec<Uuid> {
         assets
             .as_array()
             .expect("a list")
@@ -360,6 +395,48 @@ mod tests {
 
         set(&app, "UPDATE assets SET archived = 1 WHERE id = ?1", early).await;
         assert_eq!(ids(&app, &anna, "all", "2024-05").await, [alone, late]);
+    }
+
+    #[tokio::test]
+    async fn a_stack_lists_the_assets_a_view_shows_earliest_first_with_its_key() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let early = add(&app, &anna, "personal", 1, Some(MAY)).await;
+        let key = add(&app, &anna, "personal", 2, Some(MAY + 1)).await;
+        let late = add(&app, &anna, "personal", 3, Some(MAY + 2)).await;
+        let trashed = add(&app, &anna, "personal", 4, Some(MAY + 3)).await;
+        let id = stack(&app, &[late, key, early, trashed], key).await;
+        app.sql(
+            "UPDATE assets SET trashed_at = 1, trashed_by = ?1 WHERE id = ?2",
+            [anna.id.clone(), trashed.to_string()],
+        )
+        .await;
+        set(&app, "UPDATE assets SET archived = 1 WHERE id = ?1", late).await;
+        let uri = |query: &str| format!("/api/timeline/stacks/{id}?{query}");
+
+        let shown = get(&app, &anna, &uri("scope=all")).await;
+        assert_eq!(shown["id"], id.to_string());
+        assert_eq!(shown["keyAssetId"], key.to_string());
+        assert_eq!(ids_of(&shown["assets"]), [early, key]);
+        assert_eq!(shown["assets"][1]["stack"], json!({ "id": id, "size": 2 }));
+
+        set(&app, "UPDATE assets SET archived = 1 WHERE id = ?1", key).await;
+        let archive = get(&app, &anna, &uri("scope=personal&view=archive")).await;
+        assert_eq!(ids_of(&archive["assets"]), [key, late]);
+        assert_eq!(archive["keyAssetId"], key.to_string(), "the key is named even where the view shows another");
+
+        for (session, query) in [(&anna, "scope=shared"), (&anna, "scope=all&view=favourites"), (&ben, "scope=all")] {
+            let response = app.send(request(Method::GET, &uri(query)).session(session).empty()).await;
+            assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "stack_not_found".to_owned()));
+        }
+        let unknown = format!("/api/timeline/stacks/{}?scope=all", Uuid::now_v7());
+        let response = app.send(request(Method::GET, &unknown).session(&anna).empty()).await;
+        assert_eq!(response.status, StatusCode::NOT_FOUND);
+        let response = app.send(request(Method::GET, &uri("scope=all")).empty()).await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+        let response = app.send(request(Method::GET, &uri("view=archive")).session(&anna).empty()).await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
