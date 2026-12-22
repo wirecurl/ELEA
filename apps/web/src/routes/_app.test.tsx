@@ -35,6 +35,7 @@ describe('app shell', () => {
       'GET /api/duplicates': () => json(200, { groups: [], hasMore: false, trashDays: 30 }),
       'GET /api/timeline/buckets?scope=all&view=favourites': () => json(200, []),
       'GET /api/timeline/buckets?scope=all&view=archive': () => json(200, []),
+      'GET /api/albums': () => json(200, []),
     })
     renderApp(path)
 

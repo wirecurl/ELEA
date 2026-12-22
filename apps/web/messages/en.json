@@ -503,5 +503,30 @@
         "category=*": "{shown} items added to {album}."
       }
     }
+  ],
+  "album_name": "Name",
+  "album_create": "Create",
+  "album_rename": "Rename",
+  "album_rename_title": "Rename album",
+  "album_delete": "Delete album",
+  "album_delete_title": "Delete “{album}”?",
+  "album_delete_description": "The album is removed for good. Its photos and videos stay in the library.",
+  "album_deleted": "Album deleted.",
+  "album_actions": "Album actions",
+  "album_back": "All albums",
+  "album_not_found_title": "Album not found",
+  "album_not_found_description": "It may have been deleted.",
+  "album_empty_title": "This album is empty",
+  "album_empty_description": "Select photos in the library and add them to this album.",
+  "album_remove": "Remove from album",
+  "album_removed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item removed from the album.",
+        "category=*": "{shown} items removed from the album."
+      }
+    }
   ]
 }

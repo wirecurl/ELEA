@@ -15,7 +15,6 @@ import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AppPhotosRouteImport } from './routes/_app/_photos'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppAdminRouteImport } from './routes/_app/admin'
-import { Route as AppAlbumsRouteImport } from './routes/_app/albums'
 import { Route as AppArchiveRouteImport } from './routes/_app/archive'
 import { Route as AppDuplicatesRouteImport } from './routes/_app/duplicates'
 import { Route as AppFavouritesRouteImport } from './routes/_app/favourites'
@@ -26,11 +25,14 @@ import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
 import { Route as AppAdminImmichRouteImport } from './routes/_app/admin/immich'
 import { Route as AppAdminSettingsRouteImport } from './routes/_app/admin/settings'
 import { Route as AppAdminUsersRouteImport } from './routes/_app/admin/users'
+import { Route as AppAlbumsIndexRouteImport } from './routes/_app/albums/index'
+import { Route as AppAlbumsAlbumIdRouteImport } from './routes/_app/albums/$albumId'
 import { Route as AppArchiveIndexRouteImport } from './routes/_app/archive/index'
 import { Route as AppArchiveAssetIdRouteImport } from './routes/_app/archive/$assetId'
 import { Route as AppFavouritesIndexRouteImport } from './routes/_app/favourites/index'
 import { Route as AppFavouritesAssetIdRouteImport } from './routes/_app/favourites/$assetId'
 import { Route as AppPhotosPhotosAssetIdRouteImport } from './routes/_app/_photos/photos.$assetId'
+import { Route as AppAlbumsAlbumIdAssetIdRouteImport } from './routes/_app/albums/$albumId/$assetId'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -58,11 +60,6 @@ const AppAccountRoute = AppAccountRouteImport.update({
 const AppAdminRoute = AppAdminRouteImport.update({
   id: '/admin',
   path: '/admin',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppAlbumsRoute = AppAlbumsRouteImport.update({
-  id: '/albums',
-  path: '/albums',
   getParentRoute: () => AppRoute,
 } as any)
 const AppArchiveRoute = AppArchiveRouteImport.update({
@@ -115,6 +112,16 @@ const AppAdminUsersRoute = AppAdminUsersRouteImport.update({
   path: '/users',
   getParentRoute: () => AppAdminRoute,
 } as any)
+const AppAlbumsIndexRoute = AppAlbumsIndexRouteImport.update({
+  id: '/albums/',
+  path: '/albums/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAlbumsAlbumIdRoute = AppAlbumsAlbumIdRouteImport.update({
+  id: '/albums/$albumId',
+  path: '/albums/$albumId',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppArchiveIndexRoute = AppArchiveIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -140,6 +147,11 @@ const AppPhotosPhotosAssetIdRoute = AppPhotosPhotosAssetIdRouteImport.update({
   path: '/photos/$assetId',
   getParentRoute: () => AppPhotosRoute,
 } as any)
+const AppAlbumsAlbumIdAssetIdRoute = AppAlbumsAlbumIdAssetIdRouteImport.update({
+  id: '/$assetId',
+  path: '/$assetId',
+  getParentRoute: () => AppAlbumsAlbumIdRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppPhotosIndexRoute
@@ -147,7 +159,6 @@ export interface FileRoutesByFullPath {
   '/sign-in': typeof SignInRoute
   '/account': typeof AppAccountRoute
   '/admin': typeof AppAdminRouteWithChildren
-  '/albums': typeof AppAlbumsRoute
   '/archive': typeof AppArchiveRouteWithChildren
   '/duplicates': typeof AppDuplicatesRoute
   '/favourites': typeof AppFavouritesRouteWithChildren
@@ -156,31 +167,36 @@ export interface FileRoutesByFullPath {
   '/admin/immich': typeof AppAdminImmichRoute
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/users': typeof AppAdminUsersRoute
+  '/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
   '/archive/$assetId': typeof AppArchiveAssetIdRoute
   '/favourites/$assetId': typeof AppFavouritesAssetIdRoute
   '/admin/': typeof AppAdminIndexRoute
+  '/albums/': typeof AppAlbumsIndexRoute
   '/archive/': typeof AppArchiveIndexRoute
   '/favourites/': typeof AppFavouritesIndexRoute
   '/photos/$assetId': typeof AppPhotosPhotosAssetIdRoute
+  '/albums/$albumId/$assetId': typeof AppAlbumsAlbumIdAssetIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof AppPhotosIndexRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/account': typeof AppAccountRoute
-  '/albums': typeof AppAlbumsRoute
   '/duplicates': typeof AppDuplicatesRoute
   '/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
   '/admin/immich': typeof AppAdminImmichRoute
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/users': typeof AppAdminUsersRoute
+  '/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
   '/archive/$assetId': typeof AppArchiveAssetIdRoute
   '/favourites/$assetId': typeof AppFavouritesAssetIdRoute
   '/admin': typeof AppAdminIndexRoute
+  '/albums': typeof AppAlbumsIndexRoute
   '/archive': typeof AppArchiveIndexRoute
   '/favourites': typeof AppFavouritesIndexRoute
   '/photos/$assetId': typeof AppPhotosPhotosAssetIdRoute
+  '/albums/$albumId/$assetId': typeof AppAlbumsAlbumIdAssetIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -190,7 +206,6 @@ export interface FileRoutesById {
   '/_app/_photos': typeof AppPhotosRouteWithChildren
   '/_app/account': typeof AppAccountRoute
   '/_app/admin': typeof AppAdminRouteWithChildren
-  '/_app/albums': typeof AppAlbumsRoute
   '/_app/archive': typeof AppArchiveRouteWithChildren
   '/_app/duplicates': typeof AppDuplicatesRoute
   '/_app/favourites': typeof AppFavouritesRouteWithChildren
@@ -199,13 +214,16 @@ export interface FileRoutesById {
   '/_app/admin/immich': typeof AppAdminImmichRoute
   '/_app/admin/settings': typeof AppAdminSettingsRoute
   '/_app/admin/users': typeof AppAdminUsersRoute
+  '/_app/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
   '/_app/archive/$assetId': typeof AppArchiveAssetIdRoute
   '/_app/favourites/$assetId': typeof AppFavouritesAssetIdRoute
   '/_app/_photos/': typeof AppPhotosIndexRoute
   '/_app/admin/': typeof AppAdminIndexRoute
+  '/_app/albums/': typeof AppAlbumsIndexRoute
   '/_app/archive/': typeof AppArchiveIndexRoute
   '/_app/favourites/': typeof AppFavouritesIndexRoute
   '/_app/_photos/photos/$assetId': typeof AppPhotosPhotosAssetIdRoute
+  '/_app/albums/$albumId/$assetId': typeof AppAlbumsAlbumIdAssetIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -215,7 +233,6 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/account'
     | '/admin'
-    | '/albums'
     | '/archive'
     | '/duplicates'
     | '/favourites'
@@ -224,31 +241,36 @@ export interface FileRouteTypes {
     | '/admin/immich'
     | '/admin/settings'
     | '/admin/users'
+    | '/albums/$albumId'
     | '/archive/$assetId'
     | '/favourites/$assetId'
     | '/admin/'
+    | '/albums/'
     | '/archive/'
     | '/favourites/'
     | '/photos/$assetId'
+    | '/albums/$albumId/$assetId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/setup'
     | '/sign-in'
     | '/account'
-    | '/albums'
     | '/duplicates'
     | '/trash'
     | '/invite/$token'
     | '/admin/immich'
     | '/admin/settings'
     | '/admin/users'
+    | '/albums/$albumId'
     | '/archive/$assetId'
     | '/favourites/$assetId'
     | '/admin'
+    | '/albums'
     | '/archive'
     | '/favourites'
     | '/photos/$assetId'
+    | '/albums/$albumId/$assetId'
   id:
     | '__root__'
     | '/_app'
@@ -257,7 +279,6 @@ export interface FileRouteTypes {
     | '/_app/_photos'
     | '/_app/account'
     | '/_app/admin'
-    | '/_app/albums'
     | '/_app/archive'
     | '/_app/duplicates'
     | '/_app/favourites'
@@ -266,13 +287,16 @@ export interface FileRouteTypes {
     | '/_app/admin/immich'
     | '/_app/admin/settings'
     | '/_app/admin/users'
+    | '/_app/albums/$albumId'
     | '/_app/archive/$assetId'
     | '/_app/favourites/$assetId'
     | '/_app/_photos/'
     | '/_app/admin/'
+    | '/_app/albums/'
     | '/_app/archive/'
     | '/_app/favourites/'
     | '/_app/_photos/photos/$assetId'
+    | '/_app/albums/$albumId/$assetId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -324,13 +348,6 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AppAdminRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/albums': {
-      id: '/_app/albums'
-      path: '/albums'
-      fullPath: '/albums'
-      preLoaderRoute: typeof AppAlbumsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/archive': {
@@ -403,6 +420,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminUsersRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/_app/albums/': {
+      id: '/_app/albums/'
+      path: '/albums'
+      fullPath: '/albums/'
+      preLoaderRoute: typeof AppAlbumsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/albums/$albumId': {
+      id: '/_app/albums/$albumId'
+      path: '/albums/$albumId'
+      fullPath: '/albums/$albumId'
+      preLoaderRoute: typeof AppAlbumsAlbumIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/archive/': {
       id: '/_app/archive/'
       path: '/'
@@ -437,6 +468,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/photos/$assetId'
       preLoaderRoute: typeof AppPhotosPhotosAssetIdRouteImport
       parentRoute: typeof AppPhotosRoute
+    }
+    '/_app/albums/$albumId/$assetId': {
+      id: '/_app/albums/$albumId/$assetId'
+      path: '/$assetId'
+      fullPath: '/albums/$albumId/$assetId'
+      preLoaderRoute: typeof AppAlbumsAlbumIdAssetIdRouteImport
+      parentRoute: typeof AppAlbumsAlbumIdRoute
     }
   }
 }
@@ -501,26 +539,39 @@ const AppFavouritesRouteWithChildren = AppFavouritesRoute._addFileChildren(
   AppFavouritesRouteChildren,
 )
 
+interface AppAlbumsAlbumIdRouteChildren {
+  AppAlbumsAlbumIdAssetIdRoute: typeof AppAlbumsAlbumIdAssetIdRoute
+}
+
+const AppAlbumsAlbumIdRouteChildren: AppAlbumsAlbumIdRouteChildren = {
+  AppAlbumsAlbumIdAssetIdRoute: AppAlbumsAlbumIdAssetIdRoute,
+}
+
+const AppAlbumsAlbumIdRouteWithChildren =
+  AppAlbumsAlbumIdRoute._addFileChildren(AppAlbumsAlbumIdRouteChildren)
+
 interface AppRouteChildren {
   AppPhotosRoute: typeof AppPhotosRouteWithChildren
   AppAccountRoute: typeof AppAccountRoute
   AppAdminRoute: typeof AppAdminRouteWithChildren
-  AppAlbumsRoute: typeof AppAlbumsRoute
   AppArchiveRoute: typeof AppArchiveRouteWithChildren
   AppDuplicatesRoute: typeof AppDuplicatesRoute
   AppFavouritesRoute: typeof AppFavouritesRouteWithChildren
   AppTrashRoute: typeof AppTrashRoute
+  AppAlbumsAlbumIdRoute: typeof AppAlbumsAlbumIdRouteWithChildren
+  AppAlbumsIndexRoute: typeof AppAlbumsIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppPhotosRoute: AppPhotosRouteWithChildren,
   AppAccountRoute: AppAccountRoute,
   AppAdminRoute: AppAdminRouteWithChildren,
-  AppAlbumsRoute: AppAlbumsRoute,
   AppArchiveRoute: AppArchiveRouteWithChildren,
   AppDuplicatesRoute: AppDuplicatesRoute,
   AppFavouritesRoute: AppFavouritesRouteWithChildren,
   AppTrashRoute: AppTrashRoute,
+  AppAlbumsAlbumIdRoute: AppAlbumsAlbumIdRouteWithChildren,
+  AppAlbumsIndexRoute: AppAlbumsIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

@@ -1,4 +1,4 @@
-import type { Asset, Library, TimelineAsset } from '@/lib/api/schema.gen'
+import type { Asset, AssetSummary, Library, TimelineAsset } from '@/lib/api/schema.gen'
 
 import { me } from './app'
 
@@ -89,5 +89,33 @@ export function withLayoutWidth(width: number): () => void {
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => width })
   return () => {
     if (original) Object.defineProperty(HTMLElement.prototype, 'clientWidth', original)
+  }
+}
+
+/** The asset behind a timeline entry as lists such as albums and the trash carry it. */
+export function summary(timeline: TimelineAsset, extra: Partial<AssetSummary> = {}): AssetSummary {
+  const asset = detail(timeline)
+  return {
+    id: asset.id,
+    libraryId: asset.libraryId,
+    contributorId: timeline.contributorId,
+    kind: asset.kind,
+    capture: asset.capture,
+    width: asset.width,
+    height: asset.height,
+    durationMs: asset.durationMs,
+    cameraPhoto: asset.cameraPhoto,
+    favourite: asset.favourite,
+    archived: asset.archived,
+    caption: asset.caption,
+    trashedAt: asset.trashedAt,
+    trashedBy: null,
+    display: asset.display,
+    primaryResourceId: asset.primaryResourceId,
+    stackId: asset.stackId,
+    createdAt: asset.createdAt,
+    resources: asset.resources,
+    thumbhash: timeline.thumbhash,
+    ...extra,
   }
 }

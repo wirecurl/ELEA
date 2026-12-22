@@ -1,0 +1,110 @@
+import { useWindowVirtualizer } from '@tanstack/react-virtual'
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+
+import type { RevealRequest } from '@/components/timeline/reveal'
+import { Tile, type TileOpen } from '@/components/timeline/tile'
+import { useSelection } from '@/hooks/use-selection'
+import type { TimelineAsset } from '@/lib/api/schema.gen'
+import { flatLayout, metricsFor } from '@/lib/timeline/layout'
+
+import { useGridKeys } from './use-grid-keys'
+
+/**
+ * A list of assets, such as an album or the trash, in justified rows without months. It asks for more once its end
+ * comes into view while `hasMore`. Picked assets get the bar `selectionBar` makes for their ids, in grid order.
+ */
+export function AssetGrid({
+  assets,
+  open,
+  hasMore,
+  onMore,
+  note,
+  selectionBar,
+  reveal,
+}: {
+  assets: readonly TimelineAsset[]
+  /** Without it, a click picks a tile. */
+  open?: TileOpen
+  hasMore: boolean
+  onMore: () => void
+  /** A line at the foot of a tile. */
+  note?: (asset: TimelineAsset) => string | undefined
+  selectionBar: (ids: readonly string[], clear: () => void) => ReactNode
+  reveal?: RevealRequest
+}) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [geometry, setGeometry] = useState({ width: 0, top: 0 })
+  useLayoutEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    const update = () => {
+      const next = { width: container.clientWidth, top: container.getBoundingClientRect().top + window.scrollY }
+      setGeometry((previous) => (previous.width === next.width && previous.top === next.top ? previous : next))
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [])
+
+  const metrics = useMemo(() => metricsFor(geometry.width), [geometry.width])
+  const grid = useMemo(() => flatLayout(geometry.width > 0 ? assets : [], metrics), [assets, metrics, geometry.width])
+  const order = useMemo(() => assets.map((asset) => asset.id), [assets])
+  const { selection, pick, clear } = useSelection(order)
+
+  // The app does not use the React Compiler, and the virtualizer is read afresh on every render.
+  // oxlint-disable-next-line react/incompatible-library
+  const virtualizer = useWindowVirtualizer({
+    count: grid.items.length,
+    estimateSize: useCallback((index: number) => grid.items[index]?.size ?? 0, [grid]),
+    getItemKey: useCallback((index: number) => grid.items[index]?.key ?? index, [grid]),
+    overscan: 3,
+    scrollMargin: geometry.top,
+  })
+  const virtualItems = virtualizer.getVirtualItems()
+
+  const atEnd = virtualItems.at(-1)?.index === grid.items.length - 1
+  useEffect(() => {
+    if (atEnd && hasMore) onMore()
+  }, [atEnd, hasMore, onMore])
+
+  const keys = useGridKeys({ grid, virtualizer, container: containerRef, reveal, pick })
+  const picked = order.filter((id) => selection.ids.has(id))
+
+  return (
+    <div ref={containerRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
+      {picked.length > 0 && selectionBar(picked, clear)}
+      {virtualItems.map((virtualItem) => {
+        const item = grid.items[virtualItem.index]
+        if (item?.kind !== 'row') return null
+        return (
+          <div
+            key={virtualItem.key}
+            className="absolute top-0 left-0 w-full"
+            style={{ height: item.row.height, transform: `translateY(${virtualItem.start - geometry.top}px)` }}
+          >
+            {item.row.tiles.map((tile) => (
+              <Tile
+                key={tile.asset.id}
+                asset={tile.asset}
+                x={tile.x}
+                width={tile.width}
+                height={item.row.height}
+                open={open}
+                pick={{
+                  selected: selection.ids.has(tile.asset.id),
+                  active: selection.ids.size > 0,
+                  onPick: (range) => pick(tile.asset.id, range),
+                }}
+                focusable={tile.asset.id === keys.tabbable}
+                onFocus={keys.onFocus(tile.asset.id)}
+                onKeyDown={keys.onKeyDown(tile.asset.id)}
+                note={note?.(tile.asset)}
+              />
+            ))}
+          </div>
+        )
+      })}
+    </div>
+  )
+}

@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { CheckIcon, HeartIcon, Layers2Icon } from 'lucide-react'
-import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useState } from 'react'
+import { type KeyboardEvent, type MouseEvent, useEffect, useState } from 'react'
 
 import { MediaBadge } from '@/components/media-badge'
 import { thumbnailUrl } from '@/lib/api/endpoints'
@@ -19,11 +19,12 @@ const REQUEST_DELAY_MS = 80
 const RETRY_DELAYS_MS = [2_000, 6_000, 18_000]
 
 /** What a tile is called for assistive technology, such as "Photo, 31 May 2024 at 23:30, favourite". */
-function assetLabel(asset: TimelineAsset, selected: boolean): string {
+function assetLabel(asset: TimelineAsset, selected: boolean, note: string | undefined): string {
   return [
     asset.kind === 'video' ? m.tile_video() : m.tile_photo(),
     asset.capture && formatWallClock(asset.capture.local),
     asset.favourite && m.tile_favourite(),
+    note,
     selected && m.tile_selected(),
   ]
     .filter(Boolean)
@@ -39,11 +40,8 @@ export interface TilePick {
   onPick: (range: boolean) => void
 }
 
-/** Where a tile opens its asset: the viewer over a timeline view. */
-export interface TileOpen {
-  view: TimelineView
-  search: PhotosSearch
-}
+/** Where a tile opens its asset: the viewer over a timeline view or over an album. */
+export type TileOpen = { view: TimelineView; search: PhotosSearch } | { albumId: string }
 
 export function Tile({
   asset,
@@ -55,7 +53,7 @@ export function Tile({
   focusable,
   onFocus,
   onKeyDown,
-  children,
+  note,
 }: {
   asset: TimelineAsset
   x: number
@@ -68,8 +66,8 @@ export function Tile({
   focusable: boolean
   onFocus: () => void
   onKeyDown: (event: KeyboardEvent) => void
-  /** More to show over the photo, such as the days an asset has left in the trash. */
-  children?: ReactNode
+  /** A line at the foot of the tile, such as the days an asset has left in the trash; it replaces the badges there. */
+  note?: string
 }) {
   const placeholder = asset.thumbhash ? thumbhashUrl(asset.thumbhash) : undefined
   const selected = pick?.selected ?? false
@@ -81,7 +79,7 @@ export function Tile({
   const shared = {
     'data-asset-id': asset.id,
     tabIndex: focusable ? 0 : -1,
-    'aria-label': assetLabel(asset, selected),
+    'aria-label': assetLabel(asset, selected, note),
     onFocus,
     onKeyDown,
     onClick,
@@ -102,17 +100,22 @@ export function Tile({
           </MediaBadge>
         )}
       </span>
-      <span className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex items-end justify-between gap-1">
-        {asset.favourite ? (
-          <HeartIcon aria-hidden className="size-4 fill-scrim-foreground text-scrim-foreground drop-shadow" />
-        ) : (
-          <span />
-        )}
-        {asset.kind === 'video' && typeof asset.durationMs === 'number' && (
-          <MediaBadge className="h-4 gap-0.5 px-1">{formatDuration(asset.durationMs)}</MediaBadge>
-        )}
-      </span>
-      {children}
+      {note ? (
+        <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-linear-to-t text-left from-scrim/80 to-transparent px-2 pt-6 pb-1.5 text-xs font-medium text-scrim-foreground">
+          {note}
+        </span>
+      ) : (
+        <span className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex items-end justify-between gap-1">
+          {asset.favourite ? (
+            <HeartIcon aria-hidden className="size-4 fill-scrim-foreground text-scrim-foreground drop-shadow" />
+          ) : (
+            <span />
+          )}
+          {asset.kind === 'video' && typeof asset.durationMs === 'number' && (
+            <MediaBadge className="h-4 gap-0.5 px-1">{formatDuration(asset.durationMs)}</MediaBadge>
+          )}
+        </span>
+      )}
       {selected && (
         <span
           aria-hidden
@@ -124,7 +127,16 @@ export function Tile({
 
   return (
     <div className="group absolute top-0" style={{ transform: `translateX(${x}px)`, width, height }}>
-      {open ? (
+      {open && 'albumId' in open ? (
+        <Link
+          to="/albums/$albumId/$assetId"
+          params={{ albumId: open.albumId, assetId: asset.id }}
+          state={{ fromTimeline: true }}
+          {...shared}
+        >
+          {content}
+        </Link>
+      ) : open ? (
         <Link
           to={VIEW_ROUTES[open.view].asset}
           params={{ assetId: asset.id }}

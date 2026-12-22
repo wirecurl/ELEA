@@ -1,0 +1,166 @@
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { createFileRoute, Link, Outlet, useNavigate } from '@tanstack/react-router'
+import { ChevronLeftIcon, ImageMinusIcon, ImagesIcon, SquareLibraryIcon } from 'lucide-react'
+import { useCallback, useMemo, useState } from 'react'
+import { toast } from 'sonner'
+
+import { AlbumMenu } from '@/components/albums/album-menu'
+import { AssetGrid } from '@/components/grid/asset-grid'
+import { LoadError } from '@/components/load-error'
+import { PagePlaceholder } from '@/components/page-placeholder'
+import { ActionButton } from '@/components/selection/action-button'
+import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
+import { RevealContext, type RevealRequest } from '@/components/timeline/reveal'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { isApiError } from '@/lib/api/client'
+import { albumAssetsQuery, albumsQuery } from '@/lib/api/endpoints'
+import type { Album, AssetSummary } from '@/lib/api/schema.gen'
+import { tileOf } from '@/lib/assets'
+import { useCommand } from '@/lib/commands/use-command'
+import { formatCount } from '@/lib/format'
+import { m } from '@/paraglide/messages'
+
+/** An album's photos and videos, which stay in place under the viewer. */
+export const Route = createFileRoute('/_app/albums/$albumId')({
+  staticData: { title: m.nav_albums },
+  component: AlbumPage,
+})
+
+function AlbumPage() {
+  const { albumId } = Route.useParams()
+  const navigate = useNavigate()
+  const albums = useQuery(albumsQuery)
+  const assets = useInfiniteQuery(albumAssetsQuery(albumId))
+  const [reveal, setReveal] = useState<RevealRequest>()
+  const album = albums.data?.find((entry) => entry.id === albumId)
+  const gone = (albums.isSuccess && !album) || isApiError(assets.error, 'album_not_found')
+
+  let content
+  if (gone) {
+    content = (
+      <PagePlaceholder
+        icon={SquareLibraryIcon}
+        title={m.album_not_found_title()}
+        description={m.album_not_found_description()}
+      />
+    )
+  } else if (albums.isError || assets.isError) {
+    const failed = albums.isError ? albums : assets
+    content = <LoadError error={failed.error} onRetry={() => void failed.refetch()} />
+  } else if (!album || !assets.data) {
+    content = <Skeleton role="status" aria-label={m.ui_loading()} className="h-48" />
+  } else if (assets.data.pages[0]?.assets.length === 0) {
+    content = (
+      <PagePlaceholder icon={ImagesIcon} title={m.album_empty_title()} description={m.album_empty_description()} />
+    )
+  } else {
+    content = (
+      <AlbumGrid
+        album={album}
+        summaries={assets.data.pages.flatMap((page) => page.assets)}
+        hasMore={assets.hasNextPage}
+        loadingMore={assets.isFetchingNextPage}
+        onMore={assets.fetchNextPage}
+        reveal={reveal}
+      />
+    )
+  }
+
+  return (
+    <RevealContext value={setReveal}>
+      <div className="flex flex-1 flex-col gap-4 pt-1">
+        <div className="flex items-center gap-2">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={m.album_back()}
+                  nativeButton={false}
+                  render={<Link to="/albums" />}
+                />
+              }
+            >
+              <ChevronLeftIcon />
+            </TooltipTrigger>
+            <TooltipContent>{m.album_back()}</TooltipContent>
+          </Tooltip>
+          {album && (
+            <>
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-headline">{album.name}</h2>
+                <p className="text-sm text-muted-foreground">
+                  {m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) })}
+                </p>
+              </div>
+              <AlbumMenu album={album} onDeleted={() => void navigate({ to: '/albums' })} />
+            </>
+          )}
+        </div>
+        {content}
+      </div>
+      <Outlet />
+    </RevealContext>
+  )
+}
+
+function AlbumGrid({
+  album,
+  summaries,
+  hasMore,
+  loadingMore,
+  onMore,
+  reveal,
+}: {
+  album: Album
+  summaries: readonly AssetSummary[]
+  hasMore: boolean
+  loadingMore: boolean
+  onMore: () => Promise<unknown>
+  reveal?: RevealRequest
+}) {
+  const command = useCommand()
+  const tiles = useMemo(() => summaries.map(tileOf), [summaries])
+  const byId = useMemo(() => new Map(summaries.map((asset) => [asset.id, asset])), [summaries])
+  const more = useCallback(() => {
+    if (!loadingMore) void onMore()
+  }, [loadingMore, onMore])
+
+  return (
+    <AssetGrid
+      assets={tiles}
+      open={{ albumId: album.id }}
+      hasMore={hasMore}
+      onMore={more}
+      reveal={reveal}
+      selectionBar={(ids, clear) => (
+        <GridSelectionBar
+          assets={ids.flatMap((id) => {
+            const asset = byId.get(id)
+            return asset ? [asset] : []
+          })}
+          onClear={clear}
+        >
+          <ActionButton
+            label={m.album_remove()}
+            icon={ImageMinusIcon}
+            onClick={() =>
+              command.mutate(
+                { type: 'removeFromAlbum', albumId: album.id, assetIds: [...ids] },
+                {
+                  onSuccess: () => {
+                    toast.success(m.album_removed({ count: ids.length, shown: formatCount(ids.length) }))
+                    clear()
+                  },
+                },
+              )
+            }
+          />
+        </GridSelectionBar>
+      )}
+    />
+  )
+}

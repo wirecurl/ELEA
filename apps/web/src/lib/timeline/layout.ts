@@ -107,10 +107,7 @@ export function layout(
     items.push({ kind: 'header', key: `header:${month}`, month, count, size: metrics.headerHeight })
     const state = monthState(month)
     if (state.status === 'loaded') {
-      justify(state.assets, metrics).forEach((row, index) => {
-        row.tiles.forEach((tile, tileIndex) => positions.set(tile.asset.id, { item: items.length, tile: tileIndex }))
-        items.push({ kind: 'row', key: `row:${month}:${index}`, month, row, size: row.height + metrics.gap })
-      })
+      addRows({ items, positions }, justify(state.assets, metrics), month, metrics)
     } else if (state.status === 'error') {
       items.push({ kind: 'error', key: `rest:${month}`, month, size: metrics.rowHeight })
     } else {
@@ -118,6 +115,20 @@ export function layout(
     }
   }
   return { items, positions }
+}
+
+/** The virtual list of a grid without months: its rows, in order. */
+export function flatLayout(assets: readonly TimelineAsset[], metrics: Metrics): Layout {
+  const grid: Layout = { items: [], positions: new Map() }
+  addRows(grid, justify(assets, metrics), '', metrics)
+  return grid
+}
+
+function addRows({ items, positions }: Layout, rows: readonly Row[], month: string, metrics: Metrics) {
+  rows.forEach((row, index) => {
+    row.tiles.forEach((tile, tileIndex) => positions.set(tile.asset.id, { item: items.length, tile: tileIndex }))
+    items.push({ kind: 'row', key: `row:${month}:${index}`, month, row, size: row.height + metrics.gap })
+  })
 }
 
 export type Direction = 'left' | 'right' | 'up' | 'down'

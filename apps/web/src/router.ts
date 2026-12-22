@@ -19,7 +19,7 @@ declare module '@tanstack/react-router' {
   }
 
   interface HistoryState {
-    /** The viewer was opened from the timeline, so closing it goes back there. */
+    /** The viewer was opened from the grid under it, such as the timeline, so closing it goes back there. */
     fromTimeline?: boolean
   }
 

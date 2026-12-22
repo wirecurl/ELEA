@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest'
 
 import type { TimelineAsset } from '@/lib/api/schema.gen'
 
-import { estimateHeight, justify, layout, type Metrics, metricsFor, type MonthState, neighbour } from './layout'
+import {
+  estimateHeight,
+  flatLayout,
+  justify,
+  layout,
+  type Metrics,
+  metricsFor,
+  type MonthState,
+  neighbour,
+} from './layout'
 
 const metrics: Metrics = { width: 1000, rowHeight: 200, gap: 4, headerHeight: 100, labelHeight: 60 }
 
@@ -131,6 +140,24 @@ describe('layout', () => {
     expect(items[6]?.size).toBe(200)
     expect(positions.get('e')).toEqual({ item: 2, tile: 0 })
     expect(positions.get('y')).toEqual({ item: 8, tile: 1 })
+  })
+})
+
+describe('flatLayout', () => {
+  it('lays the assets out in rows without headings, which the arrow keys walk', () => {
+    const grid = flatLayout(
+      ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => asset(id)),
+      metrics,
+    )
+
+    expect(grid.items.map((item) => item.kind)).toEqual(['row', 'row'])
+    expect(grid.positions.get('e')).toEqual({ item: 1, tile: 0 })
+    expect(neighbour(grid, 'd', 'right')).toBe('e')
+    expect(neighbour(grid, 'b', 'down')).toBe('f')
+  })
+
+  it('has nothing to show for no assets', () => {
+    expect(flatLayout([], metrics).items).toEqual([])
   })
 })
 

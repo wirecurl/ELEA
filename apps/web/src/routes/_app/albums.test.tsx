@@ -1,0 +1,171 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { Album } from '@/lib/api/schema.gen'
+import { m } from '@/paraglide/messages'
+import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
+import { me, renderApp } from '@/test/app'
+import { detail, entry, personal, summary, withLayoutWidth } from '@/test/timeline'
+
+const NEW_ID = '01890a5d-ac96-774b-bcce-b302099a8199'
+
+vi.mock('@/lib/uuid', () => ({ uuidv7: () => '01890a5d-ac96-774b-bcce-b302099a8199' }))
+
+let restoreWidth: () => void
+
+beforeEach(() => {
+  restoreWidth = withLayoutWidth(1000)
+})
+
+afterEach(() => {
+  restoreWidth()
+  vi.unstubAllGlobals()
+})
+
+const summer: Album = {
+  id: '01890a5d-ac96-774b-bcce-b302099a8100',
+  name: 'Summer',
+  assetCount: 3,
+  coverAssetId: 'c',
+  createdAt: '2026-01-01T00:00:00Z',
+}
+const empty: Album = {
+  ...summer,
+  id: '01890a5d-ac96-774b-bcce-b302099a8101',
+  name: 'Empty',
+  assetCount: 0,
+  coverAssetId: null,
+}
+const entries = [entry('a', '2024-05', 1), entry('b', '2024-05', 2), entry('c', '2024-06', 3)]
+
+function albumsApi(overrides: Record<string, Parameters<typeof mockApi>[0][string]> = {}) {
+  return mockApi({
+    'GET /api/me': () => json(200, me),
+    'GET /api/libraries': () => json(200, [personal]),
+    'GET /api/albums': () => json(200, [summer, empty]),
+    [`GET /api/albums/${summer.id}/assets?offset=0&limit=200`]: () =>
+      json(200, { assets: entries.map((asset) => summary(asset)), hasMore: false }),
+    [`GET /api/albums/${empty.id}/assets?offset=0&limit=200`]: () => json(200, { assets: [], hasMore: false }),
+    'POST /api/commands': applied,
+    ...overrides,
+  })
+}
+
+const card = async (name: string) => (await screen.findByText(name)).closest('li') ?? document.body
+const dialog = () => screen.findByRole('dialog')
+
+describe('albums', () => {
+  it('shows each album with its cover and how many items it holds', async () => {
+    albumsApi()
+    renderApp('/albums')
+
+    const first = await card('Summer')
+    expect(within(first).getByText(m.timeline_count({ count: 3, shown: '3' }))).toBeTruthy()
+    expect(first.querySelector('img')?.getAttribute('src')).toBe('/api/assets/c/thumbnail')
+    expect((await card('Empty')).querySelector('img')).toBeNull()
+  })
+
+  it('creates an album under a name it checks first, then opens it', async () => {
+    const lake: Album = { ...empty, id: NEW_ID, name: 'Lake' }
+    const calls = albumsApi({
+      'GET /api/albums': () => json(200, commandsIn(calls).length > 0 ? [summer, lake] : [summer]),
+      [`GET /api/albums/${NEW_ID}/assets?offset=0&limit=200`]: () => json(200, { assets: [], hasMore: false }),
+    })
+    const { router, user } = renderApp('/albums')
+
+    await user.click(await screen.findByRole('button', { name: m.album_new() }))
+    await user.click(within(await dialog()).getByRole('button', { name: m.album_create() }))
+    expect(await screen.findByText(m.album_name_missing())).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([])
+
+    await user.type(within(await dialog()).getByLabelText(m.album_name()), '  Lake {Enter}')
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${NEW_ID}`))
+    expect(commandsIn(calls)).toEqual([{ type: 'createAlbum', albumId: NEW_ID, name: 'Lake' }])
+    expect(await screen.findByRole('heading', { level: 2, name: 'Lake' })).toBeTruthy()
+  })
+
+  it('renames and, once confirmed, deletes an album from its menu', async () => {
+    const calls = albumsApi()
+    const { user } = renderApp('/albums')
+
+    await user.click(within(await card('Summer')).getByRole('button', { name: m.album_actions() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.album_rename() }))
+    const name = within(await dialog()).getByLabelText(m.album_name())
+    await user.clear(name)
+    await user.type(name, 'Summer 2024{Enter}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    await user.click(within(await card('Summer')).getByRole('button', { name: m.album_actions() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.album_delete() }))
+    const confirm = await screen.findByRole('alertdialog')
+    expect(within(confirm).getByText(m.album_delete_title({ album: 'Summer' }))).toBeTruthy()
+    await user.click(within(confirm).getByRole('button', { name: m.album_delete() }))
+
+    expect(await screen.findByText(m.album_deleted())).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([
+      { type: 'renameAlbum', albumId: summer.id, name: 'Summer 2024' },
+      { type: 'deleteAlbum', albumId: summer.id },
+    ])
+  })
+
+  it('keeps a rename dialog open with the reason when the name is taken', async () => {
+    albumsApi({ 'POST /api/commands': () => apiError(409, 'album_exists') })
+    const { user } = renderApp('/albums')
+
+    await user.click(within(await card('Summer')).getByRole('button', { name: m.album_actions() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.album_rename() }))
+    await user.type(within(await dialog()).getByLabelText(m.album_name()), ' again{Enter}')
+
+    expect(await screen.findByText(m.error_album_exists())).toBeTruthy()
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+})
+
+describe('an album', () => {
+  it('removes picked assets from the album', async () => {
+    const calls = albumsApi()
+    const { user } = renderApp(`/albums/${summer.id}`)
+
+    const tile = await waitFor(() => document.querySelector<HTMLElement>('[data-asset-id="b"]') ?? Promise.reject())
+    await user.click(within(tile.parentElement ?? document.body).getByRole('button', { name: m.tile_select() }))
+    await user.click(
+      within(await screen.findByRole('toolbar', { name: m.selection_label() })).getByRole('button', {
+        name: m.album_remove(),
+      }),
+    )
+
+    expect(await screen.findByText(m.album_removed({ count: 1, shown: '1' }))).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([{ type: 'removeFromAlbum', albumId: summer.id, assetIds: ['b'] }])
+  })
+
+  it('opens an asset in a viewer that steps through the album in its order', async () => {
+    albumsApi(
+      Object.fromEntries(entries.map((asset) => [`GET /api/assets/${asset.id}`, () => json(200, detail(asset))])),
+    )
+    const { router, user } = renderApp(`/albums/${summer.id}`)
+
+    await user.click(
+      await waitFor(() => document.querySelector<HTMLElement>('[data-asset-id="b"]') ?? Promise.reject()),
+    )
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${summer.id}/b`))
+    await screen.findByRole('dialog')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: m.viewer_next() }).hasAttribute('disabled')).toBe(false),
+    )
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${summer.id}/c`))
+    expect(screen.getByRole('button', { name: m.viewer_next() }).hasAttribute('disabled')).toBe(true)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${summer.id}`))
+  })
+
+  it('says so when it is empty, and when it is gone', async () => {
+    albumsApi({ [`GET /api/albums/gone/assets?offset=0&limit=200`]: () => apiError(404, 'album_not_found') })
+    const { router } = renderApp(`/albums/${empty.id}`)
+    expect(await screen.findByText(m.album_empty_title())).toBeTruthy()
+
+    await router.navigate({ to: '/albums/$albumId', params: { albumId: 'gone' } })
+    expect(await screen.findByText(m.album_not_found_title())).toBeTruthy()
+  })
+})

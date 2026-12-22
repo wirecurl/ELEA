@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/react-query'
+import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 
 import { uuidv7 } from '@/lib/uuid'
 
@@ -175,3 +175,23 @@ export const albumsQuery = queryOptions({
   queryKey: ['albums'],
   queryFn: ({ signal }) => request('get', '/api/albums', { signal }),
 })
+
+/** How many assets a page of a list holds. */
+export const PAGE_SIZE = 200
+
+const nextOffset = (last: { hasMore: boolean }, pages: readonly unknown[]) =>
+  last.hasMore ? pages.length * PAGE_SIZE : undefined
+
+/** An album's assets by capture time, oldest first. */
+export const albumAssetsQuery = (id: string) =>
+  infiniteQueryOptions({
+    queryKey: ['albums', id, 'assets'],
+    queryFn: ({ pageParam, signal }) =>
+      request('get', '/api/albums/{id}/assets', {
+        params: { id },
+        query: { offset: pageParam, limit: PAGE_SIZE },
+        signal,
+      }),
+    initialPageParam: 0,
+    getNextPageParam: nextOffset,
+  })
