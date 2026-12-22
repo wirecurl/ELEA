@@ -25,7 +25,6 @@ describe('app shell', () => {
     ['/favourites', m.nav_favourites, m.favourites_empty_title],
     ['/duplicates', m.nav_duplicates, m.duplicates_empty_title],
     ['/trash', m.nav_trash, m.trash_empty_title],
-    ['/admin/users', m.nav_users, m.users_empty_title],
   ])('shows %s with its title and empty state', async (path, title, empty) => {
     mockApi({ 'GET /api/me': () => json(200, admin) })
     renderApp(path)
@@ -82,7 +81,10 @@ describe('app shell', () => {
   })
 
   it('opens the first administration page for /admin', async () => {
-    mockApi({ 'GET /api/me': () => json(200, admin) })
+    mockApi({
+      'GET /api/me': () => json(200, admin),
+      'GET /api/admin/users': () => json(200, []),
+    })
     const { router } = renderApp('/admin')
 
     expect(await heading(m.nav_users())).toBeTruthy()

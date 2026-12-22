@@ -1,7 +1,9 @@
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { UsersIcon } from 'lucide-react'
 
-import { PagePlaceholder } from '@/components/page-placeholder'
+import { UsersSection } from '@/components/admin/users-section'
+import { SectionPage } from '@/components/section'
+import { meQuery } from '@/lib/api/endpoints'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/admin/users')({
@@ -10,5 +12,10 @@ export const Route = createFileRoute('/_app/admin/users')({
 })
 
 function Users() {
-  return <PagePlaceholder icon={UsersIcon} title={m.users_empty_title()} description={m.users_empty_description()} />
+  const { data: me } = useSuspenseQuery(meQuery)
+  return (
+    <SectionPage>
+      <UsersSection meId={me.id} />
+    </SectionPage>
+  )
 }

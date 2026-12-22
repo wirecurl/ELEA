@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 
 import { request } from './client'
-import type { InvitationAccept, PasswordChange, SessionCreate, SettingsUpdate } from './schema.gen'
+import type { InvitationAccept, PasswordChange, SessionCreate, SettingsUpdate, UserUpdate } from './schema.gen'
 
 export const serverInfoQuery = queryOptions({
   queryKey: ['server'],
@@ -45,3 +45,12 @@ export const settingsQuery = queryOptions({
 })
 
 export const updateSettings = (body: SettingsUpdate) => request('patch', '/api/admin/settings', { body })
+
+export const usersQuery = queryOptions({
+  queryKey: ['admin', 'users'],
+  queryFn: ({ signal }) => request('get', '/api/admin/users', { signal }),
+})
+
+/** Disabling an account also signs out its sessions and devices. */
+export const updateUser = (id: string, body: UserUpdate) =>
+  request('patch', '/api/admin/users/{id}', { params: { id }, body })
