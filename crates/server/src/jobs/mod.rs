@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::db;
 use crate::db::jobs::Claimed;
 use crate::error::Error;
+use crate::snapshots;
 use crate::state::AppState;
 
 mod derive;
@@ -56,6 +57,8 @@ pub enum Job {
     PurgeTrash,
     /// Remove the files of purged assets.
     RemoveFiles,
+    /// Write a snapshot of the database when snapshots are on.
+    Snapshot,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +103,7 @@ impl Job {
             Self::Prune => "prune",
             Self::PurgeTrash => "purge_trash",
             Self::RemoveFiles => "remove_files",
+            Self::Snapshot => "snapshot",
         }
     }
 
@@ -109,7 +113,7 @@ impl Job {
             Self::ImmichImport(payload) => serde_json::to_string(payload),
             Self::ExpireUpload(payload) => serde_json::to_string(payload),
             Self::Transcode(payload) => serde_json::to_string(payload),
-            Self::Prune | Self::PurgeTrash | Self::RemoveFiles => serde_json::to_string(&Empty {}),
+            Self::Prune | Self::PurgeTrash | Self::RemoveFiles | Self::Snapshot => serde_json::to_string(&Empty {}),
         }
     }
 
@@ -123,6 +127,7 @@ impl Job {
             "prune" => unit(Self::Prune),
             "purge_trash" => unit(Self::PurgeTrash),
             "remove_files" => unit(Self::RemoveFiles),
+            "snapshot" => unit(Self::Snapshot),
             _ => Err(format!("unknown job kind {kind}").into()),
         }
     }
@@ -203,6 +208,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::Prune => prune::run(&state).await,
         Job::PurgeTrash => trash::purge(&state).await,
         Job::RemoveFiles => trash::remove_files(&state).await,
+        Job::Snapshot => snapshot(&state).await,
     }
 }
 
@@ -217,6 +223,13 @@ async fn schedule_maintenance(state: AppState) {
             Err(error) => tracing::error!(%error, "cannot queue the maintenance jobs"),
         }
     }
+}
+
+async fn snapshot(state: &AppState) -> Result<(), JobError> {
+    if state.store().read(|conn| Ok::<_, Error>(db::settings::get(conn)?)).await?.snapshots_enabled {
+        snapshots::make(state).await?;
+    }
+    Ok(())
 }
 
 struct Runner {
@@ -359,7 +372,7 @@ mod tests {
     use tokio::sync::{mpsc, oneshot};
     use uuid::Uuid;
 
-    use super::{Derive, Job, JobError, Priority, Runner, enqueue};
+    use super::{Derive, Job, JobError, Priority, Runner, enqueue, handle};
     use crate::error::Error;
     use crate::state::AppState;
     use crate::testing::TestApp;
@@ -417,7 +430,8 @@ mod tests {
             | Job::Transcode(_)
             | Job::Prune
             | Job::PurgeTrash
-            | Job::RemoveFiles => {
+            | Job::RemoveFiles
+            | Job::Snapshot => {
                 panic!("only derive jobs are queued here")
             }
         }
@@ -633,5 +647,30 @@ mod tests {
         app.sql("UPDATE jobs SET state = 'running'", []).await;
         app.store().write(move |tx| enqueue(tx, &derive(asset), Priority::Upload)).await.expect("while running");
         assert_eq!(app.query_i64("SELECT count(*) FROM jobs", []).await, 2, "a running job may be queued again");
+    }
+
+    #[test]
+    fn payloads_round_trip_and_unknown_fields_are_refused() {
+        for job in [derive(Uuid::now_v7()), Job::Snapshot] {
+            let payload = job.payload().expect("JSON");
+            assert_eq!(Job::parse(job.kind(), &payload).expect("parsed"), job);
+        }
+        assert_eq!(Job::Snapshot.payload().expect("JSON"), "{}");
+        assert!(Job::parse("snapshot", r#"{"all":true}"#).is_err());
+        assert!(Job::parse("derive", "{}").is_err());
+    }
+
+    #[tokio::test]
+    async fn the_snapshot_job_writes_one_only_while_snapshots_are_on() {
+        let app = TestApp::new();
+        let dir = app.state().config().data_dir.join("snapshots");
+
+        app.sql("UPDATE settings SET snapshots_enabled = 0", []).await;
+        handle(app.state().clone(), Job::Snapshot).await.expect("skipped");
+        assert!(!dir.exists());
+
+        app.sql("UPDATE settings SET snapshots_enabled = 1", []).await;
+        handle(app.state().clone(), Job::Snapshot).await.expect("snapshot");
+        assert_eq!(std::fs::read_dir(&dir).expect("snapshots").count(), 1);
     }
 }

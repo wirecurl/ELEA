@@ -5,7 +5,10 @@ use std::net::SocketAddr;
 use std::process::ExitCode;
 
 use elea_media::{Limits, Media, Tools};
-use elea_server::{AppState, Config, DISPLAY_NAME, Derived, Passwords, PublicUrl, Storage, Store, router, run_jobs};
+use elea_server::{
+    AppState, Config, DISPLAY_NAME, Derived, Passwords, PublicUrl, Storage, Store, router, run_jobs, run_nightly,
+};
+use jiff::tz::TimeZone;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -75,6 +78,12 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind(config.addr).await?;
     let version = env!("CARGO_PKG_VERSION");
     tracing::info!(app = DISPLAY_NAME, addr = %config.addr, version, "listening");
+    let time_zone = TimeZone::try_system().unwrap_or_else(|error| {
+        tracing::warn!(%error, "the time zone is unknown, so the nightly jobs follow UTC");
+        TimeZone::UTC
+    });
+    let nightly_at = config.nightly_at;
+    tracing::info!(at = %nightly_at, time_zone = time_zone.iana_name().unwrap_or("fixed"), "nightly jobs");
     let state = AppState::new(version, config, store, storage, derived, media, passwords);
 
     let stopping = state.clone();
@@ -82,8 +91,9 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         shutdown_signal().await;
         stopping.stop();
     });
-    let (jobs_state, server_state) = (state.clone(), state.clone());
+    let (jobs_state, nightly_state, server_state) = (state.clone(), state.clone(), state.clone());
     let jobs = tokio::spawn(run_jobs(state.clone(), async move { jobs_state.stopped().await }));
+    tokio::spawn(run_nightly(state.clone(), time_zone, nightly_at, async move { nightly_state.stopped().await }));
     let served = axum::serve(listener, router(state).into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async move { server_state.stopped().await })
         .await;

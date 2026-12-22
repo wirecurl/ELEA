@@ -4,9 +4,12 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
+use jiff::civil::Time;
+
 use crate::auth::token::Token;
 
 const DEFAULT_ADDR: &str = "127.0.0.1:8470";
+const DEFAULT_NIGHTLY_AT: Time = Time::constant(3, 0, 0, 0);
 const DATABASE_FILE: &str = "elea.sqlite";
 const SECRET_KEY_FILE: &str = "secret.key";
 /// 50 GiB: more than any phone records in one video, and still a bound on a client that never stops sending.
@@ -29,6 +32,8 @@ pub struct Config {
     pub secret_key_file: PathBuf,
     /// The largest file an upload may carry.
     pub max_upload_bytes: u64,
+    /// When the nightly jobs run, in the server's time zone.
+    pub nightly_at: Time,
 }
 
 impl Config {
@@ -64,7 +69,11 @@ impl Config {
                 .ok_or(Error::Invalid { name: "ELEA_MAX_UPLOAD_BYTES", reason: "is not a positive number of bytes" })?,
             None => DEFAULT_MAX_UPLOAD_BYTES,
         };
-        Ok(Self { addr, data_dir, derived_dir, web_dir, public_url, secret_key_file, max_upload_bytes })
+        let nightly_at = get("ELEA_NIGHTLY_AT")?
+            .map(|at| parse_time(&at).ok_or(Error::Invalid { name: "ELEA_NIGHTLY_AT", reason: "is not a time HH:MM" }))
+            .transpose()?
+            .unwrap_or(DEFAULT_NIGHTLY_AT);
+        Ok(Self { addr, data_dir, derived_dir, web_dir, public_url, secret_key_file, max_upload_bytes, nightly_at })
     }
 
     /// Creates the data directories if they are missing and checks the directories against each other.
@@ -91,6 +100,16 @@ impl Config {
     pub fn database_path(&self) -> PathBuf {
         self.data_dir.join(DATABASE_FILE)
     }
+}
+
+/// A 24-hour time written `HH:MM`.
+fn parse_time(text: &str) -> Option<Time> {
+    let (hour, minute) = text.split_once(':')?;
+    let digits = |part: &str| part.len() == 2 && part.bytes().all(|b| b.is_ascii_digit());
+    if !digits(hour) || !digits(minute) {
+        return None;
+    }
+    Time::new(hour.parse().ok()?, minute.parse().ok()?, 0, 0).ok()
 }
 
 fn create(dir: &Path, name: &'static str) -> Result<PathBuf, Error> {
@@ -209,6 +228,8 @@ mod tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
 
+    use jiff::civil::Time;
+
     use super::{Config, Error, PublicUrl};
 
     fn config(vars: &[(&'static str, &str)]) -> Result<Config, Error> {
@@ -230,6 +251,7 @@ mod tests {
         assert_eq!(config.public_url, None);
         assert_eq!(config.secret_key_file, PathBuf::from("/srv/data/secret.key"));
         assert_eq!(config.max_upload_bytes, 50 * 1024 * 1024 * 1024);
+        assert_eq!(config.nightly_at, Time::constant(3, 0, 0, 0));
     }
 
     #[test]
@@ -242,6 +264,7 @@ mod tests {
             ("ELEA_PUBLIC_URL", "https://photos.example.org/"),
             ("ELEA_SECRET_KEY_FILE", "/run/secrets/elea.key"),
             ("ELEA_MAX_UPLOAD_BYTES", "1048576"),
+            ("ELEA_NIGHTLY_AT", "23:45"),
         ])
         .expect("valid");
         assert_eq!(config.max_upload_bytes, 1_048_576);
@@ -250,6 +273,24 @@ mod tests {
         assert_eq!(config.web_dir, Some(PathBuf::from("/app/web")));
         assert_eq!(config.public_url.as_ref().map(PublicUrl::origin), Some("https://photos.example.org"));
         assert_eq!(config.secret_key_file, PathBuf::from("/run/secrets/elea.key"));
+        assert_eq!(config.nightly_at, Time::constant(23, 45, 0, 0));
+    }
+
+    #[test]
+    fn the_nightly_time_is_hours_and_minutes() {
+        for (text, expected) in [("00:00", Time::constant(0, 0, 0, 0)), ("03:00", Time::constant(3, 0, 0, 0))] {
+            let config = config(&[DIRS[0], DIRS[1], ("ELEA_NIGHTLY_AT", text)]).expect("valid");
+            assert_eq!(config.nightly_at, expected, "{text}");
+        }
+        for text in ["24:00", "3:00", "03:60", "03:00:00", "0300", "03-00", " 03:00", "+3:00", "ab:cd"] {
+            assert!(
+                matches!(
+                    config_error(&[DIRS[0], DIRS[1], ("ELEA_NIGHTLY_AT", text)]),
+                    Error::Invalid { name: "ELEA_NIGHTLY_AT", .. }
+                ),
+                "{text:?}"
+            );
+        }
     }
 
     #[test]

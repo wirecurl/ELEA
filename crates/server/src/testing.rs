@@ -51,6 +51,7 @@ impl TestApp {
             public_url: None,
             secret_key_file: dir.path().join("data/secret.key"),
             max_upload_bytes: 1024 * 1024 * 1024,
+            nightly_at: jiff::civil::Time::constant(3, 0, 0, 0),
         };
         configure(&mut config);
         config.prepare().expect("a valid configuration");
