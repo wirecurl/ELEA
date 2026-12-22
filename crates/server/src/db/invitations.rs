@@ -1,7 +1,8 @@
+use elea_protocol::Invitation;
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
-use super::uuid;
+use super::{time, uuid};
 use crate::auth::token::TokenHash;
 
 /// Stores a new invitation and returns its id.
@@ -56,4 +57,29 @@ pub fn consume(conn: &Connection, id: Uuid, user: Uuid, now: i64) -> rusqlite::R
         (now, user.to_string(), id.to_string()),
     )?;
     Ok(())
+}
+
+/// Invitations that are neither used nor expired, oldest first.
+pub fn list_open(conn: &Connection, now: i64) -> rusqlite::Result<Vec<Invitation>> {
+    let mut statement = conn.prepare(
+        "SELECT id, is_admin, created_by, created_at, expires_at FROM invitations \
+         WHERE used_at IS NULL AND expires_at > ?1 ORDER BY id",
+    )?;
+    statement
+        .query_map([now], |row| {
+            let created_by: Option<String> = row.get(2)?;
+            Ok(Invitation {
+                id: uuid(row, 0)?,
+                admin: row.get(1)?,
+                created_by: created_by.map(|_| uuid(row, 2)).transpose()?,
+                created_at: time(row, 3)?,
+                expires_at: time(row, 4)?,
+            })
+        })?
+        .collect()
+}
+
+/// Deletes an invitation nobody used, expired or not. Returns whether there was one.
+pub fn delete_unused(conn: &Connection, id: Uuid) -> rusqlite::Result<bool> {
+    Ok(conn.execute("DELETE FROM invitations WHERE id = ?1 AND used_at IS NULL", [id.to_string()])? > 0)
 }

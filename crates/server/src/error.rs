@@ -46,6 +46,10 @@ impl Error {
         Self::client(StatusCode::UNAUTHORIZED, "invalid_credentials", "the username or password is wrong")
     }
 
+    pub fn forbidden() -> Self {
+        Self::client(StatusCode::FORBIDDEN, "forbidden", "only admins may do this")
+    }
+
     pub fn origin_not_allowed() -> Self {
         Self::client(StatusCode::FORBIDDEN, "origin_not_allowed", "the request does not come from this server's origin")
     }

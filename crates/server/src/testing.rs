@@ -70,10 +70,10 @@ impl TestApp {
 
     /// A new invitation's token.
     pub async fn invite(&self, is_admin: bool) -> String {
-        let token = accounts::issue_invitation(self.store(), is_admin, None, accounts::DEFAULT_INVITATION_HOURS)
+        let invitation = accounts::issue_invitation(self.store(), is_admin, None, accounts::DEFAULT_INVITATION_HOURS)
             .await
             .expect("issue an invitation");
-        token.as_str().to_owned()
+        invitation.token.as_str().to_owned()
     }
 
     /// Accepts a new invitation as `username` with [`PASSWORD`] and returns the user's session.
@@ -116,6 +116,10 @@ impl TestApp {
     /// Runs SQL against the database, for preparing states the API cannot reach quickly.
     pub async fn sql(&self, sql: &'static str, params: impl rusqlite::Params + Send + 'static) {
         self.store().write(move |tx| Ok::<_, Error>(tx.execute(sql, params)?)).await.expect("SQL");
+    }
+
+    pub async fn query_text(&self, sql: &'static str) -> String {
+        self.store().read(move |conn| Ok::<_, Error>(conn.query_row(sql, [], |row| row.get(0))?)).await.expect("SQL")
     }
 
     pub async fn query_i64(&self, sql: &'static str, params: impl rusqlite::Params + Send + 'static) -> i64 {

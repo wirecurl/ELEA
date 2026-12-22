@@ -167,3 +167,39 @@ impl fmt::Debug for PasswordChange {
         f.debug_struct("PasswordChange").finish_non_exhaustive()
     }
 }
+
+/// An admin creating an invitation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InvitationCreate {
+    /// The account will be an admin.
+    pub admin: bool,
+    /// 1 to 720 (30 days); 168 (7 days) when left out.
+    #[serde(default)]
+    pub expires_in_hours: Option<u32>,
+}
+
+/// A new invitation. The link is shown only in this answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct InvitationCreated {
+    pub id: Uuid,
+    /// The link to send to the invited person.
+    pub url: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+}
+
+/// An invitation that is neither used nor expired.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Invitation {
+    pub id: Uuid,
+    pub admin: bool,
+    /// The admin who created it; empty when it came from `elea-server invite-admin`.
+    pub created_by: Option<Uuid>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+}

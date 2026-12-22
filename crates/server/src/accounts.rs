@@ -11,27 +11,34 @@ use crate::store::Store;
 /// How long an invitation stays valid unless the admin chooses otherwise.
 pub const DEFAULT_INVITATION_HOURS: u32 = 7 * 24;
 
-/// Stores a new invitation and returns its token, which appears only in the link; the database keeps its hash.
+/// A new invitation. The token appears only here and in the link; the database keeps its hash.
+#[derive(Debug)]
+pub struct IssuedInvitation {
+    pub id: Uuid,
+    pub token: Token,
+    pub expires_at: i64,
+}
+
 pub async fn issue_invitation(
     store: &Store,
     is_admin: bool,
     created_by: Option<Uuid>,
     hours: u32,
-) -> Result<Token, Error> {
+) -> Result<IssuedInvitation, Error> {
     let token = Token::generate().map_err(Error::internal)?;
     let hash = token.hash();
     let now = db::now();
     let expires_at = now + i64::from(hours) * 3600;
-    store
+    let id = store
         .write(move |tx| Ok::<_, Error>(db::invitations::create(tx, hash, is_admin, created_by, now, expires_at)?))
         .await?;
-    Ok(token)
+    Ok(IssuedInvitation { id, token, expires_at })
 }
 
 /// Creates an admin invitation for `elea-server invite-admin` and returns its link.
 pub async fn invite_admin(public_url: &PublicUrl, store: &Store) -> Result<String, Box<dyn std::error::Error>> {
-    let token = issue_invitation(store, true, None, DEFAULT_INVITATION_HOURS).await?;
-    Ok(public_url.invitation_url(&token))
+    let invitation = issue_invitation(store, true, None, DEFAULT_INVITATION_HOURS).await?;
+    Ok(public_url.invitation_url(&invitation.token))
 }
 
 #[cfg(test)]

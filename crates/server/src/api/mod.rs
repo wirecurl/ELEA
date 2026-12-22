@@ -14,6 +14,7 @@ use crate::auth::SESSION_COOKIE;
 use crate::error::Error;
 use crate::state::AppState;
 
+mod admin;
 mod devices;
 mod invitations;
 mod log;
@@ -64,6 +65,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(me::change_password))
         .routes(routes!(devices::list))
         .routes(routes!(devices::revoke))
+        .routes(routes!(admin::invitations::create, admin::invitations::list))
+        .routes(routes!(admin::invitations::delete))
         .routes(routes!(invitations::show))
         .routes(routes!(invitations::accept))
 }

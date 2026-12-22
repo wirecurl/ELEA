@@ -86,6 +86,19 @@ impl FromRequestParts<AppState> for Auth {
     }
 }
 
+/// An authenticated admin. Rejects other users with 403.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Admin(pub Auth);
+
+impl FromRequestParts<AppState> for Admin {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Error> {
+        let auth = Auth::from_request_parts(parts, state).await?;
+        if auth.is_admin { Ok(Self(auth)) } else { Err(Error::forbidden()) }
+    }
+}
+
 async fn device(state: &AppState, token: &Token) -> Result<Auth, Error> {
     let now = db::now();
     let hash = token.hash();
