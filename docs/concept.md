@@ -340,10 +340,20 @@ Clients keep a full local store and read only from it; the server is the source 
   server as a second backend next to Immich, signed in with a device token. Store, media cache and timeline stay
   as they are; how the app syncs, sends commands and shows both libraries, its design and the performance targets
   are in [Desktop app](desktop.md).
-- **iOS:** a native SwiftUI app, a full gallery for local and server photos, with the PhotoKit
-  background upload extension, which an upload probe on an iPhone with iCloud Photos validated.
-- **Android:** a native Kotlin and Compose app, also a full gallery, with the probe's JobScheduler
-  design from the same probe.
+- **iOS:** a native SwiftUI app, a full gallery for local and server photos, with the PhotoKit background upload
+  extension. An upload probe on an iPhone with iCloud Photos validated it in everyday use: overnight, with the app
+  never opened, each new Live Photo (HEIC and paired MOV) arrived 45–72 s after capture; each transfer took under a
+  second and the extension ran about 4 s.
+- **Android:** a native Kotlin and Compose app, also a full gallery. The probe's JobScheduler design, a
+  content-trigger job for new media plus a periodic 15-minute job, is not enough on its own. On a Samsung S25+ with
+  Android 17 the system put the rarely opened app into the RARE standby bucket 1.5 h after its last use. Off the charger no
+  job then ran for three hours, and a photo whose content trigger had fired waited 37 minutes on the job quota
+  until the app was opened; on the charger the periodic job ran every 15 minutes. Prompt uploads therefore need one
+  of two things: the user sets the app's battery usage to "Unrestricted", which the app asks for with an
+  explanation, or, once new media is noticed, the upload runs as a user-visible transfer (a user-initiated data
+  transfer job or a foreground service with a notification). Whether Android 14 and later allow starting that from
+  the background, or only while the app is open, is still to be checked. Being a gallery the user opens often keeps
+  the bucket higher, but nothing relies on it.
 - **Web:** React with shadcn/ui and Base UI, served by the server as static files.
 
 API types are defined once in Rust; clients in other languages get them from a generated OpenAPI
@@ -615,7 +625,8 @@ not put the clients under the AGPL.
    backing up during this stage and the import carries their uploads across.
 2. **Web app** (done): browsing and managing the library in the browser, album links for people without an
    account, passkeys and OIDC.
-3. **Mobile apps:** iOS and Android, gallery and background upload. From here on Immich is no
+3. **Mobile apps:** iOS and Android, gallery and background upload. On Android, uploads stay prompt for a rarely
+   opened app through unrestricted battery use or a user-visible transfer (see Clients). From here on Immich is no
    longer needed for backups.
 4. **Search and faces:** CLIP and face recognition through ONNX Runtime, places from an offline
    geocoding dataset, memories.
