@@ -1891,6 +1891,7 @@ export interface components {
             metadataTags: number;
             /** @description The media type of its primary file. */
             mimeType?: string | null;
+            place?: components["schemas"]["Place"] | null;
             /** @description It has a camera RAW. */
             raw: boolean;
             shown: components["schemas"]["ShownFile"];

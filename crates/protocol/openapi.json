@@ -9438,6 +9438,17 @@
             ],
             "description": "The media type of its primary file."
           },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Place",
+                "description": "The place nearest to where it was taken; missing while it is looked up and far from any place."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "raw": {
             "type": "boolean",
             "description": "It has a camera RAW."

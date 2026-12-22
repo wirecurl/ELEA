@@ -498,6 +498,7 @@ impl Read {
 /// The members of a group that `user` is shown, best first, with why the first is kept.
 pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(Vec<Member>, KeepReason)> {
     let shown_first = super::assets::SHOWN_FIRST;
+    let place = super::assets::place_columns!();
     let mut statement = conn.prepare(&format!(
         "SELECT a.id, a.library_id, l.kind = 'shared', a.kind, a.width, a.height, a.duration_ms, a.captured_local, \
            a.captured_nanos, a.captured_offset, a.capture_source, a.caption, a.favourite, a.thumbhash, a.latitude, \
@@ -508,7 +509,7 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
            u.id, u.name, p.original_filename, a.stack_id, \
            a.kind = 'image' AND EXISTS (SELECT 1 FROM resources r WHERE r.asset_id = a.id \
              AND r.role IN ('paired_video', 'full_size_paired_video')), \
-           s.id, s.mime_type, s.width, s.height \
+           s.id, s.mime_type, s.width, s.height, {place} \
          FROM duplicate_members d JOIN duplicate_groups g ON g.id = d.group_id \
          JOIN assets a ON a.id = d.asset_id JOIN libraries l ON l.id = a.library_id \
          JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
@@ -551,6 +552,7 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
                     camera: read.camera,
                     exposure: read.exposure,
                     location: super::assets::stored_location(row, 14)?.or(read.gps),
+                    place: super::assets::place(row, 32)?,
                     caption: row.get(11)?,
                     favourite: row.get(12)?,
                     album_count: row.get(22)?,

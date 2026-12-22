@@ -186,6 +186,7 @@ pub(crate) mod tests {
                 "camera": { "make": "Apple", "model": "iPhone 15 Pro", "lens": "back camera" },
                 "exposure": { "iso": 64, "fNumber": 1.78, "exposureTime": 0.01, "focalLength": null },
                 "location": { "latitude": 47.5, "longitude": 7.5, "altitude": null },
+                "place": null,
                 "caption": "Lake",
                 "favourite": true,
                 "albumCount": 1,
@@ -275,6 +276,38 @@ pub(crate) mod tests {
             stored["location"],
             json!({ "latitude": 10.0, "longitude": 20.0, "altitude": null }),
             "a stored one wins"
+        );
+        assert_eq!(stored["place"], json!(null), "not looked up yet");
+
+        app.sql(
+            "INSERT INTO places (id, city, region, country, latitude, longitude) \
+             VALUES (2661604, 'Basel', 'Basel-City', 'CH', 47.56, 7.57)",
+            [],
+        )
+        .await;
+        app.sql(
+            "UPDATE assets SET place_id = 2661604, place_checked = 1 WHERE id = ?1",
+            [stored["id"].as_str().expect("id").to_owned()],
+        )
+        .await;
+        let page = duplicates(&app, &anna).await;
+        let places: Vec<&Value> =
+            page["groups"][0]["assets"].as_array().expect("assets").iter().map(|asset| &asset["place"]).collect();
+        assert_eq!(
+            places
+                .iter()
+                .filter(|place| **place
+                    == &json!({
+                        "id": 2_661_604,
+                        "city": "Basel",
+                        "region": "Basel-City",
+                        "countryCode": "CH",
+                        "latitude": 47.56,
+                        "longitude": 7.57,
+                    }))
+                .count(),
+            1,
+            "only the member taken there names the place"
         );
     }
 

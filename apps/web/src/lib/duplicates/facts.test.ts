@@ -24,6 +24,7 @@ const asset = (id: string, change: Partial<DuplicateAsset> = {}): DuplicateAsset
   camera: null,
   exposure: null,
   location: null,
+  place: null,
   caption: null,
   favourite: false,
   albumCount: 0,

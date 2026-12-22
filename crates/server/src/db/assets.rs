@@ -25,6 +25,7 @@ macro_rules! place_columns {
          (SELECT latitude FROM places WHERE id = a.place_id), (SELECT longitude FROM places WHERE id = a.place_id)"
     };
 }
+pub(crate) use place_columns;
 
 /// Creates an empty asset; [`refresh`] fills it from its resources.
 pub fn create(

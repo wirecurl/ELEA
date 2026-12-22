@@ -1548,6 +1548,8 @@ pub struct DuplicateAsset {
     pub exposure: Option<Exposure>,
     /// Where it was taken: a location stored with the asset, else the GPS in its metadata.
     pub location: Option<Coordinates>,
+    /// The place nearest to where it was taken; missing while it is looked up and far from any place.
+    pub place: Option<Place>,
     pub caption: Option<String>,
     pub favourite: bool,
     /// How many of the user's albums hold it.
