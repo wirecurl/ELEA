@@ -36,8 +36,16 @@ COPY crates crates
 RUN --mount=type=cache,id=elea-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=elea-target-$TARGETARCH,target=/src/target,sharing=locked \
     triple=$(cat /rust-target) \
-    && cargo build --release --locked --package elea-server --target "$triple" \
-    && cp "target/$triple/release/elea-server" /elea-server
+    && cargo build --release --locked --package elea-server --package elea-ml --target "$triple" \
+    && cp "target/$triple/release/elea-server" "target/$triple/release/elea-ml" /
+
+# The script picks the release by the architecture it runs on, so this stage runs on the target.
+FROM debian:trixie-slim AS onnxruntime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+COPY scripts/onnxruntime.sh /onnxruntime.sh
+RUN /onnxruntime.sh /onnxruntime && cd /onnxruntime && ln -s libonnxruntime.so.* libonnxruntime.so
 
 FROM debian:trixie-slim
 # The server reads the zone TZ names from tzdata; without it every zone but UTC is unknown.
@@ -48,12 +56,14 @@ RUN groupadd --gid 10001 elea \
     && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin elea \
     && mkdir /data /derived \
     && chown 10001:10001 /data /derived
-COPY --from=server /elea-server /usr/local/bin/elea-server
+COPY --from=server /elea-server /elea-ml /usr/local/bin/
+COPY --from=onnxruntime /onnxruntime /usr/local/lib/onnxruntime
 COPY --from=web /web/dist /app/web
 ENV ELEA_ADDR=0.0.0.0:8470 \
     ELEA_DATA_DIR=/data \
     ELEA_DERIVED_DIR=/derived \
-    ELEA_WEB_DIR=/app/web
+    ELEA_WEB_DIR=/app/web \
+    ORT_DYLIB_PATH=/usr/local/lib/onnxruntime/libonnxruntime.so
 VOLUME ["/data", "/derived"]
 EXPOSE 8470
 USER 10001:10001

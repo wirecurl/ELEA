@@ -3,6 +3,7 @@
 !Cargo.lock
 !crates/
 !apps/web/
+!scripts/onnxruntime.sh
 **/node_modules
 apps/web/dist
 apps/web/src/paraglide
