@@ -636,5 +636,21 @@
   "shared_keep_mine": "Only what I added",
   "shared_keep_mine_description": "The photos and videos you brought into the shared library.",
   "shared_left": "You left the shared library.",
-  "shared_dissolved": "The shared library is dissolved; everything is in your personal library."
+  "shared_dissolved": "The shared library is dissolved; everything is in your personal library.",
+  "rules_title": "Sharing automatically",
+  "rules_description": "New photos and videos that match a rule go into the shared library as they arrive. Without a rule nothing is shared automatically, and you can always move things by hand.",
+  "rules_none": "No rules: nothing is shared automatically.",
+  "rules_rule": "Rule {number}",
+  "rules_since": "Share",
+  "rules_since_always": "Everything",
+  "rules_since_date": "Taken from a day on",
+  "rules_start_date": "From",
+  "rules_pick_date": "Pick a day",
+  "rules_date_missing": "Pick the day to share from.",
+  "rules_camera_only": "Only camera photos",
+  "rules_remove": "Remove rule {number}",
+  "rules_add": "Add rule",
+  "rules_limit": "At most {max} rules.",
+  "rules_discard": "Discard changes",
+  "rules_saved": "Rules saved. They apply to what arrives from now on."
 }

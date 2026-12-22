@@ -23,6 +23,7 @@ import { formatDate } from '@/lib/format'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
 
+import { ContributionRules } from './contribution-rules'
 import { InviteMember } from './invite-member'
 import { LeaveDialog } from './leave-dialog'
 import { ReceivedInvitations } from './received-invitations'
@@ -46,9 +47,12 @@ export function SharedLibrarySection() {
   )
 
   return (
-    <Section title={m.shared_title()} description={m.shared_description()}>
-      {body}
-    </Section>
+    <>
+      <Section title={m.shared_title()} description={m.shared_description()}>
+        {body}
+      </Section>
+      {shared && <ContributionRules />}
+    </>
   )
 }
 

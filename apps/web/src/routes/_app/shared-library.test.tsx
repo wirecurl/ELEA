@@ -1,8 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { Library, SharedLibraryInvitation } from '@/lib/api/schema.gen'
-import { formatDate } from '@/lib/format'
+import { MAX_RULES } from '@/components/shared-library/contribution-rules'
+import type { ContributionRule, Library, SharedLibraryInvitation } from '@/lib/api/schema.gen'
+import { formatDate, formatDay } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
 import { me, renderApp } from '@/test/app'
@@ -29,6 +30,7 @@ const invitation = (
 const received = invitation(self, ben)
 
 type Handlers = Parameters<typeof mockApi>[0]
+type User = ReturnType<typeof renderApp>['user']
 
 // The first visit loads the account's code, which takes over a second while the whole check runs at once.
 const accountShown = () => screen.findByRole('heading', { level: 1, name: m.nav_account() }, { timeout: 5000 })
@@ -52,6 +54,7 @@ async function openAccount(handlers: Handlers = {}) {
     'GET /api/libraries': () => json(200, [personal, shared]),
     'GET /api/libraries/shared/invitations': () => json(200, []),
     'GET /api/users': () => json(200, [self, ben, carla, dora]),
+    'GET /api/me/contribution-rules': () => json(200, { rules: [] }),
     ...handlers,
   })
   const rendered = renderApp('/account')
@@ -327,5 +330,152 @@ describe('running the shared library', () => {
 
     expect(await screen.findByText(m.error_not_a_member())).toBeTruthy()
     expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+})
+
+describe('rules for sharing automatically', () => {
+  const rulesSection = () => screen.getByRole('region', { name: m.rules_title() })
+  const rule = (number: number) =>
+    within(rulesSection()).getByRole('listitem', { name: m.rules_rule({ number: String(number) }) })
+  const since = (number: number) =>
+    within(rule(number)).getByRole('combobox', { name: m.rules_since() }).querySelector('[data-slot=select-value]')
+      ?.textContent
+  const day = (number: number) => within(rule(number)).getByRole('button', { name: m.rules_start_date() })
+  const save = () => within(rulesSection()).getByRole<HTMLButtonElement>('button', { name: m.ui_save() })
+  const saving = (calls: ReturnType<typeof mockApi>) => sent(calls, 'PUT', '/api/me/contribution-rules')
+  const answer = (call: { body: unknown }) => json(200, call.body)
+
+  async function openRules(rules: ContributionRule[], handlers: Handlers = {}) {
+    const opened = await openAccount({
+      'GET /api/me/contribution-rules': () => json(200, { rules }),
+      'PUT /api/me/contribution-rules': answer,
+      ...handlers,
+    })
+    await screen.findByRole('region', { name: m.rules_title() })
+    await waitFor(() => save())
+    return opened
+  }
+
+  async function choose(user: User, number: number, label: string) {
+    await user.click(within(rule(number)).getByRole('combobox', { name: m.rules_since() }))
+    await user.click(await screen.findByRole('option', { name: label }))
+  }
+
+  it('is only offered to members', async () => {
+    const { calls } = await openAccount({ 'GET /api/libraries': () => json(200, [personal]) })
+    await within(section()).findByText(m.shared_none_title())
+
+    expect(screen.queryByRole('region', { name: m.rules_title() })).toBeNull()
+    expect(calls.map((call) => call.path)).not.toContain('/api/me/contribution-rules')
+  })
+
+  it('shows the saved rules', async () => {
+    await openRules([
+      { cameraOnly: true, startDate: '2024-05-01' },
+      { cameraOnly: false, startDate: null },
+    ])
+
+    expect(since(1)).toBe(m.rules_since_date())
+    expect(day(1).textContent).toBe(formatDay('2024-05-01'))
+    expect(within(rule(1)).getByRole('switch', { name: m.rules_camera_only() }).getAttribute('aria-checked')).toBe(
+      'true',
+    )
+    expect(since(2)).toBe(m.rules_since_always())
+    expect(within(rule(2)).getByRole('switch', { name: m.rules_camera_only() }).getAttribute('aria-checked')).toBe(
+      'false',
+    )
+    expect(save().disabled).toBe(true)
+    expect(within(rulesSection()).queryByRole('button', { name: m.rules_discard() })).toBeNull()
+  })
+
+  it('saves a new rule and says so', async () => {
+    const { calls, user } = await openRules([])
+    expect(within(rulesSection()).getByText(m.rules_none())).toBeTruthy()
+
+    await user.click(within(rulesSection()).getByRole('button', { name: m.rules_add() }))
+    await user.click(within(rule(1)).getByRole('switch', { name: m.rules_camera_only() }))
+    await user.click(save())
+
+    expect(await screen.findByText(m.rules_saved())).toBeTruthy()
+    expect(saving(calls)).toEqual([{ rules: [{ cameraOnly: true, startDate: null }] }])
+    await waitFor(() => expect(save().disabled).toBe(true))
+  })
+
+  it('asks for a day before saving a rule that needs one', async () => {
+    const { calls, user } = await openRules([{ cameraOnly: false, startDate: null }])
+
+    await choose(user, 1, m.rules_since_date())
+    expect(within(rule(1)).queryByText(m.rules_date_missing())).toBeNull()
+    await user.click(save())
+
+    expect(within(rule(1)).getByText(m.rules_date_missing())).toBeTruthy()
+    expect(day(1).getAttribute('aria-invalid')).toBe('true')
+    expect(saving(calls)).toEqual([])
+  })
+
+  it('takes the day from the calendar', async () => {
+    const { calls, user } = await openRules([{ cameraOnly: false, startDate: '2024-05-01' }])
+
+    await user.click(day(1))
+    await user.click(await screen.findByRole('button', { name: /May 15/ }))
+    expect(day(1).textContent).toBe(formatDay('2024-05-15'))
+    await user.click(save())
+
+    await waitFor(() => expect(saving(calls)).toEqual([{ rules: [{ cameraOnly: false, startDate: '2024-05-15' }] }]))
+  })
+
+  it('keeps the day when switching to everything and back', async () => {
+    const { calls, user } = await openRules([{ cameraOnly: false, startDate: '2024-05-01' }])
+
+    await choose(user, 1, m.rules_since_always())
+    await user.click(save())
+    await waitFor(() => expect(saving(calls)).toEqual([{ rules: [{ cameraOnly: false, startDate: null }] }]))
+    await choose(user, 1, m.rules_since_date())
+
+    expect(within(rule(1)).getByText(m.rules_pick_date())).toBeTruthy()
+  })
+
+  it('removes a rule and discards changes on request', async () => {
+    const { calls, user } = await openRules([
+      { cameraOnly: true, startDate: null },
+      { cameraOnly: false, startDate: null },
+    ])
+
+    await user.click(within(rule(1)).getByRole('button', { name: m.rules_remove({ number: '1' }) }))
+    expect(within(rulesSection()).getAllByRole('listitem')).toHaveLength(1)
+    await user.click(within(rulesSection()).getByRole('button', { name: m.rules_discard() }))
+
+    expect(within(rulesSection()).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(rule(1)).getByRole('switch', { name: m.rules_camera_only() }).getAttribute('aria-checked')).toBe(
+      'true',
+    )
+    expect(save().disabled).toBe(true)
+    expect(saving(calls)).toEqual([])
+  })
+
+  it(`stops adding at ${MAX_RULES} rules`, async () => {
+    const { user } = await openRules(
+      Array.from({ length: MAX_RULES - 1 }, () => ({ cameraOnly: false, startDate: null })),
+    )
+    const add = within(rulesSection()).getByRole<HTMLButtonElement>('button', { name: m.rules_add() })
+    expect(add.disabled).toBe(false)
+
+    await user.click(add)
+
+    expect(add.disabled).toBe(true)
+    expect(within(rulesSection()).getByText(m.rules_limit({ max: String(MAX_RULES) }))).toBeTruthy()
+  })
+
+  it('keeps the edits when saving fails', async () => {
+    const { user } = await openRules([], {
+      'PUT /api/me/contribution-rules': () => apiError(400, 'invalid_contribution_rules'),
+    })
+
+    await user.click(within(rulesSection()).getByRole('button', { name: m.rules_add() }))
+    await user.click(save())
+
+    expect(await screen.findByText(m.error_invalid_contribution_rules())).toBeTruthy()
+    expect(rule(1)).toBeTruthy()
+    expect(save().disabled).toBe(false)
   })
 })

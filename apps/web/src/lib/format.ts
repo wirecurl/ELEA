@@ -11,6 +11,10 @@ export const formatDate = (iso: string) =>
 /** A wall-clock time from the API (`2024-05-01T12:34:56.500000000`) as it read where it was taken. */
 const wallClock = (local: string) => new Date(`${local.slice(0, 19)}Z`)
 
+/** A day such as `2024-05-01` as "May 1, 2024" in the interface language. */
+export const formatDay = (day: string) =>
+  new Intl.DateTimeFormat(getLocale(), { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`))
+
 /** A month such as `2024-05` as "May 2024" in the interface language. */
 export const formatMonth = (month: string) =>
   new Intl.DateTimeFormat(getLocale(), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(

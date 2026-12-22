@@ -636,5 +636,21 @@
   "shared_keep_mine": "Nur dem, was ich hinzugefügt habe",
   "shared_keep_mine_description": "Den Fotos und Videos, die du in die geteilte Mediathek gebracht hast.",
   "shared_left": "Du hast die geteilte Mediathek verlassen.",
-  "shared_dissolved": "Die geteilte Mediathek ist aufgelöst; alles liegt in deiner persönlichen Mediathek."
+  "shared_dissolved": "Die geteilte Mediathek ist aufgelöst; alles liegt in deiner persönlichen Mediathek.",
+  "rules_title": "Automatisch teilen",
+  "rules_description": "Neue Fotos und Videos, die zu einer Regel passen, kommen beim Eintreffen in die geteilte Mediathek. Ohne Regel wird nichts automatisch geteilt, und von Hand verschieben geht immer.",
+  "rules_none": "Keine Regeln: Es wird nichts automatisch geteilt.",
+  "rules_rule": "Regel {number}",
+  "rules_since": "Teilen",
+  "rules_since_always": "Alles",
+  "rules_since_date": "Aufgenommen ab einem Tag",
+  "rules_start_date": "Ab",
+  "rules_pick_date": "Tag wählen",
+  "rules_date_missing": "Wähle den Tag, ab dem geteilt wird.",
+  "rules_camera_only": "Nur Kamerafotos",
+  "rules_remove": "Regel {number} entfernen",
+  "rules_add": "Regel hinzufügen",
+  "rules_limit": "Höchstens {max} Regeln.",
+  "rules_discard": "Änderungen verwerfen",
+  "rules_saved": "Regeln gespeichert. Sie gelten für alles, was ab jetzt eintrifft."
 }

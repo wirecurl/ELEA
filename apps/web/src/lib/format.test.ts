@@ -7,6 +7,7 @@ import {
   formatCoordinates,
   formatDate,
   formatDateTime,
+  formatDay,
   formatDuration,
   formatMonth,
   formatOffset,
@@ -35,6 +36,16 @@ describe('format', () => {
     overwriteGetLocale(() => 'en')
     expect(formatDateTime(iso)).toBe(expected('en', { dateStyle: 'medium', timeStyle: 'short' }))
     expect(formatDateTime(iso)).not.toBe(formatDate(iso))
+  })
+})
+
+describe('days', () => {
+  it('names a day as written, whatever the browser zone', () => {
+    overwriteGetLocale(() => 'en')
+    expect(formatDay('2024-05-01')).toBe('May 1, 2024')
+    expect(formatDay('1970-01-01')).toBe('January 1, 1970')
+    overwriteGetLocale(() => 'de')
+    expect(formatDay('2024-12-31')).toBe('31. Dezember 2024')
   })
 })
 

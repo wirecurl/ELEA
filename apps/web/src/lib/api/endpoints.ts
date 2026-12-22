@@ -6,6 +6,7 @@ import { request } from './client'
 import type {
   AssetMove,
   Command,
+  ContributionRules,
   ImmichSourceCreate,
   ImmichSourceUpdate,
   InvitationAccept,
@@ -129,6 +130,11 @@ export const libraryInvitationsQuery = queryOptions({
   queryFn: ({ signal }) => request('get', '/api/libraries/shared/invitations', { signal }),
 })
 
+export const contributionRulesQuery = queryOptions({
+  queryKey: ['libraries', 'rules'],
+  queryFn: ({ signal }) => request('get', '/api/me/contribution-rules', { signal }),
+})
+
 export const createSharedLibrary = (name: string) => request('post', '/api/libraries/shared', { body: { name } })
 
 export const renameSharedLibrary = (name: string) => request('patch', '/api/libraries/shared', { body: { name } })
@@ -145,6 +151,9 @@ export const declineLibraryInvitation = (id: string) =>
 /** The last member to leave takes every asset along, and the shared library is gone. */
 export const leaveSharedLibrary = (keep: LeaveKeep) =>
   request('post', '/api/libraries/shared/leave', { body: { keep } })
+
+export const replaceContributionRules = (body: ContributionRules) =>
+  request('put', '/api/me/contribution-rules', { body })
 
 export const timelineBucketsQuery = (view: TimelineView, scope: TimelineScope) =>
   queryOptions({
