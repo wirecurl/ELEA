@@ -3,4 +3,63 @@
     <string name="app_name" translatable="false">Elea</string>
 
     <string name="back">Back</string>
+    <string name="cancel">Cancel</string>
+    <string name="change">Change</string>
+    <string name="next">Continue</string>
+    <string name="waiting">Please wait</string>
+
+    <string name="photos">Photos</string>
+    <string name="coming_title">Not in the app yet</string>
+    <string name="coming_text">Until it is, use %1$s in your browser for this.</string>
+
+    <string name="server_title">Welcome to %1$s</string>
+    <string name="server_text">Your photos stay on your own server. Enter its address, the one you also open in your browser.</string>
+    <string name="server_address">Server address</string>
+    <string name="address_empty">Enter the address of your server.</string>
+    <string name="address_malformed">This isn’t a valid address. It looks like photos.example.com or http://192.168.1.5:8470.</string>
+    <string name="address_scheme">The address has to start with https:// or http://.</string>
+    <string name="address_plain_http">Without https, only servers on your local network can be used. Your sign-in would be readable on its way through the internet.</string>
+    <string name="address_credentials">Leave out the username and password. You enter them in the next step.</string>
+    <string name="address_query">Leave out everything from the ? or # on.</string>
+
+    <string name="sign_in">Sign in</string>
+    <string name="sign_in_again">Sign in again</string>
+    <string name="sign_in_again_text">%1$s has signed this device out. Sign in again to go on where you left off.</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="sign_in_browser">Sign in with browser</string>
+    <string name="sign_in_browser_text">For a passkey or a sign-in provider, or if you don’t want to type your password here.</string>
+    <string name="forget">Remove account from this device</string>
+    <string name="forget_title">Remove account?</string>
+    <string name="forget_text">The app forgets the account of %1$s and what it has stored for it on this device. Your library on the server stays as it is.</string>
+    <string name="forget_confirm">Remove</string>
+
+    <string name="browser_title">Continue in your browser</string>
+    <string name="browser_text">Sign in there and allow %1$s on this device. The app then continues by itself.</string>
+    <string name="browser_open">Open browser again</string>
+    <string name="browser_address">If no browser opens, open this address in one on this device:</string>
+    <string name="browser_page_done">Done. %1$s continues in the app.</string>
+    <string name="browser_page_refused">%1$s isn’t waiting for this page. Go back to the app and sign in again.</string>
+    <string name="browser_page_back">Back to %1$s</string>
+    <string name="sign_in_channel">Sign-in</string>
+    <string name="sign_in_waiting_title">Waiting for you to sign in with your browser</string>
+
+    <string name="problem_unreachable">The server can’t be reached. Check the address and your connection, and that the server is running.</string>
+    <string name="problem_local_network">%1$s isn’t allowed to connect to your local network, where this server is. Allow “Nearby devices” for the app in Android’s settings.</string>
+    <string name="problem_certificate">The server’s certificate isn’t trusted: it’s expired, made for another address or from an unknown issuer.</string>
+    <string name="problem_no_https">No secure connection to the server came about. It probably doesn’t use HTTPS at this address. If it’s on your local network, put http:// in front.</string>
+    <string name="problem_redirected">This address leads on to another one. Enter the one your browser ends up at.</string>
+    <string name="problem_not_elea">There is no %1$s server at this address.</string>
+    <string name="problem_needs_setup">This server hasn’t been set up: nobody has an account on it yet. Open its address in your browser to see how to create the first one.</string>
+    <string name="problem_server_failed">Something went wrong on the server. Try again later.</string>
+    <string name="problem_wrong_credentials">The username or password is wrong.</string>
+    <plurals name="problem_too_many_attempts">
+        <item quantity="one">Too many attempts. Try again in %1$d minute.</item>
+        <item quantity="other">Too many attempts. Try again in %1$d minutes.</item>
+    </plurals>
+    <string name="problem_cancelled">The sign-in was cancelled in the browser.</string>
+    <string name="problem_timed_out">The browser didn’t answer in time. Try again.</string>
+    <string name="problem_expired">This sign-in was interrupted or is no longer valid. Try again.</string>
+    <string name="problem_no_browser">There is no browser on this device. Sign in with your password instead.</string>
+    <string name="problem_not_stored">This device couldn’t store the sign-in securely. Restart it and try again.</string>
 </resources>

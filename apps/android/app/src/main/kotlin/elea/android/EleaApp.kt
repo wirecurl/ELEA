@@ -1,0 +1,59 @@
+package elea.android
+
+import android.app.Application
+import elea.android.session.KeystoreBox
+import elea.android.session.ReturnActivity
+import elea.core.ApiClient
+import elea.core.BrowserPages
+import elea.core.BrowserSignIn
+import elea.core.Problem
+import elea.core.Session
+import elea.core.SessionFiles
+import elea.core.checkServer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import java.time.Duration
+
+/** Holds what there is one of in the app. */
+class EleaApp : Application() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val http by lazy {
+        OkHttpClient
+            .Builder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .readTimeout(Duration.ofSeconds(60))
+            .build()
+    }
+    private val sessionFiles by lazy { SessionFiles(noBackupFilesDir.resolve("session"), KeystoreBox("session")) }
+
+    val session by lazy { Session(http, sessionFiles, scope) }
+    val browserSignIn by lazy {
+        BrowserSignIn(http, session, sessionFiles, scope, ::browserPages) {
+            // Allowed from the background because the browser's tab lies above the app's own activity.
+            startActivity(MainActivity.front(this))
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        scope.launch {
+            session.restore()
+            browserSignIn.resume()
+        }
+    }
+
+    suspend fun checkServer(server: HttpUrl): Problem? = ApiClient(http, server, token = null).checkServer()
+
+    private fun browserPages(): BrowserPages {
+        val name = getString(R.string.app_name)
+        return BrowserPages(
+            done = getString(R.string.browser_page_done, name),
+            refused = getString(R.string.browser_page_refused, name),
+            back = BrowserPages.Link(getString(R.string.browser_page_back, name), ReturnActivity.link(this)),
+        )
+    }
+}
