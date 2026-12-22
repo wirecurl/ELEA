@@ -23,8 +23,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** Plain uploads answer from `answers` by file name; an unknown name never answers. Lists every request. */
-function stubUploads(answers: Record<string, { status: number; body: unknown }>) {
+/**
+ * Plain uploads answer from `answers` by file name, once `after` settles when given; an unknown name never answers.
+ * Lists every request.
+ */
+function stubUploads(answers: Record<string, { status: number; body: unknown; after?: Promise<void> }>) {
   const requests: string[] = []
   class FakeXhr extends EventTarget {
     readonly upload = new EventTarget()
@@ -40,11 +43,13 @@ function stubUploads(answers: Record<string, { status: number; body: unknown }>)
     send(body: File | null) {
       const answer = body ? answers[body.name] : undefined
       if (!answer) return
-      setTimeout(() => {
-        this.status = answer.status
-        this.responseText = JSON.stringify(answer.body)
-        this.dispatchEvent(new Event('load'))
-      }, 0)
+      void (answer.after ?? Promise.resolve()).then(() =>
+        setTimeout(() => {
+          this.status = answer.status
+          this.responseText = JSON.stringify(answer.body)
+          this.dispatchEvent(new Event('load'))
+        }, 0),
+      )
     }
     abort() {
       this.dispatchEvent(new Event('abort'))
@@ -281,6 +286,36 @@ describe('uploading from the Photos page', () => {
     expect(requests).toEqual(['POST /api/uploads', 'POST /api/uploads'])
     expect(calls.some((call) => call.path === '/api/uploads/check')).toBe(false)
     expect(album.classList).not.toContain('ring-2')
+  })
+
+  it('adds every file dropped on an album even when the finished ones are cleared from the list meanwhile', async () => {
+    const calls = photosApi({ 'GET /api/albums': () => json(200, [lake]), 'POST /api/commands': applied })
+    let release = () => {}
+    const later = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    stubUploads({
+      'a.jpg': { status: 201, body: { assetId: 'A', outcome: 'created' } },
+      'b.jpg': { status: 201, body: { assetId: 'B', outcome: 'created' }, after: later },
+    })
+    const { user } = renderApp('/')
+    const items = ['a.jpg', 'b.jpg'].map((name) => ({
+      kind: 'file',
+      getAsFile: () => photo(name),
+      webkitGetAsEntry: () => null,
+    }))
+
+    fireEvent.drop(await screen.findByRole('link', { name: lake.name }), {
+      dataTransfer: { types: ['Files'], items, dropEffect: 'none' },
+    })
+    const panel = await screen.findByRole('dialog')
+    await waitFor(() => expect(within(panel).getByText(m.upload_added())).toBeTruthy())
+    await user.click(within(panel).getByRole('button', { name: m.upload_clear() }))
+    expect(within(panel).queryByText('a.jpg')).toBeNull()
+    release()
+
+    expect(await screen.findByText(m.album_added({ album: lake.name }))).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([{ type: 'addToAlbum', albumId: lake.id, assetIds: ['A', 'B'] }])
   })
 
   it('adds the dropped files to the album when one of them is in the trash, and says so', async () => {

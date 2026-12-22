@@ -33,10 +33,10 @@ export interface UploadTransport {
   cancelUpload: (location: string) => Promise<void>
 }
 
-/** Where resumable uploads are kept beyond the page's life; the browser's is `SavedUploads`. */
+/** Where resumable uploads are kept beyond the page's life, with their album; the browser's is `SavedUploads`. */
 export interface UploadMemory {
-  find: (file: File) => { location: string } | undefined
-  save: (file: File, location: string, offset: number) => void
+  find: (file: File) => { location: string; albumId?: string } | undefined
+  save: (file: File, location: string, offset: number, albumId?: string) => void
   forget: (key: string) => void
 }
 
@@ -77,6 +77,8 @@ export class UploadQueue {
   readonly #jobs = new Map<string, Job>()
   readonly #listeners = new Set<() => void>()
   readonly #uploadListeners = new Set<(uploaded: Uploaded) => void>()
+  /** The assets of finished uploads per album, until `takeReadyAlbums` hands them out; the list may drop them first. */
+  readonly #albumAssets = new Map<string, Set<string>>()
   readonly #transport: UploadTransport
   readonly #memory: UploadMemory | undefined
   readonly #concurrency: number
@@ -110,15 +112,28 @@ export class UploadQueue {
     return () => void this.#uploadListeners.delete(listener)
   }
 
-  /** Queues files, with `albumId` to put them into that album too. */
+  /**
+   * Queues files, with `albumId` to put them into that album too. A file that continues a remembered upload keeps the
+   * album it was meant for.
+   */
   add(files: Iterable<File>, albumId?: string) {
     const added: UploadItem[] = []
     for (const file of files) {
       this.#nextId += 1
       const id = `upload-${this.#nextId}`
-      const location = file.size > this.#largeFileBytes ? this.#memory?.find(file)?.location : undefined
-      this.#jobs.set(id, { file, albumId, location, remembered: location !== undefined })
-      added.push({ id, key: fileKey(file), name: file.name, size: file.size, status: 'waiting', sent: 0, albumId })
+      const remembered = file.size > this.#largeFileBytes ? this.#memory?.find(file) : undefined
+      const album = albumId ?? remembered?.albumId
+      const location = remembered?.location
+      this.#jobs.set(id, { file, albumId: album, location, remembered: location !== undefined })
+      added.push({
+        id,
+        key: fileKey(file),
+        name: file.name,
+        size: file.size,
+        status: 'waiting',
+        sent: 0,
+        albumId: album,
+      })
     }
     if (added.length === 0) return
     this.#set([...this.#items, ...added])
@@ -149,6 +164,20 @@ export class UploadQueue {
 
   clearFinished() {
     this.#set(this.#items.filter((item) => !isFinished(item)))
+  }
+
+  /**
+   * The assets uploaded into each album none of whose uploads still runs, each handed out once. An upload that failed
+   * and is tried again later comes with the next.
+   */
+  takeReadyAlbums(): { albumId: string; assetIds: string[] }[] {
+    const ready: { albumId: string; assetIds: string[] }[] = []
+    for (const [albumId, assets] of this.#albumAssets) {
+      if (this.#items.some((item) => item.albumId === albumId && isActive(item))) continue
+      this.#albumAssets.delete(albumId)
+      ready.push({ albumId, assetIds: [...assets] })
+    }
+    return ready
   }
 
   #find(id: string) {
@@ -190,6 +219,10 @@ export class UploadQueue {
         file.size > this.#largeFileBytes ? await this.#inParts(id, job, signal) : await this.#plain(id, job, signal)
       this.#jobs.delete(id)
       this.#memory?.forget(fileKey(file))
+      if (uploaded && job.albumId !== undefined) {
+        const assets = this.#albumAssets.get(job.albumId) ?? new Set()
+        this.#albumAssets.set(job.albumId, assets.add(uploaded.assetId))
+      }
       if (!uploaded) {
         this.#update(id, { status: 'present', sent: file.size })
         return
@@ -235,10 +268,10 @@ export class UploadQueue {
         location: job.location,
         onLocation: (location) => {
           job.location = location
-          this.#memory?.save(file, location, 0)
+          this.#memory?.save(file, location, 0, job.albumId)
         },
         onOffset: (offset) => {
-          if (job.location) this.#memory?.save(file, job.location, offset)
+          if (job.location) this.#memory?.save(file, job.location, offset, job.albumId)
         },
         onProgress: (sent) => this.#update(id, { status: 'uploading', sent }),
         onRetry: () => this.#update(id, { status: 'resuming' }),

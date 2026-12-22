@@ -5,6 +5,8 @@ export interface SavedUpload {
   name: string
   size: number
   location: string
+  /** The album the file goes into once uploaded. */
+  albumId?: string
   /** Bytes the server held when last asked. */
   offset: number
   savedAt: number
@@ -23,7 +25,9 @@ function isSaved(value: unknown): value is SavedUpload {
   if (!('key' in value && 'name' in value && 'size' in value && 'location' in value)) return false
   if (!('offset' in value && 'savedAt' in value)) return false
   const { key, name, size, location, offset, savedAt } = value
+  const albumId = 'albumId' in value ? value.albumId : undefined
   return (
+    (albumId === undefined || typeof albumId === 'string') &&
     typeof key === 'string' &&
     typeof name === 'string' &&
     typeof location === 'string' &&
@@ -70,9 +74,9 @@ export class SavedUploads {
     return this.#list.find((saved) => saved.key === key)
   }
 
-  save(file: File, location: string, offset: number) {
+  save(file: File, location: string, offset: number, albumId?: string) {
     const key = fileKey(file)
-    const saved = { key, name: file.name, size: file.size, location, offset, savedAt: this.#now() }
+    const saved = { key, name: file.name, size: file.size, location, albumId, offset, savedAt: this.#now() }
     this.#write([...this.#list.filter((other) => other.key !== key), saved])
   }
 

@@ -41,13 +41,17 @@ const file = (name: string, size = 10) => new File([new Uint8Array(size)], name,
 const created = (assetId: string): Uploaded => ({ assetId, outcome: 'created' })
 
 /** A memory of resumable uploads that the test can read. */
-function fakeMemory(remembered: Record<string, string> = {}) {
-  const saved = new Map<string, { location: string; offset: number }>(
-    Object.entries(remembered).map(([key, location]) => [key, { location, offset: 0 }]),
+function fakeMemory(remembered: Record<string, string | { location: string; albumId: string }> = {}) {
+  const saved = new Map<string, { location: string; offset: number; albumId?: string }>(
+    Object.entries(remembered).map(([key, entry]) => [
+      key,
+      typeof entry === 'string' ? { location: entry, offset: 0 } : { ...entry, offset: 0 },
+    ]),
   )
   const memory = {
     find: (file: File) => saved.get(fileKey(file)),
-    save: (file: File, location: string, offset: number) => void saved.set(fileKey(file), { location, offset }),
+    save: (file: File, location: string, offset: number, albumId?: string) =>
+      void saved.set(fileKey(file), { location, offset, albumId }),
     forget: (key: string) => void saved.delete(key),
   } satisfies UploadMemory
   return { memory, saved }
@@ -118,6 +122,109 @@ describe('UploadQueue', () => {
       { albumId: 'album', assetId: 'A' },
       { albumId: 'album', assetId: 'B' },
     ])
+  })
+
+  describe('uploads into albums', () => {
+    it('hands out the assets of an album once none of its uploads runs, each once', async () => {
+      const { queue, pending, settled } = setup()
+      queue.add([file('a'), file('b')], 'album')
+      await settled()
+
+      pending[0]?.resolve(created('A'))
+      await settled()
+      expect(queue.takeReadyAlbums()).toEqual([])
+      pending[1]?.resolve({ assetId: 'B', outcome: 'alreadyPresent' })
+      await settled()
+
+      expect(queue.takeReadyAlbums()).toEqual([{ albumId: 'album', assetIds: ['A', 'B'] }])
+      expect(queue.takeReadyAlbums()).toEqual([])
+    })
+
+    it('keeps the finished assets when the finished uploads are cleared from the list', async () => {
+      const { queue, pending, settled } = setup()
+      queue.add([file('a'), file('b')], 'album')
+      await settled()
+
+      pending[0]?.resolve(created('A'))
+      await settled()
+      queue.clearFinished()
+      pending[1]?.resolve(created('B'))
+      await settled()
+
+      expect(queue.takeReadyAlbums()).toEqual([{ albumId: 'album', assetIds: ['A', 'B'] }])
+    })
+
+    it('treats albums apart, and leaves plain uploads out', async () => {
+      const { queue, pending, settled } = setup()
+      queue.add([file('a')], 'lake')
+      queue.add([file('b')], 'garden')
+      queue.add([file('c')])
+      await settled()
+
+      pending[1]?.resolve(created('B'))
+      pending[2]?.resolve(created('C'))
+      await settled()
+      expect(queue.takeReadyAlbums()).toEqual([{ albumId: 'garden', assetIds: ['B'] }])
+      pending[0]?.resolve(created('A'))
+      await settled()
+
+      expect(queue.takeReadyAlbums()).toEqual([{ albumId: 'lake', assetIds: ['A'] }])
+    })
+
+    it('hands out the others when an upload fails, and the failed one once it went through on a retry', async () => {
+      const { queue, pending, settled } = setup()
+      queue.add([file('a'), file('b')], 'album')
+      await settled()
+
+      pending[0]?.resolve(created('A'))
+      pending[1]?.reject(new ApiError(415, 'unsupported_media', 'no'))
+      await settled()
+      expect(queue.takeReadyAlbums()).toEqual([{ albumId: 'album', assetIds: ['A'] }])
+
+      const failed = queue.items()[1]
+      if (!failed) throw new Error('no failed upload')
+      queue.retry(failed.id)
+      await settled()
+      expect(queue.takeReadyAlbums()).toEqual([])
+      pending[2]?.resolve(created('B'))
+      await settled()
+
+      expect(queue.takeReadyAlbums()).toEqual([{ albumId: 'album', assetIds: ['B'] }])
+    })
+
+    it('leaves a cancelled upload out and stops waiting for it', async () => {
+      const { queue, pending, settled } = setup()
+      queue.add([file('a'), file('b')], 'album')
+      await settled()
+
+      pending[0]?.resolve(created('A'))
+      await settled()
+      const running = queue.items()[1]
+      if (!running) throw new Error('no running upload')
+      queue.cancel(running.id)
+      await settled()
+
+      expect(queue.takeReadyAlbums()).toEqual([{ albumId: 'album', assetIds: ['A'] }])
+    })
+
+    it('keeps the album of a resumable upload for when it is continued on another page', async () => {
+      const big = file('big.mov', LARGE + 1)
+      const { memory, saved } = fakeMemory()
+      const first = setup(3, memory)
+      first.queue.add([big], 'album')
+      await first.settled()
+      first.pending[0]?.callbacks?.onLocation('/api/uploads/u1')
+      expect(saved.get(fileKey(big))).toMatchObject({ location: '/api/uploads/u1', albumId: 'album' })
+
+      const second = setup(3, memory)
+      second.queue.add([big])
+      await second.settled()
+      second.pending[0]?.resolve(created('BIG'))
+      await second.settled()
+
+      expect(second.pending[0]?.callbacks?.location).toBe('/api/uploads/u1')
+      expect(second.queue.takeReadyAlbums()).toEqual([{ albumId: 'album', assetIds: ['BIG'] }])
+    })
   })
 
   it('sends a large file in resumable parts without hashing it', async () => {

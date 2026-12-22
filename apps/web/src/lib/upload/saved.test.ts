@@ -52,6 +52,20 @@ describe('SavedUploads', () => {
     expect(saved.find(big)?.offset).toBe(40)
   })
 
+  it('keeps the album an upload goes into across pages', () => {
+    const { storage } = memoryStorage()
+    const now = () => NOW
+    const big = file('big.mov')
+    const saved = new SavedUploads(() => storage, now)
+    saved.setUser('anna')
+
+    saved.save(big, '/api/uploads/u1', 10, 'album')
+    const later = new SavedUploads(() => storage, now)
+    later.setUser('anna')
+
+    expect(later.find(big)).toMatchObject({ location: '/api/uploads/u1', albumId: 'album' })
+  })
+
   it('keeps nothing while nobody is signed in', () => {
     const { storage, map } = memoryStorage()
     const saved = new SavedUploads(
@@ -85,8 +99,10 @@ describe('SavedUploads', () => {
     const stale = { ...fresh, key: 'b|1|1', name: 'b.mov', savedAt: NOW - KEEP_MS }
     const foreign = { ...fresh, key: 'c|1|1', location: 'https://example.com/upload' }
     const broken = { ...fresh, key: 'd|1|1', offset: -1 }
+    const forAlbum = { ...fresh, key: 'e|1|1', albumId: 'album' }
+    const badAlbum = { ...fresh, key: 'f|1|1', albumId: 7 }
     const { storage } = memoryStorage({
-      'elea.uploads.anna': JSON.stringify([fresh, stale, foreign, broken, 'x', null]),
+      'elea.uploads.anna': JSON.stringify([fresh, stale, foreign, broken, forAlbum, badAlbum, 'x', null]),
       'elea.uploads.ben': '{not json',
       'elea.uploads.cleo': '{"key": "a"}',
     })
@@ -96,7 +112,7 @@ describe('SavedUploads', () => {
     )
 
     saved.setUser('anna')
-    expect(saved.list()).toEqual([fresh])
+    expect(saved.list()).toEqual([fresh, forAlbum])
     saved.setUser('ben')
     expect(saved.list()).toEqual([])
     saved.setUser('cleo')
