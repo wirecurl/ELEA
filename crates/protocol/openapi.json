@@ -2721,10 +2721,36 @@
                 "null"
               ]
             }
+          },
+          {
+            "name": "Upload-Complete",
+            "in": "header",
+            "description": "Makes the upload resumable: `?0` creates an upload to append to, `?1` says the body is the whole file",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "Upload-Length",
+            "in": "header",
+            "description": "With `Upload-Complete`: the whole file's size, when known",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
           }
         ],
         "requestBody": {
-          "description": "The file's bytes as they are; any media type is accepted",
+          "description": "The file's bytes as they are, or with `Upload-Complete: ?0` its first part (usually none); any media type is accepted",
           "content": {
             "application/octet-stream": {
               "schema": {
@@ -2746,7 +2772,7 @@
             }
           },
           "201": {
-            "description": "The file is the first of a new asset",
+            "description": "The file is the first of a new asset. With `Upload-Complete: ?0` instead an empty answer: `Location` is the new upload, `Upload-Offset` how many bytes it holds",
             "content": {
               "application/json": {
                 "schema": {
@@ -2756,7 +2782,7 @@
             }
           },
           "400": {
-            "description": "`invalid_upload_header`, `invalid_asset_key`, `asset_key_required`, `role_mismatch`, or `invalid_request` when the body ended early",
+            "description": "`invalid_upload_header`, `invalid_asset_key`, `asset_key_required`, `role_mismatch`, `upload_length_mismatch` (a problem body) when lengths disagree, or `invalid_request` when the body ended early",
             "content": {
               "application/json": {
                 "schema": {
@@ -2814,6 +2840,25 @@
             "device": []
           }
         ]
+      },
+      "options": {
+        "tags": [
+          "uploads"
+        ],
+        "operationId": "upload_options",
+        "responses": {
+          "204": {
+            "description": "Uploads can be resumed; needs no sign-in",
+            "headers": {
+              "Upload-Limit": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`max-size`: the largest file in bytes"
+              }
+            }
+          }
+        }
       }
     },
     "/api/uploads/check": {
@@ -2865,6 +2910,356 @@
           },
           "403": {
             "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/uploads/{id}": {
+      "delete": {
+        "tags": [
+          "uploads"
+        ],
+        "operationId": "cancel_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The upload",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The upload and its bytes are gone; a request still writing to it is stopped"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`upload_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`upload_superseded`: a newer request for the upload came in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "head": {
+        "tags": [
+          "uploads"
+        ],
+        "operationId": "upload_offset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The upload, from the `Location` of its creation",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Where the upload stands",
+            "headers": {
+              "Upload-Complete": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`?1` once the upload is finished"
+              },
+              "Upload-Length": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "The file's size, once a request gave it"
+              },
+              "Upload-Limit": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`max-size` in bytes and `max-age`, the seconds until the upload expires"
+              },
+              "Upload-Offset": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "How many bytes arrived; the next append starts here"
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`upload_not_found`: no such upload of this user and device, or it expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`upload_superseded`: a newer request for the upload came in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "uploads"
+        ],
+        "operationId": "append_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The upload, from the `Location` of its creation",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Upload-Offset",
+            "in": "header",
+            "description": "Where these bytes start; must be the upload's offset",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "Upload-Complete",
+            "in": "header",
+            "description": "`?1` when these are the file's last bytes, else `?0`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Upload-Length",
+            "in": "header",
+            "description": "The whole file's size, when known",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The next bytes of the file",
+          "content": {
+            "application/partial-upload": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "With `Upload-Complete: ?1`: the file was added to an asset, or an asset the user sees has these bytes already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Uploaded"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "With `Upload-Complete: ?1`: the file is the first of a new asset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Uploaded"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The bytes are stored; `Upload-Offset` says how many there are now"
+          },
+          "400": {
+            "description": "`invalid_upload_header`; `upload_length_mismatch` (a problem body) when lengths disagree; `invalid_request` when the body ended early, which keeps the bytes that arrived; with `Upload-Complete: ?1` also `invalid_asset_key`, `asset_key_required` or `role_mismatch`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`upload_not_found`: no such upload of this user and device, or it expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`upload_offset_mismatch` (a problem body with `expected-offset`) or `upload_superseded`: a newer request for the upload came in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadProblem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`: the file is larger than the server accepts; the upload is gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type` without `Content-Type: application/partial-upload` or with a `Content-Encoding`; with `Upload-Complete: ?1` also `unsupported_media`",
             "content": {
               "application/json": {
                 "schema": {
@@ -4196,6 +4591,49 @@
           "extended",
           "alreadyPresent"
         ]
+      },
+      "UploadProblem": {
+        "type": "object",
+        "description": "A failed resumable upload request of a kind the resumable upload draft names a problem type for (RFC 9457), with\nthe API's own `error` and `message` beside it.",
+        "required": [
+          "type",
+          "title",
+          "error",
+          "message"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "expected-offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For a mismatching offset: where the upload stands.",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string"
+          },
+          "provided-offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For a mismatching offset: what the request said.",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "`https://iana.org/assignments/http-problem-types#mismatching-upload-offset` or `…#inconsistent-upload-length`."
+          }
+        }
       },
       "Uploaded": {
         "type": "object",

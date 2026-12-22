@@ -6,19 +6,22 @@ use std::io;
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use elea_protocol::{ErrorBody, UploadOutcome, Uploaded};
 
 use crate::auth::Auth;
 use crate::error::Error;
-use crate::ingest::{self, Ingested, Outcome, Uploader};
+use crate::ingest::{self, ClientFacts, Ingested, Outcome, Uploader};
 use crate::jobs::Priority;
 use crate::state::AppState;
-use crate::storage::StageError;
+use crate::storage::{StageError, StagedFile};
 use body::BodyReader;
+use resumable::Failure;
 
 mod body;
 pub(super) mod check;
 mod facts;
+pub(super) mod resumable;
 
 #[utoipa::path(
     post,
@@ -33,48 +36,73 @@ mod facts;
         ("Elea-Filename" = Option<String>, Header, description = "The file name, percent-encoded UTF-8"),
         ("Elea-Created" = Option<String>, Header, description = "When the device created the file, RFC 3339"),
         ("Elea-Camera-Photo" = Option<String>, Header, description = "`?1` when the device's camera took it, `?0` when not"),
+        ("Upload-Complete" = Option<String>, Header, description = "Makes the upload resumable: `?0` creates an upload to append to, `?1` says the body is the whole file"),
+        ("Upload-Length" = Option<u64>, Header, description = "With `Upload-Complete`: the whole file's size, when known"),
     ),
-    request_body(content = String, content_type = "application/octet-stream", description = "The file's bytes as they are; any media type is accepted"),
+    request_body(content = String, content_type = "application/octet-stream", description = "The file's bytes as they are, or with `Upload-Complete: ?0` its first part (usually none); any media type is accepted"),
     responses(
-        (status = CREATED, description = "The file is the first of a new asset", body = Uploaded),
+        (status = CREATED, description = "The file is the first of a new asset. With `Upload-Complete: ?0` instead an empty answer: `Location` is the new upload, `Upload-Offset` how many bytes it holds", body = Uploaded),
         (status = OK, description = "The file was added to an asset, or an asset the user sees has these bytes already", body = Uploaded),
-        (status = BAD_REQUEST, description = "`invalid_upload_header`, `invalid_asset_key`, `asset_key_required`, `role_mismatch`, or `invalid_request` when the body ended early", body = ErrorBody),
+        (status = BAD_REQUEST, description = "`invalid_upload_header`, `invalid_asset_key`, `asset_key_required`, `role_mismatch`, `upload_length_mismatch` (a problem body) when lengths disagree, or `invalid_request` when the body ended early", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
         (status = PAYLOAD_TOO_LARGE, description = "`payload_too_large`: the file is larger than the server accepts", body = ErrorBody),
         (status = UNSUPPORTED_MEDIA_TYPE, description = "`unsupported_media`: the file is no photo or video the server reads; `unsupported_media_type` for a `Content-Encoding`", body = ErrorBody),
     )
 )]
-pub(super) async fn upload(
-    State(state): State<AppState>,
-    auth: Auth,
-    headers: HeaderMap,
-    body: Body,
-) -> Result<(StatusCode, axum::Json<Uploaded>), Error> {
-    let facts = facts::read(&headers)?;
-    let uploader = Uploader { user: auth.user, device: auth.device() };
-    ingest::check_facts(uploader, &facts)?;
-    reject_content_encoding(&headers)?;
-    let limit = state.config().max_upload_bytes;
-    if content_length(&headers)?.is_some_and(|length| length > limit) {
-        return Err(too_large());
+pub(super) async fn upload(State(state): State<AppState>, auth: Auth, headers: HeaderMap, body: Body) -> Response {
+    match resumable::complete(&headers) {
+        Err(error) => Failure::Request(error).into_response(),
+        Ok(None) => plain(&state, auth, &headers, body).await.into_response(),
+        Ok(Some(true)) => resumable::whole(&state, auth, &headers, body).await.into_response(),
+        Ok(Some(false)) => resumable::create(&state, auth, &headers, body).await.into_response(),
     }
-    let staged = state.storage().stage(BodyReader::new(body), limit).await.map_err(|error| match error {
-        StageError::TooLarge { .. } => too_large(),
-        StageError::Io(error) => body_error(error),
-    })?;
-    let ingested = ingest::ingest(&state, staged, uploader, facts, Priority::Upload).await?;
-    Ok(answer(ingested))
 }
 
-/// The answer to a finished upload: 201 for a new asset, else 200.
-fn answer(ingested: Ingested) -> (StatusCode, axum::Json<Uploaded>) {
-    let (status, outcome) = match ingested.outcome {
-        Outcome::Created => (StatusCode::CREATED, UploadOutcome::Created),
-        Outcome::Extended => (StatusCode::OK, UploadOutcome::Extended),
-        Outcome::AlreadyPresent => (StatusCode::OK, UploadOutcome::AlreadyPresent),
+async fn plain(
+    state: &AppState,
+    auth: Auth,
+    headers: &HeaderMap,
+    body: Body,
+) -> Result<(StatusCode, axum::Json<Uploaded>), Error> {
+    let (facts, uploader) = prepare(auth, headers)?;
+    let limit = state.config().max_upload_bytes;
+    if content_length(headers)?.is_some_and(|length| length > limit) {
+        return Err(too_large());
+    }
+    let staged = stage(state, body, limit).await?;
+    let answer = uploaded(ingest::ingest(state, staged, uploader, facts, Priority::Upload).await?);
+    Ok((status(answer.outcome), axum::Json(answer)))
+}
+
+/// Reads and checks what both upload paths need before any bytes are taken.
+fn prepare(auth: Auth, headers: &HeaderMap) -> Result<(ClientFacts, Uploader), Error> {
+    let facts = facts::read(headers)?;
+    let uploader = Uploader { user: auth.user, device: auth.device() };
+    ingest::check_facts(uploader, &facts)?;
+    reject_content_encoding(headers)?;
+    Ok((facts, uploader))
+}
+
+async fn stage(state: &AppState, body: Body, limit: u64) -> Result<StagedFile, Error> {
+    state.storage().stage(BodyReader::new(body), limit).await.map_err(|error| match error {
+        StageError::TooLarge { .. } => too_large(),
+        StageError::Io(error) => body_error(error),
+    })
+}
+
+fn uploaded(ingested: Ingested) -> Uploaded {
+    let outcome = match ingested.outcome {
+        Outcome::Created => UploadOutcome::Created,
+        Outcome::Extended => UploadOutcome::Extended,
+        Outcome::AlreadyPresent => UploadOutcome::AlreadyPresent,
     };
-    (status, axum::Json(Uploaded { asset_id: ingested.asset, outcome }))
+    Uploaded { asset_id: ingested.asset, outcome }
+}
+
+/// 201 for a new asset, else 200.
+fn status(outcome: UploadOutcome) -> StatusCode {
+    if outcome == UploadOutcome::Created { StatusCode::CREATED } else { StatusCode::OK }
 }
 
 /// Encoded bodies are refused: the server stores the bytes it receives, and those must be the file's.
@@ -121,5 +149,7 @@ fn body_error(error: io::Error) -> Error {
     }
 }
 
+#[cfg(test)]
+mod resumable_tests;
 #[cfg(test)]
 mod tests;

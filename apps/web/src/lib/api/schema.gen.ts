@@ -527,7 +527,7 @@ export interface paths {
         put?: never;
         post: operations["upload"];
         delete?: never;
-        options?: never;
+        options: operations["upload_options"];
         head?: never;
         patch?: never;
         trace?: never;
@@ -546,6 +546,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/uploads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["cancel_upload"];
+        options?: never;
+        head: operations["upload_offset"];
+        patch: operations["append_upload"];
         trace?: never;
     };
 }
@@ -1040,6 +1056,27 @@ export interface components {
          * @enum {string}
          */
         UploadOutcome: "created" | "extended" | "alreadyPresent";
+        /**
+         * @description A failed resumable upload request of a kind the resumable upload draft names a problem type for (RFC 9457), with
+         *     the API's own `error` and `message` beside it.
+         */
+        UploadProblem: {
+            error: string;
+            /**
+             * Format: int64
+             * @description For a mismatching offset: where the upload stands.
+             */
+            "expected-offset"?: number | null;
+            message: string;
+            /**
+             * Format: int64
+             * @description For a mismatching offset: what the request said.
+             */
+            "provided-offset"?: number | null;
+            title: string;
+            /** @description `https://iana.org/assignments/http-problem-types#mismatching-upload-offset` or `…#inconsistent-upload-length`. */
+            type: string;
+        };
         /** @description The answer to a finished upload. */
         Uploaded: {
             /**
@@ -1127,6 +1164,7 @@ export type UploadCheckResult = components['schemas']['UploadCheckResult'];
 export type UploadChecked = components['schemas']['UploadChecked'];
 export type UploadFound = components['schemas']['UploadFound'];
 export type UploadOutcome = components['schemas']['UploadOutcome'];
+export type UploadProblem = components['schemas']['UploadProblem'];
 export type Uploaded = components['schemas']['Uploaded'];
 export type User = components['schemas']['User'];
 export type UserUpdate = components['schemas']['UserUpdate'];
@@ -3193,11 +3231,15 @@ export interface operations {
                 "Elea-Created"?: string | null;
                 /** @description `?1` when the device's camera took it, `?0` when not */
                 "Elea-Camera-Photo"?: string | null;
+                /** @description Makes the upload resumable: `?0` creates an upload to append to, `?1` says the body is the whole file */
+                "Upload-Complete"?: string | null;
+                /** @description With `Upload-Complete`: the whole file's size, when known */
+                "Upload-Length"?: number | null;
             };
             path?: never;
             cookie?: never;
         };
-        /** @description The file's bytes as they are; any media type is accepted */
+        /** @description The file's bytes as they are, or with `Upload-Complete: ?0` its first part (usually none); any media type is accepted */
         requestBody: {
             content: {
                 "application/octet-stream": string;
@@ -3213,7 +3255,7 @@ export interface operations {
                     "application/json": components["schemas"]["Uploaded"];
                 };
             };
-            /** @description The file is the first of a new asset */
+            /** @description The file is the first of a new asset. With `Upload-Complete: ?0` instead an empty answer: `Location` is the new upload, `Upload-Offset` how many bytes it holds */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -3222,7 +3264,7 @@ export interface operations {
                     "application/json": components["schemas"]["Uploaded"];
                 };
             };
-            /** @description `invalid_upload_header`, `invalid_asset_key`, `asset_key_required`, `role_mismatch`, or `invalid_request` when the body ended early */
+            /** @description `invalid_upload_header`, `invalid_asset_key`, `asset_key_required`, `role_mismatch`, `upload_length_mismatch` (a problem body) when lengths disagree, or `invalid_request` when the body ended early */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3269,6 +3311,26 @@ export interface operations {
             };
         };
     };
+    upload_options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Uploads can be resumed; needs no sign-in */
+            204: {
+                headers: {
+                    /** @description `max-size`: the largest file in bytes */
+                    "Upload-Limit"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     check_uploads: {
         parameters: {
             query?: never;
@@ -3311,6 +3373,251 @@ export interface operations {
             };
             /** @description `origin_not_allowed` */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    cancel_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The upload */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The upload and its bytes are gone; a request still writing to it is stopped */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `upload_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `upload_superseded`: a newer request for the upload came in */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    upload_offset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The upload, from the `Location` of its creation */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the upload stands */
+            204: {
+                headers: {
+                    /** @description `?1` once the upload is finished */
+                    "Upload-Complete"?: string;
+                    /** @description The file's size, once a request gave it */
+                    "Upload-Length"?: number;
+                    /** @description `max-size` in bytes and `max-age`, the seconds until the upload expires */
+                    "Upload-Limit"?: string;
+                    /** @description How many bytes arrived; the next append starts here */
+                    "Upload-Offset"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `upload_not_found`: no such upload of this user and device, or it expired */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `upload_superseded`: a newer request for the upload came in */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    append_upload: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Where these bytes start; must be the upload's offset */
+                "Upload-Offset": number;
+                /** @description `?1` when these are the file's last bytes, else `?0` */
+                "Upload-Complete": string;
+                /** @description The whole file's size, when known */
+                "Upload-Length"?: number | null;
+            };
+            path: {
+                /** @description The upload, from the `Location` of its creation */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The next bytes of the file */
+        requestBody: {
+            content: {
+                "application/partial-upload": string;
+            };
+        };
+        responses: {
+            /** @description With `Upload-Complete: ?1`: the file was added to an asset, or an asset the user sees has these bytes already */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Uploaded"];
+                };
+            };
+            /** @description With `Upload-Complete: ?1`: the file is the first of a new asset */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Uploaded"];
+                };
+            };
+            /** @description The bytes are stored; `Upload-Offset` says how many there are now */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_upload_header`; `upload_length_mismatch` (a problem body) when lengths disagree; `invalid_request` when the body ended early, which keeps the bytes that arrived; with `Upload-Complete: ?1` also `invalid_asset_key`, `asset_key_required` or `role_mismatch` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `upload_not_found`: no such upload of this user and device, or it expired */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `upload_offset_mismatch` (a problem body with `expected-offset`) or `upload_superseded`: a newer request for the upload came in */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadProblem"];
+                };
+            };
+            /** @description `payload_too_large`: the file is larger than the server accepts; the upload is gone */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unsupported_media_type` without `Content-Type: application/partial-upload` or with a `Content-Encoding`; with `Upload-Complete: ?1` also `unsupported_media` */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

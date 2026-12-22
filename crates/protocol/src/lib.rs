@@ -678,6 +678,24 @@ pub struct Uploaded {
     pub outcome: UploadOutcome,
 }
 
+/// A failed resumable upload request of a kind the resumable upload draft names a problem type for (RFC 9457), with
+/// the API's own `error` and `message` beside it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct UploadProblem {
+    /// `https://iana.org/assignments/http-problem-types#mismatching-upload-offset` or `…#inconsistent-upload-length`.
+    #[serde(rename = "type")]
+    pub problem_type: String,
+    pub title: String,
+    pub error: String,
+    pub message: String,
+    /// For a mismatching offset: where the upload stands.
+    #[serde(rename = "expected-offset", default, skip_serializing_if = "Option::is_none")]
+    pub expected_offset: Option<u64>,
+    /// For a mismatching offset: what the request said.
+    #[serde(rename = "provided-offset", default, skip_serializing_if = "Option::is_none")]
+    pub provided_offset: Option<u64>,
+}
+
 /// A file the client is about to upload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

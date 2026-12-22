@@ -101,7 +101,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::preview))
         .routes(routes!(timeline::buckets))
         .routes(routes!(timeline::month))
-        .routes(routes!(uploads::upload))
+        .routes(routes!(uploads::upload, uploads::resumable::options))
+        .routes(routes!(uploads::resumable::offset, uploads::resumable::append_to, uploads::resumable::cancel))
         .routes(routes!(uploads::check::check))
 }
 

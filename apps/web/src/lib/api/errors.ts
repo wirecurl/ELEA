@@ -55,6 +55,10 @@ const messages = new Map<string, () => string>([
   ['payload_too_large', m.error_payload_too_large],
   ['unsupported_media', m.error_unsupported_media],
   ['unsupported_media_type', m.error_unsupported_media_type],
+  ['upload_not_found', m.error_upload_not_found],
+  ['upload_offset_mismatch', m.error_upload_offset_mismatch],
+  ['upload_length_mismatch', m.error_upload_length_mismatch],
+  ['upload_superseded', m.error_upload_superseded],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

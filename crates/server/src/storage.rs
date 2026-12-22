@@ -1,7 +1,8 @@
 //! Content-addressed storage of originals: `<data>/originals/<2 hex>/<2 hex>/<sha256>`.
 //!
 //! Bytes are staged in `<data>/tmp/`, hashed while they stream in, `fsync`ed and then renamed into place. The rename
-//! never replaces an existing file, so an original, once stored, is never overwritten or modified.
+//! never replaces an existing file, so an original, once stored, is never overwritten or modified. Resumable uploads
+//! collect their bytes in `<data>/uploads/<id>`, which survives a restart, and are staged from there once complete.
 
 use std::fmt;
 use std::fs::File;
@@ -12,9 +13,11 @@ use std::str::FromStr;
 use sha2::{Digest, Sha256 as Hasher};
 use tempfile::{NamedTempFile, TempPath};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use uuid::Uuid;
 
 const ORIGINALS: &str = "originals";
 const TMP: &str = "tmp";
+const UPLOADS: &str = "uploads";
 const CHUNK: usize = 256 * 1024;
 
 /// The SHA-256 of a file's bytes, shown and stored as lower-case hex.
@@ -81,6 +84,7 @@ impl std::error::Error for InvalidSha256 {}
 pub struct Storage {
     originals: PathBuf,
     tmp: PathBuf,
+    uploads: PathBuf,
 }
 
 /// Bytes written to a temporary file and hashed, not yet stored. Dropping it removes the file.
@@ -157,9 +161,10 @@ impl Storage {
     pub fn open(data_dir: &Path) -> io::Result<Self> {
         std::fs::create_dir_all(data_dir.join(ORIGINALS))?;
         std::fs::create_dir_all(data_dir.join(TMP))?;
+        std::fs::create_dir_all(data_dir.join(UPLOADS))?;
         // The media tools need absolute paths.
         let data_dir = data_dir.canonicalize()?;
-        let (originals, tmp) = (data_dir.join(ORIGINALS), data_dir.join(TMP));
+        let (originals, tmp, uploads) = (data_dir.join(ORIGINALS), data_dir.join(TMP), data_dir.join(UPLOADS));
         for entry in std::fs::read_dir(&tmp)? {
             let entry = entry?;
             if entry.file_type()?.is_dir() {
@@ -168,7 +173,13 @@ impl Storage {
                 std::fs::remove_file(entry.path())?;
             }
         }
-        Ok(Self { originals, tmp })
+        Ok(Self { originals, tmp, uploads })
+    }
+
+    /// Where the bytes of a resumable upload collect.
+    #[must_use]
+    pub fn upload_path(&self, upload: Uuid) -> PathBuf {
+        self.uploads.join(upload.to_string())
     }
 
     /// Where the original with this hash is (or would be) stored.
@@ -205,6 +216,29 @@ impl Storage {
         file.flush().await?;
         file.sync_all().await?;
         Ok(StagedFile { path, sha256: Sha256(hasher.finalize().into()), size })
+    }
+
+    /// Stages a complete file from elsewhere in the data directory, such as a finished resumable upload, by moving it
+    /// and hashing it from the disk. The file is gone from `path` afterwards unless moving it failed.
+    pub async fn adopt(&self, path: &Path) -> io::Result<StagedFile> {
+        let (source, tmp) = (path.to_owned(), self.tmp.clone());
+        tokio::task::spawn_blocking(move || {
+            let staged = NamedTempFile::new_in(tmp)?.into_temp_path();
+            std::fs::rename(&source, &staged)?;
+            let mut file = File::open(&staged)?;
+            let (mut hasher, mut size, mut buffer) = (Hasher::new(), 0, vec![0; CHUNK]);
+            loop {
+                let read = io::Read::read(&mut file, &mut buffer)?;
+                if read == 0 {
+                    break;
+                }
+                hasher.update(&buffer[..read]);
+                size += u64::try_from(read).map_err(io::Error::other)?;
+            }
+            Ok(StagedFile { path: staged, sha256: Sha256(hasher.finalize().into()), size })
+        })
+        .await
+        .map_err(io::Error::other)?
     }
 
     /// Moves a staged file into place, unless the same bytes are stored already; then the staged file is removed.
@@ -382,6 +416,37 @@ mod tests {
         assert!(matches!(result, Err(StageError::Io(error)) if error.kind() == io::ErrorKind::ConnectionReset));
         assert_eq!(tmp_entries(&dir), 0);
         assert_eq!(std::fs::read_dir(dir.path().join("originals")).expect("originals").count(), 0);
+    }
+
+    #[tokio::test]
+    async fn adopts_a_file_by_moving_and_hashing_it() {
+        let (dir, storage) = storage();
+        let upload = uuid::Uuid::now_v7();
+        let path = storage.upload_path(upload);
+        let data = vec![3_u8; 300 * 1024];
+        std::fs::write(&path, &data).expect("upload");
+
+        let staged = storage.adopt(&path).await.expect("adopt");
+
+        assert_eq!((staged.sha256(), staged.size()), (Sha256::of(&data), 300 * 1024));
+        assert!(!path.exists());
+        assert!(staged.path().starts_with(dir.path().canonicalize().expect("absolute").join("tmp")));
+        drop(staged);
+        assert_eq!(tmp_entries(&dir), 0);
+        assert!(storage.adopt(&path).await.is_err(), "a missing file cannot be adopted");
+        assert_eq!(tmp_entries(&dir), 0);
+    }
+
+    #[tokio::test]
+    async fn opening_keeps_unfinished_uploads() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let storage = Storage::open(dir.path()).expect("open");
+        let path = storage.upload_path(uuid::Uuid::now_v7());
+        std::fs::write(&path, b"first half").expect("upload");
+
+        Storage::open(dir.path()).expect("open again");
+
+        assert_eq!(std::fs::read(&path).expect("still there"), b"first half");
     }
 
     #[tokio::test]

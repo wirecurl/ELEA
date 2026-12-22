@@ -15,6 +15,7 @@ use crate::error::Error;
 use crate::secrets::Secrets;
 use crate::storage::Storage;
 use crate::store::Store;
+use crate::uploads::Slots;
 
 /// Everything a handler needs, cheap to clone.
 #[derive(Debug, Clone)]
@@ -33,6 +34,7 @@ struct Inner {
     passwords: Passwords,
     secrets: Secrets,
     throttle: Throttle,
+    uploads: Slots,
     jobs_queued: Notify,
     changes: watch::Sender<i64>,
 }
@@ -61,6 +63,7 @@ impl AppState {
                 passwords,
                 secrets,
                 throttle: Throttle::default(),
+                uploads: Slots::default(),
                 jobs_queued: Notify::new(),
                 changes: watch::Sender::new(0),
             }),
@@ -108,6 +111,11 @@ impl AppState {
 
     pub(crate) fn throttle(&self) -> &Throttle {
         &self.inner.throttle
+    }
+
+    /// Who is working on which resumable upload.
+    pub(crate) fn uploads(&self) -> &Slots {
+        &self.inner.uploads
     }
 
     /// Wakes the job runner after jobs were queued.

@@ -17,6 +17,7 @@ mod storage;
 mod store;
 #[cfg(test)]
 mod testing;
+mod uploads;
 mod validate;
 
 pub use accounts::invite_admin;
