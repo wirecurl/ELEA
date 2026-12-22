@@ -21,6 +21,10 @@ pub enum Error {
     NoPicture,
     #[error("the server does not offer this")]
     Unsupported,
+    #[error("the sign-in was cancelled")]
+    SignInCancelled,
+    #[error("the browser did not bring the sign-in back in time")]
+    SignInTimedOut,
 }
 
 /// What the user is told about an [`Error`]; the message adds the details.
@@ -49,6 +53,10 @@ pub enum ErrorKind {
     NotContributor,
     /// The server does not offer this.
     Unsupported,
+    /// The sign-in through the browser was cancelled there or in the app.
+    Cancelled,
+    /// The browser did not bring the sign-in back in time.
+    TimedOut,
     Other,
 }
 
@@ -76,6 +84,8 @@ impl Error {
             },
             Self::Keyring(_) => ErrorKind::Keyring,
             Self::Unsupported => ErrorKind::Unsupported,
+            Self::SignInCancelled => ErrorKind::Cancelled,
+            Self::SignInTimedOut => ErrorKind::TimedOut,
             _ => ErrorKind::Other,
         }
     }
@@ -118,6 +128,8 @@ mod tests {
         );
         assert_eq!(Error::Keyring("locked".into()).kind(), ErrorKind::Keyring);
         assert_eq!(Error::SignedOut.kind(), ErrorKind::Other);
+        assert_eq!(Error::SignInCancelled.kind(), ErrorKind::Cancelled);
+        assert_eq!(Error::SignInTimedOut.kind(), ErrorKind::TimedOut);
     }
 
     #[test]

@@ -160,6 +160,8 @@ mod ffi {
         AssetTrashed,
         NotContributor,
         Unsupported,
+        Cancelled,
+        TimedOut,
         Other,
     }
 
@@ -245,6 +247,11 @@ mod ffi {
 
         type EventSink;
         fn deliver(self: &EventSink, kind: EventKind, error: ErrorKind, message: &str);
+
+        include!("bridge/browser.h");
+
+        type BrowserOpener;
+        fn open(self: &BrowserOpener, url: &str);
     }
 
     extern "Rust" {
@@ -261,6 +268,17 @@ mod ffi {
             password: &str,
             device_name: &str,
         ) -> SignInResult;
+        /// Blocks until the browser answers, `cancel_browser_sign_in` is called, or ten minutes pass. `done` and
+        /// `refused` are the sentences of the pages the browser lands on.
+        fn sign_in_elea_with_browser(
+            self: &Library,
+            server: &str,
+            device_name: &str,
+            done: &str,
+            refused: &str,
+            opener: &BrowserOpener,
+        ) -> SignInResult;
+        fn cancel_browser_sign_in(self: &Library);
         /// Blocks on the network: on an Elea server the install's device is signed out first.
         fn sign_out(self: &Library) -> Outcome;
         fn refresh(self: &Library);
@@ -354,6 +372,22 @@ impl Library {
 
     fn sign_in_elea(&self, server: &str, username: &str, password: &str, device_name: &str) -> ffi::SignInResult {
         sign_in_result(self.0.sign_in_elea(server, username, password, device_name))
+    }
+
+    fn sign_in_elea_with_browser(
+        &self,
+        server: &str,
+        device_name: &str,
+        done: &str,
+        refused: &str,
+        opener: &ffi::BrowserOpener,
+    ) -> ffi::SignInResult {
+        let pages = elea_library::BrowserPages { done: done.to_owned(), refused: refused.to_owned() };
+        sign_in_result(self.0.sign_in_elea_with_browser(server, device_name, &pages, |url| opener.open(url)))
+    }
+
+    fn cancel_browser_sign_in(&self) {
+        self.0.cancel_browser_sign_in();
     }
 
     fn sign_out(&self) -> ffi::Outcome {
@@ -715,6 +749,8 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::AssetTrashed => ffi::ErrorKind::AssetTrashed,
         elea_library::ErrorKind::NotContributor => ffi::ErrorKind::NotContributor,
         elea_library::ErrorKind::Unsupported => ffi::ErrorKind::Unsupported,
+        elea_library::ErrorKind::Cancelled => ffi::ErrorKind::Cancelled,
+        elea_library::ErrorKind::TimedOut => ffi::ErrorKind::TimedOut,
         elea_library::ErrorKind::Other => ffi::ErrorKind::Other,
     }
 }

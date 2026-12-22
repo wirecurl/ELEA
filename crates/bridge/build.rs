@@ -10,6 +10,7 @@ fn main() {
         .compile("bridge-cxx");
     println!("cargo:rerun-if-changed=src/lib.rs");
     println!("cargo:rerun-if-changed=include/bridge/events.h");
+    println!("cargo:rerun-if-changed=include/bridge/browser.h");
 
     // The app's CMake build cannot know cargo's output directory, so it names a place for the
     // generated headers.

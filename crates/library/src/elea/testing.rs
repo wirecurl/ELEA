@@ -274,6 +274,33 @@ impl TestServer {
         }
     }
 
+    /// Plays the browser of a sign-in through it: `user` confirms with the password and approves the app on `page`.
+    /// Returns where the server sends the browser next.
+    pub fn approve_app_sign_in(&self, user: &User, page: &str) -> String {
+        self.call(user, reqwest::Method::POST, "me/confirmation", Some(json!({ "password": PASSWORD })));
+        let path = format!("auth/app-sign-ins/{}/approval", app_sign_in_request(page));
+        self.call(user, reqwest::Method::POST, &path, None)["url"].as_str().expect("the app's address").to_owned()
+    }
+
+    /// Like [`TestServer::approve_app_sign_in`], but `user` cancels.
+    pub fn cancel_app_sign_in(&self, user: &User, page: &str) -> String {
+        let path = format!("auth/app-sign-ins/{}", app_sign_in_request(page));
+        self.call(user, reqwest::Method::DELETE, &path, None)["url"].as_str().expect("the app's address").to_owned()
+    }
+
+    /// Opens `url` in the browser the tests play: the status and the page.
+    pub fn browse(&self, url: &str) -> (u16, String) {
+        self.try_browse(url).expect("an answer")
+    }
+
+    /// Like [`TestServer::browse`], but `None` when nothing answers.
+    pub fn try_browse(&self, url: &str) -> Option<(u16, String)> {
+        self.runtime.block_on(async {
+            let response = self.http.get(url).send().await.ok()?;
+            Some((response.status().as_u16(), response.text().await.expect("a page")))
+        })
+    }
+
     fn accept(&self, token: &str, username: &str) -> User {
         let body = json!({ "username": username, "name": username.to_uppercase(), "password": PASSWORD });
         self.runtime.block_on(async {
@@ -359,6 +386,13 @@ fn jpeg(seed: u8) -> Vec<u8> {
     let mut bytes = Vec::new();
     image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg).expect("encode");
     bytes
+}
+
+/// The `request` of the URL of the page that signs an app in.
+fn app_sign_in_request(page: &str) -> String {
+    let url = reqwest::Url::parse(page).expect("a URL");
+    assert_eq!(url.path(), "/app-sign-in");
+    url.query_pairs().find(|(name, _)| name == "request").expect("a request").1.into_owned()
 }
 
 fn environment(directory: &Path, port: u16) -> Vec<(&'static str, String)> {

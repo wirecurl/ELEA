@@ -1,16 +1,18 @@
-//! The client of an Elea server. An install signs in once with a password and then sends its own device token with
-//! every request.
+//! The client of an Elea server. An install signs in once, with a password or through the browser, and then sends its
+//! own device token with every request.
 
 use std::time::Duration;
 
 use elea_protocol::{
-    Asset, CommandRequest, CommandResult, DeviceCreate, DeviceCreated, DevicePlatform, ErrorBody, Me, SyncPage,
+    AppSignInStart, AppSignInStarted, Asset, CommandRequest, CommandResult, DeviceCodeExchange, DeviceCreate,
+    DeviceCreated, DevicePlatform, ErrorBody, Me, SyncPage,
 };
 use reqwest::header::{AUTHORIZATION, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
+pub(crate) mod browser;
 pub(crate) mod events;
 #[cfg(test)]
 mod server_tests;
@@ -97,6 +99,21 @@ impl Client {
             platform: DevicePlatform::Linux,
         };
         let response = http(base)?.post(url(base, "auth/device")).json(&body).send().await.map_err(Error::Network)?;
+        json(check(response).await?).await
+    }
+
+    /// Starts a sign-in through the browser; the answer names the page to open there.
+    pub async fn start_app_sign_in(base: &Url, body: &AppSignInStart) -> Result<AppSignInStarted> {
+        let response =
+            http(base)?.post(url(base, "auth/app-sign-ins")).json(body).send().await.map_err(Error::Network)?;
+        json(check(response).await?).await
+    }
+
+    /// Trades the code the browser brought, and the verifier its challenge came from, for a device token.
+    pub async fn create_device_from_code(base: &Url, code: &str, verifier: &str) -> Result<DeviceCreated> {
+        let body = DeviceCodeExchange { code: code.to_owned(), code_verifier: verifier.to_owned() };
+        let response =
+            http(base)?.post(url(base, "auth/device/code")).json(&body).send().await.map_err(Error::Network)?;
         json(check(response).await?).await
     }
 

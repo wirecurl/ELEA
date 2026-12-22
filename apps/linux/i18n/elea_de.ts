@@ -285,6 +285,14 @@
 <context>
     <name>PhotoLibrary</name>
     <message>
+        <source>You can close this tab and return to %1.</source>
+        <translation>Du kannst diesen Tab schließen und zu %1 zurückkehren.</translation>
+    </message>
+    <message>
+        <source>%1 isn’t waiting for this sign-in.</source>
+        <translation>%1 wartet nicht auf diese Anmeldung.</translation>
+    </message>
+    <message>
         <source>The server can’t be reached right now. The library shows what was saved last time.</source>
         <translation>Der Server ist gerade nicht erreichbar. Die Mediathek zeigt den zuletzt gesicherten Stand.</translation>
     </message>
@@ -335,6 +343,14 @@
     <message>
         <source>This server doesn’t offer that.</source>
         <translation>Dieser Server bietet das nicht an.</translation>
+    </message>
+    <message>
+        <source>The sign-in was cancelled in the browser.</source>
+        <translation>Die Anmeldung wurde im Browser abgebrochen.</translation>
+    </message>
+    <message>
+        <source>The browser didn’t answer in time. Try again.</source>
+        <translation>Der Browser hat nicht rechtzeitig geantwortet. Versuche es noch einmal.</translation>
     </message>
     <message>
         <source>Something went wrong.</source>
@@ -520,6 +536,14 @@
         <translation>Passwort</translation>
     </message>
     <message>
+        <source>Sign In with Browser…</source>
+        <translation>Im Browser anmelden …</translation>
+    </message>
+    <message>
+        <source>For a passkey or a sign-in provider, or to sign in without typing the password here.</source>
+        <translation>Für einen Passkey oder einen Anmeldedienst, oder um dich anzumelden, ohne das Passwort hier einzugeben.</translation>
+    </message>
+    <message>
         <source>API key</source>
         <translation>API-Schlüssel</translation>
     </message>
@@ -540,8 +564,28 @@
         <translation>Nur lesend: Auf dem Server wird nie etwas geändert oder gelöscht.</translation>
     </message>
     <message>
+        <source>Continue in Your Browser</source>
+        <translation>Weiter im Browser</translation>
+    </message>
+    <message>
+        <source>Sign in there and allow %1 on this computer. This window continues by itself.</source>
+        <translation>Melde dich dort an und erlaube %1 auf diesem Computer. Dieses Fenster macht danach von selbst weiter.</translation>
+    </message>
+    <message>
+        <source>If no browser opened, open this address in one:</source>
+        <translation>Falls sich kein Browser geöffnet hat, öffne diese Adresse in einem:</translation>
+    </message>
+    <message>
         <source>Sign Out…</source>
         <translation>Abmelden …</translation>
+    </message>
+    <message>
+        <source>Open Browser Again</source>
+        <translation>Browser erneut öffnen</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
     </message>
     <message>
         <source>Connect</source>

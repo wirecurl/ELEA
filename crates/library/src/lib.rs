@@ -29,6 +29,7 @@ use tokio::task::JoinHandle;
 pub use account::Secrets;
 #[cfg(target_os = "linux")]
 pub use account::SystemSecrets;
+pub use elea::browser::BrowserPages;
 pub use elea_immich::AssetDetails;
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
@@ -117,6 +118,8 @@ struct Inner {
     video: tokio::sync::OnceCell<VideoServer>,
     /// Wakes the task that sends changes.
     wake: Arc<Notify>,
+    /// Cancels the sign-in through the browser that waits.
+    browser_sign_in: Mutex<Option<Arc<Notify>>>,
     /// Why the oldest change could not be sent yet.
     held_up: Mutex<Option<(ErrorKind, String)>>,
 }
@@ -158,6 +161,7 @@ impl Library {
             follower: Mutex::new(None),
             video: tokio::sync::OnceCell::new(),
             wake: Arc::new(Notify::new()),
+            browser_sign_in: Mutex::new(None),
             held_up: Mutex::new(None),
         };
         let inner = Arc::new(inner);
@@ -190,22 +194,64 @@ impl Library {
     /// different account replaces the local copy; signing in again after the server signed the install out keeps it.
     pub fn sign_in_elea(&self, server: &str, username: &str, password: &str, device_name: &str) -> Result<Account> {
         let base = elea_immich::parse_server_address(server)?;
-        let (backend, file, token) = self.inner.runtime.block_on(async {
+        let (session, token) = self.inner.runtime.block_on(async {
             let device = elea::Client::create_device(&base, username.trim(), password, device_name).await?;
-            let client = elea::Client::new(base.clone(), &device.token)?;
-            match client.me().await {
-                Ok(me) => {
-                    let file = AccountFile::elea(base.to_string(), me, device.device_id);
-                    Ok::<_, Error>((Backend::Elea(client), file, device.token))
-                }
-                Err(error) => {
-                    // No device is left signed in that nobody holds a token for.
-                    let _ = client.revoke_device(device.device_id).await;
-                    Err(error.into())
-                }
-            }
+            elea_session(&base, device).await
         })?;
-        self.adopt(Session { backend, file }, &token)
+        self.adopt(session, &token)
+    }
+
+    /// Signs this install in to an Elea server through the system browser, where the user signs in and approves it,
+    /// and makes it the account of the library like [`Library::sign_in_elea`]. `open` gets the page to show in the
+    /// browser; the browser lands on a page of the app that says `pages`. Waits up to ten minutes for the browser
+    /// unless [`Library::cancel_browser_sign_in`] ends it. Blocks; call it from a worker thread.
+    pub fn sign_in_elea_with_browser(
+        &self,
+        server: &str,
+        device_name: &str,
+        pages: &BrowserPages,
+        open: impl FnOnce(&str),
+    ) -> Result<Account> {
+        let base = elea_immich::parse_server_address(server)?;
+        let cancel = Arc::new(Notify::new());
+        *lock(&self.inner.browser_sign_in) = Some(Arc::clone(&cancel));
+        let signed_in = self.inner.runtime.block_on(async {
+            let loopback = elea::browser::Loopback::bind().await?;
+            let verifier = elea::browser::secret()?;
+            let state = elea::browser::secret()?;
+            let start = elea_protocol::AppSignInStart {
+                redirect_uri: loopback.redirect_uri().to_owned(),
+                state: state.clone(),
+                code_challenge: elea::browser::challenge(&verifier),
+                device_name: device_name.to_owned(),
+                platform: elea_protocol::DevicePlatform::Linux,
+            };
+            let started = elea::Client::start_app_sign_in(&base, &start).await?;
+            // Without a public URL the server names the page relative to the address the app knows.
+            let page = base
+                .join(&started.url)
+                .ok()
+                .filter(|page| matches!(page.scheme(), "http" | "https"))
+                .ok_or_else(|| elea::Error::Malformed(format!("not a page to open: {}", started.url)))?;
+            open(page.as_str());
+            let code = loopback.wait(&state, pages, elea::browser::TIMEOUT, &cancel).await?;
+            let device = elea::Client::create_device_from_code(&base, &code, &verifier).await?;
+            elea_session(&base, device).await
+        });
+        let mut current = lock(&self.inner.browser_sign_in);
+        if current.as_ref().is_some_and(|current| Arc::ptr_eq(current, &cancel)) {
+            *current = None;
+        }
+        drop(current);
+        let (session, token) = signed_in?;
+        self.adopt(session, &token)
+    }
+
+    /// Ends the sign-in through the browser that waits; it fails with [`ErrorKind::Cancelled`].
+    pub fn cancel_browser_sign_in(&self) {
+        if let Some(cancel) = lock(&self.inner.browser_sign_in).as_ref() {
+            cancel.notify_one();
+        }
     }
 
     /// Makes `session` the account of the library, with `secret` kept for it.
@@ -843,6 +889,22 @@ fn hold_up(inner: &Inner, reason: Option<(ErrorKind, String)>) {
         *held_up = reason;
         drop(held_up);
         (inner.events)(Event::QueueChanged);
+    }
+}
+
+/// The session of a device the server just signed in, with its token. A device whose user cannot be read is signed out
+/// again, so none is left that nobody holds a token for.
+async fn elea_session(base: &reqwest::Url, device: elea_protocol::DeviceCreated) -> Result<(Session, String)> {
+    let client = elea::Client::new(base.clone(), &device.token)?;
+    match client.me().await {
+        Ok(me) => {
+            let file = AccountFile::elea(base.to_string(), me, device.device_id);
+            Ok((Session { backend: Backend::Elea(client), file }, device.token))
+        }
+        Err(error) => {
+            let _ = client.revoke_device(device.device_id).await;
+            Err(error.into())
+        }
     }
 }
 

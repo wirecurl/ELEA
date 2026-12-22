@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 6.9 REQUIRED COMPONENTS Location Multimedia Positioning Quick QuickControls2 ShaderTools Test)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Location Multimedia Network Positioning Quick QuickControls2 ShaderTools Test)
 find_package(Qt6 6.9 QUIET COMPONENTS LinguistTools)
 qt_standard_project_setup(REQUIRES 6.9 I18N_SOURCE_LANGUAGE en I18N_TRANSLATED_LANGUAGES de)
 

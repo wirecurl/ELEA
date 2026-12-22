@@ -3,6 +3,7 @@
 #include "bridge/events.h"
 
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QJSEngine>
 #include <QMediaFormat>
@@ -130,6 +131,10 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::NotContributor;
     case ErrorKind::Unsupported:
         return PhotoLibrary::Problem::Unsupported;
+    case elea::bridge::ErrorKind::Cancelled:
+        return PhotoLibrary::Problem::Cancelled;
+    case elea::bridge::ErrorKind::TimedOut:
+        return PhotoLibrary::Problem::TimedOut;
     case ErrorKind::Other:
         break;
     }
@@ -178,6 +183,29 @@ private:
     PhotoLibrary *const m_library;
 };
 
+// Hands the page of a sign-in through the browser to the GUI thread, which shows it and opens the browser.
+class PhotoLibrary::Opener final : public elea::bridge::BrowserOpener
+{
+public:
+    explicit Opener(PhotoLibrary *library)
+        : m_library(library)
+    {
+    }
+
+    void open(rust::Str url) const override
+    {
+        QMetaObject::invokeMethod(
+            m_library, [library = m_library, page = QUrl(toQString(url))] {
+                library->setBrowserPage(page);
+                QDesktopServices::openUrl(page);
+            },
+            Qt::QueuedConnection);
+    }
+
+private:
+    PhotoLibrary *const m_library;
+};
+
 PhotoLibrary::PhotoLibrary(const QString &dataDirectory, const QString &cacheDirectory)
     : m_bridge(elea::bridge::open_library(toRust(dataDirectory.toUtf8()), toRust(cacheDirectory.toUtf8()),
                                             std::make_unique<Events>(this)))
@@ -191,6 +219,7 @@ PhotoLibrary::PhotoLibrary(const QString &dataDirectory, const QString &cacheDir
 
 PhotoLibrary::~PhotoLibrary()
 {
+    m_bridge->cancel_browser_sign_in();
     m_pool.waitForDone();
     if (s_instance == this)
         s_instance = nullptr;
@@ -296,6 +325,11 @@ bool PhotoLibrary::signingIn() const
 bool PhotoLibrary::signingOut() const
 {
     return m_signingOut;
+}
+
+QUrl PhotoLibrary::browserPage() const
+{
+    return m_browserPage;
 }
 
 bool PhotoLibrary::hasSharedLibrary() const
@@ -519,21 +553,51 @@ void PhotoLibrary::signInElea(const QString &server, const QString &username, co
     });
 }
 
+void PhotoLibrary::signInWithBrowser(const QString &server)
+{
+    const QString name = QGuiApplication::applicationDisplayName();
+    startSignIn([this, server = server.trimmed().toUtf8(), device = deviceName(),
+                 done = tr("You can close this tab and return to %1.").arg(name).toUtf8(),
+                 refused = tr("%1 isn’t waiting for this sign-in.").arg(name).toUtf8()] {
+        const Opener opener(this);
+        return m_bridge->sign_in_elea_with_browser(toRust(server), toRust(device), toRust(done), toRust(refused),
+                                                   opener);
+    });
+}
+
+void PhotoLibrary::cancelBrowserSignIn()
+{
+    if (m_browserPage.isEmpty())
+        return;
+    m_cancellingBrowserSignIn = true;
+    m_bridge->cancel_browser_sign_in();
+}
+
+void PhotoLibrary::setBrowserPage(const QUrl &page)
+{
+    if (m_browserPage == page)
+        return;
+    m_browserPage = page;
+    emit browserPageChanged();
+}
+
 void PhotoLibrary::startSignIn(std::function<elea::bridge::SignInResult()> call)
 {
     if (m_signingIn || m_signingOut)
         return;
     m_signingIn = true;
+    m_cancellingBrowserSignIn = false;
     emit signingInChanged();
     m_pool.start([this, call = std::move(call)] {
         auto result = call();
         QMetaObject::invokeMethod(this, [this, result = std::move(result)] {
             m_signingIn = false;
+            setBrowserPage({});
             emit signingInChanged();
             if (result.error == elea::bridge::ErrorKind::None) {
                 setProblem(Problem::None, {});
                 setAccount(result.account);
-            } else {
+            } else if (result.error != elea::bridge::ErrorKind::Cancelled || !m_cancellingBrowserSignIn) {
                 emit signInFailed(toProblem(result.error), toQString(result.message));
             }
         }, Qt::QueuedConnection);
@@ -599,6 +663,10 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("Only who added a photo to the shared library can delete it permanently.");
     case Problem::Unsupported:
         return tr("This server doesn’t offer that.");
+    case Problem::Cancelled:
+        return tr("The sign-in was cancelled in the browser.");
+    case Problem::TimedOut:
+        return tr("The browser didn’t answer in time. Try again.");
     case Problem::Other:
         break;
     }

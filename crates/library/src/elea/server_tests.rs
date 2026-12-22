@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::testing::{MemorySecrets, PASSWORD, TestServer, User, open, paths, queue, wait_for, wait_until};
 use super::{Client, sync};
 use crate::store::Store;
-use crate::{ErrorKind, Event, ImageSize, Library, LibraryFilter, Scope, ServerKind, flags};
+use crate::{BrowserPages, ErrorKind, Event, ImageSize, Library, LibraryFilter, Scope, ServerKind, flags};
 
 const DEVICE: &str = "test-host";
 
@@ -95,6 +95,87 @@ fn signs_in_with_a_device_token_and_signs_out_by_revoking_it() {
     assert!(secrets.0.lock().expect("lock").is_empty());
     assert_eq!(server.devices(&anna), Vec::<String>::new());
     assert_eq!(library.timeline(&Scope::Library).expect("timeline").len(), 0);
+}
+
+fn pages() -> BrowserPages {
+    BrowserPages { done: "Back to the app".to_owned(), refused: "Not for this app".to_owned() }
+}
+
+/// Starts a sign-in through the browser on a thread of its own and returns the page the app opened.
+fn sign_in_with_browser(
+    server: &TestServer,
+    library: &Library,
+) -> (String, std::thread::JoinHandle<crate::Result<crate::Account>>) {
+    let (opened, page) = std::sync::mpsc::channel();
+    let (library, url) = (library.clone(), server.url.clone());
+    let signing_in = std::thread::spawn(move || {
+        library.sign_in_elea_with_browser(&url, DEVICE, &pages(), |page| opened.send(page.to_owned()).expect("send"))
+    });
+    (page.recv().expect("the app opened a page"), signing_in)
+}
+
+#[test]
+fn signs_in_through_the_browser() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let directory = tempfile::tempdir().expect("temp dir");
+    let secrets = MemorySecrets::default();
+    let (library, _events) = open(&paths(&directory), &secrets);
+
+    let (page, signing_in) = sign_in_with_browser(&server, &library);
+    assert!(page.starts_with(&format!("{}/app-sign-in?request=", server.url)), "{page}");
+    let back = server.approve_app_sign_in(&anna, &page);
+    let (status, refused) = server.browse(&back.replace("state=", "state=forged"));
+    assert_eq!(status, 404);
+    assert!(refused.contains("Not for this app"), "{refused}");
+    let (status, landed) = server.browse(&back);
+    assert_eq!(status, 200);
+    assert!(landed.contains("Back to the app"), "{landed}");
+
+    let account = signing_in.join().expect("joined").expect("signed in");
+    assert_eq!((account.kind, account.login.as_str()), (ServerKind::Elea, "anna"));
+    assert_eq!(library.account().map(|account| account.login), Some("anna".to_owned()));
+    assert_eq!(server.devices(&anna), vec![DEVICE.to_owned()]);
+    assert_eq!(secrets.0.lock().expect("lock").len(), 1);
+}
+
+#[test]
+fn a_sign_in_cancelled_in_the_browser_ends_without_a_device() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let directory = tempfile::tempdir().expect("temp dir");
+    let secrets = MemorySecrets::default();
+    let (library, _events) = open(&paths(&directory), &secrets);
+
+    let (page, signing_in) = sign_in_with_browser(&server, &library);
+    let back = server.cancel_app_sign_in(&anna, &page);
+    let (status, landed) = server.browse(&back);
+    assert_eq!(status, 200);
+    assert!(landed.contains("Back to the app"), "{landed}");
+
+    let cancelled = signing_in.join().expect("joined").expect_err("cancelled");
+    assert_eq!(cancelled.kind(), ErrorKind::Cancelled);
+    assert!(library.account().is_none());
+    assert_eq!(server.devices(&anna), Vec::<String>::new());
+    assert!(secrets.0.lock().expect("lock").is_empty());
+}
+
+#[test]
+fn a_sign_in_through_the_browser_can_be_cancelled_in_the_app() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let directory = tempfile::tempdir().expect("temp dir");
+    let secrets = MemorySecrets::default();
+    let (library, _events) = open(&paths(&directory), &secrets);
+
+    let (page, signing_in) = sign_in_with_browser(&server, &library);
+    library.cancel_browser_sign_in();
+    let cancelled = signing_in.join().expect("joined").expect_err("cancelled");
+    assert_eq!(cancelled.kind(), ErrorKind::Cancelled);
+
+    let late = server.approve_app_sign_in(&anna, &page);
+    assert!(server.try_browse(&late).is_none(), "nobody listens any more");
+    assert!(library.account().is_none());
 }
 
 fn walk(directory: &std::path::Path) -> Vec<std::path::PathBuf> {

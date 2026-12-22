@@ -46,6 +46,8 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(QString picture READ picture NOTIFY accountChanged)
     Q_PROPERTY(bool signingIn READ signingIn NOTIFY signingInChanged)
     Q_PROPERTY(bool signingOut READ signingOut NOTIFY signingOutChanged)
+    // The page a sign-in through the browser waits on; empty while none does.
+    Q_PROPERTY(QUrl browserPage READ browserPage NOTIFY browserPageChanged)
     // The user is a member of a shared library, so timelines can show either library or both.
     Q_PROPERTY(bool hasSharedLibrary READ hasSharedLibrary NOTIFY changed)
     Q_PROPERTY(LibraryFilter libraryFilter READ libraryFilter WRITE setLibraryFilter NOTIFY libraryFilterChanged)
@@ -84,6 +86,8 @@ public:
         AssetTrashed,
         NotContributor,
         Unsupported,
+        Cancelled,
+        TimedOut,
         Other
     };
     Q_ENUM(Problem)
@@ -120,6 +124,7 @@ public:
     QString picture() const;
     bool signingIn() const;
     bool signingOut() const;
+    QUrl browserPage() const;
     bool hasSharedLibrary() const;
     LibraryFilter libraryFilter() const;
     void setLibraryFilter(LibraryFilter filter);
@@ -137,6 +142,11 @@ public:
     Q_INVOKABLE void signIn(const QString &server, const QString &apiKey, bool readOnly);
     // Signs this computer in to an Elea server as a device, in the background; ends like signIn.
     Q_INVOKABLE void signInElea(const QString &server, const QString &username, const QString &password);
+    // Signs this computer in to an Elea server through the system browser, where the user signs in and allows it;
+    // ends like signIn.
+    Q_INVOKABLE void signInWithBrowser(const QString &server);
+    // Ends the wait for the browser without reporting a failure.
+    Q_INVOKABLE void cancelBrowserSignIn();
     // On an Elea server this needs the server, which signs the device out; ends in accountChanged or
     // signOutFailed.
     Q_INVOKABLE void signOut();
@@ -169,6 +179,7 @@ signals:
     void signingInChanged();
     void signInFailed(PhotoLibrary::Problem problem, const QString &details);
     void signingOutChanged();
+    void browserPageChanged();
     void signOutFailed(PhotoLibrary::Problem problem, const QString &details);
     void libraryFilterChanged();
     void refreshingChanged();
@@ -180,6 +191,8 @@ signals:
 private:
     class Events;
     friend class Events;
+    class Opener;
+    friend class Opener;
 
     void deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, const QString &message);
     void setAccount(const elea::bridge::Account &account);
@@ -187,11 +200,14 @@ private:
     void readQueue();
     void report(const elea::bridge::Outcome &outcome);
     void startSignIn(std::function<elea::bridge::SignInResult()> call);
+    void setBrowserPage(const QUrl &page);
 
     rust::Box<elea::bridge::Library> m_bridge;
     elea::bridge::Account m_account;
     bool m_signingIn = false;
     bool m_signingOut = false;
+    QUrl m_browserPage;
+    bool m_cancellingBrowserSignIn = false;
     bool m_refreshing = false;
     Problem m_problem = Problem::None;
     QString m_problemDetails;
