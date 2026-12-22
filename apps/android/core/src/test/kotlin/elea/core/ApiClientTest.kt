@@ -1,0 +1,202 @@
+package elea.core
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.Serializable
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Before
+import org.junit.Test
+import kotlin.time.Duration.Companion.seconds
+
+class ApiClientTest {
+    private val server = MockWebServer()
+
+    @Before
+    fun start() = server.start()
+
+    @After
+    fun stop() = server.close()
+
+    private fun client(
+        path: String = "/",
+        token: String? = "secret",
+    ) = ApiClient(OkHttpClient(), server.url(path), token)
+
+    private fun answer(
+        status: Int,
+        body: String,
+        vararg headers: Pair<String, String>,
+    ) {
+        val response = MockResponse.Builder().code(status).body(body)
+        headers.forEach { (name, value) -> response.addHeader(name, value) }
+        server.enqueue(response.build())
+    }
+
+    private inline fun <reified E : ApiException> failure(crossinline request: suspend () -> Unit): E =
+        assertThrows(E::class.java) { runBlocking { request() } }
+
+    @Test
+    fun `reads an answer, whatever a newer server adds to it`() =
+        runBlocking {
+            answer(200, """{"version":"1.2.0","needsSetup":false,"passkeys":true,"colour":"blue"}""")
+
+            assertEquals(
+                ServerInfo("1.2.0", needsSetup = false, passkeys = true),
+                client().get<ServerInfo>("api/server"),
+            )
+        }
+
+    @Test
+    fun `sends the token and escapes the query`() =
+        runBlocking {
+            answer(200, "[]")
+
+            client().get<List<String>>("api/timeline", mapOf("place" to "Köln & Bonn"))
+
+            val request = server.takeRequest()
+            assertEquals("Bearer secret", request.headers["Authorization"])
+            assertEquals("Köln & Bonn", request.url.queryParameter("place"))
+        }
+
+    @Test
+    fun `sends no token before the sign-in`() =
+        runBlocking {
+            answer(200, "[]")
+
+            client(token = null).get<List<String>>("api/server")
+
+            assertNull(server.takeRequest().headers["Authorization"])
+        }
+
+    @Test
+    fun `keeps the path a proxy serves the server under`() =
+        runBlocking {
+            answer(204, "")
+            answer(204, "")
+
+            client("/photos/").send("DELETE", "api/devices/1")
+            client("/photos").send("POST", "api/libraries/shared/leave")
+
+            assertEquals("/photos/api/devices/1", server.takeRequest().url.encodedPath)
+            assertEquals("/photos/api/libraries/shared/leave", server.takeRequest().url.encodedPath)
+        }
+
+    @Test
+    fun `sends a body as JSON`() =
+        runBlocking {
+            answer(200, """{"name":"Anna"}""")
+
+            assertEquals(Named("Anna"), client().send<Named, Named>("PATCH", "api/albums/1", Named("Bo")))
+
+            val request = server.takeRequest()
+            assertEquals("PATCH", request.method)
+            assertEquals("application/json", request.headers["Content-Type"])
+            assertEquals("""{"name":"Bo"}""", request.body?.utf8())
+        }
+
+    @Test
+    fun `tells why the server refused`() {
+        answer(429, """{"error":"too_many_attempts","message":"slow down"}""", "Retry-After" to "30")
+        val slowed = failure<ApiException.Refused> { client().send("POST", "api/auth/device") }
+        assertEquals(429, slowed.status)
+        assertEquals("too_many_attempts", slowed.code)
+        assertEquals(30.seconds, slowed.retryAfter)
+
+        answer(409, """{"error":"duplicate_in_trash","message":"no","assetIds":["a","b"]}""")
+        val refused = failure<ApiException.Refused> { client().send("POST", "api/commands") }
+        assertEquals(listOf("a", "b"), refused.assetIds)
+        assertNull(refused.retryAfter)
+    }
+
+    @Test
+    fun `tells an answer that is not from Elea`() {
+        answer(502, "<html>Bad gateway</html>")
+        assertEquals(502, failure<ApiException.Unexpected> { client().get<ServerInfo>("api/server") }.status)
+
+        answer(200, "<html>Welcome</html>")
+        assertEquals(200, failure<ApiException.Unexpected> { client().get<ServerInfo>("api/server") }.status)
+
+        answer(200, """{"version":"1.2.0"}""")
+        assertEquals(200, failure<ApiException.Unexpected> { client().get<ServerInfo>("api/server") }.status)
+    }
+
+    @Test
+    fun `does not follow a redirect with the token`() {
+        answer(302, "", "Location" to server.url("/elsewhere").toString())
+
+        assertEquals(302, failure<ApiException.Unexpected> { client().get<ServerInfo>("api/server") }.status)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `refuses to send the token to another server`() {
+        val request = Request.Builder().url("https://example.com/api/me").build()
+
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { client().exchange(request) {} } }
+    }
+
+    @Test
+    fun `tells when nobody answers`() {
+        val stopped = server.url("/")
+        server.close()
+        failure<ApiException.Unreachable> {
+            ApiClient(OkHttpClient(), stopped, null).get<ServerInfo>("api/server")
+        }
+    }
+
+    @Test
+    fun `tells when the connection breaks off within the answer`() {
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .body("x".repeat(100_000))
+                .onResponseBody(SocketEffect.CloseSocket())
+                .build(),
+        )
+        failure<ApiException.Unreachable> { client().get<ServerInfo>("api/server") }
+    }
+
+    @Test
+    fun `cancelling stops the request`() =
+        runBlocking {
+            val arrived = CompletableDeferred<Unit>()
+            server.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        arrived.complete(Unit)
+                        return MockResponse.Builder().onResponseStart(SocketEffect.Stall).build()
+                    }
+                }
+            val request = launch { client().get<ServerInfo>("api/server") }
+            withTimeout(5.seconds) {
+                arrived.await()
+                request.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun `an address keeps its port and path`() {
+        val client = ApiClient(OkHttpClient(), "https://photos.example:8470/elea/".toHttpUrl(), null)
+
+        assertEquals("https://photos.example:8470/elea/api/me?a=1", client.url("api/me", mapOf("a" to "1")).toString())
+    }
+
+    @Serializable
+    private data class Named(
+        val name: String,
+    )
+}

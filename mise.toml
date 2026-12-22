@@ -4,10 +4,13 @@ node = "26"
 pnpm = "12"
 lefthook = "2"
 exiftool = "13.69"
+java = "temurin-21"
+ktlint = "2.0.0"
 
 [env]
 # elea-ml loads ONNX Runtime from here; `mise run ml:runtime` puts it there.
 ORT_DYLIB_PATH = "{{config_root}}/.cache/onnxruntime/libonnxruntime.so.1.31.0"
+ANDROID_HOME = "{{ get_env(name='ANDROID_HOME', default=env.HOME ~ '/Android/Sdk') }}"
 
 [tasks."dev:api"]
 description = "Run the server on :8470"
@@ -40,6 +43,24 @@ run = [
   "cargo test --package elea-library --package elea-bridge --locked",
   "ctest --test-dir build --output-on-failure",
 ]
+
+[tasks."android:check"]
+description = "Format check, lint, tests and build of the Android app (needs the Android SDK in ANDROID_HOME)"
+dir = "apps/android"
+run = [
+  "ktlint",
+  "./gradlew --quiet lintDebug test assembleDebug",
+]
+
+[tasks."android:format"]
+description = "Format the Android app"
+dir = "apps/android"
+run = "ktlint --format"
+
+[tasks."android:install"]
+description = "Build the Android app and install it on the connected device or emulator"
+dir = "apps/android"
+run = "./gradlew installDebug"
 
 [tasks."test:immich"]
 description = "Run the tests of the Immich client, the desktop library and the import against a throwaway Immich in Docker"
@@ -86,4 +107,5 @@ run = [
   "cmake --build build --target lint-qml",
   "ctest --test-dir build --output-on-failure",
   "scripts/check-translations.sh",
+  "mise run android:check",
 ]

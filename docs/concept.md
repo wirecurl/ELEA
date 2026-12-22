@@ -378,7 +378,9 @@ Planned for stage 5: simple, non-destructive editing with looks.
   explanation, or, once new media is noticed, the upload runs as a user-visible transfer (a user-initiated data
   transfer job or a foreground service with a notification). Whether Android 14 and later allow starting that from
   the background, or only while the app is open, is still to be checked. Being a gallery the user opens often keeps
-  the bucket higher, but nothing relies on it.
+  the bucket higher, but nothing relies on it. The app is in `apps/android`; `core` is
+  its API client, without Android. Signing in works as on the desktop, in the browser with an address of the device
+  itself, so it needs no link that belongs to a domain.
 - **Web:** React with shadcn/ui and Base UI, served by the server as static files. Administration is a view of its
   own: its sidebar, grouped into people and data, replaces the library's while an admin is in it, and a link at its
   top or Escape leads back.

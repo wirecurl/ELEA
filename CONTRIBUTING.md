@@ -7,8 +7,8 @@ clients for desktop, web and phones. These rules apply to every change.
 
 - `crates/`: Rust for everything below the user interface, a Cargo workspace. `crates/server` is the server
   (axum, tokio).
-- `apps/web`: React, Vite, TanStack Router and Query, Tailwind, Paraglide. Further apps (mobile) go beside it in
-  `apps/`.
+- `apps/web`: React, Vite, TanStack Router and Query, Tailwind, Paraglide.
+- `apps/android`: Kotlin and Compose, built with Gradle. `core` holds what needs no Android.
 - `apps/linux`: the desktop app, C++20 and Qt 6 Quick on the local library `crates/library`, bound through
   `crates/bridge` (`cxx`) and built with CMake and Corrosion. The timeline is a custom `QQuickItem`; everything
   else is QML on models in C++.
@@ -18,9 +18,9 @@ clients for desktop, web and phones. These rules apply to every change.
 
 - English is the language of the repository: code, identifiers, routes, API fields, database names, log
   messages, comments, commit messages, README, concept and docs.
-- The interface is translated. Every user-facing text goes through Paraglide on the web and `qsTr()`/`tr()` on
-  the desktop, with English and German, never hard-coded. Both are complete; a key missing in one fails the tests,
-  an unfinished desktop translation the check.
+- The interface is translated. Every user-facing text goes through Paraglide on the web, `qsTr()`/`tr()` on the
+  desktop and string resources on Android, with English and German, never hard-coded. Both are complete; a key
+  missing in one fails the tests, an unfinished desktop translation the check.
 - The display name lives in one constant per codebase and in the docs.
 
 ## Safety of the library
@@ -35,7 +35,7 @@ clients for desktop, web and phones. These rules apply to every change.
 - Strict typing: Rust without `unsafe` outside the `cxx` glue of `crates/bridge`, clippy (pedantic) warnings are
   errors; TypeScript strict on the web. No escape hatches (`unwrap` or `expect` on fallible input, `as` casts,
   `any`, `!`) without the reason next to it. C++ builds with `-Wall -Wextra -Wpedantic -Werror` and no C-style
-  casts; QML passes `qmllint` without warnings.
+  casts; QML passes `qmllint` without warnings. Kotlin and Android lint warnings are errors.
 - Every row belongs to a library, and every query filters by the libraries the user may see. Secrets are
   encrypted at rest and never returned by the API or written to logs.
 - Validate all input at the boundary. Outgoing requests to user-configured addresses are guarded against SSRF.
@@ -64,6 +64,11 @@ clients for desktop, web and phones. These rules apply to every change.
 - Options carry a value and a label, as on the web; a control never shows the raw value.
 - Rendering stays within the frame budget of a 240 Hz display. `elea --bench` measures the timeline; a change
   that makes it slower says so in its commit message.
+
+## Android UI
+
+- Wherever Material 3 for Compose has a component, use it, coloured by the theme and never by one-off values.
+- Light and dark are equal, and every control has a label for TalkBack.
 
 ## Comments
 

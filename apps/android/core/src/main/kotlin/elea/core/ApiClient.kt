@@ -1,0 +1,187 @@
+package elea.core
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.SerializationStrategy
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Speaks to the server at [server], signed in with the device token [token] unless it is null. Every failure is an
+ * [ApiException].
+ */
+public class ApiClient(
+    http: OkHttpClient,
+    public val server: HttpUrl,
+    private val token: String?,
+) {
+    // A redirect would carry the request, and with it the token, to an address the user never entered.
+    private val http = http.newBuilder().followRedirects(false).build()
+
+    /** The address of [path], such as `api/me`, below the server's. */
+    public fun url(
+        path: String,
+        query: Map<String, String> = emptyMap(),
+    ): HttpUrl {
+        val builder = server.newBuilder().addPathSegments(path)
+        query.forEach { (name, value) -> builder.addQueryParameter(name, value) }
+        return builder.build()
+    }
+
+    public suspend inline fun <reified T> get(
+        path: String,
+        query: Map<String, String> = emptyMap(),
+    ): T = get(path, query, serializer<T>())
+
+    public suspend fun <T> get(
+        path: String,
+        query: Map<String, String>,
+        answer: DeserializationStrategy<T>,
+    ): T = json(Request.Builder().url(url(path, query)).build(), answer)
+
+    /** Sends [body] as JSON and reads the JSON answer. */
+    public suspend inline fun <reified B, reified T> send(
+        method: String,
+        path: String,
+        body: B,
+    ): T = send(method, path, body, serializer<B>(), serializer<T>())
+
+    public suspend fun <B, T> send(
+        method: String,
+        path: String,
+        body: B,
+        content: SerializationStrategy<B>,
+        answer: DeserializationStrategy<T>,
+    ): T {
+        val bytes = JSON.encodeToString(content, body).encodeToByteArray().toRequestBody(JSON_TYPE)
+        return json(request(method, path, bytes), answer)
+    }
+
+    /** Sends a request whose answer has no body. */
+    public suspend fun send(
+        method: String,
+        path: String,
+        body: RequestBody? = null,
+    ) {
+        exchange(request(method, path, body)) {}
+    }
+
+    /**
+     * Sends [request] with the token and hands an answer in the 200s to [read] on a thread that may block; the answer
+     * is closed afterwards. Cancelling the coroutine cancels the request.
+     */
+    public suspend fun <T> exchange(
+        request: Request,
+        read: (Response) -> T,
+    ): T {
+        val url = request.url
+        require(url.scheme == server.scheme && url.host == server.host && url.port == server.port) {
+            "the token is only for the server it was made by"
+        }
+        val signed = request.newBuilder().apply { token?.let { header("Authorization", "Bearer $it") } }.build()
+        val response =
+            try {
+                http.newCall(signed).await()
+            } catch (e: IOException) {
+                throw ApiException.Unreachable(e)
+            }
+        return withContext(Dispatchers.IO) {
+            response.use {
+                try {
+                    if (!it.isSuccessful) throw refusal(it)
+                    read(it)
+                } catch (e: IOException) {
+                    throw ApiException.Unreachable(e)
+                }
+            }
+        }
+    }
+
+    private fun request(
+        method: String,
+        path: String,
+        body: RequestBody?,
+    ): Request {
+        val sent = body ?: if (method in METHODS_WITH_BODY) ByteArray(0).toRequestBody() else null
+        return Request
+            .Builder()
+            .url(url(path))
+            .method(method, sent)
+            .build()
+    }
+
+    private suspend fun <T> json(
+        request: Request,
+        answer: DeserializationStrategy<T>,
+    ): T =
+        exchange(request) {
+            try {
+                JSON.decodeFromString(answer, it.body.string())
+            } catch (e: SerializationException) {
+                throw ApiException.Unexpected(it.code, e)
+            }
+        }
+
+    private fun refusal(response: Response): ApiException =
+        try {
+            val body = JSON.decodeFromString<ErrorBody>(response.body.string())
+            ApiException.Refused(
+                status = response.code,
+                code = body.error,
+                assetIds = body.assetIds,
+                retryAfter = response.header("Retry-After")?.toLongOrNull()?.seconds,
+                message = body.message,
+            )
+        } catch (e: SerializationException) {
+            ApiException.Unexpected(response.code, e)
+        }
+
+    @Serializable
+    private class ErrorBody(
+        val error: String,
+        val message: String,
+        val assetIds: List<String> = emptyList(),
+    )
+
+    private companion object {
+        /** A newer server may send fields this client does not know. */
+        val JSON = Json { ignoreUnknownKeys = true }
+        val JSON_TYPE = "application/json".toMediaType()
+        val METHODS_WITH_BODY = setOf("POST", "PUT", "PATCH")
+    }
+}
+
+private suspend fun Call.await(): Response =
+    suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { cancel() }
+        enqueue(
+            object : Callback {
+                override fun onFailure(
+                    call: Call,
+                    e: IOException,
+                ) = continuation.resumeWithException(e)
+
+                override fun onResponse(
+                    call: Call,
+                    response: Response,
+                ) = continuation.resume(response) { _, unread, _ -> unread.close() }
+            },
+        )
+    }
