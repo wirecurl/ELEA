@@ -80,10 +80,11 @@ void Assets::setLibrary(PhotoLibrary *library)
         m_loader = std::make_unique<ThumbnailLoader>(
             [bridge](qint64 asset, ThumbnailSize size) {
                 try {
-                    return toQImage(bridge->image(asset, bridgeSize(size)));
+                    const elea::bridge::Rendition rendition = bridge->image(asset, bridgeSize(size));
+                    return ThumbnailLoader::Decoded{toQImage(rendition.image), rendition.version};
                 } catch (const rust::Error &) {
                     // Offline or not cached: the tile keeps its placeholder.
-                    return QImage();
+                    return ThumbnailLoader::Decoded{};
                 }
             },
             kDecoderThreads);
@@ -179,7 +180,7 @@ void Assets::setRows(const rust::Vec<elea::bridge::AssetRow> &rows)
         const auto days = floor<std::chrono::days>(sys_seconds(seconds(row.local_time)));
         const year_month_day date(days);
         assets.push_back({row.key, row.local_time, row.ratio, QRgb(0xff000000 | row.color), row.flags,
-                          row.duration_ms, int(days.time_since_epoch().count()),
+                          row.duration_ms, row.version, int(days.time_since_epoch().count()),
                           int(date.year()) * 12 + int(unsigned(date.month())) - 1});
         indexOfKey.insert(row.key, int(assets.size() - 1));
         if (row.flags & kVideo)
@@ -220,6 +221,11 @@ qreal Assets::aspectRatio(int index) const
 QColor Assets::averageColor(int index) const
 {
     return valid(index) ? QColor(m_assets[size_t(index)].color) : QColor(40, 40, 40);
+}
+
+quint32 Assets::version(int index) const
+{
+    return valid(index) ? m_assets[size_t(index)].version : 0;
 }
 
 bool Assets::isFavorite(int index) const

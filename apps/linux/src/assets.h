@@ -59,6 +59,8 @@ public:
     // Width divided by height.
     Q_INVOKABLE qreal aspectRatio(int index) const;
     QColor averageColor(int index) const;
+    // Changes when the asset's thumbnails and preview do, so images of another version are stale.
+    quint32 version(int index) const;
     Q_INVOKABLE bool isFavorite(int index) const;
     // A blurred stand-in, decoded on demand; null when the asset has none.
     QImage placeholder(int index) const;
@@ -105,6 +107,7 @@ private:
         QRgb color;
         quint32 flags;
         quint32 durationMs;
+        quint32 version;
         int day;
         int month;
     };

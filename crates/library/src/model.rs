@@ -161,6 +161,13 @@ pub struct Image {
     pub pixels: Vec<u8>,
 }
 
+/// An asset's image with the version of the rendition it was made from; see [`AssetRow::version`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rendition {
+    pub image: Image,
+    pub version: u32,
+}
+
 impl std::fmt::Debug for Image {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Image({}x{})", self.width, self.height)

@@ -13,9 +13,10 @@ qint64 at(int year, int month, int day, int hour = 12, int minute = 0)
     return QDateTime(QDate(year, month, day), QTime(hour, minute), QTimeZone::UTC).toSecsSinceEpoch();
 }
 
-elea::bridge::AssetRow row(qint64 key, qint64 localTime, quint32 flags = 0, quint32 durationMs = 0)
+elea::bridge::AssetRow row(qint64 key, qint64 localTime, quint32 flags = 0, quint32 durationMs = 0,
+                           quint32 version = 0)
 {
-    return {key, localTime, 1.5F, 0x336699, flags, durationMs, 0};
+    return {key, localTime, 1.5F, 0x336699, flags, durationMs, version};
 }
 
 rust::Vec<elea::bridge::AssetRow> rows(std::initializer_list<elea::bridge::AssetRow> list)
@@ -141,6 +142,17 @@ private slots:
         QCOMPARE(assets.indexOfKey(99), -1);
         QCOMPARE(assets.assetKey(0), 30);
         QCOMPARE(assets.assetKey(3), -1);
+    }
+
+    void versionsFollowTheRows()
+    {
+        Assets assets;
+        assets.setRows(rows({row(1, at(2026, 1, 2), 0, 0, 7), row(2, at(2026, 1, 1), 0, 0, 9)}));
+        QCOMPARE(assets.version(0), 7U);
+        QCOMPARE(assets.version(1), 9U);
+        QCOMPARE(assets.version(2), 0U);
+        assets.setRows(rows({row(1, at(2026, 1, 2), 0, 0, 8), row(2, at(2026, 1, 1), 0, 0, 9)}));
+        QCOMPARE(assets.version(0), 8U);
     }
 
     void withoutLibrary()

@@ -88,5 +88,5 @@ QQuickImageResponse *AssetImageProvider::requestImageResponse(const QString &id,
                                   Qt::QueuedConnection);
         return response;
     }
-    return serve([&bridge, key, size = *size] { return bridge.image(key, size); });
+    return serve([&bridge, key, size = *size] { return bridge.image(key, size).image; });
 }

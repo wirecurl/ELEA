@@ -33,7 +33,7 @@ pub use elea_immich::AssetDetails;
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
     Account, AlbumSummary, AssetOrigin, AssetRow, Image, ImageSize, LibraryFilter, MemoryKind, MemorySummary,
-    PersonSummary, PlaceSummary, Queue, Scope, ServerKind, flags,
+    PersonSummary, PlaceSummary, Queue, Rendition, Scope, ServerKind, flags,
 };
 
 use account::AccountFile;
@@ -554,7 +554,7 @@ impl Library {
 
     /// The image of an asset in the given size, from the cache or the server. Blocks; call it
     /// from a worker thread.
-    pub fn image(&self, key: i64, size: ImageSize) -> Result<Image> {
+    pub fn image(&self, key: i64, size: ImageSize) -> Result<Rendition> {
         let (id, version) = self.inner.store.rendition(key)?.ok_or(Error::UnknownAsset)?;
         let (kind, server_size, bound) = match size {
             ImageSize::Small => (MediaKind::Thumbnail, MediaSize::Thumbnail, Some(64)),
@@ -576,7 +576,7 @@ impl Library {
             self.inner.media.write(kind, &id, Some(version), &bytes)?;
             bytes
         };
-        media::decode(&bytes, bound)
+        Ok(Rendition { image: media::decode(&bytes, bound)?, version })
     }
 
     fn session(&self) -> Option<Session> {

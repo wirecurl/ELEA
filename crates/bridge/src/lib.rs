@@ -23,6 +23,12 @@ mod ffi {
         pixels: Vec<u8>,
     }
 
+    /// An asset's image and the version of the rendition it was made from, as `AssetRow::version` names it.
+    struct Rendition {
+        image: Image,
+        version: u32,
+    }
+
     enum ServerKind {
         Immich,
         Elea,
@@ -302,7 +308,7 @@ mod ffi {
         fn place(self: &Library, key: i64) -> Result<String>;
         /// Empty when the asset has no thumbhash.
         fn placeholder(self: &Library, key: i64) -> Result<Image>;
-        fn image(self: &Library, key: i64, size: ImageSize) -> Result<Image>;
+        fn image(self: &Library, key: i64, size: ImageSize) -> Result<Rendition>;
     }
 }
 
@@ -585,14 +591,15 @@ impl Library {
         Ok(self.0.placeholder(key)?.map_or_else(empty_image, image))
     }
 
-    fn image(&self, key: i64, size: ffi::ImageSize) -> elea_library::Result<ffi::Image> {
+    fn image(&self, key: i64, size: ffi::ImageSize) -> elea_library::Result<ffi::Rendition> {
         let size = match size {
             ffi::ImageSize::Small => elea_library::ImageSize::Small,
             ffi::ImageSize::Large => elea_library::ImageSize::Large,
             ffi::ImageSize::Full => elea_library::ImageSize::Full,
             _ => elea_library::ImageSize::Regular,
         };
-        self.0.image(key, size).map(image)
+        let rendition = self.0.image(key, size)?;
+        Ok(ffi::Rendition { image: image(rendition.image), version: rendition.version })
     }
 }
 

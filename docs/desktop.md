@@ -105,7 +105,7 @@ The store holds assets with their metadata, albums and their assets, people, mem
   decoded off the UI thread in Rust.
 - A cached image belongs to a version of the asset's rendition, taken from its thumbhash, which the server computes
   from every thumbnail it makes. When another file is shown (a RAW instead of its JPEG, a new edit), the version
-  changes and the image is fetched again.
+  changes: the image is fetched again, and the timeline shows the old one until the new one is there.
 - Requests are prioritised by visibility; requests for cells that left the viewport are dropped.
 - Originals are downloaded on demand for export; on Elea the asset's primary resource.
 - Video plays through Qt Multimedia, which cannot send the key or token: a server on the loopback interface adds it

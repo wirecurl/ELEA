@@ -114,6 +114,13 @@ public:
     {
         QSGTexture *texture; // null when decoding failed
         quint64 lastUsed;
+        quint32 version; // of the asset's rendition; another one is stale
+
+        // A failure is asked for again when the library changes, whatever its version.
+        bool current(quint32 wanted) const
+        {
+            return texture == nullptr || version == wanted;
+        }
     };
 
     TimelineNode()
@@ -310,7 +317,7 @@ public:
         return thumbnailSize(key) == ThumbnailSize::Large ? large : thumbs;
     }
     std::unordered_map<qint64, Thumb> placeholders; // keyed by asset
-    std::deque<std::pair<ThumbnailKey, QImage>> uploads; // decoded, waiting for upload budget
+    std::deque<std::pair<ThumbnailKey, ThumbnailLoader::Decoded>> uploads; // decoded, waiting for upload budget
     std::unordered_set<ThumbnailKey> uploadKeys;
     QSGGeometryNode swatchNode;
     std::vector<QSGImageNode *> tiles;
@@ -1592,9 +1599,10 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     }
 
     ThumbnailLoader *loader = m_assets->loader();
-    for (auto &[key, image] : loader ? loader->takeReady() : std::vector<std::pair<ThumbnailKey, QImage>>()) {
+    using Ready = std::vector<std::pair<ThumbnailKey, ThumbnailLoader::Decoded>>;
+    for (auto &[key, decoded] : loader ? loader->takeReady() : Ready()) {
         if (node->uploadKeys.insert(key).second)
-            node->uploads.emplace_back(key, std::move(image));
+            node->uploads.emplace_back(key, std::move(decoded));
     }
     while (node->uploads.size() > kMaxPendingUploads) {
         node->uploadKeys.erase(node->uploads.front().first);
@@ -1605,14 +1613,23 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     const auto withinBudget = [&] { return budget.nsecsElapsed() < kTextureBudgetNs; };
     while (!node->uploads.empty() && withinBudget()) {
         // Newest first: those were requested for what is on screen now.
-        auto [key, image] = std::move(node->uploads.back());
+        auto [key, decoded] = std::move(node->uploads.back());
         node->uploads.pop_back();
         node->uploadKeys.erase(key);
-        QSGTexture *texture = image.isNull() ? nullptr
-                                             : win->createTextureFromImage(image, QQuickWindow::TextureCanUseAtlas);
-        auto [it, inserted] = node->cacheFor(key).try_emplace(key, TimelineNode::Thumb{texture, node->frame_});
-        if (!inserted)
+        QSGTexture *texture = decoded.image.isNull()
+            ? nullptr
+            : win->createTextureFromImage(decoded.image, QQuickWindow::TextureCanUseAtlas);
+        const TimelineNode::Thumb thumb{texture, node->frame_, decoded.version};
+        auto [it, inserted] = node->cacheFor(key).try_emplace(key, thumb);
+        if (inserted)
+            continue;
+        if (it->second.texture != nullptr && it->second.version == decoded.version) {
             delete texture;
+        } else {
+            // Tiles still showing the old texture are all given theirs again below, before anything is drawn.
+            delete it->second.texture;
+            it->second = thumb;
+        }
     }
     if (!node->uploads.empty())
         QMetaObject::invokeMethod(this, &QQuickItem::update, Qt::QueuedConnection);
@@ -1630,17 +1647,21 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     const QRectF bounds = boundingRect();
     std::vector<ThumbnailKey> wanted;
     std::unordered_set<ThumbnailKey> wantedSet;
-    auto want = [&](ThumbnailKey key) {
-        if (!node->cacheFor(key).contains(key) && !node->uploadKeys.contains(key) && wantedSet.insert(key).second)
+    auto want = [&](ThumbnailKey key, quint32 version) {
+        auto &cache = node->cacheFor(key);
+        const auto it = cache.find(key);
+        const bool current = it != cache.end() && it->second.current(version);
+        if (!current && !node->uploadKeys.contains(key) && wantedSet.insert(key).second)
             wanted.push_back(key);
     };
-    auto use = [&](ThumbnailKey key) -> std::pair<bool, QSGTexture *> {
+    // Whether the texture is of the current version, and the texture, which a stale one still is until replaced.
+    auto use = [&](ThumbnailKey key, quint32 version) -> std::pair<bool, QSGTexture *> {
         auto &cache = node->cacheFor(key);
         auto it = cache.find(key);
         if (it == cache.end())
             return {false, nullptr};
         it->second.lastUsed = node->frame_;
-        return {true, it->second.texture};
+        return {it->second.current(version), it->second.texture};
     };
     const qreal dpr = win->effectiveDevicePixelRatio();
     size_t largeUsed = 0;
@@ -1665,6 +1686,7 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         const ThumbnailSize size = sizeFor(target.grid->rect(i), dpr);
         const bool small = size == ThumbnailSize::Small;
         const qint64 asset = m_assets->assetKey(i);
+        const quint32 version = m_assets->version(i);
         if (picking) {
             const bool picked = m_selection->contains(asset);
             if (rect.width() >= kCheckMinTile && rect.height() >= kCheckMinTile) {
@@ -1677,9 +1699,9 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
                 washes.push_back(rect);
             }
         }
-        auto [found, texture] = use(thumbnailKey(asset, size));
+        auto [found, texture] = use(thumbnailKey(asset, size), version);
         if (!found) {
-            want(thumbnailKey(asset, size));
+            want(thumbnailKey(asset, size), version);
             // Any other size beats a placeholder, the nearest first.
             static constexpr std::array<std::array<ThumbnailSize, 2>, 3> kFallbacks{
                 {{ThumbnailSize::Regular, ThumbnailSize::Large},
@@ -1687,13 +1709,19 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
                  {ThumbnailSize::Regular, ThumbnailSize::Small}}};
             for (const ThumbnailSize other : kFallbacks[size_t(size)]) {
                 if (!texture)
-                    texture = use(thumbnailKey(asset, other)).second;
+                    texture = use(thumbnailKey(asset, other), version).second;
             }
         } else if (size == ThumbnailSize::Large) {
             ++largeUsed;
         }
         if (!texture) {
             auto it = node->placeholders.find(asset);
+            // The placeholder comes from the thumbhash, which changes with the rendition.
+            if (it != node->placeholders.end() && it->second.version != version) {
+                delete it->second.texture;
+                node->placeholders.erase(it);
+                it = node->placeholders.end();
+            }
             // Dense levels show thousands of tiles whose thumbnails follow within moments; a flat
             // colour serves there and spares the atlas thousands of short-lived textures.
             const bool create = it == node->placeholders.end() && !small;
@@ -1704,7 +1732,7 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
                 QSGTexture *created = image.isNull()
                     ? nullptr
                     : win->createTextureFromImage(image, QQuickWindow::TextureCanUseAtlas);
-                it = node->placeholders.emplace(asset, TimelineNode::Thumb{created, node->frame_}).first;
+                it = node->placeholders.emplace(asset, TimelineNode::Thumb{created, node->frame_, version}).first;
             }
             if (it != node->placeholders.end()) {
                 it->second.lastUsed = node->frame_;
@@ -1735,7 +1763,7 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     // Prefetch one screen ahead in the direction of travel.
     const auto [aheadFirst, aheadLast] = visibleRange({target.grid, target.scroll + m_direction * height()});
     for (int i = aheadFirst; i <= aheadLast; ++i)
-        want(thumbnailKey(m_assets->assetKey(i), sizeFor(target.grid->rect(i), dpr)));
+        want(thumbnailKey(m_assets->assetKey(i), sizeFor(target.grid->rect(i), dpr)), m_assets->version(i));
     if (loader)
         loader->request(wanted);
 

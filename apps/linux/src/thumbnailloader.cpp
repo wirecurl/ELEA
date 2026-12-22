@@ -31,7 +31,7 @@ void ThumbnailLoader::request(const std::vector<ThumbnailKey> &keys)
     m_wake.notify_all();
 }
 
-std::vector<std::pair<ThumbnailKey, QImage>> ThumbnailLoader::takeReady()
+std::vector<std::pair<ThumbnailKey, ThumbnailLoader::Decoded>> ThumbnailLoader::takeReady()
 {
     std::scoped_lock lock(m_mutex);
     return std::exchange(m_ready, {});
@@ -56,9 +56,9 @@ void ThumbnailLoader::work(const std::stop_token &stop)
             m_inFlight.insert(key);
         }
 
-        QImage image = m_decoder(thumbnailAsset(key), thumbnailSize(key));
-        if (!image.isNull())
-            image.convertTo(QImage::Format_RGBX8888);
+        Decoded decoded = m_decoder(thumbnailAsset(key), thumbnailSize(key));
+        if (!decoded.image.isNull())
+            decoded.image.convertTo(QImage::Format_RGBX8888);
         m_decoded.fetch_add(1, std::memory_order_relaxed);
 
         bool wasEmpty = false;
@@ -66,7 +66,7 @@ void ThumbnailLoader::work(const std::stop_token &stop)
             std::scoped_lock lock(m_mutex);
             m_inFlight.erase(key);
             wasEmpty = m_ready.empty();
-            m_ready.emplace_back(key, std::move(image));
+            m_ready.emplace_back(key, std::move(decoded));
         }
         if (wasEmpty)
             emit ready();

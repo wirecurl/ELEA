@@ -41,8 +41,14 @@ class ThumbnailLoader : public QObject
     Q_OBJECT
 
 public:
+    // An image and the version of the asset's rendition it shows; see Assets::version().
+    struct Decoded
+    {
+        QImage image;
+        quint32 version = 0;
+    };
     // Called on worker threads; returns a null image on failure.
-    using Decoder = std::function<QImage(qint64 asset, ThumbnailSize size)>;
+    using Decoder = std::function<Decoded(qint64 asset, ThumbnailSize size)>;
 
     ThumbnailLoader(Decoder decoder, unsigned threads, QObject *parent = nullptr);
     ~ThumbnailLoader() override;
@@ -50,7 +56,7 @@ public:
     // Replaces all pending requests. The first key is decoded first.
     void request(const std::vector<ThumbnailKey> &keys);
     // A null image marks a key that failed to decode.
-    std::vector<std::pair<ThumbnailKey, QImage>> takeReady();
+    std::vector<std::pair<ThumbnailKey, Decoded>> takeReady();
     quint64 decodedCount() const;
 
 signals:
@@ -65,7 +71,7 @@ private:
     std::condition_variable_any m_wake;
     std::deque<ThumbnailKey> m_queue;
     std::unordered_set<ThumbnailKey> m_inFlight;
-    std::vector<std::pair<ThumbnailKey, QImage>> m_ready;
+    std::vector<std::pair<ThumbnailKey, Decoded>> m_ready;
     std::atomic<quint64> m_decoded = 0;
     std::vector<std::jthread> m_workers;
 };

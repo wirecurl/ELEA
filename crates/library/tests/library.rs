@@ -110,9 +110,9 @@ fn signs_in_reads_the_library_and_caches_images() {
     assert_eq!(details.camera_model.as_deref(), Some("iPhone 15 Pro"));
     assert_eq!(details.people.len(), 1);
 
-    let full = library.image(rows[0].key, ImageSize::Full).expect("image");
+    let full = library.image(rows[0].key, ImageSize::Full).expect("image").image;
     assert_eq!((full.width, full.height), (300, 200));
-    let large = library.image(rows[0].key, ImageSize::Large).expect("cached image");
+    let large = library.image(rows[0].key, ImageSize::Large).expect("cached image").image;
     assert_eq!((large.width, large.height), (300, 200));
     drop(library);
 

@@ -10,9 +10,9 @@
 
 namespace {
 
-std::vector<std::pair<ThumbnailKey, QImage>> collect(ThumbnailLoader &loader, size_t count)
+std::vector<std::pair<ThumbnailKey, ThumbnailLoader::Decoded>> collect(ThumbnailLoader &loader, size_t count)
 {
-    std::vector<std::pair<ThumbnailKey, QImage>> all;
+    std::vector<std::pair<ThumbnailKey, ThumbnailLoader::Decoded>> all;
     // A timeout shows up as fewer images than expected.
     std::ignore = QTest::qWaitFor(
         [&] {
@@ -46,7 +46,7 @@ private slots:
             [](qint64 asset, ThumbnailSize size) {
                 QImage image(int(asset), 1 + int(size), QImage::Format_RGBA8888);
                 image.fill(Qt::red);
-                return image;
+                return ThumbnailLoader::Decoded{image, quint32(asset) * 10};
             },
             2);
         QSignalSpy ready(&loader, &ThumbnailLoader::ready);
@@ -54,22 +54,23 @@ private slots:
         const auto images = collect(loader, 2);
         QCOMPARE(images.size(), 2U);
         QVERIFY(ready.count() >= 1);
-        for (const auto &[key, image] : images) {
-            QCOMPARE(image.width(), thumbnailAsset(key));
-            QCOMPARE(image.height(), 1 + int(thumbnailSize(key)));
+        for (const auto &[key, decoded] : images) {
+            QCOMPARE(decoded.image.width(), thumbnailAsset(key));
+            QCOMPARE(decoded.image.height(), 1 + int(thumbnailSize(key)));
             // Converted once on the worker, so uploading needs no conversion.
-            QCOMPARE(image.format(), QImage::Format_RGBX8888);
+            QCOMPARE(decoded.image.format(), QImage::Format_RGBX8888);
+            QCOMPARE(decoded.version, quint32(thumbnailAsset(key)) * 10);
         }
         QCOMPARE(loader.decodedCount(), 2U);
     }
 
     void failuresComeBackNull()
     {
-        ThumbnailLoader loader([](qint64, ThumbnailSize) { return QImage(); }, 1);
+        ThumbnailLoader loader([](qint64, ThumbnailSize) { return ThumbnailLoader::Decoded{}; }, 1);
         loader.request({thumbnailKey(1, ThumbnailSize::Regular)});
         const auto images = collect(loader, 1);
         QCOMPARE(images.size(), 1U);
-        QVERIFY(images.front().second.isNull());
+        QVERIFY(images.front().second.image.isNull());
     }
 
     void dropsRequestsNoLongerWanted()
@@ -86,7 +87,7 @@ private slots:
                 }
                 std::scoped_lock lock(mutex);
                 decoded.insert(asset);
-                return QImage(1, 1, QImage::Format_RGBA8888);
+                return ThumbnailLoader::Decoded{QImage(1, 1, QImage::Format_RGBA8888), 0};
             },
             1);
         loader.request({thumbnailKey(1, ThumbnailSize::Small), thumbnailKey(2, ThumbnailSize::Small),

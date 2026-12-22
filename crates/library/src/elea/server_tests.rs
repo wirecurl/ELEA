@@ -411,13 +411,15 @@ fn shows_a_new_rendition_once_the_server_made_it() {
     wait_until(&events, || library.image(key, ImageSize::Regular).is_ok());
     let made = version();
     for size in [ImageSize::Regular, ImageSize::Full] {
-        assert!(red(&library.image(key, size).expect("cached")) < 64);
+        assert!(red(&library.image(key, size).expect("cached").image) < 64);
     }
 
     assert_eq!(server.upload_to(&anna, 250, "fullSizePhoto", "cloud-1"), asset);
     wait_until(&events, || version() != made);
 
     for size in [ImageSize::Regular, ImageSize::Full] {
-        assert!(red(&library.image(key, size).expect("the edit")) > 192, "{size:?}");
+        let edited = library.image(key, size).expect("the edit");
+        assert!(red(&edited.image) > 192, "{size:?}");
+        assert_eq!(edited.version, version());
     }
 }
