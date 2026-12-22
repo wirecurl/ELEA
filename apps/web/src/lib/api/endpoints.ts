@@ -193,6 +193,14 @@ export const timelineMonthQuery = (view: TimelineView, scope: TimelineScope, mon
       request('get', '/api/timeline', { query: { scope, month, view: viewParam(view) }, signal }),
   })
 
+/** The assets of a stack that the view shows, earliest first, and its key photo. */
+export const timelineStackQuery = (view: TimelineView, scope: TimelineScope, id: string) =>
+  queryOptions({
+    queryKey: ['timeline', view, scope, 'stack', id],
+    queryFn: ({ signal }) =>
+      request('get', '/api/timeline/stacks/{id}', { params: { id }, query: { scope, view: viewParam(view) }, signal }),
+  })
+
 /** The library view is the server's default and goes unnamed. */
 const viewParam = (view: TimelineView) => (view === 'library' ? undefined : view)
 

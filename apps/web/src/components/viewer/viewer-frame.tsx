@@ -26,6 +26,8 @@ import { Media } from './media'
 import { isLivePhoto, resourceName } from './resource'
 import { Stage } from './stage'
 import { TOOLBAR_BUTTON, ToolbarButton } from './toolbar-button'
+import { StackStrip } from './stack-strip'
+import { type StackOf, useStack } from './use-stack'
 
 const actionAsset = (asset: Asset) => ({
   id: asset.id,
@@ -41,7 +43,9 @@ const actionAsset = (asset: Asset) => ({
  */
 export function ViewerFrame({
   assetId,
+  gridId = assetId,
   current,
+  stack,
   previous,
   next,
   leaveAfter,
@@ -49,8 +53,12 @@ export function ViewerFrame({
   onClose,
 }: {
   assetId: string
+  /** The asset the grid shows for it: itself, or the one its stack is shown as. */
+  gridId?: string
   /** The asset as the grid lists it, shown until the asset itself has loaded. */
   current?: TimelineAsset
+  /** The stack it is in, as the grid's view shows it, to step through its assets. */
+  stack?: StackOf
   /** The ids of the assets before and after it; absent at the ends and while they load. */
   previous?: string
   next?: string
@@ -64,11 +72,13 @@ export function ViewerFrame({
   const popup = useRef<HTMLDivElement>(null)
   const asset = useQuery(assetQuery(assetId))
   const urls = useMediaUrls()
+  const stacked = useStack(stack, assetId)
+  const listed = current ?? stacked.current
 
-  const shownId = useRef(assetId)
+  const shownId = useRef(gridId)
   useEffect(() => {
-    shownId.current = assetId
-  }, [assetId])
+    shownId.current = gridId
+  }, [gridId])
   useEffect(() => () => reveal({ id: shownId.current }), [reveal])
 
   useEffect(() => {
@@ -84,10 +94,10 @@ export function ViewerFrame({
   // The neighbours while the asset was in the grid: an archived asset leaves it before the change is confirmed.
   const placed = useRef({ previous, next })
   useEffect(() => {
-    if (current) placed.current = { previous, next }
+    if (listed) placed.current = { previous, next }
   })
   const leave = () => {
-    const target = placed.current.next ?? placed.current.previous
+    const target = stacked.next ?? stacked.previous ?? placed.current.next ?? placed.current.previous
     if (target) onShow(target)
     else onClose()
   }
@@ -97,8 +107,10 @@ export function ViewerFrame({
     if (event.altKey || event.ctrlKey || event.metaKey) return
     // A focused video takes the arrow keys and space for itself.
     if (event.target instanceof HTMLMediaElement) return
-    // Keys in an open menu or a field belong to it.
+    // Keys in an open menu or a field belong to it, and the stack's strip moves between its assets.
     if (event.target instanceof Element && event.target.closest('[role="menu"], input, textarea')) return
+    if (event.target instanceof Element && event.target.closest('[data-stack-strip]') && STRIP_KEYS.has(event.key))
+      return
     if (event.key === 'ArrowLeft') show(previous)
     else if (event.key === 'ArrowRight') show(next)
     else if (event.key === 'i') setInfoOpen((open) => !open)
@@ -108,8 +120,8 @@ export function ViewerFrame({
     event.preventDefault()
   }
 
-  const ground = (current?.thumbhash && thumbhashUrl(current.thumbhash)) || urls.thumbnail(assetId)
-  const kind = (asset.data?.kind ?? current?.kind) === 'video' ? m.tile_video() : m.tile_photo()
+  const ground = (listed?.thumbhash && thumbhashUrl(listed.thumbhash)) || urls.thumbnail(assetId)
+  const kind = (asset.data?.kind ?? listed?.kind) === 'video' ? m.tile_video() : m.tile_photo()
   const label = asset.data?.capture
     ? m.viewer_title_dated({ kind, date: formatWallClock(asset.data.capture.local) })
     : kind
@@ -183,7 +195,7 @@ export function ViewerFrame({
                 <Media
                   key={assetId}
                   assetId={assetId}
-                  kind={asset.data?.kind ?? current?.kind}
+                  kind={asset.data?.kind ?? listed?.kind}
                   live={isLivePhoto(asset.data)}
                   still={<Stage assetId={assetId} />}
                 />
@@ -198,11 +210,14 @@ export function ViewerFrame({
                 <ChevronRightIcon />
               </ToolbarButton>
               <div className="pointer-events-none absolute right-4 bottom-4 flex gap-1 sm:right-6 sm:bottom-6">
-                {(current?.raw ?? asset.data?.resources.some((resource) => resource.cameraRaw)) && (
+                {(listed?.raw ?? asset.data?.resources.some((resource) => resource.cameraRaw)) && (
                   <MediaBadge>{m.tile_raw()}</MediaBadge>
                 )}
               </div>
             </div>
+            {stacked.data && stacked.data.assets.length > 1 && (
+              <StackStrip stack={stacked.data} assetId={assetId} onShow={onShow} />
+            )}
           </div>
           {infoOpen && (
             <InfoPanel
@@ -216,6 +231,9 @@ export function ViewerFrame({
     </DialogPrimitive.Root>
   )
 }
+
+/** The keys the stack's strip takes for itself. */
+const STRIP_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Enter', ' '])
 
 /** Downloads an original: directly when the asset has one file, from a menu when it has several. */
 function Download({ asset }: { asset: Asset }) {

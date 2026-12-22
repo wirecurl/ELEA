@@ -745,5 +745,19 @@
   "rules_add": "Add rule",
   "rules_limit": "At most {max} rules.",
   "rules_discard": "Discard changes",
-  "rules_saved": "Rules saved. They apply to what arrives from now on."
+  "rules_saved": "Rules saved. They apply to what arrives from now on.",
+  "viewer_stack": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Stack of {shown} photo",
+        "category=*": "Stack of {shown} photos"
+      }
+    }
+  ],
+  "viewer_stack_position": "{position} of {count}",
+  "viewer_stack_key": "key photo",
+  "action_make_key_photo": "Make key photo",
+  "viewer_key_photo_set": "The stack now shows this photo."
 }

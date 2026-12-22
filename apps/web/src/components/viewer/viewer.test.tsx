@@ -163,6 +163,70 @@ describe('viewer', () => {
   })
 })
 
+describe('a stack in the viewer', () => {
+  const burst = { id: 'stack-1', size: 3 }
+  const members = [
+    entry('s1', '2024-06', 10, { stack: burst }),
+    entry('b', '2024-06', 10, { stack: burst }),
+    entry('s3', '2024-06', 10, { stack: burst }),
+  ]
+  const stackApi = (overrides: Parameters<typeof mockApi>[0] = {}) =>
+    viewerApi({
+      'GET /api/timeline?scope=all&month=2024-06': () => json(200, [june[0], { ...june[1], stack: burst }]),
+      'GET /api/timeline/stacks/stack-1?scope=all': () =>
+        json(200, { id: 'stack-1', keyAssetId: 'b', assets: members }),
+      'GET /api/assets/b': () => json(200, detail(members[1] ?? entry('b', '2024-06'), { stackId: 'stack-1' })),
+      'GET /api/assets/s1': () => json(200, detail(members[0] ?? entry('s1', '2024-06'), { stackId: 'stack-1' })),
+      'GET /api/assets/s3': () => json(200, detail(members[2] ?? entry('s3', '2024-06'), { stackId: 'stack-1' })),
+      ...overrides,
+    })
+  const strip = () => screen.findByRole('group', { name: m.viewer_stack({ count: 3, shown: '3' }) })
+  const position = (index: number) => m.viewer_stack_position({ position: String(index), count: '3' })
+
+  it('steps through its assets in a strip and leaves it with the arrow keys', async () => {
+    stackApi()
+    const { router, user } = renderApp('/photos/b')
+    const assets = await strip()
+    const key = within(assets).getByRole('button', { name: `${position(2)}, ${m.viewer_stack_key()}` })
+    expect(key.getAttribute('aria-pressed')).toBe('true')
+
+    await user.click(within(assets).getByRole('button', { name: position(3) }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/s3'))
+    await user.keyboard('{ArrowLeft}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/b'))
+    await user.keyboard('{ArrowLeft}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/s1'))
+    expect(document.activeElement?.closest('[data-stack-strip]')).toBeTruthy()
+
+    ;(document.querySelector<HTMLElement>('[role="dialog"]') ?? document.body).focus()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: m.viewer_next() }).hasAttribute('disabled')).toBe(false),
+    )
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/c'))
+    expect(screen.queryByRole('group', { name: m.viewer_stack({ count: 3, shown: '3' }) })).toBeNull()
+  })
+
+  it('makes the shown asset the key photo', async () => {
+    const calls = stackApi({ 'POST /api/commands': applied })
+    const { user } = renderApp('/photos/s3')
+    await strip()
+    expect(screen.queryByRole('button', { name: m.action_make_key_photo() })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: m.action_make_key_photo() }))
+
+    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'setStackKey', assetId: 's3' }]))
+    expect(await screen.findByText(m.viewer_key_photo_set())).toBeTruthy()
+  })
+
+  it('offers no key photo change on the key itself', async () => {
+    stackApi()
+    renderApp('/photos/b')
+    await strip()
+    expect(screen.queryByRole('button', { name: m.action_make_key_photo() })).toBeNull()
+  })
+})
+
 describe('viewer actions', () => {
   const button = (name: string) => screen.findByRole('button', { name })
 
