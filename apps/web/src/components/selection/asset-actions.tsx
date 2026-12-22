@@ -1,12 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { cn } from 'cn'
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   FolderInputIcon,
   HeartIcon,
   HeartOffIcon,
-  type LucideIcon,
   SquarePlusIcon,
   Trash2Icon,
   UserIcon,
@@ -28,6 +26,8 @@ import { formatCount } from '@/lib/format'
 import { type MoveBlock, moveBlock, type Placed } from '@/lib/permissions'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
+
+import { ActionButton } from './action-button'
 
 /** What the actions need to know of an asset. */
 export interface ActionAsset extends Placed {
@@ -101,20 +101,20 @@ export function AssetActions({
 
   return (
     <>
-      <Action
+      <ActionButton
         label={allFavourites ? m.action_unfavourite() : m.action_favourite()}
         shortcut="F"
         icon={allFavourites ? HeartOffIcon : HeartIcon}
         className={buttonClassName}
         onClick={toggleFavourite}
       />
-      <Action
+      <ActionButton
         label={m.action_add_to_album()}
         icon={SquarePlusIcon}
         className={buttonClassName}
         onClick={() => setAlbumOpen(true)}
       />
-      <Action
+      <ActionButton
         label={allArchived ? m.action_unarchive() : m.action_archive()}
         icon={allArchived ? ArchiveRestoreIcon : ArchiveIcon}
         className={buttonClassName}
@@ -161,7 +161,7 @@ export function AssetActions({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-      <Action
+      <ActionButton
         label={m.action_trash()}
         shortcut="Delete"
         icon={Trash2Icon}
@@ -192,41 +192,5 @@ export function AssetActions({
         }}
       />
     </>
-  )
-}
-
-function Action({
-  label,
-  shortcut,
-  icon: Icon,
-  className,
-  onClick,
-}: {
-  label: string
-  shortcut?: string
-  icon: LucideIcon
-  className?: string
-  onClick: () => void
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            aria-label={label}
-            aria-keyshortcuts={shortcut}
-            className={cn(className)}
-            onClick={onClick}
-          />
-        }
-      >
-        <Icon />
-      </TooltipTrigger>
-      <TooltipContent>
-        {shortcut ? `${label} (${shortcut === 'Delete' ? m.key_delete() : shortcut})` : label}
-      </TooltipContent>
-    </Tooltip>
   )
 }

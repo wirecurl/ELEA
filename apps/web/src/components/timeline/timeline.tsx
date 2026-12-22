@@ -1,28 +1,20 @@
 import { queryOptions, type QueryObserverResult, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { ArchiveIcon, HeartIcon, ImagesIcon } from 'lucide-react'
-import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
+import { useGridKeys } from '@/components/grid/use-grid-keys'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useSelection } from '@/hooks/use-selection'
 import { librariesQuery, timelineBucketsQuery, timelineMonthQuery } from '@/lib/api/endpoints'
 import type { TimelineAsset, TimelineBucket, TimelineScope, TimelineView } from '@/lib/api/schema.gen'
 import { formatCount, formatMonth } from '@/lib/format'
-import { EMPTY_SELECTION, extend, keepShown, type Selection, toggle } from '@/lib/selection'
-import {
-  type Direction,
-  type Item,
-  layout,
-  type Layout,
-  type Metrics,
-  metricsFor,
-  type MonthState,
-  neighbour,
-} from '@/lib/timeline/layout'
+import { type Item, layout, type Layout, type Metrics, metricsFor, type MonthState } from '@/lib/timeline/layout'
 import { searchOf } from '@/lib/timeline/views'
 import { awaitsThumbnail } from '@/lib/upload'
 import { m } from '@/paraglide/messages'
@@ -130,13 +122,6 @@ interface Geometry {
   stickyTop: number
 }
 
-const ARROWS: Partial<Record<string, Direction>> = {
-  ArrowLeft: 'left',
-  ArrowRight: 'right',
-  ArrowUp: 'up',
-  ArrowDown: 'down',
-}
-
 function TimelineGrid({
   view,
   scope,
@@ -238,39 +223,6 @@ function TimelineGrid({
         : undefined
   })
 
-  const [focusId, setFocusId] = useState<string>()
-  // A tile to focus once it is rendered; moving to a row out of view scrolls there first.
-  const pendingFocus = useRef<string>(undefined)
-  const focusPending = useCallback(() => {
-    const id = pendingFocus.current
-    const tile = id && containerRef.current?.querySelector(`[data-asset-id="${CSS.escape(id)}"]`)
-    if (tile instanceof HTMLElement) {
-      tile.focus({ preventScroll: true })
-      pendingFocus.current = undefined
-    }
-  }, [])
-  const moveTo = useCallback(
-    (id: string) => {
-      const position = timeline.positions.get(id)
-      if (!position) return
-      setFocusId(id)
-      pendingFocus.current = id
-      virtualizer.scrollToIndex(position.item, { align: 'auto' })
-      focusPending()
-    },
-    [timeline, virtualizer, focusPending],
-  )
-  useLayoutEffect(focusPending)
-  // Only a new request reveals; the layout changing under it does not.
-  const latestMoveTo = useRef(moveTo)
-  useLayoutEffect(() => {
-    latestMoveTo.current = moveTo
-  })
-  useEffect(() => {
-    if (reveal) latestMoveTo.current(reveal.id)
-  }, [reveal])
-
-  const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION)
   const shown = useMemo(
     () =>
       new Map(
@@ -281,29 +233,8 @@ function TimelineGrid({
     [timeline],
   )
   const order = useMemo(() => [...shown.keys()], [shown])
-  useEffect(() => setSelection((current) => keepShown(current, (id) => shown.has(id))), [shown])
-  const clearSelection = useCallback(() => setSelection(EMPTY_SELECTION), [])
-  const pick = (id: string, range: boolean) =>
-    setSelection((current) => (range ? extend(current, id, order) : toggle(current, id)))
-
-  const onKeyDown = (id: string) => (event: KeyboardEvent) => {
-    if (event.key === ' ' && !event.altKey && !event.ctrlKey && !event.metaKey) {
-      event.preventDefault()
-      pick(id, event.shiftKey)
-      return
-    }
-    const direction = ARROWS[event.key]
-    if (!direction || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-    event.preventDefault()
-    const target = neighbour(timeline, id, direction)
-    if (target) moveTo(target)
-  }
-
-  const renderedTiles = virtualItems.flatMap(({ index }) => {
-    const item = timeline.items[index]
-    return item?.kind === 'row' ? item.row.tiles.map((tile) => tile.asset.id) : []
-  })
-  const tabbable = focusId && renderedTiles.includes(focusId) ? focusId : renderedTiles[0]
+  const { selection, pick, clear: clearSelection } = useSelection(order)
+  const keys = useGridKeys({ grid: timeline, virtualizer, container: containerRef, reveal, pick })
 
   const selected = [...selection.ids].flatMap((id) => {
     const asset = shown.get(id)
@@ -358,9 +289,9 @@ function TimelineGrid({
                       active: selection.ids.size > 0,
                       onPick: (range) => pick(tile.asset.id, range),
                     }}
-                    focusable={tile.asset.id === tabbable}
-                    onFocus={() => setFocusId(tile.asset.id)}
-                    onKeyDown={onKeyDown(tile.asset.id)}
+                    focusable={tile.asset.id === keys.tabbable}
+                    onFocus={keys.onFocus(tile.asset.id)}
+                    onKeyDown={keys.onKeyDown(tile.asset.id)}
                   />
                 ))}
               </div>
