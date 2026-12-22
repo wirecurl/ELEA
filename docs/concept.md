@@ -640,7 +640,7 @@ Choices made when building stage 1, with the reason for each.
   stale) and does not decode answers at run time, since the server serves the app built from the
   same document.
 - **Web app:** shadcn/ui on Base UI with its own tokens: neutral greys that never tint a photo,
-  one blue accent, Inter bundled. Theme (system, light, dark) and language are kept per browser,
+  one blue accent, Fira Sans bundled. Theme (system, light, dark) and language are kept per browser,
   not per account, and can be changed before sign-in too. A route guard asks `/api/me`, sends a
   visitor without a session to sign-in and back to the page they wanted; a request that finds the
   session gone does the same.
