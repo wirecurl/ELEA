@@ -301,20 +301,23 @@ Clients keep a full local store and read only from it; the server is the source 
   Pocket ID). Web sessions use `HttpOnly` cookies.
 - **Passkeys** are a second way into the web app; the password stays. A user registers up to 10 on the
   account page after confirming it is them, and names, renames and deletes them. Signing in with one
-  needs no username. Apps on phones and desktops keep signing in with the password for now.
+  needs no username.
 - **OIDC providers** are set up by the admin (name, issuer URL, client id and secret) and turned on or
   off. A person connects their account at a provider on the account page, or accepts an invitation
   with one, still choosing username and display name; such an account has no password until its
   user sets one. An identity is the issuer and subject, one per provider and user: no account is
   created on first sign-in and nothing is matched by email. Disconnecting a provider, deleting a
   passkey or deleting a provider is refused when an account would be left with no password, passkey
-  or identity at an enabled provider. Apps sign in with the password, so an account without one
-  uses the web app only until it sets one.
+  or identity at an enabled provider.
 - **Adding a way to sign in** (a passkey, a first password, a connected provider) needs the session
   to be confirmed within the last five minutes: with the password, one of the account's passkeys, or
   by signing in again at a provider the account is connected to. A stolen session alone cannot add one.
 - Each phone or desktop install gets its own **device token** at sign-in, stored in the Keychain,
   Keystore or Secret Service and revocable from any client. Tokens are stored hashed.
+- **Apps sign in through the browser** (OAuth for native apps, RFC 8252): the app opens a page of the
+  web app, the person signs in there with any of their ways, confirms it is them and allows the
+  named app, and the browser hands a one-time code back to the app, which exchanges it with its
+  PKCE verifier for a device token. Apps can still sign in with the password directly.
 - Every request body is parsed into typed structs and rejected when malformed; uploads have a size
   limit and are streamed, never buffered.
 - TLS is terminated in front of the server (Tailscale or a reverse proxy); the server itself
@@ -537,7 +540,17 @@ Choices made when building stage 1, with the reason for each.
   signs nobody in. The provider's answer must name the identity linked to the account and come back
   to the session that started it, and an `auth_time` it sends must lie within the flow. A provider
   that ignores `prompt` and `max_age` and sends no `auth_time` can confirm with a sign-in it already
-  had. Registering a passkey, setting a first password and linking an identity need a confirmation.
+  had. Registering a passkey, setting a first password, linking an identity and allowing an app need a
+  confirmation. A provider flow returns to the page of the web app that started it.
+- **App sign-in:** `POST /api/auth/app-sign-ins` takes a loopback redirect URI (`http://127.0.0.1` or
+  `http://[::1]` with a port, no `localhost`, no query), a `state`, an S256 challenge, the device name and
+  platform, and answers with the page `/app-sign-in?request=<token>`. A request lives ten minutes in memory (at
+  most 1,000) under the SHA-256 of its 32-byte token. Only a web session reads, allows or cancels it, never a
+  device token, and allowing needs a confirmation within the last five minutes. Allowing ends the
+  request and redirects with a code of 32 random bytes that works once within a minute; cancelling redirects
+  with `error=access_denied`. `POST /api/auth/device/code` exchanges code and verifier for a device like a
+  password sign-in, and refuses a disabled user; a wrong verifier spends the code. Unknown requests and codes
+  count against the sign-in throttle per address. No web session is created for the app.
 - **Album links:** a link's token is 32 random bytes in base64url, shown once and stored as its
   SHA-256 like a device token; the page is `/s/<token>` on `ELEA_PUBLIC_URL`, else on the web app's
   own origin. Visitors use `/api/public/links/<token>/…`, where every asset is checked against the

@@ -38,11 +38,17 @@ offline from a local copy and never loses a change.
 
 - **Elea.** Signing in sends the username and password once to `POST /api/auth/device`, with the host name as the
   device name and platform `linux`. The device token that comes back is kept; the password is not. Requests carry
-  the token as `Authorization: Bearer`. Signing out revokes the device (`DELETE /api/devices/{id}`) before anything
+  the token as `Authorization: Bearer`.
+- **Through the browser.** For a passkey or a provider, the app listens on a random port of `127.0.0.1`, starts an
+  app sign-in with that address, a random `state` and a PKCE challenge, and opens the page it gets in the system
+  browser, showing the address in case none opens. Only `GET /callback` with the same `state` ends the wait;
+  other requests get a refusal and the wait goes on. A code is exchanged at `POST /api/auth/device/code`, an
+  `error` ends the sign-in as cancelled. The browser lands on a page of the app saying the tab can be closed. The
+  wait ends after ten minutes or with Cancel; the port closes with it. Signing out revokes the device (`DELETE /api/devices/{id}`) before anything
   local is removed, so it needs the server; a device the server signed out already needs nothing.
 - **Signed out by the server.** A `401` at any time (the device was revoked from another client, or the user
   disabled) marks the account as signed out: syncing and sending stop, and the app asks to sign in again with the
-  server and username filled in. The local copy and the queued changes stay; signing in again as the same user
+  server and username filled in, with the password or through the browser. The local copy and the queued changes stay; signing in again as the same user
   continues with them, signing in as someone else replaces them.
 - **Immich.** Requests carry the API key in `x-api-key`.
 - The token or key is stored in the Secret Service under `application=elea`, never in a file or a log.

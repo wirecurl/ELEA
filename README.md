@@ -139,7 +139,8 @@ People can sign in with an account at an OpenID Connect provider such as Authent
 Connecting a provider, adding a passkey or setting a first password first asks the person to confirm it is them: with
 their password, one of their passkeys, or by signing in again at a provider their account is connected to.
 
-The apps on phones and desktops sign in with a password; someone who has none can set one on the account page.
+The desktop app signs in with a password, or through the browser with any way the person has: it opens a page of
+the web app, where they sign in, confirm it is them and allow the app.
 
 ## Maintenance
 
