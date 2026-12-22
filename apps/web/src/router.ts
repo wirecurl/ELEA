@@ -28,5 +28,7 @@ declare module '@tanstack/react-router' {
     title?: () => string
     /** The page takes uploads: the header shows the upload button. */
     uploads?: boolean
+    /** The header shows the title to screen readers only. */
+    titleHidden?: boolean
   }
 }

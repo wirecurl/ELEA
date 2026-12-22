@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, Outlet, redirect, useMatches } from '@tanstack/react-router'
 
+import { cn } from 'cn'
 import { useMemo, useState } from 'react'
 
 import { AppSidebar } from '@/components/app-sidebar'
@@ -45,6 +46,7 @@ function AppShell() {
     select: (matches) => matches.findLast((match) => match.staticData.title)?.staticData.title?.(),
   })
   const takesUploads = useMatches({ select: (matches) => matches.some((match) => match.staticData.uploads) })
+  const titleHidden = useMatches({ select: (matches) => matches.some((match) => match.staticData.titleHidden) })
   useDocumentTitle(title)
   useLiveUpdates()
   const [header, setHeader] = useState<HTMLElement | null>(null)
@@ -69,7 +71,12 @@ function AppShell() {
         >
           <SidebarTrigger className="md:hidden" />
           <div className="relative flex min-w-0 flex-1 items-center self-stretch">
-            <h1 className="truncate text-headline transition-opacity group-has-[[data-header-title]]/header:opacity-0">
+            <h1
+              className={cn(
+                'truncate text-headline transition-opacity group-has-[[data-header-title]]/header:opacity-0',
+                titleHidden && 'sr-only',
+              )}
+            >
               {title}
             </h1>
             <div ref={setTitleSlot} className="absolute inset-0 flex items-center" />

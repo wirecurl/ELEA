@@ -57,7 +57,8 @@ describe('app shell', () => {
     })
     renderApp(path)
 
-    expect(await heading(title())).toBeTruthy()
+    // The photos name what is in view in the header themselves; there the title is for screen readers only.
+    expect((await heading(title())).classList.contains('sr-only')).toBe(path === '/')
     expect(await screen.findByText(empty())).toBeTruthy()
     expect(document.title).toBe(`${title()} – ${PRODUCT_NAME}`)
   })

@@ -6,7 +6,7 @@ import { validatePhotosSearch } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/_photos')({
-  staticData: { title: m.nav_photos, uploads: true },
+  staticData: { title: m.nav_photos, uploads: true, titleHidden: true },
   validateSearch: validatePhotosSearch,
   component: Photos,
 })
