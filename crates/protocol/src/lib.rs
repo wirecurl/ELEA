@@ -658,6 +658,22 @@ pub struct AssetMove {
     pub target: LibraryKind,
 }
 
+/// Assets to download together as one ZIP archive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DownloadRequest {
+    /// 1 to 1000 assets; repeated ids count once.
+    pub asset_ids: Vec<Uuid>,
+}
+
+/// A download that is ready to be fetched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Download {
+    /// Fetch the archive at `/api/downloads/{id}` within 10 minutes.
+    pub id: Uuid,
+}
+
 /// Whether an asset is a photo or a video.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]

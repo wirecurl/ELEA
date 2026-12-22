@@ -13,6 +13,7 @@ use crate::auth::throttle::Throttle;
 use crate::config::Config;
 use crate::db;
 use crate::derived::{Derived, Probes};
+use crate::downloads::Downloads;
 use crate::error::Error;
 use crate::secrets::Secrets;
 use crate::storage::Storage;
@@ -38,6 +39,7 @@ struct Inner {
     secrets: Secrets,
     throttle: Throttle,
     uploads: Slots,
+    downloads: Downloads,
     probes: Probes,
     jobs_queued: Notify,
     changes: watch::Sender<i64>,
@@ -74,6 +76,7 @@ impl AppState {
                 secrets,
                 throttle: Throttle::default(),
                 uploads: Slots::default(),
+                downloads: Downloads::default(),
                 probes: Probes::default(),
                 jobs_queued: Notify::new(),
                 changes: watch::Sender::new(0),
@@ -158,6 +161,10 @@ impl AppState {
     /// Who is working on which resumable upload.
     pub(crate) fn uploads(&self) -> &Slots {
         &self.inner.uploads
+    }
+
+    pub(crate) fn downloads(&self) -> &Downloads {
+        &self.inner.downloads
     }
 
     pub(crate) fn probes(&self) -> &Probes {

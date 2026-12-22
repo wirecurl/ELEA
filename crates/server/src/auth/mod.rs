@@ -3,6 +3,7 @@
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, header};
+use rusqlite::Connection;
 use uuid::Uuid;
 
 use crate::config::PublicUrl;
@@ -37,6 +38,16 @@ pub struct Auth {
 pub enum Credential {
     Session(Uuid),
     Device(Uuid),
+}
+
+impl Credential {
+    /// Whether the session has not run out or the device is not revoked, and the user is enabled.
+    pub fn is_live(self, conn: &Connection, now: i64) -> rusqlite::Result<bool> {
+        match self {
+            Self::Session(id) => db::sessions::is_live(conn, id, now),
+            Self::Device(id) => db::devices::is_live(conn, id),
+        }
+    }
 }
 
 impl Auth {

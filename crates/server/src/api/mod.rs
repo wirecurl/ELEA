@@ -25,6 +25,7 @@ mod assets;
 mod commands;
 mod contribution_rules;
 mod devices;
+mod downloads;
 mod duplicates;
 mod events;
 mod invitations;
@@ -134,6 +135,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::move_assets))
         .routes(routes!(assets::show))
         .routes(routes!(assets::original))
+        .routes(routes!(downloads::create))
+        .routes(routes!(downloads::fetch))
         .routes(routes!(assets::thumbnail))
         .routes(routes!(assets::preview))
         .routes(routes!(timeline::buckets))

@@ -173,6 +173,8 @@ positives first: bursts, brackets, near-identical shots and edits must never be 
   missing file. The admin settings list what it found, with each checksum, or say that all is well.
 - **Export:** a readable copy of a library in folders by year and month, with original filenames
   and a metadata sidecar per asset, so the photos stay reachable without the server.
+- **Download:** a selection of up to 1,000 assets and 32 GiB as one ZIP archive of the originals
+  they show, streamed while it is written.
 
 ## Backups
 
@@ -400,6 +402,12 @@ Choices made when building stage 1, with the reason for each.
   and move what changed month; the export never overwrites or deletes a file it did not write, and leaves the files of
   assets that left the library or went to the trash. `--link` hard-links instead of copying when the target is on the
   same file system and makes the originals read-only, since a linked file is the original.
+- **Download:** `POST /api/downloads` checks that the user sees every asset and keeps the list for 10 minutes under
+  an id, at most 16 per user; `GET /api/downloads/{id}` streams a stored ZIP (ZIP64 where needed, CRC in data
+  descriptors) with a known length, no copy on disk, at most 4 at a time per user. Each file is the original of the
+  resource the asset shows, named after the file the asset arrived with and the extension of the one it shows, made
+  safe as in the export; names that clash regardless of case get ` (n)`. Assets the user no longer sees are left out,
+  and the response breaks off when its session or device is signed out or the server stops.
 - **Scrub:** a nightly job reads the originals read longest ago, never read ones first, up to a thirtieth of all
   bytes and at least 1 GiB, so each original is read about once a month. Per original it records when it was read,
   when its bytes last matched, and what is wrong: missing, wrong size, wrong hash or unreadable. Admins see the

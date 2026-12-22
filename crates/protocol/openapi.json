@@ -2459,6 +2459,170 @@
         ]
       }
     },
+    "/api/downloads": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "create_download",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The download is ready to be fetched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Download"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, or `download_too_large` when the originals hold more than 32 GiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found` lists in `assetIds` the assets the user does not see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_downloads`: the user has 16 downloads waiting to be fetched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/downloads/{id}": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "fetch_download",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The download",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A ZIP archive of the originals the assets show, stored as they are, under the names they arrived with; names that would clash get a number. Assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops",
+            "content": {
+              "application/zip": {}
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, or `download_too_large` when the originals grew past 32 GiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`download_not_found`: unknown, of another user, run out, or none of its assets is still visible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_downloads`: the user is fetching 4 downloads already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/duplicates": {
       "get": {
         "tags": [
@@ -7085,6 +7249,38 @@
           },
           "display": {
             "$ref": "#/components/schemas/AssetDisplay"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Download": {
+        "type": "object",
+        "description": "A download that is ready to be fetched.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Fetch the archive at `/api/downloads/{id}` within 10 minutes."
+          }
+        }
+      },
+      "DownloadRequest": {
+        "type": "object",
+        "description": "Assets to download together as one ZIP archive.",
+        "required": [
+          "assetIds"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1 to 1000 assets; repeated ids count once."
           }
         },
         "additionalProperties": false

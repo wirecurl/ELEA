@@ -26,7 +26,7 @@ use crate::db;
 use crate::storage::{Sha256, Storage};
 use crate::store::{self, Store};
 
-mod names;
+pub(crate) mod names;
 #[cfg(test)]
 mod tests;
 

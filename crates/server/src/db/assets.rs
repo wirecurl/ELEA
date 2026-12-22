@@ -336,18 +336,60 @@ pub fn exists(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
 /// its newest processed original, else its primary resource.
 pub fn display_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<DisplaySource>> {
     conn.query_row(
-        "SELECT r.blob_sha256, r.kind, r.metadata, r.mime_type, r.original_filename \
-         FROM assets a JOIN resources r ON r.asset_id = a.id \
-         WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL AND r.metadata IS NOT NULL \
-         ORDER BY CASE \
-           WHEN a.display = 'raw' AND r.camera_raw = 1 AND r.role IN ('photo', 'alternate_photo') THEN 0 \
-           WHEN r.camera_raw = 0 AND r.kind = a.kind AND r.role IN ('full_size_photo', 'full_size_video') THEN 1 \
-           WHEN r.camera_raw = 0 AND r.kind = a.kind AND r.role IN ('photo', 'video') THEN 2 \
-           WHEN r.id = a.primary_resource_id THEN 3 \
-           ELSE 4 END, r.id DESC \
-         LIMIT 1",
+        &format!(
+            "SELECT r.blob_sha256, r.kind, r.metadata, r.mime_type, r.original_filename \
+             FROM assets a JOIN resources r ON r.asset_id = a.id \
+             WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL AND r.metadata IS NOT NULL \
+             ORDER BY {SHOWN_FIRST} LIMIT 1"
+        ),
         [asset.to_string()],
         display_row,
+    )
+    .optional()
+}
+
+/// Orders the resources `r` of asset `a` as [`display_source`] chooses among them.
+const SHOWN_FIRST: &str = "CASE \
+      WHEN a.display = 'raw' AND r.camera_raw = 1 AND r.role IN ('photo', 'alternate_photo') THEN 0 \
+      WHEN r.camera_raw = 0 AND r.kind = a.kind AND r.role IN ('full_size_photo', 'full_size_video') THEN 1 \
+      WHEN r.camera_raw = 0 AND r.kind = a.kind AND r.role IN ('photo', 'video') THEN 2 \
+      WHEN r.id = a.primary_resource_id THEN 3 \
+      ELSE 4 END, r.id DESC";
+
+/// The original file behind what an asset shows, to hand out as it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownOriginal {
+    pub sha256: Sha256,
+    pub size: u64,
+    pub mime_type: Option<String>,
+    pub filename: Option<String>,
+    /// The name the asset arrived with, which an edited rendition does not carry.
+    pub primary_filename: Option<String>,
+    pub captured_local: Option<i64>,
+}
+
+/// The original of the resource a visible asset shows, as [`display_source`] chooses it; before any resource is
+/// processed, the best of the unprocessed ones.
+pub fn shown_original(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<ShownOriginal>> {
+    conn.query_row(
+        &format!(
+            "SELECT r.blob_sha256, b.size, r.mime_type, r.original_filename, p.original_filename, a.captured_local \
+             FROM assets a JOIN resources r ON r.asset_id = a.id JOIN blobs b ON b.sha256 = r.blob_sha256 \
+             JOIN resources p ON p.id = a.primary_resource_id \
+             WHERE a.id = ?1 \
+             ORDER BY r.metadata IS NULL, {SHOWN_FIRST} LIMIT 1"
+        ),
+        [asset.to_string()],
+        |row| {
+            Ok(ShownOriginal {
+                sha256: sha256(row, 0)?,
+                size: unsigned(1, row.get(1)?)?,
+                mime_type: row.get(2)?,
+                filename: row.get(3)?,
+                primary_filename: row.get(4)?,
+                captured_local: row.get(5)?,
+            })
+        },
     )
     .optional()
 }

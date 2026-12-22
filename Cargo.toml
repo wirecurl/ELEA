@@ -12,6 +12,7 @@ argon2 = "0.6"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
 base64ct = { version = "1.8", features = ["alloc"] }
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
+crc32fast = "1.5"
 cxx = "1.0"
 cxx-build = "1.0"
 elea-immich = { path = "crates/immich" }
@@ -52,6 +53,7 @@ uuid = { version = "1.29", features = ["serde", "v7"] }
 webauthn-rs = { version = "0.6", default-features = false, features = ["conditional-ui"] }
 webauthn-rs-proto = "0.6"
 wiremock = "0.6"
+zip = { version = "9.8", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

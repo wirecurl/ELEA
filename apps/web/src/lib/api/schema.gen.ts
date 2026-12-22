@@ -436,6 +436,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/downloads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_download"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/downloads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fetch_download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/duplicates": {
         parameters: {
             query?: never;
@@ -1427,6 +1459,19 @@ export interface components {
             assetIds: string[];
             display: components["schemas"]["AssetDisplay"];
         };
+        /** @description A download that is ready to be fetched. */
+        Download: {
+            /**
+             * Format: uuid
+             * @description Fetch the archive at `/api/downloads/{id}` within 10 minutes.
+             */
+            id: string;
+        };
+        /** @description Assets to download together as one ZIP archive. */
+        DownloadRequest: {
+            /** @description 1 to 1000 assets; repeated ids count once. */
+            assetIds: string[];
+        };
         /** @description An asset of a group of suggested duplicates, with what tells it from the others. */
         DuplicateAsset: {
             /**
@@ -2292,6 +2337,8 @@ export type DeviceCreate = components['schemas']['DeviceCreate'];
 export type DeviceCreated = components['schemas']['DeviceCreated'];
 export type DevicePlatform = components['schemas']['DevicePlatform'];
 export type DisplayChange = components['schemas']['DisplayChange'];
+export type Download = components['schemas']['Download'];
+export type DownloadRequest = components['schemas']['DownloadRequest'];
 export type DuplicateAsset = components['schemas']['DuplicateAsset'];
 export type DuplicateGroup = components['schemas']['DuplicateGroup'];
 export type DuplicateKind = components['schemas']['DuplicateKind'];
@@ -4260,6 +4307,134 @@ export interface operations {
             };
             /** @description `device_not_found`: no such device of this user, or already revoked */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DownloadRequest"];
+            };
+        };
+        responses: {
+            /** @description The download is ready to be fetched */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Download"];
+                };
+            };
+            /** @description `invalid_request`, or `download_too_large` when the originals hold more than 32 GiB */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found` lists in `assetIds` the assets the user does not see */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_downloads`: the user has 16 downloads waiting to be fetched */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    fetch_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The download */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A ZIP archive of the originals the assets show, stored as they are, under the names they arrived with; names that would clash get a number. Assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+            /** @description `invalid_request`, or `download_too_large` when the originals grew past 32 GiB */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `download_not_found`: unknown, of another user, run out, or none of its assets is still visible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_downloads`: the user is fetching 4 downloads already */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

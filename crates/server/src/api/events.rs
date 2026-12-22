@@ -97,11 +97,7 @@ async fn latest(state: &AppState, user: Uuid, credential: Credential) -> Result<
     state
         .store()
         .read(move |conn| {
-            let live = match credential {
-                Credential::Session(id) => db::sessions::is_live(conn, id, now)?,
-                Credential::Device(id) => db::devices::is_live(conn, id)?,
-            };
-            Ok::<_, Error>(if live { Some(db::sync::latest(conn, user)?) } else { None })
+            Ok::<_, Error>(if credential.is_live(conn, now)? { Some(db::sync::latest(conn, user)?) } else { None })
         })
         .await
 }
