@@ -121,10 +121,10 @@ pub(super) async fn stream(
     let slot = state.streams().open(&state, auth.user).ok_or_else(|| {
         Error::client(StatusCode::TOO_MANY_REQUESTS, "too_many_streams", "too many event streams are open")
     })?;
-    // Subscribed before reading, so no change between the two is missed.
+    // Subscribed before reading, so no change or sign-out between the two is missed.
     let changes = state.changes();
     let sign_outs = state.sign_outs();
-    let seq = state.store().read(move |conn| Ok::<_, Error>(db::sync::latest(conn, auth.user)?)).await?;
+    let seq = latest(&state, auth.user, auth.credential).await?.ok_or_else(Error::unauthenticated)?;
     let now = Instant::now();
     let watcher = Watcher {
         slot,
@@ -164,7 +164,9 @@ mod tests {
     use std::time::Duration;
 
     use axum::body::Body;
+    use axum::extract::State;
     use axum::http::{Method, Response, StatusCode, header};
+    use axum::response::IntoResponse;
     use http_body_util::BodyExt;
     use serde_json::json;
     use uuid::Uuid;
@@ -174,7 +176,23 @@ mod tests {
     use crate::api::commands::tests::command;
     use crate::api::libraries::tests::{answer, invite, leave, shared_with};
     use crate::api::{notices, shared_assets};
+    use crate::auth::{Auth, Credential};
     use crate::testing::{PASSWORD, Session, TestApp, request};
+
+    #[tokio::test]
+    async fn a_device_revoked_before_its_stream_subscribed_gets_no_stream() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (device, _) = app.device("anna").await;
+        let user = Uuid::parse_str(&anna.id).expect("a user id");
+        let auth = Auth { user, is_admin: false, credential: Credential::Device(device.parse().expect("a device id")) };
+        let revoked = app.send(request(Method::DELETE, &format!("/api/devices/{device}")).session(&anna).empty()).await;
+        assert_eq!(revoked.status, StatusCode::NO_CONTENT);
+
+        let opened = super::stream(State(app.state().clone()), auth).await;
+
+        assert_eq!(opened.err().map(|error| error.into_response().status()), Some(StatusCode::UNAUTHORIZED));
+    }
 
     async fn open(app: &TestApp, session: &Session) -> Response<Body> {
         app.open(request(Method::GET, "/api/events").session(session).empty()).await
