@@ -481,8 +481,8 @@
       }
     }
   ],
-  "trash_confirm_personal": "Bis sie endgültig gelöscht werden, kannst du sie aus dem Papierkorb wiederherstellen.",
-  "trash_confirm_shared": "Objekte der geteilten Mediathek verschwinden für alle Mitglieder. Bis sie endgültig gelöscht werden, kann jedes Mitglied sie aus dem Papierkorb wiederherstellen.",
+  "trash_confirm_personal": "Was im Papierkorb liegt, lässt sich wiederherstellen, bis es endgültig gelöscht wird.",
+  "trash_confirm_shared": "Objekte der geteilten Mediathek verschwinden für alle Mitglieder. Jedes Mitglied kann wiederherstellen, was im Papierkorb liegt, bis es endgültig gelöscht wird.",
   "album_name_missing": "Gib einen Namen ein.",
   "album_name_too_long": "Höchstens {max} Zeichen.",
   "album_choose_missing": "Wähle ein Album.",
