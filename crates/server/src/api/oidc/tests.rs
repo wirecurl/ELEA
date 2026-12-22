@@ -450,3 +450,98 @@ async fn the_client_secret_never_shows_up_in_answers_or_logs() {
     assert!(!logged.contains(SECRET), "{logged}");
     assert!(!logged.contains(&Base64::encode_string(SECRET.as_bytes())), "{logged}");
 }
+
+async fn start_invitation(setup: &Setup, token: &str, username: &str) -> TestResponse {
+    let body = json!({ "providerId": setup.id, "username": username, "name": " Carla Müller " });
+    setup.app.send(request(Method::POST, &format!("/api/invitations/{token}/oidc")).json(&body)).await
+}
+
+#[tokio::test]
+async fn accepts_an_invitation_with_an_identity_and_no_password() {
+    let setup = setup().await;
+    let token = setup.app.invite(true).await;
+
+    let flow = started(&start_invitation(&setup, &token, "Carla").await);
+    let response = come_back(&setup, &flow, "carla-at-provider", "").await;
+
+    assert_eq!(location(&response), "/");
+    let session = response.session_cookie().expect("a session cookie");
+    let shown = me(&setup.app, &session).await.json();
+    assert_eq!(
+        (&shown["username"], &shown["name"], &shown["isAdmin"]),
+        (&json!("carla"), &json!("Carla Müller"), &json!(true))
+    );
+    let methods =
+        setup.app.send(request(Method::GET, "/api/me/sign-in-methods").header(header::COOKIE, &session).empty()).await;
+    assert_eq!(methods.json()["password"], false);
+    assert_eq!(setup.app.query_i64("SELECT count(*) FROM invitations WHERE used_at IS NOT NULL", []).await, 3);
+    assert_eq!(setup.app.sign_in("carla", PASSWORD).await.status, StatusCode::UNAUTHORIZED);
+
+    let flow = start_sign_in(&setup, &json!({})).await;
+    let response = come_back(&setup, &flow, "carla-at-provider", "").await;
+    assert_eq!(location(&response), "/");
+    assert_eq!(me(&setup.app, &response.session_cookie().expect("cookie")).await.json()["username"], "carla");
+}
+
+#[tokio::test]
+async fn starting_with_an_invitation_checks_it_and_the_new_account() {
+    let setup = setup().await;
+    let token = setup.app.invite(false).await;
+
+    for (token, username, status, code) in [
+        ("garbage", "carla", StatusCode::NOT_FOUND, "invitation_not_found"),
+        (token.as_str(), "no spaces", StatusCode::BAD_REQUEST, "invalid_username"),
+        (token.as_str(), "anna", StatusCode::CONFLICT, "username_taken"),
+    ] {
+        let response = start_invitation(&setup, token, username).await;
+        assert_eq!((response.status, response.error()), (status, code.to_owned()), "{username}");
+    }
+    let uri = format!("/api/invitations/{token}/oidc");
+    let wrong_name = json!({ "providerId": setup.id, "username": "carla", "name": "" });
+    let response = setup.app.send(request(Method::POST, &uri).json(&wrong_name)).await;
+    assert_eq!((response.status, response.error()), (StatusCode::BAD_REQUEST, "invalid_name".to_owned()));
+    let body = json!({ "providerId": setup.id, "username": "carla", "name": "Carla" });
+    let response = setup.app.send(request(Method::POST, &uri).header("sec-fetch-site", "cross-site").json(&body)).await;
+    assert_eq!((response.status, response.error()), (StatusCode::FORBIDDEN, "origin_not_allowed".to_owned()));
+
+    setup.app.sql("UPDATE oidc_providers SET enabled = 0", []).await;
+    let response = start_invitation(&setup, &token, "carla").await;
+    assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "oidc_provider_not_found".to_owned()));
+    setup.app.sql("UPDATE invitations SET expires_at = unixepoch() - 1", []).await;
+    let response = start_invitation(&setup, &token, "carla").await;
+    assert_eq!((response.status, response.error()), (StatusCode::GONE, "invitation_expired".to_owned()));
+}
+
+#[tokio::test]
+async fn a_failed_invitation_goes_back_to_the_filled_in_form_and_creates_nothing() {
+    let setup = setup().await;
+    link(&setup, &setup.anna, "anna-at-provider").await;
+    let token = setup.app.invite(false).await;
+    let back = |code: &str| format!("/invite/{token}?oidcError={code}&username=carla&name=Carla+M%C3%BCller");
+    let users = setup.app.query_i64("SELECT count(*) FROM users", []).await;
+
+    let flow = started(&start_invitation(&setup, &token, "carla").await);
+    let response = come_back(&setup, &flow, "anna-at-provider", "").await;
+    assert_eq!(location(&response), back("oidc_identity_taken"));
+
+    let flow = started(&start_invitation(&setup, &token, "carla").await);
+    let later = started(&start_invitation(&setup, &token, "carla").await);
+    setup.app.sign_up("carla", false).await;
+    let response = come_back(&setup, &flow, "carla-at-provider", "").await;
+    assert_eq!(location(&response), back("username_taken"));
+
+    let accept = json!({ "username": "dora", "name": "Dora", "password": PASSWORD });
+    let accepted =
+        setup.app.send(request(Method::POST, &format!("/api/invitations/{token}/accept")).json(&accept)).await;
+    assert_eq!(accepted.status, StatusCode::CREATED);
+    let response = come_back(&setup, &later, "carla-at-provider", "").await;
+    assert_eq!(location(&response), back("invitation_used"));
+
+    assert!(response.set_cookie().is_none());
+    assert_eq!(
+        setup.app.query_i64("SELECT count(*) FROM users", []).await,
+        users + 2,
+        "only those who signed up with a password"
+    );
+    assert_eq!(setup.app.query_i64("SELECT count(*) FROM oidc_identities", []).await, 1);
+}

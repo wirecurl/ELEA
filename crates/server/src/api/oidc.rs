@@ -10,22 +10,22 @@ use std::time::Instant;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use elea_protocol::{ErrorBody, OidcAuthorization, OidcProviderName, OidcSignIn, SignInMethods};
+use elea_protocol::{ErrorBody, OidcAuthorization, OidcInvitationAccept, OidcProviderName, OidcSignIn, SignInMethods};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
-use super::user_agent;
+use super::{invitations, user_agent};
 use crate::auth::throttle::Key;
 use crate::auth::token::Token;
 use crate::auth::{self, Auth, session_cookie_header};
 use crate::config::PublicUrl;
-use crate::db;
 use crate::db::oidc::Provider;
 use crate::error::Error;
 use crate::extract::{Json, Path, Query};
 use crate::oidc::{self, Flow, Purpose};
 use crate::state::AppState;
+use crate::{db, validate};
 
 /// The cookie that binds a flow to the browser that started it.
 const FLOW_COOKIE: &str = "elea_oidc";
@@ -122,6 +122,48 @@ pub(super) async fn start_link(
     start(&state, id, Purpose::Link { user, session }).await
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/invitations/{token}/oidc",
+    operation_id = "start_oidc_invitation",
+    tag = "invitations",
+    params(("token" = String, Path, description = "The token from the invitation link")),
+    request_body = OidcInvitationAccept,
+    responses(
+        (status = OK, description = "Open the URL to sign in at the provider; the account is created with the identity \
+          and no password when it sends the browser back", body = OidcAuthorization),
+        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_username`, `invalid_name`, \
+          `oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`invitation_not_found` or `oidc_provider_not_found`", body = ErrorBody),
+        (status = CONFLICT, description = "`username_taken` or `oidc_public_url_missing`", body = ErrorBody),
+        (status = GONE, description = "`invitation_expired` or `invitation_used`", body = ErrorBody),
+        (status = BAD_GATEWAY, description = "`oidc_unreachable`", body = ErrorBody),
+    )
+)]
+pub(super) async fn start_invitation(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<OidcInvitationAccept>,
+) -> Result<WithCookie<axum::Json<OidcAuthorization>>, Error> {
+    if auth::is_cross_site(&headers, state.config().public_url.as_ref()) {
+        return Err(Error::origin_not_allowed());
+    }
+    let token = invitations::parse(&token)?;
+    let username = validate::username(&body.username)?;
+    let name = validate::display_name(&body.name, "invalid_name")?;
+    let (hash, wanted, now) = (token.hash(), username.clone(), db::now());
+    state
+        .store()
+        .read(move |conn| {
+            invitations::open(db::invitations::find(conn, hash, now)?)?;
+            db::users::check_username_free(conn, &wanted)
+        })
+        .await?;
+    start(&state, body.provider_id, Purpose::Invitation { token, username, name }).await
+}
+
 fn already_linked() -> Error {
     Error::conflict("oidc_already_linked", "the account has an identity at this provider already")
 }
@@ -187,11 +229,13 @@ pub(super) struct Answer {
     tag = "auth",
     params(Answer),
     responses(
-        (status = SEE_OTHER, description = "Back to the web app. Signed in: to the page the sign-in asked for with \
-          the session cookie set; linked: to `/account?oidc=linked`. Otherwise to the sign-in or account page with \
-          `oidcError` set to `oidc_flow_expired`, `oidc_denied`, `oidc_failed`, `oidc_identity_unknown`, \
-          `oidc_identity_taken`, `oidc_already_linked`, `oidc_provider_not_found`, `oidc_unreachable`, \
-          `unauthenticated`, `too_many_attempts` or `internal`"),
+        (status = SEE_OTHER, description = "Back to the web app. Signed in, also with a new account from an \
+          invitation: to the page the sign-in asked for with the session cookie set; linked: to \
+          `/account?oidc=linked`. Otherwise to the sign-in, account or invitation page, the latter with `username` and \
+          `name` again, and `oidcError` set to `oidc_flow_expired`, `oidc_denied`, `oidc_failed`, \
+          `oidc_identity_unknown`, `oidc_identity_taken`, `oidc_already_linked`, `oidc_provider_not_found`, \
+          `oidc_unreachable`, `username_taken`, `invitation_expired`, `invitation_used`, `unauthenticated`, \
+          `too_many_attempts` or `internal`"),
     )
 )]
 pub(super) async fn callback(
@@ -201,14 +245,21 @@ pub(super) async fn callback(
     Query(answer): Query<Answer>,
 ) -> Response {
     let public_url = state.config().public_url.as_ref();
-    let mut response = match finish(&state, peer, &headers, answer).await {
+    let bound = cookie(&headers, FLOW_COOKIE);
+    let flow = answer
+        .state
+        .as_deref()
+        .filter(|state| !state.is_empty() && bound.as_deref() == Some(*state))
+        .and_then(|flow| state.oidc().flows().take(flow, Instant::now()));
+    let back = flow.as_ref().map_or(Back::SignIn { redirect: None }, |flow| Back::of(&flow.purpose));
+    let mut response = match finish(&state, peer, &headers, answer, flow).await {
         Ok(Landing::SignedIn { redirect, session }) => {
             let mut response = see_other(&redirect.unwrap_or_else(|| "/".to_owned()));
             response.headers_mut().append(header::SET_COOKIE, session_cookie_header(&session, public_url));
             response
         }
         Ok(Landing::Linked) => see_other("/account?oidc=linked"),
-        Err((error, back)) => {
+        Err(error) => {
             let code = match &error {
                 Error::Client { code, message, .. } => {
                     tracing::warn!(code, reason = %message, "a sign-in with an OIDC provider failed");
@@ -246,8 +297,16 @@ enum Landing {
 
 /// The page that shows why a flow failed.
 enum Back {
-    SignIn { redirect: Option<String> },
+    SignIn {
+        redirect: Option<String>,
+    },
     Account,
+    /// The invitation page, with the form filled in again.
+    Invitation {
+        token: Token,
+        username: String,
+        name: String,
+    },
 }
 
 impl Back {
@@ -255,6 +314,9 @@ impl Back {
         match purpose {
             Purpose::SignIn { redirect } => Self::SignIn { redirect: redirect.clone() },
             Purpose::Link { .. } => Self::Account,
+            Purpose::Invitation { token, username, name } => {
+                Self::Invitation { token: token.clone(), username: username.clone(), name: name.clone() }
+            }
         }
     }
 
@@ -267,32 +329,29 @@ impl Back {
             }
             Self::SignIn { redirect: None } => format!("/sign-in?{}", query(&[("oidcError", code)])),
             Self::Account => format!("/account?{}", query(&[("oidcError", code)])),
+            Self::Invitation { token, username, name } => format!(
+                "/invite/{}?{}",
+                token.as_str(),
+                query(&[("oidcError", code), ("username", username), ("name", name)])
+            ),
         }
     }
 }
 
+/// Completes the `flow` the answer belongs to, if it found one.
 async fn finish(
     state: &AppState,
     peer: SocketAddr,
     headers: &HeaderMap,
     answer: Answer,
-) -> Result<Landing, (Error, Back)> {
-    let expired = || Error::client(StatusCode::BAD_REQUEST, "oidc_flow_expired", "no sign-in waits for this answer");
+    flow: Option<Flow>,
+) -> Result<Landing, Error> {
     let keys = [Key::address(peer.ip())];
-    let bound = cookie(headers, FLOW_COOKIE);
-    let flow = answer
-        .state
-        .as_deref()
-        .filter(|state| !state.is_empty() && bound.as_deref() == Some(*state))
-        .and_then(|flow| state.oidc().flows().take(flow, Instant::now()));
-    let back = flow.as_ref().map_or(Back::SignIn { redirect: None }, |flow| Back::of(&flow.purpose));
-    if let Err(retry_after) = state.throttle().attempt(&keys, Instant::now()) {
-        return Err((Error::TooManyAttempts { retry_after }, back));
-    }
-    let Some(flow) = flow else {
-        return Err((expired(), back));
-    };
-    let landing = complete(state, headers, answer, &flow).await.map_err(|error| (error, back))?;
+    state.throttle().attempt(&keys, Instant::now()).map_err(|retry_after| Error::TooManyAttempts { retry_after })?;
+    let flow = flow.ok_or_else(|| {
+        Error::client(StatusCode::BAD_REQUEST, "oidc_flow_expired", "no sign-in waits for this answer")
+    })?;
+    let landing = complete(state, headers, answer, &flow).await?;
     state.throttle().succeeded(&keys);
     Ok(landing)
 }
@@ -353,6 +412,24 @@ async fn complete(state: &AppState, headers: &HeaderMap, answer: Answer, flow: &
                 })
                 .await?;
             Ok(Landing::Linked)
+        }
+        Purpose::Invitation { token, username, name } => {
+            let session = Token::generate().map_err(Error::internal)?;
+            let (invitation, hash) = (token.hash(), session.hash());
+            let (username, name, user_agent) = (username.clone(), name.clone(), user_agent(headers));
+            state
+                .store()
+                .write(move |tx| {
+                    if db::oidc::user_of(tx, provider, &subject)?.is_some() {
+                        return Err(identity_taken());
+                    }
+                    let user = invitations::create_account(tx, invitation, &username, &name, None, now)?;
+                    db::oidc::link(tx, provider, &subject, user, now)?;
+                    db::sessions::create(tx, hash, user, user_agent.as_deref(), now)?;
+                    Ok(())
+                })
+                .await?;
+            Ok(Landing::SignedIn { redirect: None, session })
         }
     }
 }

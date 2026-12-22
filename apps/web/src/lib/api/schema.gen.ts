@@ -644,6 +644,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/invitations/{token}/oidc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["start_oidc_invitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/libraries": {
         parameters: {
             query?: never;
@@ -1908,6 +1924,15 @@ export interface components {
             providerId: string;
             providerName: string;
         };
+        /** @description Starting to accept an invitation with a provider: the new account's username and display name. */
+        OidcInvitationAccept: {
+            /** @description As in [`InvitationAccept`]. */
+            name: string;
+            /** Format: uuid */
+            providerId: string;
+            /** @description As in [`InvitationAccept`]. */
+            username: string;
+        };
         /** @description An OIDC provider people sign in with, as admins see it. The client secret is never returned. */
         OidcProvider: {
             clientId: string;
@@ -2561,6 +2586,7 @@ export type LinkUnlock = components['schemas']['LinkUnlock'];
 export type Me = components['schemas']['Me'];
 export type OidcAuthorization = components['schemas']['OidcAuthorization'];
 export type OidcIdentity = components['schemas']['OidcIdentity'];
+export type OidcInvitationAccept = components['schemas']['OidcInvitationAccept'];
 export type OidcProvider = components['schemas']['OidcProvider'];
 export type OidcProviderCreate = components['schemas']['OidcProviderCreate'];
 export type OidcProviderName = components['schemas']['OidcProviderName'];
@@ -4435,7 +4461,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Back to the web app. Signed in: to the page the sign-in asked for with the session cookie set; linked: to `/account?oidc=linked`. Otherwise to the sign-in or account page with `oidcError` set to `oidc_flow_expired`, `oidc_denied`, `oidc_failed`, `oidc_identity_unknown`, `oidc_identity_taken`, `oidc_already_linked`, `oidc_provider_not_found`, `oidc_unreachable`, `unauthenticated`, `too_many_attempts` or `internal` */
+            /** @description Back to the web app. Signed in, also with a new account from an invitation: to the page the sign-in asked for with the session cookie set; linked: to `/account?oidc=linked`. Otherwise to the sign-in, account or invitation page, the latter with `username` and `name` again, and `oidcError` set to `oidc_flow_expired`, `oidc_denied`, `oidc_failed`, `oidc_identity_unknown`, `oidc_identity_taken`, `oidc_already_linked`, `oidc_provider_not_found`, `oidc_unreachable`, `username_taken`, `invitation_expired`, `invitation_used`, `unauthenticated`, `too_many_attempts` or `internal` */
             303: {
                 headers: {
                     [name: string]: unknown;
@@ -5271,6 +5297,87 @@ export interface operations {
             };
             /** @description `invitation_expired` or `invitation_used` */
             410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_oidc_invitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The token from the invitation link */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OidcInvitationAccept"];
+            };
+        };
+        responses: {
+            /** @description Open the URL to sign in at the provider; the account is created with the identity and no password when it sends the browser back */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcAuthorization"];
+                };
+            };
+            /** @description `invalid_request`, `invalid_username`, `invalid_name`, `oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invitation_not_found` or `oidc_provider_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `username_taken` or `oidc_public_url_missing` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invitation_expired` or `invitation_used` */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `oidc_unreachable` */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

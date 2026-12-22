@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 use uuid::Uuid;
 
+use crate::auth::token::Token;
+
 /// How long a person has at the provider before the flow is forgotten.
 pub const LIFETIME: Duration = Duration::from_secs(10 * 60);
 /// Bounds the memory that starting flows without finishing them can take.
@@ -21,6 +23,8 @@ pub enum Purpose {
     SignIn { redirect: Option<String> },
     /// Link the identity to the user of the web session that started the flow.
     Link { user: Uuid, session: Uuid },
+    /// Accept the invitation with `token` as a new account with the identity and no password.
+    Invitation { token: Token, username: String, name: String },
 }
 
 /// A started flow.

@@ -22,11 +22,7 @@ pub struct NewUser<'a> {
 
 /// Creates the account and its personal library.
 pub fn create(conn: &Connection, user: &NewUser<'_>, now: i64) -> Result<Uuid, Error> {
-    let taken: bool =
-        conn.query_row("SELECT EXISTS (SELECT 1 FROM users WHERE username = ?1)", [user.username], |row| row.get(0))?;
-    if taken {
-        return Err(Error::conflict("username_taken", "the username is taken"));
-    }
+    check_username_free(conn, user.username)?;
     let id = Uuid::now_v7();
     conn.execute(
         "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
@@ -43,6 +39,13 @@ pub fn create(conn: &Connection, user: &NewUser<'_>, now: i64) -> Result<Uuid, E
         (&library, id.to_string(), now, next_seq(conn)?),
     )?;
     Ok(id)
+}
+
+/// Refuses a username someone has already.
+pub fn check_username_free(conn: &Connection, username: &str) -> Result<(), Error> {
+    let taken: bool =
+        conn.query_row("SELECT EXISTS (SELECT 1 FROM users WHERE username = ?1)", [username], |row| row.get(0))?;
+    if taken { Err(Error::conflict("username_taken", "the username is taken")) } else { Ok(()) }
 }
 
 /// What signing in checks.

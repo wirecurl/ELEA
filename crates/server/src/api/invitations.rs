@@ -1,6 +1,7 @@
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use elea_protocol::{ErrorBody, InvitationAccept, InvitationInfo, Me};
+use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::user_agent;
@@ -28,7 +29,7 @@ pub(super) async fn show(
     State(state): State<AppState>,
     Path(token): Path<String>,
 ) -> Result<axum::Json<InvitationInfo>, Error> {
-    let hash = parse(&token)?;
+    let hash = parse(&token)?.hash();
     let now = db::now();
     let found = state.store().read(move |conn| Ok::<_, Error>(db::invitations::find(conn, hash, now)?)).await?;
     let (_, is_admin) = open(found)?;
@@ -60,7 +61,7 @@ pub(super) async fn accept(
     if auth::is_cross_site(&headers, state.config().public_url.as_ref()) {
         return Err(Error::origin_not_allowed());
     }
-    let hash = parse(&token)?;
+    let hash = parse(&token)?.hash();
     let now = db::now();
     open(state.store().read(move |conn| Ok::<_, Error>(db::invitations::find(conn, hash, now)?)).await?)?;
     let username = validate::username(&body.username)?;
@@ -75,11 +76,7 @@ pub(super) async fn accept(
     let me = state
         .store()
         .write(move |tx| {
-            let (invitation, is_admin) = open(db::invitations::find(tx, hash, now)?)?;
-            let user =
-                db::users::NewUser { username: &username, name: &name, password_hash: Some(&password_hash), is_admin };
-            let id = db::users::create(tx, &user, now)?;
-            db::invitations::consume(tx, invitation, id, now)?;
+            let id = create_account(tx, hash, &username, &name, Some(&password_hash), now)?;
             db::sessions::create(tx, session_hash, id, user_agent.as_deref(), now)?;
             db::users::me(tx, id)?.ok_or_else(|| Error::internal("the new account has no personal library"))
         })
@@ -88,12 +85,27 @@ pub(super) async fn accept(
     Ok((StatusCode::CREATED, [(header::SET_COOKIE, cookie)], axum::Json(me)))
 }
 
-fn parse(token: &str) -> Result<TokenHash, Error> {
-    Token::parse(token).map(|token| token.hash()).ok_or_else(|| Error::not_found("invitation_not_found"))
+pub(super) fn parse(token: &str) -> Result<Token, Error> {
+    Token::parse(token).ok_or_else(|| Error::not_found("invitation_not_found"))
+}
+
+/// Creates the account an open invitation grants and uses the invitation up.
+pub(super) fn create_account(
+    conn: &Connection,
+    invitation: TokenHash,
+    username: &str,
+    name: &str,
+    password_hash: Option<&str>,
+    now: i64,
+) -> Result<Uuid, Error> {
+    let (id, is_admin) = open(db::invitations::find(conn, invitation, now)?)?;
+    let user = db::users::create(conn, &db::users::NewUser { username, name, password_hash, is_admin }, now)?;
+    db::invitations::consume(conn, id, user, now)?;
+    Ok(user)
 }
 
 /// The id and admin flag of an open invitation, or the error for any other state.
-fn open(found: Option<Invitation>) -> Result<(Uuid, bool), Error> {
+pub(super) fn open(found: Option<Invitation>) -> Result<(Uuid, bool), Error> {
     match found {
         Some(Invitation::Open { id, is_admin }) => Ok((id, is_admin)),
         Some(Invitation::Expired) => Err(Error::gone("invitation_expired", "the invitation has expired")),

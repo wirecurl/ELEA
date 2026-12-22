@@ -2421,7 +2421,7 @@
         ],
         "responses": {
           "303": {
-            "description": "Back to the web app. Signed in: to the page the sign-in asked for with the session cookie set; linked: to `/account?oidc=linked`. Otherwise to the sign-in or account page with `oidcError` set to `oidc_flow_expired`, `oidc_denied`, `oidc_failed`, `oidc_identity_unknown`, `oidc_identity_taken`, `oidc_already_linked`, `oidc_provider_not_found`, `oidc_unreachable`, `unauthenticated`, `too_many_attempts` or `internal`"
+            "description": "Back to the web app. Signed in, also with a new account from an invitation: to the page the sign-in asked for with the session cookie set; linked: to `/account?oidc=linked`. Otherwise to the sign-in, account or invitation page, the latter with `username` and `name` again, and `oidcError` set to `oidc_flow_expired`, `oidc_denied`, `oidc_failed`, `oidc_identity_unknown`, `oidc_identity_taken`, `oidc_already_linked`, `oidc_provider_not_found`, `oidc_unreachable`, `username_taken`, `invitation_expired`, `invitation_used`, `unauthenticated`, `too_many_attempts` or `internal`"
           }
         }
       }
@@ -3448,6 +3448,107 @@
           },
           "410": {
             "description": "`invitation_expired` or `invitation_used`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/invitations/{token}/oidc": {
+      "post": {
+        "tags": [
+          "invitations"
+        ],
+        "operationId": "start_oidc_invitation",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The token from the invitation link",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OidcInvitationAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Open the URL to sign in at the provider; the account is created with the identity and no password when it sends the browser back",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcAuthorization"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, `invalid_username`, `invalid_name`, `oidc_issuer_blocked`, `oidc_issuer_mismatch` or `oidc_unsupported`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`invitation_not_found` or `oidc_provider_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`username_taken` or `oidc_public_url_missing`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`invitation_expired` or `invitation_used`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`oidc_unreachable`",
             "content": {
               "application/json": {
                 "schema": {
@@ -8776,6 +8877,30 @@
             "type": "string"
           }
         }
+      },
+      "OidcInvitationAccept": {
+        "type": "object",
+        "description": "Starting to accept an invitation with a provider: the new account's username and display name.",
+        "required": [
+          "providerId",
+          "username",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "As in [`InvitationAccept`]."
+          },
+          "providerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string",
+            "description": "As in [`InvitationAccept`]."
+          }
+        },
+        "additionalProperties": false
       },
       "OidcProvider": {
         "type": "object",

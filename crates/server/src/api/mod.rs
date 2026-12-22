@@ -108,6 +108,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(oidc::callback))
         .routes(routes!(oidc::sign_in_methods))
         .routes(routes!(oidc::start_link, oidc::unlink))
+        .routes(routes!(oidc::start_invitation))
         .routes(routes!(me::show))
         .routes(routes!(me::change_password))
         .routes(routes!(passkeys::confirm))
