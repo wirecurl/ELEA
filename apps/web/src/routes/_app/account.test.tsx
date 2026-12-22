@@ -8,7 +8,15 @@ import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
 import { me, renderApp } from '@/test/app'
 import { personal } from '@/test/timeline'
-import { attestation, creationOptions, encoded, fakeWebAuthn, refusal } from '@/test/webauthn'
+import {
+  assertion,
+  attestation,
+  creationOptions,
+  encoded,
+  fakeWebAuthn,
+  refusal,
+  requestOptions,
+} from '@/test/webauthn'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -249,6 +257,12 @@ const phoneKey: Passkey = {
 
 const registration = () => json(200, { challengeId: '01890a5d-ac96-774b-bcce-b302099a8301', options: creationOptions })
 
+const confirmationChallenge = {
+  challengeId: '01890a5d-ac96-774b-bcce-b302099a8302',
+  options: { ...requestOptions, allowCredentials: [{ type: 'public-key', id: encoded('key one') }] },
+}
+const confirmation = () => json(200, confirmationChallenge)
+
 /** The account page of a server that offers passkeys, with `passkeys` registered. */
 function openPasskeys(passkeys: Passkey[], handlers: Parameters<typeof mockApi>[0] = {}) {
   return openAccount({
@@ -327,6 +341,7 @@ describe('passkeys', () => {
     await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText(m.confirm_title())).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: m.confirm_with_passkey() })).toBeNull()
     await user.type(within(dialog).getByLabelText(m.field_password()), 'correct horse')
     await user.click(within(dialog).getByRole('button', { name: m.confirm_submit() }))
 
@@ -364,6 +379,82 @@ describe('passkeys', () => {
 
     expect(await within(dialog).findByText(m.error_wrong_password())).toBeTruthy()
     expect(within(dialog).getByLabelText(m.field_password()).getAttribute('aria-invalid')).toBe('true')
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('are added after confirming with a passkey on an account without a password', async () => {
+    const { create, get } = fakeWebAuthn()
+    get.mockResolvedValueOnce(assertion('key one'))
+    create.mockResolvedValueOnce(attestation('new key'))
+    let confirmed = false
+    const added = { ...phoneKey, id: '01890a5d-ac96-774b-bcce-b302099a8203', name: 'Laptop' }
+    const { calls, user } = await openPasskeys([fingerprint], {
+      'GET /api/me/sign-in-methods': () => json(200, { password: false, identities: [] }),
+      'POST /api/me/passkeys/registration': () => (confirmed ? registration() : apiError(403, 'confirmation_required')),
+      'POST /api/me/confirmation/passkey/challenge': confirmation,
+      'POST /api/me/confirmation/passkey': () => {
+        confirmed = true
+        return empty()
+      },
+      'POST /api/me/passkeys': () => json(201, added),
+    })
+
+    await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).queryByLabelText(m.field_password())).toBeNull()
+    expect(within(dialog).queryByText(m.confirm_unavailable())).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: m.confirm_with_passkey() }))
+
+    expect(await screen.findByText(m.passkeys_added({ name: added.name }))).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const allowed = get.mock.calls[0]?.[0]?.publicKey?.allowCredentials ?? []
+    expect(allowed.map(({ id }) => new TextDecoder().decode(id))).toEqual(['key one'])
+    expect(calls.find((call) => call.path === '/api/me/confirmation/passkey')?.body).toEqual({
+      challengeId: confirmationChallenge.challengeId,
+      credential: {
+        id: encoded('key one'),
+        clientDataJSON: encoded('client data'),
+        authenticatorData: encoded('authenticator data'),
+        signature: encoded('signature'),
+        userHandle: encoded('user handle'),
+      },
+    })
+    expect(calls.some((call) => call.path === '/api/me/confirmation')).toBe(false)
+  })
+
+  it('say nothing when the passkey prompt of a confirmation was cancelled', async () => {
+    fakeWebAuthn()
+    const { calls, user } = await openPasskeys([fingerprint], {
+      'POST /api/me/passkeys/registration': () => apiError(403, 'confirmation_required'),
+      'POST /api/me/confirmation/passkey/challenge': confirmation,
+    })
+
+    await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByLabelText(m.field_password())).toBeTruthy()
+    const button = within(dialog).getByRole('button', { name: m.confirm_with_passkey() })
+    await user.click(button)
+
+    await waitFor(() => expect(calls.some((call) => call.path === '/api/me/confirmation/passkey/challenge')).toBe(true))
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false))
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+    expect(calls.some((call) => call.path === '/api/me/confirmation/passkey')).toBe(false)
+  })
+
+  it('explain when the server refuses the passkey of a confirmation', async () => {
+    const { create, get } = fakeWebAuthn()
+    get.mockResolvedValueOnce(assertion('key one'))
+    const { user } = await openPasskeys([fingerprint], {
+      'POST /api/me/passkeys/registration': () => apiError(403, 'confirmation_required'),
+      'POST /api/me/confirmation/passkey/challenge': confirmation,
+      'POST /api/me/confirmation/passkey': () => apiError(403, 'passkey_rejected'),
+    })
+
+    await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: m.confirm_with_passkey() }))
+
+    expect(await within(dialog).findByText(m.error_passkey_rejected())).toBeTruthy()
     expect(create).not.toHaveBeenCalled()
   })
 

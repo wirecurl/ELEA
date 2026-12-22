@@ -17,6 +17,7 @@ import type {
   OidcProviderUpdate,
   OidcSignIn,
   PasskeyCreate,
+  PasskeyConfirmation,
   PasskeySignIn,
   PasswordChange,
   SessionCreate,
@@ -98,6 +99,12 @@ export const passkeysQuery = queryOptions({
 
 /** Lets this session start registering passkeys for a few minutes. */
 export const confirmPassword = (password: string) => request('post', '/api/me/confirmation', { body: { password } })
+
+/** Asks for one of the user's own passkeys, to confirm this session like the password does. */
+export const startPasskeyConfirmation = () => request('post', '/api/me/confirmation/passkey/challenge')
+
+export const confirmWithPasskey = (body: PasskeyConfirmation) =>
+  request('post', '/api/me/confirmation/passkey', { body })
 
 export const startPasskeyRegistration = () => request('post', '/api/me/passkeys/registration')
 

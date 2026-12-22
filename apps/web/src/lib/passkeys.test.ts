@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '@/lib/api/client'
+import type { PasskeyDescriptor } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 import {
   assertion,
@@ -70,6 +71,15 @@ describe('options', () => {
 
     expect(text(options.challenge)).toBe('sign-in challenge')
     expect(options).toMatchObject({ rpId: 'localhost', userVerification: 'required', timeout: undefined })
+  })
+
+  it('allows only the passkeys the server names', () => {
+    const allowCredentials: PasskeyDescriptor[] = [{ type: 'public-key', id: encoded('key one') }]
+
+    const options = requestOptions({ ...serverRequestOptions, allowCredentials })
+
+    expect(options.allowCredentials?.map(({ type, id }) => [type, text(id)])).toEqual([['public-key', 'key one']])
+    expect(requestOptions(serverRequestOptions).allowCredentials).toEqual([])
   })
 
   it.each([

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { CircleAlertIcon, LogInIcon } from 'lucide-react'
+import { CircleAlertIcon, KeyRoundIcon, LogInIcon } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
 
 import { TextField } from '@/components/text-field'
@@ -19,18 +19,24 @@ import { Spinner } from '@/components/ui/spinner'
 import { isApiError } from '@/lib/api/client'
 import {
   confirmPassword,
+  confirmWithPasskey,
   oidcSignInProvidersQuery,
+  passkeysQuery,
+  serverInfoQuery,
   signInMethodsQuery,
   startOidcConfirmation,
+  startPasskeyConfirmation,
 } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { OidcProviderName } from '@/lib/api/schema.gen'
+import { getPasskey, passkeyFailure, passkeysSupported } from '@/lib/passkeys'
 import { m } from '@/paraglide/messages'
 
 /**
  * Asks the user to prove it is them before they add a lasting way to sign in (`reason` says which): with their
- * password, or by signing in again at a provider their account is connected to. The server then allows it for a few
- * minutes. The password calls `onConfirmed`; a provider sends the browser away and back to the account page.
+ * password, one of their passkeys, or by signing in again at a provider their account is connected to. The server
+ * then allows it for a few minutes. The password and a passkey call `onConfirmed`; a provider sends the browser away
+ * and back to the account page.
  */
 export function ConfirmIdentityDialog({
   open,
@@ -48,6 +54,9 @@ export function ConfirmIdentityDialog({
   const formId = useId()
   const methods = useQuery(signInMethodsQuery)
   const providers = useQuery(oidcSignInProvidersQuery)
+  const server = useQuery(serverInfoQuery)
+  const passkeysOn = server.data?.passkeys === true && passkeysSupported()
+  const passkeys = useQuery({ ...passkeysQuery, enabled: passkeysOn })
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string>()
 
@@ -65,25 +74,54 @@ export function ConfirmIdentityDialog({
     mutationFn: (provider: OidcProviderName) => startOidcConfirmation(provider.id),
     onSuccess: ({ url }) => window.location.assign(url),
   })
-  const busy = confirm.isPending || reauthenticate.isPending || reauthenticate.isSuccess
+  const withPasskey = useMutation({
+    mutationFn: async () => {
+      const { challengeId, options } = await startPasskeyConfirmation()
+      await confirmWithPasskey({ challengeId, credential: await getPasskey(options) })
+    },
+    onSuccess: () => {
+      setPassword('')
+      onConfirmed()
+    },
+  })
+  const busy = confirm.isPending || withPasskey.isPending || reauthenticate.isPending || reauthenticate.isSuccess
 
   const hasPassword = methods.data?.password !== false
+  const hasPasskey = passkeysOn && (passkeys.data?.length ?? 0) > 0
   const linked = (providers.data ?? []).filter((provider) =>
     methods.data?.identities.some((identity) => identity.providerId === provider.id),
   )
-  const unavailable = methods.isSuccess && providers.isSuccess && !hasPassword && linked.length === 0
+  const unavailable =
+    methods.isSuccess &&
+    providers.isSuccess &&
+    server.isSuccess &&
+    (!passkeysOn || passkeys.isSuccess) &&
+    !hasPassword &&
+    !hasPasskey &&
+    linked.length === 0
+  // Only the last way the user tried reports, and a passkey prompt they cancelled reports nothing.
   const failure =
     confirm.isError && !isApiError(confirm.error, 'wrong_password')
-      ? confirm.error
+      ? errorMessage(confirm.error)
       : reauthenticate.isError
-        ? reauthenticate.error
-        : undefined
+        ? errorMessage(reauthenticate.error)
+        : withPasskey.isError
+          ? passkeyFailure(withPasskey.error)
+          : undefined
+  const resetAll = () => {
+    confirm.reset()
+    reauthenticate.reset()
+    withPasskey.reset()
+  }
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const missing = password === '' ? m.sign_in_password_missing() : undefined
     setError(missing)
-    if (missing === undefined) confirm.mutate(password)
+    if (missing === undefined) {
+      resetAll()
+      confirm.mutate(password)
+    }
   }
 
   return (
@@ -94,8 +132,7 @@ export function ConfirmIdentityDialog({
         if (!next) {
           setPassword('')
           setError(undefined)
-          confirm.reset()
-          reauthenticate.reset()
+          resetAll()
         }
         onOpenChange(next)
       }}
@@ -108,7 +145,7 @@ export function ConfirmIdentityDialog({
         {failure !== undefined && (
           <Alert variant="destructive">
             <CircleAlertIcon />
-            <AlertDescription>{errorMessage(failure)}</AlertDescription>
+            <AlertDescription>{failure}</AlertDescription>
           </Alert>
         )}
         {unavailable && (
@@ -135,18 +172,39 @@ export function ConfirmIdentityDialog({
             />
           </form>
         )}
-        {hasPassword && linked.length > 0 && (
+        {hasPassword && (hasPasskey || linked.length > 0) && (
           <FieldSeparator className="*:data-[slot=field-separator-content]:bg-popover">{m.sign_in_or()}</FieldSeparator>
         )}
-        {linked.length > 0 && (
+        {(hasPasskey || linked.length > 0) && (
           <div className="flex flex-col gap-3">
+            {hasPasskey && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  resetAll()
+                  withPasskey.mutate()
+                }}
+              >
+                {withPasskey.isPending ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <KeyRoundIcon data-icon="inline-start" />
+                )}
+                {m.confirm_with_passkey()}
+              </Button>
+            )}
             {linked.map((provider) => (
               <Button
                 key={provider.id}
                 type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={() => reauthenticate.mutate(provider)}
+                onClick={() => {
+                  resetAll()
+                  reauthenticate.mutate(provider)
+                }}
               >
                 {reauthenticate.isPending && reauthenticate.variables.id === provider.id ? (
                   <Spinner data-icon="inline-start" />
@@ -156,7 +214,7 @@ export function ConfirmIdentityDialog({
                 {m.confirm_with_provider({ name: provider.name })}
               </Button>
             ))}
-            <FieldDescription>{m.confirm_provider_hint()}</FieldDescription>
+            {linked.length > 0 && <FieldDescription>{m.confirm_provider_hint()}</FieldDescription>}
           </div>
         )}
         <DialogFooter>

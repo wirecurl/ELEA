@@ -49,12 +49,13 @@ export function creationOptions(options: PasskeyCreationOptions): PublicKeyCrede
   }
 }
 
-/** The server's sign-in options as `navigator.credentials.get()` takes them. */
+/** The server's sign-in or confirmation options as `navigator.credentials.get()` takes them. */
 export function requestOptions(options: PasskeyRequestOptions): PublicKeyCredentialRequestOptions {
   return {
     challenge: bytes(options.challenge),
     rpId: options.rpId,
     timeout: options.timeout ?? undefined,
+    allowCredentials: options.allowCredentials.map(({ type, id }) => ({ type, id: bytes(id) })),
     userVerification: options.userVerification,
   }
 }
