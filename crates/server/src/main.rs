@@ -7,7 +7,6 @@ use std::process::ExitCode;
 use elea_media::{Limits, Media, Tools};
 use elea_server::{AppState, Config, DISPLAY_NAME, Derived, Passwords, PublicUrl, Storage, Store, router, run_jobs};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
 const USAGE: &str = "usage: elea-server [--addr <host:port>]\n       elea-server invite-admin";
@@ -78,22 +77,18 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(app = DISPLAY_NAME, addr = %config.addr, version, "listening");
     let state = AppState::new(version, config, store, storage, derived, media, passwords);
 
-    let (stop, stopped) = watch::channel(false);
+    let stopping = state.clone();
     tokio::spawn(async move {
         shutdown_signal().await;
-        let _ = stop.send(true);
+        stopping.stop();
     });
-    let jobs = tokio::spawn(run_jobs(state.clone(), wait_for(stopped.clone())));
+    let (jobs_state, server_state) = (state.clone(), state.clone());
+    let jobs = tokio::spawn(run_jobs(state.clone(), async move { jobs_state.stopped().await }));
     let served = axum::serve(listener, router(state).into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(wait_for(stopped))
+        .with_graceful_shutdown(async move { server_state.stopped().await })
         .await;
     jobs.await?;
     Ok(served?)
-}
-
-/// Completes once `stop` turns true, or when its sender is gone.
-async fn wait_for(mut stop: watch::Receiver<bool>) {
-    let _ = stop.wait_for(|stopped| *stopped).await;
 }
 
 /// Works beside a running server: WAL lets a second process write to the database.

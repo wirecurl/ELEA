@@ -15,6 +15,7 @@ chacha20poly1305 = { version = "0.11", default-features = false, features = ["al
 elea-immich = { path = "crates/immich" }
 elea-media = { path = "crates/media" }
 elea-protocol = { path = "crates/protocol" }
+futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 http = "1.4"
 http-body = "1.1"

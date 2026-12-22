@@ -7,7 +7,7 @@ use std::path::Path;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::ConnectInfo;
-use axum::http::{HeaderMap, Method, Request, StatusCode, header, request};
+use axum::http::{HeaderMap, Method, Request, Response, StatusCode, header, request};
 use elea_media::{Limits, Media, Tools};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -72,15 +72,20 @@ impl TestApp {
     }
 
     /// Sends a request; it comes from 127.0.0.1 unless it carries its own `ConnectInfo`.
-    pub async fn send(&self, mut request: Request<Body>) -> TestResponse {
-        if request.extensions().get::<ConnectInfo<SocketAddr>>().is_none() {
-            request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))));
-        }
-        let response = self.router.clone().oneshot(request).await.expect("the router is infallible");
+    pub async fn send(&self, request: Request<Body>) -> TestResponse {
+        let response = self.open(request).await;
         let status = response.status();
         let headers = response.headers().clone();
         let body = response.into_body().collect().await.expect("body").to_bytes();
         TestResponse { status, headers, body }
+    }
+
+    /// Sends a request like [`TestApp::send`] and leaves the body unread, for responses that stream.
+    pub async fn open(&self, mut request: Request<Body>) -> Response<Body> {
+        if request.extensions().get::<ConnectInfo<SocketAddr>>().is_none() {
+            request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))));
+        }
+        self.router.clone().oneshot(request).await.expect("the router is infallible")
     }
 
     /// A new invitation's token.

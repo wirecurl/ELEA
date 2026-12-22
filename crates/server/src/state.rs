@@ -6,6 +6,7 @@ use elea_media::Media;
 use rusqlite::Transaction;
 use tokio::sync::{Notify, watch};
 
+use crate::api::Streams;
 use crate::auth::password::Passwords;
 use crate::auth::throttle::Throttle;
 use crate::config::Config;
@@ -38,6 +39,8 @@ struct Inner {
     probes: Probes,
     jobs_queued: Notify,
     changes: watch::Sender<i64>,
+    streams: Streams,
+    stopping: watch::Sender<bool>,
 }
 
 impl AppState {
@@ -68,6 +71,8 @@ impl AppState {
                 probes: Probes::default(),
                 jobs_queued: Notify::new(),
                 changes: watch::Sender::new(0),
+                streams: Streams::default(),
+                stopping: watch::Sender::new(false),
             }),
         }
     }
@@ -77,6 +82,18 @@ impl AppState {
     #[must_use]
     pub fn changes(&self) -> watch::Receiver<i64> {
         self.inner.changes.subscribe()
+    }
+
+    /// Asks the job runner and open event streams to finish, as when the server shuts down.
+    pub fn stop(&self) {
+        self.inner.stopping.send_replace(true);
+    }
+
+    /// Completes once [`AppState::stop`] was called.
+    pub async fn stopped(&self) {
+        let mut stopping = self.inner.stopping.subscribe();
+        // The sender lives as long as `self`, so waiting cannot fail.
+        let _ = stopping.wait_for(|stopping| *stopping).await;
     }
 
     pub(crate) fn version(&self) -> &'static str {
@@ -122,6 +139,10 @@ impl AppState {
 
     pub(crate) fn probes(&self) -> &Probes {
         &self.inner.probes
+    }
+
+    pub(crate) fn streams(&self) -> &Streams {
+        &self.inner.streams
     }
 
     /// Wakes the job runner after jobs were queued.

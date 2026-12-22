@@ -1859,6 +1859,54 @@
         ]
       }
     },
+    "/api/events": {
+      "get": {
+        "tags": [
+          "sync"
+        ],
+        "operationId": "events",
+        "responses": {
+          "200": {
+            "description": "Server-sent events: a `change` event with the latest sequence number right away and whenever it moves, comments to keep the connection open. The stream ends after 15 minutes or when the server stops; reconnect then.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_streams`: the user has 8 streams open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -4423,6 +4471,19 @@
           "local",
           "client"
         ]
+      },
+      "ChangeEvent": {
+        "type": "object",
+        "description": "The data of each `change` event on `/api/events`: the latest sequence number. The first event comes right after\nconnecting; a client syncs whenever one arrives.",
+        "required": [
+          "seq"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "Command": {
         "oneOf": [

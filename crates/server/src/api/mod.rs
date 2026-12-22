@@ -16,12 +16,15 @@ use crate::auth::SESSION_COOKIE;
 use crate::error::Error;
 use crate::state::AppState;
 
+pub(crate) use events::Streams;
+
 mod admin;
 mod albums;
 mod assets;
 mod commands;
 mod contribution_rules;
 mod devices;
+mod events;
 mod invitations;
 mod libraries;
 mod log;
@@ -119,6 +122,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(albums::list))
         .routes(routes!(albums::assets))
         .routes(routes!(sync::page))
+        .routes(routes!(events::stream))
 }
 
 /// The OpenAPI document of the API.

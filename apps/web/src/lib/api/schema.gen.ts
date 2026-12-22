@@ -340,6 +340,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -883,6 +899,14 @@ export interface components {
          * @enum {string}
          */
         CaptureSource: "offset" | "gps" | "local" | "client";
+        /**
+         * @description The data of each `change` event on `/api/events`: the latest sequence number. The first event comes right after
+         *     connecting; a client syncs whenever one arrives.
+         */
+        ChangeEvent: {
+            /** Format: int64 */
+            seq: number;
+        };
         /**
          * @description What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all
          *     of them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:
@@ -1490,6 +1514,7 @@ export type Camera = components['schemas']['Camera'];
 export type CaptionChange = components['schemas']['CaptionChange'];
 export type Capture = components['schemas']['Capture'];
 export type CaptureSource = components['schemas']['CaptureSource'];
+export type ChangeEvent = components['schemas']['ChangeEvent'];
 export type Command = components['schemas']['Command'];
 export type CommandRequest = components['schemas']['CommandRequest'];
 export type CommandResult = components['schemas']['CommandResult'];
@@ -2975,6 +3000,44 @@ export interface operations {
             };
             /** @description `device_not_found`: no such device of this user, or already revoked */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events: a `change` event with the latest sequence number right away and whenever it moves, comments to keep the connection open. The stream ends after 15 minutes or when the server stops; reconnect then. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["ChangeEvent"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_streams`: the user has 8 streams open */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
