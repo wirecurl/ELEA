@@ -1118,5 +1118,7 @@
   "menu_delete_permanently": "Endgültig löschen …",
   "menu_album_rename": "Umbenennen …",
   "menu_album_share": "Link teilen …",
-  "menu_album_delete": "Album löschen …"
+  "menu_album_delete": "Album löschen …",
+  "album_drop_title": "Zum Hinzufügen zu „{album}“ loslassen",
+  "album_drop_description": "Fotos und Videos kommen in deine Mediathek, oder in die geteilte, wenn deine Regeln das sagen, und in dieses Album."
 }

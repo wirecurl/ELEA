@@ -18,6 +18,10 @@ export interface UploadItem {
   readonly sent: number
   /** Why the upload failed. */
   readonly error?: unknown
+  /** The album the file goes into once uploaded. */
+  readonly albumId?: string
+  /** The asset that holds the file, once finished; unknown when the check found the file without uploading it. */
+  readonly assetId?: string
 }
 
 /** What the queue needs from the server; the browser's is in `./api`, tests pass their own. */
@@ -56,6 +60,7 @@ export const isFinished = (item: UploadItem) => FINISHED.has(item.status)
 
 interface Job {
   file: File
+  albumId?: string
   /** The resumable upload on the server, kept so a retry continues it. */
   location?: string
   /** The upload was continued from the memory, which may name one the server no longer has. */
@@ -105,14 +110,15 @@ export class UploadQueue {
     return () => void this.#uploadListeners.delete(listener)
   }
 
-  add(files: Iterable<File>) {
+  /** Queues files, with `albumId` to put them into that album too. */
+  add(files: Iterable<File>, albumId?: string) {
     const added: UploadItem[] = []
     for (const file of files) {
       this.#nextId += 1
       const id = `upload-${this.#nextId}`
       const location = file.size > this.#largeFileBytes ? this.#memory?.find(file)?.location : undefined
-      this.#jobs.set(id, { file, location, remembered: location !== undefined })
-      added.push({ id, key: fileKey(file), name: file.name, size: file.size, status: 'waiting', sent: 0 })
+      this.#jobs.set(id, { file, albumId, location, remembered: location !== undefined })
+      added.push({ id, key: fileKey(file), name: file.name, size: file.size, status: 'waiting', sent: 0, albumId })
     }
     if (added.length === 0) return
     this.#set([...this.#items, ...added])
@@ -181,14 +187,18 @@ export class UploadQueue {
     const { file } = job
     try {
       const uploaded =
-        file.size > this.#largeFileBytes ? await this.#inParts(id, job, signal) : await this.#plain(id, file, signal)
+        file.size > this.#largeFileBytes ? await this.#inParts(id, job, signal) : await this.#plain(id, job, signal)
       this.#jobs.delete(id)
       this.#memory?.forget(fileKey(file))
       if (!uploaded) {
         this.#update(id, { status: 'present', sent: file.size })
         return
       }
-      this.#update(id, { status: uploaded.outcome === 'alreadyPresent' ? 'present' : 'added', sent: file.size })
+      this.#update(id, {
+        status: uploaded.outcome === 'alreadyPresent' ? 'present' : 'added',
+        sent: file.size,
+        assetId: uploaded.assetId,
+      })
       if (uploaded.outcome !== 'alreadyPresent') for (const listener of this.#uploadListeners) listener(uploaded)
     } catch (error) {
       if (signal.aborted) return
@@ -202,12 +212,17 @@ export class UploadQueue {
     }
   }
 
-  /** `undefined` when the check found the file on the server. */
-  async #plain(id: string, file: File, signal: AbortSignal): Promise<Uploaded | undefined> {
-    const hash = await this.#transport.sha256(file)
-    signal.throwIfAborted()
-    if (hash && (await this.#transport.isKnown(file, hash))) return undefined
-    signal.throwIfAborted()
+  /**
+   * `undefined` when the check found the file on the server. A file for an album skips the check: only the upload's
+   * answer names the asset that holds it.
+   */
+  async #plain(id: string, { file, albumId }: Job, signal: AbortSignal): Promise<Uploaded | undefined> {
+    if (albumId === undefined) {
+      const hash = await this.#transport.sha256(file)
+      signal.throwIfAborted()
+      if (hash && (await this.#transport.isKnown(file, hash))) return undefined
+      signal.throwIfAborted()
+    }
     this.#update(id, { status: 'uploading' })
     return this.#transport.uploadPlain(file, (sent) => this.#update(id, { sent }), signal)
   }

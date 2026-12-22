@@ -10,6 +10,7 @@ import { NoticesMenu } from '@/components/notices/notices-menu'
 import { SearchField } from '@/components/search/search-field'
 import { InvitationNotice } from '@/components/shared-library/invitation-notice'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
+import { AlbumUploads } from '@/components/upload/album-uploads'
 import { UploadButton } from '@/components/upload/upload-button'
 import { UploadPanel } from '@/components/upload/upload-panel'
 import { UploadSync } from '@/components/upload/upload-sync'
@@ -63,6 +64,7 @@ function AppShell() {
         {m.skip_to_content()}
       </a>
       <UploadSync user={me.id} />
+      <AlbumUploads />
       <AppSidebar isAdmin={me.isAdmin} />
       <SidebarInset id="main" tabIndex={-1} className="outline-none">
         <header

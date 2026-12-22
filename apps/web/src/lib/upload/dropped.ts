@@ -19,6 +19,9 @@ const MEDIA_EXTENSIONS = [
   'm2ts',
 ]
 
+/** Whether a drag carries files from outside the browser. */
+export const carriesFiles = (transfer: DataTransfer | null) => transfer?.types.includes('Files') === true
+
 /** What the file pickers offer. */
 export const ACCEPTED_FILES = ['image/*', 'video/*', ...MEDIA_EXTENSIONS.map((extension) => `.${extension}`)].join(',')
 

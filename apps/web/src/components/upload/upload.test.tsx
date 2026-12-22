@@ -1,10 +1,11 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { Album } from '@/lib/api/schema.gen'
 import { formatBytes } from '@/lib/format'
 import { uploads } from '@/lib/upload'
 import { m } from '@/paraglide/messages'
-import { json, mockApi } from '@/test/api'
+import { applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { personal, withLayoutWidth } from '@/test/timeline'
 
@@ -62,6 +63,14 @@ function photosApi(handlers: Parameters<typeof mockApi>[0] = {}) {
     'POST /api/uploads/check': () => json(200, { items: [{ localId: 'web', role: 'photo', found: null }] }),
     ...handlers,
   })
+}
+
+const lake: Album = {
+  id: '01890a5d-ac96-774b-bcce-b302099a8100',
+  name: 'Lake',
+  assetCount: 0,
+  coverAssetId: null,
+  createdAt: '2026-02-01T00:00:00Z',
 }
 
 const photo = (name: string) => new File([new Uint8Array(8)], name, { type: 'image/jpeg' })
@@ -243,6 +252,48 @@ describe('uploading from the Photos page', () => {
     await waitFor(() => expect(within(panel).getAllByText(m.upload_added())).toHaveLength(2))
     expect(within(panel).getByText('a.jpg')).toBeTruthy()
     expect(within(panel).getByText('b.jpg')).toBeTruthy()
+  })
+
+  it('uploads files dropped on an album in the sidebar into it, adding them in one command', async () => {
+    const calls = photosApi({ 'GET /api/albums': () => json(200, [lake]), 'POST /api/commands': applied })
+    const requests = stubUploads({
+      'a.jpg': { status: 201, body: { assetId: 'A', outcome: 'created' } },
+      'b.jpg': { status: 200, body: { assetId: 'B', outcome: 'alreadyPresent' } },
+    })
+    renderApp('/')
+    const album = await screen.findByRole('link', { name: lake.name })
+    const dataTransfer = {
+      types: ['Files'],
+      items: ['a.jpg', 'b.jpg'].map((name) => ({
+        kind: 'file',
+        getAsFile: () => photo(name),
+        webkitGetAsEntry: () => null,
+      })),
+      dropEffect: 'none',
+    }
+
+    fireEvent.dragEnter(album, { dataTransfer })
+    expect(album.classList).toContain('ring-2')
+    fireEvent.drop(album, { dataTransfer })
+
+    expect(await screen.findByText(m.album_added({ count: 2, shown: '2', album: lake.name }))).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([{ type: 'addToAlbum', albumId: lake.id, assetIds: ['A', 'B'] }])
+    expect(requests).toEqual(['POST /api/uploads', 'POST /api/uploads'])
+    expect(calls.some((call) => call.path === '/api/uploads/check')).toBe(false)
+    expect(album.classList).not.toContain('ring-2')
+  })
+
+  it('says on an album page that dropped files go into the album', async () => {
+    photosApi({
+      'GET /api/albums': () => json(200, [lake]),
+      [`GET /api/albums/${lake.id}/assets?offset=0&limit=200`]: () => json(200, { assets: [], hasMore: false }),
+    })
+    renderApp(`/albums/${lake.id}`)
+    await screen.findByRole('heading', { level: 2, name: lake.name })
+
+    fireEvent.dragEnter(window, { dataTransfer: { types: ['Files'], items: [], dropEffect: 'none' } })
+
+    expect(await screen.findByText(m.album_drop_title({ album: lake.name }))).toBeTruthy()
   })
 
   it('offers no upload button on pages that take none', async () => {

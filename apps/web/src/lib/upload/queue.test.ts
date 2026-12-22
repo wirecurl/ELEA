@@ -101,6 +101,25 @@ describe('UploadQueue', () => {
     expect(pending).toHaveLength(1)
   })
 
+  it('uploads into an album without the check, keeping the asset each file became', async () => {
+    const { queue, transport, pending, settled, statuses } = setup()
+    transport.isKnown.mockResolvedValue(true)
+
+    queue.add([file('a'), file('b', LARGE + 1)], 'album')
+    await settled()
+    expect(transport.sha256).not.toHaveBeenCalled()
+    expect(transport.isKnown).not.toHaveBeenCalled()
+    pending[0]?.resolve(created('A'))
+    pending[1]?.resolve({ assetId: 'B', outcome: 'alreadyPresent' })
+    await settled()
+
+    expect(statuses()).toEqual(['a:added', 'b:present'])
+    expect(queue.items().map(({ albumId, assetId }) => ({ albumId, assetId }))).toEqual([
+      { albumId: 'album', assetId: 'A' },
+      { albumId: 'album', assetId: 'B' },
+    ])
+  })
+
   it('sends a large file in resumable parts without hashing it', async () => {
     const { queue, transport, pending, settled, statuses } = setup()
 

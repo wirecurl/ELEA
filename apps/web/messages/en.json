@@ -1109,5 +1109,7 @@
   "menu_delete_permanently": "Delete permanently…",
   "menu_album_rename": "Rename…",
   "menu_album_share": "Share link…",
-  "menu_album_delete": "Delete album…"
+  "menu_album_delete": "Delete album…",
+  "album_drop_title": "Drop to add to “{album}”",
+  "album_drop_description": "Photos and videos go into your library, or the shared one if your rules say so, and into this album."
 }

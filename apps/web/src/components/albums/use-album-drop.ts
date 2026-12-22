@@ -1,14 +1,21 @@
 import { type DragEvent, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
+import { addDropped } from '@/components/upload/add-folder-files'
 import type { Album } from '@/lib/api/schema.gen'
 import { carriesAssets, takeAssets } from '@/lib/asset-drag'
 import { inBatches } from '@/lib/commands/send'
 import { useCommand } from '@/lib/commands/use-command'
 import { formatCount } from '@/lib/format'
+import { carriesFiles } from '@/lib/upload/dropped'
 import { m } from '@/paraglide/messages'
 
-/** Makes an element a place to drop tiles on an album, which adds them to it. `over` says that tiles are over it. */
+const accepts = (transfer: DataTransfer | null) => carriesAssets(transfer) || carriesFiles(transfer)
+
+/**
+ * Makes an element a place to drop on an album: dragged tiles are added to it, files are uploaded into it. `over`
+ * says that a drag it takes is over the element.
+ */
 export function useAlbumDrop(album: Album) {
   const { mutateAsync } = useCommand()
   const [over, setOver] = useState(false)
@@ -29,25 +36,29 @@ export function useAlbumDrop(album: Album) {
     over,
     handlers: {
       onDragEnter: (event: DragEvent) => {
-        if (!carriesAssets(event.dataTransfer)) return
+        if (!accepts(event.dataTransfer)) return
         depth.current += 1
         setOver(true)
       },
       onDragOver: (event: DragEvent) => {
-        if (!carriesAssets(event.dataTransfer)) return
+        if (!accepts(event.dataTransfer)) return
         event.preventDefault()
         event.dataTransfer.dropEffect = 'copy'
       },
       onDragLeave: (event: DragEvent) => {
-        if (!carriesAssets(event.dataTransfer)) return
+        if (!accepts(event.dataTransfer)) return
         depth.current = Math.max(0, depth.current - 1)
         if (depth.current === 0) setOver(false)
       },
       onDrop: (event: DragEvent) => {
-        if (!carriesAssets(event.dataTransfer)) return
+        if (!accepts(event.dataTransfer)) return
         event.preventDefault()
         depth.current = 0
         setOver(false)
+        if (!carriesAssets(event.dataTransfer)) {
+          addDropped(event.dataTransfer.items, album.id)
+          return
+        }
         const ids = takeAssets(event.dataTransfer)
         if (ids) void add(ids)
       },

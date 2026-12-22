@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button'
 import { ContextMenuItem } from '@/components/ui/context-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { FileDropZone } from '@/components/upload/drop-zone'
 import { isApiError } from '@/lib/api/client'
 import { albumAssetsQuery, albumsQuery } from '@/lib/api/endpoints'
 import type { Album, AssetSummary } from '@/lib/api/schema.gen'
@@ -96,6 +97,7 @@ function AlbumPage() {
         </div>
         {content}
       </div>
+      {album && <FileDropZone album={album} />}
       <Outlet />
     </RevealContext>
   )

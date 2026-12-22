@@ -1,45 +1,46 @@
 import { ImageUpIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { toast } from 'sonner'
 
-import { uploads } from '@/lib/upload'
-import { dropped, readFolders } from '@/lib/upload/dropped'
+import type { Album } from '@/lib/api/schema.gen'
+import { carriesFiles } from '@/lib/upload/dropped'
 import { m } from '@/paraglide/messages'
 
-import { addFolderFiles } from './add-folder-files'
+import { addDropped } from './add-folder-files'
 
-const carriesFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') === true
-
-/** Takes files dropped anywhere on the page while it is shown, with an overlay while they are dragged over it. */
-export function FileDropZone() {
-  const [dragging, setDragging] = useState(false)
+/**
+ * Takes files dropped anywhere on the page while it is shown, into `album` when given, with an overlay while they are
+ * dragged over it. The overlay leaves the sidebar free, whose albums take files themselves.
+ */
+export function FileDropZone({ album }: { album?: Album }) {
+  const [left, setLeft] = useState<number>()
+  const albumId = album?.id
 
   useEffect(() => {
     // Enter and leave fire for every element the pointer crosses; the count says when it has left the page.
     let depth = 0
     const enter = (event: DragEvent) => {
-      if (!carriesFiles(event)) return
+      if (!carriesFiles(event.dataTransfer)) return
       depth += 1
-      setDragging(true)
+      setLeft(document.querySelector('[data-slot="sidebar-inset"]')?.getBoundingClientRect().left ?? 0)
     }
     const over = (event: DragEvent) => {
-      if (!carriesFiles(event) || !event.dataTransfer) return
+      if (!carriesFiles(event.dataTransfer) || !event.dataTransfer) return
       event.preventDefault()
       event.dataTransfer.dropEffect = 'copy'
     }
     const leave = (event: DragEvent) => {
-      if (!carriesFiles(event)) return
+      if (!carriesFiles(event.dataTransfer)) return
       depth = Math.max(0, depth - 1)
-      if (depth === 0) setDragging(false)
+      if (depth === 0) setLeft(undefined)
     }
     const drop = (event: DragEvent) => {
-      if (!carriesFiles(event) || !event.dataTransfer) return
-      event.preventDefault()
+      if (!carriesFiles(event.dataTransfer) || !event.dataTransfer) return
       depth = 0
-      setDragging(false)
-      const { files, folders } = dropped(event.dataTransfer.items)
-      uploads.add(files)
-      if (folders.length > 0) readFolders(folders).then(addFolderFiles, () => toast.error(m.upload_folder_unreadable()))
+      setLeft(undefined)
+      // An album in the sidebar took the files already.
+      if (event.defaultPrevented) return
+      event.preventDefault()
+      addDropped(event.dataTransfer.items, albumId)
     }
     window.addEventListener('dragenter', enter)
     window.addEventListener('dragover', over)
@@ -51,18 +52,21 @@ export function FileDropZone() {
       window.removeEventListener('dragleave', leave)
       window.removeEventListener('drop', drop)
     }
-  }, [])
+  }, [albumId])
 
-  if (!dragging) return null
+  if (left === undefined) return null
   return (
     <div
       role="status"
-      className="pointer-events-none fixed inset-0 z-40 flex bg-background/80 p-4 backdrop-blur-sm duration-100 animate-in fade-in-0 motion-reduce:animate-none sm:p-8"
+      className="pointer-events-none fixed inset-y-0 right-0 z-40 flex bg-background/80 p-4 backdrop-blur-sm duration-100 animate-in fade-in-0 motion-reduce:animate-none sm:p-8"
+      style={{ left }}
     >
       <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-4xl border-2 border-dashed border-primary text-center">
         <ImageUpIcon aria-hidden className="size-10 text-primary" />
-        <p className="text-headline">{m.upload_drop_title()}</p>
-        <p className="max-w-sm text-sm text-muted-foreground">{m.upload_drop_description()}</p>
+        <p className="text-headline">{album ? m.album_drop_title({ album: album.name }) : m.upload_drop_title()}</p>
+        <p className="max-w-sm text-sm text-muted-foreground">
+          {album ? m.album_drop_description() : m.upload_drop_description()}
+        </p>
       </div>
     </div>
   )
