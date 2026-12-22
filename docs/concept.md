@@ -276,14 +276,17 @@ Choices made when building stage 1, with the reason for each.
   waits twice as long as the last, up to 15 minutes. Behind a reverse proxy every client shares the
   proxy's address.
 - **Invitations** are valid for 7 days unless the admin picks 1 hour to 30 days, and work once.
+  The web app offers 1, 7 and 30 days and shows the link only once.
 - **Secrets** such as Immich API keys are encrypted with XChaCha20-Poly1305 under a server key
   kept outside the data directory when configured, else in `secret.key` beside the database.
 - **Shared crates:** `crates/media` (`elea-media`, GPL-3.0) wraps the media tools and parses
   metadata, so a client can reuse it. `crates/immich` (`elea-immich`, GPL-3.0) is the read-only
   Immich client carried over from the desktop app.
 - **OpenAPI:** generated from the Rust types with `utoipa`, served at `/api/openapi.json` and
-  checked into `crates/protocol/openapi.json`; a test fails when the copy is stale. The web app
-  generates its TypeScript types from it.
+  checked into `crates/protocol/openapi.json`; a test fails when the copy is stale. Every operation
+  has its own id. The web app generates its TypeScript types from it (checked in, lint fails when
+  stale) and does not decode answers at run time, since the server serves the app built from the
+  same document.
 - **Web app:** shadcn/ui on Base UI with its own tokens: neutral greys that never tint a photo,
   one blue accent, Inter bundled. Theme (system, light, dark) and language are kept per browser,
   not per account, and can be changed before sign-in too. A route guard asks `/api/me`, sends a
