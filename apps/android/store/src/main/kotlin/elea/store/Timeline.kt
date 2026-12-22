@@ -47,7 +47,8 @@ public enum class Scope(
 
 /**
  * Everything a timeline draws of its assets, the newest first unless it is [oldestFirst], as the store held it at one
- * moment. Packed in arrays, since a library has a hundred thousand of them and more.
+ * moment. Packed in arrays, since a library has a hundred thousand of them and more. What a search found is a timeline
+ * as well, in the order of its [ranks] and without months.
  */
 public class Timeline(
     private val keys: LongArray,
@@ -62,6 +63,8 @@ public class Timeline(
     private val thumbhashEnds: IntArray,
     public val months: List<Month>,
     public val oldestFirst: Boolean = false,
+    /** The place of each among the results of a search. */
+    private val ranks: IntArray? = null,
 ) {
     public val size: Int get() = keys.size
 
@@ -69,6 +72,15 @@ public class Timeline(
     public fun key(index: Int): Long = keys[index]
 
     public fun indexOf(key: Long): Int = keys.indexOf(key)
+
+    /** Whether it is in an order of its own instead of by time and month. */
+    public val isRanked: Boolean get() = ranks != null
+
+    /**
+     * What it is sorted by, the greatest first or, when it is [oldestFirst], the least: the place of an asset that is
+     * gone lies between the others.
+     */
+    public fun order(index: Int): Long = ranks?.let { -it[index].toLong() } ?: takenAt[index]
 
     /** Width over height as displayed. */
     public fun ratio(index: Int): Float = ratios[index]
@@ -263,6 +275,17 @@ internal class TimelineRows(
     fun timeline(
         cities: Map<Long, String>,
         oldestFirst: Boolean,
+    ) = packed(
+        months.mapIndexed { index, month -> finished(month, months.getOrNull(index + 1)?.first ?: size, cities) },
+        oldestFirst = oldestFirst,
+    )
+
+    fun ranked(ranks: IntArray) = packed(emptyList(), ranks = ranks)
+
+    private fun packed(
+        months: List<Month>,
+        oldestFirst: Boolean = false,
+        ranks: IntArray? = null,
     ) = Timeline(
         keys.copyOf(size),
         takenAt.copyOf(size),
@@ -271,8 +294,9 @@ internal class TimelineRows(
         durations.copyOf(size),
         thumbhashes.copyOf(if (size == 0) 0 else thumbhashEnds[size - 1]),
         thumbhashEnds.copyOf(size),
-        months.mapIndexed { index, month -> finished(month, months.getOrNull(index + 1)?.first ?: size, cities) },
+        months,
         oldestFirst,
+        ranks,
     )
 
     private fun finished(

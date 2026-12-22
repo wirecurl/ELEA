@@ -113,6 +113,12 @@ public class Library private constructor(
     /** The user's albums, the newest first, and again whenever something about them changed. */
     public fun albums(): Flow<List<Album>> = following(::readAlbums).distinctUntilChanged()
 
+    /** The assets a search found by the [ids] the server has for them, and again whenever they may have changed. */
+    public fun found(
+        ids: List<String>,
+        query: SearchQuery,
+    ): Flow<Found> = following { readFound(it, ids, query) }
+
     /** What [read] finds, and again whenever that may have changed. */
     private fun <T> following(read: (SQLiteConnection) -> T): Flow<T> =
         revision
@@ -262,6 +268,40 @@ public class Library private constructor(
             delay(pause)
         }
     }
+
+    /**
+     * Asks the server for up to [limit] assets that show what [query] describes, from the one numbered [offset] on.
+     * Fails with an [ApiException] when the server cannot be asked or does not search.
+     */
+    public suspend fun search(
+        query: SearchQuery,
+        offset: Int,
+        limit: Int,
+    ): SearchPage {
+        val answer =
+            answered { api.send<JsonObject, SearchAnswer>("POST", "api/search", query.body(offset, limit)) }
+        return SearchPage(answer.assets.map { it.id }, answer.total)
+    }
+
+    private val searches = MutableStateFlow(0L)
+
+    /** What was searched for on this phone, the latest first. */
+    public val recentSearches: Flow<List<String>> =
+        searches.map { database.look(::readRecentSearches) }.flowOn(Dispatchers.IO)
+
+    public suspend fun rememberSearch(text: String): Unit = changeSearches { rememberSearch(it, text) }
+
+    public suspend fun forgetSearch(text: String): Unit = changeSearches { forgetSearch(it, text) }
+
+    private suspend fun changeSearches(change: (SQLiteConnection) -> Unit) =
+        withContext(Dispatchers.IO) {
+            try {
+                database.write(change)
+                searches.update { it + 1 }
+            } catch (_: SQLiteException) {
+                // The phone is full, which the sync tells; a search is no worse for not being remembered.
+            }
+        }
 
     /** Sends the requests of a video player, signed in as the user. */
     public val calls: Call.Factory get() = api.calls

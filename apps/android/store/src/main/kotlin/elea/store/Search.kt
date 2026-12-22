@@ -1,0 +1,144 @@
+package elea.store
+
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.time.LocalDate
+
+/** What an asset is. */
+public enum class Kind(
+    /** As the server calls it. */
+    public val key: String,
+) {
+    IMAGE("image"),
+    VIDEO("video"),
+}
+
+/** What to look for in the pictures, and the filters that narrow it. */
+public data class SearchQuery(
+    val text: String,
+    val scope: Scope = Scope.ALL,
+    /** Only photos or only videos. */
+    val kind: Kind? = null,
+    val favourites: Boolean = false,
+    /** The archive instead of the library. */
+    val archived: Boolean = false,
+    /** Only what was taken at the place with this id. */
+    val place: Long? = null,
+    /** The first and the last day. */
+    val from: LocalDate? = null,
+    val to: LocalDate? = null,
+) {
+    /** The view whose assets the results are. */
+    val view: TimelineView
+        get() =
+            when {
+                archived -> TimelineView.ARCHIVE
+                favourites -> TimelineView.FAVOURITES
+                else -> TimelineView.LIBRARY
+            }
+
+    /** The body of `POST /api/search`. */
+    internal fun body(
+        offset: Int,
+        limit: Int,
+    ): JsonObject =
+        buildJsonObject {
+            put("text", text.trim())
+            put("scope", scope.key)
+            kind?.let { put("kind", it.key) }
+            put("favourites", favourites)
+            put("archived", archived)
+            place?.let { put("place", it) }
+            from?.let { put("from", it.toString()) }
+            to?.let { put("to", it.toString()) }
+            put("offset", offset)
+            put("limit", limit)
+        }
+
+    public companion object {
+        /** The longest text the server takes. */
+        public const val MAX_TEXT: Int = 300
+    }
+}
+
+/** Some results of a search, the best first, by the ids the server has for them. */
+public class SearchPage(
+    public val ids: List<String>,
+    /** How many there are in all. */
+    public val total: Int,
+)
+
+@Serializable
+internal class SearchAnswer(
+    val assets: List<Result>,
+    val total: Int,
+) {
+    @Serializable
+    class Result(
+        val id: String,
+    )
+}
+
+/** What the store has of the results of a search. */
+public class Found(
+    /** Those that still belong to the results, in the order of the server. */
+    public val timeline: Timeline,
+    /** How many have not arrived in the store yet. */
+    public val unknown: Int,
+)
+
+/** The assets with these [ids] in this order, without those a change has since taken out of the results of [query]. */
+internal fun readFound(
+    connection: SQLiteConnection,
+    ids: List<String>,
+    query: SearchQuery,
+): Found {
+    val shown = if (query.favourites) "${query.view.shown} AND a.favourite = 1" else query.view.shown
+    val rows = TimelineRows(ids.size)
+    val ranks = ArrayList<Int>(ids.size)
+    var unknown = 0
+    val sql =
+        """
+        SELECT $TIMELINE_COLUMNS, a.key IS NULL, $shown, j.key
+        FROM json_each(?2) j LEFT JOIN assets a ON a.id = j.value ORDER BY j.key
+        """
+    connection.prepare(sql).use { row ->
+        row.bind(sharedLibrary(connection), JsonArray(ids.map(::JsonPrimitive)).toString())
+        while (row.step()) {
+            if (row.getLong(8) == 1L) {
+                unknown += 1
+            } else if (row.getLong(9) == 1L) {
+                rows.add(row)
+                ranks += row.getLong(10).toInt()
+            }
+        }
+    }
+    return Found(rows.ranked(ranks.toIntArray()), unknown)
+}
+
+/** How many searches are remembered. */
+private const val RECENT = 20
+
+internal fun readRecentSearches(connection: SQLiteConnection): List<String> =
+    connection.query("SELECT text FROM searches ORDER BY id DESC") { it.getText(0) }
+
+/** Puts [text] first, once, and forgets the oldest. */
+internal fun rememberSearch(
+    connection: SQLiteConnection,
+    text: String,
+) {
+    forgetSearch(connection, text)
+    connection.run("INSERT INTO searches (text) VALUES (?)", text)
+    connection.execSQL("DELETE FROM searches WHERE id NOT IN (SELECT id FROM searches ORDER BY id DESC LIMIT $RECENT)")
+}
+
+internal fun forgetSearch(
+    connection: SQLiteConnection,
+    text: String,
+) = connection.run("DELETE FROM searches WHERE text = ?", text)

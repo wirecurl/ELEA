@@ -436,4 +436,44 @@ class LibraryTest {
             server.close()
             assertThrows(ApiException.Unreachable::class.java) { runBlocking { library.video(key, emptySet()) } }
         }
+
+    @Test
+    fun `a search asks the server and passes on why it does not search`() =
+        test { library ->
+            media = { answer("""{"assets":[{"id":"b","libraryId":"l"},{"id":"a"}],"total":7}""") }
+            val page = library.search(SearchQuery("dog"), 0, 2)
+            assertEquals(listOf("b", "a") to 7, page.ids to page.total)
+
+            for ((status, code) in listOf(
+                409 to "search_disabled",
+                409 to "search_not_ready",
+                503 to "search_unavailable",
+            )) {
+                media = { refusal(status, code) }
+                val refusal =
+                    assertThrows(ApiException.Refused::class.java) {
+                        runBlocking { library.search(SearchQuery("dog"), 0, 2) }
+                    }
+                assertEquals(code, refusal.code)
+            }
+            assertFalse(library.status.value.signedOut)
+            media = { refusal(401, "unauthenticated") }
+            assertThrows(ApiException::class.java) { runBlocking { library.search(SearchQuery("dog"), 0, 2) } }
+            assertTrue(library.status.value.signedOut)
+        }
+
+    @Test
+    fun `searches are remembered until the account is gone`() {
+        test { library ->
+            library.rememberSearch("dog")
+            library.rememberSearch("cat")
+            library.forgetSearch("dog")
+            assertEquals(listOf("cat"), library.recentSearches.first())
+        }
+        test { assertEquals(listOf("cat"), it.recentSearches.first()) }
+        test(id(9)) { assertEquals(emptyList<String>(), it.recentSearches.first()) }
+
+        runBlocking { Library.deleteAllBut(folder.root, cache, null) }
+        test { assertEquals(emptyList<String>(), it.recentSearches.first()) }
+    }
 }

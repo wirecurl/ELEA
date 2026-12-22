@@ -1,0 +1,141 @@
+package elea.store
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.time.LocalDate
+
+class SearchTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private lateinit var database: Database
+
+    @Before
+    fun open() {
+        database = Database(folder.root.resolve("library.sqlite"))
+    }
+
+    @After
+    fun close() = database.close()
+
+    private fun apply(vararg assets: String) =
+        Mirror(database).apply(parsed(page(libraries = listOf(library()), assets = assets.toList())), sync = 1)
+
+    private fun found(
+        vararg numbers: Int,
+        query: SearchQuery = SearchQuery("x"),
+    ) = database.scan { readFound(it, numbers.map(::id), query) }
+
+    private fun Found.ids(): List<String> {
+        val ids =
+            database.look { it.query("SELECT key, id FROM assets") { row -> row.getLong(0) to row.getText(1) } }.toMap()
+        return (0 until timeline.size).map { ids.getValue(timeline.key(it)) }
+    }
+
+    @Test
+    fun `results keep the order of the server, not that of time`() {
+        apply(
+            asset(1, taken = "2024-05-01T12:00:00"),
+            asset(2, taken = "2023-05-01T12:00:00"),
+            asset(3, taken = "2025-05-01T12:00:00"),
+        )
+        val found = found(2, 3, 1)
+        assertEquals(listOf(id(2), id(3), id(1)), found.ids())
+        assertTrue(found.timeline.isRanked)
+        assertEquals(emptyList<Month>(), found.timeline.months)
+        assertEquals(listOf(0L, -1L, -2L), (0..2).map(found.timeline::order))
+    }
+
+    @Test
+    fun `more than ten results keep their order as well`() {
+        val numbers = (30 downTo 1).toList()
+        apply(*numbers.map { asset(it) }.toTypedArray())
+        assertEquals(numbers.map(::id), found(*numbers.toIntArray()).ids())
+    }
+
+    @Test
+    fun `results the store does not have yet are counted, and take their place once they arrive`() {
+        apply(asset(1), asset(3))
+        val before = found(1, 2, 3)
+        assertEquals(listOf(id(1), id(3)), before.ids())
+        assertEquals(1, before.unknown)
+        assertEquals(listOf(0L, -2L), (0..1).map(before.timeline::order))
+
+        apply(asset(2))
+        val after = found(1, 2, 3)
+        assertEquals(listOf(id(1), id(2), id(3)), after.ids())
+        assertEquals(0, after.unknown)
+    }
+
+    @Test
+    fun `an id that is none is unknown, whatever it holds`() {
+        apply(asset(1))
+        val found = database.scan { readFound(it, listOf("\"]'; --", id(1)), SearchQuery("x")) }
+        assertEquals(listOf(id(1)), found.ids())
+        assertEquals(1, found.unknown)
+        assertEquals(0, found().timeline.size)
+    }
+
+    @Test
+    fun `what a change took out of the results is gone, not unknown`() {
+        apply(
+            asset(1, favourite = true),
+            asset(2),
+            asset(3, archived = true),
+            asset(4, favourite = true, archived = true),
+            asset(5, favourite = true, trashedAt = "2024-06-02T00:00:00Z"),
+        )
+
+        fun shown(query: SearchQuery) = found(1, 2, 3, 4, 5, query = query).also { assertEquals(0, it.unknown) }.ids()
+        assertEquals(listOf(id(1), id(2)), shown(SearchQuery("x")))
+        assertEquals(listOf(id(1)), shown(SearchQuery("x", favourites = true)))
+        assertEquals(listOf(id(3), id(4)), shown(SearchQuery("x", archived = true)))
+        assertEquals(listOf(id(4)), shown(SearchQuery("x", archived = true, favourites = true)))
+    }
+
+    @Test
+    fun `asks the server for no more than what is set`() {
+        assertEquals(
+            """{"text":"sunset","scope":"all","favourites":false,"archived":false,"offset":0,"limit":100}""",
+            SearchQuery("  sunset ").body(0, 100).toString(),
+        )
+        val query =
+            SearchQuery(
+                "Hund am Strand",
+                Scope.SHARED,
+                Kind.VIDEO,
+                favourites = true,
+                archived = true,
+                place = 7,
+                from = LocalDate.of(2024, 1, 5),
+                to = LocalDate.of(2024, 12, 31),
+            )
+        assertEquals(
+            """{"text":"Hund am Strand","scope":"shared","kind":"video","favourites":true,"archived":true,""" +
+                """"place":7,"from":"2024-01-05","to":"2024-12-31","offset":99,"limit":500}""",
+            query.body(99, 500).toString(),
+        )
+    }
+
+    @Test
+    fun `remembers each search once, the latest first, and not for ever`() {
+        fun recent() = database.look(::readRecentSearches)
+
+        fun remember(text: String) = database.write { rememberSearch(it, text) }
+        listOf("Hund", "Katze", "Übermut").forEach(::remember)
+        remember("hund")
+        assertEquals(listOf("hund", "Übermut", "Katze"), recent())
+
+        database.write { forgetSearch(it, "Übermut") }
+        database.write { forgetSearch(it, "never searched") }
+        assertEquals(listOf("hund", "Katze"), recent())
+
+        (1..25).forEach { remember("$it") }
+        assertEquals((25 downTo 6).map { "$it" }, recent())
+    }
+}

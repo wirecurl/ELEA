@@ -136,4 +136,10 @@ internal val MIGRATIONS =
         ALTER TABLE changes ADD COLUMN name TEXT;
         ALTER TABLE changes ADD COLUMN made_at INTEGER
         """,
+        """
+        CREATE TABLE searches (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            text TEXT NOT NULL UNIQUE COLLATE NOCASE
+        ) STRICT
+        """,
     )

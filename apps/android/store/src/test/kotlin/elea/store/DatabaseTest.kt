@@ -63,6 +63,18 @@ class DatabaseTest {
     }
 
     @Test
+    fun `every store that has shipped learns to remember searches`() {
+        for (had in 1..<MIGRATIONS.size) {
+            val old = folder.root.resolve("store-$had.sqlite")
+            Database(old, MIGRATIONS.take(had)).close()
+            Database(old).use { database ->
+                database.write { rememberSearch(it, "dog") }
+                assertEquals("from version $had", listOf("dog"), database.look(::readRecentSearches))
+            }
+        }
+    }
+
+    @Test
     fun `runs only the migrations it has not had`() {
         val first = "CREATE TABLE numbers (n INTEGER); INSERT INTO numbers VALUES (1)"
         Database(file, listOf(first)).close()
