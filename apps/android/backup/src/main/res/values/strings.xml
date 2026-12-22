@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_channel_progress">Backup progress</string>
+    <string name="backup_channel_stopped">Backup stopped</string>
+    <string name="backup_progress_title">Backing up photos and videos</string>
+    <string name="backup_progress_text">%1$d of %2$d</string>
+    <string name="backup_stopped_title">Backup stopped</string>
+    <string name="backup_stopped_signed_out">The server no longer accepts this phone. Sign in again to go on.</string>
+    <string name="backup_stopped_media">The app may no longer see your photos and videos. Allow it again to go on.</string>
+    <string name="backup_stopped_location">The app may no longer read where your photos were taken. Allow it again to go on.</string>
+    <string name="backup_stopped_local_network">The app may not connect to your local network, where your server is. Open the app to allow it.</string>
+</resources>

@@ -7,8 +7,10 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 class StringsTest {
-    private fun names(directory: String): Set<String> =
-        checkNotNull(File("src/main/res/$directory").listFiles()).flatMap(::names).toSet()
+    private fun names(
+        module: String,
+        directory: String,
+    ): Set<String> = checkNotNull(File("../$module/src/main/res/$directory").listFiles()).flatMap(::names).toSet()
 
     private fun names(file: File): List<String> {
         val root =
@@ -27,6 +29,8 @@ class StringsTest {
 
     @Test
     fun `every language has every text`() {
-        assertEquals(names("values"), names("values-de"))
+        for (module in listOf("app", "backup")) {
+            assertEquals(module, names(module, "values"), names(module, "values-de"))
+        }
     }
 }

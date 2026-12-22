@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_channel_progress">Fortschritt der Sicherung</string>
+    <string name="backup_channel_stopped">Sicherung angehalten</string>
+    <string name="backup_progress_title">Fotos und Videos werden gesichert</string>
+    <string name="backup_progress_text">%1$d von %2$d</string>
+    <string name="backup_stopped_title">Sicherung angehalten</string>
+    <string name="backup_stopped_signed_out">Der Server erkennt dieses Telefon nicht mehr an. Melde dich neu an, damit es weitergeht.</string>
+    <string name="backup_stopped_media">Die App darf deine Fotos und Videos nicht mehr sehen. Erlaube es wieder, damit es weitergeht.</string>
+    <string name="backup_stopped_location">Die App darf nicht mehr lesen, wo deine Fotos aufgenommen wurden. Erlaube es wieder, damit es weitergeht.</string>
+    <string name="backup_stopped_local_network">Die App darf sich nicht mit deinem lokalen Netzwerk verbinden, in dem dein Server steht. Öffne sie, um es zu erlauben.</string>
+</resources>
