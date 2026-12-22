@@ -357,9 +357,10 @@ Choices made when building stage 1, with the reason for each.
   holds too), so it runs only while no server does. The data directory may have no database or one without accounts
   and originals, as a fresh server leaves it; the originals come from the file backup. The snapshot is copied to a
   hidden temporary file, checked for integrity, refused when a newer server wrote it and migrated when an older one
-  did. Then every original it refers to is read and compared by size and SHA-256. What is missing or damaged is
-  listed and the copy deleted; only a complete restore replaces the database. `elea-server verify` runs the same
-  check on the live database, beside a running server.
+  did. Then every original it refers to is read and compared by size and SHA-256. What is missing or damaged is listed
+  and the copy deleted; only a complete restore replaces the database. A restored database is also checked against the
+  secret key: API keys of Immich sources it cannot open are listed as a warning, since an admin can enter them again.
+  `elea-server verify` runs both checks on the live database, beside a running server.
 - **Export:** `elea-server export --library <personal:username|shared> [--link] <target>` reads the database a page
   at a time beside a running server. Folders are `YYYY/MM` by local capture time, `undated` without one. Each file
   keeps its original name, made safe for every common file system (no path, control or reserved characters, no

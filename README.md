@@ -93,7 +93,7 @@ settings of the web app.
 ## Maintenance
 
 ```sh
-elea-server verify               # checks every original against its SHA-256; works beside a running server
+elea-server verify               # checks every original against its SHA-256 and the secret key; works beside a running server
 elea-server restore <snapshot>   # restores a snapshot into an empty data directory; the server must be stopped
 elea-server export --library personal:anna /mnt/export   # a readable copy in folders by year and month
 ```

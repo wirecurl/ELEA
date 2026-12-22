@@ -30,7 +30,8 @@ enum Command {
     InviteAdmin,
     /// Restore a snapshot into an empty data directory, once every original it refers to is there.
     Restore { snapshot: PathBuf },
-    /// Check that every original the database refers to is there with the right hash.
+    /// Check that every original the database refers to is there with the right hash, and that the secret key opens
+    /// the stored Immich API keys.
     Verify,
     /// Write a readable copy of a library, with hard links to the originals when `link` is set.
     Export { library: Library, target: PathBuf, link: bool },
@@ -121,12 +122,18 @@ async fn export(config: &Config, library: Library, target: &std::path::Path, lin
 }
 
 async fn restore(snapshot: PathBuf, config: Config) -> ExitCode {
-    let data_dir = config.data_dir;
+    let data_dir = config.data_dir.clone();
     let mut progress = progress_printer();
     let restored = tokio::task::spawn_blocking(move || elea_server::restore(&snapshot, &data_dir, &mut progress)).await;
     match restored {
         Ok(Ok(restored)) => {
             println!("restored; originals checked and complete: {}, {}", restored.originals, size(restored.bytes));
+            match open_store(&config).await {
+                Ok(store) => {
+                    secret_key_opens_all(&store, &config).await;
+                }
+                Err(error) => eprintln!("cannot check the Immich API keys: {error}"),
+            }
             ExitCode::SUCCESS
         }
         Ok(Err(RestoreError::Incomplete(damaged))) => {
@@ -151,27 +158,52 @@ async fn restore(snapshot: PathBuf, config: Config) -> ExitCode {
     }
 }
 
-/// Works beside a running server: it only reads the database and the originals.
+/// Works beside a running server: it only reads the database, the originals and the secret key.
 async fn verify(config: &Config) -> ExitCode {
-    let checked = match open_store(config).await {
-        Ok(store) => elea_server::verify(&store, &config.data_dir, progress_printer()).await.map_err(Into::into),
-        Err(error) => Err(error),
+    let store = match open_store(config).await {
+        Ok(store) => store,
+        Err(error) => {
+            eprintln!("cannot check the originals: {error}");
+            return ExitCode::FAILURE;
+        }
     };
-    match checked {
+    let originals_complete = match elea_server::verify(&store, &config.data_dir, progress_printer()).await {
         Ok(damaged) if damaged.is_empty() => {
             println!("every original is complete");
-            ExitCode::SUCCESS
+            true
         }
         Ok(damaged) => {
             for damaged in &damaged {
                 eprintln!("{damaged}");
             }
             eprintln!("missing or damaged originals: {}", damaged.len());
-            ExitCode::FAILURE
+            false
         }
         Err(error) => {
             eprintln!("cannot check the originals: {error}");
-            ExitCode::FAILURE
+            false
+        }
+    };
+    if secret_key_opens_all(&store, config).await && originals_complete { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+/// Prints the Immich sources whose API key the secret key cannot open; true when there are none.
+async fn secret_key_opens_all(store: &Store, config: &Config) -> bool {
+    match elea_server::check_secret_key(store, config.secret_key_file.clone()).await {
+        Ok(sealed) if sealed.is_empty() => true,
+        Ok(sealed) => {
+            for sealed in &sealed {
+                eprintln!("{sealed}");
+            }
+            eprintln!(
+                "the secret key {} does not open these API keys; restore it from the backup or enter the keys again",
+                config.secret_key_file.display()
+            );
+            false
+        }
+        Err(error) => {
+            eprintln!("cannot check the Immich API keys: {error}");
+            false
         }
     }
 }

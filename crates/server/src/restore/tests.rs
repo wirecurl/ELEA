@@ -8,10 +8,12 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use super::{RestoreError, Restored, restore, verify};
+use super::{RestoreError, Restored, check_secret_key, restore, verify};
 use crate::config::DATABASE_FILE;
+use crate::db;
+use crate::db::immich::NewSource;
 use crate::storage::{Problem, Sha256, Storage};
-use crate::store::Store;
+use crate::store::{self, Store};
 use crate::testing::{PASSWORD, TestApp, fixtures, request};
 
 /// A server with two of Anna's assets and a snapshot of it.
@@ -273,4 +275,53 @@ async fn verify_lists_what_is_missing_beside_a_running_server() {
     assert_eq!(incomplete.len(), 1);
     assert_eq!(incomplete[0].sha256, Sha256::of(&source.video_bytes));
     assert!(matches!(incomplete[0].problem, Problem::Missing));
+}
+
+/// Stores an Immich source of the first user, with its API key sealed under the server's secret key.
+async fn immich_source(app: &TestApp) -> Uuid {
+    let id = Uuid::now_v7();
+    let sealed =
+        app.state().secrets().seal(b"immich-api-key".to_vec(), id.as_bytes().to_vec()).await.expect("seal the key");
+    app.store()
+        .write(move |tx| {
+            let user = tx.query_row("SELECT id FROM users", [], |row| db::uuid(row, 0))?;
+            let source = NewSource {
+                id,
+                user,
+                base_url: "https://immich.example",
+                api_key: &sealed,
+                immich_user_id: "immich-user",
+                immich_user_name: "Anna",
+            };
+            db::immich::insert(tx, &source, 0)?;
+            Ok::<_, store::Error>(())
+        })
+        .await
+        .expect("insert the source");
+    id
+}
+
+#[tokio::test]
+async fn the_secret_key_check_lists_the_api_keys_it_cannot_open() {
+    let app = TestApp::new();
+    app.sign_up("anna", false).await;
+    let elsewhere = tempfile::tempdir().expect("directory");
+    let missing = elsewhere.path().join("missing.key");
+    assert!(check_secret_key(app.store(), missing.clone()).await.expect("check").is_empty(), "nothing sealed yet");
+
+    let source = immich_source(&app).await;
+    let key_file = app.state().config().secret_key_file.clone();
+    let other = elsewhere.path().join("other.key");
+    std::fs::write(&other, [7; 32]).expect("another key");
+    let short = elsewhere.path().join("short.key");
+    std::fs::write(&short, [7; 31]).expect("a short key");
+
+    assert!(check_secret_key(app.store(), key_file).await.expect("check").is_empty());
+    for (file, reason) in [(missing, "is missing"), (other, "cannot be opened"), (short, "does not hold 32 bytes")] {
+        let sealed = check_secret_key(app.store(), file).await.expect("check");
+        assert_eq!(sealed.len(), 1, "{reason}");
+        let message = sealed[0].to_string();
+        assert!(message.starts_with(&format!("Immich source {source}: ")), "{message}");
+        assert!(message.contains(reason), "{message}");
+    }
 }

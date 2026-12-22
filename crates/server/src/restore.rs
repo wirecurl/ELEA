@@ -3,6 +3,9 @@
 //! A restore copies the snapshot to a hidden temporary file in the data directory, checks and migrates the copy,
 //! and checks that every original it refers to is stored with the right size and SHA-256. Only then does the copy
 //! become the database; otherwise it is deleted and the data directory stays as it was.
+//!
+//! The secret key is checked apart from that: without it only the Immich API keys are lost, which an admin can enter
+//! again, so it does not stop a restore.
 
 use std::fmt;
 use std::fs::File;
@@ -10,10 +13,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
+use uuid::Uuid;
 
 use crate::config::DATABASE_FILE;
 use crate::db;
+use crate::immich::{self, KeyError};
 use crate::lock::{self, LockError};
+use crate::secrets::Secrets;
 use crate::storage::{Problem, Sha256, Storage};
 use crate::store::{self, Store};
 
@@ -89,6 +95,40 @@ pub async fn verify(
     tokio::task::spawn_blocking(move || check_originals(&storage, &blobs, &mut progress))
         .await
         .map_err(|_| store::Error::Panicked)
+}
+
+/// An Immich source whose stored API key cannot be opened with the secret key.
+#[derive(Debug)]
+pub struct SealedKey {
+    source: Uuid,
+    error: KeyError,
+}
+
+impl fmt::Display for SealedKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Immich source {}: {}", self.source, self.error)
+    }
+}
+
+/// The Immich sources whose API key the key in `secret_key_file` cannot open. Works beside a running server.
+pub async fn check_secret_key(store: &Store, secret_key_file: PathBuf) -> Result<Vec<SealedKey>, store::Error> {
+    let sources = store
+        .read(|conn| {
+            let mut sources = Vec::new();
+            for id in db::immich::ids(conn)? {
+                sources.extend(db::immich::get(conn, id)?);
+            }
+            Ok::<_, store::Error>(sources)
+        })
+        .await?;
+    let secrets = Secrets::new(secret_key_file);
+    let mut sealed = Vec::new();
+    for source in sources {
+        if let Err(error) = immich::stored_key(&secrets, &source).await {
+            sealed.push(SealedKey { source: source.id, error });
+        }
+    }
+    Ok(sealed)
 }
 
 /// What a restore found.
