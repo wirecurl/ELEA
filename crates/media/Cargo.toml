@@ -1,0 +1,17 @@
+[package]
+name = "elea-media"
+version = "0.1.0"
+description = "Metadata, thumbnails and video for Elea through exiftool, vips and ffmpeg"
+license = "GPL-3.0-only"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+jiff.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tzf-rs.workspace = true
+
+[lints]
+workspace = true
