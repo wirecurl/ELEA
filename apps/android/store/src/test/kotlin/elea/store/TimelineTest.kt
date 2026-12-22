@@ -80,6 +80,7 @@ class TimelineTest {
         val file = "ab".repeat(32)
         apply(asset(1, sha256 = file), asset(2, sha256 = file, library = SHARED), asset(3))
         assertEquals(listOf(id(3), id(2)), shown())
+        assertEquals(listOf(false, true), (0..1).map(timeline()::isShared))
 
         apply(asset(2, sha256 = file, library = SHARED, archived = true))
         assertEquals(listOf(id(3), id(1)), shown())

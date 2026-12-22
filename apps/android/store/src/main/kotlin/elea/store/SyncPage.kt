@@ -27,6 +27,9 @@ internal class SyncPage(
     val cursor: String,
     val hasMore: Boolean,
 ) {
+    val hasRows: Boolean
+        get() = listOf(users, libraries, stacks, assets, albums, albumAssets, tombstones).any { it.isNotEmpty() }
+
     @Serializable
     class User(
         val id: String,

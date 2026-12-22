@@ -303,8 +303,8 @@ public class Library private constructor(
                     withContext(Dispatchers.IO) { mirror.beginResync() }
                     continue
                 }
-            withContext(Dispatchers.IO) { mirror.apply(page, sync) }
-            revision.update { it + 1 }
+            // Most syncs bring nothing, and a large timeline is not read again for that.
+            if (withContext(Dispatchers.IO) { mirror.apply(page, sync) }) revision.update { it + 1 }
             if (!page.hasMore) return
         }
     }

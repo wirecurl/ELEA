@@ -60,6 +60,17 @@ class MirrorTest {
     }
 
     @Test
+    fun `tells whether anything shown may have changed`() {
+        assertTrue(apply(page(assets = listOf(asset(1)))))
+        assertFalse(apply(page(cursor = "7")))
+        assertEquals("7", mirror.cursor())
+        assertTrue(apply(page(tombstones = listOf(gone("asset", id(1))))))
+        mirror.beginResync()
+        assertTrue(apply(page(libraries = emptyList())))
+        assertFalse(apply(page()))
+    }
+
+    @Test
     fun `tombstones go before rows, so an asset that came back stays`() {
         apply(page(assets = listOf(asset(1))))
         apply(page(assets = listOf(asset(1)), tombstones = listOf(gone("asset", id(1)))))

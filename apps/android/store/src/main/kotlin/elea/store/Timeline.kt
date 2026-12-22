@@ -30,12 +30,15 @@ public data class Month(
  * Everything a timeline draws of its assets, the newest first, as the store held it at one moment. Packed in arrays,
  * since a library has a hundred thousand of them and more.
  */
-public class Timeline internal constructor(
+public class Timeline(
     private val keys: LongArray,
     private val takenAt: LongArray,
     private val ratios: FloatArray,
+    /** [VIDEO], [FAVOURITE] and [SHARED], added up. */
     private val flags: ByteArray,
+    /** Milliseconds; less than none where unknown. */
     private val durations: IntArray,
+    /** One after the other, each up to its place in [thumbhashEnds]. */
     private val thumbhashes: ByteArray,
     private val thumbhashEnds: IntArray,
     public val months: List<Month>,
@@ -57,6 +60,9 @@ public class Timeline internal constructor(
 
     public fun isFavourite(index: Int): Boolean = flags[index].toInt() and FAVOURITE != 0
 
+    /** Whether it is in the shared library, where every member sees it. */
+    public fun isShared(index: Int): Boolean = flags[index].toInt() and SHARED != 0
+
     /** How long a video plays, when the server knows. */
     public fun durationMs(index: Int): Int? = durations[index].takeIf { it >= 0 }
 
@@ -73,9 +79,10 @@ public class Timeline internal constructor(
         return versionOf(thumbhashes, start, thumbhashEnds[index])
     }
 
-    internal companion object {
-        const val VIDEO = 1
-        const val FAVOURITE = 2
+    public companion object {
+        public const val VIDEO: Int = 1
+        public const val FAVOURITE: Int = 2
+        public const val SHARED: Int = 4
     }
 }
 
@@ -108,7 +115,8 @@ internal fun readTimeline(
     val dedupes = view.once && shared != null
     val sql =
         """
-        SELECT a.key, a.taken_at, a.width, a.height, a.is_video * ${Timeline.VIDEO} + a.favourite * ${Timeline.FAVOURITE},
+        SELECT a.key, a.taken_at, a.width, a.height,
+            a.is_video * ${Timeline.VIDEO} + a.favourite * ${Timeline.FAVOURITE} + (a.library_id IS ?1) * ${Timeline.SHARED},
             ifnull(a.duration_ms, -1), a.thumbhash, ifnull(a.place_id, -1)
         FROM assets a WHERE ${view.shown} ${if (dedupes) once else ""}
         ORDER BY a.taken_at DESC, a.id DESC
@@ -116,7 +124,7 @@ internal fun readTimeline(
     val capacity = connection.query("SELECT count(*) FROM assets") { it.getLong(0).toInt() }.single()
     val rows = TimelineRows(capacity)
     connection.prepare(sql).use { row ->
-        if (dedupes) row.bind(shared)
+        row.bind(shared)
         while (row.step()) {
             val width = row.getLong(2)
             val height = row.getLong(3)

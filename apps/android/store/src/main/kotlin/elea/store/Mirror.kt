@@ -24,20 +24,21 @@ internal class Mirror(
     /**
      * Applies a page of sync number [sync] in one transaction: what disappeared, then its rows with the queued changes
      * on top, then its cursor. After the last page, changes the server had when the sync began are no longer needed.
+     * Says whether any of that may have changed what is shown.
      */
     fun apply(
         page: SyncPage,
         sync: Long,
-    ) = database.write { connection ->
-        val generation = connection.query("SELECT generation FROM sync_state") { it.getLong(0) }.single()
-        page.tombstones.forEach { bury(connection, it) }
-        Rows(connection, generation).use { it.put(page) }
-        connection.run("UPDATE sync_state SET cursor = ?", page.cursor)
-        if (!page.hasMore) {
-            finish(connection)
-            forgetSent(connection, sync)
+    ): Boolean =
+        database.write { connection ->
+            val generation = connection.query("SELECT generation FROM sync_state") { it.getLong(0) }.single()
+            page.tombstones.forEach { bury(connection, it) }
+            Rows(connection, generation).use { it.put(page) }
+            connection.run("UPDATE sync_state SET cursor = ?", page.cursor)
+            val removed = !page.hasMore && finish(connection)
+            val settled = !page.hasMore && forgetSent(connection, sync)
+            page.hasRows || removed || settled
         }
-    }
 
     private fun bury(
         connection: SQLiteConnection,
@@ -79,8 +80,8 @@ internal class Mirror(
         }
     }
 
-    /** After the last page, a resync removes what its pages did not bring. */
-    private fun finish(connection: SQLiteConnection) {
+    /** After the last page, a resync removes what its pages did not bring; says whether there was one. */
+    private fun finish(connection: SQLiteConnection): Boolean {
         val resyncing = connection.query("SELECT resyncing FROM sync_state") { it.getLong(0) }.single() == 1L
         if (resyncing) {
             listOf("users", "libraries", "stacks", "assets", "albums", "album_assets").forEach {
@@ -88,6 +89,7 @@ internal class Mirror(
             }
         }
         connection.execSQL("UPDATE sync_state SET resyncing = 0, complete = 1")
+        return resyncing
     }
 }
 

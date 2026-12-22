@@ -176,11 +176,15 @@ private fun drop(
     apply(connection, assets)
 }
 
-/** Drops the changes that sync number [sync] has brought. */
+/** Drops the changes that sync number [sync] has brought; says whether there were any. */
 internal fun forgetSent(
     connection: SQLiteConnection,
     sync: Long,
-) = drop(connection, connection.query("SELECT id FROM changes WHERE sent_before_sync <= ?", sync) { it.getLong(0) })
+): Boolean {
+    val brought = connection.query("SELECT id FROM changes WHERE sent_before_sync <= ?", sync) { it.getLong(0) }
+    drop(connection, brought)
+    return brought.isNotEmpty()
+}
 
 private fun apply(
     connection: SQLiteConnection,
