@@ -10,6 +10,7 @@ import type {
   ImmichSourceUpdate,
   InvitationAccept,
   InvitationCreate,
+  LeaveKeep,
   PasswordChange,
   SessionCreate,
   SettingsUpdate,
@@ -115,6 +116,35 @@ export const librariesQuery = queryOptions({
   queryKey: ['libraries'],
   queryFn: ({ signal }) => request('get', '/api/libraries', { signal }),
 })
+
+/** Every enabled user by name, to choose whom to invite into the shared library. */
+export const userNamesQuery = queryOptions({
+  queryKey: ['users'],
+  queryFn: ({ signal }) => request('get', '/api/users', { signal }),
+})
+
+/** Invitations the user received and, for members, those pending for the shared library. */
+export const libraryInvitationsQuery = queryOptions({
+  queryKey: ['libraries', 'invitations'],
+  queryFn: ({ signal }) => request('get', '/api/libraries/shared/invitations', { signal }),
+})
+
+export const createSharedLibrary = (name: string) => request('post', '/api/libraries/shared', { body: { name } })
+
+export const renameSharedLibrary = (name: string) => request('patch', '/api/libraries/shared', { body: { name } })
+
+export const inviteToSharedLibrary = (userId: string) =>
+  request('post', '/api/libraries/shared/invitations', { body: { userId } })
+
+export const acceptLibraryInvitation = (id: string) =>
+  request('post', '/api/libraries/shared/invitations/{id}/accept', { params: { id } })
+
+export const declineLibraryInvitation = (id: string) =>
+  request('post', '/api/libraries/shared/invitations/{id}/decline', { params: { id } })
+
+/** The last member to leave takes every asset along, and the shared library is gone. */
+export const leaveSharedLibrary = (keep: LeaveKeep) =>
+  request('post', '/api/libraries/shared/leave', { body: { keep } })
 
 export const timelineBucketsQuery = (view: TimelineView, scope: TimelineScope) =>
   queryOptions({

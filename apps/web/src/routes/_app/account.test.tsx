@@ -5,6 +5,7 @@ import { formatDate, formatDateTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
 import { me, renderApp } from '@/test/app'
+import { personal } from '@/test/timeline'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -22,10 +23,20 @@ const laptop = { ...phone, id: '01890a5d-ac96-774b-bcce-b302099a8102', name: 'Wo
 
 type User = ReturnType<typeof renderApp>['user']
 
+// The first visit loads the account's code, which takes over a second while the whole check runs at once.
+const accountShown = () => screen.findByRole('heading', { level: 1, name: m.nav_account() }, { timeout: 5000 })
+
+const outside = {
+  'GET /api/me': () => json(200, me),
+  'GET /api/libraries': () => json(200, [personal]),
+  'GET /api/libraries/shared/invitations': () => json(200, []),
+  'GET /api/devices': () => json(200, []),
+}
+
 async function openAccount(handlers: Parameters<typeof mockApi>[0] = {}) {
-  const calls = mockApi({ 'GET /api/me': () => json(200, me), 'GET /api/devices': () => json(200, []), ...handlers })
+  const calls = mockApi({ ...outside, ...handlers })
   const rendered = renderApp('/account')
-  await screen.findByRole('heading', { level: 1, name: m.nav_account() })
+  await accountShown()
   return { calls, ...rendered }
 }
 
@@ -41,12 +52,12 @@ const passwords = {
 
 describe('account', () => {
   it('opens from the user menu', async () => {
-    mockApi({ 'GET /api/me': () => json(200, me), 'GET /api/devices': () => json(200, []) })
+    mockApi({ ...outside, 'GET /api/timeline/buckets?scope=all': () => json(200, []) })
     const { router, user } = renderApp('/')
     await user.click(await screen.findByRole('button', { name: m.user_menu_label() }))
     await user.click(await screen.findByRole('menuitem', { name: m.nav_account() }))
 
-    expect(await screen.findByRole('heading', { level: 1, name: m.nav_account() })).toBeTruthy()
+    expect(await accountShown()).toBeTruthy()
     expect(router.state.location.pathname).toBe('/account')
   })
 })

@@ -5,6 +5,7 @@ import { formatDateTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
 import { me, renderApp } from '@/test/app'
+import { personal } from '@/test/timeline'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -29,6 +30,8 @@ type Handlers = Parameters<typeof mockApi>[0]
 async function openUsers(handlers: Handlers = {}) {
   const calls = mockApi({
     'GET /api/me': () => json(200, admin),
+    'GET /api/libraries': () => json(200, [personal]),
+    'GET /api/libraries/shared/invitations': () => json(200, []),
     'GET /api/admin/users': () => json(200, [self, ben, cleo]),
     'GET /api/admin/invitations': () => json(200, []),
     ...handlers,
@@ -154,6 +157,8 @@ describe('accounts', () => {
     let fail = true
     mockApi({
       'GET /api/me': () => json(200, admin),
+      'GET /api/libraries': () => json(200, [personal]),
+      'GET /api/libraries/shared/invitations': () => json(200, []),
       'GET /api/admin/users': () => (fail ? new Response('<html></html>', { status: 200 }) : json(200, [self, ben])),
       'GET /api/admin/invitations': () => json(200, []),
     })

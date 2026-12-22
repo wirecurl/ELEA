@@ -25,6 +25,7 @@ function timelineApi(overrides: Record<string, () => Response> = {}) {
   return mockApi({
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
+    'GET /api/libraries/shared/invitations': () => json(200, []),
     'GET /api/timeline/buckets?scope=all': () =>
       json(200, [
         { month: '2024-06', count: 3 },
@@ -161,6 +162,7 @@ describe('timeline', () => {
     const calls = mockApi({
       'GET /api/me': () => json(200, me),
       'GET /api/libraries': () => json(200, [personal]),
+      'GET /api/libraries/shared/invitations': () => json(200, []),
       'GET /api/timeline/buckets?scope=all&view=archive': () => json(200, [{ month: '2024-05', count: 2 }]),
       'GET /api/timeline?scope=all&month=2024-05&view=archive': () => json(200, restored ? may.slice(1) : may),
       'POST /api/commands': (call) => {

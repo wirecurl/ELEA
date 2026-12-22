@@ -4,6 +4,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { DevicesSection } from '@/components/account/devices-section'
 import { PasswordSection } from '@/components/account/password-section'
 import { SectionPage } from '@/components/section'
+import { SharedLibrarySection } from '@/components/shared-library/shared-library-section'
 import { meQuery } from '@/lib/api/endpoints'
 import { m } from '@/paraglide/messages'
 
@@ -16,6 +17,7 @@ function Account() {
   const { data: me } = useSuspenseQuery(meQuery)
   return (
     <SectionPage>
+      <SharedLibrarySection />
       <PasswordSection username={me.username} />
       <DevicesSection />
     </SectionPage>

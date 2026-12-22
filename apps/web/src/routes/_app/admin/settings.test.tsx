@@ -5,6 +5,7 @@ import { formatBytes, formatDateTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, json, mockApi } from '@/test/api'
 import { me, renderApp } from '@/test/app'
+import { personal } from '@/test/timeline'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -19,6 +20,8 @@ type Handlers = Parameters<typeof mockApi>[0]
 async function openSettings(patch?: (call: ApiCall) => Response | Promise<Response>, handlers: Handlers = {}) {
   const calls = mockApi({
     'GET /api/me': () => json(200, admin),
+    'GET /api/libraries': () => json(200, [personal]),
+    'GET /api/libraries/shared/invitations': () => json(200, []),
     'GET /api/admin/settings': () => json(200, saved),
     'GET /api/admin/snapshots': () => json(200, []),
     'GET /api/admin/integrity': () => json(200, intact),
@@ -104,6 +107,8 @@ describe('settings', () => {
     let fail = true
     mockApi({
       'GET /api/me': () => json(200, admin),
+      'GET /api/libraries': () => json(200, [personal]),
+      'GET /api/libraries/shared/invitations': () => json(200, []),
       'GET /api/admin/settings': () => (fail ? new Response('<html></html>', { status: 200 }) : json(200, saved)),
       'GET /api/admin/snapshots': () => json(200, []),
       'GET /api/admin/integrity': () => json(200, intact),

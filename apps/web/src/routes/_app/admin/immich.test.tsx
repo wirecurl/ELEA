@@ -6,6 +6,7 @@ import { formatDateTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
 import { me, renderApp } from '@/test/app'
+import { personal } from '@/test/timeline'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -54,6 +55,8 @@ type Handlers = Parameters<typeof mockApi>[0]
 async function openImmich(handlers: Handlers = {}) {
   const calls = mockApi({
     'GET /api/me': () => json(200, admin),
+    'GET /api/libraries': () => json(200, [personal]),
+    'GET /api/libraries/shared/invitations': () => json(200, []),
     'GET /api/admin/users': () => json(200, [self, ben, cleo, dora]),
     'GET /api/admin/immich-sources': () => json(200, [annas, neverRun]),
     ...handlers,
@@ -114,6 +117,8 @@ describe('Immich sources', () => {
   it('is reached from the administration in the sidebar', async () => {
     mockApi({
       'GET /api/me': () => json(200, admin),
+      'GET /api/libraries': () => json(200, [personal]),
+      'GET /api/libraries/shared/invitations': () => json(200, []),
       'GET /api/admin/users': () => json(200, [self]),
       'GET /api/admin/invitations': () => json(200, []),
       'GET /api/admin/immich-sources': () => json(200, []),

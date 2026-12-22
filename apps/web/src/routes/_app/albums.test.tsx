@@ -42,6 +42,7 @@ function albumsApi(overrides: Record<string, Parameters<typeof mockApi>[0][strin
   return mockApi({
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
+    'GET /api/libraries/shared/invitations': () => json(200, []),
     'GET /api/albums': () => json(200, [summer, empty]),
     [`GET /api/albums/${summer.id}/assets?offset=0&limit=200`]: () =>
       json(200, { assets: entries.map((asset) => summary(asset)), hasMore: false }),
