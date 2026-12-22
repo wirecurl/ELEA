@@ -185,7 +185,7 @@ positives first: bursts, brackets, near-identical shots and edits must never be 
   be deleted and rebuilt at any time and is left out of backups.
 - **Database:** SQLite in WAL mode. One process, one household and a single writer make a database
   server unnecessary, a backup is one consistent file, and the desktop store already uses it.
-  Vector search for faces and CLIP fits as well: a brute-force scan of 500,000 embeddings takes well
+  Vector search for faces and smart search fits as well: a brute-force scan of 500,000 embeddings takes well
   under a second.
 - **Integrity:** a scrub job rehashes originals in the background and reports any mismatch or
   missing file. The Integrity page of administration lists what it found, with each checksum, or says that all
@@ -530,6 +530,33 @@ Choices made when building stage 1, with the reason for each.
   four at a time at most, and keeps it in the derived directory for a week, the policy's minimum, before asking again
   with `If-Modified-Since`; while OpenStreetMap cannot be reached, a stale copy is served. The cache holds at most 256
   MiB and forgets the least recently shown tiles first. The tile server is one constant, not configuration.
+- **Smart search model:** SigLIP 2 ViT-B/16 at 224 px (Apache-2.0), whose text tower reads German as well as
+  English, so a query needs no translation. `scripts/siglip2-model.py` exports both towers from pinned weights to
+  ONNX and quantises them to int8, except the MLP output projections, which int8 breaks (cosine 0.85 against f32);
+  the rest keeps a mean cosine above 0.99. The files, 590 MB, are release assets of the project, not part of the
+  image: the server downloads them on first use from one fixed address (`ELEA_MODELS_URL` for a mirror), checks size
+  and SHA-256 before it moves them into `<derived>/models`, and `elea-ml` checks the hash again before every load.
+  `elea-server import-models` takes them from a directory instead. A file found damaged is downloaded again.
+- **`elea-ml`** runs the model on ONNX Runtime, loaded at run time from `ORT_DYLIB_PATH` and pinned by SHA-256 in
+  `scripts/onnxruntime.sh`, as a child process of the server, so its memory comes back and a crash leaves the server
+  running. Calls and answers are JSON frames with a 32-bit length prefix over standard input and output. A process
+  that stops, times out or answers something unreadable is killed and its open calls fail; the next call starts a
+  new one after a pause that doubles from 0.5 s up to 5 minutes, and the admin page shows the last crash. The image
+  tower is loaded while indexing and unloaded after a minute without work, the text tower on the first search and
+  after five minutes; the process ends after ten. It takes about 350 MB while indexing, 1 GB with both towers.
+- **Search index:** a job embeds the 512 px thumbnails of assets without an embedding of the current model, the
+  newest first, 32 a run. The embeddings are stored as f16 in a table of their own, one row per asset; a row of
+  another model counts as missing, so a new model indexes everything again. The server keeps an int8 copy with a
+  scale per vector in memory (0.8 KB per asset, about 390 MB for 500,000) and takes in changes by sequence number. A
+  search scans the copy of the libraries the user may see, with the filters applied, rescores the closest 1,000 from
+  the f16 rows, drops those below a cosine of 0.05 and shows a stack by its best asset. 200,000 vectors scan in
+  27 ms, and a search takes 1–2 ms once its text is embedded; the last 64 texts keep their embedding for paging.
+- **Search API:** `POST /api/search` takes the text (1 to 300 characters), a scope and the timeline's filters
+  (photos or videos, favourites, archive, place, first and last day) and pages the results; it answers
+  `search_disabled` while an admin has turned smart search off, which also stops downloads and indexing,
+  `search_not_ready` until the model is in place and `search_unavailable` when it cannot run. Album links never
+  reach it. The web app searches from the header (`/` or Ctrl+K) and shows the results in the grid and viewer with
+  each filter as a removable chip; the desktop app sends its search to the server when signed in to one.
 - **Timeline:** months by local capture date, an asset without one by when it arrived. It leaves out the trash,
   the archive and assets still missing their primary resource. A stack shows as its key photo, or its earliest shown
   asset when the key is left out. In the combined view a personal asset is left out while the shared library shows
@@ -655,6 +682,8 @@ Choices made when building stage 1, with the reason for each.
 |---|---|
 | `crates/protocol` | `elea-protocol`: API and sync types shared by the server and the Rust clients |
 | `crates/server` | `elea-server`: HTTP, store, storage, uploads, sync, jobs, Immich import |
+| `crates/ml` | `elea-ml`: runs the search model on ONNX Runtime in a process beside the server |
+| `crates/ml-protocol` | `elea-ml-protocol`: the messages between the server and `elea-ml` |
 | `crates/media` | `elea-media`: metadata, thumbnails and video through the media tools |
 | `crates/immich` | `elea-immich`: read-only Immich API client |
 | `crates/library` | `elea-library`: the desktop app's local library (store, sync, media cache, changes, search) |
@@ -662,8 +691,8 @@ Choices made when building stage 1, with the reason for each.
 | `apps/web` | Web app |
 | `apps/linux` | Desktop app: Qt Quick and C++ on `crates/library` |
 
-`crates/server` is AGPL-3.0. The other crates stay GPL-3.0 like the clients, so linking them does
-not put the clients under the AGPL.
+`crates/server`, and `crates/ml` and `crates/ml-protocol`, which only the server runs, are AGPL-3.0. The other
+crates stay GPL-3.0 like the clients, so linking them does not put the clients under the AGPL.
 
 ## Stages
 
@@ -676,11 +705,12 @@ not put the clients under the AGPL.
 3. **Mobile apps:** iOS and Android, gallery and background upload. On Android, uploads stay prompt for a rarely
    opened app through unrestricted battery use or a user-visible transfer (see Clients). From here on Immich is no
    longer needed for backups.
-4. **Search and faces:** CLIP and face recognition through ONNX Runtime, memories. Places from an offline
-   geocoding dataset are done.
+4. **Search and faces:** smart search with SigLIP 2 through ONNX Runtime, and places from an offline geocoding
+   dataset, are done. Face recognition and memories follow; faces stay off unless an admin turns them on.
 5. **Editing:** non-destructive adjustments and looks from LUTs and Lightroom presets (see Editing).
 
 ## Open questions
 
-- **Model licences.** The face models Immich uses are licensed for non-commercial research only;
-  the choice of models is made in stage 4.
+- **Face models.** The InsightFace models Immich uses (`buffalo_l`) are licensed for non-commercial research only.
+  They are the choice for their accuracy, but only after an admin turns faces on and accepts that licence, and they
+  are downloaded from their own source, not published by this project.

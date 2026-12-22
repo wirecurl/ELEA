@@ -9,6 +9,8 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 
 - `crates/protocol`: the API types shared by the server and Rust clients, and the generated `openapi.json`
 - `crates/server`: the server and its HTTP API
+- `crates/ml`: `elea-ml`, which runs the search model on ONNX Runtime in a process of its own beside the server
+- `crates/ml-protocol`: the messages between the server and `elea-ml`
 - `crates/media`: metadata, thumbnails and video through exiftool, vips and ffmpeg
 - `crates/immich`: the Immich API client with its read-only guard, for the import and the desktop app
 - `crates/library`: the desktop app's local library: store, sync, media cache, changes and search
@@ -34,15 +36,22 @@ mise run check        # format, lint, types, tests, translations, build
 mise run openapi      # regenerate openapi.json and the web app's API types after changing the API
 mise run test:immich  # Immich client, desktop library and import against a throwaway Immich in Docker
 mise run test:desktop # tests of the desktop app and its library
+mise run test:ml      # the real search model on your photos, with measurements (see below)
 ```
 
 `scripts/test-immich.sh up` starts a throwaway Immich to try the desktop app against.
 
+`mise run ml:runtime` puts ONNX Runtime, which `elea-ml` loads, into `.cache/onnxruntime`; the check runs it, and a
+server started without it cannot search. The tests use a tiny model checked into `crates/ml/testdata`, built by
+`scripts/ml-test-model.py`. `mise run test:ml` runs the real model: build
+its files into `.cache/siglip2/out` with `scripts/siglip2-model.py` (its docstring says how) and put photos into
+`.cache/test-photos`, each named after what it shows, such as `dogbeach-1.jpg`.
+
 ## Running with Docker
 
-The image holds the server, the web app and the media tools, for `linux/amd64` and `linux/arm64`. Build it with
-`mise run docker:build` (this machine's platform, tagged `elea:dev`) or `mise run docker:build-all` (both; the
-foreign platform's runtime stage needs QEMU registered with binfmt_misc).
+The image holds the server, `elea-ml` with ONNX Runtime, the web app and the media tools, for `linux/amd64` and
+`linux/arm64`. Build it with `mise run docker:build` (this machine's platform, tagged `elea:dev`) or
+`mise run docker:build-all` (both; the foreign platform's runtime stages need QEMU registered with binfmt_misc).
 
 ```yaml
 # compose.yml
@@ -65,7 +74,8 @@ volumes:
 ```
 
 - `/data` holds the originals, the database and its snapshots: back it up as described in
-  [docs/backup.md](docs/backup.md). `/derived` holds thumbnails, transcodes and map tiles and can be deleted.
+  [docs/backup.md](docs/backup.md). `/derived` holds thumbnails, transcodes, map tiles and the search model and can
+  be deleted.
 - The server runs as UID and GID 10001. A host directory mounted instead of a volume must be writable for it.
 - Elea is made to run in 4 GB of memory; `mem_limit` (or `docker run --memory 4g`) holds it to that.
 - The port is published on localhost only; put TLS in front, with a reverse proxy or Tailscale.
@@ -86,6 +96,7 @@ The server reads its configuration from the environment and refuses to start whe
 | `ELEA_SECRET_KEY_FILE` | `<ELEA_DATA_DIR>/secret.key` | The key that encrypts stored secrets such as Immich API keys and OIDC client secrets, created with mode `0600` when the first secret is stored. Without it they cannot be read. Kept outside the data directory, a copy of the data alone reveals no secret; back the key up separately then. |
 | `ELEA_MAX_UPLOAD_BYTES` | `53687091200` (50 GiB) | The largest file an upload may carry, in bytes. |
 | `ELEA_NIGHTLY_AT` | `03:00` | When the nightly jobs (database snapshot, scrub of the originals, Immich imports) run, as `HH:MM` in the server's time zone. |
+| `ELEA_MODELS_URL` | the project's release | The directory smart search downloads its model files from, an `http` or `https` address ending in `/`, such as a mirror on the local network. The files are checked by SHA-256 wherever they come from. |
 | `ELEA_TRUSTED_PROXIES` | unset | The reverse proxies in front of the server, as comma-separated addresses and networks, e.g. `127.0.0.1, ::1` or `10.0.0.0/8`. Only for a request from one of them is the client's address taken from `X-Forwarded-For`; see [Behind a reverse proxy](#behind-a-reverse-proxy). |
 | `TZ` | system | The server's time zone, e.g. `Europe/Berlin`; without it the system's, in the Docker image UTC. An unknown zone is logged as a warning and UTC is used. |
 
@@ -144,6 +155,28 @@ their password, one of their passkeys, or by signing in again at a provider thei
 The desktop app signs in with a password, or through the browser with any way the person has: it opens a page of
 the web app, where they sign in, confirm it is them and allow the app.
 
+## Smart search
+
+Smart search finds photos by what they show, from a text in any language. It is on unless an admin turns it off on
+the Smart search page of administration. Its model, SigLIP 2 (about 590 MB), is not in the image: on first use the
+server downloads it into `<ELEA_DERIVED_DIR>/models`, checks each file's SHA-256, and then indexes every photo's
+thumbnail in the background. The admin page shows how far both have come.
+
+A server without internet takes the files from a directory instead; get them from the release
+`models-siglip2-b16-v1` of this project elsewhere and copy them over:
+
+```sh
+elea-server import-models /media/usb                          # beside the binary
+docker exec <container> elea-server import-models /import     # in the Docker image, with the directory mounted
+```
+
+A running server takes the files at its next start, or when an admin chooses "Download the model" on the Smart
+search page, which finds them in place.
+
+The model runs in `elea-ml`, a process of its own, so a crash does not take the server along. It takes about 350 MB of
+memory while indexing and about 1 GB with the text tower for searching loaded as well. The image tower is unloaded
+after a minute without work, the text tower after five, and the process ends after ten.
+
 ## Maintenance
 
 ```sh
@@ -166,6 +199,8 @@ available under the [ODbL](https://www.openstreetmap.org/copyright).
 
 The server (`crates/server`) is licensed under the GNU AGPL 3.0, everything else under the GNU GPL 3.0. The texts
 are in [LICENSES](LICENSES).
+
+Third-party material and its licences are listed in [NOTICE](NOTICE).
 
 The places the server names photos after come from [GeoNames](https://www.geonames.org), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). `crates/server/data/places.bin` holds its populated places

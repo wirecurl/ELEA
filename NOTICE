@@ -1,0 +1,26 @@
+Elea
+The server (crates/server) is licensed under the GNU AGPL 3.0, everything else under the GNU GPL 3.0; the texts are
+in LICENSES. It uses the following third-party material.
+
+Smart search model
+------------------
+The files siglip2-b16-224-visual-int8.onnx, siglip2-b16-224-textual-int8.onnx and siglip2-tokenizer.json are not part
+of this repository. They are published in the release models-siglip2-b16-v1 of this project, from where the server
+downloads them.
+
+They are derived from SigLIP 2 ViT-B/16 at 224 px by Google, as published at
+https://huggingface.co/timm/ViT-B-16-SigLIP2, revision eee10eff6dd8cabae2d7f379d4e8cfcd352030aa, under the
+Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0), and are distributed under that licence.
+
+Changed by scripts/siglip2-model.py: the image and text towers were exported to ONNX, and their weights quantised to
+int8 except for the output projections of the MLP blocks. The tokenizer is unchanged.
+
+ONNX Runtime
+------------
+The Docker image holds ONNX Runtime by Microsoft (https://github.com/microsoft/onnxruntime), MIT licence. Its
+licence and third-party notices are beside it in /usr/local/lib/onnxruntime.
+
+Places
+------
+crates/server/data/places.bin is made from GeoNames (https://www.geonames.org), licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). How it was made is in the README.
