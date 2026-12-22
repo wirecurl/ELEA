@@ -1,0 +1,109 @@
+package elea.android.ui.components
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import elea.android.R
+
+/** Rows and forms stay this narrow on a tablet, where wider ones are hard to read across. */
+private val ReadableWidth = 640.dp
+
+private val GroupShape = RoundedCornerShape(24.dp)
+private val RowShape = RoundedCornerShape(6.dp)
+
+/** Centres what does not use the width of a tablet. */
+@Composable
+fun Readable(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(modifier.fillMaxWidth(), Alignment.TopCenter) {
+        Box(Modifier.widthIn(max = ReadableWidth)) { content() }
+    }
+}
+
+/** Rows that belong together, one card cut into pieces, under a quiet [label]. */
+@Composable
+fun RowGroup(
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    rows: @Composable () -> Unit,
+) {
+    Readable(modifier) {
+        Column(Modifier.padding(horizontal = 12.dp)) {
+            label?.let {
+                Text(
+                    it,
+                    Modifier.padding(start = 16.dp, top = 24.dp, end = 16.dp, bottom = 10.dp).semantics { heading() },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+            Column(Modifier.clip(GroupShape), Arrangement.spacedBy(2.dp)) { rows() }
+        }
+    }
+}
+
+/** A row of a [RowGroup]. With [onClick] it is a button, and with [leadsOn] it shows that it opens something. */
+@Composable
+fun GroupRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    @DrawableRes icon: Int? = null,
+    summary: String? = null,
+    color: Color = LocalContentColor.current,
+    leading: (@Composable () -> Unit)? = null,
+    leadsOn: Boolean = true,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RowShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .semantics(mergeDescendants = true) {}
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        Arrangement.spacedBy(16.dp),
+        Alignment.CenterVertically,
+    ) {
+        leading?.invoke()
+        icon?.let { EleaIcon(it, null, tint = color) }
+        Column(Modifier.weight(1f)) {
+            Text(title, color = color, style = MaterialTheme.typography.titleMedium)
+            summary?.let {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+        if (onClick != null && leadsOn) {
+            val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+            EleaIcon(R.drawable.lucide_chevron_right, null, size = 18.dp, tint = quiet)
+        }
+    }
+}
