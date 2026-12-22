@@ -19,9 +19,9 @@ originals, so they need no backup.
 
 ## Snapshots
 
-Turn on *Nightly database snapshots* in the admin settings. The server then writes a snapshot every night at
-`ELEA_NIGHTLY_AT` (03:00 by default, in the server's time zone) with SQLite's online backup, which does not interrupt
-the server. Admins can list snapshots and make one right away with `GET` and `POST /api/admin/snapshots`.
+Turn on *Nightly database snapshots* on the Backups page of administration. The server then writes a snapshot every
+night at `ELEA_NIGHTLY_AT` (03:00 by default, in the server's time zone) with SQLite's online backup, which does not
+interrupt the server. Admins can list snapshots and make one right away with `GET` and `POST /api/admin/snapshots`.
 
 Run the file backup after the snapshot and within a day of it, for example an hour later. A snapshot only refers to
 originals that existed when it was written, and an original that is deleted for good stays on disk for a day after

@@ -125,7 +125,8 @@ settings of the web app.
 ## Sign-in with an OIDC provider
 
 People can sign in with an account at an OpenID Connect provider such as Authentik or Pocket ID. It needs
-`ELEA_PUBLIC_URL`; the admin settings show the redirect URI, `<ELEA_PUBLIC_URL>/api/auth/oidc/callback`.
+`ELEA_PUBLIC_URL`; the Sign-in page of administration shows the redirect URI,
+`<ELEA_PUBLIC_URL>/api/auth/oidc/callback`.
 
 1. At the provider, create an application for Elea as a confidential client with that redirect URI.
    - **Authentik:** an OAuth2/OpenID provider of client type *Confidential* with a signing key (Elea refuses tokens

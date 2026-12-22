@@ -179,7 +179,8 @@ positives first: bursts, brackets, near-identical shots and edits must never be 
   Vector search for faces and CLIP fits as well: a brute-force scan of 500,000 embeddings takes well
   under a second.
 - **Integrity:** a scrub job rehashes originals in the background and reports any mismatch or
-  missing file. The admin settings list what it found, with each checksum, or say that all is well.
+  missing file. The Integrity page of administration lists what it found, with each checksum, or says that all
+  is well.
 - **Export:** a readable copy of a library in folders by year and month, with original filenames
   and a metadata sidecar per asset, so the photos stay reachable without the server.
 - **Download:** a selection of up to 1,000 assets and 32 GiB as one ZIP archive of the originals
@@ -354,7 +355,9 @@ Clients keep a full local store and read only from it; the server is the source 
   transfer job or a foreground service with a notification). Whether Android 14 and later allow starting that from
   the background, or only while the app is open, is still to be checked. Being a gallery the user opens often keeps
   the bucket higher, but nothing relies on it.
-- **Web:** React with shadcn/ui and Base UI, served by the server as static files.
+- **Web:** React with shadcn/ui and Base UI, served by the server as static files. Administration is a view of its
+  own: its sidebar, grouped into people and data, replaces the library's while an admin is in it, and a link at its
+  top or Escape leads back.
 
 API types are defined once in Rust; clients in other languages get them from a generated OpenAPI
 document.
