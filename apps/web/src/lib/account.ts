@@ -55,17 +55,18 @@ export type PasswordChangeErrors = Partial<Record<keyof PasswordChangeInput, str
 export type PasswordChangeValidation =
   { request: PasswordChange; errors?: never } | { errors: PasswordChangeErrors; request?: never }
 
-export function validatePasswordChange({
-  current,
-  password,
-  confirmation,
-}: PasswordChangeInput): PasswordChangeValidation {
+/** `hasPassword` is false for an account that sets its first password, which has no current one to give. */
+export function validatePasswordChange(
+  { current, password, confirmation }: PasswordChangeInput,
+  hasPassword = true,
+): PasswordChangeValidation {
   const errors: PasswordChangeErrors = {
-    current: current === '' ? m.password_current_missing() : undefined,
+    current: hasPassword && current === '' ? m.password_current_missing() : undefined,
     password: passwordError(password),
     confirmation: confirmation === password ? undefined : m.account_password_mismatch(),
   }
-  return hasErrors(errors) ? { errors } : { request: { currentPassword: current, newPassword: password } }
+  if (hasErrors(errors)) return { errors }
+  return { request: hasPassword ? { currentPassword: current, newPassword: password } : { newPassword: password } }
 }
 
 /** The server counts a password's length in bytes. */

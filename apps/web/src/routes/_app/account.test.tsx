@@ -36,6 +36,8 @@ const outside = {
   'GET /api/libraries': () => json(200, [personal]),
   'GET /api/libraries/shared/invitations': () => json(200, []),
   'GET /api/devices': () => json(200, []),
+  'GET /api/me/sign-in-methods': () => json(200, { password: true, identities: [] }),
+  'GET /api/auth/oidc/providers': () => json(200, []),
 }
 
 async function openAccount(handlers: Parameters<typeof mockApi>[0] = {}) {
@@ -290,6 +292,17 @@ describe('passkeys', () => {
     await openPasskeys([])
 
     expect(await screen.findByText(m.passkeys_empty_title())).toBeTruthy()
+    expect(screen.getByText(m.passkeys_description())).toBeTruthy()
+  })
+
+  it('promise no password to an account without one', async () => {
+    fakeWebAuthn()
+    await openPasskeys([], {
+      'GET /api/me/sign-in-methods': () => json(200, { password: false, identities: [] }),
+    })
+
+    expect(await screen.findByText(m.passkeys_description_no_password())).toBeTruthy()
+    expect(screen.queryByText(m.passkeys_description())).toBeNull()
   })
 
   it('are added after the password is confirmed, named after the browser', async () => {

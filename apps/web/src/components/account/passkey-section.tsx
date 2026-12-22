@@ -32,6 +32,7 @@ import {
   registerPasskey,
   renamePasskey,
   serverInfoQuery,
+  signInMethodsQuery,
   startPasskeyRegistration,
 } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
@@ -53,6 +54,7 @@ export function PasskeySection({ username }: { username: string }) {
 function Passkeys({ username }: { username: string }) {
   const queryClient = useQueryClient()
   const passkeys = useQuery(passkeysQuery)
+  const hasPassword = useQuery(signInMethodsQuery).data?.password !== false
   const [confirming, setConfirming] = useState(false)
   const supported = passkeysSupported()
   const full = (passkeys.data?.length ?? 0) >= MOST_PASSKEYS
@@ -78,7 +80,7 @@ function Passkeys({ username }: { username: string }) {
   return (
     <Section
       title={m.passkeys_title()}
-      description={m.passkeys_description()}
+      description={hasPassword ? m.passkeys_description() : m.passkeys_description_no_password()}
       action={
         <Button variant="outline" disabled={!supported || full || add.isPending} onClick={() => add.mutate()}>
           {add.isPending ? <Spinner data-icon="inline-start" /> : <PlusIcon data-icon="inline-start" />}

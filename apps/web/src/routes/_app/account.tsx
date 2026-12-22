@@ -2,15 +2,21 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 
 import { DevicesSection } from '@/components/account/devices-section'
+import { OidcSection } from '@/components/account/oidc-section'
 import { PasskeySection } from '@/components/account/passkey-section'
 import { PasswordSection } from '@/components/account/password-section'
 import { SectionPage } from '@/components/section'
 import { SharedLibrarySection } from '@/components/shared-library/shared-library-section'
 import { meQuery } from '@/lib/api/endpoints'
+import { errorCode } from '@/lib/error-code'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/account')({
   staticData: { title: m.nav_account },
+  validateSearch: (search): { oidc?: 'linked'; oidcError?: string } => ({
+    oidc: search.oidc === 'linked' ? 'linked' : undefined,
+    oidcError: errorCode(search.oidcError),
+  }),
   component: Account,
 })
 
@@ -21,6 +27,7 @@ function Account() {
       <SharedLibrarySection />
       <PasswordSection username={me.username} />
       <PasskeySection username={me.username} />
+      <OidcSection />
       <DevicesSection />
     </SectionPage>
   )

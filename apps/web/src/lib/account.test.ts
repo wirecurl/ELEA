@@ -85,6 +85,15 @@ describe('validatePasswordChange', () => {
     expect(validatePasswordChange({ ...change, current: '' }).errors?.current).toBe(m.password_current_missing())
   })
 
+  it('sends no current password for an account that sets its first one', () => {
+    expect(validatePasswordChange({ ...change, current: '' }, false)).toEqual({
+      request: { newPassword: 'correct horse' },
+    })
+    expect(validatePasswordChange({ ...change, current: 'typed anyway' }, false).request).toEqual({
+      newPassword: 'correct horse',
+    })
+  })
+
   it('checks the new password like a new account does', () => {
     const short = '123456789'
     expect(validatePasswordChange({ ...change, password: short, confirmation: short }).errors).toEqual({

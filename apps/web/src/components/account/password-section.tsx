@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleAlertIcon } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { toast } from 'sonner'
@@ -17,7 +17,7 @@ import {
   validatePasswordChange,
 } from '@/lib/account'
 import { isApiError } from '@/lib/api/client'
-import { changePassword } from '@/lib/api/endpoints'
+import { changePassword, signInMethodsQuery } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import { m } from '@/paraglide/messages'
 
@@ -30,16 +30,23 @@ function fieldOf(error: unknown): keyof PasswordChangeInput | undefined {
   return undefined
 }
 
-/** Changing the own password; `username` lets password managers file the new one under the right account. */
+/**
+ * Changing the own password, or setting one for an account that signs in only another way; `username` lets password
+ * managers file the new one under the right account.
+ */
 export function PasswordSection({ username }: { username: string }) {
+  const queryClient = useQueryClient()
+  const methods = useQuery(signInMethodsQuery)
+  const hasPassword = methods.data?.password !== false
   const [input, setInput] = useState(EMPTY)
   const [errors, setErrors] = useState<PasswordChangeErrors>({})
 
   const mutation = useMutation({
     mutationFn: changePassword,
-    onSuccess: () => {
+    onSuccess: async () => {
       setInput(EMPTY)
-      toast.success(m.password_changed())
+      toast.success(hasPassword ? m.password_changed() : m.password_set())
+      await queryClient.invalidateQueries({ queryKey: signInMethodsQuery.queryKey })
     },
     onError: (error) => {
       const field = fieldOf(error)
@@ -58,7 +65,7 @@ export function PasswordSection({ username }: { username: string }) {
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const result = validatePasswordChange(input)
+    const result = validatePasswordChange(input, hasPassword)
     setErrors(result.errors ?? {})
     if (result.request) mutation.mutate(result.request)
   }
@@ -66,7 +73,10 @@ export function PasswordSection({ username }: { username: string }) {
   const formError = mutation.isError && fieldOf(mutation.error) === undefined
 
   return (
-    <Section title={m.password_title()} description={m.password_description()}>
+    <Section
+      title={hasPassword ? m.password_title() : m.password_set_title()}
+      description={hasPassword ? m.password_description() : m.password_set_description()}
+    >
       <Card>
         <CardContent>
           <form noValidate onSubmit={submit} className="flex flex-col gap-6">
@@ -78,7 +88,9 @@ export function PasswordSection({ username }: { username: string }) {
             )}
             <input type="text" name="username" autoComplete="username" value={username} hidden readOnly />
             <FieldGroup>
-              <TextField label={m.field_current_password()} autoComplete="current-password" {...field('current')} />
+              {hasPassword && (
+                <TextField label={m.field_current_password()} autoComplete="current-password" {...field('current')} />
+              )}
               <TextField
                 label={m.field_changed_password()}
                 description={m.account_password_hint({ min: PASSWORD_MIN_BYTES.toString() })}
@@ -93,7 +105,7 @@ export function PasswordSection({ username }: { username: string }) {
             </FieldGroup>
             <Button type="submit" className="self-start" disabled={mutation.isPending}>
               {mutation.isPending && <Spinner data-icon="inline-start" />}
-              {m.password_submit()}
+              {hasPassword ? m.password_submit() : m.password_set_submit()}
             </Button>
           </form>
         </CardContent>
