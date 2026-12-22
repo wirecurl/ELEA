@@ -173,7 +173,8 @@ describe('timeline', () => {
     expect(screen.getByText(m.timeline_count({ count: 2, shown: '2' }))).toBeTruthy()
     expect(document.querySelector('[data-header-title]')).toBeNull()
 
-    window.scrollTo(0, 100)
+    // A heading that has only begun to go under the header is named there already.
+    window.scrollTo(0, 1)
     window.dispatchEvent(new Event('scroll'))
 
     await waitFor(() =>

@@ -18,7 +18,7 @@ export interface Placement {
 }
 
 /**
- * Names in the header what is in view once the first month's heading goes under it: the month with where its
+ * Names in the header what is in view as soon as the first month's heading goes under it: the month with where its
  * photos were taken and how many there are, or at the densest levels the span of months on screen.
  */
 export function HeaderTitle({
@@ -33,9 +33,9 @@ export function HeaderTitle({
   showPlaces: boolean
 }) {
   const shown = useSyncExternalStore(subscribeScroll, () => {
-    // The month whose heading is half under the header, or -1 while the first heading is still below it.
-    const line = window.scrollY - placement.top + placement.toolbar + grid.metrics.headingHeight / 2
-    const top = monthAt(grid, line)
+    // The month whose heading has begun to go under the header, or -1 while the first heading is wholly below it.
+    const under = window.scrollY - placement.top + placement.toolbar
+    const top = under > 0 ? monthAt(grid, under + grid.metrics.headingHeight) : -1
     if (top < 0 || grid.metrics.sections) return String(top)
     return `${top}:${monthAt(grid, window.scrollY - placement.top + window.innerHeight)}`
   })
