@@ -9,6 +9,8 @@ node_modules/
 !.env.example
 *.pem
 *.key
+# The OIDC tests sign with this private key, public on purpose; its first line says so.
+!/crates/server/src/oidc/test-only-rsa-key.pem
 
 .DS_Store
 .idea/

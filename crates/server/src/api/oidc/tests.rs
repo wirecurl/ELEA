@@ -259,6 +259,30 @@ async fn reads_the_keys_again_for_an_unknown_key_id() {
 }
 
 #[tokio::test]
+async fn signs_in_with_an_rs256_token_as_authentik_and_keycloak_issue_by_default() {
+    let setup = setup().await;
+    link(&setup, &setup.anna, "anna-at-provider").await;
+    let rsa = SigningKey::rs256("rsa");
+    setup.provider.publish(&[&rsa]);
+
+    let flow = start_sign_in(&setup, &json!({})).await;
+    setup.provider.issue(&rsa.sign(&setup.provider.claims("anna-at-provider", &flow.nonce())));
+    let response = callback(&setup.app, &format!("state={}&code=c", flow.state()), &flow.cookie).await;
+    assert_eq!(location(&response), "/");
+    assert!(response.session_cookie().is_some());
+
+    let flow = start_sign_in(&setup, &json!({})).await;
+    let token = rsa.sign(&setup.provider.claims("anna-at-provider", &flow.nonce()));
+    let (signed, _) = token.rsplit_once('.').expect("three parts");
+    let other = rsa.sign(&setup.provider.claims("someone-else", "another nonce"));
+    let (_, signature) = other.rsplit_once('.').expect("three parts");
+    setup.provider.issue(&format!("{signed}.{signature}"));
+    let response = callback(&setup.app, &format!("state={}&code=c", flow.state()), &flow.cookie).await;
+    assert_eq!(location(&response), "/sign-in?oidcError=oidc_failed", "the signature of another token");
+    assert!(response.session_cookie().is_none());
+}
+
+#[tokio::test]
 async fn an_unlinked_identity_or_a_disabled_user_does_not_sign_in() {
     let setup = setup().await;
     link(&setup, &setup.anna, "anna-at-provider").await;

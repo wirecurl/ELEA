@@ -128,7 +128,7 @@ fn key<'a>(keys: &'a JwkSet, kid: Option<&str>, algorithm: Algorithm) -> Option<
 pub(crate) mod tests {
     use aws_lc_rs::rand::SystemRandom;
     use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, Ed25519KeyPair};
-    use base64ct::{Base64UrlUnpadded, Encoding};
+    use base64ct::{Base64, Base64UrlUnpadded, Encoding};
     use jsonwebtoken::jwk::{Jwk, JwkSet, PublicKeyUse};
     use jsonwebtoken::{Algorithm, EncodingKey, Header};
     use serde_json::{Value, json};
@@ -152,6 +152,17 @@ pub(crate) mod tests {
             let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new())
                 .expect("generated key");
             Self::new(kid, Algorithm::ES256, EncodingKey::from_ec_der(pkcs8.as_ref()))
+        }
+
+        /// RS256 with the checked-in test key, since the crypto backend cannot generate the PKCS#1 keys
+        /// jsonwebtoken reads.
+        pub(crate) fn rs256(kid: &str) -> Self {
+            let pem = include_str!("test-only-rsa-key.pem");
+            let (_, body) = pem.split_once("-----BEGIN RSA PRIVATE KEY-----").expect("PEM");
+            let (body, _) = body.split_once("-----END RSA PRIVATE KEY-----").expect("PEM");
+            let body: String = body.split_whitespace().collect();
+            let der = Base64::decode_vec(&body).expect("base64");
+            Self::new(kid, Algorithm::RS256, EncodingKey::from_rsa_der(&der))
         }
 
         pub(crate) fn ed25519(kid: &str) -> Self {
@@ -208,11 +219,12 @@ pub(crate) mod tests {
     #[test]
     fn accepts_a_valid_token_and_returns_its_subject() {
         let key = SigningKey::es256("k1");
-        let other = SigningKey::ed25519("k2");
-        let keys = set(&[&key, &other]);
+        let others = [SigningKey::ed25519("k2"), SigningKey::rs256("k3")];
+        let keys = set(&[&key, &others[0], &others[1]]);
 
-        assert_eq!(verify(&key.sign(&with(&[])), &keys, &expected(now())).expect("valid"), "user-1");
-        assert_eq!(verify(&other.sign(&with(&[])), &keys, &expected(now())).expect("valid"), "user-1");
+        for signer in [&key, &others[0], &others[1]] {
+            assert_eq!(verify(&signer.sign(&with(&[])), &keys, &expected(now())).expect("valid"), "user-1");
+        }
         let several = with(&[("aud", json!([CLIENT, "other"])), ("azp", json!(CLIENT))]);
         assert_eq!(verify(&key.sign(&several), &keys, &expected(now())).expect("valid"), "user-1");
     }
@@ -231,6 +243,22 @@ pub(crate) mod tests {
         let (signed, _) = token.rsplit_once('.').expect("three parts");
         let result = verify(&format!("{signed}.AAAA"), &keys, &expected(now()));
         assert!(matches!(result, Err(Invalid::Rejected(_))), "{result:?}");
+    }
+
+    #[test]
+    fn refuses_an_rs256_token_whose_signature_does_not_match() {
+        let key = SigningKey::rs256("k1");
+        let keys = set(&[&key]);
+        let token = key.sign(&with(&[]));
+        let (_, signature) = token.rsplit_once('.').expect("three parts");
+        let forged = key.sign(&with(&[("sub", json!("someone-else"))]));
+        let (forged, _) = forged.rsplit_once('.').expect("three parts");
+
+        let result = verify(&format!("{forged}.{signature}"), &keys, &expected(now()));
+        assert!(matches!(result, Err(Invalid::Rejected(_))), "{result:?}");
+        let es256 = SigningKey::es256("k1").sign(&with(&[]));
+        let result = verify(&es256, &keys, &expected(now()));
+        assert!(result.is_err(), "an ES256 token under the key id of an RS256 key: {result:?}");
     }
 
     #[test]
