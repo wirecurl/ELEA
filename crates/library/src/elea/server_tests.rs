@@ -368,3 +368,27 @@ fn shows_both_libraries_once_and_each_on_its_own() {
     let origin = library.origin(key_of(&library, &Scope::Library, mine)).expect("origin").expect("an origin");
     assert!(!origin.shared);
 }
+
+#[test]
+fn a_dissolved_stack_leaves_the_store() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let burst: Vec<Uuid> = (1..=2).map(|seed| server.upload_burst(&anna, seed, "burst-1")).collect();
+    let (client, store, directory) = mirror(&server, &anna);
+    let connection = rusqlite::Connection::open(directory.path().join("library.sqlite3")).expect("connection");
+    let stacks = || -> Vec<(String, i64)> {
+        let mut statement = connection
+            .prepare("SELECT s.key_asset_id, (SELECT count(*) FROM assets a WHERE a.stack_id = s.id) FROM stacks s")
+            .expect("query");
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).expect("stacks");
+        rows.collect::<rusqlite::Result<_>>().expect("stacks")
+    };
+    server.runtime.block_on(sync::run(&client, &store, 2)).expect("sync");
+    assert_eq!(stacks(), [(burst[0].to_string(), 2)]);
+
+    trash_for_good(&server, &anna, burst[1]);
+    server.runtime.block_on(sync::run(&client, &store, 2)).expect("sync");
+
+    assert_eq!(ids(&store, &Scope::Library), set(&burst[..1]));
+    assert_eq!(stacks(), []);
+}

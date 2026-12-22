@@ -119,11 +119,22 @@ impl TestServer {
 
     /// Uploads a small JPEG that differs for each `seed` and returns its asset.
     pub fn upload(&self, user: &User, seed: u8) -> Uuid {
-        let pixels: Vec<u8> = (0..16 * 16).flat_map(|i: u32| [seed, i.to_le_bytes()[0], 255 - seed]).collect();
-        let image = image::RgbImage::from_raw(16, 16, pixels).expect("pixels");
-        let mut bytes = Vec::new();
-        image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg).expect("encode");
-        self.upload_file(user, bytes, "photo", &format!("IMG_{seed:04}.jpg"), "image/jpeg")
+        self.upload_file(user, jpeg(seed), "photo", &format!("IMG_{seed:04}.jpg"), "image/jpeg")
+    }
+
+    /// Uploads a photo of a burst, whose id the camera wrote into its metadata, and returns its asset.
+    pub fn upload_burst(&self, user: &User, seed: u8, burst_id: &str) -> Uuid {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("burst.jpg");
+        std::fs::write(&path, jpeg(seed)).expect("write");
+        let status = std::process::Command::new("exiftool")
+            .args(["-q", "-overwrite_original", &format!("-XMP-GCamera:BurstID={burst_id}")])
+            .arg(&path)
+            .status()
+            .expect("exiftool runs");
+        assert!(status.success(), "exiftool failed");
+        let bytes = std::fs::read(&path).expect("the photo");
+        self.upload_file(user, bytes, "photo", &format!("BURST_{seed:04}.jpg"), "image/jpeg")
     }
 
     /// Uploads a second of H.264 video without sound, made with ffmpeg, which the server needs as well.
@@ -322,6 +333,15 @@ impl Drop for TestServer {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+/// A small JPEG whose colour follows `seed`: red grows with it, blue shrinks.
+fn jpeg(seed: u8) -> Vec<u8> {
+    let pixels: Vec<u8> = (0..16 * 16).flat_map(|i: u32| [seed, i.to_le_bytes()[0], 255 - seed]).collect();
+    let image = image::RgbImage::from_raw(16, 16, pixels).expect("pixels");
+    let mut bytes = Vec::new();
+    image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg).expect("encode");
+    bytes
 }
 
 fn environment(directory: &Path, port: u16) -> Vec<(&'static str, String)> {
