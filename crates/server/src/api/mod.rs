@@ -15,6 +15,7 @@ use crate::error::Error;
 use crate::state::AppState;
 
 mod admin;
+mod assets;
 mod devices;
 mod invitations;
 mod log;
@@ -72,6 +73,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(admin::settings::show, admin::settings::update))
         .routes(routes!(invitations::show))
         .routes(routes!(invitations::accept))
+        .routes(routes!(assets::thumbnail))
+        .routes(routes!(assets::preview))
 }
 
 /// The OpenAPI document of the API.

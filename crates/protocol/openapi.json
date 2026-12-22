@@ -475,6 +475,118 @@
         ]
       }
     },
+    "/api/assets/{id}/preview": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "asset_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A JPEG that fits 2048 x 2048 pixels; revalidate with `If-Modified-Since`",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`; `not_ready` while it is being made, show a placeholder and ask again later; `rendition_unavailable` when it cannot be made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/assets/{id}/thumbnail": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "asset_thumbnail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A JPEG that fits 512 x 512 pixels; revalidate with `If-Modified-Since`",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`; `not_ready` while it is being made, show a placeholder and ask again later; `rendition_unavailable` when it cannot be made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/auth/device": {
       "post": {
         "tags": [

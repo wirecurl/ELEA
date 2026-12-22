@@ -155,10 +155,11 @@ impl Storage {
     /// Opens the storage below `data_dir`, creating its directories, and removes temporary files a crash left
     /// behind. Blocks; call it at start-up, before anything is staged.
     pub fn open(data_dir: &Path) -> io::Result<Self> {
-        let originals = data_dir.join(ORIGINALS);
-        let tmp = data_dir.join(TMP);
-        std::fs::create_dir_all(&originals)?;
-        std::fs::create_dir_all(&tmp)?;
+        std::fs::create_dir_all(data_dir.join(ORIGINALS))?;
+        std::fs::create_dir_all(data_dir.join(TMP))?;
+        // The media tools need absolute paths.
+        let data_dir = data_dir.canonicalize()?;
+        let (originals, tmp) = (data_dir.join(ORIGINALS), data_dir.join(TMP));
         for entry in std::fs::read_dir(&tmp)? {
             let entry = entry?;
             if entry.file_type()?.is_dir() {

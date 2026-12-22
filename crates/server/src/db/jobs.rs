@@ -1,0 +1,121 @@
+use rusqlite::{Connection, OptionalExtension};
+use uuid::Uuid;
+
+use super::uuid;
+
+/// A job taken from the queue to run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Claimed {
+    pub id: Uuid,
+    pub kind: String,
+    pub payload: String,
+    /// Including this run.
+    pub attempts: u32,
+}
+
+/// Queues a job unless the same one is queued already; then it keeps the more urgent priority and earlier start.
+pub fn enqueue(conn: &Connection, kind: &str, payload: &str, priority: i64, now: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO jobs (id, kind, payload, priority, state, run_after, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, 'queued', ?5, ?5, ?5) \
+         ON CONFLICT (kind, payload) WHERE state = 'queued' DO UPDATE SET \
+         priority = min(priority, excluded.priority), run_after = min(run_after, excluded.run_after), \
+         updated_at = excluded.updated_at",
+        (Uuid::now_v7().to_string(), kind, payload, priority, now),
+    )?;
+    Ok(())
+}
+
+/// Marks the most urgent job that may run now as running and returns it.
+pub fn claim(conn: &Connection, now: i64) -> rusqlite::Result<Option<Claimed>> {
+    conn.query_row(
+        "UPDATE jobs SET state = 'running', attempts = attempts + 1, updated_at = ?1 WHERE id = ( \
+         SELECT id FROM jobs WHERE state = 'queued' AND run_after <= ?1 ORDER BY priority, run_after, id LIMIT 1) \
+         RETURNING id, kind, payload, attempts",
+        [now],
+        |row| Ok(Claimed { id: uuid(row, 0)?, kind: row.get(1)?, payload: row.get(2)?, attempts: row.get(3)? }),
+    )
+    .optional()
+}
+
+/// When the next queued job may run, if any is queued.
+pub fn next_run_after(conn: &Connection) -> rusqlite::Result<Option<i64>> {
+    conn.query_row("SELECT min(run_after) FROM jobs WHERE state = 'queued'", [], |row| row.get(0))
+}
+
+/// Deletes a finished job, and earlier failures of the same work, which it supersedes.
+pub fn succeed(conn: &Connection, id: Uuid) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM jobs WHERE id = ?1 OR (state = 'failed' AND (kind, payload) = (SELECT kind, payload FROM jobs WHERE id = ?1))",
+        [id.to_string()],
+    )?;
+    Ok(())
+}
+
+/// Where the given work stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    /// Queued or running.
+    Pending,
+    /// Ran out of attempts.
+    Failed,
+    /// Neither: done, or never queued.
+    Absent,
+}
+
+pub fn status(conn: &Connection, kind: &str, payload: &str) -> rusqlite::Result<Status> {
+    let states: (bool, bool) = conn.query_row(
+        "SELECT coalesce(max(state != 'failed'), 0), coalesce(max(state = 'failed'), 0) FROM jobs \
+         WHERE kind = ?1 AND payload = ?2",
+        (kind, payload),
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(match states {
+        (true, _) => Status::Pending,
+        (false, true) => Status::Failed,
+        (false, false) => Status::Absent,
+    })
+}
+
+/// Records a failed run: queued again from `retry_at`, or failed for good without one. When the same job was queued
+/// again meanwhile, that one stands for the retry and this run is dropped.
+pub fn fail(conn: &Connection, id: Uuid, error: &str, retry_at: Option<i64>, now: i64) -> rusqlite::Result<()> {
+    let id = id.to_string();
+    let Some(retry_at) = retry_at else {
+        conn.execute(
+            "UPDATE jobs SET state = 'failed', last_error = ?2, updated_at = ?3 WHERE id = ?1",
+            (&id, error, now),
+        )?;
+        return Ok(());
+    };
+    let requeued = conn.execute(
+        "UPDATE OR IGNORE jobs SET state = 'queued', run_after = ?3, last_error = ?2, updated_at = ?4 WHERE id = ?1",
+        (&id, error, retry_at, now),
+    )?;
+    if requeued == 0 {
+        conn.execute("DELETE FROM jobs WHERE id = ?1 AND state = 'running'", [&id])?;
+    }
+    Ok(())
+}
+
+/// Puts a run that was stopped from outside back in the queue without counting it as an attempt. When the same job
+/// was queued again meanwhile, the stopped run is dropped instead.
+pub fn release(conn: &Connection, id: Uuid, now: i64) -> rusqlite::Result<()> {
+    let id = id.to_string();
+    let requeued = conn.execute(
+        "UPDATE OR IGNORE jobs SET state = 'queued', attempts = attempts - 1, updated_at = ?2 WHERE id = ?1",
+        (&id, now),
+    )?;
+    if requeued == 0 {
+        conn.execute("DELETE FROM jobs WHERE id = ?1 AND state = 'running'", [&id])?;
+    }
+    Ok(())
+}
+
+/// Puts jobs that were running when the server stopped back in the queue; for jobs queued again meanwhile the
+/// running copy is dropped. Their attempt counts, so a job that keeps crashing the server eventually fails.
+pub fn requeue_running(conn: &Connection, now: i64) -> rusqlite::Result<()> {
+    conn.execute("UPDATE OR IGNORE jobs SET state = 'queued', updated_at = ?1 WHERE state = 'running'", [now])?;
+    conn.execute("DELETE FROM jobs WHERE state = 'running'", [])?;
+    Ok(())
+}

@@ -1,0 +1,501 @@
+//! Background work from the persistent job table.
+//!
+//! Each kind of work is a [`Job`] variant with a typed payload and one handler in [`handle`]. Jobs run with bounded
+//! concurrency, most urgent first, are retried with growing delays and survive restarts: a job that was running when
+//! the server stopped runs again.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::num::NonZeroUsize;
+use std::time::Duration;
+
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use tokio::task::{JoinError, JoinSet};
+use uuid::Uuid;
+
+use crate::db;
+use crate::db::jobs::Claimed;
+use crate::error::Error;
+use crate::state::AppState;
+
+mod derive;
+
+/// The error a handler fails with; its text is kept with the job.
+pub type JobError = Box<dyn std::error::Error + Send + Sync>;
+
+/// After this many failed runs a job is not retried.
+const MAX_ATTEMPTS: u32 = 5;
+/// The first retry waits this long, each further one four times as long: 30 s, 2 min, 8 min, 32 min.
+const RETRY_DELAY: i64 = 30;
+/// How long running jobs may finish after shutdown was requested before they are stopped and queued again.
+const GRACE: Duration = Duration::from_secs(5);
+/// How long the runner waits after the database failed before it tries again.
+const STORE_RETRY: Duration = Duration::from_secs(1);
+
+/// A unit of background work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Job {
+    /// Render an asset's thumbnail and preview and compute its thumbhash and perceptual hash.
+    Derive(Derive),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Derive {
+    pub asset: Uuid,
+}
+
+impl Job {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Derive(_) => "derive",
+        }
+    }
+
+    fn payload(&self) -> serde_json::Result<String> {
+        match self {
+            Self::Derive(payload) => serde_json::to_string(payload),
+        }
+    }
+
+    fn parse(kind: &str, payload: &str) -> Result<Self, JobError> {
+        match kind {
+            "derive" => Ok(Self::Derive(serde_json::from_str(payload)?)),
+            _ => Err(format!("unknown job kind {kind}").into()),
+        }
+    }
+}
+
+/// How urgent a job is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Priority {
+    /// For what a user just added or is looking at.
+    Upload,
+}
+
+impl Priority {
+    fn value(self) -> i64 {
+        match self {
+            Self::Upload => 0,
+        }
+    }
+}
+
+/// Queues `job` in the caller's transaction. Call [`AppState::jobs_queued`] once it is committed.
+pub fn enqueue(conn: &Connection, job: &Job, priority: Priority) -> Result<(), Error> {
+    let payload = job.payload().map_err(Error::internal)?;
+    db::jobs::enqueue(conn, job.kind(), &payload, priority.value(), db::now())?;
+    Ok(())
+}
+
+/// Where `job` stands in the queue.
+pub fn status(conn: &Connection, job: &Job) -> Result<db::jobs::Status, Error> {
+    let payload = job.payload().map_err(Error::internal)?;
+    Ok(db::jobs::status(conn, job.kind(), &payload)?)
+}
+
+/// Runs jobs until `shutdown` completes, as many at once as the media tools allow.
+pub async fn run(state: AppState, shutdown: impl Future<Output = ()>) {
+    let runner = Runner { concurrency: state.media().limits().jobs, grace: GRACE };
+    runner.run(state, handle, shutdown).await;
+}
+
+async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
+    match job {
+        Job::Derive(Derive { asset }) => derive::run(&state, asset).await,
+    }
+}
+
+struct Runner {
+    concurrency: NonZeroUsize,
+    grace: Duration,
+}
+
+impl Runner {
+    async fn run<H, F>(&self, state: AppState, handler: H, shutdown: impl Future<Output = ()>)
+    where
+        H: Fn(AppState, Job) -> F,
+        F: Future<Output = Result<(), JobError>> + Send + 'static,
+    {
+        let now = db::now();
+        if let Err(error) = state.store().write(move |tx| Ok::<_, Error>(db::jobs::requeue_running(tx, now)?)).await {
+            tracing::error!(%error, "cannot queue the jobs that were running again");
+        }
+        let mut running = JoinSet::new();
+        let mut claimed = HashMap::new();
+        tokio::pin!(shutdown);
+        loop {
+            let mut store_failed = false;
+            while running.len() < self.concurrency.get() {
+                let now = db::now();
+                match state.store().write(move |tx| Ok::<_, Error>(db::jobs::claim(tx, now)?)).await {
+                    Ok(Some(job)) => match Job::parse(&job.kind, &job.payload) {
+                        Ok(parsed) => {
+                            let task = running.spawn(handler(state.clone(), parsed));
+                            claimed.insert(task.id(), job);
+                        }
+                        Err(error) => finish(&state, &job, Err(error), false).await,
+                    },
+                    Ok(None) => break,
+                    Err(error) => {
+                        tracing::error!(%error, "cannot take the next job");
+                        store_failed = true;
+                        break;
+                    }
+                }
+            }
+            let wait = if store_failed {
+                Some(STORE_RETRY)
+            } else if running.len() < self.concurrency.get() {
+                next_due(&state).await
+            } else {
+                None
+            };
+            tokio::select! {
+                () = &mut shutdown => break,
+                Some(done) = running.join_next_with_id(), if !running.is_empty() => {
+                    complete(&state, &mut claimed, done).await;
+                }
+                () = state.wait_for_jobs() => {}
+                () = tokio::time::sleep(wait.unwrap_or_default()), if wait.is_some() => {}
+            }
+        }
+        let drained = tokio::time::timeout(self.grace, async {
+            while let Some(done) = running.join_next_with_id().await {
+                complete(&state, &mut claimed, done).await;
+            }
+        })
+        .await;
+        if drained.is_err() {
+            running.abort_all();
+            while let Some(done) = running.join_next_with_id().await {
+                complete(&state, &mut claimed, done).await;
+            }
+        }
+    }
+}
+
+/// How long until the next queued job is due; `None` when nothing is queued.
+async fn next_due(state: &AppState) -> Option<Duration> {
+    match state.store().read(|conn| Ok::<_, Error>(db::jobs::next_run_after(conn)?)).await {
+        Ok(next) => next.map(|at| Duration::from_secs(u64::try_from(at - db::now()).unwrap_or(0))),
+        Err(error) => {
+            tracing::error!(%error, "cannot look up the next job");
+            Some(STORE_RETRY)
+        }
+    }
+}
+
+type Done = Result<(tokio::task::Id, Result<(), JobError>), JoinError>;
+
+async fn complete(state: &AppState, claimed: &mut HashMap<tokio::task::Id, Claimed>, done: Done) {
+    let (id, result) = match done {
+        Ok((id, result)) => (id, result),
+        Err(error) => {
+            let id = error.id();
+            if error.is_cancelled() {
+                if let Some(job) = claimed.remove(&id) {
+                    release(state, &job).await;
+                }
+                return;
+            }
+            (id, Err(JobError::from("the job panicked")))
+        }
+    };
+    if let Some(job) = claimed.remove(&id) {
+        finish(state, &job, result, true).await;
+    }
+}
+
+/// Records the result of a run. Only a failure the job may recover from (`retry`) is tried again.
+async fn finish(state: &AppState, job: &Claimed, result: Result<(), JobError>, retry: bool) {
+    let id = job.id;
+    let now = db::now();
+    let outcome = match result {
+        Ok(()) => state.store().write(move |tx| Ok::<_, Error>(db::jobs::succeed(tx, id)?)).await,
+        Err(error) => {
+            let retry_at = (retry && job.attempts < MAX_ATTEMPTS).then(|| now + retry_delay(job.attempts));
+            let message = error.to_string();
+            tracing::warn!(job = %id, kind = job.kind, attempts = job.attempts, error = message, retry = retry_at.is_some(), "job failed");
+            state.store().write(move |tx| Ok::<_, Error>(db::jobs::fail(tx, id, &message, retry_at, now)?)).await
+        }
+    };
+    if let Err(error) = outcome {
+        tracing::error!(job = %id, %error, "cannot record the result of a job");
+    }
+}
+
+async fn release(state: &AppState, job: &Claimed) {
+    let (id, now) = (job.id, db::now());
+    if let Err(error) = state.store().write(move |tx| Ok::<_, Error>(db::jobs::release(tx, id, now)?)).await {
+        tracing::error!(job = %id, %error, "cannot queue a stopped job again");
+    }
+}
+
+fn retry_delay(attempts: u32) -> i64 {
+    RETRY_DELAY.saturating_mul(4_i64.saturating_pow(attempts.saturating_sub(1)))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroUsize;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use tokio::sync::{mpsc, oneshot};
+    use uuid::Uuid;
+
+    use super::{Derive, Job, JobError, Priority, Runner, enqueue};
+    use crate::error::Error;
+    use crate::state::AppState;
+    use crate::testing::TestApp;
+
+    fn derive(asset: Uuid) -> Job {
+        Job::Derive(Derive { asset })
+    }
+
+    async fn queue(app: &TestApp, job: Job, priority: i64) {
+        app.store()
+            .write(move |tx| {
+                enqueue(tx, &job, Priority::Upload)?;
+                tx.execute(
+                    "UPDATE jobs SET priority = ?1 WHERE payload = ?2",
+                    (priority, job.payload().expect("JSON")),
+                )?;
+                Ok::<_, Error>(())
+            })
+            .await
+            .expect("enqueue");
+    }
+
+    /// Runs `handler` with `concurrency` until the returned sender is used or dropped.
+    fn start<H, F>(app: &TestApp, concurrency: usize, handler: H) -> (oneshot::Sender<()>, tokio::task::JoinHandle<()>)
+    where
+        H: Fn(AppState, Job) -> F + Send + 'static,
+        F: std::future::Future<Output = Result<(), JobError>> + Send + 'static,
+    {
+        let (stop, stopped) = oneshot::channel::<()>();
+        let state = app.state().clone();
+        let runner =
+            Runner { concurrency: NonZeroUsize::new(concurrency).expect("non-zero"), grace: Duration::from_millis(50) };
+        let task = tokio::spawn(async move {
+            runner.run(state, handler, async move { stopped.await.unwrap_or(()) }).await;
+        });
+        (stop, task)
+    }
+
+    fn asset_of(job: &Job) -> Uuid {
+        match job {
+            Job::Derive(Derive { asset }) => *asset,
+        }
+    }
+
+    #[tokio::test]
+    async fn runs_the_most_urgent_job_first_and_deletes_finished_jobs() {
+        let app = TestApp::new();
+        let (low, high) = (Uuid::now_v7(), Uuid::now_v7());
+        queue(&app, derive(low), 5).await;
+        queue(&app, derive(high), 1).await;
+        let (sender, mut ran) = mpsc::unbounded_channel();
+
+        let (stop, task) = start(&app, 1, move |_, job| {
+            let sender = sender.clone();
+            async move {
+                sender.send(asset_of(&job)).expect("send");
+                Ok(())
+            }
+        });
+        let order = [ran.recv().await, ran.recv().await];
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
+
+        assert_eq!(order, [Some(high), Some(low)]);
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs", []).await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_job_queued_while_running_wakes_the_runner() {
+        let app = TestApp::new();
+        let (sender, mut ran) = mpsc::unbounded_channel();
+        let (stop, task) = start(&app, 1, move |_, job| {
+            let sender = sender.clone();
+            async move {
+                sender.send(asset_of(&job)).expect("send");
+                Ok(())
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+
+        let asset = Uuid::now_v7();
+        queue(&app, derive(asset), 0).await;
+        app.state().jobs_queued();
+
+        assert_eq!(tokio::time::timeout(Duration::from_secs(5), ran.recv()).await.expect("ran in time"), Some(asset));
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
+    }
+
+    #[tokio::test]
+    async fn a_failing_job_is_retried_later_and_fails_for_good_after_five_attempts() {
+        let app = TestApp::new();
+        queue(&app, derive(Uuid::now_v7()), 0).await;
+        let (sender, mut ran) = mpsc::unbounded_channel();
+        let (stop, task) = start(&app, 1, move |_, _| {
+            let sender = sender.clone();
+            async move {
+                sender.send(()).expect("send");
+                Err(JobError::from("vips failed"))
+            }
+        });
+
+        ran.recv().await.expect("first run");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(
+            app.query_i64("SELECT run_after - unixepoch() FROM jobs WHERE state = 'queued' AND attempts = 1", []).await,
+            30
+        );
+        assert_eq!(app.query_text("SELECT last_error FROM jobs").await, "vips failed");
+        for attempt in 2..=5 {
+            app.sql("UPDATE jobs SET run_after = 0", []).await;
+            app.state().jobs_queued();
+            ran.recv().await.expect("another run");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let expected = if attempt < 5 { "queued" } else { "failed" };
+            assert_eq!(app.query_text("SELECT state FROM jobs").await, expected, "after attempt {attempt}");
+        }
+        assert_eq!(app.query_i64("SELECT attempts FROM jobs", []).await, 5);
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
+    }
+
+    #[tokio::test]
+    async fn a_panicking_job_counts_as_failed() {
+        let app = TestApp::new();
+        queue(&app, derive(Uuid::now_v7()), 0).await;
+        let (sender, mut ran) = mpsc::unbounded_channel();
+        let (stop, task) = start(&app, 1, move |_, _| {
+            let sender = sender.clone();
+            async move {
+                sender.send(()).expect("send");
+                panic!("boom")
+            }
+        });
+
+        ran.recv().await.expect("ran");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
+
+        assert_eq!(app.query_text("SELECT last_error FROM jobs WHERE state = 'queued'").await, "the job panicked");
+    }
+
+    #[tokio::test]
+    async fn an_unknown_job_fails_for_good_at_once() {
+        let app = TestApp::new();
+        app.sql(
+            "INSERT INTO jobs (id, kind, payload, priority, state, run_after, created_at, updated_at) \
+             VALUES (?1, 'teleport', '{}', 0, 'queued', 0, 0, 0)",
+            [Uuid::now_v7().to_string()],
+        )
+        .await;
+
+        let (stop, task) = start(&app, 1, |_, _| async { Ok(()) });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
+
+        assert_eq!(
+            app.query_text("SELECT state || ' ' || last_error FROM jobs").await,
+            "failed unknown job kind teleport"
+        );
+    }
+
+    #[tokio::test]
+    async fn runs_no_more_jobs_at_once_than_allowed() {
+        let app = TestApp::new();
+        for _ in 0..6 {
+            queue(&app, derive(Uuid::now_v7()), 0).await;
+        }
+        let running = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let (sender, mut ran) = mpsc::unbounded_channel();
+        let (stop, task) = start(&app, 2, move |_, _| {
+            let (running, most, sender) = (Arc::clone(&running), Arc::clone(&most), sender.clone());
+            async move {
+                most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                running.fetch_sub(1, Ordering::SeqCst);
+                sender.send(most.load(Ordering::SeqCst)).expect("send");
+                Ok(())
+            }
+        });
+
+        let mut seen = Vec::new();
+        for _ in 0..6 {
+            seen.push(ran.recv().await.expect("ran"));
+        }
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
+
+        assert_eq!(seen.into_iter().max(), Some(2));
+    }
+
+    #[tokio::test]
+    async fn jobs_left_running_by_a_stopped_server_run_again() {
+        let app = TestApp::new();
+        let asset = Uuid::now_v7();
+        queue(&app, derive(asset), 0).await;
+        app.sql("UPDATE jobs SET state = 'running', attempts = 1", []).await;
+        let (sender, mut ran) = mpsc::unbounded_channel();
+
+        let (stop, task) = start(&app, 1, move |_, job| {
+            let sender = sender.clone();
+            async move {
+                sender.send(asset_of(&job)).expect("send");
+                Ok(())
+            }
+        });
+
+        assert_eq!(tokio::time::timeout(Duration::from_secs(5), ran.recv()).await.expect("ran in time"), Some(asset));
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
+    }
+
+    #[tokio::test]
+    async fn shutdown_stops_a_long_job_and_queues_it_again_without_counting_the_attempt() {
+        let app = TestApp::new();
+        queue(&app, derive(Uuid::now_v7()), 0).await;
+        let (sender, mut started) = mpsc::unbounded_channel();
+        let (stop, task) = start(&app, 1, move |_, _| {
+            let sender = sender.clone();
+            async move {
+                sender.send(()).expect("send");
+                std::future::pending::<()>().await;
+                Ok(())
+            }
+        });
+
+        started.recv().await.expect("started");
+        stop.send(()).expect("stop");
+        tokio::time::timeout(Duration::from_secs(5), task).await.expect("stopped in time").expect("runner");
+
+        assert_eq!(app.query_text("SELECT state || ' ' || attempts FROM jobs").await, "queued 0");
+    }
+
+    #[tokio::test]
+    async fn the_same_work_is_queued_once_while_it_waits() {
+        let app = TestApp::new();
+        let asset = Uuid::now_v7();
+        queue(&app, derive(asset), 3).await;
+        app.store().write(move |tx| enqueue(tx, &derive(asset), Priority::Upload)).await.expect("enqueue again");
+
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs", []).await, 1);
+        assert_eq!(app.query_i64("SELECT priority FROM jobs", []).await, 0, "the more urgent priority wins");
+
+        app.sql("UPDATE jobs SET state = 'running'", []).await;
+        app.store().write(move |tx| enqueue(tx, &derive(asset), Priority::Upload)).await.expect("while running");
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs", []).await, 2, "a running job may be queued again");
+    }
+}

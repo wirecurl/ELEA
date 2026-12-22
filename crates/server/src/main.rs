@@ -4,8 +4,10 @@ use std::io::IsTerminal;
 use std::net::SocketAddr;
 use std::process::ExitCode;
 
-use elea_server::{AppState, Config, DISPLAY_NAME, Passwords, PublicUrl, Store, router};
+use elea_media::{Limits, Media, Tools};
+use elea_server::{AppState, Config, DISPLAY_NAME, Derived, Passwords, PublicUrl, Storage, Store, router, run_jobs};
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
 const USAGE: &str = "usage: elea-server [--addr <host:port>]\n       elea-server invite-admin";
@@ -66,17 +68,32 @@ async fn main() -> ExitCode {
 
 async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let store = open_store(&config).await?;
+    let (data_dir, derived_dir) = (config.data_dir.clone(), config.derived_dir.clone());
+    let storage = tokio::task::spawn_blocking(move || Storage::open(&data_dir)).await??;
+    let derived = tokio::task::spawn_blocking(move || Derived::open(&derived_dir)).await??;
+    let media = Media::new(Tools::default(), Limits::detect());
     let passwords = tokio::task::spawn_blocking(Passwords::recommended).await??;
     let listener = TcpListener::bind(config.addr).await?;
     let version = env!("CARGO_PKG_VERSION");
     tracing::info!(app = DISPLAY_NAME, addr = %config.addr, version, "listening");
-    axum::serve(
-        listener,
-        router(AppState::new(version, config, store, passwords)).into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(shutdown_signal())
-    .await?;
-    Ok(())
+    let state = AppState::new(version, config, store, storage, derived, media, passwords);
+
+    let (stop, stopped) = watch::channel(false);
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        let _ = stop.send(true);
+    });
+    let jobs = tokio::spawn(run_jobs(state.clone(), wait_for(stopped.clone())));
+    let served = axum::serve(listener, router(state).into_make_service_with_connect_info::<SocketAddr>())
+        .with_graceful_shutdown(wait_for(stopped))
+        .await;
+    jobs.await?;
+    Ok(served?)
+}
+
+/// Completes once `stop` turns true, or when its sender is gone.
+async fn wait_for(mut stop: watch::Receiver<bool>) {
+    let _ = stop.wait_for(|stopped| *stopped).await;
 }
 
 /// Works beside a running server: WAL lets a second process write to the database.

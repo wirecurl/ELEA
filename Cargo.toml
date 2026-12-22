@@ -11,6 +11,7 @@ publish = false
 argon2 = "0.6"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
 base64ct = { version = "1.8", features = ["alloc"] }
+elea-media = { path = "crates/media" }
 elea-protocol = { path = "crates/protocol" }
 getrandom = "0.4"
 http = "1.4"

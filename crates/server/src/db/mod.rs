@@ -6,8 +6,10 @@ use rusqlite::{Connection, Row};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+pub mod assets;
 pub mod devices;
 pub mod invitations;
+pub mod jobs;
 pub mod sessions;
 pub mod settings;
 pub mod users;
@@ -20,6 +22,11 @@ pub fn now() -> i64 {
 /// The next value of the server-wide sequence. Every change to a row that clients mirror stores it in `seq`.
 pub fn next_seq(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("UPDATE sequence SET value = value + 1 RETURNING value", [], |row| row.get(0))
+}
+
+/// The sequence number of the latest change.
+pub fn current_seq(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row("SELECT value FROM sequence", [], |row| row.get(0))
 }
 
 fn uuid(row: &Row<'_>, index: usize) -> rusqlite::Result<Uuid> {

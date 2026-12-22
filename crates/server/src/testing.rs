@@ -1,11 +1,13 @@
 //! Helpers for tests that drive the HTTP API through the router.
 
 use std::net::SocketAddr;
+use std::num::NonZeroUsize;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Method, Request, StatusCode, header, request};
+use elea_media::{Limits, Media, Tools};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -16,8 +18,10 @@ use crate::api::router;
 use crate::auth::SESSION_COOKIE;
 use crate::auth::password;
 use crate::config::Config;
+use crate::derived::Derived;
 use crate::error::Error;
 use crate::state::AppState;
+use crate::storage::Storage;
 use crate::store::Store;
 
 pub const PASSWORD: &str = "correct horse battery";
@@ -47,13 +51,20 @@ impl TestApp {
         configure(&mut config);
         config.prepare().expect("a valid configuration");
         let store = Store::open(&config.database_path()).expect("open the store");
-        let state = AppState::new("1.2.3", config, store, password::cheap());
+        let storage = Storage::open(&config.data_dir).expect("open the storage");
+        let derived = Derived::open(&config.derived_dir).expect("open the derived files");
+        let media = Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN));
+        let state = AppState::new("1.2.3", config, store, storage, derived, media, password::cheap());
         let router = router(state.clone());
         Self { _dir: dir, state, router }
     }
 
     pub fn store(&self) -> &Store {
         self.state.store()
+    }
+
+    pub fn state(&self) -> &AppState {
+        &self.state
     }
 
     /// Sends a request; it comes from 127.0.0.1 unless it carries its own `ConnectInfo`.
@@ -205,5 +216,40 @@ impl TestResponse {
     /// The `Cookie` header value that sends the session cookie this response set.
     pub fn session_cookie(&self) -> Option<String> {
         self.set_cookie().and_then(|value| value.split(';').next()).map(str::to_owned)
+    }
+}
+
+/// Media files made by the media tools for tests; the tools must be installed.
+pub mod fixtures {
+    use std::ffi::OsStr;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    fn tool<S: AsRef<OsStr>>(program: &str, args: impl IntoIterator<Item = S>) {
+        let output = Command::new(program)
+            .args(args)
+            .output()
+            .unwrap_or_else(|error| panic!("{program} could not run ({error}); the tests need exiftool and ffmpeg"));
+        assert!(output.status.success(), "{program} failed: {}", String::from_utf8_lossy(&output.stderr));
+    }
+
+    /// A test picture; the extension picks the format. `seed` varies the pixels, so pictures differ in content.
+    pub fn picture(dir: &Path, name: &str, seed: u32) -> PathBuf {
+        let path = dir.join(name);
+        let source = format!("testsrc2=size=320x240,hue=h={seed}");
+        let args = ["-v", "error", "-y", "-f", "lavfi", "-i", &source, "-frames:v", "1", "-update", "1"];
+        tool("ffmpeg", args.iter().map(OsStr::new).chain([path.as_os_str()]));
+        path
+    }
+
+    /// A two-second MP4.
+    pub fn video(dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join(name);
+        let args = ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30", "-t", "2"];
+        tool(
+            "ffmpeg",
+            args.iter().map(OsStr::new).chain(["-pix_fmt", "yuv420p"].map(OsStr::new)).chain([path.as_os_str()]),
+        );
+        path
     }
 }

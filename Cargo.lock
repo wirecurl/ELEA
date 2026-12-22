@@ -373,6 +373,7 @@ dependencies = [
  "argon2",
  "axum",
  "base64ct",
+ "elea-media",
  "elea-protocol",
  "getrandom 0.4.4",
  "http-body-util",

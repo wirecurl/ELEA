@@ -1,10 +1,18 @@
-//! The state shared by every request handler.
+//! The state shared by every request handler and background job.
 
 use std::sync::Arc;
+
+use elea_media::Media;
+use rusqlite::Transaction;
+use tokio::sync::{Notify, watch};
 
 use crate::auth::password::Passwords;
 use crate::auth::throttle::Throttle;
 use crate::config::Config;
+use crate::db;
+use crate::derived::Derived;
+use crate::error::Error;
+use crate::storage::Storage;
 use crate::store::Store;
 
 /// Everything a handler needs, cheap to clone.
@@ -18,15 +26,48 @@ struct Inner {
     version: &'static str,
     config: Config,
     store: Store,
+    storage: Storage,
+    derived: Derived,
+    media: Media,
     passwords: Passwords,
     throttle: Throttle,
+    jobs_queued: Notify,
+    changes: watch::Sender<i64>,
 }
 
 impl AppState {
     /// `version` is the server's version as reported to clients.
     #[must_use]
-    pub fn new(version: &'static str, config: Config, store: Store, passwords: Passwords) -> Self {
-        Self { inner: Arc::new(Inner { version, config, store, passwords, throttle: Throttle::default() }) }
+    pub fn new(
+        version: &'static str,
+        config: Config,
+        store: Store,
+        storage: Storage,
+        derived: Derived,
+        media: Media,
+        passwords: Passwords,
+    ) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                version,
+                config,
+                store,
+                storage,
+                derived,
+                media,
+                passwords,
+                throttle: Throttle::default(),
+                jobs_queued: Notify::new(),
+                changes: watch::Sender::new(0),
+            }),
+        }
+    }
+
+    /// The highest sequence number committed since the server started, 0 before the first change. It moves whenever
+    /// a row that clients mirror changes.
+    #[must_use]
+    pub fn changes(&self) -> watch::Receiver<i64> {
+        self.inner.changes.subscribe()
     }
 
     pub(crate) fn version(&self) -> &'static str {
@@ -41,11 +82,54 @@ impl AppState {
         &self.inner.store
     }
 
+    pub(crate) fn storage(&self) -> &Storage {
+        &self.inner.storage
+    }
+
+    pub(crate) fn derived(&self) -> &Derived {
+        &self.inner.derived
+    }
+
+    pub(crate) fn media(&self) -> &Media {
+        &self.inner.media
+    }
+
     pub(crate) fn passwords(&self) -> &Passwords {
         &self.inner.passwords
     }
 
     pub(crate) fn throttle(&self) -> &Throttle {
         &self.inner.throttle
+    }
+
+    /// Wakes the job runner after jobs were queued.
+    pub(crate) fn jobs_queued(&self) {
+        self.inner.jobs_queued.notify_one();
+    }
+
+    pub(crate) async fn wait_for_jobs(&self) {
+        self.inner.jobs_queued.notified().await;
+    }
+
+    /// Runs `f` in a write transaction and, once it is committed, tells subscribers of [`AppState::changes`] about
+    /// the sequence numbers it used.
+    pub(crate) async fn change<T, F>(&self, f: F) -> Result<T, Error>
+    where
+        F: FnOnce(&Transaction<'_>) -> Result<T, Error> + Send + 'static,
+        T: Send + 'static,
+    {
+        let (value, seq) = self
+            .store()
+            .write(move |tx| {
+                let value = f(tx)?;
+                Ok::<_, Error>((value, db::current_seq(tx)?))
+            })
+            .await?;
+        self.inner.changes.send_if_modified(|latest| {
+            let moved = seq > *latest;
+            *latest = (*latest).max(seq);
+            moved
+        });
+        Ok(value)
     }
 }

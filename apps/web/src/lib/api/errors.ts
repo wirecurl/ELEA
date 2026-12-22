@@ -26,6 +26,9 @@ const messages = new Map<string, () => string>([
   ['last_admin', m.error_last_admin],
   ['device_not_found', m.error_device_not_found],
   ['invalid_trash_days', m.error_invalid_trash_days],
+  ['asset_not_found', m.error_asset_not_found],
+  ['not_ready', m.error_not_ready],
+  ['rendition_unavailable', m.error_rendition_unavailable],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

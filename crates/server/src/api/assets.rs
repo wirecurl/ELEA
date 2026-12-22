@@ -1,0 +1,245 @@
+use std::path::Path as FilePath;
+
+use axum::body::Body;
+use axum::extract::{Request, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::Response;
+use elea_protocol::ErrorBody;
+use tower::ServiceExt;
+use tower_http::services::ServeFile;
+use uuid::Uuid;
+
+use crate::auth::Auth;
+use crate::db;
+use crate::db::jobs::Status;
+use crate::derived::Rendition;
+use crate::error::Error;
+use crate::extract::Path;
+use crate::jobs::{self, Derive, Job, Priority};
+use crate::state::AppState;
+
+#[utoipa::path(
+    get,
+    operation_id = "asset_thumbnail",
+    path = "/api/assets/{id}/thumbnail",
+    tag = "assets",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The asset")),
+    responses(
+        (status = OK, description = "A JPEG that fits 512 x 512 pixels; revalidate with `If-Modified-Since`", content_type = "image/jpeg"),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`; `not_ready` while it is being made, show a placeholder and ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
+    )
+)]
+pub(super) async fn thumbnail(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+    request: Request,
+) -> Result<Response, Error> {
+    rendition(&state, auth, id, Rendition::Thumbnail, request).await
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "asset_preview",
+    path = "/api/assets/{id}/preview",
+    tag = "assets",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The asset")),
+    responses(
+        (status = OK, description = "A JPEG that fits 2048 x 2048 pixels; revalidate with `If-Modified-Since`", content_type = "image/jpeg"),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`; `not_ready` while it is being made, show a placeholder and ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
+    )
+)]
+pub(super) async fn preview(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+    request: Request,
+) -> Result<Response, Error> {
+    rendition(&state, auth, id, Rendition::Preview, request).await
+}
+
+/// Serves a derived image. A missing one is queued, so deleted derived files come back as clients ask for them.
+async fn rendition(
+    state: &AppState,
+    auth: Auth,
+    asset: Uuid,
+    rendition: Rendition,
+    request: Request,
+) -> Result<Response, Error> {
+    let user = auth.user;
+    let job = Job::Derive(Derive { asset });
+    let checked = job.clone();
+    let status = state
+        .store()
+        .read(move |conn| {
+            if !db::assets::is_visible(conn, user, asset)? {
+                return Err(Error::not_found("asset_not_found"));
+            }
+            jobs::status(conn, &checked)
+        })
+        .await?;
+    let path = state.derived().path(asset, rendition);
+    if let Some(response) = serve(&path, request).await? {
+        return Ok(response);
+    }
+    match status {
+        Status::Pending => Err(not_ready()),
+        Status::Failed => Err(Error::not_found("rendition_unavailable")),
+        Status::Absent => {
+            state.store().write(move |tx| jobs::enqueue(tx, &job, Priority::Upload)).await?;
+            state.jobs_queued();
+            Err(not_ready())
+        }
+    }
+}
+
+fn not_ready() -> Error {
+    Error::client(StatusCode::NOT_FOUND, "not_ready", "the rendition is not made yet")
+}
+
+/// Serves a derived file with support for conditional requests; `None` when the file does not exist.
+async fn serve(path: &FilePath, request: Request) -> Result<Option<Response>, Error> {
+    let response = match ServeFile::new(path).oneshot(request).await {
+        Ok(response) => response,
+        Err(never) => match never {},
+    };
+    if response.status() == StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    let mut response = response.map(Body::new);
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+    Ok(Some(response))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{Method, StatusCode, header};
+    use uuid::Uuid;
+
+    use crate::derived::Rendition;
+    use crate::testing::{Session, TestApp, request};
+
+    /// A visible image asset in `session`'s personal library, without any derived files.
+    pub(crate) async fn asset(app: &TestApp, session: &Session) -> Uuid {
+        let asset = Uuid::now_v7();
+        let resource = Uuid::now_v7();
+        app.sql(
+            "INSERT INTO blobs (sha256, size, created_at) VALUES (?1, 3, 0) ON CONFLICT DO NOTHING",
+            ["a".repeat(64)],
+        )
+        .await;
+        app.sql(
+            "INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+             SELECT ?1, l.id, ?2, 'image', 1, 0, 1 FROM libraries l WHERE l.owner_id = ?2",
+            [asset.to_string(), session.id.clone()],
+        )
+        .await;
+        app.sql(
+            "INSERT INTO resources (id, asset_id, blob_sha256, role, metadata, metadata_version, kind, created_at) \
+             VALUES (?1, ?2, ?3, 'photo', '{}', 1, 'image', 0)",
+            [resource.to_string(), asset.to_string(), "a".repeat(64)],
+        )
+        .await;
+        app.sql("UPDATE assets SET primary_resource_id = ?1 WHERE id = ?2", [resource.to_string(), asset.to_string()])
+            .await;
+        asset
+    }
+
+    fn get(uri: &str, session: &Session) -> axum::http::Request<axum::body::Body> {
+        request(Method::GET, uri).session(session).empty()
+    }
+
+    #[tokio::test]
+    async fn serves_a_derived_image_for_revalidation() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let id = asset(&app, &anna).await;
+        let path = app.state().derived().path(id, Rendition::Preview);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+        std::fs::write(&path, b"jpeg bytes").expect("preview");
+
+        let response = app.send(get(&format!("/api/assets/{id}/preview"), &anna)).await;
+
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.body, "jpeg bytes");
+        assert_eq!(response.headers[header::CONTENT_TYPE], "image/jpeg");
+        assert_eq!(response.headers[header::CACHE_CONTROL], "private, no-cache");
+        let modified = response.headers[header::LAST_MODIFIED].to_str().expect("date").to_owned();
+        let again = app
+            .send(
+                request(Method::GET, &format!("/api/assets/{id}/preview"))
+                    .session(&anna)
+                    .header(header::IF_MODIFIED_SINCE, modified)
+                    .empty(),
+            )
+            .await;
+        assert_eq!(again.status, StatusCode::NOT_MODIFIED);
+    }
+
+    #[tokio::test]
+    async fn a_missing_rendition_is_queued_once_and_reported_as_not_ready() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let id = asset(&app, &anna).await;
+
+        for _ in 0..2 {
+            let response = app.send(get(&format!("/api/assets/{id}/thumbnail"), &anna)).await;
+            assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "not_ready".to_owned()));
+        }
+
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'derive' AND priority = 0", []).await, 1);
+    }
+
+    #[tokio::test]
+    async fn a_rendition_that_failed_for_good_is_unavailable_and_not_queued_again() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let id = asset(&app, &anna).await;
+        app.sql(
+            "INSERT INTO jobs (id, kind, payload, priority, state, attempts, run_after, created_at, updated_at) \
+             VALUES ('j', 'derive', ?1, 0, 'failed', 5, 0, 0, 0)",
+            [format!(r#"{{"asset":"{id}"}}"#)],
+        )
+        .await;
+
+        let response = app.send(get(&format!("/api/assets/{id}/thumbnail"), &anna)).await;
+
+        assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "rendition_unavailable".to_owned()));
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs", []).await, 1);
+    }
+
+    #[tokio::test]
+    async fn other_users_and_unknown_assets_get_not_found() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let id = asset(&app, &anna).await;
+        let path = app.state().derived().path(id, Rendition::Thumbnail);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+        std::fs::write(&path, b"jpeg bytes").expect("thumbnail");
+
+        for uri in [format!("/api/assets/{id}/thumbnail"), format!("/api/assets/{}/thumbnail", Uuid::now_v7())] {
+            let response = app.send(get(&uri, &ben)).await;
+            assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "asset_not_found".to_owned()));
+        }
+        let anonymous = app.send(request(Method::GET, &format!("/api/assets/{id}/thumbnail")).empty()).await;
+        assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs", []).await, 0);
+    }
+
+    #[tokio::test]
+    async fn an_asset_without_its_primary_resource_is_not_found() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let id = asset(&app, &anna).await;
+        app.sql("UPDATE assets SET primary_resource_id = NULL", []).await;
+
+        let response = app.send(get(&format!("/api/assets/{id}/thumbnail"), &anna)).await;
+
+        assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "asset_not_found".to_owned()));
+    }
+}
