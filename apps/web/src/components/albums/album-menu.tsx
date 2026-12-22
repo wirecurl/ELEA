@@ -3,13 +3,12 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { NameDialog } from '@/components/name-dialog'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { Album } from '@/lib/api/schema.gen'
 import { useCommand } from '@/lib/commands/use-command'
 import { m } from '@/paraglide/messages'
-
-import { AlbumNameDialog } from './album-name-dialog'
 
 /** Renames or deletes an album, after asking. `onDeleted` follows the album going away. */
 export function AlbumMenu({
@@ -43,7 +42,7 @@ export function AlbumMenu({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <AlbumNameDialog
+      <NameDialog
         open={renaming}
         onOpenChange={setRenaming}
         title={m.album_rename_title()}

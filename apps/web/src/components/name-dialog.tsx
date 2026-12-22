@@ -4,14 +4,14 @@ import { TextField } from '@/components/text-field'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
-import { ALBUM_NAME_MAX_LENGTH, albumNameError } from '@/lib/albums'
+import { NAME_MAX_LENGTH, nameError } from '@/lib/names'
 import { m } from '@/paraglide/messages'
 
 /**
- * Asks for an album's name, to create or rename it. It stays open while `onSubmit` runs and when it fails, which
- * shows its own message.
+ * Asks for the name of an album or the shared library, to create or rename it. It stays open while `onSubmit` runs
+ * and when it fails, which shows its own message.
  */
-export function AlbumNameDialog({
+export function NameDialog({
   open,
   onOpenChange,
   title,
@@ -67,7 +67,7 @@ function NameForm({
   const [error, setError] = useState<string>()
   const send = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const problem = albumNameError(name)
+    const problem = nameError(name)
     setError(problem)
     if (problem === undefined) onSubmit(name.trim())
   }
@@ -77,9 +77,9 @@ function NameForm({
         <DialogTitle>{title}</DialogTitle>
       </DialogHeader>
       <TextField
-        label={m.album_name()}
+        label={m.name()}
         value={name}
-        maxLength={ALBUM_NAME_MAX_LENGTH * 2}
+        maxLength={NAME_MAX_LENGTH * 2}
         autoFocus
         error={error}
         onChange={(event) => {

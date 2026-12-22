@@ -27,7 +27,7 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { albumsQuery } from '@/lib/api/endpoints'
-import { albumNameError } from '@/lib/albums'
+import { nameError } from '@/lib/names'
 import { useCommand } from '@/lib/commands/use-command'
 import { uuidv7 } from '@/lib/uuid'
 import { formatCount } from '@/lib/format'
@@ -98,7 +98,7 @@ function AlbumForm({
     event.preventDefault()
     let target: Target
     if (creating) {
-      const problem = albumNameError(name)
+      const problem = nameError(name)
       setError(problem)
       if (problem !== undefined) return
       target = { name: name.trim() }

@@ -483,8 +483,8 @@
   ],
   "trash_confirm_personal": "Items in the trash can be restored until they are deleted for good.",
   "trash_confirm_shared": "Items of the shared library disappear for every member. Any member can restore what is in the trash until it is deleted for good.",
-  "album_name_missing": "Enter a name.",
-  "album_name_too_long": "Use at most {max} characters.",
+  "name_missing": "Enter a name.",
+  "name_too_long": "Use at most {max} characters.",
   "album_choose_missing": "Choose an album.",
   "album_add_title": "Add to album",
   "album_new_name": "Name of the new album",
@@ -504,7 +504,7 @@
       }
     }
   ],
-  "album_name": "Name",
+  "name": "Name",
   "album_create": "Create",
   "album_rename": "Rename",
   "album_rename_title": "Rename album",

@@ -4,7 +4,7 @@ import { PlusIcon, SquareLibraryIcon } from 'lucide-react'
 import { useState } from 'react'
 
 import { AlbumMenu } from '@/components/albums/album-menu'
-import { AlbumNameDialog } from '@/components/albums/album-name-dialog'
+import { NameDialog } from '@/components/name-dialog'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { Button } from '@/components/ui/button'
@@ -67,7 +67,7 @@ function Albums() {
         </Button>
       </div>
       {content}
-      <AlbumNameDialog
+      <NameDialog
         open={creating}
         onOpenChange={setCreating}
         title={m.album_new()}

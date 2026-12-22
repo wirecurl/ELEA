@@ -75,10 +75,10 @@ describe('albums', () => {
 
     await user.click(await screen.findByRole('button', { name: m.album_new() }))
     await user.click(within(await dialog()).getByRole('button', { name: m.album_create() }))
-    expect(await screen.findByText(m.album_name_missing())).toBeTruthy()
+    expect(await screen.findByText(m.name_missing())).toBeTruthy()
     expect(commandsIn(calls)).toEqual([])
 
-    await user.type(within(await dialog()).getByLabelText(m.album_name()), '  Lake {Enter}')
+    await user.type(within(await dialog()).getByLabelText(m.name()), '  Lake {Enter}')
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${NEW_ID}`))
     expect(commandsIn(calls)).toEqual([{ type: 'createAlbum', albumId: NEW_ID, name: 'Lake' }])
@@ -91,7 +91,7 @@ describe('albums', () => {
 
     await user.click(within(await card('Summer')).getByRole('button', { name: m.album_actions() }))
     await user.click(await screen.findByRole('menuitem', { name: m.album_rename() }))
-    const name = within(await dialog()).getByLabelText(m.album_name())
+    const name = within(await dialog()).getByLabelText(m.name())
     await user.clear(name)
     await user.type(name, 'Summer 2024{Enter}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -115,7 +115,7 @@ describe('albums', () => {
 
     await user.click(within(await card('Summer')).getByRole('button', { name: m.album_actions() }))
     await user.click(await screen.findByRole('menuitem', { name: m.album_rename() }))
-    await user.type(within(await dialog()).getByLabelText(m.album_name()), ' again{Enter}')
+    await user.type(within(await dialog()).getByLabelText(m.name()), ' again{Enter}')
 
     expect(await screen.findByText(m.error_album_exists())).toBeTruthy()
     expect(screen.getByRole('dialog')).toBeTruthy()

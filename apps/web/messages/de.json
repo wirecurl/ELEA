@@ -483,8 +483,8 @@
   ],
   "trash_confirm_personal": "Was im Papierkorb liegt, lässt sich wiederherstellen, bis es endgültig gelöscht wird.",
   "trash_confirm_shared": "Objekte der geteilten Mediathek verschwinden für alle Mitglieder. Jedes Mitglied kann wiederherstellen, was im Papierkorb liegt, bis es endgültig gelöscht wird.",
-  "album_name_missing": "Gib einen Namen ein.",
-  "album_name_too_long": "Höchstens {max} Zeichen.",
+  "name_missing": "Gib einen Namen ein.",
+  "name_too_long": "Höchstens {max} Zeichen.",
   "album_choose_missing": "Wähle ein Album.",
   "album_add_title": "Zu Album hinzufügen",
   "album_new_name": "Name des neuen Albums",
@@ -504,7 +504,7 @@
       }
     }
   ],
-  "album_name": "Name",
+  "name": "Name",
   "album_create": "Erstellen",
   "album_rename": "Umbenennen",
   "album_rename_title": "Album umbenennen",

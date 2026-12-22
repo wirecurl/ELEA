@@ -229,7 +229,7 @@ describe('selection', () => {
     dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: m.album_new() }))
     await user.click(within(dialog).getByRole('button', { name: m.album_create_and_add() }))
-    expect(within(dialog).getByText(m.album_name_missing())).toBeTruthy()
+    expect(within(dialog).getByText(m.name_missing())).toBeTruthy()
     await user.type(within(dialog).getByLabelText(m.album_new_name()), '  Lake  ')
     await user.click(within(dialog).getByRole('button', { name: m.album_create_and_add() }))
 
