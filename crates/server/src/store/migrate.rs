@@ -23,7 +23,7 @@ macro_rules! migration {
 }
 
 /// Every migration in order; the version after applying `MIGRATIONS[i]` is `i + 1`.
-pub(super) const MIGRATIONS: &[Migration] = &[migration!("0001_accounts")];
+pub(super) const MIGRATIONS: &[Migration] = &[migration!("0001_accounts"), migration!("0002_library")];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
 pub(super) fn migrate_to(conn: &mut Connection, migrations: &[Migration], target: usize) -> Result<(), Error> {
@@ -143,6 +143,36 @@ mod tests {
         assert!(insert("s1", "shared", None, Some("Family")).is_ok());
         assert!(insert("s2", "shared", None, Some("Other")).is_err(), "a second shared library");
         assert!(insert("s3", "other", None, Some("Other")).is_err(), "an unknown kind");
+    }
+
+    #[test]
+    fn the_schema_keeps_keys_unique_and_assets_consistent() {
+        let conn = database_at(MIGRATIONS.len());
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+             VALUES ('u', 'u', 'U', 'hash', 0, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+             VALUES ('a', 'l', 'u', 'image', 0, 0, 1), ('b', 'l', 'u', 'image', 0, 0, 1);",
+        )
+        .expect("rows");
+        let key = |asset: &str| {
+            conn.execute(
+                "INSERT INTO asset_keys (kind, scope, key, asset_id, created_at) VALUES ('cloud', 'u', 'k', ?1, 0)",
+                [asset],
+            )
+        };
+        let blob = |sha: &str| conn.execute("INSERT INTO blobs (sha256, size, created_at) VALUES (?1, 1, 0)", [sha]);
+        let asset = |sql: &str| conn.execute(sql, []);
+
+        assert!(key("a").is_ok());
+        assert!(key("b").is_err(), "a key names one asset");
+        assert!(blob(&"0".repeat(64)).is_ok());
+        assert!(blob(&"A".repeat(64)).is_err(), "upper-case hex");
+        assert!(blob("00").is_err(), "a short hash");
+        assert!(asset("UPDATE assets SET trashed_at = 1 WHERE id = 'a'").is_err(), "trashed without a user");
+        assert!(asset("UPDATE assets SET captured_local = 1 WHERE id = 'a'").is_err(), "a time without its source");
+        assert!(asset("UPDATE assets SET kind = 'audio' WHERE id = 'a'").is_err(), "an unknown kind");
     }
 
     #[test]

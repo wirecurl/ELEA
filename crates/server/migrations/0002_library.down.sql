@@ -1,0 +1,9 @@
+DROP TABLE member_departures;
+DROP TABLE asset_departures;
+DROP TABLE library_invitations;
+DROP TABLE contribution_rules;
+DROP TABLE stacks;
+DROP TABLE asset_keys;
+DROP TABLE resources;
+DROP TABLE assets;
+DROP TABLE blobs;
