@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { formatCoordinates, formatWallClock } from '@/lib/format'
+import { formatCoordinates, formatPlace, formatWallClock } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
@@ -26,6 +26,7 @@ const rawPair = detail(may[0] ?? entry('c', '2024-05'), {
   contributor: { id: 'ben', name: 'Ben' },
   camera: { make: 'FUJIFILM', model: 'X-T5', lens: 'XF16-55mmF2.8 R LM WR' },
   location: { latitude: 47.5596, longitude: 7.5886, altitude: null },
+  place: { id: 2_661_604, city: 'Basel', region: 'Basel-City', countryCode: 'CH', latitude: 47.558, longitude: 7.573 },
   caption: 'Lake',
   resources: [
     ...detail(entry('c', '2024-05')).resources,
@@ -117,6 +118,7 @@ describe('viewer', () => {
     expect(within(info).getByText('FUJIFILM X-T5')).toBeTruthy()
     expect(within(info).getByText('XF16-55mmF2.8 R LM WR')).toBeTruthy()
     expect(within(info).getByText(formatCoordinates(47.5596, 7.5886))).toBeTruthy()
+    expect(within(info).getByText(formatPlace({ city: 'Basel', region: 'Basel-City', countryCode: 'CH' }))).toBeTruthy()
     expect(within(info).getByText('Family')).toBeTruthy()
     expect(within(info).getByText(m.info_contributor({ name: 'Ben' }))).toBeTruthy()
     expect(within(info).getByText('Lake')).toBeTruthy()

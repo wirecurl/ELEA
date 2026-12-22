@@ -1,3 +1,4 @@
+import type { Place } from '@/lib/api/schema.gen'
 import { getLocale } from '@/paraglide/runtime'
 
 /** A date and time from the API, such as "22 Dec 2026, 14:05", in the interface language. */
@@ -61,6 +62,23 @@ export function formatCoordinates(latitude: number, longitude: number): string {
   const degrees = new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 5, signDisplay: 'negative' })
   return `${degrees.format(latitude)}°, ${degrees.format(longitude)}°`
 }
+
+/** A country by its ISO 3166 code, such as "Germany" for `DE`, in the interface language; else the code. */
+export const formatCountry = (code: string) =>
+  new Intl.DisplayNames(getLocale(), { type: 'region', fallback: 'code' }).of(code) ?? code
+
+type PlaceName = Pick<Place, 'city' | 'region' | 'countryCode'>
+
+/** A place's region, unless it bears the city's name, as Vienna's or Zürich's (Zurich) does. */
+export const regionOf = ({ city, region }: Pick<Place, 'city' | 'region'>) =>
+  region && region.localeCompare(city, undefined, { sensitivity: 'base' }) !== 0 ? region : undefined
+
+/** Where a place lies, such as "Bavaria, Germany". */
+export const formatPlaceArea = (place: PlaceName) =>
+  [regionOf(place), formatCountry(place.countryCode)].filter(Boolean).join(', ')
+
+/** A place such as "Munich, Bavaria, Germany". */
+export const formatPlace = (place: PlaceName) => `${place.city}, ${formatPlaceArea(place)}`
 
 /** A count in the interface language, such as "1,234". */
 export const formatCount = (count: number) => new Intl.NumberFormat(getLocale()).format(count)

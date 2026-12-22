@@ -5,6 +5,7 @@ import { getLocale, overwriteGetLocale } from '@/paraglide/runtime'
 import {
   formatBytes,
   formatCoordinates,
+  formatCountry,
   formatDate,
   formatDateTime,
   formatDay,
@@ -12,6 +13,8 @@ import {
   formatList,
   formatMonth,
   formatOffset,
+  formatPlace,
+  formatPlaceArea,
   formatWallClock,
 } from './format'
 
@@ -107,5 +110,24 @@ describe('media formats', () => {
     expect(formatCoordinates(47.5596, -7.588_612_3)).toBe('47.5596°, -7.58861°')
     overwriteGetLocale(() => 'de')
     expect(formatCoordinates(-33.86, 151.2)).toBe('-33,86°, 151,2°')
+  })
+
+  it('names countries and places in the interface language', () => {
+    overwriteGetLocale(() => 'en')
+    expect(formatCountry('DE')).toBe('Germany')
+    expect(formatCountry('XK')).toBe('Kosovo')
+    expect(formatPlace({ city: 'Munich', region: 'Bavaria', countryCode: 'DE' })).toBe('Munich, Bavaria, Germany')
+    expect(formatPlace({ city: 'Vienna', region: 'Vienna', countryCode: 'AT' })).toBe('Vienna, Austria')
+    expect(formatPlace({ city: 'Zürich', region: 'Zurich', countryCode: 'CH' })).toBe('Zürich, Switzerland')
+    expect(formatPlace({ city: 'Suva', region: null, countryCode: 'FJ' })).toBe('Suva, Fiji')
+    expect(formatPlaceArea({ city: 'Munich', region: 'Bavaria', countryCode: 'DE' })).toBe('Bavaria, Germany')
+    overwriteGetLocale(() => 'de')
+    expect(formatCountry('DE')).toBe('Deutschland')
+    expect(formatPlace({ city: 'Basel', region: 'Basel-City', countryCode: 'CH' })).toBe('Basel, Basel-City, Schweiz')
+  })
+
+  it('keeps a code no language names', () => {
+    overwriteGetLocale(() => 'en')
+    expect(formatCountry('AA')).toBe('AA')
   })
 })

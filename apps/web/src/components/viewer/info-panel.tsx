@@ -6,7 +6,14 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { librariesQuery, originalUrl } from '@/lib/api/endpoints'
 import type { Asset, CaptureSource } from '@/lib/api/schema.gen'
-import { formatBytes, formatCoordinates, formatDateTime, formatOffset, formatWallClock } from '@/lib/format'
+import {
+  formatBytes,
+  formatCoordinates,
+  formatDateTime,
+  formatOffset,
+  formatPlace,
+  formatWallClock,
+} from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
 import { Caption } from './caption'
@@ -101,7 +108,12 @@ function Details({ asset }: { asset: Asset }) {
         )}
         {asset.location && (
           <Entry term={m.info_location()}>
-            <span className="tabular-nums">{formatCoordinates(asset.location.latitude, asset.location.longitude)}</span>
+            {asset.place && <span>{formatPlace(asset.place)}</span>}
+            <Detail>
+              <span className="tabular-nums">
+                {formatCoordinates(asset.location.latitude, asset.location.longitude)}
+              </span>
+            </Detail>
           </Entry>
         )}
         {libraryName && (
