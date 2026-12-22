@@ -157,6 +157,13 @@ without the user unless no information can be lost.
    - The other assets go to the trash. Restoring them undoes the trashing, not the takeover: the
      kept asset keeps the caption, time, location and album entries it took over.
    - A merge names the assets the user reviewed and is refused when the group shows others by then.
+   - The review compares two assets of a group on the whole screen, side by side or in one place to
+     flip between, zoomed and panned together at the same spot. It loads the original once the
+     screen shows more pixels than the preview and the browser decodes the format. Their fields line
+     up below: those that differ stand out, the one the keep rule decided by marks the value it
+     prefers. All of it comes from what the server already stored (metadata, resources, albums the
+     viewer sees); nothing is read from the files for it. Keys choose, merge, dismiss and step to the
+     next group.
    - Suggestions compare assets within one library only, so one user's personal library is never
      compared with another's, and within the shared library every member sees them and may merge or
      dismiss them.
