@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Album } from '@/lib/api/schema.gen'
 import { ASSETS_TYPE } from '@/lib/asset-drag'
 import { m } from '@/paraglide/messages'
-import { applied, commandsIn, json, mockApi } from '@/test/api'
+import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { bucket, detail, entry, personal, withLayoutWidth } from '@/test/timeline'
 
@@ -28,7 +28,7 @@ const lake: Album = {
   createdAt: '2026-02-01T00:00:00Z',
 }
 
-function gridApi() {
+function gridApi(overrides: Parameters<typeof mockApi>[0] = {}) {
   return mockApi({
     ...shellApi(),
     'GET /api/me': () => json(200, me),
@@ -38,6 +38,7 @@ function gridApi() {
     'GET /api/timeline?scope=all&month=2024-06': () => json(200, june),
     'GET /api/assets/b': () => json(200, detail(june[1] ?? entry('b', '2024-06'))),
     'POST /api/commands': applied,
+    ...overrides,
   })
 }
 
@@ -193,6 +194,29 @@ describe('dragging tiles onto an album', () => {
 
     fireEvent.pointerDown(tile('a'), { pointerType: 'touch' })
     expect(fireEvent.dragStart(tile('a'), { dataTransfer: new DataTransfer() })).toBe(false)
+  })
+
+  it('adds more than a command takes in batches, going on past a refused one and saying how many failed', async () => {
+    let sent = 0
+    const calls = gridApi({
+      'POST /api/commands': (call) => {
+        sent += 1
+        return sent === 2 ? apiError(404, 'assets_not_found') : applied(call)
+      },
+    })
+    await ready()
+    const ids = Array.from({ length: 2500 }, (_, index) => `asset-${index}`)
+    const transfer = new DataTransfer()
+    transfer.setData(ASSETS_TYPE, JSON.stringify(ids))
+
+    fireEvent.drop(await sidebarAlbum(), { dataTransfer: transfer })
+
+    expect(
+      await screen.findByText(m.batch_failed({ count: 1000, failed: '1,000', total: '2,500', done: '1,500' })),
+    ).toBeTruthy()
+    const commands = commandsIn(calls)
+    expect(commands.map((command) => command.type)).toEqual(['addToAlbum', 'addToAlbum', 'addToAlbum'])
+    expect(commands.flatMap((command) => ('assetIds' in command ? command.assetIds : []))).toEqual(ids)
   })
 
   it('ignores a drop whose ids are malformed', async () => {

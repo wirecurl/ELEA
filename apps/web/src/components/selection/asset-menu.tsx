@@ -112,7 +112,7 @@ export function AssetMenu({
           </ContextMenuSubTrigger>
           <ContextMenuSubContent className="w-56">
             {listed.map((album) => (
-              <ContextMenuItem key={album.id} onClick={() => actions.addToAlbum(album)}>
+              <ContextMenuItem key={album.id} onClick={() => void actions.addToAlbum(album)}>
                 <SquareLibraryIcon />
                 <span className="truncate">{album.name}</span>
               </ContextMenuItem>

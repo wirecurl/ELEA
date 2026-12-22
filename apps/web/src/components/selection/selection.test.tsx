@@ -105,6 +105,25 @@ describe('selection', () => {
     expect(tile('c').getAttribute('aria-label')).not.toContain(m.tile_selected())
   })
 
+  it('favourites more than a command takes in batches', async () => {
+    const many = Array.from({ length: 1001 }, (_, index) => entry(`m${index}`, '2024-06', 20))
+    const calls = gridApi({
+      'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', many.length)]),
+      'GET /api/timeline?scope=all&month=2024-06': () => json(200, many),
+    })
+    const { user } = renderApp('/')
+    await waitFor(() => expect(document.querySelector('[data-asset-id="m0"]')).toBeTruthy())
+
+    await user.click(screen.getByRole('button', { name: m.timeline_select_month({ month: formatMonth('2024-06') }) }))
+    await user.click(within(await bar()).getByRole('button', { name: m.action_favourite() }))
+
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(2))
+    expect(commandsIn(calls)).toEqual([
+      { type: 'setFavourite', assetIds: many.slice(0, 1000).map((asset) => asset.id), favourite: true },
+      { type: 'setFavourite', assetIds: ['m1000'], favourite: true },
+    ])
+  })
+
   it('picks a whole month and puts it back', async () => {
     gridApi()
     const { user } = renderApp('/')

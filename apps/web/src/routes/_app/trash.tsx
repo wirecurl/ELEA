@@ -25,7 +25,7 @@ import { useAccess } from '@/hooks/use-access'
 import { trashQuery } from '@/lib/api/endpoints'
 import type { TimelineAsset, TrashedAsset } from '@/lib/api/schema.gen'
 import { tileOf } from '@/lib/assets'
-import { useCommand } from '@/lib/commands/use-command'
+import { useBatchedCommand } from '@/lib/commands/use-batched-command'
 import { formatCount } from '@/lib/format'
 import { mayDeletePermanently, type Viewer } from '@/lib/permissions'
 import { m } from '@/paraglide/messages'
@@ -102,7 +102,7 @@ function TrashGrid({
   loadingMore: boolean
   onMore: () => Promise<unknown>
 }) {
-  const command = useCommand()
+  const command = useBatchedCommand()
   // Kept after closing, so the dialog's text stays while it fades out.
   const [confirming, setConfirming] = useState<{ ids: readonly string[]; clear: () => void }>()
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -133,19 +133,23 @@ function TrashGrid({
       const entry = byId.get(id)
       return entry !== undefined && mayDeletePermanently(entry.asset, viewer)
     })
-  const restore = (ids: readonly string[], onRestored: () => void) =>
-    command.mutate(
-      { type: 'restore', assetIds: [...ids] },
-      {
-        onSuccess: () => {
-          toast.success(m.trash_restored({ count: ids.length, shown: formatCount(ids.length) }))
-          onRestored()
-        },
-      },
-    )
+  const restore = async (ids: readonly string[], onRestored: () => void) => {
+    const { done, failed } = await command.send(ids, (assetIds) => ({ type: 'restore', assetIds }))
+    if (done.length > 0) toast.success(m.trash_restored({ count: done.length, shown: formatCount(done.length) }))
+    if (failed.length === 0) onRestored()
+  }
   const askDelete = (ids: readonly string[], onDeleted: () => void) => {
     setConfirming({ ids, clear: onDeleted })
     setConfirmOpen(true)
+  }
+
+  const deleteConfirmed = async () => {
+    if (!confirming) return
+    const { done, failed } = await command.send(confirming.ids, (assetIds) => ({ type: 'deletePermanently', assetIds }))
+    if (done.length === 0) return
+    toast.success(m.trash_deleted({ count: done.length, shown: formatCount(done.length) }))
+    setConfirmOpen(false)
+    if (failed.length === 0) confirming.clear()
   }
 
   const count = confirming?.ids.length ?? 0
@@ -158,7 +162,7 @@ function TrashGrid({
         note={note}
         selectionBar={(ids, clear) => (
           <SelectionBar count={ids.length} onClear={clear}>
-            <ActionButton label={m.trash_restore()} icon={RotateCcwIcon} onClick={() => restore(ids, clear)} />
+            <ActionButton label={m.trash_restore()} icon={RotateCcwIcon} onClick={() => void restore(ids, clear)} />
             <ActionButton
               label={m.trash_delete()}
               icon={Trash2Icon}
@@ -179,7 +183,7 @@ function TrashGrid({
                   <ContextMenuLabel>{m.selection_count({ shown: formatCount(target.ids.length) })}</ContextMenuLabel>
                 </ContextMenuGroup>
               )}
-              <ContextMenuItem onClick={() => restore(target.ids, done)}>
+              <ContextMenuItem onClick={() => void restore(target.ids, done)}>
                 <RotateCcwIcon />
                 {m.trash_restore()}
               </ContextMenuItem>
@@ -199,26 +203,14 @@ function TrashGrid({
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        pending={command.isPending}
+        pending={command.pending}
         confirmation={{
           title: m.trash_delete_title({ count, shown: formatCount(count) }),
           description: m.trash_delete_description(),
           confirm: m.trash_delete(),
           destructive: true,
         }}
-        onConfirm={() => {
-          if (!confirming) return
-          command.mutate(
-            { type: 'deletePermanently', assetIds: [...confirming.ids] },
-            {
-              onSuccess: () => {
-                toast.success(m.trash_deleted({ count, shown: formatCount(count) }))
-                confirming.clear()
-                setConfirmOpen(false)
-              },
-            },
-          )
-        }}
+        onConfirm={() => void deleteConfirmed()}
       />
     </>
   )

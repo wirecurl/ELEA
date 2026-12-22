@@ -3,9 +3,9 @@ import { useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 
 import { albumsQuery } from '@/lib/api/endpoints'
-import { inBatches } from '@/lib/commands/send'
-import { useCommand } from '@/lib/commands/use-command'
+import { useBatchedCommand } from '@/lib/commands/use-batched-command'
 import { formatCount } from '@/lib/format'
+import { toastError } from '@/lib/toast-error'
 import { useUploads } from '@/lib/upload'
 import { isActive } from '@/lib/upload/queue'
 import { m } from '@/paraglide/messages'
@@ -16,7 +16,7 @@ import { m } from '@/paraglide/messages'
  */
 export function AlbumUploads() {
   const queryClient = useQueryClient()
-  const { mutateAsync } = useCommand()
+  const { send } = useBatchedCommand()
   const items = useUploads()
   const added = useRef(new Set<string>())
 
@@ -33,7 +33,8 @@ export function AlbumUploads() {
       ready.set(item.albumId, album)
     }
     const add = async (albumId: string, assetIds: readonly string[]) => {
-      for (const batch of inBatches(assetIds)) await mutateAsync({ type: 'addToAlbum', albumId, assetIds: batch })
+      const { done } = await send(assetIds, (batch) => ({ type: 'addToAlbum', albumId, assetIds: batch }))
+      if (done.length === 0) return
       const album = (await queryClient.ensureQueryData(albumsQuery)).find((entry) => entry.id === albumId)
       const count = assetIds.length
       if (album) toast.success(m.album_added({ count, shown: formatCount(count), album: album.name }))
@@ -41,10 +42,9 @@ export function AlbumUploads() {
     for (const [albumId, { uploads, assets }] of ready) {
       if (running.has(albumId)) continue
       for (const id of uploads) added.current.add(id)
-      // The command's own error handling has said what went wrong.
-      add(albumId, [...assets]).catch(() => undefined)
+      add(albumId, [...assets]).catch(toastError)
     }
-  }, [items, mutateAsync, queryClient])
+  }, [items, send, queryClient])
 
   return null
 }

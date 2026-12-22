@@ -28,6 +28,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { albumsQuery } from '@/lib/api/endpoints'
 import { nameError } from '@/lib/names'
+import { useBatchedCommand } from '@/lib/commands/use-batched-command'
 import { useCommand } from '@/lib/commands/use-command'
 import { uuidv7 } from '@/lib/uuid'
 import { formatCount } from '@/lib/format'
@@ -53,21 +54,30 @@ export function AddToAlbumDialog({
   onAdded: () => void
 }) {
   const command = useCommand()
+  const adding = useBatchedCommand()
+  const pending = command.isPending || adding.pending
   return (
-    <Dialog open={open} onOpenChange={(next) => command.isPending || onOpenChange(next)}>
+    <Dialog open={open} onOpenChange={(next) => pending || onOpenChange(next)}>
       <DialogContent>
         {open && (
           <AlbumForm
             count={assetIds.length}
             create={create}
-            pending={command.isPending}
+            pending={pending}
             onSubmit={async (target) => {
               const albumId = 'id' in target ? target.id : uuidv7()
               if (!('id' in target)) await command.mutateAsync({ type: 'createAlbum', albumId, name: target.name })
-              await command.mutateAsync({ type: 'addToAlbum', albumId, assetIds: [...assetIds] })
-              toast.success(
-                m.album_added({ count: assetIds.length, shown: formatCount(assetIds.length), album: target.name }),
-              )
+              const { done, failed } = await adding.send(assetIds, (batch) => ({
+                type: 'addToAlbum',
+                albumId,
+                assetIds: batch,
+              }))
+              if (done.length > 0) {
+                toast.success(
+                  m.album_added({ count: assetIds.length, shown: formatCount(assetIds.length), album: target.name }),
+                )
+              }
+              if (failed.length > 0) return
               onOpenChange(false)
               onAdded()
             }}

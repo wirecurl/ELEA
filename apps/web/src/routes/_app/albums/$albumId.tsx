@@ -23,7 +23,7 @@ import { isApiError } from '@/lib/api/client'
 import { albumAssetsQuery, albumsQuery } from '@/lib/api/endpoints'
 import type { Album, AssetSummary } from '@/lib/api/schema.gen'
 import { tileOf } from '@/lib/assets'
-import { useCommand } from '@/lib/commands/use-command'
+import { useBatchedCommand } from '@/lib/commands/use-batched-command'
 import { formatCount } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
@@ -138,7 +138,7 @@ function AlbumGrid({
   onMore: () => Promise<unknown>
   reveal?: RevealRequest
 }) {
-  const command = useCommand()
+  const command = useBatchedCommand()
   const navigate = useNavigate()
   const tiles = useMemo(() => summaries.map(tileOf), [summaries])
   const byId = useMemo(() => new Map(summaries.map((asset) => [asset.id, asset])), [summaries])
@@ -150,16 +150,15 @@ function AlbumGrid({
   const more = useCallback(() => {
     if (!loadingMore) void onMore()
   }, [loadingMore, onMore])
-  const remove = (ids: readonly string[], onRemoved: () => void) =>
-    command.mutate(
-      { type: 'removeFromAlbum', albumId: album.id, assetIds: [...ids] },
-      {
-        onSuccess: () => {
-          toast.success(m.album_removed({ count: ids.length, shown: formatCount(ids.length) }))
-          onRemoved()
-        },
-      },
-    )
+  const remove = async (ids: readonly string[], onRemoved: () => void) => {
+    const { done, failed } = await command.send(ids, (assetIds) => ({
+      type: 'removeFromAlbum',
+      albumId: album.id,
+      assetIds,
+    }))
+    if (done.length > 0) toast.success(m.album_removed({ count: done.length, shown: formatCount(done.length) }))
+    if (failed.length === 0) onRemoved()
+  }
   const open = { albumId: album.id }
 
   return (
@@ -171,7 +170,7 @@ function AlbumGrid({
       reveal={reveal}
       selectionBar={(ids, clear) => (
         <GridSelectionBar assets={summariesOf(ids)} onClear={clear}>
-          <ActionButton label={m.album_remove()} icon={ImageMinusIcon} onClick={() => remove(ids, clear)} />
+          <ActionButton label={m.album_remove()} icon={ImageMinusIcon} onClick={() => void remove(ids, clear)} />
         </GridSelectionBar>
       )}
       draggable
@@ -184,7 +183,7 @@ function AlbumGrid({
         >
           <ContextMenuItem
             onClick={() =>
-              remove(target.ids, () => {
+              void remove(target.ids, () => {
                 if (target.selection) clear()
               })
             }

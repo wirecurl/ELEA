@@ -7,7 +7,8 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { useAccess } from '@/hooks/use-access'
 import { moveAssets, timelineStackQuery } from '@/lib/api/endpoints'
 import type { Album, LibraryKind } from '@/lib/api/schema.gen'
-import { useCommand } from '@/lib/commands/use-command'
+import { sendInBatches } from '@/lib/commands/batches'
+import { reportPartial, useBatchedCommand } from '@/lib/commands/use-batched-command'
 import { formatCount } from '@/lib/format'
 import { type MoveBlock, moveBlock } from '@/lib/permissions'
 import type { TimelineOf } from '@/lib/timeline/views'
@@ -41,7 +42,7 @@ export function useAssetActions({
 }) {
   const queryClient = useQueryClient()
   const access = useAccess()
-  const command = useCommand()
+  const command = useBatchedCommand()
   const [album, setAlbum] = useState<{ open: boolean; create: boolean }>({ open: false, create: false })
   const [trashOpen, setTrashOpen] = useState(false)
   const ids = assets.map((asset) => asset.id)
@@ -69,16 +70,25 @@ export function useAssetActions({
   const move = useMutation({
     mutationFn: async (target: LibraryKind) => {
       const assetIds = await withStacks()
-      await moveAssets({ assetIds, target })
-      return assetIds.length
-    },
-    onSuccess: (moved, target) => {
-      toast.success(
-        target === 'shared'
-          ? m.move_done_shared({ count: moved, shown: formatCount(moved) })
-          : m.move_done_personal({ count: moved, shown: formatCount(moved) }),
+      const result = await sendInBatches(assetIds, (batch) =>
+        moveAssets({ assetIds: batch, target }).catch((error: unknown) => {
+          toastError(error)
+          throw error
+        }),
       )
-      onDone('moved')
+      reportPartial(result)
+      return result
+    },
+    onSuccess: ({ done, failed }, target) => {
+      const moved = done.length
+      if (moved > 0) {
+        toast.success(
+          target === 'shared'
+            ? m.move_done_shared({ count: moved, shown: formatCount(moved) })
+            : m.move_done_personal({ count: moved, shown: formatCount(moved) }),
+        )
+      }
+      if (failed.length === 0) onDone('moved')
     },
     onError: toastError,
     onSettled: () =>
@@ -88,7 +98,7 @@ export function useAssetActions({
   })
   /** Sends a command for the selection with its stacks, once their assets are known. */
   const [expanding, setExpanding] = useState(false)
-  const forStacks = (send: (assetIds: string[]) => void) => {
+  const forStacks = (send: (assetIds: string[]) => Promise<unknown>) => {
     setExpanding(true)
     withStacks()
       .then(send, toastError)
@@ -100,27 +110,27 @@ export function useAssetActions({
     allFavourites,
     allArchived,
     toggleFavourite: () => {
-      if (count > 0) command.mutate({ type: 'setFavourite', assetIds: ids, favourite: !allFavourites })
+      const favourite = !allFavourites
+      if (count > 0) void command.send(ids, (assetIds) => ({ type: 'setFavourite', assetIds, favourite }))
     },
-    toggleArchived: () =>
-      forStacks((assetIds) =>
-        command.mutate(
-          { type: 'setArchived', assetIds, archived: !allArchived },
-          { onSuccess: () => onDone('archived') },
-        ),
-      ),
+    toggleArchived: () => {
+      const archived = !allArchived
+      forStacks(async (assetIds) => {
+        const { failed } = await command.send(assetIds, (batch) => ({ type: 'setArchived', assetIds: batch, archived }))
+        if (failed.length === 0) onDone('archived')
+      })
+    },
     /** Asks for the album to add to, or with `create` for the name of a new one. */
     askAlbum: (create = false) => setAlbum({ open: true, create }),
-    addToAlbum: (target: Album) =>
-      command.mutate(
-        { type: 'addToAlbum', albumId: target.id, assetIds: ids },
-        {
-          onSuccess: () => {
-            toast.success(m.album_added({ count, shown: formatCount(count), album: target.name }))
-            onDone('added')
-          },
-        },
-      ),
+    addToAlbum: async (target: Album) => {
+      const { done, failed } = await command.send(ids, (assetIds) => ({
+        type: 'addToAlbum',
+        albumId: target.id,
+        assetIds,
+      }))
+      if (done.length > 0) toast.success(m.album_added({ count, shown: formatCount(count), album: target.name }))
+      if (failed.length === 0) onDone('added')
+    },
     askTrash: () => {
       if (count > 0) setTrashOpen(true)
     },
@@ -148,19 +158,13 @@ export function useAssetActions({
         <ConfirmDialog
           open={trashOpen}
           onOpenChange={setTrashOpen}
-          pending={command.isPending || expanding}
+          pending={command.pending || expanding}
           onConfirm={() =>
-            forStacks((assetIds) =>
-              command.mutate(
-                { type: 'trash', assetIds },
-                {
-                  onSuccess: () => {
-                    setTrashOpen(false)
-                    onDone('trashed')
-                  },
-                },
-              ),
-            )
+            forStacks(async (assetIds) => {
+              const { done, failed } = await command.send(assetIds, (batch) => ({ type: 'trash', assetIds: batch }))
+              if (done.length > 0) setTrashOpen(false)
+              if (failed.length === 0) onDone('trashed')
+            })
           }
           confirmation={{
             title: m.trash_confirm_title({ count: withStacksCount, shown: formatCount(withStacksCount) }),

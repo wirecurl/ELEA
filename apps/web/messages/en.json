@@ -1111,5 +1111,15 @@
   "menu_album_share": "Share link…",
   "menu_album_delete": "Delete album…",
   "album_drop_title": "Drop to add to “{album}”",
-  "album_drop_description": "Photos and videos go into your library, or the shared one if your rules say so, and into this album."
+  "album_drop_description": "Photos and videos go into your library, or the shared one if your rules say so, and into this album.",
+  "batch_failed": [
+    {
+      "declarations": ["input count", "input failed", "input total", "input done", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{failed} of {total} items could not be changed; the other {done} were.",
+        "category=*": "{failed} of {total} items could not be changed; the other {done} were."
+      }
+    }
+  ]
 }
