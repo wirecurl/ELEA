@@ -7,6 +7,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -80,6 +81,9 @@ private val LowWindow = 480.dp
  * which takes over from there. The content gets what the title and the bars cover as padding: a list takes it as its
  * content padding, other content as it needs. With [onBack] the page lies above another one, and its bar stays; in a
  * low window it holds the title from the start.
+ *
+ * Once the content is scrolled, the bar says what is [inView]: in place of the title on the page of a tab, which the tab
+ * bar names already, and below it on any other.
  */
 @Composable
 fun Page(
@@ -88,6 +92,7 @@ fun Page(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    inView: () -> String? = { null },
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val height =
@@ -128,16 +133,24 @@ fun Page(
         }
         // The title is gone as soon as the bar covers most of it.
         val compact = scroll.isBeyond(36.dp)
+        val seen by remember(inView) { derivedStateOf(inView) }
         if (onBack == null) {
             AnimatedVisibility(
                 visible = compact,
                 enter = fadeIn(Motion.control()) + slideInVertically(Motion.control()) { -it / 3 },
                 exit = fadeOut(Motion.control()) + slideOutVertically(Motion.control()) { -it / 3 },
             ) {
-                CompactBar(title, showTitle = true, frosted = true, actions = actions)
+                CompactBar(seen ?: title, null, showTitle = true, frosted = true, actions = actions)
             }
         } else {
-            CompactBar(title, titleInBar || compact, frosted = scroll.isBeyond(2.dp), { BackButton(onBack) }, actions)
+            CompactBar(
+                title,
+                seen.takeIf { compact },
+                showTitle = titleInBar || compact,
+                frosted = scroll.isBeyond(2.dp),
+                { BackButton(onBack) },
+                actions,
+            )
         }
     }
 }
@@ -184,6 +197,7 @@ private fun BigTitle(
 @Composable
 private fun CompactBar(
     title: String,
+    detail: String?,
     showTitle: Boolean,
     frosted: Boolean,
     navigation: @Composable () -> Unit = {},
@@ -204,12 +218,23 @@ private fun CompactBar(
             navigation()
             Box(Modifier.weight(1f).padding(start = 16.dp).padding(end = 4.dp)) {
                 androidx.compose.animation.AnimatedVisibility(showTitle, enter = fadeIn(), exit = fadeOut()) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.run { if (detail == null) titleLarge else titleMedium },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (detail != null) {
+                            Text(
+                                detail,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
             actions()
@@ -223,6 +248,10 @@ private fun BackButton(onBack: () -> Unit) {
         EleaIcon(R.drawable.lucide_arrow_left, stringResource(R.string.back))
     }
 }
+
+/** How far down the window the bar of a [Page] reaches. */
+@Composable
+fun pageBarBottom(): Dp = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + BarHeight
 
 private val BarInsets
     @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)

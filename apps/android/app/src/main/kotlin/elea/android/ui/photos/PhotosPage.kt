@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +55,7 @@ import elea.android.ui.Nav
 import elea.android.ui.PhotosRoute
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
+import elea.android.ui.components.pageBarBottom
 import elea.android.ui.photos.viewer.Viewer
 import elea.android.ui.photos.viewer.ViewerState
 import elea.android.ui.theme.Motion
@@ -191,6 +193,7 @@ private fun PhotosPage(
             // A screen reader must not wander through what the viewer covers.
             if (state.views) Modifier.clearAndSetSemantics {} else Modifier,
             onBack,
+            inView = rememberMonthsInView(grid, labels),
         ) { covered ->
             Timeline(photos, state, status, labels, covered.withRoomForBar()) { key ->
                 val timeline = grid.timeline
@@ -216,6 +219,21 @@ private fun PhotosPage(
         Refusals(library, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = BarRoom))
     }
 }
+
+/** Names the months in view; only another month, not every pixel, makes it work. */
+@Composable
+private fun rememberMonthsInView(
+    grid: GridState,
+    labels: Labels,
+): () -> String? =
+    remember(grid, labels) {
+        val shown = derivedStateOf { grid.monthsInView }
+        return@remember {
+            shown.value?.let { range ->
+                grid.timeline?.months?.let { labels.months(it[range.first].month, it[range.last].month) }
+            }
+        }
+    }
 
 /** What a bar that floats at the bottom takes, with some air above it. */
 private val BarRoom = 84.dp
@@ -260,6 +278,7 @@ private fun Timeline(
                     onOpen,
                     Modifier.fillMaxSize(),
                     contentPadding,
+                    pageBarBottom(),
                 )
             }
         }

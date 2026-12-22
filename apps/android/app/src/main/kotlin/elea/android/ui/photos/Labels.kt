@@ -2,8 +2,11 @@ package elea.android.ui.photos
 
 import android.content.Context
 import android.content.res.Resources
+import android.icu.text.DateIntervalFormat
 import android.icu.text.ListFormatter
 import android.icu.text.NumberFormat
+import android.icu.util.DateInterval
+import android.icu.util.TimeZone
 import android.text.format.DateFormat
 import android.text.format.Formatter
 import androidx.compose.runtime.Composable
@@ -31,6 +34,7 @@ internal class Labels(
     private val locale: Locale = resources.configuration.locales[0]
     private val numbers = NumberFormat.getIntegerInstance(locale)
     private val months = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "LLLLyyyy"), locale)
+    private val spans = DateIntervalFormat.getInstance("yMMM", locale).apply { timeZone = TimeZone.GMT_ZONE }
     private val moments = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.SHORT).withLocale(locale)
 
     private val days = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)
@@ -68,6 +72,16 @@ internal class Labels(
     fun number(value: Int): String = numbers.format(value)
 
     fun month(month: YearMonth): String = months.format(month)
+
+    /** The months from one to the other, whichever is older, such as "Nov 2023 – Feb 2024" or "Mar – May 2024". */
+    fun months(
+        one: YearMonth,
+        other: YearMonth,
+    ): String {
+        if (one == other) return month(one)
+        val (from, to) = listOf(one, other).sorted().map { it.atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC) }
+        return spans.format(DateInterval(from.toEpochMilli(), to.toEpochMilli()))
+    }
 
     fun count(
         plural: Int,

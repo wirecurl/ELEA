@@ -12,7 +12,7 @@ import org.junit.Test
 import java.time.LocalDate
 
 class GridStateTest {
-    private val phone = Viewport(width = 411, height = 900, top = 50, bottom = 80)
+    private val phone = Viewport(width = 411, height = 900, top = 50, bottom = 80, bar = 20)
     private val turned = Viewport(width = 900, height = 411, top = 30, bottom = 20)
     private val photos = daily(1000L downTo 1L)
 
@@ -200,7 +200,28 @@ class GridStateTest {
         val state = state()
         state.jumpTo(state.progressOf(7))
         assertEquals(7, state.month)
-        assertEquals(50f, checkNotNull(state.stage()).headingTop(7), 1f)
+        assertEquals("right below the bar", 20f, checkNotNull(state.stage()).headingTop(7), 1f)
+    }
+
+    @Test
+    fun `names a month once its heading reaches the bar`() {
+        val state = state()
+        state.jumpTo(state.progressOf(7))
+        state.scrollBy(-3f)
+        assertEquals("the end of the month before still shows", 6..6, state.monthsInView)
+        state.scrollBy(3f)
+        assertEquals(7..7, state.monthsInView)
+    }
+
+    @Test
+    fun `knows all months in view where no headings name them`() {
+        val state = GridState(Position(zoom = 99))
+        state.resize(phone)
+        state.place(timelineOf(*daily(5000L downTo 1L)))
+        val atTheBottom = checkNotNull(state.tileAt(Offset(410f, 900f - 80 - 1)))
+        val last = checkNotNull(state.timeline).months.indexOfLast { it.first <= atTheBottom }
+        assertTrue(last > 1)
+        assertEquals(0..last, state.monthsInView)
     }
 
     @Test

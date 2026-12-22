@@ -27,14 +27,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import elea.store.Timeline
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 /**
- * The timeline's photos by month, from edge to edge; [contentPadding] is what floats over them. [absent] is the one
- * that is out in the viewer.
+ * The timeline's photos by month, from edge to edge; [contentPadding] is what floats over them, of which only
+ * the [bar] is left at the top once they are scrolled. [absent] is the one that is out in the viewer.
  */
 @Composable
 internal fun PhotoGrid(
@@ -46,6 +47,7 @@ internal fun PhotoGrid(
     onOpen: (Long) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
+    bar: Dp = 0.dp,
 ) {
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -67,7 +69,7 @@ internal fun PhotoGrid(
         snapshotFlow { Triple(state.timeline, state.viewport, state.level) }.collectLatest { state.prepare() }
     }
 
-    Box(modifier.givesRoom(state, contentPadding)) {
+    Box(modifier.givesRoom(state, contentPadding, bar)) {
         Spacer(
             Modifier
                 .fillMaxSize()
@@ -92,6 +94,7 @@ internal fun PhotoGrid(
 private fun Modifier.givesRoom(
     state: GridState,
     padding: PaddingValues,
+    bar: Dp,
 ) = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints)
     val viewport =
@@ -104,6 +107,7 @@ private fun Modifier.givesRoom(
             right = padding.calculateRightPadding(layoutDirection).roundToPx(),
             top = padding.calculateTopPadding().roundToPx(),
             bottom = padding.calculateBottomPadding().roundToPx(),
+            bar = bar.roundToPx(),
         )
     // What the grid reads meanwhile is no reason to lay out again.
     Snapshot.withoutReadObservation { state.resize(viewport) }

@@ -40,6 +40,8 @@ internal data class Viewport(
     val right: Int = 0,
     val top: Int = 0,
     val bottom: Int = 0,
+    /** How far down the bar reaches that is left of what floats over the top once the content is scrolled. */
+    val bar: Int = 0,
 ) {
     val gridWidth: Int get() = width - left - right
 
@@ -388,19 +390,31 @@ internal class GridState(
         if (morph == null) moveTo(grid, progress.toDouble() * maxScroll(grid))
     }
 
-    /** The [progress] at which a month is at the top. */
+    /** The [progress] at which a month begins right below the bar. */
     fun progressOf(month: Int): Float {
         val grid = gridAt(level) ?: return 0f
         val end = maxScroll(grid)
-        return if (end > 0) (grid.months[month].top / end).coerceIn(0.0, 1.0).toFloat() else 0f
+        val target = grid.months[month].top + viewport.top - viewport.bar
+        return if (end > 0 && month > 0) (target / end).coerceIn(0.0, 1.0).toFloat() else 0f
     }
 
-    /** The index of the month at the top; null without photos. */
-    val month: Int?
+    /**
+     * The indices of the months in view, beginning with the one right below the bar; only that one where headings name
+     * the others. Null without photos.
+     */
+    val monthsInView: IntRange?
         get() {
             val grid = gridAt(level) ?: return null
-            return if (grid.months.isEmpty()) null else grid.monthAt(scrollOf(grid) + grid.metrics.headingHeight / 2)
+            if (grid.months.isEmpty()) return null
+            val y = scrollOf(grid) - viewport.top
+            // A pixel more, for a heading that touches the bar but for rounding.
+            val first = grid.monthAt(y + viewport.bar + 1)
+            if (grid.metrics.sections) return first..first
+            return first..max(first, grid.monthAt(y + viewport.height - viewport.bottom))
         }
+
+    /** The index of the month right below the bar; null without photos. */
+    val month: Int? get() = monthsInView?.first
 
     suspend fun scrollToTop() {
         val near = 2.0 * viewport.height
