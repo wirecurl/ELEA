@@ -76,7 +76,11 @@ and album entries, as `GET /api/sync` delivers them (see [Concept](concept.md#sy
   300 seconds while it keeps failing. A `401` ends it and signs the account out.
 - Albums count only what the store shows, so their counts, covers and dates are computed locally.
 - Stacks are stored; the timeline shows every asset of a stack for now.
-- Search, people, faces, places and memories are Immich features; on an Elea account they stay empty.
+- **Places.** Each asset brings the place the server found for it, so Places, the map and the info panel work as
+  for Immich. The map shows an asset where its place is, since the sync does not carry its exact position. The
+  server names the country by its ISO code, which the app names in the user's language through ICU. The store
+  update that added the code syncs once from the start.
+- Search, people, faces and memories are Immich features; on an Elea account they stay empty.
 
 ### Immich
 

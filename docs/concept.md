@@ -481,7 +481,18 @@ Choices made when building stage 1, with the reason for each.
   the files again does not undo it; a location it takes over is stored on the asset and wins over
   the GPS in the metadata, also in an export.
 - **Maintenance** is queued hourly at backlog priority: forgetting old commands, tombstones and
-  seen notices, purging the trash, removing files and looking for duplicates.
+  seen notices, purging the trash, removing files, looking for duplicates and naming places.
+- **Places:** the populated places of GeoNames (`cities500` with the regions of `admin1CodesASCII`, CC BY 4.0,
+  credited in the README and wherever clients list places) are embedded in the server, about 227,000 in a 4.9 MB
+  file that `scripts/places-dataset.py` builds and that records the date of its download. Parts of a city and places
+  that no longer exist are left out. A grid of 1° cells finds the nearest place to a position in 11 µs on average and
+  takes about 7 MB of memory; nothing is fetched at run time. An asset more than 25 km from every place, or without
+  a position, has none. A job after each upload and merge, and hourly for the backlog, looks up assets not yet
+  checked, 200 at a time; a server with another version of the dataset checks every asset again. Places are rows
+  of their own under their GeoNames id (city, region, ISO 3166 country code and position), and an asset refers to
+  one. City and region keep the dataset's names; clients name the country in the user's language. Sync carries an
+  asset's place, album links never. `GET /api/places` lists the places of the timeline of a scope with count and
+  cover, and the timeline filters by place.
 - **Timeline:** months by local capture date, an asset without one by when it arrived. It leaves out the trash,
   the archive and assets still missing their primary resource. A stack shows as its key photo, or its earliest shown
   asset when the key is left out. In the combined view a personal asset is left out while the shared library shows
@@ -628,10 +639,12 @@ not put the clients under the AGPL.
 3. **Mobile apps:** iOS and Android, gallery and background upload. On Android, uploads stay prompt for a rarely
    opened app through unrestricted battery use or a user-visible transfer (see Clients). From here on Immich is no
    longer needed for backups.
-4. **Search and faces:** CLIP and face recognition through ONNX Runtime, places from an offline
-   geocoding dataset, memories.
+4. **Search and faces:** CLIP and face recognition through ONNX Runtime, memories. Places from an offline
+   geocoding dataset are done.
 
 ## Open questions
 
 - **Model licences.** The face models Immich uses are licensed for non-commercial research only;
   the choice of models is made in stage 4.
+- **Map on the web.** The web app lists places without a map. Map tiles from OpenStreetMap's servers would tell
+  them which areas a user looks at, so whether to show one, and from which tile server, is open.
