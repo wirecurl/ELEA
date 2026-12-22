@@ -112,8 +112,8 @@ pub fn delete(conn: &Connection, id: Uuid) -> rusqlite::Result<bool> {
 }
 
 const SUMMARY: &str = "SELECT s.id, s.base_url, s.user_id, u.name, s.immich_user_name, s.created_at, s.run_started_at, \
-                       s.run_finished_at, s.imported, s.skipped, s.failed, s.last_error \
-                       FROM immich_sources s JOIN users u ON u.id = s.user_id";
+                       s.run_finished_at, s.imported, s.skipped, s.failed, s.last_error, s.run_total, \
+                       s.run_stopped FROM immich_sources s JOIN users u ON u.id = s.user_id";
 
 /// The source as admins see it; its import is `idle` until the caller fills in the state of its job.
 pub fn summary(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<ImmichSource>> {
@@ -138,10 +138,12 @@ fn summary_row(row: &Row<'_>) -> rusqlite::Result<ImmichSource> {
             state: ImmichImportState::Idle,
             started_at: optional_time(6)?,
             finished_at: optional_time(7)?,
+            total: row.get::<_, Option<i64>>(12)?.map(|total| unsigned(12, total)).transpose()?,
             imported: unsigned(8, row.get(8)?)?,
             skipped: unsigned(9, row.get(9)?)?,
             failed: unsigned(10, row.get(10)?)?,
             last_error: row.get(11)?,
+            stopped: row.get(13)?,
         },
     })
 }
@@ -157,36 +159,69 @@ pub struct Counts {
 /// Marks a run as started, with nothing done yet. Returns whether the source exists.
 pub fn start_run(conn: &Connection, id: Uuid, now: i64) -> rusqlite::Result<bool> {
     let changed = conn.execute(
-        "UPDATE immich_sources SET run_started_at = ?2, run_finished_at = NULL, imported = 0, skipped = 0, \
-         failed = 0, last_error = NULL WHERE id = ?1",
+        "UPDATE immich_sources SET run_started_at = ?2, run_finished_at = NULL, run_total = NULL, imported = 0, \
+         skipped = 0, failed = 0, last_error = NULL, run_stopped = 0 WHERE id = ?1",
         (id.to_string(), now),
     )?;
     Ok(changed > 0)
 }
 
-/// Records the progress of the running run, and its end when `finished_at` is given.
+/// Records how many assets the running run found in Immich.
+pub fn record_total(conn: &Connection, id: Uuid, total: u64) -> rusqlite::Result<()> {
+    conn.execute("UPDATE immich_sources SET run_total = ?2 WHERE id = ?1", (id.to_string(), signed(total)?))?;
+    Ok(())
+}
+
+/// How a run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    Through,
+    /// An admin stopped it.
+    Stopped,
+}
+
+/// Records the progress of the running run, and its end when `end` is given, which also clears a request to stop.
 pub fn record_run(
     conn: &Connection,
     id: Uuid,
     counts: Counts,
     last_error: Option<&str>,
-    finished_at: Option<i64>,
+    end: Option<(End, i64)>,
 ) -> rusqlite::Result<()> {
-    let count =
-        |value: u64| i64::try_from(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()));
     conn.execute(
-        "UPDATE immich_sources SET imported = ?2, skipped = ?3, failed = ?4, last_error = ?5, run_finished_at = ?6 \
-         WHERE id = ?1",
+        "UPDATE immich_sources SET imported = ?2, skipped = ?3, failed = ?4, last_error = ?5, \
+         run_finished_at = ?6, run_stopped = ?7, \
+         stop_requested = CASE WHEN ?6 IS NULL THEN stop_requested ELSE 0 END WHERE id = ?1",
         (
             id.to_string(),
-            count(counts.imported)?,
-            count(counts.skipped)?,
-            count(counts.failed)?,
+            signed(counts.imported)?,
+            signed(counts.skipped)?,
+            signed(counts.failed)?,
             last_error,
-            finished_at,
+            end.map(|(_, at)| at),
+            matches!(end, Some((End::Stopped, _))),
         ),
     )?;
     Ok(())
+}
+
+/// Asks the running run of the source to stop, or clears that request. Returns whether the source exists.
+pub fn set_stop_requested(conn: &Connection, id: Uuid, requested: bool) -> rusqlite::Result<bool> {
+    let changed =
+        conn.execute("UPDATE immich_sources SET stop_requested = ?2 WHERE id = ?1", (id.to_string(), requested))?;
+    Ok(changed > 0)
+}
+
+/// Whether an admin asked the source's run to stop; false for a source that no longer exists.
+pub fn stop_requested(conn: &Connection, id: Uuid) -> rusqlite::Result<bool> {
+    Ok(conn
+        .query_row("SELECT stop_requested FROM immich_sources WHERE id = ?1", [id.to_string()], |row| row.get(0))
+        .optional()?
+        .unwrap_or(false))
+}
+
+fn signed(value: u64) -> rusqlite::Result<i64> {
+    i64::try_from(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
 }
 
 /// The files the import took from an Immich asset.

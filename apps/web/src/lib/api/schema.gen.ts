@@ -52,6 +52,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/immich-sources/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["stop_immich_source"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/integrity": {
         parameters: {
             query?: never;
@@ -1938,9 +1954,16 @@ export interface components {
              */
             startedAt?: string | null;
             state: components["schemas"]["ImmichImportState"];
+            /** @description Whether an admin stopped the last run before it was through. */
+            stopped: boolean;
+            /**
+             * Format: int64
+             * @description How many assets the account had in Immich when the last run started; empty when Immich did not say.
+             */
+            total?: number | null;
         };
         /** @enum {string} */
-        ImmichImportState: "idle" | "queued" | "running";
+        ImmichImportState: "idle" | "queued" | "running" | "stopping";
         /**
          * @description An Immich account whose assets are imported into the personal library of an Elea user. Its API key is stored
          *     encrypted and never returned.
@@ -3279,6 +3302,65 @@ export interface operations {
         responses: {
             /** @description A run is queued, unless one was queued or running already */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImmichSource"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `immich_source_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    stop_immich_source: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The source */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A queued run is taken out of the queue; a running one is `stopping` and ends after the asset it is on. Stopping a source that is idle changes nothing */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

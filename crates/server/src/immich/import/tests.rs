@@ -5,7 +5,7 @@ use std::path::Path;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
-use wiremock::matchers::{body_partial_json, method, path};
+use wiremock::matchers::{body_partial_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{Fields, merge, run};
@@ -13,6 +13,8 @@ use crate::testing::{TestApp, fixtures, request};
 
 const OWNER: &str = "11111111-1111-4111-8111-111111111111";
 const KEY: &str = "immich-api-key-of-anna";
+/// How long the mock Immich holds back a slow download.
+const SLOW: std::time::Duration = std::time::Duration::from_secs(2);
 
 fn immich_id(n: u8) -> String {
     format!("00000000-0000-4000-8000-0000000000{n:02x}")
@@ -82,6 +84,17 @@ async fn serve(immich: &MockServer, account: &str, assets: &[Remote], per_page: 
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
         .mount(immich)
         .await;
+    for visibility in ["timeline", "archive"] {
+        let total = assets.iter().filter(|asset| asset.owner == account && asset.visibility == visibility).count();
+        Mock::given(method("GET"))
+            .and(path("/api/assets/statistics"))
+            .and(query_param("visibility", visibility))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "images": total, "videos": 0, "total": total })),
+            )
+            .mount(immich)
+            .await;
+    }
     let pages: Vec<&[Remote]> = if assets.is_empty() { vec![&[]] } else { assets.chunks(per_page).collect() };
     for (index, page) in pages.iter().enumerate() {
         let number = index + 1;
@@ -212,6 +225,22 @@ impl Setup {
             .expect("a finished run")
     }
 
+    /// What the last run found in Immich to go through, and whether an admin stopped it.
+    async fn total_and_stopped(&self) -> (Option<i64>, bool) {
+        let source = self.source.to_string();
+        self.app
+            .store()
+            .read(move |conn| {
+                Ok::<_, crate::error::Error>(conn.query_row(
+                    "SELECT run_total, run_stopped FROM immich_sources WHERE id = ?1",
+                    [source],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?)
+            })
+            .await
+            .expect("the source")
+    }
+
     /// The Elea asset an Immich id names.
     async fn asset(&self, immich_id: &str) -> String {
         let (source, immich_id) = (self.source.to_string(), immich_id.to_owned());
@@ -297,6 +326,7 @@ async fn imports_every_page_into_the_personal_library_and_a_rerun_fetches_nothin
     setup.run().await;
 
     assert_eq!(setup.counts().await, (3, 0, 0, None));
+    assert_eq!(setup.total_and_stopped().await, (Some(3), false));
     let personal = setup.text("SELECT id FROM libraries WHERE owner_id = ?1 AND kind = 'personal'", &setup.anna).await;
     assert_eq!(
         setup.count("SELECT count(*) FROM assets WHERE primary_resource_id IS NOT NULL").await,
@@ -571,6 +601,7 @@ async fn imports_the_seeded_account_of_a_real_immich() {
     run(app.state(), source).await.expect("first run");
 
     assert_eq!(app.query_text(counts).await, "5 0 0 -", "the hidden video counts with its photo");
+    assert_eq!(app.query_i64("SELECT run_total FROM immich_sources", []).await, 5, "the hidden video is not counted");
     assert_eq!(app.query_i64("SELECT count(*) FROM assets", []).await, 4);
     let resources = app
         .query_text(
@@ -745,4 +776,73 @@ async fn a_failing_album_list_leaves_the_assets_imported() {
     let (imported, _, _, error) = setup.counts().await;
     assert_eq!(imported, 1);
     assert!(error.expect("an error").starts_with("albums: "));
+}
+
+#[tokio::test]
+async fn progress_is_kept_after_each_asset_and_a_stop_ends_the_run_before_the_next() {
+    let setup = setup().await;
+    let first = remote(1, &fixtures::picture(setup.dir.path(), "a.jpg", 0));
+    let second = remote(2, &fixtures::picture(setup.dir.path(), "b.jpg", 90));
+    let third = remote(3, &fixtures::picture(setup.dir.path(), "c.jpg", 180));
+    serve(&setup.immich, OWNER, &[first, second.clone(), third.clone()], 1000).await;
+    Mock::given(method("GET"))
+        .and(path(format!("/api/assets/{}/original", second.id)))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(second.bytes.clone()).set_delay(SLOW))
+        .with_priority(1)
+        .mount(&setup.immich)
+        .await;
+    let (state, source) = (setup.app.state().clone(), setup.source);
+    let running = tokio::spawn(async move { run(&state, source).await });
+
+    let deadline = tokio::time::Instant::now() + SLOW;
+    while setup.downloads(&second.id).await == 0 {
+        assert!(tokio::time::Instant::now() < deadline, "the second asset is downloading");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let progress = "SELECT count(*) FROM immich_sources WHERE imported = 1 AND run_finished_at IS NULL";
+    assert_eq!(setup.count(progress).await, 1, "the first asset shows while the second downloads");
+    setup.change(move |tx| crate::db::immich::set_stop_requested(tx, source, true).map(drop)).await;
+    running.await.expect("the run task").expect("a stopped run is no failure");
+
+    assert_eq!(setup.counts().await, (2, 0, 0, None), "the asset it was on went in");
+    assert_eq!(setup.total_and_stopped().await, (Some(3), true));
+    assert_eq!(setup.downloads(&third.id).await, 0);
+    assert_eq!(setup.count("SELECT stop_requested FROM immich_sources").await, 0, "the request is used up");
+
+    setup.run().await;
+
+    assert_eq!(setup.counts().await, (1, 2, 0, None), "the next run goes on where it stopped");
+    assert_eq!(setup.total_and_stopped().await, (Some(3), false));
+}
+
+#[tokio::test]
+async fn a_stop_asked_for_before_the_first_asset_imports_nothing() {
+    let setup = setup().await;
+    let photo = remote(1, &fixtures::picture(setup.dir.path(), "a.jpg", 0));
+    serve(&setup.immich, OWNER, std::slice::from_ref(&photo), 1000).await;
+    let source = setup.source;
+    setup.change(move |tx| crate::db::immich::set_stop_requested(tx, source, true).map(drop)).await;
+
+    setup.run().await;
+
+    assert_eq!(setup.counts().await, (0, 0, 0, None));
+    assert_eq!(setup.total_and_stopped().await, (Some(1), true));
+    assert_eq!(setup.downloads(&photo.id).await, 0);
+}
+
+#[tokio::test]
+async fn without_a_total_from_immich_the_run_goes_on() {
+    let setup = setup().await;
+    let photo = remote(1, &fixtures::picture(setup.dir.path(), "a.jpg", 0));
+    serve(&setup.immich, OWNER, &[photo], 1000).await;
+    Mock::given(path("/api/assets/statistics"))
+        .respond_with(ResponseTemplate::new(500))
+        .with_priority(1)
+        .mount(&setup.immich)
+        .await;
+
+    setup.run().await;
+
+    assert_eq!(setup.counts().await, (1, 0, 0, None));
+    assert_eq!(setup.total_and_stopped().await, (None, false));
 }

@@ -31,10 +31,12 @@ const idle = {
   state: 'idle',
   startedAt: '2026-12-21T02:00:00Z',
   finishedAt: '2026-12-21T02:40:00Z',
+  total: 1300,
   imported: 1234,
   skipped: 20,
   failed: 2,
   lastError: 'asset 4f1e: Immich answered 500',
+  stopped: false,
 }
 const source = (user: typeof self, change: object = {}) => ({
   id: `01890a5d-ac96-774b-bcce-${user.id.slice(-12)}`,
@@ -47,7 +49,16 @@ const source = (user: typeof self, change: object = {}) => ({
 })
 const annas = source(self)
 const neverRun = source(ben, {
-  import: { ...idle, startedAt: null, finishedAt: null, imported: 0, skipped: 0, failed: 0, lastError: null },
+  import: {
+    ...idle,
+    startedAt: null,
+    finishedAt: null,
+    total: null,
+    imported: 0,
+    skipped: 0,
+    failed: 0,
+    lastError: null,
+  },
 })
 
 type Handlers = Parameters<typeof mockApi>[0]
@@ -316,11 +327,8 @@ describe('running a source', () => {
 
     expect(await screen.findByText(m.immich_run_started({ name: annas.user.name }))).toBeTruthy()
     expect(within(await row(annas.user.name)).getByText(m.immich_state_queued())).toBeTruthy()
-    expect(
-      within(await row(annas.user.name))
-        .getByRole('button', { name: m.immich_run() })
-        .hasAttribute('disabled'),
-    ).toBe(true)
+    expect(within(await row(annas.user.name)).queryByRole('button', { name: m.immich_run() })).toBeNull()
+    expect(within(await row(annas.user.name)).getByRole('button', { name: m.immich_stop() })).toBeTruthy()
     list = [done, neverRun]
     await waitFor(
       () =>
@@ -330,6 +338,93 @@ describe('running a source', () => {
       { timeout: POLL_MS * 2 },
     )
     expect(within(await row(annas.user.name)).queryByText(m.immich_state_queued())).toBeNull()
+  })
+
+  it('shows how far a run is through what Immich counted', async () => {
+    const running = {
+      ...annas,
+      import: { ...idle, state: 'running', finishedAt: null, total: 5000, imported: 1000, skipped: 254, failed: 0 },
+    }
+    await openImmich({ 'GET /api/admin/immich-sources': () => json(200, [running, neverRun]) })
+    const anna = await row(annas.user.name)
+
+    expect(within(anna).getByText(m.immich_progress({ done: '1,254', total: '5,000' }))).toBeTruthy()
+    const bar = within(anna).getByRole('progressbar', { name: m.immich_progress_label({ name: annas.user.name }) })
+    expect(bar.getAttribute('aria-valuenow')).toBe('25')
+    expect(within(await row(ben.name)).queryByRole('progressbar')).toBeNull()
+  })
+
+  it('shows no bar when Immich gave no total, and never more than all of it', async () => {
+    const running = (total: number | null) => ({
+      ...annas,
+      import: { ...idle, state: 'running', finishedAt: null, total, imported: 12, skipped: 0, failed: 0 },
+    })
+    let list = [running(null)]
+    await openImmich({ 'GET /api/admin/immich-sources': () => json(200, list) })
+    const anna = await row(annas.user.name)
+    expect(within(anna).queryByRole('progressbar')).toBeNull()
+    expect(
+      within(anna).getByText(m.immich_counts({ imported: '12', skipped: '0', failed: '0' }), { exact: false }),
+    ).toBeTruthy()
+
+    list = [running(10)]
+    await waitFor(() => expect(screen.getByText(m.immich_progress({ done: '10', total: '10' }))).toBeTruthy(), {
+      timeout: POLL_MS * 2,
+    })
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('100')
+  })
+
+  it('stops a running run and says when it has stopped', async () => {
+    const running = { ...annas, import: { ...idle, state: 'running', finishedAt: null } }
+    const stopping = { ...running, import: { ...running.import, state: 'stopping' } }
+    const stopped = { ...annas, import: { ...idle, finishedAt: '2026-12-21T02:10:00Z', stopped: true } }
+    let list = [running, neverRun]
+    const rendered = await openImmich({
+      'GET /api/admin/immich-sources': () => json(200, list),
+      [`POST /api/admin/immich-sources/${annas.id}/stop`]: () => {
+        list = [stopping, neverRun]
+        return json(200, stopping)
+      },
+    })
+
+    await rendered.user.click(within(await row(annas.user.name)).getByRole('button', { name: m.immich_stop() }))
+
+    expect(await screen.findByText(m.immich_stop_requested({ name: annas.user.name }))).toBeTruthy()
+    const anna = await row(annas.user.name)
+    expect(within(anna).getByText(m.immich_state_stopping())).toBeTruthy()
+    expect(within(anna).getByRole('button', { name: m.immich_stop() }).hasAttribute('disabled')).toBe(true)
+    list = [stopped, neverRun]
+    const ended = m.immich_last_run_stopped({
+      started: formatDateTime(idle.startedAt),
+      finished: formatDateTime('2026-12-21T02:10:00Z'),
+    })
+    await waitFor(() => expect(screen.getByText(ended, { exact: false })).toBeTruthy(), { timeout: POLL_MS * 2 })
+    expect(within(await row(annas.user.name)).getByRole('button', { name: m.immich_run() })).toBeTruthy()
+  })
+
+  it('takes a waiting run out of the queue', async () => {
+    const queued = { ...annas, import: { ...idle, state: 'queued' } }
+    const rendered = await openImmich({
+      'GET /api/admin/immich-sources': () => json(200, [queued, neverRun]),
+      [`POST /api/admin/immich-sources/${annas.id}/stop`]: () => json(200, annas),
+    })
+
+    await rendered.user.click(within(await row(annas.user.name)).getByRole('button', { name: m.immich_stop() }))
+
+    expect(await screen.findByText(m.immich_stopped({ name: annas.user.name }))).toBeTruthy()
+    expect(within(await row(annas.user.name)).getByRole('button', { name: m.immich_run() })).toBeTruthy()
+  })
+
+  it('reports a source that is gone when stopping it', async () => {
+    const running = { ...annas, import: { ...idle, state: 'running', finishedAt: null } }
+    const rendered = await openImmich({
+      'GET /api/admin/immich-sources': () => json(200, [running, neverRun]),
+      [`POST /api/admin/immich-sources/${annas.id}/stop`]: () => apiError(404, 'immich_source_not_found'),
+    })
+
+    await rendered.user.click(within(await row(annas.user.name)).getByRole('button', { name: m.immich_stop() }))
+
+    expect(await screen.findByText(m.error_immich_source_not_found())).toBeTruthy()
   })
 
   it('does not ask again while nothing runs', async () => {

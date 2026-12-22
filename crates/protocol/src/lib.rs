@@ -925,6 +925,8 @@ pub struct ImmichImport {
     /// When the last run ended; empty while it runs.
     #[serde(with = "time::serde::rfc3339::option")]
     pub finished_at: Option<OffsetDateTime>,
+    /// How many assets the account had in Immich when the last run started; empty when Immich did not say.
+    pub total: Option<u64>,
     /// Assets of the last run whose files were imported.
     pub imported: u64,
     /// Assets of the last run that had nothing new to fetch.
@@ -933,6 +935,8 @@ pub struct ImmichImport {
     pub failed: u64,
     /// Why the last run stopped, or else the last asset or album that failed, in English.
     pub last_error: Option<String>,
+    /// Whether an admin stopped the last run before it was through.
+    pub stopped: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -942,6 +946,8 @@ pub enum ImmichImportState {
     /// A run is waiting for its turn.
     Queued,
     Running,
+    /// An admin asked the run to stop; it ends after the asset it is on.
+    Stopping,
 }
 
 /// An OIDC provider people sign in with, as admins see it. The client secret is never returned.

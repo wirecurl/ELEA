@@ -496,6 +496,86 @@
         ]
       }
     },
+    "/api/admin/immich-sources/{id}/stop": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "stop_immich_source",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The source",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A queued run is taken out of the queue; a running one is `stopping` and ends after the asset it is on. Stopping a source that is idle changes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImmichSource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`immich_source_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/admin/integrity": {
       "get": {
         "tags": [
@@ -9324,7 +9404,8 @@
           "state",
           "imported",
           "skipped",
-          "failed"
+          "failed",
+          "stopped"
         ],
         "properties": {
           "failed": {
@@ -9370,6 +9451,19 @@
           },
           "state": {
             "$ref": "#/components/schemas/ImmichImportState"
+          },
+          "stopped": {
+            "type": "boolean",
+            "description": "Whether an admin stopped the last run before it was through."
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many assets the account had in Immich when the last run started; empty when Immich did not say.",
+            "minimum": 0
           }
         }
       },
@@ -9378,7 +9472,8 @@
         "enum": [
           "idle",
           "queued",
-          "running"
+          "running",
+          "stopping"
         ]
       },
       "ImmichSource": {

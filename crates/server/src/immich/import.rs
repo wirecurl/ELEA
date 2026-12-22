@@ -10,7 +10,8 @@
 //! took out stays out; the name follows Immich while the album still has the name the import gave it, and an album
 //! the user deleted is not made again.
 //!
-//! A failing asset or album is recorded and tried again in the next run; it does not stop the run.
+//! A failing asset or album is recorded and tried again in the next run; it does not stop the run. An admin may stop
+//! it between two assets or albums; the next run starts over and skips what came in already.
 
 use std::fmt;
 use std::io;
@@ -24,7 +25,7 @@ use url::Url;
 use uuid::Uuid;
 
 use crate::db;
-use crate::db::immich::{CopiedAlbum, Counts, Fields, Imported, Source};
+use crate::db::immich::{CopiedAlbum, Counts, End, Fields, Imported, Source};
 use crate::db::keys::{Key, KeyKind};
 use crate::error::Error;
 use crate::ingest::{ClientFacts, ImmichKey, Uploader, ingest};
@@ -49,15 +50,17 @@ pub async fn run(state: &AppState, source: Uuid) -> Result<(), JobError> {
     }
     let mut run = Run { state, source, counts: Counts::default(), last_error: None };
     let result = run.all().await;
-    if matches!(result, Err(RunError::Gone)) {
-        return Ok(());
-    }
-    let last_error = match &result {
-        Err(error) => Some(error.to_string()),
-        Ok(()) => run.last_error.take(),
+    let (end, last_error) = match result {
+        Err(RunError::Gone) => return Ok(()),
+        Err(RunError::Stopped) => (End::Stopped, run.last_error.take()),
+        Ok(()) => (End::Through, run.last_error.take()),
+        Err(error) => {
+            run.save(Some(error.to_string()), Some((End::Through, db::now()))).await?;
+            return Err(JobError::from(error));
+        }
     };
-    run.save(last_error, Some(db::now())).await?;
-    result.map_err(JobError::from)
+    run.save(last_error, Some((end, db::now()))).await?;
+    Ok(())
 }
 
 struct Run<'a> {
@@ -77,24 +80,45 @@ impl Run<'_> {
         if account.id != self.source.immich_user_id {
             return Err(RunError::AccountChanged);
         }
+        self.count(&client).await?;
         let mut page = Some(1);
         while let Some(number) = page {
             let found = client.assets_page(number).await?;
             for asset in found.assets.iter().filter(|asset| asset.owner_id == account.id) {
+                self.go_on().await?;
                 self.asset(&client, asset).await?;
             }
-            self.save(self.last_error.clone(), None).await?;
             page = found.next;
         }
         match client.albums().await {
             Ok(albums) => {
                 for album in albums.iter().filter(|album| album.owner_id.as_deref() == Some(account.id.as_str())) {
+                    self.go_on().await?;
                     self.album(&client, album).await?;
                 }
             }
             Err(error) => self.album_failed("albums", &error),
         }
         Ok(())
+    }
+
+    /// Records how many assets there are to go through. Without the number the run goes on, only without a total.
+    async fn count(&self, client: &Client) -> Result<(), RunError> {
+        match client.visible_asset_count().await {
+            Ok(total) => {
+                let id = self.source.id;
+                self.state.store().write(move |tx| Ok::<_, Error>(db::immich::record_total(tx, id, total)?)).await?;
+            }
+            Err(error) => tracing::warn!(source = %self.source.id, %error, "Immich did not say how many assets it has"),
+        }
+        Ok(())
+    }
+
+    /// Fails with [`RunError::Stopped`] once an admin asked the run to stop.
+    async fn go_on(&self) -> Result<(), RunError> {
+        let id = self.source.id;
+        let stop = self.state.store().read(move |conn| Ok::<_, Error>(db::immich::stop_requested(conn, id)?)).await?;
+        if stop { Err(RunError::Stopped) } else { Ok(()) }
     }
 
     async fn album(&mut self, client: &Client, album: &Album) -> Result<(), RunError> {
@@ -164,6 +188,7 @@ impl Run<'_> {
             archived: asset.visibility == Visibility::Archive,
             caption: asset.description.clone(),
         };
+        let (counts, last_error) = (self.counts, self.last_error.clone());
         let recorded = self
             .state
             .change(move |tx| {
@@ -171,6 +196,7 @@ impl Run<'_> {
                     return Ok(false);
                 }
                 apply(tx, source, user, &immich_id)?;
+                db::immich::record_run(tx, source, counts, last_error.as_deref(), None)?;
                 Ok(true)
             })
             .await?;
@@ -254,13 +280,11 @@ impl Run<'_> {
         Ok(matches!(found.map_err(AssetError::Ingest)?, Some((_, true))))
     }
 
-    async fn save(&self, last_error: Option<String>, finished_at: Option<i64>) -> Result<(), Error> {
+    async fn save(&self, last_error: Option<String>, end: Option<(End, i64)>) -> Result<(), Error> {
         let (id, counts) = (self.source.id, self.counts);
         self.state
             .store()
-            .write(move |tx| {
-                Ok::<_, Error>(db::immich::record_run(tx, id, counts, last_error.as_deref(), finished_at)?)
-            })
+            .write(move |tx| Ok::<_, Error>(db::immich::record_run(tx, id, counts, last_error.as_deref(), end)?))
             .await
     }
 }
@@ -387,6 +411,8 @@ fn take<T: PartialEq + Clone>(current: &T, applied: &T, wanted: &T) -> (T, T) {
 enum RunError {
     /// The source was deleted while the run went on.
     Gone,
+    /// An admin asked the run to stop.
+    Stopped,
     Key(super::KeyError),
     Address,
     Refused(crate::outgoing::Refused),
@@ -399,6 +425,7 @@ impl fmt::Display for RunError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Gone => f.write_str("the source was deleted"),
+            Self::Stopped => f.write_str("an admin stopped the run"),
             Self::Key(error) => error.fmt(f),
             Self::Address => f.write_str("the stored address is malformed"),
             Self::Refused(error) => error.fmt(f),

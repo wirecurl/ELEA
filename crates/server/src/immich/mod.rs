@@ -94,9 +94,23 @@ pub fn job(source: Uuid) -> Job {
 pub fn request_run(conn: &Connection, source: Uuid) -> Result<(), Error> {
     let job = job(source);
     if !matches!(jobs::status(conn, &job)?, Status::Queued { .. } | Status::Running) {
+        // A request that came after the last run ended must not stop the new one.
+        db::immich::set_stop_requested(conn, source, false)?;
         jobs::enqueue(conn, &job, Priority::Backlog)?;
     }
     Ok(())
+}
+
+/// Takes a queued run out of the queue and asks a running one to stop after the asset it is on. A later run starts
+/// over and skips what is imported already. Returns whether the source exists.
+pub fn stop(conn: &Connection, source: Uuid) -> Result<bool, Error> {
+    let job = job(source);
+    match jobs::status(conn, &job)? {
+        Status::Queued { .. } => jobs::cancel(conn, &job)?,
+        Status::Running => return Ok(db::immich::set_stop_requested(conn, source, true)?),
+        Status::Failed | Status::Absent => {}
+    }
+    Ok(db::immich::owner(conn, source)?.is_some())
 }
 
 /// The source as admins see it, with the state of its import.
@@ -120,6 +134,7 @@ pub fn describe_all(conn: &Connection) -> Result<Vec<ImmichSource>, Error> {
 fn state(conn: &Connection, source: Uuid) -> Result<ImmichImportState, Error> {
     Ok(match jobs::status(conn, &job(source))? {
         Status::Queued { .. } => ImmichImportState::Queued,
+        Status::Running if db::immich::stop_requested(conn, source)? => ImmichImportState::Stopping,
         Status::Running => ImmichImportState::Running,
         Status::Failed | Status::Absent => ImmichImportState::Idle,
     })

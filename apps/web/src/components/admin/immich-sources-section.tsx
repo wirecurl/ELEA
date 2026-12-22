@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { EllipsisIcon, ImportIcon, PencilIcon, PlayIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { EllipsisIcon, ImportIcon, PencilIcon, PlayIcon, PlusIcon, SquareIcon, Trash2Icon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
@@ -12,10 +12,17 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item'
+import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { isApiError } from '@/lib/api/client'
-import { deleteImmichSource, immichSourcesQuery, runImmichSource, usersQuery } from '@/lib/api/endpoints'
+import {
+  deleteImmichSource,
+  immichSourcesQuery,
+  runImmichSource,
+  stopImmichSource,
+  usersQuery,
+} from '@/lib/api/endpoints'
 import type { ImmichImport, ImmichSource } from '@/lib/api/schema.gen'
 import { formatCount, formatDateTime } from '@/lib/format'
 import { toastError } from '@/lib/toast-error'
@@ -50,6 +57,21 @@ export function ImmichSourcesSection() {
     onSuccess: (changed) => {
       replace(changed)
       toast.success(m.immich_run_started({ name: changed.user.name }))
+    },
+    onError: async (error) => {
+      toastError(error)
+      await refresh()
+    },
+  })
+
+  const stop = useMutation({
+    mutationFn: (source: ImmichSource) => stopImmichSource(source.id),
+    onSuccess: (changed) => {
+      replace(changed)
+      const name = changed.user.name
+      toast.success(
+        changed.import.state === 'stopping' ? m.immich_stop_requested({ name }) : m.immich_stopped({ name }),
+      )
     },
     onError: async (error) => {
       toastError(error)
@@ -107,7 +129,9 @@ export function ImmichSourcesSection() {
               key={source.id}
               source={source}
               starting={run.isPending && run.variables?.id === source.id}
+              stopping={stop.isPending && stop.variables?.id === source.id}
               onRun={() => run.mutate(source)}
+              onStop={() => stop.mutate(source)}
               onEdit={() => openDialog(source)}
               onDelete={() => {
                 setDeleting(source)
@@ -149,13 +173,17 @@ export function ImmichSourcesSection() {
 function SourceItem({
   source,
   starting,
+  stopping,
   onRun,
+  onStop,
   onEdit,
   onDelete,
 }: {
   source: ImmichSource
   starting: boolean
+  stopping: boolean
   onRun: () => void
+  onStop: () => void
   onEdit: () => void
   onDelete: () => void
 }) {
@@ -176,12 +204,19 @@ function SourceItem({
               {m.immich_state_running()}
             </Badge>
           )}
+          {state === 'stopping' && (
+            <Badge variant="secondary">
+              <Spinner data-icon="inline-start" />
+              {m.immich_state_stopping()}
+            </Badge>
+          )}
         </ItemTitle>
         <ItemDescription className="line-clamp-none wrap-anywhere">
           {m.immich_account({ name: source.immichUserName, url: source.baseUrl })}
           <br />
           <LastRun run={source.import} />
         </ItemDescription>
+        {(state === 'running' || state === 'stopping') && <RunProgress run={source.import} name={name} />}
         {lastError && (
           <div className="mt-1 flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground">{m.immich_last_error()}</span>
@@ -192,10 +227,17 @@ function SourceItem({
         )}
       </ItemContent>
       <ItemActions className="ml-auto">
-        <Button variant="outline" size="sm" disabled={state !== 'idle' || starting} onClick={onRun}>
-          {starting ? <Spinner data-icon="inline-start" /> : <PlayIcon data-icon="inline-start" />}
-          {m.immich_run()}
-        </Button>
+        {state === 'idle' ? (
+          <Button variant="outline" size="sm" disabled={starting} onClick={onRun}>
+            {starting ? <Spinner data-icon="inline-start" /> : <PlayIcon data-icon="inline-start" />}
+            {m.immich_run()}
+          </Button>
+        ) : (
+          <Button variant="outline" size="sm" disabled={state === 'stopping' || stopping} onClick={onStop}>
+            {stopping ? <Spinner data-icon="inline-start" /> : <SquareIcon data-icon="inline-start" />}
+            {m.immich_stop()}
+          </Button>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={m.immich_actions({ name })} />}>
             <EllipsisIcon />
@@ -226,10 +268,33 @@ function LastRun({ run }: { run: ImmichImport }) {
   return (
     <>
       {run.finishedAt
-        ? m.immich_last_run({ started: formatDateTime(run.startedAt), finished: formatDateTime(run.finishedAt) })
+        ? (run.stopped ? m.immich_last_run_stopped : m.immich_last_run)({
+            started: formatDateTime(run.startedAt),
+            finished: formatDateTime(run.finishedAt),
+          })
         : m.immich_running_since({ date: formatDateTime(run.startedAt) })}
       <br />
       {counts}
     </>
+  )
+}
+
+/** How far the running run is through the assets Immich counted when it started. */
+function RunProgress({ run, name }: { run: ImmichImport; name: string }) {
+  const { total } = run
+  if (total == null || run.finishedAt) return null
+  const done = run.imported + run.skipped + run.failed
+  // Assets added in Immich while the run goes on are checked too, so done may pass the total.
+  const shown = Math.min(done, total)
+  return (
+    <div className="mt-2 flex w-full max-w-md flex-col gap-1.5 text-sm">
+      <span className="text-muted-foreground tabular-nums">
+        {m.immich_progress({ done: formatCount(shown), total: formatCount(total) })}
+      </span>
+      <Progress
+        value={total === 0 ? 100 : Math.floor((shown / total) * 100)}
+        aria-label={m.immich_progress_label({ name })}
+      />
+    </div>
   )
 }

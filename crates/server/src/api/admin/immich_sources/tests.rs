@@ -79,8 +79,8 @@ async fn creates_a_source_after_reading_the_account_and_never_returns_the_key() 
     assert_eq!(source["immichUserName"], "Anna");
     assert_eq!(
         source["import"],
-        json!({ "state": "idle", "startedAt": null, "finishedAt": null, "imported": 0, "skipped": 0, "failed": 0,
-                "lastError": null })
+        json!({ "state": "idle", "startedAt": null, "finishedAt": null, "total": null, "imported": 0, "skipped": 0,
+                "failed": 0, "lastError": null, "stopped": false })
     );
     let id = source["id"].as_str().expect("id");
     let shown = setup.send(Method::GET, &format!("/api/admin/immich-sources/{id}"), None).await;
@@ -240,6 +240,43 @@ async fn a_run_is_queued_once_and_deleting_takes_the_source_with_its_records() {
 }
 
 #[tokio::test]
+async fn stopping_takes_a_queued_run_out_and_asks_a_running_one_to_end() {
+    let setup = household().await;
+    let immich = immich(KEY, ACCOUNT).await;
+    let id = setup.create(&immich.uri(), KEY, &setup.anna).await.json()["id"].as_str().expect("id").to_owned();
+    let (run, stop) = (format!("/api/admin/immich-sources/{id}/run"), format!("/api/admin/immich-sources/{id}/stop"));
+    let jobs = "SELECT count(*) FROM jobs WHERE kind = 'immich_import'";
+
+    let idle = setup.send(Method::POST, &stop, None).await;
+    assert_eq!((idle.status, &idle.json()["import"]["state"]), (StatusCode::OK, &json!("idle")));
+    assert_eq!(idle.json()["import"]["stopped"], false);
+
+    setup.send(Method::POST, &run, None).await;
+    let unqueued = setup.send(Method::POST, &stop, None).await;
+    assert_eq!(unqueued.json()["import"]["state"], "idle");
+    assert_eq!(setup.app.query_i64(jobs, []).await, 0, "the queued run is gone");
+
+    setup.send(Method::POST, &run, None).await;
+    setup.app.sql("UPDATE jobs SET state = 'running'", []).await;
+    let stopping = setup.send(Method::POST, &stop, None).await;
+    assert_eq!((stopping.status, &stopping.json()["import"]["state"]), (StatusCode::OK, &json!("stopping")));
+    assert_eq!(setup.app.query_i64(jobs, []).await, 1, "a running run ends by itself");
+    let again = setup.send(Method::POST, &run, None).await;
+    assert_eq!(again.json()["import"]["state"], "stopping", "no new run while one stops");
+
+    setup.app.sql("DELETE FROM jobs", []).await;
+    let listed = setup.send(Method::GET, "/api/admin/immich-sources", None).await;
+    assert_eq!(listed.json()[0]["import"]["state"], "idle", "a request left over from a run that ended is no state");
+    setup.send(Method::POST, &run, None).await;
+    setup.app.sql("UPDATE jobs SET state = 'running'", []).await;
+    let fresh = setup.send(Method::GET, &format!("/api/admin/immich-sources/{id}"), None).await;
+    assert_eq!(fresh.json()["import"]["state"], "running", "a new run does not inherit the old request");
+
+    let unknown = format!("/api/admin/immich-sources/{}/stop", uuid::Uuid::now_v7());
+    assert_error(&setup.send(Method::POST, &unknown, None).await, StatusCode::NOT_FOUND, "immich_source_not_found");
+}
+
+#[tokio::test]
 async fn only_admins_manage_sources() {
     let setup = household().await;
     let anna = setup.app.sign_in("anna", crate::testing::PASSWORD).await.session_cookie().expect("session");
@@ -253,6 +290,7 @@ async fn only_admins_manage_sources() {
         (Method::PATCH, format!("/api/admin/immich-sources/{id}")),
         (Method::DELETE, format!("/api/admin/immich-sources/{id}")),
         (Method::POST, format!("/api/admin/immich-sources/{id}/run")),
+        (Method::POST, format!("/api/admin/immich-sources/{id}/stop")),
     ] {
         let response = setup.app.send(request(method.clone(), &uri).session(&anna).json(&json!({}))).await;
         assert_error(&response, StatusCode::FORBIDDEN, "forbidden");

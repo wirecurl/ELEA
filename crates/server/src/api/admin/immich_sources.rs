@@ -258,5 +258,38 @@ pub(in crate::api) async fn run(
     Ok((StatusCode::ACCEPTED, axum::Json(source)))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/admin/immich-sources/{id}/stop",
+    operation_id = "stop_immich_source",
+    tag = "admin",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The source")),
+    responses(
+        (status = OK, description = "A queued run is taken out of the queue; a running one is `stopping` and ends after \
+          the asset it is on. Stopping a source that is idle changes nothing", body = ImmichSource),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`forbidden` or `origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`immich_source_not_found`", body = ErrorBody),
+    )
+)]
+pub(in crate::api) async fn stop(
+    State(state): State<AppState>,
+    _: Admin,
+    Path(id): Path<Uuid>,
+) -> Result<axum::Json<ImmichSource>, Error> {
+    let source = state
+        .store()
+        .write(move |tx| {
+            if !immich::stop(tx, id)? {
+                return Err(source_not_found());
+            }
+            immich::describe(tx, id)?.ok_or_else(source_not_found)
+        })
+        .await?;
+    Ok(axum::Json(source))
+}
+
 #[cfg(test)]
 mod tests;

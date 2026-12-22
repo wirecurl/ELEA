@@ -178,6 +178,10 @@ export const deleteImmichSource = (id: string) =>
 /** Queues a run unless one is queued or running; answers with the source. */
 export const runImmichSource = (id: string) => request('post', '/api/admin/immich-sources/{id}/run', { params: { id } })
 
+/** Takes a queued run out and asks a running one to stop after the asset it is on; answers with the source. */
+export const stopImmichSource = (id: string) =>
+  request('post', '/api/admin/immich-sources/{id}/stop', { params: { id } })
+
 export const oidcProvidersQuery = queryOptions({
   queryKey: ['admin', 'oidc-providers'],
   queryFn: ({ signal }) => request('get', '/api/admin/oidc-providers', { signal }),
