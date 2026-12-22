@@ -1142,8 +1142,8 @@ export interface components {
             /** @description An API key of the Immich account. Reading is all the import does. */
             apiKey: string;
             /**
-             * @description The Immich server, such as `192.168.1.5:2283` or `https://photos.example.org`. Plain HTTP only on the
-             *     local network.
+             * @description The Immich server, such as `http://192.168.1.5:2283` or `https://photos.example.org`. Without a scheme it is
+             *     HTTPS; plain HTTP only on the local network.
              */
             baseUrl: string;
             /**

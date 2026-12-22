@@ -630,8 +630,8 @@ pub enum ImmichImportState {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImmichSourceCreate {
-    /// The Immich server, such as `192.168.1.5:2283` or `https://photos.example.org`. Plain HTTP only on the
-    /// local network.
+    /// The Immich server, such as `http://192.168.1.5:2283` or `https://photos.example.org`. Without a scheme it is
+    /// HTTPS; plain HTTP only on the local network.
     pub base_url: String,
     /// An API key of the Immich account. Reading is all the import does.
     pub api_key: String,

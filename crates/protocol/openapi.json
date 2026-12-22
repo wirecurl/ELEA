@@ -5310,7 +5310,7 @@
           },
           "baseUrl": {
             "type": "string",
-            "description": "The Immich server, such as `192.168.1.5:2283` or `https://photos.example.org`. Plain HTTP only on the\nlocal network."
+            "description": "The Immich server, such as `http://192.168.1.5:2283` or `https://photos.example.org`. Without a scheme it is\nHTTPS; plain HTTP only on the local network."
           },
           "userId": {
             "type": "string",
