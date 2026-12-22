@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="photos_empty_title">Noch keine Fotos</string>
+    <string name="photos_empty_text">Fotos, die du hochlädst oder importierst, erscheinen hier.</string>
+    <string name="favourites_empty_title">Noch keine Favoriten</string>
+    <string name="favourites_empty_text">Markiere Fotos als Favoriten, um sie hier wiederzufinden.</string>
+    <string name="archive_empty_title">Nichts archiviert</string>
+    <string name="archive_empty_text">Archivierte Fotos und Videos erscheinen nicht in der Mediathek, sondern hier.</string>
+    <string name="trash_empty_title">Der Papierkorb ist leer</string>
+    <string name="trash_empty_text">Gelöschte Fotos bleiben eine Zeit lang hier, damit du sie wiederherstellen kannst.</string>
+    <string name="sync_first">Deine Mediathek wird geladen</string>
+    <string name="sync_first_text">Das dauert beim ersten Mal einen Moment. Danach ist sie auf diesem Telefon, auch ohne Verbindung.</string>
+    <string name="sync_offline">Offline</string>
+    <string name="sync_offline_text">Der Server ist nicht erreichbar. Prüfe die Verbindung.</string>
+    <string name="sync_server">Der Server meldet einen Fehler</string>
+    <string name="sync_server_text">Auf dem Server ist etwas schiefgelaufen. Versuche es später noch einmal.</string>
+    <string name="sync_storage">Kein Platz auf diesem Telefon</string>
+    <string name="sync_storage_text">Gib etwas Speicher frei, damit deine Mediathek aktuell werden kann.</string>
+    <string name="sync_signed_out">Vom Server abgemeldet</string>
+    <string name="sync_signed_out_text">Melde dich erneut an, damit deine Mediathek aktuell wird.</string>
+    <string name="sync_retry">Erneut versuchen</string>
+    <string name="timeline">Zeitleiste</string>
+    <string name="timeline_scrubber">Zu einem Monat springen</string>
+    <string name="timeline_zoom_in">Fotos größer zeigen</string>
+    <string name="timeline_zoom_out">Fotos kleiner zeigen</string>
+    <string name="timeline_select_month">Alles aus %1$s auswählen</string>
+    <string name="timeline_deselect_month">Auswahl für %1$s aufheben</string>
+    <string name="tile_photo">Foto</string>
+    <string name="tile_video">Video</string>
+    <string name="tile_favourite">Favorit</string>
+    <string name="tile_select">Auswählen</string>
+    <string name="tile_deselect">Nicht mehr auswählen</string>
+    <string name="tile_open">Öffnen</string>
+    <string name="selection_clear">Auswahl aufheben</string>
+    <string name="action_favourite">Zu Favoriten hinzufügen</string>
+    <string name="action_unfavourite">Aus Favoriten entfernen</string>
+    <string name="action_archive">Archivieren</string>
+    <string name="action_unarchive">Aus dem Archiv holen</string>
+    <string name="action_trash">In den Papierkorb</string>
+    <string name="action_restore">Wiederherstellen</string>
+    <string name="action_cancel">Abbrechen</string>
+    <string name="trash_confirm_personal">Was im Papierkorb liegt, lässt sich wiederherstellen, bis es endgültig gelöscht wird.</string>
+    <string name="trash_confirm_shared">Objekte der geteilten Mediathek verschwinden für alle Mitglieder. Jedes Mitglied kann wiederherstellen, was im Papierkorb liegt, bis es endgültig gelöscht wird.</string>
+    <string name="refused_trashed">Nicht geändert: Was im Papierkorb liegt, muss erst wiederhergestellt werden.</string>
+    <string name="refused_gone">Nicht geändert: Das gibt es nicht mehr, oder du siehst es nicht mehr.</string>
+    <string name="refused_storage">Nicht geändert: Auf diesem Telefon ist kein Platz mehr.</string>
+    <string name="refused_other">Der Server hat die Änderung abgelehnt, sie wurde zurückgenommen.</string>
+    <plurals name="timeline_count">
+        <item quantity="one">%1$s Objekt</item>
+        <item quantity="other">%1$s Objekte</item>
+    </plurals>
+    <plurals name="timeline_more_places">
+        <item quantity="one">%1$s weiterer Ort</item>
+        <item quantity="other">%1$s weitere Orte</item>
+    </plurals>
+    <plurals name="selection_count">
+        <item quantity="one">%1$s ausgewählt</item>
+        <item quantity="other">%1$s ausgewählt</item>
+    </plurals>
+    <plurals name="sync_waiting">
+        <item quantity="one">%1$s Änderung wartet auf den Server</item>
+        <item quantity="other">%1$s Änderungen warten auf den Server</item>
+    </plurals>
+    <plurals name="trash_confirm_title">
+        <item quantity="one">%1$s Objekt in den Papierkorb legen?</item>
+        <item quantity="other">%1$s Objekte in den Papierkorb legen?</item>
+    </plurals>
+</resources>

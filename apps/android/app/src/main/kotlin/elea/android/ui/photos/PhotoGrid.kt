@@ -1,0 +1,165 @@
+package elea.android.ui.photos
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.overscroll
+import androidx.compose.foundation.rememberOverscrollEffect
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import elea.store.Timeline
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+
+/** The timeline's photos by month, from edge to edge; [contentPadding] is what floats over them. */
+@Composable
+internal fun PhotoGrid(
+    state: GridState,
+    images: ImageLoader<Bitmap>,
+    selection: Selection,
+    labels: Labels,
+    onOpen: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+) {
+    val density = LocalDensity.current
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val open by rememberUpdatedState(onOpen)
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val colours = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val painter =
+        remember(context, density, measurer, labels, colours, typography) {
+            GridPainter(context, density, measurer, labels, colours, typography)
+        }
+    val gestures = remember(state, selection, haptics) { TileGestures(scope, state, selection, haptics) { open(it) } }
+    val overscroll = rememberOverscrollEffect()
+
+    LaunchedEffect(state, images, density) { loadVisible(state, images, density) }
+    LaunchedEffect(state) {
+        snapshotFlow { Triple(state.timeline, state.viewport, state.level) }.collectLatest { state.prepare() }
+    }
+
+    Box(modifier.givesRoom(state, contentPadding)) {
+        Spacer(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(state) { detectPinch(scope, state) }
+                .overscroll(overscroll)
+                .scrollable(state, Orientation.Vertical, overscroll, reverseDirection = true)
+                .gridSemantics(state)
+                .pointerInput(gestures) { with(gestures) { detect() } }
+                .drawBehind {
+                    val timeline = state.timeline ?: return@drawBehind
+                    val stage = state.stage() ?: return@drawBehind
+                    // Draws again when an image arrives.
+                    images.arrivals
+                    with(painter) { draw(stage, timeline, images, selection) }
+                },
+        )
+        GridNodes(state, selection, labels, onOpen = { open(it) })
+    }
+}
+
+/** Tells the grid its size while it is laid out, so that the same frame draws the photos at their place. */
+private fun Modifier.givesRoom(
+    state: GridState,
+    padding: PaddingValues,
+) = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val viewport =
+        Viewport(
+            width = placeable.width,
+            height = placeable.height,
+            density = density,
+            fontScale = fontScale,
+            left = padding.calculateLeftPadding(layoutDirection).roundToPx(),
+            right = padding.calculateRightPadding(layoutDirection).roundToPx(),
+            top = padding.calculateTopPadding().roundToPx(),
+            bottom = padding.calculateBottomPadding().roundToPx(),
+        )
+    // What the grid reads meanwhile is no reason to lay out again.
+    Snapshot.withoutReadObservation { state.resize(viewport) }
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
+/** The part of the timeline to load images for. */
+private data class Look(
+    val timeline: Timeline,
+    val level: Int,
+    val tiles: IntRange,
+    val fast: Boolean,
+)
+
+/** Loads the images of the tiles on screen, then of those the user scrolls towards, then of those left behind. */
+private suspend fun loadVisible(
+    state: GridState,
+    images: ImageLoader<Bitmap>,
+    density: Density,
+) {
+    snapshotFlow {
+        val timeline = state.timeline
+        val stage = state.stage()
+        if (timeline == null || stage == null ||
+            stage.moving
+        ) {
+            null
+        } else {
+            Look(timeline, state.level, stage.tiles(), state.fast)
+        }
+    }.collectLatest { look ->
+        val stage = state.stage()
+        if (look == null || stage == null) return@collectLatest
+        val cell = stage.cell()
+        val height = state.viewport.height.toFloat()
+        val (above, below) = if (state.onwards) height / 2 to height else height to height / 2
+        val reach = stage.tiles(above, below)
+        val before = (reach.first until look.tiles.first).reversed()
+        val after = look.tiles.last + 1..reach.last
+        val order = look.tiles + if (state.onwards) after + before else before + after
+        val wanted =
+            Wanted(
+                keys = LongArray(order.size) { look.timeline.key(order[it]) },
+                versions = IntArray(order.size) { look.timeline.version(order[it]) },
+                pixels = SIZES.firstOrNull { it >= cell } ?: SIZES.last(),
+            )
+        val fetches = cell >= with(density) { FETCHED_FROM.toPx() }
+        images.want(wanted, fetch = fetches && !look.fast)
+        if (fetches && look.fast) {
+            delay(RESTS_MS)
+            images.want(wanted, fetch = true)
+        }
+    }
+}
+
+/** Sizes to decode images at, so that the same ones serve cells of about the same size. */
+private val SIZES = listOf(32, 64, 128, 256, 512)
+
+/** Smaller cells show images only if the phone has them: a screen would ask the server for a thousand. */
+private val FETCHED_FROM = 24.dp
+
+/** How long nothing may move until photos that flew past are asked for. */
+private const val RESTS_MS = 150L

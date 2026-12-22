@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="photos_empty_title">No photos yet</string>
+    <string name="photos_empty_text">Photos you upload or import will appear here.</string>
+    <string name="favourites_empty_title">No favourites yet</string>
+    <string name="favourites_empty_text">Mark photos as favourites to find them here.</string>
+    <string name="archive_empty_title">Nothing archived</string>
+    <string name="archive_empty_text">Archived photos and videos stay out of the library and show up here.</string>
+    <string name="trash_empty_title">The trash is empty</string>
+    <string name="trash_empty_text">Deleted photos stay here for a while, so you can restore them.</string>
+    <string name="sync_first">Loading your library</string>
+    <string name="sync_first_text">This takes a moment the first time. After that it is on this phone, even without a connection.</string>
+    <string name="sync_offline">Offline</string>
+    <string name="sync_offline_text">The server cannot be reached. Check your connection.</string>
+    <string name="sync_server">The server answers with an error</string>
+    <string name="sync_server_text">Something is wrong on the server. Try again later.</string>
+    <string name="sync_storage">No room on this phone</string>
+    <string name="sync_storage_text">Free up some storage, so that your library can be brought up to date.</string>
+    <string name="sync_signed_out">Signed out by the server</string>
+    <string name="sync_signed_out_text">Sign in again to bring your library up to date.</string>
+    <string name="sync_retry">Try again</string>
+    <string name="timeline">Timeline</string>
+    <string name="timeline_scrubber">Jump to a month</string>
+    <string name="timeline_zoom_in">Larger photos</string>
+    <string name="timeline_zoom_out">Smaller photos</string>
+    <string name="timeline_select_month">Select all of %1$s</string>
+    <string name="timeline_deselect_month">Deselect all of %1$s</string>
+    <string name="tile_photo">Photo</string>
+    <string name="tile_video">Video</string>
+    <string name="tile_favourite">favourite</string>
+    <string name="tile_select">Select</string>
+    <string name="tile_deselect">Deselect</string>
+    <string name="tile_open">Open</string>
+    <string name="selection_clear">Clear selection</string>
+    <string name="action_favourite">Add to favourites</string>
+    <string name="action_unfavourite">Remove from favourites</string>
+    <string name="action_archive">Archive</string>
+    <string name="action_unarchive">Take out of the archive</string>
+    <string name="action_trash">Move to trash</string>
+    <string name="action_restore">Restore</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="trash_confirm_personal">Items in the trash can be restored until they are deleted for good.</string>
+    <string name="trash_confirm_shared">Items of the shared library disappear for every member. Any member can restore what is in the trash until it is deleted for good.</string>
+    <string name="refused_trashed">Not changed: what is in the trash has to be restored first.</string>
+    <string name="refused_gone">Not changed: it no longer exists, or you no longer see it.</string>
+    <string name="refused_storage">Not changed: there is no room left on this phone.</string>
+    <string name="refused_other">The server refused the change, so it was undone.</string>
+    <plurals name="timeline_count">
+        <item quantity="one">%1$s item</item>
+        <item quantity="other">%1$s items</item>
+    </plurals>
+    <plurals name="timeline_more_places">
+        <item quantity="one">%1$s more place</item>
+        <item quantity="other">%1$s more places</item>
+    </plurals>
+    <plurals name="selection_count">
+        <item quantity="one">%1$s selected</item>
+        <item quantity="other">%1$s selected</item>
+    </plurals>
+    <plurals name="sync_waiting">
+        <item quantity="one">%1$s change waits for the server</item>
+        <item quantity="other">%1$s changes wait for the server</item>
+    </plurals>
+    <plurals name="trash_confirm_title">
+        <item quantity="one">Move %1$s item to trash?</item>
+        <item quantity="other">Move %1$s items to trash?</item>
+    </plurals>
+</resources>

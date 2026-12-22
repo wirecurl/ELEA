@@ -7,8 +7,10 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 class StringsTest {
-    private fun names(directory: String): Set<String> {
-        val file = File("src/main/res/$directory/strings.xml")
+    private fun names(directory: String): Set<String> =
+        checkNotNull(File("src/main/res/$directory").listFiles()).flatMap(::names).toSet()
+
+    private fun names(file: File): List<String> {
         val root =
             DocumentBuilderFactory
                 .newInstance()
@@ -21,7 +23,6 @@ class StringsTest {
                 (0 until nodes.length).map { nodes.item(it) }.filterIsInstance<Element>()
             }.filter { it.getAttribute("translatable") != "false" }
             .map { it.getAttribute("name") }
-            .toSet()
     }
 
     @Test

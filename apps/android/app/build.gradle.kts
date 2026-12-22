@@ -64,6 +64,7 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.haze)
     implementation(libs.haze.blur)
+    implementation(libs.compose.runtime.retain)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

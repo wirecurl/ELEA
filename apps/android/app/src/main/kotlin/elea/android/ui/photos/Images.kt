@@ -1,0 +1,77 @@
+package elea.android.ui.photos
+
+import android.app.ActivityManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import elea.core.ApiException
+import elea.store.Library
+import elea.store.Rendition
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+
+/** Decoding many images at once must leave room for the threads that draw. */
+private val decoding = Dispatchers.Default.limitedParallelism(4)
+
+/** Smaller images are drawn faster, and in greater numbers than the graphics chip likes to have open. */
+private const val HARDWARE_FROM = 128
+
+/** Thumbnails of the library's assets, as bitmaps. */
+internal fun thumbnails(
+    context: Context,
+    library: Library,
+    scope: CoroutineScope,
+): ImageLoader<Bitmap> {
+    val memory = ActivityManager.MemoryInfo()
+    context.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
+    val limit = (memory.totalMem / 32).coerceIn(64L shl 20, 256L shl 20)
+    return ImageLoader(scope, ThumbnailSource(library), limit) { it.allocationByteCount }
+}
+
+private class ThumbnailSource(
+    private val library: Library,
+) : ImageSource<Bitmap> {
+    override suspend fun find(
+        key: Long,
+        pixels: Int,
+    ) = load(key, pixels, fetch = false)
+
+    override suspend fun fetch(
+        key: Long,
+        pixels: Int,
+    ) = load(key, pixels, fetch = true)
+
+    private suspend fun load(
+        key: Long,
+        pixels: Int,
+        fetch: Boolean,
+    ): Bitmap? =
+        try {
+            library.image(key, Rendition.THUMBNAIL, fetch)?.let { decode(it, pixels) }
+        } catch (_: ApiException) {
+            // The timeline says when the server is out of reach; a tile keeps its placeholder.
+            null
+        }
+}
+
+/** Reads an image at least [pixels] wide and high, or in full if it is smaller; null if it cannot be read. */
+internal suspend fun decode(
+    file: File,
+    pixels: Int,
+): Bitmap? =
+    withContext(decoding) {
+        try {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                val sample = (minOf(info.size.width, info.size.height) / pixels).coerceAtLeast(1)
+                decoder.setTargetSampleSize(sample)
+                if (pixels < HARDWARE_FROM) decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } catch (_: IOException) {
+            // A damaged file would be damaged the next time as well.
+            file.delete()
+            null
+        }
+    }

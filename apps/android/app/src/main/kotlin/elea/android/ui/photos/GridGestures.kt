@@ -1,0 +1,162 @@
+package elea.android.ui.photos
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * Changes the level with two fingers. Sees events before the scrolling below it does, which stops as soon as a second
+ * finger is down.
+ */
+internal suspend fun PointerInputScope.detectPinch(
+    scope: CoroutineScope,
+    state: GridState,
+) {
+    var settling: Job? = null
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var pinching = false
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.count { it.pressed && it.previousPressed } >= 2) {
+                if (!pinching) settling?.cancel()
+                pinching = true
+                val centre = event.calculateCentroid(useCurrent = false)
+                if (centre.isSpecified) state.pinch(centre, event.calculatePan().y, event.calculateZoom())
+            }
+            // The finger that stays longer than the other must not scroll or tap.
+            if (pinching) event.changes.forEach { it.consume() }
+        } while (event.changes.any { it.pressed })
+        if (pinching) settling = scope.launch { state.settle() }
+    }
+}
+
+/** What fingers do to the tiles of a grid. */
+internal class TileGestures(
+    private val scope: CoroutineScope,
+    private val state: GridState,
+    private val selection: Selection,
+    private val haptics: HapticFeedback,
+    private val onOpen: (Long) -> Unit,
+) {
+    /** Tapping opens a photo, or picks it once some are; a long press picks, and goes on to those it is dragged over. */
+    suspend fun PointerInputScope.detect() {
+        awaitEachGesture {
+            // Consumed when it stops the grid from scrolling on.
+            val down = awaitFirstDown()
+            val up =
+                try {
+                    withTimeout(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
+                } catch (_: PointerEventTimeoutCancellationException) {
+                    longPress(down.id, down.position)
+                    return@awaitEachGesture
+                }
+            if (up != null) {
+                up.consume()
+                tap(up.position)
+            }
+        }
+    }
+
+    private fun tap(point: Offset) {
+        val timeline = state.timeline ?: return
+        val index = state.tileAt(point)
+        when {
+            index != null && selection.isEmpty -> {
+                onOpen(timeline.key(index))
+            }
+
+            index != null -> {
+                selection.toggle(timeline.key(index))
+            }
+
+            !selection.isEmpty -> {
+                val month = state.headingAt(point)?.let(timeline.months::get) ?: return
+                selection.toggle(timeline, month.first until month.first + month.count)
+            }
+        }
+    }
+
+    private suspend fun AwaitPointerEventScope.longPress(
+        pointer: PointerId,
+        start: Offset,
+    ) {
+        val timeline = state.timeline ?: return
+        val index = state.tileAt(start) ?: return
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        selection.beginSweep(timeline, index)
+        val edge = EDGE.toPx()
+        var point = start
+        val scrolling = scope.launch { scrollAtEdges(edge) { point } }
+        try {
+            while (true) {
+                val change = awaitPointerEvent().changes.firstOrNull { it.id == pointer } ?: break
+                if (change.isConsumed) break
+                change.consume()
+                if (!change.pressed) break
+                point = change.position
+                sweepTo(point)
+            }
+        } finally {
+            scrolling.cancel()
+            selection.endSweep()
+        }
+    }
+
+    private fun sweepTo(point: Offset) {
+        val timeline = state.timeline ?: return
+        val index = state.tileNear(point) ?: return
+        if (selection.sweepTo(timeline, index)) haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+    }
+
+    /** Scrolls on while the finger is near the top or bottom of the grid, faster the nearer it is. */
+    private suspend fun CoroutineScope.scrollAtEdges(
+        edge: Float,
+        point: () -> Offset,
+    ) {
+        var last = withFrameNanos { it }
+        while (isActive) {
+            val now = withFrameNanos { it }
+            val viewport = state.viewport
+            val y = point().y
+            val above = viewport.top + edge - y
+            val below = y - (viewport.height - viewport.bottom - edge)
+            val depth =
+                when {
+                    above > 0 -> -above
+                    below > 0 -> below
+                    else -> 0f
+                } / edge
+            if (depth != 0f) {
+                state.scrollBy(depth.coerceIn(-1.5f, 1.5f) * SPEED * viewport.height * (now - last) / 1e9f)
+                sweepTo(point())
+            }
+            last = now
+        }
+    }
+
+    private companion object {
+        val EDGE = 72.dp
+
+        /** Screens per second at the edge. */
+        const val SPEED = 1.2f
+    }
+}

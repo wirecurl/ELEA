@@ -1,0 +1,81 @@
+package elea.android.ui.photos
+
+import android.content.res.Resources
+import android.icu.text.ListFormatter
+import android.icu.text.NumberFormat
+import android.text.format.DateFormat
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalResources
+import elea.android.R
+import elea.store.Month
+import elea.store.Timeline
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
+
+/** What the timeline writes, in the user's language. */
+@Stable
+internal class Labels(
+    private val resources: Resources,
+) {
+    private val locale: Locale = resources.configuration.locales[0]
+    private val numbers = NumberFormat.getIntegerInstance(locale)
+    private val months = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "LLLLyyyy"), locale)
+    private val moments = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.SHORT).withLocale(locale)
+
+    fun number(value: Int): String = numbers.format(value)
+
+    fun month(month: YearMonth): String = months.format(month)
+
+    fun count(
+        plural: Int,
+        value: Int,
+    ): String = resources.getQuantityString(plural, value, number(value))
+
+    /** What a month holds, such as "Lisbon, Porto and 2 more places · 312 items". */
+    fun detail(month: Month): String {
+        val more =
+            if (month.morePlaces >
+                0
+            ) {
+                listOf(count(R.plurals.timeline_more_places, month.morePlaces))
+            } else {
+                emptyList()
+            }
+        val places = month.places + more
+        val count = count(R.plurals.timeline_count, month.count)
+        return if (places.isEmpty()) count else "${ListFormatter.getInstance(locale).format(places)} · $count"
+    }
+
+    /** What a tile is called for a screen reader, such as "Photo, 31 May 2024 at 23:30, favourite". */
+    fun tile(
+        timeline: Timeline,
+        index: Int,
+    ): String =
+        listOfNotNull(
+            resources.getString(if (timeline.isVideo(index)) R.string.tile_video else R.string.tile_photo),
+            moments.format(Instant.ofEpochMilli(timeline.takenAt(index)).atOffset(ZoneOffset.UTC)),
+            timeline.durationMs(index)?.takeIf { timeline.isVideo(index) }?.let(::formatDuration),
+            if (timeline.isFavourite(index)) resources.getString(R.string.tile_favourite) else null,
+        ).joinToString()
+}
+
+@Composable
+internal fun rememberLabels(): Labels {
+    val resources = LocalResources.current
+    return remember(resources, resources.configuration.locales) { Labels(resources) }
+}
+
+/** A duration such as "0:05", "12:34" or "1:02:03". */
+internal fun formatDuration(milliseconds: Int): String {
+    val total = (milliseconds + 500L) / 1000
+    val (hours, minutes, seconds) = Triple(total / 3600, total / 60 % 60, total % 60)
+
+    fun two(value: Long) = value.toString().padStart(2, '0')
+    return if (hours > 0) "$hours:${two(minutes)}:${two(seconds)}" else "$minutes:${two(seconds)}"
+}
