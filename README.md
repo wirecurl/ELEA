@@ -172,3 +172,8 @@ The places the server names photos after come from [GeoNames](https://www.geonam
 of 500 or more people (`cities500`) with their first-level regions (`admin1CodesASCII`), as downloaded on 2026-12-22
 from `https://download.geonames.org/export/dump/`, without sections of cities and places that no longer exist;
 `scripts/places-dataset.py` builds it again from the current dump.
+
+The typeface is [Fira Sans](https://github.com/mozilla/Fira), copyright 2012-2015 The Mozilla Foundation and
+Telefonica S.A., licensed under the [SIL Open Font License 1.1](apps/linux/fonts/OFL.txt). The web app bundles its
+latin and latin-ext subsets from `@fontsource/fira-sans`; the desktop app bundles the font files of Google Fonts
+(version 4.203) from `apps/linux/fonts`, with the licence beside them.
