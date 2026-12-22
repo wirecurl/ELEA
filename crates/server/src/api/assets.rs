@@ -5,7 +5,7 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
-use elea_protocol::{AssetMove, ErrorBody, LibraryKind};
+use elea_protocol::{Asset, AssetMove, ErrorBody, LibraryKind};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use uuid::Uuid;
@@ -18,6 +18,29 @@ use crate::error::Error;
 use crate::extract::{Json, Path};
 use crate::jobs::{self, Derive, Job, Priority};
 use crate::state::AppState;
+
+#[utoipa::path(
+    get,
+    operation_id = "show_asset",
+    path = "/api/assets/{id}",
+    tag = "assets",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The asset")),
+    responses(
+        (status = OK, description = "The asset with its resources and the user's own keys", body = Asset),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`", body = ErrorBody),
+    )
+)]
+pub(super) async fn show(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+) -> Result<axum::Json<Asset>, Error> {
+    let asset = state.store().read(move |conn| Ok::<_, Error>(db::assets::detail(conn, auth.user, id)?)).await?;
+    asset.map(axum::Json).ok_or_else(|| Error::not_found("asset_not_found"))
+}
 
 #[utoipa::path(
     get,
@@ -191,7 +214,7 @@ pub(crate) mod tests {
     use serde_json::{Value, json};
     use uuid::Uuid;
 
-    use crate::api::libraries::tests::{create_shared, shared_with};
+    use crate::api::libraries::tests::{create_shared, libraries, shared_with};
     use crate::derived::Rendition;
     use crate::jobs::{self, Derive, Job, Priority};
     use crate::testing::{Session, TestApp, TestResponse, request};
@@ -500,5 +523,103 @@ pub(crate) mod tests {
         assert_eq!((app.query_i64(stacks, ["shared"]).await, app.query_i64(stacked, ["shared"]).await), (0, 0));
         assert_eq!((app.query_i64(stacks, ["personal"]).await, app.query_i64(stacked, ["personal"]).await), (1, 2));
         assert_eq!(app.query_i64("SELECT count(*) FROM assets WHERE stack_id IS NOT NULL", []).await, 2);
+    }
+
+    #[tokio::test]
+    async fn shows_an_asset_with_its_resources_and_only_the_users_own_keys() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let id = asset(&app, &anna).await;
+        move_to(&app, &anna, &[id], "shared").await;
+        let (annas_device, _) = app.device("anna").await;
+        let (bens_device, _) = app.device("ben").await;
+        app.sql(
+            "INSERT INTO asset_keys (kind, scope, key, asset_id, created_at) VALUES \
+             ('device_local', ?1, 'local-a', ?5, 0), ('device_local', ?2, 'local-b', ?5, 0), \
+             ('cloud', ?3, 'cloud-a', ?5, 0), ('cloud', ?4, 'cloud-b', ?5, 0), ('immich', 'source', 'i', ?5, 0)",
+            [annas_device.clone(), bens_device.clone(), anna.id.clone(), ben.id.clone(), id.to_string()],
+        )
+        .await;
+        app.sql(
+            "UPDATE assets SET captured_local = 1714566896, captured_nanos = 500000000, captured_offset = 7200, \
+             capture_source = 'offset', width = 4032, height = 3024, caption = 'Lake', favourite = 1 WHERE id = ?1",
+            [id.to_string()],
+        )
+        .await;
+        app.sql(
+            "UPDATE resources SET original_filename = 'IMG_0001.HEIC', mime_type = 'image/heic', width = 4032, \
+             height = 3024 WHERE asset_id = ?1",
+            [id.to_string()],
+        )
+        .await;
+
+        let response = app.send(get(&format!("/api/assets/{id}"), &ben)).await;
+
+        assert_eq!(response.status, StatusCode::OK);
+        let asset = response.json();
+        let resource = &asset["resources"][0];
+        assert_eq!(
+            asset,
+            json!({
+                "id": id,
+                "libraryId": libraries(&app, &ben).await[1]["id"],
+                "contributor": { "id": anna.id, "name": "anna" },
+                "kind": "image",
+                "capture": { "local": "2024-05-01T12:34:56.500000000", "offsetSeconds": 7200, "source": "offset" },
+                "width": 4032,
+                "height": 3024,
+                "durationMs": null,
+                "cameraPhoto": true,
+                "favourite": true,
+                "archived": false,
+                "caption": "Lake",
+                "trashedAt": null,
+                "display": "processed",
+                "primaryResourceId": resource["id"],
+                "stackId": null,
+                "createdAt": "1970-01-01T00:00:00Z",
+                "resources": [{
+                    "id": resource["id"],
+                    "role": "photo",
+                    "sha256": "a".repeat(64),
+                    "size": 3,
+                    "originalFilename": "IMG_0001.HEIC",
+                    "mimeType": "image/heic",
+                    "width": 4032,
+                    "height": 3024,
+                    "durationMs": null,
+                    "cameraRaw": false,
+                    "createdAt": "1970-01-01T00:00:00Z",
+                }],
+                "keys": [
+                    { "kind": "cloud", "deviceId": null, "key": "cloud-b" },
+                    { "kind": "deviceLocal", "deviceId": bens_device, "key": "local-b" },
+                ],
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn an_asset_the_user_cannot_see_is_not_found() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let id = asset(&app, &anna).await;
+        let hidden = asset(&app, &anna).await;
+        app.sql("UPDATE assets SET primary_resource_id = NULL WHERE id = ?1", [hidden.to_string()]).await;
+
+        for (session, uri) in [
+            (&ben, format!("/api/assets/{id}")),
+            (&anna, format!("/api/assets/{hidden}")),
+            (&anna, format!("/api/assets/{}", Uuid::now_v7())),
+        ] {
+            let response = app.send(get(&uri, session)).await;
+            assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "asset_not_found".to_owned()));
+        }
+        assert_eq!(app.send(get("/api/assets/nope", &anna)).await.error(), "invalid_request");
+        let own = app.send(get(&format!("/api/assets/{id}"), &anna)).await.json();
+        assert_eq!((&own["capture"], &own["keys"]), (&Value::Null, &json!([])));
     }
 }

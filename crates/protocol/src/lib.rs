@@ -6,7 +6,7 @@
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
-use time::{Date, OffsetDateTime};
+use time::{Date, OffsetDateTime, PrimitiveDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -381,4 +381,176 @@ pub struct AssetMove {
     pub asset_ids: Vec<Uuid>,
     /// The user's personal library or the shared library.
     pub target: LibraryKind,
+}
+
+/// Whether an asset is a photo or a video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AssetKind {
+    Image,
+    Video,
+}
+
+/// Where a capture time comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum CaptureSource {
+    /// The file states the offset.
+    Offset,
+    /// The offset is that of the place the file names.
+    Gps,
+    /// The file has neither; the time is the camera's clock in an unknown zone.
+    Local,
+    /// The file has no time; the device's creation time of the file stands in, in UTC.
+    Client,
+}
+
+/// When an asset was taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Capture {
+    /// The wall-clock time where it was taken, without offset, such as `2024-05-01T12:34:56.500000000`.
+    #[serde(with = "local_date_time")]
+    #[schema(value_type = String)]
+    pub local: PrimitiveDateTime,
+    /// Seconds east of UTC, when known.
+    pub offset_seconds: Option<i32>,
+    pub source: CaptureSource,
+}
+
+/// Which of its files an asset with a RAW shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AssetDisplay {
+    /// The processed or edited file.
+    Processed,
+    Raw,
+}
+
+/// One of the files behind an asset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetResource {
+    pub id: Uuid,
+    pub role: ResourceRole,
+    /// The SHA-256 of the bytes in lowercase hex.
+    pub sha256: String,
+    pub size: u64,
+    pub original_filename: Option<String>,
+    /// Known for photos and videos.
+    pub mime_type: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+    pub camera_raw: bool,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum AssetKeyKind {
+    /// The id of the asset in a device's photo library.
+    DeviceLocal,
+    /// The id of the asset in the user's cloud photo library, the same on each of their devices.
+    Cloud,
+}
+
+/// An id under which one of the user's own clients knows the asset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetKey {
+    pub kind: AssetKeyKind,
+    /// The device, for a `deviceLocal` key.
+    pub device_id: Option<Uuid>,
+    pub key: String,
+}
+
+/// An asset with its files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Asset {
+    pub id: Uuid,
+    pub library_id: Uuid,
+    /// Who brought it into the library.
+    pub contributor: LibraryMember,
+    pub kind: AssetKind,
+    pub capture: Option<Capture>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+    /// Taken with a camera, as opposed to a screenshot or a saved image.
+    pub camera_photo: bool,
+    pub favourite: bool,
+    pub archived: bool,
+    pub caption: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub trashed_at: Option<OffsetDateTime>,
+    pub display: AssetDisplay,
+    /// The resource the asset is shown from when nothing else is chosen.
+    pub primary_resource_id: Uuid,
+    pub stack_id: Option<Uuid>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// Oldest first.
+    pub resources: Vec<AssetResource>,
+    /// Only the user's own keys.
+    pub keys: Vec<AssetKey>,
+}
+
+/// A wall-clock time without offset in ISO 8601 with nanoseconds, strictly: an offset is an error, not ignored.
+mod local_date_time {
+    use serde::de::Error as _;
+    use serde::ser::Error as _;
+    use serde::{Deserialize, Deserializer, Serializer};
+    use time::PrimitiveDateTime;
+    use time::format_description::BorrowedFormatItem;
+
+    fn format() -> Result<Vec<BorrowedFormatItem<'static>>, time::error::InvalidFormatDescription> {
+        time::format_description::parse_borrowed::<2>(
+            "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:9]",
+        )
+    }
+
+    pub fn serialize<S: Serializer>(value: &PrimitiveDateTime, serializer: S) -> Result<S::Ok, S::Error> {
+        let format = format().map_err(S::Error::custom)?;
+        serializer.serialize_str(&value.format(&format).map_err(S::Error::custom)?)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PrimitiveDateTime, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        PrimitiveDateTime::parse(&text, &format().map_err(D::Error::custom)?).map_err(D::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use time::{Date, Month, PrimitiveDateTime, Time};
+
+    use super::{Capture, CaptureSource};
+
+    #[test]
+    fn a_capture_time_has_no_offset_in_its_local_time() {
+        let local = PrimitiveDateTime::new(
+            Date::from_calendar_date(2024, Month::May, 1).expect("date"),
+            Time::from_hms_milli(12, 34, 56, 500).expect("time"),
+        );
+        let capture = Capture { local, offset_seconds: None, source: CaptureSource::Local };
+        let value = json!({ "local": "2024-05-01T12:34:56.500000000", "offsetSeconds": null, "source": "local" });
+
+        assert_eq!(serde_json::to_value(capture).expect("serialized"), value);
+        assert_eq!(serde_json::from_value::<Capture>(value).expect("parsed"), capture);
+        for local in [
+            "2024-05-01T12:34:56.500000000Z",
+            "2024-05-01T12:34:56.500000000+02:00",
+            "2024-05-01 12:34:56.500000000",
+            "2024-02-30T00:00:00.000000000",
+            "2024-05-01T12:34:56",
+        ] {
+            let parsed =
+                serde_json::from_value::<Capture>(json!({ "local": local, "offsetSeconds": 0, "source": "gps" }));
+            assert!(parsed.is_err(), "{local}");
+        }
+    }
 }

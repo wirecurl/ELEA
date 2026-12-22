@@ -100,6 +100,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_asset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{id}/preview": {
         parameters: {
             query?: never;
@@ -408,6 +424,66 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description An asset with its files. */
+        Asset: {
+            archived: boolean;
+            /** @description Taken with a camera, as opposed to a screenshot or a saved image. */
+            cameraPhoto: boolean;
+            caption?: string | null;
+            capture?: components["schemas"]["Capture"] | null;
+            /** @description Who brought it into the library. */
+            contributor: components["schemas"]["LibraryMember"];
+            /** Format: date-time */
+            createdAt: string;
+            display: components["schemas"]["AssetDisplay"];
+            /** Format: int64 */
+            durationMs?: number | null;
+            favourite: boolean;
+            /** Format: int32 */
+            height?: number | null;
+            /** Format: uuid */
+            id: string;
+            /** @description Only the user's own keys. */
+            keys: components["schemas"]["AssetKey"][];
+            kind: components["schemas"]["AssetKind"];
+            /** Format: uuid */
+            libraryId: string;
+            /**
+             * Format: uuid
+             * @description The resource the asset is shown from when nothing else is chosen.
+             */
+            primaryResourceId: string;
+            /** @description Oldest first. */
+            resources: components["schemas"]["AssetResource"][];
+            /** Format: uuid */
+            stackId?: string | null;
+            /** Format: date-time */
+            trashedAt?: string | null;
+            /** Format: int32 */
+            width?: number | null;
+        };
+        /**
+         * @description Which of its files an asset with a RAW shows.
+         * @enum {string}
+         */
+        AssetDisplay: "processed" | "raw";
+        /** @description An id under which one of the user's own clients knows the asset. */
+        AssetKey: {
+            /**
+             * Format: uuid
+             * @description The device, for a `deviceLocal` key.
+             */
+            deviceId?: string | null;
+            key: string;
+            kind: components["schemas"]["AssetKeyKind"];
+        };
+        /** @enum {string} */
+        AssetKeyKind: "deviceLocal" | "cloud";
+        /**
+         * @description Whether an asset is a photo or a video.
+         * @enum {string}
+         */
+        AssetKind: "image" | "video";
         /** @description Moving assets into one of the user's libraries. */
         AssetMove: {
             /** @description 1 to 1000 assets; repeated ids count once. */
@@ -415,6 +491,44 @@ export interface components {
             /** @description The user's personal library or the shared library. */
             target: components["schemas"]["LibraryKind"];
         };
+        /** @description One of the files behind an asset. */
+        AssetResource: {
+            cameraRaw: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int64 */
+            durationMs?: number | null;
+            /** Format: int32 */
+            height?: number | null;
+            /** Format: uuid */
+            id: string;
+            /** @description Known for photos and videos. */
+            mimeType?: string | null;
+            originalFilename?: string | null;
+            role: components["schemas"]["ResourceRole"];
+            /** @description The SHA-256 of the bytes in lowercase hex. */
+            sha256: string;
+            /** Format: int64 */
+            size: number;
+            /** Format: int32 */
+            width?: number | null;
+        };
+        /** @description When an asset was taken. */
+        Capture: {
+            /** @description The wall-clock time where it was taken, without offset, such as `2024-05-01T12:34:56.500000000`. */
+            local: string;
+            /**
+             * Format: int32
+             * @description Seconds east of UTC, when known.
+             */
+            offsetSeconds?: number | null;
+            source: components["schemas"]["CaptureSource"];
+        };
+        /**
+         * @description Where a capture time comes from.
+         * @enum {string}
+         */
+        CaptureSource: "offset" | "gps" | "local" | "client";
         /** @description New assets that match a rule go into the shared library while the user is a member. */
         ContributionRule: {
             /** @description Only camera photos: those the device reports as taken with its camera, else those whose metadata names one. */
@@ -566,6 +680,12 @@ export interface components {
             /** @description 10 to 1024 bytes. */
             newPassword: string;
         };
+        /**
+         * @description What a file is to its asset. The values follow `PHAssetResourceType` on iOS; files from cameras, the desktop and
+         *     Immich are `photo` or `video`, the Live Photo video of an Immich asset `pairedVideo`, metadata files `sidecar`.
+         * @enum {string}
+         */
+        ResourceRole: "photo" | "video" | "audio" | "alternatePhoto" | "fullSizePhoto" | "fullSizeVideo" | "pairedVideo" | "fullSizePairedVideo" | "adjustmentData" | "adjustmentBasePhoto" | "adjustmentBaseVideo" | "adjustmentBasePairedVideo" | "photoProxy" | "sidecar";
         /** @description What a client needs to know about the server before anyone signs in. */
         ServerInfo: {
             /** @description No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`). */
@@ -644,7 +764,15 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type Asset = components['schemas']['Asset'];
+export type AssetDisplay = components['schemas']['AssetDisplay'];
+export type AssetKey = components['schemas']['AssetKey'];
+export type AssetKeyKind = components['schemas']['AssetKeyKind'];
+export type AssetKind = components['schemas']['AssetKind'];
 export type AssetMove = components['schemas']['AssetMove'];
+export type AssetResource = components['schemas']['AssetResource'];
+export type Capture = components['schemas']['Capture'];
+export type CaptureSource = components['schemas']['CaptureSource'];
 export type ContributionRule = components['schemas']['ContributionRule'];
 export type ContributionRules = components['schemas']['ContributionRules'];
 export type Device = components['schemas']['Device'];
@@ -664,6 +792,7 @@ export type LibraryKind = components['schemas']['LibraryKind'];
 export type LibraryMember = components['schemas']['LibraryMember'];
 export type Me = components['schemas']['Me'];
 export type PasswordChange = components['schemas']['PasswordChange'];
+export type ResourceRole = components['schemas']['ResourceRole'];
 export type ServerInfo = components['schemas']['ServerInfo'];
 export type SessionCreate = components['schemas']['SessionCreate'];
 export type Settings = components['schemas']['Settings'];
@@ -1078,6 +1207,56 @@ export interface operations {
                 };
             };
             /** @description `shared_library_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_asset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The asset */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The asset with its resources and the user's own keys */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asset"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found` */
             404: {
                 headers: {
                     [name: string]: unknown;

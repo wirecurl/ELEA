@@ -1,6 +1,6 @@
 use elea_media::MediaKind;
 use elea_protocol::ResourceRole;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use super::uuid;
@@ -231,6 +231,27 @@ pub fn demote_raw_photos(conn: &Connection, asset: Uuid) -> rusqlite::Result<()>
         [asset.to_string()],
     )?;
     Ok(())
+}
+
+pub fn role(row: &Row<'_>, index: usize) -> rusqlite::Result<ResourceRole> {
+    let name: String = row.get(index)?;
+    Ok(match name.as_str() {
+        "photo" => ResourceRole::Photo,
+        "video" => ResourceRole::Video,
+        "audio" => ResourceRole::Audio,
+        "alternate_photo" => ResourceRole::AlternatePhoto,
+        "full_size_photo" => ResourceRole::FullSizePhoto,
+        "full_size_video" => ResourceRole::FullSizeVideo,
+        "paired_video" => ResourceRole::PairedVideo,
+        "full_size_paired_video" => ResourceRole::FullSizePairedVideo,
+        "adjustment_data" => ResourceRole::AdjustmentData,
+        "adjustment_base_photo" => ResourceRole::AdjustmentBasePhoto,
+        "adjustment_base_video" => ResourceRole::AdjustmentBaseVideo,
+        "adjustment_base_paired_video" => ResourceRole::AdjustmentBasePairedVideo,
+        "photo_proxy" => ResourceRole::PhotoProxy,
+        "sidecar" => ResourceRole::Sidecar,
+        _ => return Err(super::unknown(index, &name)),
+    })
 }
 
 pub fn role_name(role: ResourceRole) -> &'static str {

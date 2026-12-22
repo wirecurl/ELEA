@@ -39,6 +39,16 @@ fn uuid(row: &Row<'_>, index: usize) -> rusqlite::Result<Uuid> {
     Uuid::parse_str(&text).map_err(|error| rusqlite::Error::FromSqlConversionFailure(index, Type::Text, error.into()))
 }
 
+/// The error for a text column holding a value the code does not know.
+fn unknown(index: usize, text: &str) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(index, Type::Text, format!("unknown value {text}").into())
+}
+
+/// A column that holds no negative integers.
+fn unsigned(index: usize, value: i64) -> rusqlite::Result<u64> {
+    u64::try_from(value).map_err(|error| rusqlite::Error::FromSqlConversionFailure(index, Type::Integer, error.into()))
+}
+
 fn time(row: &Row<'_>, index: usize) -> rusqlite::Result<OffsetDateTime> {
     OffsetDateTime::from_unix_timestamp(row.get(index)?)
         .map_err(|error| rusqlite::Error::FromSqlConversionFailure(index, Type::Integer, error.into()))

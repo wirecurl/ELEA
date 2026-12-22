@@ -1,11 +1,14 @@
 use std::collections::BTreeSet;
 
 use elea_media::MediaKind;
+use elea_protocol::{Asset, AssetDisplay, AssetKind, AssetResource, Capture, CaptureSource, LibraryMember};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
-use super::{next_seq, uuid};
+use time::{OffsetDateTime, PrimitiveDateTime};
+
+use super::{next_seq, time, unsigned, uuid};
 use crate::storage::Sha256;
 
 /// Creates an empty asset; [`refresh`] fills it from its resources.
@@ -259,6 +262,105 @@ pub fn display_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option
     .optional()
 }
 
+/// The asset with its resources and the keys of `user`, when `user` may see it.
+pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Option<Asset>> {
+    let found = conn
+        .query_row(
+            "SELECT a.library_id, a.contributor_id, u.name, a.kind, a.captured_local, a.captured_nanos, \
+               a.captured_offset, a.capture_source, a.width, a.height, a.duration_ms, a.camera_photo, a.favourite, \
+               a.archived, a.caption, a.trashed_at, a.display, a.primary_resource_id, a.stack_id, a.created_at \
+             FROM assets a JOIN users u ON u.id = a.contributor_id \
+             JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?2 \
+             WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL",
+            (asset.to_string(), user.to_string()),
+            |row| {
+                let kind = match kind(row, 3)? {
+                    MediaKind::Image => AssetKind::Image,
+                    MediaKind::Video => AssetKind::Video,
+                };
+                let display: String = row.get(16)?;
+                Ok(Asset {
+                    id: asset,
+                    library_id: uuid(row, 0)?,
+                    contributor: LibraryMember { id: uuid(row, 1)?, name: row.get(2)? },
+                    kind,
+                    capture: capture(row, 4)?,
+                    width: row.get(8)?,
+                    height: row.get(9)?,
+                    duration_ms: row.get::<_, Option<i64>>(10)?.map(|value| unsigned(10, value)).transpose()?,
+                    camera_photo: row.get(11)?,
+                    favourite: row.get(12)?,
+                    archived: row.get(13)?,
+                    caption: row.get(14)?,
+                    trashed_at: row.get::<_, Option<i64>>(15)?.map(|_| time(row, 15)).transpose()?,
+                    display: match display.as_str() {
+                        "processed" => AssetDisplay::Processed,
+                        "raw" => AssetDisplay::Raw,
+                        _ => return Err(super::unknown(16, &display)),
+                    },
+                    primary_resource_id: uuid(row, 17)?,
+                    stack_id: row.get::<_, Option<String>>(18)?.map(|_| uuid(row, 18)).transpose()?,
+                    created_at: time(row, 19)?,
+                    resources: Vec::new(),
+                    keys: Vec::new(),
+                })
+            },
+        )
+        .optional()?;
+    let Some(mut found) = found else {
+        return Ok(None);
+    };
+    let mut statement = conn.prepare(
+        "SELECT r.id, r.role, r.blob_sha256, b.size, r.original_filename, r.mime_type, r.width, r.height, \
+           r.duration_ms, r.camera_raw, r.created_at \
+         FROM resources r JOIN blobs b ON b.sha256 = r.blob_sha256 WHERE r.asset_id = ?1 ORDER BY r.id",
+    )?;
+    found.resources = statement
+        .query_map([asset.to_string()], |row| {
+            Ok(AssetResource {
+                id: uuid(row, 0)?,
+                role: super::resources::role(row, 1)?,
+                sha256: row.get(2)?,
+                size: unsigned(3, row.get(3)?)?,
+                original_filename: row.get(4)?,
+                mime_type: row.get(5)?,
+                width: row.get(6)?,
+                height: row.get(7)?,
+                duration_ms: row.get::<_, Option<i64>>(8)?.map(|value| unsigned(8, value)).transpose()?,
+                camera_raw: row.get(9)?,
+                created_at: time(row, 10)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    found.keys = super::keys::own(conn, user, asset)?;
+    Ok(Some(found))
+}
+
+/// The capture time from the columns local seconds, nanoseconds, offset and source, starting at `index`.
+fn capture(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Capture>> {
+    let (Some(seconds), Some(nanos), Some(source)) = (
+        row.get::<_, Option<i64>>(index)?,
+        row.get::<_, Option<i64>>(index + 1)?,
+        row.get::<_, Option<String>>(index + 3)?,
+    ) else {
+        return Ok(None);
+    };
+    let local = OffsetDateTime::from_unix_timestamp_nanos(i128::from(seconds) * 1_000_000_000 + i128::from(nanos))
+        .map_err(|error| rusqlite::Error::FromSqlConversionFailure(index, Type::Integer, error.into()))?;
+    let source = match source.as_str() {
+        "offset" => CaptureSource::Offset,
+        "gps" => CaptureSource::Gps,
+        "local" => CaptureSource::Local,
+        "client" => CaptureSource::Client,
+        _ => return Err(super::unknown(index + 3, &source)),
+    };
+    Ok(Some(Capture {
+        local: PrimitiveDateTime::new(local.date(), local.time()),
+        offset_seconds: row.get(index + 2)?,
+        source,
+    }))
+}
+
 pub fn set_hashes(conn: &Connection, asset: Uuid, thumbhash: &[u8], phash: u64) -> rusqlite::Result<()> {
     conn.execute(
         "UPDATE assets SET thumbhash = ?1, phash = ?2, seq = ?3 WHERE id = ?4",
@@ -279,6 +381,6 @@ pub(super) fn kind(row: &Row<'_>, index: usize) -> rusqlite::Result<MediaKind> {
     match text.as_str() {
         "image" => Ok(MediaKind::Image),
         "video" => Ok(MediaKind::Video),
-        _ => Err(rusqlite::Error::FromSqlConversionFailure(index, Type::Text, format!("unknown kind {text}").into())),
+        _ => Err(super::unknown(index, &text)),
     }
 }

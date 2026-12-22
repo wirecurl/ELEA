@@ -1,3 +1,4 @@
+use elea_protocol::{AssetKey, AssetKeyKind};
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
@@ -27,6 +28,27 @@ impl KeyKind {
             Self::Immich => "immich",
         }
     }
+}
+
+/// Keys only the user `?2` can use: the local ids of their devices and their cloud ids.
+pub(super) const OWN: &str = "((kind = 'device_local' AND scope IN (SELECT id FROM devices WHERE user_id = ?2)) \
+                              OR (kind = 'cloud' AND scope = ?2))";
+
+/// The keys of `asset` that `user` can use.
+pub fn own(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Vec<AssetKey>> {
+    let mut statement = conn
+        .prepare(&format!("SELECT kind, scope, key FROM asset_keys WHERE asset_id = ?1 AND {OWN} ORDER BY 1, 2, 3"))?;
+    statement
+        .query_map((asset.to_string(), user.to_string()), |row| {
+            let kind: String = row.get(0)?;
+            let (kind, device_id) = match kind.as_str() {
+                "device_local" => (AssetKeyKind::DeviceLocal, Some(uuid(row, 1)?)),
+                "cloud" => (AssetKeyKind::Cloud, None),
+                _ => return Err(super::unknown(0, &kind)),
+            };
+            Ok(AssetKey { kind, device_id, key: row.get(2)? })
+        })?
+        .collect()
 }
 
 /// The asset a key names, and whether `user` may see it.

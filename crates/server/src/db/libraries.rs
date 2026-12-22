@@ -122,7 +122,7 @@ pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now:
     for (original, burst) in originals {
         let copy = super::assets::copy(conn, original, personal, user, now)?;
         conn.execute(
-            &format!("UPDATE asset_keys SET asset_id = ?3 WHERE asset_id = ?1 AND {OWN_KEYS}"),
+            &format!("UPDATE asset_keys SET asset_id = ?3 WHERE asset_id = ?1 AND {}", super::keys::OWN),
             (original.to_string(), user.to_string(), copy.to_string()),
         )?;
         copies.push(copy);
@@ -133,7 +133,8 @@ pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now:
     }
     conn.execute(
         &format!(
-            "DELETE FROM asset_keys WHERE asset_id IN (SELECT id FROM assets WHERE library_id = ?1) AND {OWN_KEYS}"
+            "DELETE FROM asset_keys WHERE asset_id IN (SELECT id FROM assets WHERE library_id = ?1) AND {}",
+            super::keys::OWN
         ),
         (library.to_string(), user.to_string()),
     )?;
@@ -142,10 +143,6 @@ pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now:
     touch(conn, library)?;
     Ok(copies)
 }
-
-/// Keys only `?2` can use: the local ids of their devices and their cloud ids.
-const OWN_KEYS: &str = "((kind = 'device_local' AND scope IN (SELECT id FROM devices WHERE user_id = ?2)) \
-                        OR (kind = 'cloud' AND scope = ?2))";
 
 /// The last member, `user`, leaves the shared library: its assets move into their personal library, then the library,
 /// its invitations and every contribution rule are deleted.

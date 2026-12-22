@@ -546,6 +546,76 @@
         ]
       }
     },
+    "/api/assets/{id}": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "show_asset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The asset with its resources and the user's own keys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Asset"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/assets/{id}/preview": {
       "get": {
         "tags": [
@@ -1880,6 +1950,178 @@
   },
   "components": {
     "schemas": {
+      "Asset": {
+        "type": "object",
+        "description": "An asset with its files.",
+        "required": [
+          "id",
+          "libraryId",
+          "contributor",
+          "kind",
+          "cameraPhoto",
+          "favourite",
+          "archived",
+          "display",
+          "primaryResourceId",
+          "createdAt",
+          "resources",
+          "keys"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "cameraPhoto": {
+            "type": "boolean",
+            "description": "Taken with a camera, as opposed to a screenshot or a saved image."
+          },
+          "caption": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "capture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Capture"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contributor": {
+            "$ref": "#/components/schemas/LibraryMember",
+            "description": "Who brought it into the library."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "display": {
+            "$ref": "#/components/schemas/AssetDisplay"
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "favourite": {
+            "type": "boolean"
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetKey"
+            },
+            "description": "Only the user's own keys."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AssetKind"
+          },
+          "libraryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "primaryResourceId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The resource the asset is shown from when nothing else is chosen."
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetResource"
+            },
+            "description": "Oldest first."
+          },
+          "stackId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "trashedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "AssetDisplay": {
+        "type": "string",
+        "description": "Which of its files an asset with a RAW shows.",
+        "enum": [
+          "processed",
+          "raw"
+        ]
+      },
+      "AssetKey": {
+        "type": "object",
+        "description": "An id under which one of the user's own clients knows the asset.",
+        "required": [
+          "kind",
+          "key"
+        ],
+        "properties": {
+          "deviceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The device, for a `deviceLocal` key."
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AssetKeyKind"
+          }
+        }
+      },
+      "AssetKeyKind": {
+        "type": "string",
+        "enum": [
+          "deviceLocal",
+          "cloud"
+        ]
+      },
+      "AssetKind": {
+        "type": "string",
+        "description": "Whether an asset is a photo or a video.",
+        "enum": [
+          "image",
+          "video"
+        ]
+      },
       "AssetMove": {
         "type": "object",
         "description": "Moving assets into one of the user's libraries.",
@@ -1902,6 +2144,115 @@
           }
         },
         "additionalProperties": false
+      },
+      "AssetResource": {
+        "type": "object",
+        "description": "One of the files behind an asset.",
+        "required": [
+          "id",
+          "role",
+          "sha256",
+          "size",
+          "cameraRaw",
+          "createdAt"
+        ],
+        "properties": {
+          "cameraRaw": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mimeType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Known for photos and videos."
+          },
+          "originalFilename": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/ResourceRole"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the bytes in lowercase hex."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "Capture": {
+        "type": "object",
+        "description": "When an asset was taken.",
+        "required": [
+          "local",
+          "source"
+        ],
+        "properties": {
+          "local": {
+            "type": "string",
+            "description": "The wall-clock time where it was taken, without offset, such as `2024-05-01T12:34:56.500000000`."
+          },
+          "offsetSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Seconds east of UTC, when known."
+          },
+          "source": {
+            "$ref": "#/components/schemas/CaptureSource"
+          }
+        }
+      },
+      "CaptureSource": {
+        "type": "string",
+        "description": "Where a capture time comes from.",
+        "enum": [
+          "offset",
+          "gps",
+          "local",
+          "client"
+        ]
       },
       "ContributionRule": {
         "type": "object",
@@ -2304,6 +2655,26 @@
           }
         },
         "additionalProperties": false
+      },
+      "ResourceRole": {
+        "type": "string",
+        "description": "What a file is to its asset. The values follow `PHAssetResourceType` on iOS; files from cameras, the desktop and\nImmich are `photo` or `video`, the Live Photo video of an Immich asset `pairedVideo`, metadata files `sidecar`.",
+        "enum": [
+          "photo",
+          "video",
+          "audio",
+          "alternatePhoto",
+          "fullSizePhoto",
+          "fullSizeVideo",
+          "pairedVideo",
+          "fullSizePairedVideo",
+          "adjustmentData",
+          "adjustmentBasePhoto",
+          "adjustmentBaseVideo",
+          "adjustmentBasePairedVideo",
+          "photoProxy",
+          "sidecar"
+        ]
       },
       "ServerInfo": {
         "type": "object",
