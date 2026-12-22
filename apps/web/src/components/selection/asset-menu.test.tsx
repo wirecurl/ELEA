@@ -140,6 +140,36 @@ describe('the context menu of a tile', () => {
     expect(await item(m.menu_open())).toBeTruthy()
   })
 
+  it('gives the focus back to the tile when the menu closes, and to the next tile once the action took it away', async () => {
+    const trashed = new Set<string>()
+    const left = () => june.filter((asset) => !trashed.has(asset.id))
+    gridApi({
+      'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', left().length)]),
+      'GET /api/timeline?scope=all&month=2024-06': () => json(200, left()),
+      'POST /api/commands': (call) => {
+        const command = commandOf(call).command
+        if (command.type === 'trash') for (const id of command.assetIds) trashed.add(id)
+        return applied(call)
+      },
+    })
+    const { user } = await ready()
+
+    tile('b').focus()
+    await user.keyboard('{Shift>}{F10}{/Shift}')
+    await menu()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(document.activeElement).toBe(tile('b')))
+
+    await user.keyboard('{Shift>}{F10}{/Shift}')
+    await user.click(await item(m.menu_trash()))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.action_trash() }))
+    await waitFor(() => expect(document.querySelector('[data-asset-id="b"]')).toBeNull())
+
+    await waitFor(() => expect(document.activeElement).toBe(tile('c')))
+    await user.keyboard('{ArrowLeft}')
+    expect(document.activeElement).toBe(tile('a'))
+  })
+
   it('leaves the browser its own menu outside the tiles', async () => {
     gridApi()
     await ready()
