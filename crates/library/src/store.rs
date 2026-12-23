@@ -230,6 +230,35 @@ const MIGRATIONS: &[&str] = &[
     DELETE FROM resync_seen;
     UPDATE sync_state SET cursor = NULL, resyncing = 1;
 ",
+    r"
+    -- What the server has, while the columns without the prefix show it with the queued changes on top.
+    ALTER TABLE assets ADD COLUMN server_is_favorite INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE assets ADD COLUMN server_visibility TEXT NOT NULL DEFAULT 'timeline';
+    ALTER TABLE assets ADD COLUMN server_is_trashed INTEGER NOT NULL DEFAULT 0;
+    UPDATE assets
+    SET server_is_favorite = is_favorite, server_visibility = visibility, server_is_trashed = is_trashed;
+
+    -- The oldest waiting change of an asset tells what the server had before it.
+    UPDATE assets SET server_is_favorite = before.value FROM (
+        SELECT i.value AS id, NOT c.change ->> '$.favorite' AS value, MIN(c.id)
+        FROM changes c, json_each(c.undo, '$.changed') i
+        WHERE c.sent_epoch IS NULL AND c.change ->> '$.kind' = 'favorite' GROUP BY i.value) before
+    WHERE assets.id = before.id;
+    UPDATE assets SET server_visibility = before.value FROM (
+        SELECT i.value AS id, iif(c.change ->> '$.archived', 'timeline', 'archive') AS value, MIN(c.id)
+        FROM changes c, json_each(c.undo, '$.changed') i
+        WHERE c.sent_epoch IS NULL AND c.change ->> '$.kind' = 'archive' GROUP BY i.value) before
+    WHERE assets.id = before.id;
+    UPDATE assets SET server_is_trashed = before.value FROM (
+        SELECT i.value AS id, c.change ->> '$.kind' = 'restore' AS value, MIN(c.id)
+        FROM changes c, json_each(c.undo, '$.changed') i
+        WHERE c.sent_epoch IS NULL AND c.change ->> '$.kind' IN ('trash', 'restore') GROUP BY i.value) before
+    WHERE assets.id = before.id;
+
+    -- What changed elsewhere may have been lost under a change of the user's, so the next sync brings everything again.
+    DELETE FROM resync_seen;
+    UPDATE sync_state SET cursor = NULL, resyncing = 1;
+",
 ];
 
 /// Queries whose results are kept, so going back to an earlier search needs no new one.
@@ -278,7 +307,7 @@ impl Store {
         configure(&writer)?;
         migrate(&mut writer)?;
         // Epochs restart with the process; the next refresh reflects whatever was sent before.
-        writer.execute("DELETE FROM changes WHERE sent_epoch IS NOT NULL", [])?;
+        writer.execute("UPDATE changes SET sent_epoch = 0 WHERE sent_epoch IS NOT NULL", [])?;
         let reader = Connection::open(path)?;
         configure(&reader)?;
         Ok(Self {
@@ -314,7 +343,7 @@ impl Store {
         apply_albums(&transaction, &snapshot.albums)?;
         apply_people(&transaction, &snapshot.people)?;
         apply_memories(&transaction, &snapshot.memories)?;
-        transaction.execute("DELETE FROM changes WHERE sent_epoch <= ?1", [epoch])?;
+        drop_changes(&transaction, "sent_epoch <= ?1", epoch)?;
         replay(&transaction)?;
         transaction.commit()?;
         Ok(())
@@ -432,7 +461,7 @@ impl Store {
             .optional()?;
         if let Some((change, undo)) = rejected {
             change.undo(&transaction, &undo)?;
-            transaction.execute("DELETE FROM changes WHERE id = ?1", [id])?;
+            drop_changes(&transaction, "id = ?1", id)?;
             replay(&transaction)?;
         }
         transaction.commit()?;
@@ -920,6 +949,26 @@ fn insert_changes(transaction: &Transaction<'_>, changes: &[Change]) -> Result<(
     Ok(())
 }
 
+/// Drops the changes that meet a condition on their row and shows what they changed as the server has it, which may be
+/// something else since. The changes that stay must be applied again after it.
+fn drop_changes(transaction: &Transaction<'_>, condition: &str, parameter: i64) -> Result<()> {
+    transaction.execute(
+        &format!(
+            "UPDATE assets SET is_favorite = server_is_favorite, visibility = server_visibility,
+                is_trashed = server_is_trashed, library_id = server_library_id
+             WHERE id IN (
+                SELECT i.value FROM (SELECT change FROM changes WHERE {condition}) c, json_each(c.change, '$.ids') i)"
+        ),
+        [parameter],
+    )?;
+    transaction.execute(
+        "UPDATE stacks SET key_asset_id = server_key_asset_id WHERE key_asset_id != server_key_asset_id",
+        [],
+    )?;
+    transaction.execute(&format!("DELETE FROM changes WHERE {condition}"), [parameter])?;
+    Ok(())
+}
+
 /// Applies every change in the queue again, oldest first, over what the server sent.
 fn replay(transaction: &Transaction<'_>) -> Result<()> {
     let changes: Vec<Change> = transaction
@@ -938,15 +987,18 @@ fn apply_assets(transaction: &Transaction<'_>, assets: &[TimelineAsset]) -> Resu
         let mut seen = transaction.prepare("INSERT OR IGNORE INTO seen (id) VALUES (?1)")?;
         let mut upsert = transaction.prepare(
             "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
-                duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude,
+                server_is_favorite, server_visibility, server_is_trashed)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?11, ?12, ?13)
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
                 thumbhash = excluded.thumbhash, color = excluded.color, is_video = excluded.is_video,
                 duration_ms = excluded.duration_ms, is_favorite = excluded.is_favorite,
                 visibility = excluded.visibility, is_trashed = excluded.is_trashed,
                 live_video_id = excluded.live_video_id, city = excluded.city, country = excluded.country,
-                latitude = excluded.latitude, longitude = excluded.longitude",
+                latitude = excluded.latitude, longitude = excluded.longitude,
+                server_is_favorite = excluded.server_is_favorite, server_visibility = excluded.server_visibility,
+                server_is_trashed = excluded.server_is_trashed",
         )?;
         for asset in assets {
             seen.execute([&asset.id])?;
@@ -1507,7 +1559,7 @@ mod tests {
 
     #[test]
     fn syncs_from_the_start_again_after_learning_more_of_the_assets() {
-        for version in [5_u8, 8, 9] {
+        for version in [5_u8, 8, 9, 10] {
             let directory = tempfile::tempdir().expect("temp dir");
             let path = directory.path().join("library.sqlite3");
             {
@@ -1631,6 +1683,55 @@ mod tests {
         assert_eq!(ids(&store, &Scope::Library), ["second"]);
     }
 
+    #[test]
+    fn learns_what_the_server_had_before_the_queue_of_an_earlier_store() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("library.sqlite3");
+        {
+            let connection = Connection::open(&path).expect("open");
+            for migration in &MIGRATIONS[..10] {
+                connection.execute_batch(migration).expect("earlier version");
+            }
+            connection.pragma_update(None, "user_version", 10).expect("version");
+            connection
+                .execute_batch(
+                    r#"
+                    INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, color, is_video,
+                        is_favorite, visibility, is_trashed)
+                    VALUES ('sent', 'me', 4, 0, 0, 1, 0, 0, 1, 'timeline', 0),
+                        ('both', 'me', 3, 0, 0, 1, 0, 0, 0, 'archive', 0),
+                        ('had', 'me', 2, 0, 0, 1, 0, 0, 1, 'timeline', 0),
+                        ('back', 'me', 1, 0, 0, 1, 0, 0, 0, 'timeline', 0);
+                    INSERT INTO changes (change, undo, sent_epoch) VALUES
+                        ('{"kind":"favorite","ids":["sent"],"favorite":true}', '{"changed":["sent"],"removed":[]}', 3),
+                        ('{"kind":"favorite","ids":["both","had"],"favorite":true}',
+                            '{"changed":["both"],"removed":[]}', NULL),
+                        ('{"kind":"favorite","ids":["both"],"favorite":false}',
+                            '{"changed":["both"],"removed":[]}', NULL),
+                        ('{"kind":"archive","ids":["both"],"archived":true}',
+                            '{"changed":["both"],"removed":[]}', NULL),
+                        ('{"kind":"restore","ids":["back"]}', '{"changed":["back"],"removed":[]}', NULL),
+                        ('{"kind":"trash","ids":["back"]}', '{"changed":["back"],"removed":[]}', NULL),
+                        ('{"kind":"restore","ids":["back"]}', '{"changed":["back"],"removed":[]}', NULL);
+                    "#,
+                )
+                .expect("data");
+        }
+        let store = Store::open(&path).expect("migrate");
+        assert_eq!((store.pending_changes().expect("pending"), all_changes(&store)), (6, 7));
+        assert_eq!(ids(&store, &Scope::Favorites), ["sent", "had"]);
+        assert_eq!(ids(&store, &Scope::Archive), ["both"]);
+        assert_eq!(ids(&store, &Scope::Library), ["sent", "had", "back"]);
+
+        while let Some((id, _)) = store.next_change().expect("next") {
+            store.reject(id).expect("reject");
+        }
+        assert_eq!(ids(&store, &Scope::Favorites), ["sent", "had"], "the server had these");
+        assert_eq!(ids(&store, &Scope::Archive), Vec::<String>::new());
+        assert_eq!(ids(&store, &Scope::Library), ["sent", "both", "had"]);
+        assert_eq!(ids(&store, &Scope::Trash), ["back"]);
+    }
+
     /// Everything a change can touch, to compare before and after.
     fn state(store: &Store) -> Vec<Vec<AssetRow>> {
         [Scope::Library, Scope::Favorites, Scope::Archive, Scope::Trash, Scope::Album("album".to_owned())]
@@ -1745,6 +1846,50 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_change_goes_back_to_what_the_server_sent_last() {
+        let (_directory, store, mut snapshot) = library();
+        store
+            .enqueue(&[
+                Change::Favorite { ids: owned(&["a", "c"]), favorite: true },
+                Change::Archive { ids: owned(&["a", "b"]), archived: true },
+                Change::Trash { ids: owned(&["b", "c"]) },
+            ])
+            .expect("enqueue");
+        // Someone else did the same to the first of each meanwhile.
+        snapshot.assets[0].is_favorite = true;
+        snapshot.assets[0].visibility = Visibility::Archive;
+        snapshot.assets[1].is_trashed = true;
+        let epoch = store.begin_refresh();
+        store.apply(&snapshot, epoch).expect("apply");
+        for _ in 0..3 {
+            store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");
+        }
+        assert_eq!(ids(&store, &Scope::Favorites), ["a"]);
+        assert_eq!(ids(&store, &Scope::Archive), ["c", "a"]);
+        assert_eq!(ids(&store, &Scope::Trash), ["b"]);
+    }
+
+    #[test]
+    fn a_change_sent_before_a_restart_shows_until_the_next_refresh() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("library.sqlite3");
+        let snapshot = Snapshot { assets: vec![asset("a", "2026-01-01T10:00:00Z")], ..Snapshot::default() };
+        {
+            let store = Store::open(&path).expect("store");
+            store.apply(&snapshot, store.begin_refresh()).expect("apply");
+            store.enqueue(&[Change::Favorite { ids: owned(&["a"]), favorite: true }]).expect("favourite");
+            store.complete(store.next_change().expect("next").expect("queued").0).expect("sent");
+        }
+        let store = Store::open(&path).expect("reopen");
+        store.enqueue(&[Change::Archive { ids: owned(&["a"]), archived: true }]).expect("archive");
+        store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");
+        assert_eq!((ids(&store, &Scope::Favorites), all_changes(&store)), (owned(&["a"]), 1));
+
+        store.apply(&snapshot, store.begin_refresh()).expect("apply");
+        assert_eq!((ids(&store, &Scope::Favorites), all_changes(&store)), (vec![], 0), "someone took it back since");
+    }
+
+    #[test]
     fn a_refresh_keeps_what_the_server_did_not_have_when_it_began() {
         let (_directory, store, snapshot) = library();
         store.enqueue(&[Change::Favorite { ids: owned(&["a"]), favorite: true }]).expect("enqueue");
@@ -1802,11 +1947,13 @@ mod tests {
             store.complete(store.next_change().expect("next").expect("queued").0).expect("sent");
         }
         let store = Store::open(&path).expect("reopen");
-        assert_eq!((store.pending_changes().expect("pending"), all_changes(&store)), (1, 1));
+        assert_eq!((store.pending_changes().expect("pending"), all_changes(&store)), (1, 2));
         assert_eq!(
             store.next_change().expect("next").map(|(_, change)| change),
             Some(Change::Trash { ids: owned(&["b"]) })
         );
+        store.apply(&Snapshot::default(), store.begin_refresh()).expect("apply");
+        assert_eq!(all_changes(&store), 1, "the first refresh reflects what was sent before it");
         store.clear().expect("clear");
         assert_eq!(store.next_change().expect("next"), None);
     }

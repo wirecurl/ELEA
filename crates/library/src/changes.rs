@@ -67,10 +67,10 @@ pub(crate) enum Request {
     Move(AssetMove),
 }
 
-/// What applying a change replaced in the store, so it can be undone.
+/// What applying a change replaced in the store and the store keeps nowhere else, so it can be undone.
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Undo {
-    /// Assets, album members or the stack the change actually changed; the others were already as asked.
+    /// The assets that joined or left the album; the others were already as asked.
     changed: Vec<String>,
     /// Assets the change removed, as they were.
     removed: Vec<StoredAsset>,
@@ -113,6 +113,13 @@ struct StoredAsset {
     /// As for `is_dated`: none until a sync tells.
     #[serde(default)]
     taken_nanos: i64,
+    /// What an earlier version queued did not tell apart from what is shown.
+    #[serde(default)]
+    server_is_favorite: Option<bool>,
+    #[serde(default)]
+    server_visibility: Option<String>,
+    #[serde(default)]
+    server_is_trashed: Option<bool>,
 }
 
 fn dated() -> bool {
@@ -121,7 +128,8 @@ fn dated() -> bool {
 
 const ASSET_COLUMNS: &str = "key, id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
     duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude, library_id,
-    stack_id, primary_resource_id, server_library_id, is_dated, taken_nanos";
+    stack_id, primary_resource_id, server_library_id, is_dated, taken_nanos, server_is_favorite, server_visibility,
+    server_is_trashed";
 
 impl Change {
     /// Whether the change names no asset, so there is nothing to do.
@@ -225,27 +233,27 @@ impl Change {
         Ok(sent?)
     }
 
-    /// Applies the change to the store and returns what it replaced. Applying it again changes
+    /// Applies the change to what the store shows and returns what [`Change::undo`] needs. Applying it again changes
     /// nothing more.
     pub fn apply(&self, transaction: &Transaction<'_>) -> rusqlite::Result<Undo> {
         let mut undo = Undo::default();
         match self {
             Self::Favorite { ids, favorite } => {
                 let sql = "UPDATE assets SET is_favorite = ?2 WHERE id = ?1 AND is_favorite != ?2";
-                undo.changed = changed(transaction, sql, ids, |run, id| run.execute(params![id, favorite]))?;
+                changed(transaction, sql, ids, |run, id| run.execute(params![id, favorite]))?;
             }
             Self::Archive { ids, archived } => {
                 let (from, to) = visibilities(*archived);
                 let sql = "UPDATE assets SET visibility = ?3 WHERE id = ?1 AND visibility = ?2";
-                undo.changed = changed(transaction, sql, ids, |run, id| run.execute(params![id, from, to]))?;
+                changed(transaction, sql, ids, |run, id| run.execute(params![id, from, to]))?;
             }
             Self::Trash { ids } => {
                 let sql = "UPDATE assets SET is_trashed = 1 WHERE id = ?1 AND is_trashed = 0";
-                undo.changed = changed(transaction, sql, ids, |run, id| run.execute([id]))?;
+                changed(transaction, sql, ids, |run, id| run.execute([id]))?;
             }
             Self::Restore { ids } => {
                 let sql = "UPDATE assets SET is_trashed = 0 WHERE id = ?1 AND is_trashed = 1";
-                undo.changed = changed(transaction, sql, ids, |run, id| run.execute([id]))?;
+                changed(transaction, sql, ids, |run, id| run.execute([id]))?;
             }
             Self::Delete { ids } => {
                 let mut select =
@@ -279,48 +287,27 @@ impl Change {
                 // Without the library the assets show where the server has them.
                 if let Some(library) = library {
                     let sql = "UPDATE assets SET library_id = ?2 WHERE id = ?1 AND library_id != ?2";
-                    undo.changed = changed(transaction, sql, ids, |run, id| run.execute([id, &library]))?;
+                    changed(transaction, sql, ids, |run, id| run.execute([id, &library]))?;
                 }
             }
             Self::KeyPhoto { id } => {
                 let sql = "UPDATE stacks SET key_asset_id = ?1
-                    WHERE id = (SELECT stack_id FROM assets WHERE id = ?1) AND key_asset_id != ?1 RETURNING id";
-                undo.changed.extend(
-                    transaction.prepare_cached(sql)?.query_row([id], |row| row.get::<_, String>(0)).optional()?,
-                );
+                    WHERE id = (SELECT stack_id FROM assets WHERE id = ?1) AND key_asset_id != ?1";
+                transaction.prepare_cached(sql)?.execute([id])?;
             }
         }
         Ok(undo)
     }
 
-    /// Puts back what `apply` replaced.
+    /// Puts back what `apply` replaced. Whatever the store keeps as the server has it, the store resets itself.
     pub fn undo(&self, transaction: &Transaction<'_>, undo: &Undo) -> rusqlite::Result<()> {
         let ids = &undo.changed;
         match self {
-            Self::Favorite { favorite, .. } => {
-                let sql = "UPDATE assets SET is_favorite = ?2 WHERE id = ?1";
-                changed(transaction, sql, ids, |run, id| run.execute(params![id, !favorite]))?;
-            }
-            Self::Archive { archived, .. } => {
-                let (to, from) = visibilities(*archived);
-                let sql = "UPDATE assets SET visibility = ?3 WHERE id = ?1 AND visibility = ?2";
-                changed(transaction, sql, ids, |run, id| run.execute(params![id, from, to]))?;
-            }
-            Self::Trash { .. } => {
-                changed(transaction, "UPDATE assets SET is_trashed = 0 WHERE id = ?1", ids, |run, id| {
-                    run.execute([id])
-                })?;
-            }
-            Self::Restore { .. } => {
-                changed(transaction, "UPDATE assets SET is_trashed = 1 WHERE id = ?1", ids, |run, id| {
-                    run.execute([id])
-                })?;
-            }
             Self::Delete { .. } => {
                 let mut insert = transaction.prepare_cached(&format!(
                     "INSERT OR IGNORE INTO assets ({ASSET_COLUMNS})
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-                        ?20, ?21, ?22, ?23, ?24, ?25)"
+                        ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)"
                 ))?;
                 for row in &undo.removed {
                     insert.execute(params![
@@ -350,6 +337,9 @@ impl Change {
                         row.server_library_id.as_ref().or(row.library_id.as_ref()),
                         row.is_dated,
                         row.taken_nanos,
+                        row.server_is_favorite.unwrap_or(row.is_favorite),
+                        row.server_visibility.as_ref().unwrap_or(&row.visibility),
+                        row.server_is_trashed.unwrap_or(row.is_trashed),
                     ])?;
                 }
             }
@@ -363,15 +353,13 @@ impl Change {
                 let sql = "INSERT OR IGNORE INTO members (asset_id, collection) VALUES (?1, ?2)";
                 changed(transaction, sql, ids, |run, id| run.execute([id, &collection]))?;
             }
-            Self::Describe { .. } => {}
-            Self::Move { ids, .. } => {
-                let sql = "UPDATE assets SET library_id = server_library_id WHERE id = ?1";
-                changed(transaction, sql, ids, |run, id| run.execute([id]))?;
-            }
-            Self::KeyPhoto { .. } => {
-                let sql = "UPDATE stacks SET key_asset_id = server_key_asset_id WHERE id = ?1";
-                changed(transaction, sql, ids, |run, id| run.execute([id]))?;
-            }
+            Self::Favorite { .. }
+            | Self::Archive { .. }
+            | Self::Trash { .. }
+            | Self::Restore { .. }
+            | Self::Describe { .. }
+            | Self::Move { .. }
+            | Self::KeyPhoto { .. } => {}
         }
         Ok(())
     }
@@ -426,6 +414,9 @@ fn read_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredAsset> {
         server_library_id: row.get(22)?,
         is_dated: row.get(23)?,
         taken_nanos: row.get(24)?,
+        server_is_favorite: row.get(25)?,
+        server_visibility: row.get(26)?,
+        server_is_trashed: row.get(27)?,
     })
 }
 

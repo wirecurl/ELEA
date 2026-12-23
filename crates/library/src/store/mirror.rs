@@ -3,7 +3,7 @@
 use elea_protocol::{AlbumEntry, AssetKind, AssetSummary, Library, LibraryKind, Stack, SyncPage, Tombstone};
 use rusqlite::{Transaction, params};
 
-use super::{Store, average_color, lock, replay};
+use super::{Store, average_color, drop_changes, lock, replay};
 use crate::error::Result;
 
 /// Where the sync with the server stands.
@@ -126,13 +126,7 @@ impl Store {
                 remove_unseen(&transaction)?;
             }
             transaction.execute("DELETE FROM departed", [])?;
-            settle_moves(&transaction, epoch)?;
-            // Someone else may have picked another since the server had the user's; those still queued follow below.
-            transaction.execute(
-                "UPDATE stacks SET key_asset_id = server_key_asset_id WHERE key_asset_id != server_key_asset_id",
-                [],
-            )?;
-            transaction.execute("DELETE FROM changes WHERE sent_epoch <= ?1", [epoch])?;
+            drop_changes(&transaction, "sent_epoch <= ?1", epoch)?;
         }
         replay(&transaction)?;
         transaction.commit()?;
@@ -185,18 +179,6 @@ fn bury(transaction: &Transaction<'_>, tombstone: &Tombstone) -> rusqlite::Resul
         // The library holds no people yet, and nothing of a kind it does not know.
         Tombstone::Person(_) | Tombstone::Face(_) | Tombstone::LibraryFaces(_) | Tombstone::Unknown => {}
     }
-    Ok(())
-}
-
-/// Shows the assets of moves the server had when the refresh of `epoch` began where it has them now: it may have moved
-/// them on since.
-fn settle_moves(transaction: &Transaction<'_>, epoch: i64) -> rusqlite::Result<()> {
-    transaction.execute(
-        "UPDATE assets SET library_id = server_library_id WHERE id IN (
-            SELECT i.value FROM changes c, json_each(c.change, '$.ids') i
-            WHERE c.sent_epoch <= ?1 AND c.change ->> '$.kind' = 'move')",
-        [epoch],
-    )?;
     Ok(())
 }
 
@@ -256,9 +238,10 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
             "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
                 duration_ms, is_favorite, visibility, is_trashed, live_video_id, library_id, stack_id,
                 primary_resource_id, city, country_code, latitude, longitude, server_library_id, is_dated, taken_nanos,
-                key)
+                server_is_favorite, server_visibility, server_is_trashed, key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
-                ?15, ?22, ?23, (SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)))
+                ?15, ?22, ?23, ?11, ?12, ?13,
+                (SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)))
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
                 thumbhash = excluded.thumbhash, color = excluded.color, is_video = excluded.is_video,
@@ -269,7 +252,8 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
                 stack_id = excluded.stack_id, primary_resource_id = excluded.primary_resource_id,
                 city = excluded.city, country_code = excluded.country_code, latitude = excluded.latitude,
                 longitude = excluded.longitude, is_dated = excluded.is_dated,
-                taken_nanos = excluded.taken_nanos",
+                taken_nanos = excluded.taken_nanos, server_is_favorite = excluded.server_is_favorite,
+                server_visibility = excluded.server_visibility, server_is_trashed = excluded.server_is_trashed",
         )?
         .execute(params![
             id,
@@ -351,7 +335,7 @@ pub(super) mod tests {
     use super::*;
     use crate::changes::Change;
     use crate::error::Error;
-    use crate::model::{LibraryFilter, Moved, Scope, Whereabouts};
+    use crate::model::{LibraryFilter, Moved, Scope, Whereabouts, flags};
 
     /// A store of `anna`, who shares a library with `ben`.
     pub(in crate::store) struct Household {
@@ -457,6 +441,12 @@ pub(super) mod tests {
             let (id, _) = self.store.next_change().expect("next").expect("queued");
             self.store.complete(id).expect("complete");
             id
+        }
+
+        /// The server refuses the next change.
+        pub fn refuse(&self) {
+            let (id, _) = self.store.next_change().expect("next").expect("queued");
+            self.store.reject(id).expect("reject");
         }
     }
 
@@ -603,6 +593,147 @@ pub(super) mod tests {
         home.sync_since(epoch, &json!({ "assets": [home.asset(id, false, home.anna)], "hasMore": true }));
         home.sync_since(epoch, &json!({}));
         assert_eq!(home.shown(false), [key]);
+    }
+
+    type Turn = fn(Vec<String>) -> Change;
+    /// Each state of an asset the user can turn on, by its field and its flag, with the change that does and the one
+    /// back.
+    const STATES: [(&str, u32, Turn, Turn); 3] = [
+        (
+            "favourite",
+            flags::FAVORITE,
+            |ids| Change::Favorite { ids, favorite: true },
+            |ids| Change::Favorite { ids, favorite: false },
+        ),
+        (
+            "archived",
+            flags::ARCHIVED,
+            |ids| Change::Archive { ids, archived: true },
+            |ids| Change::Archive { ids, archived: false },
+        ),
+        ("trashedAt", flags::TRASHED, |ids| Change::Trash { ids }, |ids| Change::Restore { ids }),
+    ];
+
+    /// An asset of anna's.
+    struct Photo {
+        home: Household,
+        id: Uuid,
+    }
+
+    impl Photo {
+        fn new() -> Self {
+            let home = Household::new();
+            let (id, _) = home.add(false, home.anna);
+            Self { home, id }
+        }
+
+        /// The asset as the server has it with these fields.
+        fn with(&self, fields: &[(&str, bool)]) -> Value {
+            let mut asset = self.home.asset(self.id, false, self.home.anna);
+            for &(field, on) in fields {
+                asset[field] = match field {
+                    "trashedAt" => json!(on.then_some("2026-12-21T10:00:00Z")),
+                    _ => json!(on),
+                };
+            }
+            asset
+        }
+
+        fn sync(&self, fields: &[(&str, bool)]) {
+            self.home.sync(&json!({ "assets": [self.with(fields)] }));
+        }
+
+        fn change(&self, turn: Turn) {
+            self.home.store.enqueue(&[turn(vec![self.id.to_string()])]).expect("change");
+        }
+
+        fn is(&self, flag: u32) -> bool {
+            let rows = [Scope::Library, Scope::Archive, Scope::Trash]
+                .map(|scope| self.home.store.timeline(&scope, LibraryFilter::All, 0).expect("timeline"));
+            let [row] = rows.concat()[..] else { panic!("shown once: {rows:?}") };
+            row.flags & flag != 0
+        }
+    }
+
+    #[test]
+    fn a_refused_change_shows_what_another_device_did_meanwhile() {
+        for (field, flag, on, off) in STATES {
+            for (turn, value) in [(on, true), (off, false)] {
+                let photo = Photo::new();
+                photo.sync(&[(field, !value)]);
+                photo.change(turn);
+                photo.sync(&[(field, value)]);
+                assert_eq!(photo.is(flag), value);
+                photo.home.refuse();
+                assert_eq!(photo.is(flag), value, "{field} is {value} on the server");
+
+                // Without the other device it goes back.
+                photo.sync(&[(field, !value)]);
+                photo.change(turn);
+                photo.sync(&[(field, !value)]);
+                assert_eq!(photo.is(flag), value, "still queued");
+                photo.home.refuse();
+                assert_eq!(photo.is(flag), !value, "{field} is {} on the server", !value);
+            }
+        }
+    }
+
+    #[test]
+    fn a_change_the_server_has_makes_way_for_a_later_one_of_another_device() {
+        for (field, flag, on, off) in STATES {
+            for (turn, value) in [(on, true), (off, false)] {
+                let photo = Photo::new();
+                photo.sync(&[(field, !value)]);
+                photo.change(turn);
+
+                // A sync that began before the server had it does not take it back.
+                let epoch = photo.home.store.begin_refresh();
+                photo.home.send();
+                photo.home.sync_since(epoch, &json!({ "assets": [photo.with(&[(field, !value)])] }));
+                assert_eq!(photo.is(flag), value);
+
+                // The next one brings that another device turned it back, with a page before its last.
+                let epoch = photo.home.store.begin_refresh();
+                let page = json!({ "assets": [photo.with(&[(field, !value)])], "hasMore": true });
+                photo.home.sync_since(epoch, &page);
+                photo.home.sync_since(epoch, &json!({}));
+                assert_eq!(photo.is(flag), !value, "{field} is {} on the server", !value);
+            }
+        }
+    }
+
+    #[test]
+    fn a_queued_change_leaves_the_other_states_to_the_server() {
+        for (field, _, on, _) in STATES {
+            for (other, flag, _, _) in STATES.into_iter().filter(|(other, ..)| *other != field) {
+                let photo = Photo::new();
+                photo.change(on);
+                photo.sync(&[(other, true)]);
+                assert!(photo.is(flag), "{other} beside a queued {field}");
+                photo.home.refuse();
+                assert!(photo.is(flag), "{other} after a refused {field}");
+                photo.change(on);
+                photo.sync(&[]);
+                assert!(!photo.is(flag), "the other device took {other} back");
+            }
+        }
+    }
+
+    #[test]
+    fn a_later_change_stays_on_top_when_an_earlier_one_of_the_same_photo_goes() {
+        for (field, flag, on, off) in STATES {
+            let photo = Photo::new();
+            photo.change(on);
+            photo.change(off);
+            photo.change(on);
+            photo.home.refuse();
+            assert!(photo.is(flag), "{field}: the last one still waits");
+            photo.home.send();
+            photo.sync(&[(field, false)]);
+            assert!(photo.is(flag), "{field}: the last one still waits");
+            photo.home.refuse();
+            assert!(!photo.is(flag), "{field}: the server has it off");
+        }
     }
 
     #[test]

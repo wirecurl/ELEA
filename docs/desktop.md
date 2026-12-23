@@ -111,6 +111,9 @@ The store holds assets with their metadata, albums and their assets, people, mem
   transaction. The queue is sent in order with retries; a permanent failure reverts the local change and shows an
   error. A refresh applies the changes the server did not have when it began again on top, so the store never jumps
   back.
+- **The server's state** of what a change can touch (favourite, archive, trash, library, key photo) is kept next to
+  what is shown. Once a change has reached a refresh or was refused, its assets show the server's state with the
+  changes still queued on top, so what another device did meanwhile is never hidden.
 - **Elea commands.** A change goes to `POST /api/commands` under a UUIDv7 that is stored with the queued change
   before it is first sent, so a retry after a crash or a lost answer is applied once. A change of more than 1,000
   assets is queued as several commands. The server applies a command to all its assets or none: a refusal
@@ -118,12 +121,11 @@ The store holds assets with their metadata, albums and their assets, people, mem
   says why; it is not sent again. Offline, `5xx` and `429` keep it waiting.
 - **Moves.** A move is queued as the kind of library to go to and sent to `POST /api/assets/move`, which has no id
   of its own: sent twice it changes nothing. The app refuses one as a whole that the server would (something in the
-  trash, or added to the shared library by someone else). Each asset keeps the library the server has it in next to
-  the one shown, so a refused move goes back there even when a sync came in between. Assets that change the library
-  arrive as a tombstone and a new row; they keep their key in the store, and with it their place on screen.
+  trash, or added to the shared library by someone else). Assets that change the library arrive as a tombstone and a
+  new row; they keep their key in the store, and with it their place on screen.
 - **Stacks.** From the timeline, archiving, trashing and moving a stack take every photo of it that is shown there;
   a favourite, an album or an export takes only the photo the stack shows as. In the viewer every action takes the one
-  photo shown. The store keeps the server's key photo next to a picked one, as with the library of a move.
+  photo shown.
 - "Empty Trash" deletes the assets the user saw in the trash, not what lands there before the change is sent. On
   Elea that is what the user may delete: their own, and in the shared library what they added.
 - Nothing is deleted permanently except through "Empty Trash" or "Delete Permanently", confirmed by the user. A
