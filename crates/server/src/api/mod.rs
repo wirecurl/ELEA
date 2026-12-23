@@ -34,6 +34,7 @@ mod downloads;
 mod duplicates;
 mod events;
 mod exports;
+mod fitted;
 mod imports;
 mod invitations;
 mod libraries;
@@ -204,6 +205,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::move_assets))
         .routes(routes!(assets::show))
         .routes(routes!(assets::edits))
+        .routes(routes!(fitted::fit))
         .routes(routes!(assets::original))
         .routes(routes!(assets::resource_preview))
         .routes(routes!(downloads::create))

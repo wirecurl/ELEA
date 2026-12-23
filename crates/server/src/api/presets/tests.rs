@@ -2,9 +2,9 @@ use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 use crate::api::assets::tests::move_to;
-use crate::api::commands::edit_tests::{adjust, applied, draw, photo, set, turned};
+use crate::api::commands::edit_tests::{adjust, applied, draw, photo, scene, set, turned};
 use crate::api::libraries::tests::leave;
-use crate::api::{command, shared_with};
+use crate::api::{command, shared_with, shown};
 use crate::jobs::{Job, run_now};
 use crate::testing::{Session, TestApp, TestResponse, request};
 
@@ -221,4 +221,35 @@ async fn an_archive_is_imported_in_the_language_that_was_asked_for() {
     let grain = json!([{ "kind": "grain" }]);
     assert_eq!(named, [json!(["Pack", "Swap", []]), json!(["Pack", "Warmes Licht", grain])]);
     assert_eq!(presets[1]["adjustments"], json!({ "vibrance": 5.0 }));
+}
+
+#[tokio::test]
+async fn an_imported_table_is_fitted_and_kept_while_a_style_uses_it() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = scene(&app, &anna, 0.5).await;
+    let mut edit = turned(1);
+    edit["adjustments"] = json!({ "contrast": 5.0 });
+    applied(&app, &anna, &set(asset, &edit)).await;
+    let imported = import(&app, &anna, "swap.cube", SWAP).await.json();
+    let preset = &imported["presets"][0];
+    let sha256 = preset["adjustments"]["look"]["lut"].as_str().expect("a hash");
+    let asked = json!({ "edit": edit, "presetIds": [preset["id"]] });
+    let uri = format!("/api/assets/{asset}/fitted");
+    let fitted = app.send(request(Method::POST, &uri).session(&anna).json(&asked)).await.json();
+    let fitted = &fitted["presets"][preset["id"].as_str().expect("an id")];
+    assert_eq!(fitted["look"]["lut"], sha256);
+
+    let mut laid = adjust(&[asset], &preset["adjustments"], "style");
+    laid["exact"] = json!(false);
+    laid["strength"] = json!(0);
+    applied(&app, &anna, &laid).await;
+    let ids = json!({ "presetIds": [preset["id"]] });
+    app.send(request(Method::POST, "/api/presets/delete").session(&anna).json(&ids)).await;
+    run_now(app.state(), Job::Prune).await.expect("pruned");
+
+    let shown = shown(&app, &anna, asset).await;
+    assert_eq!(shown["edit"]["settings"]["adjustments"], json!({ "contrast": 5.0 }));
+    assert_eq!(&shown["edit"]["style"]["fitted"], fitted);
+    assert_eq!(lut(&app, &anna, sha256).await.status, StatusCode::OK, "the strength can be changed again");
 }

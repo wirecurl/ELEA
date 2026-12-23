@@ -938,6 +938,7 @@ async fn the_history_goes_with_copies_and_merges_and_ends_with_the_photo() {
 pub(in crate::api) fn adjust(assets: &[Uuid], adjustments: &Value, mode: &str) -> Value {
     json!({
         "type": "adjustPhotos", "assetIds": assets, "adjustments": adjustments, "strength": 100, "mode": mode,
+        "exact": true,
     })
 }
 

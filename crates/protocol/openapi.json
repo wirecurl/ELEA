@@ -3830,6 +3830,106 @@
         ]
       }
     },
+    "/api/assets/{id}/fitted": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "fit_styles",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A photo",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StylesToFit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Light and colour of the photo with all of each style. Nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FittedStyles"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, `invalid_edit` when a number is out of range or the crop does not fit the photo, or `unknown_look`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`assets_not_found`, `preset_not_found` when one is not the user's; `not_ready` while the photo has no thumbnail, ask again later; `rendition_unavailable` when there will be none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`asset_trashed` or `not_a_photo`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/assets/{id}/preview": {
       "get": {
         "tags": [
@@ -5103,7 +5203,7 @@
             }
           },
           "409": {
-            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed",
+            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -17809,6 +17909,42 @@
         },
         "additionalProperties": false
       },
+      "FittedStyles": {
+        "type": "object",
+        "description": "What light and colour of a photo become with all of each style.",
+        "required": [
+          "correction",
+          "looks",
+          "presets"
+        ],
+        "properties": {
+          "correction": {
+            "$ref": "#/components/schemas/Adjustments",
+            "description": "The correction without a style."
+          },
+          "looks": {
+            "type": "object",
+            "description": "By the key of the look.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Adjustments"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "presets": {
+            "type": "object",
+            "description": "By the id of the preset.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Adjustments"
+            },
+            "propertyNames": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
       "Gone": {
         "type": "object",
         "required": [
@@ -20439,6 +20575,10 @@
               "format": "uuid"
             }
           },
+          "exact": {
+            "type": "boolean",
+            "description": "Lay a style on the photos exactly as it is. Else it is fitted to what each of them needs, and one that sets\nnothing only corrects their light and colour. Settings that replace all of a photo's are always exact."
+          },
           "mode": {
             "$ref": "#/components/schemas/AdjustmentMode"
           },
@@ -21975,6 +22115,32 @@
             "minimum": 0
           }
         }
+      },
+      "StylesToFit": {
+        "type": "object",
+        "description": "A photo as an editor has it, and the styles to fit to it.",
+        "required": [
+          "edit"
+        ],
+        "properties": {
+          "edit": {
+            "$ref": "#/components/schemas/PhotoEdit",
+            "description": "How the photo is turned and cropped, and its light and colour without a style."
+          },
+          "looks": {
+            "type": "boolean",
+            "description": "Whether to fit all built-in looks."
+          },
+          "presetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "At most 50 of the user's presets."
+          }
+        },
+        "additionalProperties": false
       },
       "SuggestedFaces": {
         "type": "object",

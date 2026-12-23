@@ -96,6 +96,8 @@ const messages = new Map<string, () => string>([
   ['no_raw', m.error_no_raw],
   ['invalid_edit', m.error_invalid_edit],
   ['not_a_photo', m.error_not_a_photo],
+  ['photos_not_ready', m.error_photos_not_ready],
+  ['photos_changed', m.error_photos_changed],
   ['invalid_preset_name', m.error_invalid_preset_name],
   ['unknown_look', m.error_unknown_look],
   ['invalid_preset_group', m.error_invalid_preset_group],

@@ -4,6 +4,8 @@
 //!
 //! Every change is an entry of the photo's history, which the undo works on, too.
 
+use std::collections::HashMap;
+
 use axum::http::StatusCode;
 use elea_protocol::{
     AdjustmentMode, Adjustments, AssetEdit, AssetResource, CropArea, EditAction, EditRendering, EditState, EditStep,
@@ -120,28 +122,55 @@ pub fn size(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<(u32, u32
     Ok(size.and_then(|(width, height)| width.zip(height)))
 }
 
-/// Changes light and colour of photos and returns those it changed.
-pub fn adjust(conn: &Connection, by: &Author, wanted: &PhotosAdjustment) -> Result<Vec<Uuid>, Error> {
-    let PhotosAdjustment { asset_ids, adjustments, strength, mode, name } = wanted;
+/// Light and colour that were found for a photo with those it had without a style.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fitted {
+    pub own: Adjustments,
+    pub fitted: Adjustments,
+}
+
+/// Changes light and colour of photos and returns those it changed. `fitted` holds what was found for each of them if
+/// the style is to be fitted; refuses with `photos_changed` when they have other light and colour by now.
+pub fn adjust(
+    conn: &Connection,
+    by: &Author,
+    wanted: &PhotosAdjustment,
+    fitted: &HashMap<Uuid, Fitted>,
+) -> Result<Vec<Uuid>, Error> {
+    let PhotosAdjustment { asset_ids, adjustments, strength, mode, exact, name } = wanted;
     check_photos(conn, asset_ids)?;
     check_look(conn, by.user, adjustments)?;
     let action = match mode {
         AdjustmentMode::Replace => EditAction::Copied,
         AdjustmentMode::Style => EditAction::Styled,
     };
-    change_each(conn, by, asset_ids, Change { action, name: name.as_deref(), steps: &[] }, |shown| {
+    change_each(conn, by, asset_ids, Change { action, name: name.as_deref(), steps: &[] }, |asset, shown| {
         let own = shown.own();
-        if *mode == AdjustmentMode::Replace {
-            let adjustments = adjustments.clone().at_strength(*strength);
-            return Ok(Some(Shown { settings: PhotoEdit { adjustments, ..shown.settings }, style: None }));
-        }
+        let fitted = match mode {
+            AdjustmentMode::Replace => {
+                let adjustments = adjustments.clone().at_strength(*strength);
+                return Ok(Some(Shown { settings: PhotoEdit { adjustments, ..shown.settings }, style: None }));
+            }
+            AdjustmentMode::Style if *exact => adjustments.clone().styled(100.0, own),
+            AdjustmentMode::Style => match fitted.get(&asset) {
+                Some(found) if found.own == *own => found.fitted.clone(),
+                _ => {
+                    return Err(Error::Assets {
+                        status: StatusCode::CONFLICT,
+                        code: "photos_changed",
+                        message: "a photo was edited meanwhile",
+                        asset_ids: vec![asset],
+                    });
+                }
+            },
+        };
         let style = EditStyle {
             adjustments: adjustments.clone(),
             name: name.clone(),
-            exact: true,
+            exact: *exact,
             strength: *strength,
             own: own.clone(),
-            fitted: adjustments.clone().styled(100.0, own),
+            fitted,
         };
         let settings = PhotoEdit { adjustments: style.result(), ..shown.settings };
         Ok(Some(Shown { settings, style: Some(style) }))
@@ -161,14 +190,14 @@ pub fn check_look(conn: &Connection, user: Uuid, adjustments: &Adjustments) -> R
 /// Turns photos as they are shown clockwise by quarters, on top of their edits, and returns those it changed.
 pub fn turn(conn: &Connection, by: &Author, assets: &[Uuid], quarters: u8) -> Result<Vec<Uuid>, Error> {
     check_photos(conn, assets)?;
-    change_each(conn, by, assets, EditAction::Turned.into(), |shown| {
+    change_each(conn, by, assets, EditAction::Turned.into(), |_, shown| {
         Ok(Some(Shown { settings: shown.settings.turned_by(quarters), ..shown }))
     })
 }
 
 /// Shows the photos as their files are again and returns those it changed.
 pub fn reset(conn: &Connection, by: &Author, assets: &[Uuid]) -> Result<Vec<Uuid>, Error> {
-    change_each(conn, by, assets, EditAction::Reset.into(), |_| Ok(None))
+    change_each(conn, by, assets, EditAction::Reset.into(), |_, _| Ok(None))
 }
 
 /// Undoes what the user did with `command` and returns the photos it changed. A photo edited again since keeps that;
@@ -196,12 +225,12 @@ fn change_each(
     by: &Author,
     assets: &[Uuid],
     what: Change<'_>,
-    make: impl Fn(Shown) -> Result<Option<Shown>, Error>,
+    make: impl Fn(Uuid, Shown) -> Result<Option<Shown>, Error>,
 ) -> Result<Vec<Uuid>, Error> {
     let seq = next_seq(conn)?;
     let mut changed = Vec::new();
     for &asset in assets {
-        let edit = make(current(conn, asset)?.unwrap_or_else(Shown::as_its_file))?;
+        let edit = make(asset, current(conn, asset)?.unwrap_or_else(Shown::as_its_file))?;
         if change(conn, by, asset, what, edit, seq)? {
             changed.push(asset);
         }
@@ -268,7 +297,7 @@ pub fn take_over(conn: &Connection, by: &Author, kept: Uuid, others: &[Uuid]) ->
 }
 
 /// Refuses with `not_a_photo` when some of the assets are videos.
-pub(super) fn check_photos(conn: &Connection, assets: &[Uuid]) -> Result<(), Error> {
+pub fn check_photos(conn: &Connection, assets: &[Uuid]) -> Result<(), Error> {
     let mut statement = conn.prepare("SELECT kind = 'image' FROM assets WHERE id = ?1")?;
     let mut others = Vec::new();
     for asset in assets {

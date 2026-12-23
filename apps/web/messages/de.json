@@ -92,6 +92,8 @@
   "error_no_raw": "Einige Objekte haben keine RAW-Datei, die sich zeigen ließe.",
   "error_invalid_edit": "Diese Einstellungen passen nicht zum Foto.",
   "error_not_a_photo": "Nur Fotos lassen sich bearbeiten, keine Videos.",
+  "error_photos_not_ready": "Einige Fotos haben noch keine Vorschau. Versuche es gleich noch einmal.",
+  "error_photos_changed": "Jemand hat eines der Fotos gleichzeitig bearbeitet. Versuche es noch einmal.",
   "error_invalid_preset_name": "Gib der Vorgabe einen Namen mit höchstens 100 Zeichen.",
   "error_unknown_look": "Diesen Look gibt es nicht mehr.",
   "error_invalid_preset_group": "Gib der Gruppe einen Namen mit höchstens 100 Zeichen.",

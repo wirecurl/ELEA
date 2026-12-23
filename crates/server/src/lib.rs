@@ -15,6 +15,7 @@ mod error;
 mod export;
 mod extract;
 mod faces;
+mod fitting;
 mod geocoding;
 mod immich;
 mod imports;

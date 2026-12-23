@@ -1,16 +1,16 @@
 //! Changes from clients, as commands with an id the client made, so that a retry is applied once.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axum::extract::State;
 use axum::http::StatusCode;
 use elea_protocol::{
-    AlbumAssets, AlbumChangeUndo, AlbumName, AlbumRuleChange, AlbumSelection, ArchiveChange, AssetDisplay,
-    AssetSelection, CaptionChange, CaptureOffsetChange, CaptureTimeChange, CaptureTimeShift, Command, CommandRequest,
-    CommandResult, CorrectionUndo, CropArea, DisplayChange, DuplicateMerge, ErrorBody, FaceAddition, FaceDismissal,
-    FaceIds, FaceMove, FacePlace, FaceSelection, FacesOfPerson, FavouriteChange, LocationChange, PeopleEdit,
-    PeopleMerge, PeoplePair, PersonCover, PersonCreate, PersonHiding, PersonName, PersonPhotos, PhotoEditChange,
-    PhotoEditUndo, PhotoTurn, SmartAlbum, StackKeyChange,
+    AdjustmentMode, AlbumAssets, AlbumChangeUndo, AlbumName, AlbumRuleChange, AlbumSelection, ArchiveChange,
+    AssetDisplay, AssetSelection, CaptionChange, CaptureOffsetChange, CaptureTimeChange, CaptureTimeShift, Command,
+    CommandRequest, CommandResult, CorrectionUndo, CropArea, DisplayChange, DuplicateMerge, ErrorBody, FaceAddition,
+    FaceDismissal, FaceIds, FaceMove, FacePlace, FaceSelection, FacesOfPerson, FavouriteChange, LocationChange,
+    PeopleEdit, PeopleMerge, PeoplePair, PersonCover, PersonCreate, PersonHiding, PersonName, PersonPhotos,
+    PhotoEditChange, PhotoEditUndo, PhotoTurn, SmartAlbum, StackKeyChange,
 };
 use rusqlite::Transaction;
 use time::OffsetDateTime;
@@ -19,15 +19,15 @@ use uuid::Uuid;
 use super::album_rules::album_rule;
 use crate::auth::Auth;
 use crate::db::corrections::{Field, Moment};
-use crate::db::edits::Shown;
 use crate::db::edits::history::Author;
+use crate::db::edits::{Fitted, Shown};
 use crate::db::people::Frame;
 use crate::error::Error;
 use crate::extract::Json;
 use crate::jobs::{self, Derive, DrawEdit, Job, Priority};
 use crate::state::AppState;
 use crate::storage::Sha256;
-use crate::{db, validate};
+use crate::{db, fitting, validate};
 
 /// The most assets one command names, and the most faces.
 const MAX_ASSETS: usize = 1000;
@@ -59,7 +59,7 @@ const MAX_OFFSET: i32 = 14 * 60 * 60;
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed, `album_entry_forbidden` those others added to an album shared with the user; `album_forbidden` when the user's role in the album does not allow it; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
         (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed", body = ErrorBody),
-        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed", body = ErrorBody),
+        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed", body = ErrorBody),
     )
 )]
 pub(super) async fn apply(
@@ -76,6 +76,15 @@ pub(super) async fn apply(
     let kind = kind(&command);
     let command = normalize(command)?;
     let user = auth.user;
+    let fitted = match &command {
+        // A retry finds its result below, whatever became of the photos.
+        Command::AdjustPhotos(change)
+            if state.store().read(move |conn| Ok::<_, Error>(db::commands::find(conn, id)?.is_none())).await? =>
+        {
+            fitting::fit_each(&state, user, change).await?
+        }
+        _ => HashMap::new(),
+    };
     let applied_at = OffsetDateTime::now_utc().replace_nanosecond(0).map_err(Error::internal)?;
     let (result, queued) = state
         .change(move |tx| {
@@ -86,7 +95,7 @@ pub(super) async fn apply(
                 let result = serde_json::from_str(&applied.result).map_err(Error::internal)?;
                 return Ok((result, false));
             }
-            let queued = execute(tx, user, id, &command, applied_at.unix_timestamp())?;
+            let queued = execute(tx, user, id, &command, &fitted, applied_at.unix_timestamp())?;
             let result = CommandResult { id, applied_at };
             let stored = serde_json::to_string(&result).map_err(Error::internal)?;
             db::commands::record(tx, id, user, kind, &digest, &stored, applied_at.unix_timestamp())?;
@@ -240,6 +249,9 @@ fn normalize(command: Command) -> Result<Command, Error> {
             if !change.adjustments.is_valid() || !(0.0..=100.0).contains(&change.strength) {
                 return Err(Error::bad_request("invalid_edit", "a setting is out of range"));
             }
+            if change.exact && change.mode == AdjustmentMode::Style && change.adjustments.is_neutral() {
+                return Err(Error::bad_request("invalid_edit", "a style that sets nothing can only be fitted"));
+            }
             change.asset_ids = asset_ids_of(change.asset_ids)?;
             change.name = preset_name_of(change.name.as_deref())?;
             Command::AdjustPhotos(change)
@@ -391,7 +403,14 @@ fn caption_of(caption: Option<&str>) -> Result<Option<String>, Error> {
 
 /// Applies a normalized command for `user`, sent under `id`; returns whether it queued jobs.
 #[expect(clippy::too_many_lines, reason = "one arm per command")]
-fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i64) -> Result<bool, Error> {
+fn execute(
+    tx: &Transaction<'_>,
+    user: Uuid,
+    id: Uuid,
+    command: &Command,
+    fitted: &HashMap<Uuid, Fitted>,
+    now: i64,
+) -> Result<bool, Error> {
     let by = Author { user, command: id, now };
     match command {
         Command::SetFavourite(FavouriteChange { asset_ids, favourite }) => {
@@ -557,7 +576,7 @@ fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i
         }
         Command::AdjustPhotos(change) => {
             db::assets::check_editable(tx, user, &change.asset_ids)?;
-            return draw_edits(tx, db::edits::adjust(tx, &by, change)?);
+            return draw_edits(tx, db::edits::adjust(tx, &by, change, fitted)?);
         }
         Command::TurnPhotos(PhotoTurn { asset_ids, quarter_turns }) => {
             db::assets::check_editable(tx, user, asset_ids)?;

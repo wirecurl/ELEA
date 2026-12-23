@@ -3,6 +3,7 @@
 //! Bodies are JSON with camelCase fields, ids are UUIDv7 strings and times RFC 3339 in UTC. The server generates the OpenAPI document from these types;
 //! a copy is checked in as `openapi.json` beside this crate's manifest.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -2951,6 +2952,11 @@ pub struct PhotosAdjustment {
     /// How much of them, 0 to 100 percent.
     pub strength: f64,
     pub mode: AdjustmentMode,
+    /// Lay a style on the photos exactly as it is. Else it is fitted to what each of them needs, and one that sets
+    /// nothing only corrects their light and colour. Settings that replace all of a photo's are always exact.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schema(required = false)]
+    pub exact: bool,
     /// The preset they come from, for the history of the photos.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -2965,6 +2971,35 @@ pub enum AdjustmentMode {
     /// A style laid on what the user made of the photo, in the place of the style it has: exposure and white balance
     /// stay where the new settings have none, and settings that are nothing but a look replace only the look.
     Style,
+}
+
+/// A photo as an editor has it, and the styles to fit to it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StylesToFit {
+    /// How the photo is turned and cropped, and its light and colour without a style.
+    #[serde(with = "edit::StrictEdit")]
+    pub edit: PhotoEdit,
+    /// Whether to fit all built-in looks.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub looks: bool,
+    /// At most 50 of the user's presets.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub preset_ids: Vec<Uuid>,
+}
+
+/// What light and colour of a photo become with all of each style.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FittedStyles {
+    /// The correction without a style.
+    pub correction: Adjustments,
+    /// By the key of the look.
+    pub looks: BTreeMap<String, Adjustments>,
+    /// By the id of the preset.
+    pub presets: BTreeMap<Uuid, Adjustments>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

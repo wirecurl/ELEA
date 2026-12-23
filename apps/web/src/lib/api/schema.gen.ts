@@ -596,6 +596,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{id}/fitted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["fit_styles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{id}/preview": {
         parameters: {
             query?: never;
@@ -3780,6 +3796,19 @@ export interface components {
             assetIds: string[];
             favourite: boolean;
         };
+        /** @description What light and colour of a photo become with all of each style. */
+        FittedStyles: {
+            /** @description The correction without a style. */
+            correction: components["schemas"]["Adjustments"];
+            /** @description By the key of the look. */
+            looks: {
+                [key: string]: components["schemas"]["Adjustments"];
+            };
+            /** @description By the id of the preset. */
+            presets: {
+                [key: string]: components["schemas"]["Adjustments"];
+            };
+        };
         Gone: {
             /** Format: uuid */
             id: string;
@@ -4853,6 +4882,11 @@ export interface components {
         PhotosAdjustment: {
             adjustments: components["schemas"]["Adjustments"];
             assetIds: string[];
+            /**
+             * @description Lay a style on the photos exactly as it is. Else it is fitted to what each of them needs, and one that sets
+             *     nothing only corrects their light and colour. Settings that replace all of a photo's are always exact.
+             */
+            exact?: boolean;
             mode: components["schemas"]["AdjustmentMode"];
             /** @description The preset they come from, for the history of the photos. */
             name?: string | null;
@@ -5444,6 +5478,15 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        /** @description A photo as an editor has it, and the styles to fit to it. */
+        StylesToFit: {
+            /** @description How the photo is turned and cropped, and its light and colour without a style. */
+            edit: components["schemas"]["PhotoEdit"];
+            /** @description Whether to fit all built-in looks. */
+            looks?: boolean;
+            /** @description At most 50 of the user's presets. */
+            presetIds?: string[];
+        };
         /** @description Faces that may be a person's. `assignFaces` says yes, `rejectFaces` no. */
         SuggestedFaces: {
             /**
@@ -5922,6 +5965,7 @@ export type FaceRef = components['schemas']['FaceRef'];
 export type FaceSelection = components['schemas']['FaceSelection'];
 export type FacesOfPerson = components['schemas']['FacesOfPerson'];
 export type FavouriteChange = components['schemas']['FavouriteChange'];
+export type FittedStyles = components['schemas']['FittedStyles'];
 export type Gone = components['schemas']['Gone'];
 export type Grading = components['schemas']['Grading'];
 export type Health = components['schemas']['Health'];
@@ -6079,6 +6123,7 @@ export type StackKind = components['schemas']['StackKind'];
 export type StorageReport = components['schemas']['StorageReport'];
 export type StorageUsage = components['schemas']['StorageUsage'];
 export type StorageVolume = components['schemas']['StorageVolume'];
+export type StylesToFit = components['schemas']['StylesToFit'];
 export type SuggestedFaces = components['schemas']['SuggestedFaces'];
 export type SyncAlbum = components['schemas']['SyncAlbum'];
 export type SyncFace = components['schemas']['SyncFace'];
@@ -8975,6 +9020,78 @@ export interface operations {
             };
         };
     };
+    fit_styles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A photo */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StylesToFit"];
+            };
+        };
+        responses: {
+            /** @description Light and colour of the photo with all of each style. Nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FittedStyles"];
+                };
+            };
+            /** @description `invalid_request`, `invalid_edit` when a number is out of range or the crop does not fit the photo, or `unknown_look` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `assets_not_found`, `preset_not_found` when one is not the user's; `not_ready` while the photo has no thumbnail, ask again later; `rendition_unavailable` when there will be none */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_trashed` or `not_a_photo` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     asset_preview: {
         parameters: {
             query?: {
@@ -9999,7 +10116,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;

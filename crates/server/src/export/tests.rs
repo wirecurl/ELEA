@@ -769,6 +769,7 @@ async fn the_tables_of_imported_looks_go_out_with_the_photos_that_have_or_had_th
     let look = &imported["presets"][0]["adjustments"];
     let styled = json!({
         "type": "adjustPhotos", "assetIds": [asset], "adjustments": look, "strength": 100, "mode": "style",
+        "exact": true,
     });
     assert_eq!(command(&house.app, &house.anna, &styled).await.status, StatusCode::OK);
     let reset = json!({ "type": "resetPhotoEdit", "assetIds": [asset] });

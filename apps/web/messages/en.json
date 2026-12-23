@@ -92,6 +92,8 @@
   "error_no_raw": "Some items have no RAW file to show.",
   "error_invalid_edit": "These settings do not fit the photo.",
   "error_not_a_photo": "Only photos can be edited, no videos.",
+  "error_photos_not_ready": "Some photos have no preview yet. Try again in a moment.",
+  "error_photos_changed": "Somebody edited one of the photos at the same time. Try again.",
   "error_invalid_preset_name": "Give the preset a name of at most 100 characters.",
   "error_unknown_look": "This look is no longer available.",
   "error_invalid_preset_group": "Give the group a name of at most 100 characters.",

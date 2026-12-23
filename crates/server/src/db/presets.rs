@@ -2,7 +2,7 @@
 
 use elea_protocol::{Adjustments, Preset, PresetNote};
 use rusqlite::types::Type;
-use rusqlite::{Connection, Row};
+use rusqlite::{Connection, OptionalExtension, Row};
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
@@ -18,6 +18,17 @@ pub fn list(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<Preset>> {
     ))?
     .query_map([user.to_string()], preset)?
     .collect()
+}
+
+/// The settings of one of the user's presets.
+pub fn adjustments(conn: &Connection, user: Uuid, id: Uuid) -> Result<Adjustments, Error> {
+    conn.query_row(
+        "SELECT adjustments FROM presets WHERE id = ?1 AND user_id = ?2",
+        (id.to_string(), user.to_string()),
+        |row| parsed(row, 0),
+    )
+    .optional()?
+    .ok_or_else(not_found)
 }
 
 pub fn count(conn: &Connection, user: Uuid) -> rusqlite::Result<u32> {

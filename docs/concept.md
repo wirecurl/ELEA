@@ -449,16 +449,39 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
 - The web app works on the preview, at most 2048 px and in sRGB, so a photo costs the same whatever its size. A Display
   P3 photo shows its colours outside sRGB only in the server's picture. Without WebGL2 the processor draws, more
   slowly.
-- **Looks:** fourteen, ten in colour and four in black and white. They are settings as anyone could make them, with
+- **Looks:** fifteen, eleven in colour and four in black and white. They are settings as anyone could make them, with
   names of their own in both languages.
-- **No automatic correction.** One from the histogram guesses wrong where a photo is meant to be dark or warm: at
-  night, at sunset, in a wood in autumn. It comes when it can be shown to be right there.
+
+### Styles fitted to the photo
+
+A look or preset is made for a well exposed photo of usual colours. On any other it would drown shadows, blow out
+lights or colour skin. So a style, which is either of them, is fitted to each photo it is laid on.
+
+- **The result is settings**, found once when the style is laid on, stored and editable like any others. `corrected` and
+  `fitted` in `crates/color` find them from the thumbnail; the server is the only one to do so. Over a selection every
+  photo is fitted on its own, which is what makes a series look like one.
+- **First the correction:** exposure, contrast, the ends of the scale, white balance and vibrance, only as far as the
+  photo lacks them. A photo that is meant to be dark or warm stays so: night, sunset, a scene of one colour. A strong
+  teal or magenta is taken for the colour of the scene, never of the light. The correction can also be had without a
+  style.
+- **Then the style:** its change of light, contrast and colour is aimed at instead of its numbers. At least nine tenths
+  of its own change of colour are kept, unless that harms skin, makes strong colours glow or loses light or shadow.
+- **Skin** is told by its colour alone: a narrow range of hues, of medium strength, that covers part of the photo. The
+  correction leans pink skin a few degrees to gold and lets light skin glow a little; dark skin keeps its lightness and
+  becomes richer. Wood, sand and food of the same colour are taken for skin where the photo is not warm all over;
+  faces in strongly coloured light are not recognised.
+- **Strength** goes from the photo as it was to all of the style, `Adjustments::towards` in `crates/protocol`, tested in
+  every client against `towards-cases.json`.
+- **Kept beside the edit** are the style, its strength, what light and colour are without it and with all of it. So the
+  strength can be changed later, another style takes the place of the first instead of adding to it, and the user's own
+  corrections stay under both. An edit from before this counts as made by hand and keeps its picture.
+- **Exactly as it is** a style can be laid on, too. Light and colour copied from one photo to others are always exact.
 
 ### Presets
 
 - A preset is light and colour under a name, never a crop or a turn. It belongs to a user, who imports, saves, renames,
-  sorts and deletes it. Applying it copies its settings, with a strength from 0 to 100 %, so what becomes of the preset
-  later changes no photo.
+  sorts and deletes it. Applying it copies its settings, with a strength from 0 to 100 % and fitted to the photo, so
+  what becomes of the preset later changes no photo.
 - **In the shared library** the settings, the name of what was applied and the table of an imported look belong to the
   photo, so every member sees, keeps and copies the result. The preset itself and the list it is in stay private.
 - **Files:** `.xmp`, `.lrtemplate`, DNG with settings in it, `.cube` tables (1D and 3D), and ZIPs of these, up to 64
