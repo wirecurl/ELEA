@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { dateOfDay, expiryOf, localDay } from '@/lib/album-links'
 import type { AlbumLink } from '@/lib/api/schema.gen'
-import { formatDate } from '@/lib/format'
+import { formatDate, formatDay } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { albumOf } from '@/test/albums'
 import { type ApiCall, apiError, empty, json, mockApi } from '@/test/api'
@@ -89,6 +89,52 @@ describe('album links', () => {
     expect(within(second).getByText(m.link_has_downloads())).toBeTruthy()
   })
 
+  it('marks the links that expire soon, not those that have expired', async () => {
+    const inDays = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
+    linksApi(() => [
+      { ...grandma, expiresAt: inDays(3) },
+      { ...open, expiresAt: inDays(20) },
+      { ...open, id: '01890a5d-ac96-774b-bcce-b302099a8302', expiresAt: inDays(-1) },
+      { ...open, id: '01890a5d-ac96-774b-bcce-b302099a8303' },
+    ])
+    const { dialog } = await openLinks()
+    const links = await within(dialog).findAllByRole('listitem')
+    expect(links.map((link) => within(link).queryByText(m.link_expires_soon()) !== null)).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ])
+  })
+
+  it('suggests an expiry for a new link, which can be turned off', async () => {
+    const calls = linksApi(() => [], {
+      [`POST ${LINKS}`]: () => json(201, { link: grandma, token: TOKEN, url: null }),
+    })
+    const { user, dialog } = await openLinks()
+    const now = new Date()
+    const suggested = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30))
+    const make = async (change?: () => Promise<void>) => {
+      await user.click(await within(dialog).findByRole('button', { name: m.link_new() }))
+      await change?.()
+      await user.click(within(dialog).getByRole('button', { name: m.link_create() }))
+      await user.click(await within(dialog).findByRole('button', { name: m.invitation_done() }))
+    }
+
+    await make(async () => {
+      expect(within(dialog).getByLabelText(m.link_expiry(), { exact: false }).textContent).toBe(formatDay(suggested))
+      expect(within(dialog).getByText(m.link_expiry_suggested())).toBeTruthy()
+    })
+    await make(async () => {
+      await user.click(within(dialog).getByRole('switch', { name: m.link_expires_toggle() }))
+      expect(within(dialog).queryByText(m.link_expiry_suggested())).toBeNull()
+    })
+    expect(callsTo(calls, 'POST').map((call) => call.body)).toMatchObject([
+      { expiresAt: expiryOf(suggested) },
+      { expiresAt: null },
+    ])
+  })
+
   it('creates a link with a password and shows its address once', async () => {
     let links: AlbumLink[] = []
     const created = { ...grandma, label: null, expiresAt: null }
@@ -102,6 +148,7 @@ describe('album links', () => {
     expect(await within(dialog).findByText(m.links_empty())).toBeTruthy()
 
     await user.click(within(dialog).getByRole('button', { name: m.link_new() }))
+    await user.click(within(dialog).getByRole('switch', { name: m.link_expires_toggle() }))
     await user.click(within(dialog).getByRole('switch', { name: m.link_password_toggle() }))
     await user.type(within(dialog).getByLabelText(m.link_password()), 'short')
     await user.click(within(dialog).getByRole('button', { name: m.link_create() }))

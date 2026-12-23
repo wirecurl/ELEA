@@ -6,7 +6,8 @@ import { m } from '@/paraglide/messages'
 export interface LinkDraft {
   label: string
   expires: boolean
-  expiryDay: string | undefined
+  /** Used while `expires`. */
+  expiryDay: string
   protect: boolean
   /** Empty while editing a link that keeps its password. */
   password: string
@@ -34,10 +35,27 @@ export function expiryOf(day: string): string {
   return end.toISOString()
 }
 
-export const draftOf = (link?: AlbumLink): LinkDraft => ({
+const SUGGESTED_DAYS = 30
+const SOON_DAYS = 7
+
+const daysAfter = (date: Date, days: number) =>
+  localDay(new Date(date.getFullYear(), date.getMonth(), date.getDate() + days))
+
+export type Expiry = 'never' | 'later' | 'soon' | 'expired'
+
+/** Whether a link still works at `now`; `soon` covers today and the seven days after it. */
+export function expiryState({ expiresAt }: Pick<AlbumLink, 'expiresAt'>, now: Date): Expiry {
+  if (!expiresAt) return 'never'
+  const end = new Date(expiresAt)
+  if (end <= now) return 'expired'
+  return localDay(end) <= daysAfter(now, SOON_DAYS) ? 'soon' : 'later'
+}
+
+/** A new link expires unless its owner decides otherwise, so that none stays open because it was forgotten. */
+export const draftOf = (link: AlbumLink | undefined, now: Date): LinkDraft => ({
   label: link?.label ?? '',
-  expires: Boolean(link?.expiresAt),
-  expiryDay: link?.expiresAt ? localDay(new Date(link.expiresAt)) : undefined,
+  expires: link ? Boolean(link.expiresAt) : true,
+  expiryDay: link?.expiresAt ? localDay(new Date(link.expiresAt)) : daysAfter(now, SUGGESTED_DAYS),
   protect: link?.hasPassword ?? false,
   password: '',
   allowDownloads: link?.allowDownloads ?? false,
@@ -52,7 +70,6 @@ function labelError(label: string): string | undefined {
 
 function expiryError(draft: LinkDraft, today: string, unchanged: boolean): string | undefined {
   if (!draft.expires || unchanged) return undefined
-  if (draft.expiryDay === undefined) return m.link_expiry_missing()
   return draft.expiryDay < today ? m.link_expiry_past() : undefined
 }
 
@@ -69,7 +86,7 @@ export function createRequest(draft: LinkDraft, today: string): Validation<Album
   return {
     request: {
       label: label === '' ? null : label,
-      expiresAt: draft.expires && draft.expiryDay ? expiryOf(draft.expiryDay) : null,
+      expiresAt: draft.expires ? expiryOf(draft.expiryDay) : null,
       password: draft.protect ? draft.password : null,
       allowDownloads: draft.allowDownloads && draft.access !== 'add',
       access: draft.access,
@@ -92,7 +109,7 @@ export function updateRequest(draft: LinkDraft, link: AlbumLink, today: string):
 
   const request: AlbumLinkUpdate = {}
   if (label !== (link.label ?? '')) request.label = label === '' ? null : label
-  if (!keepsExpiry) request.expiresAt = draft.expires && draft.expiryDay ? expiryOf(draft.expiryDay) : null
+  if (!keepsExpiry) request.expiresAt = draft.expires ? expiryOf(draft.expiryDay) : null
   if (!draft.protect && link.hasPassword) request.password = null
   else if (draft.protect && !keepsPassword) request.password = draft.password
   if (draft.access !== link.access) request.access = draft.access

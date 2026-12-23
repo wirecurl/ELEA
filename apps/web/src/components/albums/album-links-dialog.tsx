@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CheckIcon,
   CircleAlertIcon,
+  ClockAlertIcon,
   CopyIcon,
   InfoIcon,
   LinkIcon,
@@ -41,6 +42,7 @@ import { Switch } from '@/components/ui/switch'
 import {
   createRequest,
   draftOf,
+  expiryState,
   type LinkDraft,
   type LinkErrors,
   linkUrl,
@@ -204,6 +206,7 @@ function LinkList({
       <ItemGroup className="max-h-[50vh] overflow-y-auto">
         {links.data.map((link) => {
           const name = link.label ?? m.link_unnamed({ date: formatDate(link.createdAt) })
+          const soon = expiryState(link, now) === 'soon'
           const revokeLink = () => {
             setTarget(link)
             setConfirming(true)
@@ -225,8 +228,14 @@ function LinkList({
                 <ItemDescription className="line-clamp-none">
                   {m.link_created({ date: formatDate(link.createdAt) })} · {expiry(link, now)}
                 </ItemDescription>
-                {(link.hasPassword || link.allowDownloads || link.access !== 'view') && (
+                {(soon || link.hasPassword || link.allowDownloads || link.access !== 'view') && (
                   <div className="flex flex-wrap gap-1 pt-1">
+                    {soon && (
+                      <Badge variant="outline">
+                        <ClockAlertIcon data-icon="inline-start" />
+                        {m.link_expires_soon()}
+                      </Badge>
+                    )}
                     {link.access !== 'view' && (
                       <Badge variant="secondary">{link.access === 'add' ? m.link_only_adds() : m.link_adds()}</Badge>
                     )}
@@ -300,7 +309,7 @@ function LinkList({
 function expiry(link: AlbumLink, now: Date): string {
   if (!link.expiresAt) return m.link_never_expires()
   const date = formatDate(link.expiresAt)
-  return new Date(link.expiresAt) <= now ? m.link_expired({ date }) : m.link_expires({ date })
+  return expiryState(link, now) === 'expired' ? m.link_expired({ date }) : m.link_expires({ date })
 }
 
 function LinkForm({
@@ -323,7 +332,7 @@ function LinkForm({
   onUpdate: (link: AlbumLink, body: AlbumLinkUpdate) => void
 }) {
   const id = useId()
-  const [draft, setDraft] = useState<LinkDraft>(() => draftOf(link))
+  const [draft, setDraft] = useState<LinkDraft>(() => draftOf(link, new Date()))
   const [errors, setErrors] = useState<LinkErrors>({})
   const change = (next: Partial<LinkDraft>) => setDraft((current) => ({ ...current, ...next }))
   const keepsPassword = link?.hasPassword === true
@@ -382,6 +391,7 @@ function LinkForm({
             <ExpiryPicker
               id={`${id}-expiry`}
               day={draft.expiryDay}
+              hint={link ? m.link_expiry_description() : m.link_expiry_suggested()}
               error={errors.expiryDay}
               onChange={(expiryDay) => change({ expiryDay })}
             />
@@ -472,11 +482,13 @@ function Toggle({
 function ExpiryPicker({
   id,
   day,
+  hint,
   error,
   onChange,
 }: {
   id: string
-  day: string | undefined
+  day: string
+  hint: string
   error: string | undefined
   onChange: (day: string) => void
 }) {
@@ -497,7 +509,7 @@ function ExpiryPicker({
         onChange={onChange}
       />
       {error === undefined ? (
-        <FieldDescription id={`${id}-hint`}>{m.link_expiry_description()}</FieldDescription>
+        <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription>
       ) : (
         <FieldError id={`${id}-hint`}>{error}</FieldError>
       )}

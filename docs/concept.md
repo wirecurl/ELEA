@@ -78,8 +78,9 @@ from it.
   [Shared albums](#shared-albums).
 - **Smart albums** fill themselves by criteria, for example a person and a year. See [Smart albums](#smart-albums).
 - **Album links** show an album to people without an account. Only the album's owner makes them,
-  as many as they like, each with a label only the owner sees, an optional expiry and password, and
-  downloads off unless allowed. A link shows the album's title and what the owner sees in it now,
+  as many as they like, each with a label only the owner sees, an expiry unless turned off (30 days are
+  suggested), an optional password, and downloads off unless allowed. The list marks links that expire
+  within a week. A link shows the album's title and what the owner sees in it now,
   outside the trash and in its order: photos and videos with their capture time, nothing of place,
   camera, captions, people or file names. A downloaded original is the unchanged file, metadata
   included, which the owner is told. Of a photo edited in Elea a link gives only the edited picture, as what a
