@@ -730,8 +730,10 @@ Choices made when building stage 1, with the reason for each.
   of their own under their GeoNames id (city, region, ISO 3166 country code and position), and an asset refers to
   one. City and region keep the dataset's names; clients name the country in the user's language. Sync carries an
   asset's place, album links never. `GET /api/places` lists the places of the timeline of a scope with count and
-  cover, and the timeline filters by place. `GET /api/places/search` finds places of the dataset by how a name begins,
-  whatever its case and accents, the most populous first; a region or country code after a comma narrows them.
+  cover, and the timeline filters by place. Each counts what the timeline shows of it: a personal copy steps back only
+  for a shared one from the same place, and a stack across places counts at each. `GET /api/places/search` finds
+  places of the dataset by how a name begins, whatever its case and accents, the most populous first; a region or
+  country code after a comma narrows them.
 - **Map:** the web app's places open on a map, as the desktop app's do, with a switch to the grid that each browser
   remembers. Places are pinned at their own position, not at the photos'; places whose markers would overlap share one
   with the cover and count of the most photographed, and choosing it zooms in until they part. The view is kept in the

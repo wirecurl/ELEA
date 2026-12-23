@@ -204,6 +204,54 @@ mod tests {
         assert_eq!(ids_in(&app, &anna, "/api/timeline?scope=all&month=2024-05").await, [elsewhere, key]);
     }
 
+    /// Every place as `/api/places` counts it and as its own timeline shows it.
+    async fn counted_and_shown(app: &TestApp, session: &Session, scope: &str) -> [Vec<(String, u64)>; 2] {
+        let counted = places(app, session, scope).await.into_iter().map(|(city, count, _)| (city, count)).collect();
+        let mut shown = Vec::new();
+        for (city, place) in [("Basel", BASEL), ("Lisbon", LISBON)] {
+            let assets =
+                ids_in(app, session, &format!("/api/timeline?scope={scope}&month=2024-05&place={place}")).await;
+            if !assets.is_empty() {
+                shown.push((city.to_owned(), assets.len() as u64));
+            }
+        }
+        shown.sort_by(|(a, a_count), (b, b_count)| b_count.cmp(a_count).then_with(|| a.cmp(b)));
+        [counted, shown]
+    }
+
+    #[tokio::test]
+    async fn a_place_counts_what_its_timeline_shows() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        shared_with(&app, &anna, &[]).await;
+        // The shared library has the same file of both, one of them at another place.
+        let moved = add(&app, &anna, "personal", 1, Some(MAY)).await;
+        let moved_shared = add(&app, &anna, "shared", 1, Some(MAY)).await;
+        let same = add(&app, &anna, "personal", 2, Some(MAY)).await;
+        let same_shared = add(&app, &anna, "shared", 2, Some(MAY)).await;
+        // A burst across the border shows at both places.
+        let (here, there) =
+            (add(&app, &anna, "personal", 3, Some(MAY)).await, add(&app, &anna, "personal", 4, Some(MAY + 1)).await);
+        for asset in [moved, same, same_shared, here] {
+            at(&app, asset, BASEL).await;
+        }
+        for asset in [moved_shared, there] {
+            at(&app, asset, LISBON).await;
+        }
+        stack(&app, &[here, there], here).await;
+
+        let [basel, lisbon] = [|count| ("Basel".to_owned(), count), |count| ("Lisbon".to_owned(), count)];
+        assert_eq!(counted_and_shown(&app, &anna, "all").await, [vec![basel(3), lisbon(2)], vec![basel(3), lisbon(2)]]);
+        assert_eq!(
+            counted_and_shown(&app, &anna, "personal").await,
+            [vec![basel(3), lisbon(1)], vec![basel(3), lisbon(1)]]
+        );
+        assert_eq!(
+            counted_and_shown(&app, &anna, "shared").await,
+            [vec![basel(1), lisbon(1)], vec![basel(1), lisbon(1)]]
+        );
+    }
+
     #[tokio::test]
     async fn rejects_malformed_queries_and_anonymous_requests() {
         let app = TestApp::new();

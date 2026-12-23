@@ -235,23 +235,16 @@ fn aspect_code(aspect_ratio: f64) -> char {
     char::from(ASPECT_CODES[code])
 }
 
-/// The places of the assets the library view shows, the one with the most first, each with the newest of them.
+/// The places of the library view, the one with the most first, each with what the view shows of that place and the
+/// newest of it.
 pub fn places(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Vec<PlaceSummary>> {
     let everywhere = Filter::view(TimelineView::Library, None, None);
-    let sql = format!(
-        "SELECT p.id, p.city, p.region, p.country, p.latitude, p.longitude, s.count, s.cover FROM ( \
-           SELECT a.place_id AS place, count(*) AS count, a.id AS cover, max({PLACED}) FROM assets a \
-           WHERE a.place_id IS NOT NULL AND {shown} GROUP BY a.place_id) AS s \
-         JOIN places p ON p.id = s.place ORDER BY s.count DESC, p.city, p.id",
-        shown = shown(&everywhere),
-    );
-    let mut statement = conn.prepare(&sql)?;
+    let mut statement = conn.prepare(&places_sql(&everywhere))?;
     statement
         .query_map(
             named_params! {
                 ":personal": libraries.personal(),
                 ":shared": libraries.shared(),
-                ":place": everywhere.place,
                 ":people": everywhere.people()?,
             },
             |row| {
@@ -270,6 +263,17 @@ pub fn places(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Vec<P
             },
         )?
         .collect()
+}
+
+fn places_sql(everywhere: &Filter) -> String {
+    format!(
+        "SELECT p.id, p.city, p.region, p.country, p.latitude, p.longitude, s.count, s.cover FROM ( \
+           SELECT a.place_id AS place, count(*) AS count, a.id AS cover, max({PLACED}) FROM assets a \
+           WHERE a.place_id IS NOT NULL AND {shown} GROUP BY a.place_id) AS s \
+         JOIN places p ON p.id = s.place ORDER BY s.count DESC, p.city, p.id",
+        // As the view of the asset's own place, where a copy and a stack count only with what they have there.
+        shown = shown(everywhere).replace(":place", "a.place_id"),
+    )
 }
 
 /// The assets of one month, newest first.
@@ -436,18 +440,21 @@ pub(super) fn timeline_asset(row: &Row<'_>) -> rusqlite::Result<TimelineAsset> {
 mod tests {
     use elea_protocol::TimelineView;
 
-    use super::{Filter, aspect_code, aspect_ratio, shown};
+    use super::{Filter, aspect_code, aspect_ratio, places_sql, shown};
     use crate::testing::TestApp;
 
     #[tokio::test]
     async fn looks_for_a_file_in_the_shared_library_by_its_hash_not_through_the_whole_library() {
         let filter = Filter::view(TimelineView::Library, None, None);
 
-        let plan = TestApp::new().query_plan(format!("SELECT a.id FROM assets a WHERE {}", shown(&filter))).await;
+        for sql in [format!("SELECT a.id FROM assets a WHERE {}", shown(&filter)), places_sql(&filter)] {
+            let plan = TestApp::new().query_plan(sql).await;
 
-        let of = |table: &str| plan.iter().filter(|step| step.starts_with(table)).collect::<Vec<_>>();
-        assert_eq!(of("SEARCH r "), ["SEARCH r USING INDEX resources_blob (blob_sha256=?)"; 2], "{plan:#?}");
-        assert_eq!(of("SEARCH s "), ["SEARCH s USING INDEX sqlite_autoindex_assets_1 (id=?)"; 2], "{plan:#?}");
+            let of = |table: &str| plan.iter().filter(|step| step.starts_with(table)).collect::<Vec<_>>();
+            assert_eq!(of("SEARCH r "), ["SEARCH r USING INDEX resources_blob (blob_sha256=?)"; 2], "{plan:#?}");
+            assert_eq!(of("SEARCH s "), ["SEARCH s USING INDEX sqlite_autoindex_assets_1 (id=?)"; 2], "{plan:#?}");
+            assert_eq!(of("SEARCH o "), ["SEARCH o USING INDEX assets_stack (stack_id=?)"], "{plan:#?}");
+        }
     }
 
     #[test]
