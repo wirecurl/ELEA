@@ -628,11 +628,15 @@ mod tests {
         }
         let running = Arc::new(AtomicUsize::new(0));
         let most = Arc::new(AtomicUsize::new(0));
+        // Nobody goes on before a second one runs, however long that takes to start.
+        let pair = Arc::new(tokio::sync::Barrier::new(2));
         let (sender, mut ran) = mpsc::unbounded_channel();
         let (stop, task) = start(&app, 2, move |_, _| {
-            let (running, most, sender) = (Arc::clone(&running), Arc::clone(&most), sender.clone());
+            let (running, most, pair, sender) =
+                (Arc::clone(&running), Arc::clone(&most), Arc::clone(&pair), sender.clone());
             async move {
                 most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                pair.wait().await;
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 running.fetch_sub(1, Ordering::SeqCst);
                 sender.send(most.load(Ordering::SeqCst)).expect("send");

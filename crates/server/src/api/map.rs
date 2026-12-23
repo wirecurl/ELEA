@@ -47,9 +47,11 @@ pub(super) async fn tile(
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::sync::Arc;
     use std::time::{Duration, SystemTime};
 
     use axum::http::{Method, StatusCode, header};
+    use tokio::sync::{Semaphore, mpsc};
     use wiremock::matchers::{header_exists, header_regex, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -213,27 +215,38 @@ mod tests {
 
     #[tokio::test]
     async fn asks_the_tile_server_for_a_few_tiles_at_a_time() {
-        let upstream = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(png("tile").set_delay(Duration::from_millis(600)))
-            .mount(&upstream)
-            .await;
-        let app = std::sync::Arc::new(TestApp::with_tile_server(&upstream.uri(), 1024 * 1024));
+        let answers = Arc::new(Semaphore::new(0));
+        let (ask, mut asked) = mpsc::unbounded_channel();
+        let upstream = axum::Router::new().fallback({
+            let answers = Arc::clone(&answers);
+            async move || {
+                ask.send(()).expect("the test listens");
+                answers.acquire().await.expect("open").forget();
+                ([(header::CONTENT_TYPE, "image/png")], "tile")
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+        let address = format!("http://{}", listener.local_addr().expect("address"));
+        tokio::spawn(axum::serve(listener, upstream).into_future());
+        let app = Arc::new(TestApp::with_tile_server(&address, 1024 * 1024));
         let anna = app.sign_up("anna", false).await;
 
         let requests: Vec<_> = (0..10)
             .map(|x| {
-                let (app, anna) = (std::sync::Arc::clone(&app), anna.clone());
+                let (app, anna) = (Arc::clone(&app), anna.clone());
                 tokio::spawn(async move { tile(&app, &anna, 4, x, 0).await.status })
             })
             .collect();
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        for _ in 0..4 {
+            asked.recv().await.expect("asked for");
+        }
+        assert!(tokio::time::timeout(Duration::from_millis(300), asked.recv()).await.is_err(), "a fifth has to wait");
 
-        assert_eq!(upstream.received_requests().await.map(|received| received.len()), Some(4));
+        answers.add_permits(10);
         for request in requests {
             assert_eq!(request.await.expect("served"), StatusCode::OK);
         }
-        assert_eq!(upstream.received_requests().await.map(|received| received.len()), Some(10));
+        assert_eq!(asked.len(), 6, "the rest, each once");
     }
 
     #[tokio::test]

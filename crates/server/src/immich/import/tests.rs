@@ -6,15 +6,13 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 use wiremock::matchers::{body_partial_json, method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use super::{Fields, merge, run};
 use crate::testing::{TestApp, fixtures, request};
 
 const OWNER: &str = "11111111-1111-4111-8111-111111111111";
 const KEY: &str = "immich-api-key-of-anna";
-/// How long the mock Immich holds back a slow download.
-const SLOW: std::time::Duration = std::time::Duration::from_secs(2);
 
 fn immich_id(n: u8) -> String {
     format!("00000000-0000-4000-8000-0000000000{n:02x}")
@@ -785,23 +783,29 @@ async fn progress_is_kept_after_each_asset_and_a_stop_ends_the_run_before_the_ne
     let second = remote(2, &fixtures::picture(setup.dir.path(), "b.jpg", 90));
     let third = remote(3, &fixtures::picture(setup.dir.path(), "c.jpg", 180));
     serve(&setup.immich, OWNER, &[first, second.clone(), third.clone()], 1000).await;
+    let (ask, mut asked) = tokio::sync::mpsc::unbounded_channel();
+    let (answer, answers) = std::sync::mpsc::channel::<()>();
+    let answers = std::sync::Mutex::new(answers);
+    // Holds up the whole mock server, which nobody else asks for anything meanwhile.
+    let download = move |_: &Request| {
+        ask.send(()).expect("the test listens");
+        answers.lock().expect("lock").recv().expect("told to answer");
+        ResponseTemplate::new(200).set_body_bytes(second.bytes.clone())
+    };
     Mock::given(method("GET"))
         .and(path(format!("/api/assets/{}/original", second.id)))
-        .respond_with(ResponseTemplate::new(200).set_body_bytes(second.bytes.clone()).set_delay(SLOW))
+        .respond_with(download)
         .with_priority(1)
         .mount(&setup.immich)
         .await;
     let (state, source) = (setup.app.state().clone(), setup.source);
     let running = tokio::spawn(async move { run(&state, source).await });
 
-    let deadline = tokio::time::Instant::now() + SLOW;
-    while setup.downloads(&second.id).await == 0 {
-        assert!(tokio::time::Instant::now() < deadline, "the second asset is downloading");
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
+    asked.recv().await.expect("the second asset is downloading");
     let progress = "SELECT count(*) FROM immich_sources WHERE imported = 1 AND run_finished_at IS NULL";
     assert_eq!(setup.count(progress).await, 1, "the first asset shows while the second downloads");
     setup.change(move |tx| crate::db::immich::set_stop_requested(tx, source, true).map(drop)).await;
+    answer.send(()).expect("the download waits");
     running.await.expect("the run task").expect("a stopped run is no failure");
 
     assert_eq!(setup.counts().await, (2, 0, 0, None), "the asset it was on went in");
