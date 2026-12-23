@@ -141,3 +141,5 @@ internal fun SQLiteStatement.textOrNull(column: Int): String? = if (isNull(colum
 internal fun SQLiteStatement.longOrNull(column: Int): Long? = if (isNull(column)) null else getLong(column)
 
 internal fun SQLiteStatement.intOrNull(column: Int): Int? = longOrNull(column)?.toInt()
+
+internal fun SQLiteStatement.doubleOrNull(column: Int): Double? = if (isNull(column)) null else getDouble(column)

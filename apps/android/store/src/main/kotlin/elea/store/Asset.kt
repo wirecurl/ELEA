@@ -2,6 +2,8 @@ package elea.store
 
 import androidx.sqlite.SQLiteConnection
 import kotlinx.serialization.Serializable
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 
 /** Where the time a photo was taken at comes from. */
 public enum class CaptureSource(
@@ -80,6 +82,10 @@ public data class Asset(
     val resources: List<Resource>,
     /** Whether it shows its RAW rather than the photo the camera made of it. */
     val showsRaw: Boolean,
+    /** Whether a correction of [takenAt] is on its way to the server. */
+    val isTimeQueued: Boolean = false,
+    /** Where it was taken by a correction on its way to the server, which names the [place] then; null without one. */
+    val queuedLocation: QueuedLocation? = null,
 ) {
     /** Whether it can show either: the server shows a RAW only if it could read it, which it tells by its type. */
     public val isRawPair: Boolean
@@ -105,7 +111,26 @@ public data class Metadata(
     val camera: Camera? = null,
     val location: Coordinates? = null,
     val faces: List<GuessedFace> = emptyList(),
+    val capture: CaptureTime? = null,
+    /** What the file says of it; null while that is what it is. */
+    val captureCorrection: Corrected<CaptureTime>? = null,
+    val locationCorrection: Corrected<Coordinates>? = null,
 )
+
+/** What a file says that was corrected; [original] is null when it says nothing. */
+@Serializable
+public data class Corrected<T>(
+    val original: T? = null,
+)
+
+/** When something was taken, to the nanosecond. */
+@Serializable
+public data class CaptureTime(
+    @Serializable(LocalTimeText::class) val local: LocalDateTime,
+    val offsetSeconds: Int? = null,
+) {
+    public val moment: Moment get() = Moment(local.toInstant(ZoneOffset.UTC).toEpochMilli(), offsetSeconds)
+}
 
 /** The face with this [id] and who it may be; null when it is known, or nobody comes close. */
 @Serializable
@@ -176,7 +201,7 @@ internal fun readAsset(
             """
             SELECT is_video, taken_at, offset_seconds, capture_source, width, height, $CAPTION, city, region,
                 country_code, l.kind = 'shared', l.name, u.name, ${Field.DISPLAY.shown}, primary_resource_id,
-                contributor_id IS ($OWNER)
+                contributor_id IS ($OWNER), assets.id
             FROM assets LEFT JOIN libraries l ON l.id = library_id LEFT JOIN users u ON u.id = contributor_id
                 $WITH_CAPTION
             WHERE key = ?
@@ -188,6 +213,7 @@ internal fun readAsset(
             val city = row.textOrNull(7)
             val country = row.textOrNull(9)
             val showsRaw = row.getLong(13) == 1L
+            val id = row.getText(16)
             Asset(
                 key = key,
                 isVideo = isVideo,
@@ -205,6 +231,8 @@ internal fun readAsset(
                 shown = shownOf(resources, isVideo, showsRaw, row.getText(14)) ?: return@query null,
                 resources = resources,
                 showsRaw = showsRaw,
+                isTimeQueued = isTimeQueued(connection, id),
+                queuedLocation = readQueuedLocation(connection, id),
             )
         }.firstOrNull()
 }

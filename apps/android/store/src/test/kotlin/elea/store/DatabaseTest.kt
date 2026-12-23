@@ -2,6 +2,7 @@ package elea.store
 
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteException
+import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.execSQL
 import elea.media.CAMERA_FOLDER
 import elea.media.Clip
@@ -10,6 +11,7 @@ import elea.media.FakePhone
 import elea.media.FileHash
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -87,6 +89,32 @@ class DatabaseTest {
             assertEquals("Lisbon", checkNotNull(changes.next()).name)
         }
     }
+
+    @Test
+    fun `a store from before times could be corrected keeps its rows, its queue and what waits on top`() {
+        Database(file, MIGRATIONS.take(8)).use { old ->
+            old.write {
+                it.insertAsset(1, PERSONAL)
+                it.execSQL("UPDATE assets SET taken_at = 5000, capture_source = 'local', trashed = 0, favourite = 1")
+                it.execSQL("INSERT INTO changes (command_id, field, value) VALUES ('c1', 'favourite', 1)")
+                it.run("INSERT INTO change_assets VALUES (?, 1)", id(1))
+            }
+        }
+
+        Database(file).use { database ->
+            val changes = Changes(database)
+            val key = database.look { it.query("SELECT key FROM assets") { row -> row.getLong(0) } }.single()
+            changes.enqueue(Correction.ShiftTime(60), longArrayOf(key))
+            val asset = database.look { it.query("SELECT taken_at, favourite FROM assets", row = ::pair) }.single()
+            assertEquals(65_000L to 1L, asset)
+            val waiting = checkNotNull(changes.next())
+            assertEquals("c1" to "setFavourite", waiting.commandId to waiting.command()["type"]?.jsonPrimitive?.content)
+            changes.sent(waiting.id)
+            assertEquals(Correction.ShiftTime(60), checkNotNull(changes.next()).correction)
+        }
+    }
+
+    private fun pair(row: SQLiteStatement) = row.getLong(0) to row.getLong(1)
 
     @Test
     fun `every store that has shipped takes in the photos of the phone next to its own`() {

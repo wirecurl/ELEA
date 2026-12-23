@@ -624,6 +624,70 @@ public class Library private constructor(
     public suspend fun undo(undo: PeopleUndo): Boolean = enqueue(ofPeople = true) { changes.enqueue(undo) }
 
     /**
+     * Corrects when or where the assets with these [keys] were taken, as [change] does assets. Assets without a capture
+     * time are left out where there is one to go from. Says what takes it back; null when it changed nothing, or was
+     * not possible, about which [refused] tells.
+     */
+    public suspend fun correct(
+        correction: Correction,
+        keys: LongArray,
+    ): CorrectionUndo? {
+        var undo: CorrectionUndo? = null
+        enqueue {
+            undo = changes.enqueue(correction, keys)
+            undo != null
+        }
+        return undo
+    }
+
+    /** Takes a correction back, as far as nobody corrected the same since, also after the server took it. */
+    public suspend fun undo(undo: CorrectionUndo): Boolean =
+        enqueue {
+            changes.enqueue(undo)
+            true
+        }
+
+    /**
+     * Goes back to what the files of the assets with these [keys] say about when they were taken. Only the server knows
+     * what that is, and whether they were corrected at all, so nothing could show until it answers: it is asked now
+     * rather than some time later.
+     */
+    public suspend fun resetTimes(keys: LongArray): ResetOutcome = reset(ofLocation = false, keys)
+
+    /** The same of where they were taken. */
+    public suspend fun resetLocations(keys: LongArray): ResetOutcome = reset(ofLocation = true, keys)
+
+    private suspend fun reset(
+        ofLocation: Boolean,
+        keys: LongArray,
+    ): ResetOutcome =
+        scope
+            .async {
+                val done = ArrayList<CorrectionUndo.Done>()
+                var failure: ApiException? = null
+                try {
+                    database.look { shownOf(it, keys) }.chunked(MAX_COMMAND_ASSETS).forEach { chunk ->
+                        val command = command(resetCommand(ofLocation, chunk.map { it.first }))
+                        done += database.look { doneSince(it, command, chunk) }
+                    }
+                } catch (e: ApiException) {
+                    failure = e
+                }
+                val field = if (ofLocation) Field.LOCATION else Field.CAPTURE_TIME
+                ResetOutcome(if (done.isEmpty()) null else CorrectionUndo(field, done), failure)
+            }.await()
+
+    /** When the assets with these [keys] were taken that can be corrected; null for each nobody knows that of. */
+    public suspend fun moments(keys: LongArray): List<Moment?> =
+        withContext(Dispatchers.IO) { database.look { shownOf(it, keys) }.map { (_, taken) -> taken.moment } }
+
+    /** Asks the server for places by their [name], the likeliest first. Fails with an [ApiException] when it cannot. */
+    public suspend fun placesNamed(name: String): List<KnownPlace> =
+        answered { api.get<List<PlaceAnswer>>("api/places/search", mapOf("name" to name)) }.map {
+            KnownPlace(it.id, Place(it.city, it.region, it.countryCode), Coordinates(it.latitude, it.longitude))
+        }
+
+    /**
      * Makes the people with the ids [others] one with [kept], who takes the first of their names without one of their
      * own. That is up to the server: it knows best what each of them is by now, and one it refused later would have to
      * be taken apart again with all that was said about them since. Fails with an [ApiException] when it cannot be
@@ -686,7 +750,7 @@ public class Library private constructor(
                         outbox.trySend(Unit)
                     }
                     true
-                } catch (e: Unmovable) {
+                } catch (e: Impossible) {
                     refusals.send(RefusedChange(e.code))
                     false
                 } catch (_: SQLiteException) {

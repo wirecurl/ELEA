@@ -324,7 +324,7 @@ private class Rows(
         )
         val key = asset.getLong(0)
         asset.reset()
-        overlay.apply(row.id)
+        overlay.arrived(row.id)
         noResources.again(key)
         row.resources.forEach {
             resource.again(

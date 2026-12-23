@@ -19,6 +19,11 @@ package elea.store
  * their photos count only those in it. `change_faces` has whose each face is after a change; `photos_of` is the person
  * whose faces in its assets a change is about, null when it names the faces. `finds_faces` says whether the server looks
  * for faces, null before it has told.
+ *
+ * When and where an asset was taken is what is shown as well. While corrections of that are queued, `uncorrected` has
+ * what the server said; few assets have any, so the others do not carry it twice. `restored` has what a queued undo
+ * leads back to. `change_corrections` has what a correction says: `local` is the capture time to the nanosecond,
+ * `seconds` how far to shift it or its offset from UTC, and the place of a position is there when the user chose it.
  */
 internal val MIGRATIONS =
     listOf(
@@ -253,5 +258,46 @@ internal val MIGRATIONS =
 
         ALTER TABLE sync_state ADD COLUMN finds_faces INTEGER;
         UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1 WHERE cursor IS NOT NULL
+        """,
+        """
+        CREATE TABLE change_corrections (
+            change_id INTEGER PRIMARY KEY REFERENCES changes (id) ON DELETE CASCADE,
+            local TEXT,
+            seconds INTEGER,
+            latitude REAL,
+            longitude REAL,
+            place_id INTEGER,
+            city TEXT,
+            region TEXT,
+            country_code TEXT
+        ) STRICT;
+
+        CREATE TABLE uncorrected (
+            asset_id TEXT PRIMARY KEY REFERENCES assets (id) ON DELETE CASCADE,
+            taken_at INTEGER NOT NULL,
+            offset_seconds INTEGER,
+            capture_source TEXT,
+            place_id INTEGER,
+            city TEXT,
+            region TEXT,
+            country_code TEXT,
+            latitude REAL,
+            longitude REAL
+        ) STRICT, WITHOUT ROWID;
+
+        CREATE TABLE restored (
+            change_id INTEGER NOT NULL REFERENCES changes (id) ON DELETE CASCADE,
+            asset_id TEXT NOT NULL,
+            taken_at INTEGER NOT NULL,
+            offset_seconds INTEGER,
+            capture_source TEXT,
+            place_id INTEGER,
+            city TEXT,
+            region TEXT,
+            country_code TEXT,
+            latitude REAL,
+            longitude REAL,
+            PRIMARY KEY (change_id, asset_id)
+        ) STRICT, WITHOUT ROWID
         """,
     )

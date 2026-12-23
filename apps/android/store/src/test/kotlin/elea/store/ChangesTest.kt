@@ -316,7 +316,7 @@ class MovingTest {
             }
         }
 
-    private fun refusal(move: () -> Unit) = assertThrows(Unmovable::class.java) { move() }.code
+    private fun refusal(move: () -> Unit) = assertThrows(Impossible::class.java) { move() }.code
 
     private fun sent() = changes.sent(checkNotNull(changes.next()).id)
 

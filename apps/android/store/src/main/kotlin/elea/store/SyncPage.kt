@@ -205,6 +205,8 @@ internal object InstantText : ParsedText<Long>("Instant", { Instant.parse(it).to
 internal object WallClockText :
     ParsedText<Long>("WallClock", { LocalDateTime.parse(it).toInstant(ZoneOffset.UTC).toEpochMilli() })
 
+internal object LocalTimeText : ParsedText<LocalDateTime>("LocalTime", LocalDateTime::parse)
+
 internal object DayText : ParsedText<LocalDate>("Day", LocalDate::parse)
 
 internal object Base64Text : ParsedText<ByteArray>("Base64", { Base64.getDecoder().decode(it) })

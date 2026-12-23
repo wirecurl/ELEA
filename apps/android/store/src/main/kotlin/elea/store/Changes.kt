@@ -58,10 +58,26 @@ internal enum class Field(
 
     /** Whether the command still holds whose id is the change's name. */
     PEOPLE_UNDO("people_undo"),
+
+    /** One capture time for all, a shift of each, or another offset from UTC. */
+    CAPTURE_TIME("capture_time"),
+    CAPTURE_SHIFT("capture_shift"),
+    CAPTURE_OFFSET("capture_offset"),
+
+    /** Whether they were taken somewhere. */
+    LOCATION("location"),
+
+    /** Whether the correction still holds whose command has the change's name as its id. */
+    CAPTURE_UNDO("capture_undo"),
+    LOCATION_UNDO("location_undo"),
     ;
 
     val isOfPeople: Boolean
         get() = this in setOf(PERSON, PERSON_NAME, PERSON_HIDDEN, PERSON_COVER, PERSON_FACES, PEOPLE_UNDO)
+
+    /** Whether it is about when or where assets were taken. */
+    val isOfCorrections: Boolean
+        get() = this in setOf(CAPTURE_TIME, CAPTURE_SHIFT, CAPTURE_OFFSET, LOCATION, CAPTURE_UNDO, LOCATION_UNDO)
 }
 
 /** What the last queued change of a [field] sets for the asset of the table `assets`; null without one. */
@@ -155,8 +171,8 @@ public data class LeftOut(
     val count: Int,
 )
 
-/** The assets cannot move as asked, for the reason with the server's [code]. */
-internal class Unmovable(
+/** The assets cannot be changed as asked, for the reason with the server's [code]. */
+internal class Impossible(
     val code: String,
 ) : Exception(code)
 
@@ -174,6 +190,7 @@ internal class QueuedChange(
     /** The person whose faces in the assets it is about; null when it is about [faceIds]. */
     val photosOf: String? = null,
     val faceIds: List<String> = emptyList(),
+    val correction: Correction? = null,
 ) {
     /** The change as `POST /api/assets/move` takes it. It has no id, since what is there already just stays. */
     fun move(): JsonObject =
@@ -183,7 +200,12 @@ internal class QueuedChange(
         }
 
     /** Any other change as the command `POST /api/commands` takes. */
-    fun command(): JsonObject = if (field.isOfPeople) peopleCommand() else assetCommand()
+    fun command(): JsonObject =
+        when {
+            field.isOfPeople -> peopleCommand()
+            field.isOfCorrections -> correctionCommand()
+            else -> assetCommand()
+        }
 
     private fun assetCommand() =
         buildJsonObject {
@@ -216,7 +238,7 @@ internal class QueuedChange(
 }
 
 /** The most assets the server takes in one command. */
-private const val MAX_COMMAND_ASSETS = 1000
+internal const val MAX_COMMAND_ASSETS = 1000
 
 /** Whether its command is for one asset only. */
 private val Field.takesOne: Boolean get() = this == Field.STACK_KEY || this == Field.CAPTION
@@ -239,7 +261,7 @@ internal class Changes(
     /**
      * Shows [change] on the assets with these keys and queues it for the server, all or none. Assets that are so
      * already or left the library are left out, since the server refuses to restore what is not in the trash.
-     * Says whether anything changed; fails with [Unmovable] when they are to move and one of them cannot.
+     * Says whether anything changed; fails with [Impossible] when they are to move and one of them cannot.
      */
     fun enqueue(
         change: Change,
@@ -282,14 +304,14 @@ internal class Changes(
         change: Change,
         keys: LongArray,
     ) {
-        if (sharedLibrary(connection) == null) throw Unmovable("shared_library_not_found")
+        if (sharedLibrary(connection) == null) throw Impossible("shared_library_not_found")
         val stays = if (change.value) "trashed = 1" else "(trashed = 1 OR contributor_id IS NOT ($OWNER))"
         connection
             .prepare("SELECT 1 FROM assets WHERE key = ? AND ${change.field.shown} <> ? AND $stays")
             .use { find ->
                 keys.forEach { key ->
                     find.reset()
-                    if (find.bind(key, change.value).step()) throw Unmovable("move_forbidden")
+                    if (find.bind(key, change.value).step()) throw Impossible("move_forbidden")
                 }
             }
     }
@@ -358,14 +380,25 @@ internal class Changes(
     /** Takes a change of people back; says whether that changed anything. */
     fun enqueue(undo: PeopleUndo): Boolean = database.write { undo(it, undo) }
 
+    /** Shows a [correction] of the assets with these [keys] and queues it for the server, see [elea.store.enqueue]. */
+    fun enqueue(
+        correction: Correction,
+        keys: LongArray,
+        now: Long = System.currentTimeMillis(),
+    ): CorrectionUndo? = database.write { enqueue(it, correction, keys, now) }
+
+    /** Takes corrections back. */
+    fun enqueue(undo: CorrectionUndo) = database.write { undo(it, undo) }
+
     /** The oldest change the server does not have. */
     fun next(): QueuedChange? =
         database.look { connection ->
             connection
                 .query(
                     """
-                    SELECT id, command_id, field, value, album_id, name, person_id, photos_of FROM changes
-                    WHERE sent_before_sync IS NULL ORDER BY id LIMIT 1
+                    SELECT c.id, command_id, field, value, album_id, name, person_id, photos_of, $CORRECTION_COLUMNS
+                    FROM changes c $WITH_CORRECTION
+                    WHERE sent_before_sync IS NULL ORDER BY c.id LIMIT 1
                     """,
                 ) { row ->
                     val id = row.getLong(0)
@@ -380,6 +413,7 @@ internal class Changes(
                         person = row.textOrNull(6),
                         photosOf = row.textOrNull(7),
                         faceIds = facesOf(connection, id),
+                        correction = correctionOf(row, 8),
                     )
                 }.firstOrNull()
         }
@@ -493,6 +527,7 @@ internal fun insert(
     person: String? = null,
     photosOf: String? = null,
     faces: List<Pair<String, String?>> = emptyList(),
+    correction: Correction? = null,
 ): String {
     val command = newId()
     connection.run(
@@ -510,6 +545,7 @@ internal fun insert(
         photosOf,
     )
     val queued = connection.query("SELECT last_insert_rowid()") { it.getLong(0) }.single()
+    correction?.let { describe(connection, queued, it) }
     connection.prepare("INSERT INTO change_assets (asset_id, change_id) VALUES (?, ?)").use { insert ->
         assetIds.forEach { insert.again(it, queued) }
     }
@@ -536,9 +572,11 @@ private fun undosOf(
 ) = connection.query(
     """
     SELECT u.id FROM changes u JOIN changes c ON c.command_id = u.name
-    WHERE u.field = ? AND c.id IN (SELECT value FROM json_each(?))
+    WHERE u.field IN (?, ?, ?) AND c.id IN (SELECT value FROM json_each(?))
     """,
     Field.PEOPLE_UNDO.text,
+    Field.CAPTURE_UNDO.text,
+    Field.LOCATION_UNDO.text,
     jsonOf(changes),
 ) { it.getLong(0) }
 
@@ -584,7 +622,7 @@ internal fun applyMoves(connection: SQLiteConnection) =
         ) { it.getText(0) },
     )
 
-private fun apply(
+internal fun apply(
     connection: SQLiteConnection,
     assets: Collection<String>,
 ) = Overlay(connection).use { overlay -> assets.forEach(overlay::apply) }
@@ -604,6 +642,7 @@ internal const val CAPTION = "iif(captioned.id IS NULL, assets.caption, captione
 internal class Overlay(
     connection: SQLiteConnection,
 ) : AutoCloseable {
+    private val corrections = CorrectionOverlay(connection)
     private val statement =
         connection.prepare(
             "UPDATE assets SET " +
@@ -619,9 +658,21 @@ internal class Overlay(
                 """,
         )
 
-    fun apply(assetId: String) = statement.again(assetId)
+    /** The server has just said anew what the asset is. */
+    fun arrived(assetId: String) {
+        corrections.arrived(assetId)
+        apply(assetId)
+    }
 
-    override fun close() = statement.close()
+    fun apply(assetId: String) {
+        statement.again(assetId)
+        corrections.apply(assetId)
+    }
+
+    override fun close() {
+        statement.close()
+        corrections.close()
+    }
 }
 
 /** Whether the server can take the change later as it is; anything else it refused for good. */

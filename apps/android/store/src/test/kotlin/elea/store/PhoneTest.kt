@@ -296,6 +296,38 @@ class PhoneTest {
     }
 
     @Test
+    fun `the phone's copy never brings back the time that was corrected`() {
+        val file = media.add("a.jpg", "sunset".toByteArray())
+        update()
+        val key = keyOf("a.jpg")
+        learn(file, "sunset")
+        arrives(assetOf(1, "sunset"))
+        val changes = Changes(database)
+
+        changes.enqueue(Correction.SetTime(LocalDateTime.parse("1999-12-31T23:59:59"), null), longArrayOf(key))
+
+        fun shows(why: String) =
+            assertEquals(
+                why,
+                listOf(key to at("1999-12-31T23:59:59")),
+                timeline().let { listOf(it.key(0) to it.takenAt(0)) },
+            )
+        shows("queued")
+
+        media.version = "2"
+        update()
+        learn(file, "sunset")
+        shows("read anew by the phone")
+        changes.sent(checkNotNull(changes.next()).id)
+        Mirror(database).apply(
+            parsed(page(assets = listOf(assetOf(1, "sunset", taken = "1999-12-31T23:59:59")))),
+            changes.beginSync(),
+        )
+        update()
+        shows("corrected on the server")
+    }
+
+    @Test
     fun `renaming or moving a file to another folder of the backup changes nothing`() {
         folders = setOf(CAMERA_FOLDER, "Pictures/Trip/")
         val file = media.add("a.jpg", "a".toByteArray())
