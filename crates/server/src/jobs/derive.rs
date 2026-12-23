@@ -50,6 +50,8 @@ async fn record(state: &AppState, asset: Uuid, rendered: Rendered) -> Result<(),
                 super::enqueue(tx, &Job::Embed, Priority::Upload)?;
                 db::faces::rescan(tx, asset)?;
                 super::enqueue(tx, &Job::FindFaces, Priority::Backlog)?;
+                db::texts::forget(tx, asset)?;
+                super::enqueue(tx, &Job::ReadTexts, Priority::Backlog)?;
                 if db::edits::settings(tx, asset)?.is_some() {
                     super::enqueue(tx, &Job::DrawEdit(DrawEdit { asset }), Priority::Upload)?;
                 }

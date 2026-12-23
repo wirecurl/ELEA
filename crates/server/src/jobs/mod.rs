@@ -31,6 +31,7 @@ mod places;
 mod preview;
 mod prune;
 pub mod search;
+pub mod texts;
 mod transcode;
 mod trash;
 
@@ -65,7 +66,7 @@ const SPACE_RECHECK: Duration = Duration::from_secs(60);
 /// How long a job waits that found too little space for itself.
 const POSTPONED: i64 = 10 * 60;
 /// Jobs that write derived files or what is made from them, which can wait for space.
-const DERIVED_KINDS: [&str; 8] = [
+const DERIVED_KINDS: [&str; 10] = [
     "derive",
     "preview_resource",
     "draw_edit",
@@ -74,6 +75,8 @@ const DERIVED_KINDS: [&str; 8] = [
     "embed",
     "download_face_models",
     "find_faces",
+    "download_text_models",
+    "read_texts",
 ];
 /// Jobs that bring in originals, which wait once uploads are refused.
 const ORIGINAL_KINDS: [&str; 1] = ["immich_import"];
@@ -127,6 +130,10 @@ pub enum Job {
     GroupFaces,
     /// Remove the cut-outs of every face, after the faces were deleted.
     RemoveFaceImages,
+    /// Download the files of the text models that are missing or damaged.
+    DownloadTextModels,
+    /// Read the text in the photos the text models have not read.
+    ReadTexts,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,7 +173,7 @@ pub struct Import {
 struct Empty {}
 
 /// Maintenance that runs regularly, at backlog priority.
-const MAINTENANCE: [Job; 9] = [
+const MAINTENANCE: [Job; 10] = [
     Job::Prune,
     Job::TidyImports,
     Job::PurgeTrash,
@@ -176,6 +183,7 @@ const MAINTENANCE: [Job; 9] = [
     Job::FindClips,
     Job::Embed,
     Job::FindFaces,
+    Job::ReadTexts,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,6 +223,8 @@ impl Job {
             Self::FindFaces => "find_faces",
             Self::GroupFaces => "group_faces",
             Self::RemoveFaceImages => "remove_face_images",
+            Self::DownloadTextModels => "download_text_models",
+            Self::ReadTexts => "read_texts",
         }
     }
 
@@ -241,7 +251,9 @@ impl Job {
             | Self::DownloadFaceModels
             | Self::FindFaces
             | Self::GroupFaces
-            | Self::RemoveFaceImages => serde_json::to_string(&Empty {}),
+            | Self::RemoveFaceImages
+            | Self::DownloadTextModels
+            | Self::ReadTexts => serde_json::to_string(&Empty {}),
         }
     }
 
@@ -270,6 +282,8 @@ impl Job {
             "find_faces" => unit(Self::FindFaces),
             "group_faces" => unit(Self::GroupFaces),
             "remove_face_images" => unit(Self::RemoveFaceImages),
+            "download_text_models" => unit(Self::DownloadTextModels),
+            "read_texts" => unit(Self::ReadTexts),
             _ => Err(format!("unknown job kind {kind}").into()),
         }
     }
@@ -351,6 +365,7 @@ pub async fn run(state: AppState, shutdown: impl Future<Output = ()>) {
 pub(crate) async fn prepare(state: &AppState) {
     search::prepare(state).await;
     faces::prepare(state).await;
+    texts::prepare(state).await;
 }
 
 /// Runs `job` at once, outside the queue.
@@ -383,6 +398,8 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::FindFaces => faces::find(&state).await,
         Job::GroupFaces => faces::group(&state).await,
         Job::RemoveFaceImages => faces::remove_images(&state).await,
+        Job::DownloadTextModels => texts::download(&state).await,
+        Job::ReadTexts => texts::read(&state).await,
     }
 }
 
@@ -665,7 +682,9 @@ mod tests {
             | Job::DownloadFaceModels
             | Job::FindFaces
             | Job::GroupFaces
-            | Job::RemoveFaceImages => {
+            | Job::RemoveFaceImages
+            | Job::DownloadTextModels
+            | Job::ReadTexts => {
                 panic!("only derive jobs are queued here")
             }
         }

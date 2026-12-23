@@ -30,6 +30,7 @@ use crate::space::Room;
 use crate::space::Space;
 use crate::storage::Storage;
 use crate::store::Store;
+use crate::text::TextReader;
 use crate::tiles::Tiles;
 use crate::uploads::Slots;
 use crate::usage::Usage;
@@ -53,6 +54,7 @@ struct Inner {
     passwords: Passwords,
     search: Search,
     faces: Faces,
+    texts: TextReader,
     passkeys: Passkeys,
     confirmations: Confirmations,
     app_sign_ins: AppSignIns,
@@ -89,6 +91,7 @@ impl AppState {
         passwords: Passwords,
         search: Search,
         faces: Faces,
+        texts: TextReader,
     ) -> Self {
         let secrets = Secrets::new(config.secret_key_file.clone());
         let passkeys = Passkeys::new(config.public_url.as_ref());
@@ -107,6 +110,7 @@ impl AppState {
                 passwords,
                 search,
                 faces,
+                texts,
                 passkeys,
                 confirmations: Confirmations::default(),
                 app_sign_ins: AppSignIns::default(),
@@ -210,6 +214,10 @@ impl AppState {
 
     pub(crate) fn faces(&self) -> &Faces {
         &self.inner.faces
+    }
+
+    pub(crate) fn texts(&self) -> &TextReader {
+        &self.inner.texts
     }
 
     pub(crate) fn passkeys(&self) -> &Passkeys {

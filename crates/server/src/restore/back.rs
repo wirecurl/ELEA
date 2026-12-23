@@ -257,6 +257,11 @@ pub(super) fn go(
         [],
         |row| row.get(0),
     )?;
+    let texts_deleted: bool = conn.query_row(
+        "SELECT NOT text_recognition_enabled AND NOT EXISTS (SELECT 1 FROM main.photo_texts) FROM main.settings",
+        [],
+        |row| row.get(0),
+    )?;
     forget_replaced(conn)?;
     libraries(conn)?;
     assets(conn, now)?;
@@ -279,6 +284,9 @@ pub(super) fn go(
     if faces_deleted {
         db::faces::delete_derived(conn, now)?;
     }
+    if texts_deleted {
+        db::texts::forget_all(conn)?;
+    }
     let people = ids(conn, "SELECT id FROM main.people")?;
     db::people::settle(conn, people, now)?;
     since_albums(conn, album_name, now)?;
@@ -289,7 +297,7 @@ pub(super) fn go(
     for asset in to_draw {
         jobs::enqueue(conn, &Job::DrawEdit(DrawEdit { asset }), Priority::Backlog).map_err(internal)?;
     }
-    for job in [Job::RemoveFiles, Job::FindPlaces, Job::FindDuplicates, Job::Embed, Job::FindFaces] {
+    for job in [Job::RemoveFiles, Job::FindPlaces, Job::FindDuplicates, Job::Embed, Job::FindFaces, Job::ReadTexts] {
         jobs::enqueue(conn, &job, Priority::Backlog).map_err(internal)?;
     }
     let ahead: i64 = conn.query_row("SELECT value FROM snapshot.sequence", [], |row| row.get(0))?;
@@ -430,6 +438,7 @@ fn assets(conn: &Connection, now: i64) -> rusqlite::Result<()> {
          DELETE FROM main.imported_fields WHERE asset_id NOT IN (SELECT id FROM back_since); \
          DELETE FROM main.imported_album_assets WHERE asset_id NOT IN (SELECT id FROM back_since); \
          DELETE FROM main.embeddings WHERE asset_id IN (SELECT id FROM back_dropped); \
+         DELETE FROM main.photo_texts WHERE asset_id IN (SELECT id FROM back_dropped); \
          DELETE FROM main.resources WHERE asset_id IN (SELECT id FROM back_dropped); \
          DELETE FROM main.assets WHERE id IN (SELECT id FROM back_dropped);",
     )?;
@@ -472,7 +481,16 @@ fn assets(conn: &Connection, now: i64) -> rusqlite::Result<()> {
         ),
         [],
     )?;
-    copy(conn, "embeddings", "s.asset_id IN (SELECT id FROM main.assets)")
+    copy(conn, "embeddings", "s.asset_id IN (SELECT id FROM main.assets)")?;
+    // Under ids of their own, as those of the snapshot may belong to other photos by now.
+    conn.execute(
+        "INSERT INTO main.photo_texts (asset_id, model, lines, words, joined, created_at) \
+         SELECT asset_id, model, lines, words, joined, created_at FROM snapshot.photo_texts \
+         WHERE asset_id IN (SELECT id FROM main.assets) \
+           AND asset_id NOT IN (SELECT asset_id FROM main.photo_texts)",
+        [],
+    )?;
+    Ok(())
 }
 
 /// The edits of photos the snapshot has, and those of which there is something to draw or to remove. A photo shows what

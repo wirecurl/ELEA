@@ -36,6 +36,7 @@ use crate::space::Room;
 use crate::state::AppState;
 use crate::storage::Storage;
 use crate::store::Store;
+use crate::text::{self, TextReader, TextSet};
 
 /// The size of the volume the test servers see.
 const VOLUME: u64 = 1000 << 30;
@@ -83,17 +84,22 @@ impl TestApp {
 
     /// A server whose configuration `configure` adjusted.
     pub fn with(configure: impl FnOnce(&mut Config)) -> Self {
-        Self::build(configure, &search::TINY, &faces::TINY, NonZeroUsize::MIN, |state| state)
+        Self::build(configure, &search::TINY, &faces::TINY, &text::TINY, NonZeroUsize::MIN, |state| state)
     }
 
     /// A server whose search runs `model` with up to `threads` threads.
     pub fn with_model(model: &'static ModelSet, threads: NonZeroUsize) -> Self {
-        Self::build(|_| {}, model, &faces::TINY, threads, |state| state)
+        Self::build(|_| {}, model, &faces::TINY, &text::TINY, threads, |state| state)
     }
 
     /// A server that finds faces with `set` and up to `threads` threads.
     pub fn with_faces(set: &'static FaceSet, threads: NonZeroUsize) -> Self {
-        Self::build(|_| {}, &search::TINY, set, threads, |state| state)
+        Self::build(|_| {}, &search::TINY, set, &text::TINY, threads, |state| state)
+    }
+
+    /// A server that reads text with `set` and up to `threads` threads.
+    pub fn with_texts(set: &'static TextSet, threads: NonZeroUsize) -> Self {
+        Self::build(|_| {}, &search::TINY, &faces::TINY, set, threads, |state| state)
     }
 
     /// A server with both directories on a volume of 1000 GiB of which `free` tells how many bytes are left.
@@ -102,6 +108,7 @@ impl TestApp {
             |_| {},
             &search::TINY,
             &faces::TINY,
+            &text::TINY,
             NonZeroUsize::MIN,
             |state| state.with_room(move |_| Ok(Room { total: VOLUME, free: free.load(Ordering::SeqCst) })),
         )
@@ -113,6 +120,7 @@ impl TestApp {
             |_| {},
             &search::TINY,
             &faces::TINY,
+            &text::TINY,
             NonZeroUsize::MIN,
             |state| state.with_tile_server(format!("{upstream}/"), cap),
         )
@@ -122,6 +130,7 @@ impl TestApp {
         configure: impl FnOnce(&mut Config),
         model: &'static ModelSet,
         face_set: &'static FaceSet,
+        text_set: &'static TextSet,
         threads: NonZeroUsize,
         adjust: impl FnOnce(AppState) -> AppState,
     ) -> Self {
@@ -148,8 +157,10 @@ impl TestApp {
         let media = Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN));
         let ml = Worker::new(elea_ml(), threads);
         let search = Search::new(model, config.models_url.clone(), derived.models_dir(), ml.clone());
-        let faces = Faces::new(face_set, config.models_url.clone(), derived.models_dir(), ml);
-        let state = AppState::new("1.2.3", config, store, storage, derived, media, password::cheap(), search, faces);
+        let faces = Faces::new(face_set, config.models_url.clone(), derived.models_dir(), ml.clone());
+        let texts = TextReader::new(text_set, config.models_url.clone(), derived.models_dir(), ml);
+        let passwords = password::cheap();
+        let state = AppState::new("1.2.3", config, store, storage, derived, media, passwords, search, faces, texts);
         // Whether the tests pass must not depend on how full the disk below them is.
         let state = adjust(state.with_room(|_| Ok(Room { total: VOLUME, free: VOLUME })));
         let router = router(state.clone());
@@ -183,6 +194,16 @@ impl TestApp {
         }
         self.state.faces().models().check().expect("check the models");
         self.sql("UPDATE settings SET faces_enabled = 1", []).await;
+    }
+
+    /// Puts the tiny text models of `crates/ml/testdata` in place.
+    pub fn install_text_models(&self) {
+        let dir = self.state.derived().models_dir();
+        std::fs::create_dir_all(&dir).expect("models directory");
+        for name in ["text-detector.onnx", "text-recogniser.onnx", "text-characters.yml"] {
+            std::fs::copy(test_model(name), dir.join(name)).expect("model file");
+        }
+        self.state.texts().models().check().expect("check the models");
     }
 
     /// Sends a request; it comes from 127.0.0.1 unless it carries its own `ConnectInfo`.
@@ -507,6 +528,48 @@ pub mod fixtures {
         }
         let args = ["-v", "error", "-y", "-f", "lavfi", "-i", &source, "-frames:v", "1", "-update", "1", "-q:v", "1"];
         tool("ffmpeg", args.iter().map(OsStr::new).chain([path.as_os_str()]));
+        path
+    }
+
+    /// A picture of 640 x 480 pixels with each of `texts` at its place from the left and the top, in the script of the
+    /// tiny text models: the letters `ELANRTOÜ`, `129`, a comma and spaces. Other characters fail. `seed` makes files
+    /// with the same text differ.
+    pub fn page(dir: &Path, name: &str, seed: u32, texts: &[((u32, u32), &str)]) -> PathBuf {
+        let mut picture = image::RgbImage::new(640, 480);
+        for (x, y) in (0..256 * 8).map(|index| (index % 256, index / 256)) {
+            if seed >> (x / 8) & 1 == 1 {
+                picture.put_pixel(x, 472 + y, image::Rgb([48; 3]));
+            }
+        }
+        for &((left, top), text) in texts {
+            let width = 40 * u32::try_from(text.chars().count()).expect("short") + 16;
+            for (x, y) in (0..width * 20).map(|index| (index % width, index / width)) {
+                picture.put_pixel(left + x, top + y, image::Rgb([255; 3]));
+            }
+            for (at, character) in (0..).zip(text.chars()) {
+                let rgb = match character {
+                    'E' => [255, 0, 0],
+                    'L' => [0, 255, 0],
+                    'A' => [0, 0, 255],
+                    'N' => [255, 255, 0],
+                    'R' => [0, 255, 255],
+                    'T' => [255, 0, 255],
+                    'O' => [255, 128, 0],
+                    'Ü' => [255, 0, 128],
+                    '1' => [128, 255, 0],
+                    '2' => [0, 255, 128],
+                    '9' => [128, 0, 255],
+                    ',' => [0, 128, 255],
+                    ' ' => [128; 3],
+                    other => panic!("{other} is not in the script"),
+                };
+                for (x, y) in (0..24 * 10).map(|index| (index % 24, index / 24)) {
+                    picture.put_pixel(left + 16 + 40 * at + x, top + y, image::Rgb(rgb));
+                }
+            }
+        }
+        let path = dir.join(name);
+        picture.save(&path).expect("saved");
         path
     }
 

@@ -456,6 +456,7 @@ fn execute(
             db::trash::restore(tx, user, asset_ids, now)?;
             jobs::enqueue(tx, &Job::FindDuplicates, Priority::Backlog)?;
             jobs::enqueue(tx, &Job::FindFaces, Priority::Backlog)?;
+            jobs::enqueue(tx, &Job::ReadTexts, Priority::Backlog)?;
             return Ok(true);
         }
         Command::DeletePermanently(AssetSelection { asset_ids }) => {

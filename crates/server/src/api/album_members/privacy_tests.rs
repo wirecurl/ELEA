@@ -116,7 +116,7 @@ impl House {
     }
 }
 
-/// A searchable photo with a caption, a place, a camera, a person and an edit with a look in its history.
+/// A searchable photo with a caption, a place, a camera, a person, text and an edit with a look in its history.
 async fn secret(app: &TestApp, session: &Session, dir: &Path, colour: &str) -> Uuid {
     let asset = indexed(app, session, dir, colour).await;
     let id = asset.to_string();
@@ -138,6 +138,13 @@ async fn secret(app: &TestApp, session: &Session, dir: &Path, colour: &str) -> U
            person_id, created_at, seq) \
          SELECT ?1, id, library_id, 0.1, 0.1, 0.5, 0.5, 90, 1, 20, 'm', ?2, 0, 1 FROM assets WHERE id = ?3",
         [face_of(asset).to_string(), PERSON.to_owned(), id.clone()],
+    )
+    .await;
+    app.sql(
+        "INSERT INTO photo_texts (asset_id, model, lines, words, joined, created_at) \
+         VALUES (?1, 'm', '[{\"text\": \"Secret letter\", \"confidence\": 1, \"words\": [[0, 0.5], [0.5, 1]], \
+           \"goesOn\": false, \"corners\": [[0, 0], [1, 0], [1, 0.1], [0, 0.1]]}]', 'secret letter', '', 0)",
+        [id.clone()],
     )
     .await;
     app.sql(
@@ -307,6 +314,10 @@ async fn no_request_beside_the_albums_reaches_its_photos() {
     let guess = Uuid::now_v7();
     let before = house.state().await;
 
+    let text = json!({ "text": "secret letter", "scope": "all" });
+    house.tells_nothing("the search of text", &house.ben(Method::POST, "/api/search", Some(&text)).await);
+    let annas = house.app.send(request(Method::POST, "/api/search").session(&house.anna).json(&text)).await;
+    assert_eq!(annas.json()["texts"][0]["rows"][0]["parts"][0]["text"], "Secret letter", "it does tell Anna");
     let search = json!({ "text": "red", "scope": "all" });
     let found = house.ben(Method::POST, "/api/search", Some(&search)).await;
     assert_eq!(found.status, StatusCode::OK, "{:?}", found.body);

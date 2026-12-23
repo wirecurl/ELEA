@@ -18,6 +18,7 @@ use crate::api::{command, command_with, first, move_to, photos, shared_with, sho
 use crate::db;
 use crate::jobs::faces::tests::recognised;
 use crate::jobs::search::tests::indexed;
+use crate::jobs::texts::tests::{page, recognised as read, words_of};
 use crate::jobs::{Derive, DrawEdit, Job, run_now};
 use crate::restore::{Copy, RestoreError};
 use crate::storage::Sha256;
@@ -1165,6 +1166,36 @@ async fn search_finds_what_came_back_and_nothing_that_went() {
 }
 
 #[tokio::test]
+async fn text_comes_back_with_its_photo_and_deleted_text_stays_deleted() {
+    let app = TestApp::new();
+    app.install_text_models();
+    let anna = app.sign_up("anna", true).await;
+    let dir = tempfile::tempdir().expect("directory");
+    let back = page(&app, &anna, dir.path(), &["LATTE"]).await;
+    read(&app).await;
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "trash", "assetIds": [back] })).await;
+    run(&app, &anna, json!({ "type": "deletePermanently", "assetIds": [back] })).await;
+    // Its text takes the place the other one had.
+    let since = page(&app, &anna, dir.path(), &["TANNE"]).await;
+    read(&app).await;
+    let hits = "SELECT count(*) FROM photo_words WHERE photo_words MATCH 'latte OR tanne'";
+    assert_eq!(app.query_i64(hits, []).await, 1);
+
+    go_back(&app, &anna, &before).await;
+
+    assert_eq!(words_of(&app, back).await.as_deref(), Some("latte"));
+    assert_eq!(words_of(&app, since).await.as_deref(), Some("tanne"));
+    assert_eq!(app.query_i64(hits, []).await, 2);
+
+    let deleted = app.send(request(Method::DELETE, "/api/admin/text-recognition").session(&anna).empty()).await;
+    assert!(deleted.status.is_success(), "{:?}", deleted.body);
+    go_back(&app, &anna, &before).await;
+    assert_eq!(app.query_i64("SELECT count(*) FROM photo_texts", []).await, 0);
+    assert_eq!(app.query_i64(hits, []).await, 0);
+}
+
+#[tokio::test]
 async fn bursts_lose_what_is_lost_and_take_in_what_arrived() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", true).await;
@@ -1390,6 +1421,7 @@ async fn every_table_is_decided_about() {
         "people_alike",
         "people_apart",
         "person_successors",
+        "photo_texts",
         "presets",
         "replaced_corrections",
         "resources",

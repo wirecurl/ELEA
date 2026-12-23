@@ -140,6 +140,34 @@ fn import_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(imports::files::offset, imports::files::append_to, imports::files::delete))
 }
 
+fn admin_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(admin::invitations::create, admin::invitations::list))
+        .routes(routes!(admin::invitations::delete))
+        .routes(routes!(admin::users::list))
+        .routes(routes!(admin::users::update))
+        .routes(routes!(admin::settings::show, admin::settings::update))
+        .routes(routes!(admin::smart_search::show, admin::smart_search::update))
+        .routes(routes!(admin::smart_search::download))
+        .routes(routes!(admin::faces::show, admin::faces::update, admin::faces::delete))
+        .routes(routes!(admin::faces::download))
+        .routes(routes!(
+            admin::text_recognition::show,
+            admin::text_recognition::update,
+            admin::text_recognition::delete
+        ))
+        .routes(routes!(admin::text_recognition::download))
+        .routes(routes!(admin::oidc_providers::list, admin::oidc_providers::create))
+        .routes(routes!(admin::oidc_providers::update, admin::oidc_providers::delete))
+        .routes(routes!(admin::immich_sources::list, admin::immich_sources::create))
+        .routes(routes!(admin::immich_sources::show, admin::immich_sources::update, admin::immich_sources::delete))
+        .routes(routes!(admin::immich_sources::run))
+        .routes(routes!(admin::immich_sources::stop))
+        .merge(admin::snapshots::routes())
+        .routes(routes!(admin::integrity::show))
+        .routes(routes!(admin::storage::show))
+}
+
 fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(server::health))
@@ -177,24 +205,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(devices::revoke))
         .routes(routes!(devices::report_backup))
         .routes(routes!(devices::set_use))
-        .routes(routes!(admin::invitations::create, admin::invitations::list))
-        .routes(routes!(admin::invitations::delete))
-        .routes(routes!(admin::users::list))
-        .routes(routes!(admin::users::update))
-        .routes(routes!(admin::settings::show, admin::settings::update))
-        .routes(routes!(admin::smart_search::show, admin::smart_search::update))
-        .routes(routes!(admin::smart_search::download))
-        .routes(routes!(admin::faces::show, admin::faces::update, admin::faces::delete))
-        .routes(routes!(admin::faces::download))
-        .routes(routes!(admin::oidc_providers::list, admin::oidc_providers::create))
-        .routes(routes!(admin::oidc_providers::update, admin::oidc_providers::delete))
-        .routes(routes!(admin::immich_sources::list, admin::immich_sources::create))
-        .routes(routes!(admin::immich_sources::show, admin::immich_sources::update, admin::immich_sources::delete))
-        .routes(routes!(admin::immich_sources::run))
-        .routes(routes!(admin::immich_sources::stop))
-        .merge(admin::snapshots::routes())
-        .routes(routes!(admin::integrity::show))
-        .routes(routes!(admin::storage::show))
+        .merge(admin_routes())
         .merge(invitations::routes())
         .routes(routes!(libraries::list))
         .routes(routes!(libraries::create_shared, libraries::rename_shared))

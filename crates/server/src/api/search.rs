@@ -4,25 +4,30 @@ use std::sync::Arc;
 use axum::extract::State;
 use axum::http::StatusCode;
 use elea_media::MediaKind;
-use elea_protocol::{AssetKind, ErrorBody, Paging, SearchQuery, SearchResults, TimelineAsset};
+use elea_protocol::{
+    AssetKind, ErrorBody, FoundText, Paging, PictureSearch, SearchQuery, SearchResults, TimelineAsset,
+};
 use time::Date;
 use uuid::Uuid;
 
 use super::Window;
 use crate::auth::Auth;
 use crate::db;
-use crate::db::timeline::{Filter, Libraries};
+use crate::db::timeline::{Bounds, Filter, Libraries};
 use crate::error::Error;
 use crate::extract::Json;
 use crate::jobs::search::{refresh, repair};
 use crate::ml::Failure;
 use crate::search::Scope;
 use crate::state::AppState;
+use crate::text;
 
 /// The longest search text, in characters.
 const MAX_TEXT: usize = 300;
-/// How many of the closest assets are scored exactly; no search returns more.
+/// How many of the closest assets are scored exactly.
 const CANDIDATES: usize = 1000;
+/// How many assets are found by their text, the newest ones.
+const TEXTS: i64 = 1000;
 /// The most people a search asks for at once.
 const MAX_PEOPLE: usize = 10;
 
@@ -34,14 +39,15 @@ const MAX_PEOPLE: usize = 10;
     security(("session" = []), ("device" = [])),
     request_body = SearchQuery,
     responses(
-        (status = OK, description = "The assets of the scope that show what the text describes and pass the filters, \
-          the best match first", body = SearchResults),
+        (status = OK, description = "The assets of the scope that say or show what the text describes and pass the \
+          filters, the best match first. While one of the two cannot be searched, those the other finds", body = SearchResults),
         (status = BAD_REQUEST, description = "`invalid_request`, `invalid_search_text` or `invalid_date_range`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
-        (status = CONFLICT, description = "`search_disabled`, or `search_not_ready` while the model is not in place",
+        (status = CONFLICT, description = "No text was found, and `search_disabled`, or `search_not_ready` while the model is \
+          not in place",
           body = ErrorBody),
-        (status = SERVICE_UNAVAILABLE, description = "`search_unavailable`: the model cannot run now", body = ErrorBody),
+        (status = SERVICE_UNAVAILABLE, description = "No text was found, and `search_unavailable`: the model cannot run now", body = ErrorBody),
     )
 )]
 pub(super) async fn search(
@@ -61,65 +67,117 @@ pub(super) async fn search(
     if query.from.zip(query.to).is_some_and(|(from, to)| from > to) {
         return Err(Error::bad_request("invalid_date_range", "the first day comes after the last"));
     }
-    let placed = (query.from.map(midnight), query.to.and_then(Date::next_day).map(midnight));
-    if !state.store().read(|conn| Ok::<_, Error>(db::settings::smart_search_enabled(conn)?)).await? {
-        return Err(disabled());
-    }
-    let search = state.search();
-    if !search.models().ready() {
-        return Err(Error::conflict("search_not_ready", "the search model is not in place yet"));
-    }
-    let vector = match search.embed_text(text).await {
-        Ok(vector) => vector,
-        Err(failure) => {
-            if matches!(failure, Failure::ModelDamaged(_)) {
-                repair(&state).await?;
-            }
-            tracing::error!(error = %failure, "cannot embed a search text");
-            return Err(Error::client(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "search_unavailable",
-                "the search model cannot run now",
-            ));
-        }
+    let bounds = Bounds {
+        kind: query.kind.map(|kind| match kind {
+            AssetKind::Image => MediaKind::Image,
+            AssetKind::Video => MediaKind::Video,
+        }),
+        from: query.from.map(midnight),
+        before: query.to.and_then(Date::next_day).map(midnight),
     };
-    refresh(&state).await?;
-    let (index, set) = (Arc::clone(search.index()), search.set());
-    let kind = query.kind.map(|kind| match kind {
-        AssetKind::Image => MediaKind::Image,
-        AssetKind::Video => MediaKind::Video,
-    });
     let filter = Filter {
         archived: query.archived,
         favourites: query.favourites,
         place: query.place,
         people: people.into_iter().collect(),
     };
-    let query_vector = Arc::clone(&vector);
-    let (assets, vectors) = state
+    let vector = match embedded(&state, text).await? {
+        Ok(vector) => {
+            refresh(&state).await?;
+            Ok(vector)
+        }
+        Err(missing) => Err(missing),
+    };
+    let pictures = vector.as_ref().err().copied().unwrap_or_default();
+    let words = text::Query::new(text);
+    let (index, set) = (Arc::clone(state.search().index()), state.search().set());
+    let results = state
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            let scope = Scope {
-                libraries: libraries.ids(),
-                kind,
-                favourites: filter.favourites,
-                archived: filter.archived,
-                place: filter.place,
-                placed,
-                assets: db::timeline::showing(conn, &filter)?,
+            let words = if db::settings::text_recognition_enabled(conn)? { words } else { None };
+            let saying = |beginnings: bool| match &words {
+                Some(words) => {
+                    db::timeline::saying(conn, libraries, &filter, bounds, words.expression(beginnings), TEXTS)
+                }
+                None => Ok(Vec::new()),
             };
-            let ids: Vec<Uuid> =
-                index.scan(&query_vector, &scope, CANDIDATES).into_iter().map(|(asset, _)| asset).collect();
-            let assets = db::timeline::matching(conn, libraries, &filter, kind, placed, &ids)?;
-            Ok::<_, Error>((assets, db::embeddings::vectors(conn, set.id, &ids)?))
+            let (whole, begun) = (saying(false)?, saying(true)?);
+            let similar = match &vector {
+                Ok(vector) => {
+                    let scope = Scope {
+                        libraries: libraries.ids(),
+                        kind: bounds.kind,
+                        favourites: filter.favourites,
+                        archived: filter.archived,
+                        place: filter.place,
+                        placed: (bounds.from, bounds.before),
+                        assets: db::timeline::showing(conn, &filter)?,
+                    };
+                    let ids: Vec<Uuid> =
+                        index.scan(vector, &scope, CANDIDATES).into_iter().map(|(asset, _)| asset).collect();
+                    let assets = db::timeline::matching(conn, libraries, &filter, bounds, &ids)?;
+                    rank(assets, &db::embeddings::vectors(conn, set.id, &ids)?, vector, set.threshold)
+                }
+                Err(_) => Vec::new(),
+            };
+            let said: HashSet<Uuid> = whole.iter().chain(&begun).map(|asset| asset.id).collect();
+            let found = arranged(whole, begun, similar);
+            let total = u32::try_from(found.len()).map_err(Error::internal)?;
+            let offset = usize::try_from(window.offset).unwrap_or(usize::MAX);
+            let assets: Vec<TimelineAsset> = found.into_iter().skip(offset).take(usize::from(window.limit)).collect();
+            let ids: Vec<Uuid> = assets.iter().map(|asset| asset.id).filter(|id| said.contains(id)).collect();
+            let lines = db::texts::lines(conn, &ids)?;
+            let texts = ids
+                .into_iter()
+                .filter_map(|id| {
+                    let rows = text::excerpt(words.as_ref()?, lines.get(&id)?);
+                    Some(FoundText { asset_id: id, rows })
+                })
+                .collect();
+            Ok::<_, Error>(SearchResults { assets, total, texts, pictures })
         })
         .await?;
-    let ranked = rank(assets, &vectors, &vector, set.threshold);
-    let total = u32::try_from(ranked.len()).map_err(Error::internal)?;
-    let offset = usize::try_from(window.offset).unwrap_or(usize::MAX);
-    let assets = ranked.into_iter().skip(offset).take(usize::from(window.limit)).collect();
-    Ok(axum::Json(SearchResults { assets, total }))
+    match pictures {
+        PictureSearch::Searched => Ok(axum::Json(results)),
+        _ if results.total > 0 => Ok(axum::Json(results)),
+        PictureSearch::Disabled => Err(disabled()),
+        PictureSearch::NotReady => Err(Error::conflict("search_not_ready", "the search model is not in place yet")),
+        PictureSearch::Unavailable => {
+            Err(Error::client(StatusCode::SERVICE_UNAVAILABLE, "search_unavailable", "the search model cannot run now"))
+        }
+    }
+}
+
+/// The embedding of `text`, or why what photos show cannot be searched.
+async fn embedded(state: &AppState, text: &str) -> Result<Result<Arc<[f32]>, PictureSearch>, Error> {
+    if !state.store().read(|conn| Ok::<_, Error>(db::settings::smart_search_enabled(conn)?)).await? {
+        return Ok(Err(PictureSearch::Disabled));
+    }
+    let search = state.search();
+    if !search.models().ready() {
+        return Ok(Err(PictureSearch::NotReady));
+    }
+    match search.embed_text(text).await {
+        Ok(vector) => Ok(Ok(vector)),
+        Err(failure) => {
+            if matches!(failure, Failure::ModelDamaged(_)) {
+                repair(state).await?;
+            }
+            tracing::error!(error = %failure, "cannot embed a search text");
+            Ok(Err(PictureSearch::Unavailable))
+        }
+    }
+}
+
+/// Every asset and stack once: those that say every word, then those that look similar, then those with words that
+/// only begin like it. Without a whole word the beginnings are what somebody typing means, so they come first.
+fn arranged(whole: Vec<TimelineAsset>, begun: Vec<TimelineAsset>, similar: Vec<TimelineAsset>) -> Vec<TimelineAsset> {
+    let [first, second, third] = if whole.is_empty() { [begun, similar, whole] } else { [whole, similar, begun] };
+    let (mut assets, mut stacks) = (HashSet::new(), HashSet::new());
+    let mut found: Vec<TimelineAsset> = first.into_iter().chain(second).chain(third).collect();
+    found.retain(|asset| assets.insert(asset.id) && asset.stack.as_ref().is_none_or(|stack| stacks.insert(stack.id)));
+    found
 }
 
 pub(super) fn disabled() -> Error {
@@ -162,9 +220,10 @@ mod tests {
     use serde_json::{Value, json};
     use uuid::Uuid;
 
-    use super::{MAX_TEXT, rank};
+    use super::{MAX_TEXT, arranged, rank};
     use crate::api::{command, move_to, shared_with};
     use crate::jobs::search::tests::indexed;
+    use crate::jobs::texts::tests::{page, recognised};
     use crate::testing::{Session, TestApp, TestResponse, request};
 
     const NONE: [Uuid; 0] = [];
@@ -306,6 +365,92 @@ mod tests {
         assert_eq!(app.query_text("SELECT kind FROM jobs WHERE kind = 'download_models'").await, "download_models");
     }
 
+    /// The rows of the asset at `at` in the results, with what was found in brackets.
+    fn rows(results: &Value, at: usize) -> Vec<String> {
+        let part = |part: &Value| {
+            let text = part["text"].as_str().expect("text");
+            if part["found"] == true { format!("[{text}]") } else { text.to_owned() }
+        };
+        let id = &results["assets"][at]["id"];
+        let text = results["texts"].as_array().expect("texts").iter().find(|text| text["assetId"] == *id);
+        text.map_or(Vec::new(), |text| {
+            let rows = text["rows"].as_array().expect("rows").iter();
+            rows.map(|row| row["parts"].as_array().expect("parts").iter().map(part).collect()).collect()
+        })
+    }
+
+    #[tokio::test]
+    async fn photos_are_found_by_what_they_say_and_the_results_tell_it() {
+        let app = TestApp::new();
+        app.install_models();
+        app.install_text_models();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let older = page(&app, &anna, dir.path(), &["NETTO 2,19", "TANNE"]).await;
+        let newer = page(&app, &anna, dir.path(), &["ROT", "NETTO ROT"]).await;
+        recognised(&app).await;
+
+        let netto = search(&app, &anna, &json!({ "text": "Netto", "scope": "all" })).await.json();
+        assert_eq!(netto["pictures"], "searched");
+        assert_eq!(
+            (rows(&netto, 0), rows(&netto, 1)),
+            (vec!["[NETTO] ROT".to_owned()], vec!["[NETTO] 2,19".to_owned()])
+        );
+        assert_eq!(found(&app, &anna, "Netto", &json!({})).await, [newer, older]);
+        assert_eq!(found(&app, &anna, "netto tanne", &json!({})).await, [older], "every word has to be there");
+        assert_eq!(found(&app, &anna, "2.19", &json!({})).await, [older]);
+        assert_eq!(found(&app, &anna, "tan", &json!({})).await, [older], "a beginning");
+        assert_eq!(found(&app, &anna, "anne", &json!({})).await, NONE, "not the middle of a word");
+        assert_eq!(found(&app, &anna, "netto", &json!({ "kind": "video" })).await, NONE);
+        assert_eq!(found(&app, &anna, "netto", &json!({ "favourites": true })).await, NONE);
+        let second = search(&app, &anna, &json!({ "text": "netto", "scope": "all", "offset": 1 })).await.json();
+        assert_eq!((&second["total"], second["texts"].as_array().map(Vec::len)), (&json!(2), Some(1)), "of this page");
+
+        app.sql("UPDATE settings SET text_recognition_enabled = 0", []).await;
+        assert_eq!(found(&app, &anna, "netto", &json!({})).await, NONE);
+    }
+
+    #[tokio::test]
+    async fn text_is_found_in_the_libraries_the_user_sees_and_nowhere_else() {
+        let app = TestApp::new();
+        app.install_models();
+        app.install_text_models();
+        let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+        shared_with(&app, &anna, &[&ben]).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let hers = page(&app, &anna, dir.path(), &["NETTO"]).await;
+        let shared = page(&app, &anna, dir.path(), &["NETTO"]).await;
+        move_to(&app, &anna, &[shared], "shared").await;
+        recognised(&app).await;
+
+        assert_eq!(found(&app, &anna, "netto", &json!({})).await, [shared, hers]);
+        assert_eq!(found(&app, &anna, "netto", &json!({ "scope": "personal" })).await, [hers]);
+        assert_eq!(found(&app, &ben, "netto", &json!({})).await, [shared]);
+        assert_eq!(found(&app, &ben, "netto", &json!({ "scope": "personal" })).await, NONE);
+        command(&app, &anna, &json!({ "type": "trash", "assetIds": [shared] })).await;
+        assert_eq!(found(&app, &ben, "netto", &json!({})).await, NONE);
+    }
+
+    #[tokio::test]
+    async fn text_is_found_while_pictures_cannot_be_searched() {
+        let app = TestApp::new();
+        app.install_text_models();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        page(&app, &anna, dir.path(), &["NETTO"]).await;
+        recognised(&app).await;
+        let netto = json!({ "text": "netto", "scope": "all" });
+
+        let response = search(&app, &anna, &netto).await;
+        assert_eq!((response.status, &response.json()["pictures"]), (StatusCode::OK, &json!("notReady")));
+        app.sql("UPDATE settings SET smart_search_enabled = 0", []).await;
+        let response = search(&app, &anna, &netto).await;
+        assert_eq!((response.status, &response.json()["pictures"]), (StatusCode::OK, &json!("disabled")));
+        assert_eq!(response.json()["total"], 1);
+        let nothing = search(&app, &anna, &json!({ "text": "brutto", "scope": "all" })).await;
+        assert_eq!((nothing.status, nothing.error()), (StatusCode::CONFLICT, "search_disabled".to_owned()));
+    }
+
     #[tokio::test]
     async fn refuses_bad_queries_and_visitors_without_an_account() {
         let app = TestApp::new();
@@ -334,17 +479,19 @@ mod tests {
         assert_eq!(link_visitor.status, StatusCode::UNAUTHORIZED, "album links never reach search");
     }
 
+    /// An asset, those with a stack in the same one.
+    fn asset(id: u128, stacked: bool) -> elea_protocol::TimelineAsset {
+        let stack = stacked.then(|| json!({ "id": Uuid::from_u128(99), "size": 2 }));
+        serde_json::from_value(json!({
+            "id": Uuid::from_u128(id), "libraryId": Uuid::nil(), "contributorId": Uuid::nil(), "kind": "image",
+            "aspectRatio": 1.0, "thumbhash": null, "capture": null, "durationMs": null, "favourite": false,
+            "livePhoto": false, "raw": false, "stack": stack,
+        }))
+        .expect("an asset")
+    }
+
     #[test]
     fn ranks_by_similarity_and_shows_a_stack_by_its_best_match() {
-        let stack = Uuid::from_u128(9);
-        let asset = |id: u128, stacked: bool| -> elea_protocol::TimelineAsset {
-            serde_json::from_value(json!({
-                "id": Uuid::from_u128(id), "libraryId": Uuid::nil(), "contributorId": Uuid::nil(), "kind": "image",
-                "aspectRatio": 1.0, "thumbhash": null, "capture": null, "durationMs": null, "favourite": false,
-                "livePhoto": false, "raw": false, "stack": stacked.then(|| json!({ "id": stack, "size": 2 })),
-            }))
-            .expect("an asset")
-        };
         let vectors = [(1, [0.6, 0.8]), (2, [1.0, 0.0]), (3, [0.8, 0.6]), (4, [0.0, 1.0])]
             .into_iter()
             .map(|(id, vector)| (Uuid::from_u128(id), vector.to_vec()))
@@ -354,5 +501,18 @@ mod tests {
         let ranked: Vec<Uuid> = rank(assets, &vectors, &[1.0, 0.0], 0.5).into_iter().map(|asset| asset.id).collect();
 
         assert_eq!(ranked, [Uuid::from_u128(2), Uuid::from_u128(3)]);
+    }
+
+    #[test]
+    fn whole_words_come_first_and_beginnings_last_unless_there_is_nothing_else() {
+        let order = |whole: &[u128], begun: &[u128], similar: &[u128]| -> Vec<u128> {
+            // Four and five are in a stack.
+            let assets = |ids: &[u128]| ids.iter().map(|&id| asset(id, id == 4 || id == 5)).collect();
+            arranged(assets(whole), assets(begun), assets(similar)).iter().map(|asset| asset.id.as_u128()).collect()
+        };
+        assert_eq!(order(&[1], &[1, 2], &[2, 3, 1]), [1, 2, 3]);
+        assert_eq!(order(&[1], &[1, 2], &[3]), [1, 3, 2]);
+        assert_eq!(order(&[], &[2], &[3, 2]), [2, 3]);
+        assert_eq!(order(&[4], &[4, 5], &[5, 6]), [4, 6]);
     }
 }

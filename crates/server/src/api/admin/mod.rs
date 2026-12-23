@@ -15,6 +15,7 @@ pub(super) mod settings;
 pub(super) mod smart_search;
 pub(super) mod snapshots;
 pub(super) mod storage;
+pub(super) mod text_recognition;
 pub(super) mod users;
 
 /// Where the files of a model stand, as the API says it. A download that waits for its turn has begun for the admin, who

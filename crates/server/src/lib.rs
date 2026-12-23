@@ -40,6 +40,7 @@ mod storage;
 mod store;
 #[cfg(test)]
 mod testing;
+mod text;
 mod tiles;
 mod uploads;
 mod usage;
@@ -68,16 +69,21 @@ pub use space::Space;
 pub use state::AppState;
 pub use storage::{InvalidSha256, Placed, Problem, Sha256, StageError, StagedFile, Storage};
 pub use store::Store;
+pub use text::{PP_OCR, TextReader};
 
 /// Puts the files of the models found in `source`, a directory that holds them under their published names, in place
-/// for a server without internet: those of smart search, of face recognition or both. Returns what they are for.
-/// Blocks.
+/// for a server without internet: those of smart search, of text recognition, of face recognition or several. Returns
+/// what they are for. Blocks.
 ///
 /// # Errors
 /// When `source` holds none of them, or a model is incomplete or not the published one.
 pub fn import_models(derived: &Derived, source: &Path) -> Result<Vec<&'static str>, ModelFailure> {
     let mut imported = Vec::new();
-    for (purpose, package) in [("smart search", &SIGLIP2.package), ("face recognition", &BUFFALO_L.package)] {
+    for (purpose, package) in [
+        ("smart search", &SIGLIP2.package),
+        ("text recognition", &PP_OCR.package),
+        ("face recognition", &BUFFALO_L.package),
+    ] {
         if package.found_in(source)? {
             package.import(source, &derived.models_dir())?;
             imported.push(purpose);

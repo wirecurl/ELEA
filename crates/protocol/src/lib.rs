@@ -668,6 +668,29 @@ pub struct SmartSearchUpdate {
     pub enabled: bool,
 }
 
+/// Reading the text in photos, as admins see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TextRecognition {
+    pub enabled: bool,
+    pub model: ModelState,
+    /// How many photos the models have read.
+    pub read: u64,
+    /// How many photos there are to read.
+    pub total: u64,
+    /// How many photos have text.
+    pub with_text: u64,
+    /// Why the process that runs the models last failed, until it works again. English, for admins.
+    pub runtime_error: Option<String>,
+}
+
+/// An admin turning text recognition on or off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TextRecognitionUpdate {
+    pub enabled: bool,
+}
+
 /// Finding faces and grouping them into people, as admins see it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -2096,7 +2119,8 @@ pub struct MemoryAssets {
     pub has_more: bool,
 }
 
-/// A search of the assets a user sees by what they show. The filters narrow it like the timeline's.
+/// A search of the assets a user sees by what they show and by the text in them. The filters narrow it like the
+/// timeline's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SearchQuery {
@@ -2132,13 +2156,59 @@ pub struct SearchQuery {
     pub limit: Option<u32>,
 }
 
-/// The assets that match a search, the best match first. A stack shows as its best match.
+/// The assets that match a search, the best match first: those that say every word of it, then those that show it. A
+/// stack shows as its best match.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResults {
     pub assets: Vec<TimelineAsset>,
     /// How many match in all.
     pub total: u32,
+    /// The text for which those among `assets` were found that say what was looked for.
+    #[serde(default)]
+    pub texts: Vec<FoundText>,
+    /// Whether what the photos show was searched, too.
+    #[serde(default)]
+    pub pictures: PictureSearch,
+}
+
+/// Whether a search looked at what the photos show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PictureSearch {
+    #[default]
+    Searched,
+    /// Smart search is turned off.
+    Disabled,
+    /// Its model is not in place yet.
+    NotReady,
+    /// Its model cannot run now.
+    Unavailable,
+}
+
+/// The rows of text in a photo that hold what was looked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundText {
+    pub asset_id: Uuid,
+    /// The first few, as they are read.
+    pub rows: Vec<FoundRow>,
+}
+
+/// A row of text, shortened around what was found in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundRow {
+    /// One after the other they are the row, with its spaces.
+    pub parts: Vec<FoundPart>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundPart {
+    pub text: String,
+    /// Whether it is what was looked for.
+    pub found: bool,
 }
 
 /// A stack's assets as a timeline view shows them.

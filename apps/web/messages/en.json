@@ -1600,6 +1600,7 @@
   "error_invalid_person_name": "A name has 1 to 100 characters.",
   "error_search_not_ready": "Smart search is still being set up. Try again in a few minutes.",
   "error_search_unavailable": "Smart search cannot run right now. Try again later.",
+  "error_text_recognition_disabled": "Reading the text in photos is turned off on this server.",
   "error_invalid_search_text": "Enter up to 300 characters to search for.",
   "error_invalid_date_range": "The first day must not come after the last.",
   "nav_places": "Places",

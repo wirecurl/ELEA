@@ -177,6 +177,7 @@ const messages = new Map<string, () => string>([
   ['search_disabled', m.error_search_disabled],
   ['search_not_ready', m.error_search_not_ready],
   ['search_unavailable', m.error_search_unavailable],
+  ['text_recognition_disabled', m.error_text_recognition_disabled],
   ['invalid_search_text', m.error_invalid_search_text],
   ['invalid_date_range', m.error_invalid_date_range],
   ['import_open', m.error_import_open],

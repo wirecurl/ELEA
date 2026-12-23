@@ -40,8 +40,8 @@ pub struct Config {
     pub nightly_at: Time,
     /// The reverse proxies whose `X-Forwarded-For` names the client; none unless set.
     pub trusted_proxies: TrustedProxies,
-    /// A mirror of the model files of smart search, such as on the local network; without one they come from their
-    /// publisher.
+    /// A mirror of the model files of smart search and text recognition, such as on the local network; without one they
+    /// come from their publishers.
     pub models_url: Option<Url>,
 }
 

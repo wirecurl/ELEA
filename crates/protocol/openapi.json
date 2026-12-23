@@ -2158,6 +2158,224 @@
         ]
       }
     },
+    "/api/admin/text-recognition": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "show_text_recognition",
+        "responses": {
+          "200": {
+            "description": "Whether the text in photos is read, the models and how far it has come",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextRecognition"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "delete_recognised_text",
+        "responses": {
+          "200": {
+            "description": "Text recognition is turned off and what it read is deleted, in every library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextRecognition"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_text_recognition",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TextRecognitionUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Text recognition as changed. Turning it on downloads the models when they are missing; turning it off stops reading photos, searching their text and showing it, and keeps what was read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextRecognition"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/admin/text-recognition/download": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "download_text_models",
+        "responses": {
+          "202": {
+            "description": "The model files are checked, and those missing or damaged downloaded. Files put in place by `elea-server import-models` are taken without a download",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextRecognition"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`text_recognition_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/admin/users": {
       "get": {
         "tags": [
@@ -12013,7 +12231,7 @@
         },
         "responses": {
           "200": {
-            "description": "The assets of the scope that show what the text describes and pass the filters, the best match first",
+            "description": "The assets of the scope that say or show what the text describes and pass the filters, the best match first. While one of the two cannot be searched, those the other finds",
             "content": {
               "application/json": {
                 "schema": {
@@ -12053,7 +12271,7 @@
             }
           },
           "409": {
-            "description": "`search_disabled`, or `search_not_ready` while the model is not in place",
+            "description": "No text was found, and `search_disabled`, or `search_not_ready` while the model is not in place",
             "content": {
               "application/json": {
                 "schema": {
@@ -12063,7 +12281,7 @@
             }
           },
           "503": {
-            "description": "`search_unavailable`: the model cannot run now",
+            "description": "No text was found, and `search_unavailable`: the model cannot run now",
             "content": {
               "application/json": {
                 "schema": {
@@ -18037,6 +18255,59 @@
           }
         }
       },
+      "FoundPart": {
+        "type": "object",
+        "required": [
+          "text",
+          "found"
+        ],
+        "properties": {
+          "found": {
+            "type": "boolean",
+            "description": "Whether it is what was looked for."
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "FoundRow": {
+        "type": "object",
+        "description": "A row of text, shortened around what was found in it.",
+        "required": [
+          "parts"
+        ],
+        "properties": {
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FoundPart"
+            },
+            "description": "One after the other they are the row, with its spaces."
+          }
+        }
+      },
+      "FoundText": {
+        "type": "object",
+        "description": "The rows of text in a photo that hold what was looked for.",
+        "required": [
+          "assetId",
+          "rows"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FoundRow"
+            },
+            "description": "The first few, as they are read."
+          }
+        }
+      },
       "Gone": {
         "type": "object",
         "required": [
@@ -20689,6 +20960,16 @@
         },
         "additionalProperties": false
       },
+      "PictureSearch": {
+        "type": "string",
+        "description": "Whether a search looked at what the photos show.",
+        "enum": [
+          "searched",
+          "disabled",
+          "notReady",
+          "unavailable"
+        ]
+      },
       "Place": {
         "type": "object",
         "description": "The populated place nearest to where an asset was taken, as the server's offline extract of GeoNames names it.",
@@ -21411,7 +21692,7 @@
       },
       "SearchQuery": {
         "type": "object",
-        "description": "A search of the assets a user sees by what they show. The filters narrow it like the timeline's.",
+        "description": "A search of the assets a user sees by what they show and by the text in them. The filters narrow it like the\ntimeline's.",
         "required": [
           "text",
           "scope"
@@ -21499,7 +21780,7 @@
       },
       "SearchResults": {
         "type": "object",
-        "description": "The assets that match a search, the best match first. A stack shows as its best match.",
+        "description": "The assets that match a search, the best match first: those that say every word of it, then those that show it. A\nstack shows as its best match.",
         "required": [
           "assets",
           "total"
@@ -21510,6 +21791,17 @@
             "items": {
               "$ref": "#/components/schemas/TimelineAsset"
             }
+          },
+          "pictures": {
+            "$ref": "#/components/schemas/PictureSearch",
+            "description": "Whether what the photos show was searched, too."
+          },
+          "texts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FoundText"
+            },
+            "description": "The text for which those among `assets` were found that say what was looked for."
           },
           "total": {
             "type": "integer",
@@ -22453,6 +22745,63 @@
             ]
           }
         }
+      },
+      "TextRecognition": {
+        "type": "object",
+        "description": "Reading the text in photos, as admins see it.",
+        "required": [
+          "enabled",
+          "model",
+          "read",
+          "total",
+          "withText"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "model": {
+            "$ref": "#/components/schemas/ModelState"
+          },
+          "read": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many photos the models have read.",
+            "minimum": 0
+          },
+          "runtimeError": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the process that runs the models last failed, until it works again. English, for admins."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many photos there are to read.",
+            "minimum": 0
+          },
+          "withText": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many photos have text.",
+            "minimum": 0
+          }
+        }
+      },
+      "TextRecognitionUpdate": {
+        "type": "object",
+        "description": "An admin turning text recognition on or off.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "TimelineAsset": {
         "type": "object",

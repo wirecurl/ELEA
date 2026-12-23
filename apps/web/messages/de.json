@@ -1609,6 +1609,7 @@
   "error_invalid_person_name": "Ein Name hat 1 bis 100 Zeichen.",
   "error_search_not_ready": "Die intelligente Suche wird noch eingerichtet. Versuch es in ein paar Minuten noch einmal.",
   "error_search_unavailable": "Die intelligente Suche kann gerade nicht laufen. Versuch es später noch einmal.",
+  "error_text_recognition_disabled": "Das Lesen von Text in Fotos ist auf diesem Server ausgeschaltet.",
   "error_invalid_search_text": "Gib bis zu 300 Zeichen ein, nach denen gesucht werden soll.",
   "error_invalid_date_range": "Der erste Tag darf nicht nach dem letzten liegen.",
   "nav_places": "Orte",

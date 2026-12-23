@@ -104,9 +104,10 @@ pub fn touch(conn: &Connection, library: Uuid) -> rusqlite::Result<()> {
 }
 
 /// `user` leaves the shared library, which keeps other members, with copies in their personal library of its visible
-/// assets that are not in the trash: all of them, or those they contributed, and of the people they show. Their own
-/// keys, what they added to albums and the people their smart albums name follow the copies; the other keys and album
-/// entries, their contribution rules and their notices about the library are removed. Returns the copies.
+/// assets that are not in the trash: all of them, or those they contributed, of what is written in them and of the people
+/// they show. Their own keys, what they added to albums and the people their smart albums name follow the copies; the
+/// other keys and album entries, their contribution rules and their notices about the library are removed. Returns the
+/// copies.
 pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now: i64) -> rusqlite::Result<Vec<Uuid>> {
     let personal = personal(conn, user)?;
     let mut statement = conn.prepare(
@@ -135,6 +136,7 @@ pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now:
         super::stacks::restack_burst(conn, personal, &burst, now)?;
     }
     let people = super::people::copy_into(conn, &pairs, personal, now)?;
+    super::texts::copy(conn, &pairs)?;
     super::album_rules::follow_people(conn, user, &people)?;
     conn.execute(
         &format!(

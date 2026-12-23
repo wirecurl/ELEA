@@ -395,22 +395,62 @@ pub fn showing(conn: &Connection, filter: &Filter) -> rusqlite::Result<Option<Ha
     statement.query_map(named_params! { ":people": people }, |row| uuid(row, 0))?.collect::<Result<_, _>>().map(Some)
 }
 
-/// Which of `assets` the timeline would take in with `filter` if they were not in a stack, of `kind` and placed from
-/// and before the given times, in no particular order.
+/// Of which kind assets are and from and before which times they are placed; `None` for all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Bounds {
+    pub kind: Option<MediaKind>,
+    pub from: Option<i64>,
+    pub before: Option<i64>,
+}
+
+/// Which of `assets` the timeline would take in with `filter` if they were not in a stack, the newest first.
 pub fn matching(
     conn: &Connection,
     libraries: Libraries,
     filter: &Filter,
-    kind: Option<MediaKind>,
-    placed: (Option<i64>, Option<i64>),
+    bounds: Bounds,
     assets: &[Uuid],
 ) -> rusqlite::Result<Vec<TimelineAsset>> {
-    let ids = json(assets)?;
+    let limit = i64::try_from(assets.len()).unwrap_or(i64::MAX);
+    let source = Source { sql: "assets a JOIN json_each(:given) j ON j.value = a.id", given: json(assets)?, limit };
+    narrowed(conn, libraries, filter, bounds, &source)
+}
+
+/// The newest `limit` assets whose text meets the full-text query `expression`, as [`matching`] takes them in.
+pub fn saying(
+    conn: &Connection,
+    libraries: Libraries,
+    filter: &Filter,
+    bounds: Bounds,
+    expression: String,
+    limit: i64,
+) -> rusqlite::Result<Vec<TimelineAsset>> {
+    // CROSS JOIN keeps SQLite to this order: the words, then the photos that say them.
+    let sql = "photo_words w CROSS JOIN photo_texts t ON t.id = w.rowid AND w.photo_words MATCH :given \
+               CROSS JOIN assets a ON a.id = t.asset_id";
+    narrowed(conn, libraries, filter, bounds, &Source { sql, given: expression, limit })
+}
+
+/// Where assets `a` come from, with the value of `:given` in it, and how many of them are wanted.
+struct Source {
+    sql: &'static str,
+    given: String,
+    limit: i64,
+}
+
+fn narrowed(
+    conn: &Connection,
+    libraries: Libraries,
+    filter: &Filter,
+    bounds: Bounds,
+    source: &Source,
+) -> rusqlite::Result<Vec<TimelineAsset>> {
     let sql = format!(
-        "SELECT {columns} FROM assets a JOIN json_each(:ids) j ON j.value = a.id WHERE {eligible} \
+        "SELECT {columns} FROM {source} WHERE {eligible} \
          AND (:kind IS NULL OR a.kind = :kind) AND (:from IS NULL OR {PLACED} >= :from) \
-         AND (:before IS NULL OR {PLACED} < :before)",
+         AND (:before IS NULL OR {PLACED} < :before) ORDER BY {PLACED} DESC, a.id DESC LIMIT :limit",
         columns = columns(filter),
+        source = source.sql,
         eligible = eligible("a", filter),
     );
     let mut statement = conn.prepare(&sql)?;
@@ -421,13 +461,14 @@ pub fn matching(
                 ":shared": libraries.shared(),
                 ":place": filter.place,
                 ":people": filter.people()?,
-                ":ids": ids,
-                ":kind": kind.map(|kind| match kind {
+                ":given": source.given,
+                ":kind": bounds.kind.map(|kind| match kind {
                     MediaKind::Image => "image",
                     MediaKind::Video => "video",
                 }),
-                ":from": placed.0,
-                ":before": placed.1,
+                ":from": bounds.from,
+                ":before": bounds.before,
+                ":limit": source.limit,
             },
             timeline_asset,
         )?

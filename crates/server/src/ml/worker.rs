@@ -12,7 +12,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use elea_ml_protocol::{Call, Face, Outcome, PREFIX, Request, Response};
+use elea_ml_protocol::{Call, Face, Outcome, PREFIX, Request, Response, TextLine};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
 use tokio::sync::{Notify, oneshot};
@@ -110,6 +110,15 @@ impl Worker {
     pub(crate) async fn find_faces(&self, call: Call, timeout: Duration) -> Result<Vec<Face>, Failure> {
         self.answer(call, timeout, |outcome| match outcome {
             Outcome::Faces { faces } => Some(faces),
+            _ => None,
+        })
+        .await
+    }
+
+    /// Runs `call` and returns the lines of text, failing after `timeout`.
+    pub(crate) async fn read_text(&self, call: Call, timeout: Duration) -> Result<Vec<TextLine>, Failure> {
+        self.answer(call, timeout, |outcome| match outcome {
+            Outcome::Text { lines } => Some(lines),
             _ => None,
         })
         .await

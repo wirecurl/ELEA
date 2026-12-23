@@ -324,6 +324,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/text-recognition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_text_recognition"];
+        put?: never;
+        post?: never;
+        delete: operations["delete_recognised_text"];
+        options?: never;
+        head?: never;
+        patch: operations["update_text_recognition"];
+        trace?: never;
+    };
+    "/api/admin/text-recognition/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["download_text_models"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users": {
         parameters: {
             query?: never;
@@ -3831,6 +3863,23 @@ export interface components {
                 [key: string]: components["schemas"]["Adjustments"];
             };
         };
+        FoundPart: {
+            /** @description Whether it is what was looked for. */
+            found: boolean;
+            text: string;
+        };
+        /** @description A row of text, shortened around what was found in it. */
+        FoundRow: {
+            /** @description One after the other they are the row, with its spaces. */
+            parts: components["schemas"]["FoundPart"][];
+        };
+        /** @description The rows of text in a photo that hold what was looked for. */
+        FoundText: {
+            /** Format: uuid */
+            assetId: string;
+            /** @description The first few, as they are read. */
+            rows: components["schemas"]["FoundRow"][];
+        };
         Gone: {
             /** Format: uuid */
             id: string;
@@ -4918,6 +4967,11 @@ export interface components {
              */
             strength: number;
         };
+        /**
+         * @description Whether a search looked at what the photos show.
+         * @enum {string}
+         */
+        PictureSearch: "searched" | "disabled" | "notReady" | "unavailable";
         /** @description The populated place nearest to where an asset was taken, as the server's offline extract of GeoNames names it. */
         Place: {
             /** @description The city, town or village. */
@@ -5153,7 +5207,10 @@ export interface components {
              */
             year: number;
         };
-        /** @description A search of the assets a user sees by what they show. The filters narrow it like the timeline's. */
+        /**
+         * @description A search of the assets a user sees by what they show and by the text in them. The filters narrow it like the
+         *     timeline's.
+         */
         SearchQuery: {
             /** @description The archive instead of the library. */
             archived?: boolean;
@@ -5191,9 +5248,16 @@ export interface components {
              */
             to?: string | null;
         };
-        /** @description The assets that match a search, the best match first. A stack shows as its best match. */
+        /**
+         * @description The assets that match a search, the best match first: those that say every word of it, then those that show it. A
+         *     stack shows as its best match.
+         */
         SearchResults: {
             assets: components["schemas"]["TimelineAsset"][];
+            /** @description Whether what the photos show was searched, too. */
+            pictures?: components["schemas"]["PictureSearch"];
+            /** @description The text for which those among `assets` were found that say what was looked for. */
+            texts?: components["schemas"]["FoundText"][];
             /**
              * Format: int32
              * @description How many match in all.
@@ -5593,6 +5657,32 @@ export interface components {
             /** Format: uuid */
             libraryId: string;
             name?: string | null;
+        };
+        /** @description Reading the text in photos, as admins see it. */
+        TextRecognition: {
+            enabled: boolean;
+            model: components["schemas"]["ModelState"];
+            /**
+             * Format: int64
+             * @description How many photos the models have read.
+             */
+            read: number;
+            /** @description Why the process that runs the models last failed, until it works again. English, for admins. */
+            runtimeError?: string | null;
+            /**
+             * Format: int64
+             * @description How many photos there are to read.
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description How many photos have text.
+             */
+            withText: number;
+        };
+        /** @description An admin turning text recognition on or off. */
+        TextRecognitionUpdate: {
+            enabled: boolean;
         };
         /** @description An asset as the timeline shows it. */
         TimelineAsset: {
@@ -5995,6 +6085,9 @@ export type FaceSelection = components['schemas']['FaceSelection'];
 export type FacesOfPerson = components['schemas']['FacesOfPerson'];
 export type FavouriteChange = components['schemas']['FavouriteChange'];
 export type FittedStyles = components['schemas']['FittedStyles'];
+export type FoundPart = components['schemas']['FoundPart'];
+export type FoundRow = components['schemas']['FoundRow'];
+export type FoundText = components['schemas']['FoundText'];
 export type Gone = components['schemas']['Gone'];
 export type Grading = components['schemas']['Grading'];
 export type Health = components['schemas']['Health'];
@@ -6099,6 +6192,7 @@ export type PhotoEditChange = components['schemas']['PhotoEditChange'];
 export type PhotoEditUndo = components['schemas']['PhotoEditUndo'];
 export type PhotoTurn = components['schemas']['PhotoTurn'];
 export type PhotosAdjustment = components['schemas']['PhotosAdjustment'];
+export type PictureSearch = components['schemas']['PictureSearch'];
 export type Place = components['schemas']['Place'];
 export type PlaceSummary = components['schemas']['PlaceSummary'];
 export type Preset = components['schemas']['Preset'];
@@ -6158,6 +6252,8 @@ export type SyncAlbum = components['schemas']['SyncAlbum'];
 export type SyncFace = components['schemas']['SyncFace'];
 export type SyncPage = components['schemas']['SyncPage'];
 export type SyncPerson = components['schemas']['SyncPerson'];
+export type TextRecognition = components['schemas']['TextRecognition'];
+export type TextRecognitionUpdate = components['schemas']['TextRecognitionUpdate'];
 export type TimelineAsset = components['schemas']['TimelineAsset'];
 export type TimelineBucket = components['schemas']['TimelineBucket'];
 export type TimelineOrder = components['schemas']['TimelineOrder'];
@@ -7841,6 +7937,180 @@ export interface operations {
             };
             /** @description `forbidden` */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_text_recognition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the text in photos is read, the models and how far it has come */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TextRecognition"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_recognised_text: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Text recognition is turned off and what it read is deleted, in every library */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TextRecognition"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_text_recognition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TextRecognitionUpdate"];
+            };
+        };
+        responses: {
+            /** @description Text recognition as changed. Turning it on downloads the models when they are missing; turning it off stops reading photos, searching their text and showing it, and keeps what was read */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TextRecognition"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    download_text_models: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The model files are checked, and those missing or damaged downloaded. Files put in place by `elea-server import-models` are taken without a download */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TextRecognition"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `text_recognition_disabled` */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15194,7 +15464,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The assets of the scope that show what the text describes and pass the filters, the best match first */
+            /** @description The assets of the scope that say or show what the text describes and pass the filters, the best match first. While one of the two cannot be searched, those the other finds */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15230,7 +15500,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `search_disabled`, or `search_not_ready` while the model is not in place */
+            /** @description No text was found, and `search_disabled`, or `search_not_ready` while the model is not in place */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15239,7 +15509,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `search_unavailable`: the model cannot run now */
+            /** @description No text was found, and `search_unavailable`: the model cannot run now */
             503: {
                 headers: {
                     [name: string]: unknown;

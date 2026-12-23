@@ -438,6 +438,7 @@ mod tests {
     use crate::search::{SIGLIP2, TINY};
     use crate::storage::Sha256;
     use crate::testing::test_model;
+    use crate::text::PP_OCR;
 
     const NAMES: [&str; 3] = ["visual.onnx", "textual.onnx", "tokenizer.json"];
 
@@ -448,7 +449,7 @@ mod tests {
     #[test]
     fn every_file_has_an_address_at_its_publisher_and_on_a_mirror() {
         let mirror: Url = "http://mirror.lan/elea/".parse().expect("a URL");
-        for package in [&SIGLIP2.package, &BUFFALO_L.package] {
+        for package in [&SIGLIP2.package, &BUFFALO_L.package, &PP_OCR.package] {
             let published = ModelFiles::new(package, "models".into(), None);
             let mirrored = ModelFiles::new(package, "models".into(), Some(mirror.clone()));
             for spec in package.published() {
