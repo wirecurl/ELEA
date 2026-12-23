@@ -8,13 +8,13 @@
 use std::path::Path;
 
 use elea_ml_protocol::{Face, MAX_FACES, Outcome};
+use image::RgbImage;
 use image::imageops::FilterType;
-use image::{Rgb, RgbImage};
 use ort::session::Session;
 use ort::value::Tensor;
 
 use crate::models::{Failed, PhotoModel, normalised, runtime};
-use crate::photo;
+use crate::photo::{self, Point, cells, pixels, sampled};
 
 /// The longest side the detector sees the photo at. It finds most faces, also those that fill the photo.
 const FIRST_PASS: u32 = 640;
@@ -131,17 +131,6 @@ impl PhotoModel for FaceModels {
     }
 }
 
-/// Side lengths and coordinates of photos are far below 2^24, where `f32` stops counting.
-#[expect(clippy::cast_precision_loss)]
-fn pixels(value: u32) -> f32 {
-    value as f32
-}
-
-#[expect(clippy::cast_precision_loss)]
-fn cells(value: usize) -> f32 {
-    value as f32
-}
-
 /// The photo as the detector takes it: scaled down to fit, in the top left corner, the rest black.
 struct Input {
     /// Width and height.
@@ -178,12 +167,6 @@ impl Input {
         }
         Self { size: (width, height), scale, values }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Point {
-    x: f32,
-    y: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -341,33 +324,10 @@ fn aligned(photo: &RgbImage, landmarks: &[Point; 5]) -> Vec<f32> {
     values
 }
 
-/// The colour between the four pixels around `point`; black outside the photo.
-fn sampled(photo: &RgbImage, point: Point) -> [f32; 3] {
-    let (left, top) = (point.x.floor(), point.y.floor());
-    let (right_share, bottom_share) = (point.x - left, point.y - top);
-    let mut colour = [0.0; 3];
-    for (x, y, share) in [
-        (left, top, (1.0 - right_share) * (1.0 - bottom_share)),
-        (left + 1.0, top, right_share * (1.0 - bottom_share)),
-        (left, top + 1.0, (1.0 - right_share) * bottom_share),
-        (left + 1.0, top + 1.0, right_share * bottom_share),
-    ] {
-        if x < 0.0 || y < 0.0 {
-            continue;
-        }
-        // Not negative, and beyond the photo there is no pixel.
-        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        if let Some(Rgb(pixel)) = photo.get_pixel_checked(x as u32, y as u32) {
-            for (sum, &value) in colour.iter_mut().zip(pixel) {
-                *sum += share * f32::from(value);
-            }
-        }
-    }
-    colour
-}
-
 #[cfg(test)]
 mod tests {
+    use image::Rgb;
+
     use super::*;
 
     fn close(a: f32, b: f32) -> bool {
