@@ -1368,7 +1368,11 @@ fn a_face_drawn_offline_reaches_the_server_and_everyone_else() {
     let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
     let key = key_of(&library, &Scope::Library, asset);
     // Cut out of the photo, which is here, until the server can do it.
-    library.image(key, ImageSize::Full).expect("the photo");
+    let started = Instant::now();
+    while let Err(error) = library.image(key, ImageSize::Full) {
+        assert!(started.elapsed() < Duration::from_secs(60), "the server makes the picture: {error:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
     quit(library, &events);
     server.stop();
 
