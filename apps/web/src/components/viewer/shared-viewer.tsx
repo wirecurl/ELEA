@@ -1,18 +1,22 @@
 import { cn } from 'cn'
-import { DownloadIcon } from 'lucide-react'
+import { DownloadIcon, PlayIcon } from 'lucide-react'
 
 import { useMediaUrls } from '@/components/media-urls'
+import { useSlideshow } from '@/components/slideshow/use-slideshow'
+import type { TileOpen } from '@/components/timeline/tile'
 import { buttonVariants } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { PublicAsset } from '@/lib/api/schema.gen'
 import { formatWallClock } from '@/lib/format'
+import { isShortcut } from '@/lib/shortcuts'
+import { SLIDESHOW_KEY } from '@/lib/slideshow'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import { m } from '@/paraglide/messages'
 
 import { LiveBadge, Media } from './media'
 import { Stage } from './stage'
 import { type Neighbour, ViewerSurface } from './surface'
-import { GLASS, TOOLBAR_BUTTON } from './toolbar-button'
+import { GLASS, TOOLBAR_BUTTON, ToolbarButton } from './toolbar-button'
 import { useLivePhoto } from './use-live-photo'
 
 /**
@@ -21,6 +25,7 @@ import { useLivePhoto } from './use-live-photo'
  */
 export function SharedViewer({
   assetId,
+  place,
   asset,
   previous,
   next,
@@ -30,6 +35,8 @@ export function SharedViewer({
   onClose,
 }: {
   assetId: string
+  /** The place the viewer steps through, as a slideshow does from the asset on. */
+  place: TileOpen
   /** Absent while the album loads, and once the asset has left it. */
   asset: PublicAsset | undefined
   previous?: Neighbour
@@ -43,6 +50,12 @@ export function SharedViewer({
 }) {
   const urls = useMediaUrls()
   const live = useLivePhoto(assetId, asset?.livePhoto ?? false)
+
+  const slideshow = useSlideshow(place, onShow)
+  const play = () => {
+    live?.stop()
+    slideshow.start({ from: assetId })
+  }
 
   const kind = asset?.kind === 'video' ? m.tile_video() : m.tile_photo()
   const label = asset?.capturedLocal ? m.viewer_title_dated({ kind, date: formatWallClock(asset.capturedLocal) }) : kind
@@ -61,6 +74,11 @@ export function SharedViewer({
       next={next}
       onShow={onShow}
       onClose={onClose}
+      onKey={(event) => {
+        if (!isShortcut(event, SLIDESHOW_KEY)) return false
+        play()
+        return true
+      }}
       badges={
         (live || asset?.capturedLocal || addedBy) && (
           <>
@@ -81,24 +99,29 @@ export function SharedViewer({
         )
       }
       actions={
-        download !== undefined &&
-        asset && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <a
-                  href={download}
-                  download
-                  aria-label={m.viewer_download()}
-                  className={cn(buttonVariants({ variant: 'ghost', size: 'icon-lg' }), TOOLBAR_BUTTON, GLASS)}
-                />
-              }
-            >
-              <DownloadIcon />
-            </TooltipTrigger>
-            <TooltipContent>{m.viewer_download()}</TooltipContent>
-          </Tooltip>
-        )
+        <div className="flex gap-2">
+          <ToolbarButton label={m.slideshow()} shortcut={SLIDESHOW_KEY} onClick={play} className={GLASS}>
+            <PlayIcon />
+          </ToolbarButton>
+          {download !== undefined && asset && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <a
+                    href={download}
+                    download
+                    aria-label={m.viewer_download()}
+                    className={cn(buttonVariants({ variant: 'ghost', size: 'icon-lg' }), TOOLBAR_BUTTON, GLASS)}
+                  />
+                }
+              >
+                <DownloadIcon />
+              </TooltipTrigger>
+              <TooltipContent>{m.viewer_download()}</TooltipContent>
+            </Tooltip>
+          )}
+          {slideshow.dialog}
+        </div>
       }
     >
       <Media

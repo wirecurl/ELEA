@@ -24,6 +24,7 @@ import { useTileDrag } from '@/components/grid/use-tile-drag'
 import { usePersonPhotos } from '@/components/people/use-person-photos'
 import { AssetMenu } from '@/components/selection/asset-menu'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
+import { GridSlideshow } from '@/components/slideshow/grid-slideshow'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 
@@ -385,13 +386,14 @@ export function TimelineGrid({
     })
   const selected = actionAssets(picked)
 
-  const { view, scope, place, person } = of
+  const { view, scope, place: atPlace, person } = of
   const hrefOf = useMemo(() => {
     const placeholder = '__asset__'
-    const { href } = router.buildLocation(timelineAssetLink({ view, scope, place, person }, placeholder))
+    const { href } = router.buildLocation(timelineAssetLink({ view, scope, place: atPlace, person }, placeholder))
     return (id: string) => href.replace(placeholder, encodeURIComponent(id))
-  }, [router, view, scope, place, person])
-  const open = (id: string) => void navigate(tileLink({ timeline: of }, id))
+  }, [router, view, scope, atPlace, person])
+  const place = { timeline: of }
+  const open = (id: string) => void navigate(tileLink(place, id))
   const corrections = usePersonPhotos(of)
   useShortcutsOf(timelineShortcuts)
 
@@ -673,6 +675,7 @@ export function TimelineGrid({
           target={target}
           assets={actionAssets(target.ids)}
           stacks={of}
+          place={place}
           onOpen={() => open(target.id)}
           onClear={clearSelection}
           here={corrections.entries(actionAssets(target.ids), () => {
@@ -715,6 +718,7 @@ export function TimelineGrid({
           <GridSelectionBar
             assets={selected}
             stacks={of}
+            place={place}
             onClear={clearSelection}
             here={corrections.entries(selected, clearSelection)}
           />
@@ -757,6 +761,7 @@ export function TimelineGrid({
           createPortal(<ZoomControls level={level} levels={levels} onZoom={(step) => zoomBy(step)} />, slots.actions)}
       </div>
       {corrections.dialogs}
+      <GridSlideshow of={place} grid={containerRef} enabled={selection.ids.size === 0} />
     </TileContextMenu>
   )
 }

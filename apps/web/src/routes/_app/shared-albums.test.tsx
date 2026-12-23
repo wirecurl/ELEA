@@ -100,6 +100,7 @@ describe('shared albums', () => {
     expect(screen.queryByRole('button', { name: m.album_share() })).toBeNull()
     await user.click(screen.getByRole('button', { name: m.album_actions() }))
     expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).toEqual([
+      m.slideshow(),
       m.album_members_show(),
       m.menu_album_leave(),
     ])
@@ -174,6 +175,7 @@ describe('shared albums', () => {
     const entries = await screen.findAllByRole('menuitem')
     expect(entries.map((entry) => entry.textContent)).toEqual([
       m.menu_open(),
+      `${m.slideshow()}S`,
       m.album_remove(),
       m.viewer_download_menu(),
     ])

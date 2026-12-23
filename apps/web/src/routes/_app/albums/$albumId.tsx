@@ -28,6 +28,8 @@ import { AssetMenu } from '@/components/selection/asset-menu'
 import { EntryButton } from '@/components/selection/entry-buttons'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
 import { SelectionBar } from '@/components/selection/selection-bar'
+import { slideshowEntry } from '@/components/selection/use-asset-entries'
+import { useSlideshow } from '@/components/slideshow/use-slideshow'
 import { RevealContext, type RevealRequest } from '@/components/timeline/reveal'
 import { tileLink } from '@/components/timeline/tile-link'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -43,7 +45,7 @@ import type { Album, AlbumItem, AssetSummary } from '@/lib/api/schema.gen'
 import { itemTileOf } from '@/lib/assets'
 import { useAlbumUndo } from '@/lib/commands/use-album-undo'
 import { useBatchedCommand } from '@/lib/commands/use-batched-command'
-import type { ActionEntry } from '@/lib/entries'
+import { type ActionEntry, runShortcut } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
@@ -233,75 +235,90 @@ function AlbumGrid({
     run: () => void remove(ids, onRemoved),
   })
   const open = { albumId: album.id }
+  const slideshow = useSlideshow(open)
+  const play = (ids: readonly string[]) =>
+    slideshowEntry(() => slideshow.start(ids.length > 1 ? { only: ids } : { from: ids[0] }))
   const removalBlock = (picked: readonly AlbumItem[]) =>
     picked.every((item) => item.canRemove) ? undefined : m.error_album_entry_forbidden()
 
   return (
-    <AssetGrid
-      assets={tiles}
-      open={open}
-      hasMore={hasMore}
-      onMore={more}
-      reveal={reveal}
-      selectionBar={
-        items.some((item) => item.canRemove || item.asset.source === 'library')
-          ? (ids, clear) => {
-              const picked = itemsOf(ids)
-              const own = summariesOf(picked)
-              const removals = album.smart ? [] : [{ ...removalOf(ids, clear), blocked: removalBlock(picked) }]
-              // What is not in the user's library can only be taken out of the album.
-              return own.length < picked.length ? (
-                <SelectionBar count={picked.length} onClear={clear}>
-                  {removals.map((removal) => (
-                    <EntryButton key={removal.key} entry={removal} />
-                  ))}
-                </SelectionBar>
-              ) : (
-                <GridSelectionBar assets={own} onClear={clear} here={removals} />
-              )
-            }
-          : undefined
-      }
-      draggable={(id) => byId.get(id)?.asset.source === 'library'}
-      menu={(target, clear) => {
-        const picked = itemsOf(target.ids)
-        const own = summariesOf(picked)
-        const [only] = picked
-        const onOpen = () => void navigate(tileLink(open, target.id))
-        const removals =
-          !album.smart && removalBlock(picked) === undefined
-            ? [
-                removalOf(target.ids, () => {
-                  if (target.selection) clear()
-                }),
-              ]
-            : []
-        if (own.length === picked.length)
-          return <AssetMenu target={target} assets={own} onOpen={onOpen} onClear={clear} here={removals} />
-        const downloads =
-          picked.length === 1 && only?.asset.source === 'album' && only.asset.canDownload
-            ? [
-                {
-                  key: 'download',
-                  label: m.viewer_download_menu(),
-                  icon: DownloadIcon,
-                  href: albumOriginalUrl(album.id, target.id),
-                },
-              ]
-            : []
-        return (
-          <ContextMenuContent className={MENU_WIDTH}>
-            <MenuEntries
-              kind="context"
-              groups={[
-                [{ key: 'open', label: m.menu_open(), icon: MaximizeIcon, run: onOpen }],
-                [...removals, ...downloads],
-              ]}
-            />
-          </ContextMenuContent>
-        )
-      }}
-    />
+    <>
+      {slideshow.dialog}
+      <AssetGrid
+        assets={tiles}
+        open={open}
+        hasMore={hasMore}
+        onMore={more}
+        reveal={reveal}
+        selectionBar={
+          items.some((item) => item.canRemove || item.asset.source === 'library')
+            ? (ids, clear) => {
+                const picked = itemsOf(ids)
+                const own = summariesOf(picked)
+                const removals = album.smart ? [] : [{ ...removalOf(ids, clear), blocked: removalBlock(picked) }]
+                // What is not in the user's library can only be taken out of the album.
+                return own.length < picked.length ? (
+                  <SelectionBar
+                    count={picked.length}
+                    onClear={clear}
+                    onKey={(event) => {
+                      if (runShortcut([[play(ids)]], event)) event.preventDefault()
+                    }}
+                  >
+                    <EntryButton entry={play(ids)} />
+                    {removals.map((removal) => (
+                      <EntryButton key={removal.key} entry={removal} />
+                    ))}
+                  </SelectionBar>
+                ) : (
+                  <GridSelectionBar assets={own} place={open} onClear={clear} here={removals} />
+                )
+              }
+            : undefined
+        }
+        draggable={(id) => byId.get(id)?.asset.source === 'library'}
+        menu={(target, clear) => {
+          const picked = itemsOf(target.ids)
+          const own = summariesOf(picked)
+          const [only] = picked
+          const onOpen = () => void navigate(tileLink(open, target.id))
+          const removals =
+            !album.smart && removalBlock(picked) === undefined
+              ? [
+                  removalOf(target.ids, () => {
+                    if (target.selection) clear()
+                  }),
+                ]
+              : []
+          if (own.length === picked.length)
+            return (
+              <AssetMenu target={target} assets={own} place={open} onOpen={onOpen} onClear={clear} here={removals} />
+            )
+          const downloads =
+            picked.length === 1 && only?.asset.source === 'album' && only.asset.canDownload
+              ? [
+                  {
+                    key: 'download',
+                    label: m.viewer_download_menu(),
+                    icon: DownloadIcon,
+                    href: albumOriginalUrl(album.id, target.id),
+                  },
+                ]
+              : []
+          return (
+            <ContextMenuContent className={MENU_WIDTH}>
+              <MenuEntries
+                kind="context"
+                groups={[
+                  [{ key: 'open', label: m.menu_open(), icon: MaximizeIcon, run: onOpen }, play(target.ids)],
+                  [...removals, ...downloads],
+                ]}
+              />
+            </ContextMenuContent>
+          )
+        }}
+      />
+    </>
   )
 }
 

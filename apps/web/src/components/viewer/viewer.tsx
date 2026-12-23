@@ -55,6 +55,7 @@ export function Viewer({ of, assetId }: { of: TimelineOf; assetId: string }) {
     <ViewerFrame
       assetId={assetId}
       gridId={gridId}
+      place={{ timeline: of }}
       current={around.current?.id === assetId ? around.current : undefined}
       stack={stackId === undefined ? undefined : { timeline: of, id: stackId }}
       previous={around.previous}

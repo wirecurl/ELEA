@@ -194,6 +194,7 @@ describe('a smart album', () => {
     const { user } = renderApp(`/albums/${album.id}`)
     await user.click(await screen.findByRole('button', { name: m.album_actions() }))
     expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).toEqual([
+      m.slideshow(),
       m.menu_album_rename(),
       m.menu_album_criteria(),
       m.menu_album_members(),

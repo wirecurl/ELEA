@@ -800,6 +800,20 @@ the personal or the shared library and, if they like, to which albums, also a ne
 - **The info** goes from what people look for to what they rarely need: caption, people, when, where, then camera and
   size in two lines, the edit, the library and the files, folded up when there are many. No fact is told twice.
 
+### Slideshow
+
+The web app shows the photos and videos of a timeline, an album, a person, a memory, a search or an album link one after
+the other on the whole screen, in the order of that place. S starts it from the photo in the viewer or in focus, or else
+from the first one in view; of several picked ones it shows only those. It is in the menus as well.
+
+- A photo stays for 5 seconds unless another time is chosen, which the browser remembers. The next one fades in once it
+  is decoded, or simply appears with reduced motion. After the last it starts over where it began.
+- A video plays to its end with its sound, or without where the browser asks for a click first. A Live Photo moves once.
+  A video that is not ready yet shows its still like a photo. Edited photos show edited.
+- What cannot be loaded is passed over; after three in a row it stops and says so.
+- It keeps the screen on while it plays and waits while its tab is hidden. When it ends, the viewer or the grid is at the
+  photo shown last.
+
 ### Names on a photo
 
 The viewers of the web app and the desktop app show who is who on the photo itself. A photo opens without any of it: the

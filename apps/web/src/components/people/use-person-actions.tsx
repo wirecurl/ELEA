@@ -1,6 +1,7 @@
-import { EyeIcon, EyeOffIcon, ImageIcon, MergeIcon, PencilIcon, UserXIcon } from 'lucide-react'
+import { EyeIcon, EyeOffIcon, ImageIcon, MergeIcon, PencilIcon, PlayIcon, UserXIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 
+import { useSlideshow } from '@/components/slideshow/use-slideshow'
 import type { PersonSummary } from '@/lib/api/schema.gen'
 import { usePeopleEdit } from '@/lib/commands/use-people-edit'
 import type { ActionEntry } from '@/lib/entries'
@@ -23,6 +24,7 @@ export function usePersonActions(
     open: false,
     kind: 'name',
   })
+  const slideshow = useSlideshow({ timeline: { view: 'library', scope: 'all', person: person.id } })
   const ask = (kind: 'name' | 'merge' | 'cover') => setDialog({ open: true, kind })
   const onOpenChange = (open: boolean) => setDialog((current) => ({ ...current, open }))
   const { id: personId, name = null, hidden } = person
@@ -41,6 +43,7 @@ export function usePersonActions(
   }
 
   const entries: ActionEntry[] = [
+    { key: 'slideshow', label: m.slideshow(), icon: PlayIcon, run: () => slideshow.start() },
     {
       key: 'name',
       label: name === null ? m.person_add_name() : m.person_rename(),
@@ -77,6 +80,7 @@ export function usePersonActions(
     rename: () => ask('name'),
     dialogs: (
       <>
+        {slideshow.dialog}
         <PersonDialog
           open={dialog.open && dialog.kind === 'name'}
           onOpenChange={onOpenChange}

@@ -1,6 +1,7 @@
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
+import { GridSlideshow } from '@/components/slideshow/grid-slideshow'
 import type { RevealRequest } from '@/components/timeline/reveal'
 import { Tile, type TileOpen } from '@/components/timeline/tile'
 import { useSelection } from '@/hooks/use-selection'
@@ -98,6 +99,7 @@ export function AssetGrid<A extends GridAsset>({
       onDragStart={draggable ? drag.onDragStart : undefined}
     >
       {selectionBar && picked.length > 0 && selectionBar(picked, clear)}
+      {open && <GridSlideshow of={open} grid={containerRef} enabled={picked.length === 0} />}
       {virtualItems.map((virtualItem) => {
         const item = grid.items[virtualItem.index]
         if (!item) return null

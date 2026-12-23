@@ -29,6 +29,7 @@ function LinkAssetViewer() {
   return (
     <SharedViewer
       assetId={assetId}
+      place={{ linkToken: token }}
       asset={list[index]}
       previous={index > 0 ? list[index - 1] : undefined}
       next={index >= 0 ? list[index + 1] : undefined}

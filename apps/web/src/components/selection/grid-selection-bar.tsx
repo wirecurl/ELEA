@@ -1,5 +1,7 @@
 import { useState } from 'react'
 
+import { useSlideshow } from '@/components/slideshow/use-slideshow'
+import type { TileOpen } from '@/components/timeline/tile'
 import { type ActionEntry, runShortcut } from '@/lib/entries'
 import type { TimelineOf } from '@/lib/timeline/views'
 
@@ -15,22 +17,28 @@ import { useAssetEntries } from './use-asset-entries'
 export function GridSelectionBar({
   assets,
   stacks,
+  place,
   onClear,
   here = [],
 }: {
   assets: readonly ActionAsset[]
   /** The timeline whose stacks the assets stand for. */
   stacks?: TimelineOf
+  /** Where the grid's tiles open, whose photos and videos a slideshow goes through. */
+  place: TileOpen
   onClear: () => void
   /** What only this grid offers, such as removing from an album. */
   here?: readonly ActionEntry[]
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const slideshow = useSlideshow(place)
+  const ids = assets.map((asset) => asset.id)
   const { entries, groups, keys, dialogs } = useAssetEntries({
     assets,
     stacks,
     asksEdit: menuOpen,
     onDone: onClear,
+    slideshow: () => slideshow.start(ids.length > 1 ? { only: ids } : { from: ids[0] }),
     here,
   })
   return (
@@ -46,6 +54,7 @@ export function GridSelectionBar({
       ))}
       <MoreButton groups={groups} onOpenChange={setMenuOpen} />
       {dialogs}
+      {slideshow.dialog}
     </SelectionBar>
   )
 }

@@ -50,6 +50,7 @@ function AlbumViewer() {
   const after = index >= 0 ? list[index + 1] : undefined
   const viewer = {
     assetId,
+    place: { albumId },
     previous: before && pictureOf(before),
     next: after && pictureOf(after),
     onShow: (id: string) =>

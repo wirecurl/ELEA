@@ -91,6 +91,8 @@
   /* How the viewer slides to a neighbour, and springs back from a swipe that did not go far enough. */
   --duration-slide: 300ms;
   --duration-spring: 240ms;
+  /* How one photo of a slideshow gives way to the next. */
+  --duration-crossfade: 900ms;
   --ease-slide: cubic-bezier(0.22, 1, 0.36, 1);
 
   --background: oklch(0.975 0 0);

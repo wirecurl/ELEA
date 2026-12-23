@@ -4,7 +4,12 @@ import type { GridAsset } from '@/lib/timeline/layout'
 import { m } from '@/paraglide/messages'
 
 /** What a tile is called for assistive technology, such as "Photo, 31 May 2024 at 23:30, favourite". */
-export function assetLabel(asset: GridAsset, selected: boolean, note: string | undefined, shared = false): string {
+export function assetLabel(
+  asset: Pick<GridAsset, 'kind' | 'livePhoto' | 'capture' | 'favourite' | 'stack'>,
+  selected = false,
+  note?: string,
+  shared = false,
+): string {
   return [
     asset.kind === 'video' ? m.tile_video() : asset.livePhoto ? m.tile_live_photo() : m.tile_photo(),
     asset.capture && formatWallClock(asset.capture.local),

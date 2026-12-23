@@ -3,6 +3,7 @@ import { useLocation, useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
 import type { AssetPages } from '@/components/grid/timeline-asset-grid'
+import type { TileOpen } from '@/components/timeline/tile'
 import { assetQuery } from '@/lib/api/endpoints'
 import type { TimelineAsset } from '@/lib/api/schema.gen'
 import type { TimelineOf } from '@/lib/timeline/views'
@@ -16,6 +17,7 @@ export function ListViewer({
   assets,
   pages: { hasNextPage, isFetchingNextPage, fetchNextPage },
   timeline,
+  place,
   onShow,
   onLeave,
 }: {
@@ -24,6 +26,8 @@ export function ListViewer({
   pages: AssetPages
   /** The timeline whose stacks the assets stand for. */
   timeline: TimelineOf
+  /** Where the grid's tiles open. */
+  place: TileOpen
   /** Goes to another asset, with the state its address keeps. */
   onShow: (id: string, state: { fromTimeline: boolean }) => void
   /** Goes to the grid when the viewer was not opened from it. */
@@ -48,6 +52,7 @@ export function ListViewer({
     <ViewerFrame
       assetId={assetId}
       gridId={listed?.id}
+      place={place}
       current={listed?.id === assetId ? listed : undefined}
       stack={listed?.stack && listed.stack.size > 1 ? { timeline, id: listed.stack.id } : undefined}
       previous={index > 0 ? assets[index - 1] : undefined}

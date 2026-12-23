@@ -2,6 +2,7 @@ import { PEEK_KEY } from '@/components/photo-edit/use-peek'
 import { assetShortcuts } from '@/components/selection/asset-keys'
 import type { ShortcutSection } from '@/hooks/use-shortcuts'
 import { HELP_KEY } from '@/lib/shortcuts'
+import { SLIDESHOW_KEY } from '@/lib/slideshow'
 import { m } from '@/paraglide/messages'
 
 import { SIDE_BY_SIDE_KEY } from './side-by-side'
@@ -18,6 +19,7 @@ export const viewerShortcuts = (): ShortcutSection[] => [
       { keys: [PEEK_KEY], label: m.shortcuts_original() },
       { keys: [SIDE_BY_SIDE_KEY], label: m.viewer_side_by_side() },
       { keys: ['+', '-', '0'], label: m.zoom_keys() },
+      { keys: [SLIDESHOW_KEY], label: m.slideshow() },
       { keys: [INFO_KEY], label: m.viewer_info() },
       { keys: [FACE_KEYS.names], label: m.viewer_names() },
       { keys: [FACE_KEYS.add], label: m.face_add() },

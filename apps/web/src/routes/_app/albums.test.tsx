@@ -109,6 +109,7 @@ describe('albums', () => {
     }
     const all = [
       m.menu_open(),
+      m.slideshow(),
       m.menu_album_rename(),
       m.menu_album_members(),
       m.menu_album_share(),

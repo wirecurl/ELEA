@@ -1,6 +1,8 @@
 import { useMenuKeys } from '@/components/grid/menu-keys'
 import type { MenuTarget } from '@/components/grid/tile-context-menu'
 import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
+import { useSlideshow } from '@/components/slideshow/use-slideshow'
+import type { TileOpen } from '@/components/timeline/tile'
 import { ContextMenuContent, ContextMenuGroup, ContextMenuLabel } from '@/components/ui/context-menu'
 import { type ActionEntry, runShortcut } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
@@ -18,6 +20,7 @@ export function AssetMenu({
   target,
   assets,
   stacks,
+  place,
   onOpen,
   onClear,
   here,
@@ -27,11 +30,14 @@ export function AssetMenu({
   assets: readonly ActionAsset[]
   /** The timeline whose stacks the assets stand for. */
   stacks?: TimelineOf
+  /** Where the grid's tiles open, whose photos and videos a slideshow goes through. */
+  place: TileOpen
   onOpen: () => void
   onClear: () => void
   /** What only this grid offers, such as removing from an album. */
   here?: readonly ActionEntry[]
 }) {
+  const slideshow = useSlideshow(place)
   const { groups, keys, dialogs } = useAssetEntries({
     assets,
     stacks,
@@ -40,6 +46,7 @@ export function AssetMenu({
       if (target.selection) onClear()
     },
     open: onOpen,
+    slideshow: () => slideshow.start(target.ids.length > 1 ? { only: target.ids } : { from: target.id }),
     here,
   })
   useMenuKeys((event) => runShortcut(keys, event))
@@ -55,6 +62,7 @@ export function AssetMenu({
         <MenuEntries kind="context" groups={groups} />
       </ContextMenuContent>
       {dialogs}
+      {slideshow.dialog}
     </>
   )
 }

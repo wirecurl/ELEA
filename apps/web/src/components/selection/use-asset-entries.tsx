@@ -14,6 +14,7 @@ import {
   MaximizeIcon,
   PaletteIcon,
   PencilRulerIcon,
+  PlayIcon,
   PlusIcon,
   RotateCcwSquareIcon,
   RotateCwSquareIcon,
@@ -30,6 +31,7 @@ import { canAddTo } from '@/lib/albums'
 import { albumsQuery } from '@/lib/api/endpoints'
 import type { ActionEntry, EntryGroups, MenuEntry, SubmenuEntry } from '@/lib/entries'
 import { LIBRARY_KINDS } from '@/lib/permissions'
+import { SLIDESHOW_KEY } from '@/lib/slideshow'
 import type { TimelineOf } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
@@ -40,6 +42,14 @@ import { useDownload } from './use-download'
 
 /** The albums the add-to-album submenu lists, the newest first; the dialog reaches the others. */
 const LISTED_ALBUMS = 5
+
+export const slideshowEntry = (run: () => void): ActionEntry => ({
+  key: 'slideshow',
+  label: m.slideshow(),
+  icon: PlayIcon,
+  shortcut: SLIDESHOW_KEY,
+  run,
+})
 
 const only = <T,>(condition: boolean, ...entries: T[]) => (condition ? entries : [])
 
@@ -55,6 +65,7 @@ export function useAssetEntries({
   asksEdit,
   onDone,
   open,
+  slideshow,
   here = [],
   people = [],
   look = [],
@@ -68,6 +79,8 @@ export function useAssetEntries({
   onDone: (change: AssetChange) => void
   /** Opens the asset, where it is not open already. */
   open?: () => void
+  /** Starts a slideshow with them. */
+  slideshow?: () => void
   /** What only the place they are in offers, such as removing from an album. */
   here?: readonly ActionEntry[]
   /** Corrects who is on the photo. */
@@ -210,7 +223,10 @@ export function useAssetEntries({
   }
 
   const groups: EntryGroups = [
-    open ? [{ key: 'open', label: m.menu_open(), icon: MaximizeIcon, run: open }] : [],
+    [
+      ...(open ? [{ key: 'open', label: m.menu_open(), icon: MaximizeIcon, run: open }] : []),
+      ...(slideshow ? [slideshowEntry(slideshow)] : []),
+    ],
     [favourite, album, ...here],
     [...only(actions.turnable, editing), correct],
     look,

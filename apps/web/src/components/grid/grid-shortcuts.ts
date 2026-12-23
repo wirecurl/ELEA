@@ -1,5 +1,6 @@
 import { assetShortcuts } from '@/components/selection/asset-keys'
 import type { ShortcutSection } from '@/hooks/use-shortcuts'
+import { SLIDESHOW_KEY } from '@/lib/slideshow'
 import { m } from '@/paraglide/messages'
 
 const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']
@@ -14,16 +15,19 @@ const tiles = (...more: ShortcutSection['items']): ShortcutSection => ({
     ...more,
   ],
 })
-const open = () => ({ keys: ['Enter'], label: m.shortcuts_open() })
+const open = (): ShortcutSection['items'] => [
+  { keys: ['Enter'], label: m.shortcuts_open() },
+  { keys: [SLIDESHOW_KEY], label: m.slideshow() },
+]
 
 /** The shortcuts of a grid whose tiles can only be picked, as in the trash. */
 export const tileShortcuts = () => [tiles()]
 
 /** Those of a grid whose photos and videos open and take actions. */
-export const assetGridShortcuts = () => [tiles(open()), assetShortcuts()]
+export const assetGridShortcuts = () => [tiles(...open()), assetShortcuts()]
 
 /** Those of a timeline, whose tiles also grow and shrink. */
 export const timelineShortcuts = () => [
-  tiles(open(), { keys: ['+', '-'], label: m.shortcuts_tile_size() }),
+  tiles(...open(), { keys: ['+', '-'], label: m.shortcuts_tile_size() }),
   assetShortcuts(),
 ]

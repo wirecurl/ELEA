@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Outlet } from '@tanstack/react-router'
-import { CircleAlertIcon, ImagesIcon } from 'lucide-react'
+import { CircleAlertIcon, ImagesIcon, PlayIcon } from 'lucide-react'
 import { type FormEvent, type ReactNode, useCallback, useMemo, useState } from 'react'
 
 import { AuthLayout } from '@/components/auth-layout'
@@ -8,6 +8,7 @@ import { AssetGrid } from '@/components/grid/asset-grid'
 import { LoadError } from '@/components/load-error'
 import { MediaUrlsContext } from '@/components/media-urls'
 import { PagePlaceholder } from '@/components/page-placeholder'
+import { useSlideshow } from '@/components/slideshow/use-slideshow'
 import { TextField } from '@/components/text-field'
 import { RevealContext, type RevealRequest } from '@/components/timeline/reveal'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -79,23 +80,35 @@ function LinkPage() {
   return (
     <MediaUrlsContext value={urls}>
       <RevealContext value={setReveal}>
-        <Album album={album.data}>{content}</Album>
+        <Album token={token} album={album.data}>
+          {content}
+        </Album>
         <Outlet />
       </RevealContext>
     </MediaUrlsContext>
   )
 }
 
-function Album({ album, children }: { album: PublicAlbum; children: ReactNode }) {
+function Album({ token, album, children }: { token: string; album: PublicAlbum; children: ReactNode }) {
+  const slideshow = useSlideshow({ linkToken: token })
   useDocumentTitle(album.title)
   return (
     <div className="flex min-h-svh flex-col gap-6 px-4 pt-6 pb-12 md:px-6 md:pt-10">
-      <header className="flex flex-col gap-1">
-        <p className="text-sm font-semibold tracking-wide text-primary">{PRODUCT_NAME}</p>
-        <h1 className="text-title text-balance md:text-display">{album.title}</h1>
-        <p className="text-sm text-muted-foreground">
-          {m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) })}
-        </p>
+      <header className="flex items-end justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <p className="text-sm font-semibold tracking-wide text-primary">{PRODUCT_NAME}</p>
+          <h1 className="text-title text-balance md:text-display">{album.title}</h1>
+          <p className="text-sm text-muted-foreground">
+            {m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) })}
+          </p>
+        </div>
+        {album.assetCount > 0 && (
+          <Button variant="outline" onClick={() => slideshow.start()}>
+            <PlayIcon data-icon="inline-start" />
+            <span className="max-sm:sr-only">{m.slideshow()}</span>
+          </Button>
+        )}
+        {slideshow.dialog}
       </header>
       <main className="flex flex-1 flex-col">{children}</main>
     </div>

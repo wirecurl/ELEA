@@ -47,13 +47,16 @@ export function TimelineAssetGrid({
       hasMore={hasNextPage}
       onMore={more}
       reveal={reveal}
-      selectionBar={(ids, clear) => <GridSelectionBar assets={actionAssets(ids)} stacks={timeline} onClear={clear} />}
+      selectionBar={(ids, clear) => (
+        <GridSelectionBar assets={actionAssets(ids)} stacks={timeline} place={open} onClear={clear} />
+      )}
       draggable
       menu={(target, clear) => (
         <AssetMenu
           target={target}
           assets={actionAssets(target.ids)}
           stacks={timeline}
+          place={open}
           onOpen={() => void navigate(tileLink(open, target.id))}
           onClear={clear}
         />

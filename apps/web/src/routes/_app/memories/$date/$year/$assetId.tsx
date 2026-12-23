@@ -39,6 +39,7 @@ function MemoryViewer({ memory, assetId }: { memory: MemoryOf; assetId: string }
       assets={assets}
       pages={query}
       timeline={{ view: 'library', scope: memory.scope }}
+      place={{ memory }}
       onShow={(id, state) =>
         void navigate({
           to: '/memories/$date/$year/$assetId',
