@@ -5,8 +5,8 @@ use std::sync::LazyLock;
 
 use elea_protocol::Adjustments;
 
-/// The settings of the built-in looks by their keys, which edits hold. What a look does never changes once it is
-/// released; a better one gets another key.
+/// The settings of the built-in looks by their keys, which edits hold. Clients offer them in the order of
+/// `looks.json`. What a look does never changes once it is released; a better one gets another key.
 #[must_use]
 pub fn built_in_looks() -> &'static BTreeMap<String, Adjustments> {
     static LOOKS: LazyLock<BTreeMap<String, Adjustments>> = LazyLock::new(|| {

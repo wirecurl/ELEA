@@ -293,12 +293,15 @@ mod tests {
 
     #[test]
     fn the_strength_of_a_look_mixes_it_in() {
-        let name = built_in_looks().keys().next().expect("a look");
         let at = |strength: u32| {
-            develop(json!({"look": {"name": name, "strength": strength}})).in_space(Space::Srgb)([0.7, 0.4, 0.3])
+            develop(json!({"look": {"name": "deep", "strength": strength}})).in_space(Space::Srgb)([0.3; 3])
         };
-        assert_near(at(0), [0.7, 0.4, 0.3], 1e-6);
-        assert!((at(50)[0] - f64::midpoint(at(0)[0], at(100)[0])).abs() < 0.01);
+        let (none, half, whole) = (at(0), at(50), at(100));
+        assert_near(none, [0.3; 3], 1e-6);
+        assert!((none[0] - whole[0]).abs() > 0.01, "the look does something to a grey");
+        for channel in 0..3 {
+            assert!((half[channel] - f64::midpoint(none[channel], whole[channel])).abs() < 1e-3);
+        }
         let unknown = adjustments(json!({"look": {"name": "later", "strength": 50}}));
         assert_eq!(Develop::new(&unknown, None).err(), Some(UnknownLook("later".into())));
     }
