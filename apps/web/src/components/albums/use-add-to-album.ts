@@ -17,12 +17,12 @@ export function useAddToAlbum() {
 
   const add = async (album: Pick<Album, 'id' | 'name'>, ids: readonly string[]): Promise<BatchResult> => {
     const result = await command.send(ids, (assetIds) => ({ type: 'addToAlbum', albumId: album.id, assetIds }), {
-      skipTrashed: true,
+      leaveOut: 'asset_trashed',
     })
     if (result.done.length > 0) {
       toast.success(m.album_added({ album: album.name }), { action: undo(result.answers) })
     }
-    const trashed = result.trashed.length
+    const trashed = result.leftOut.length
     if (trashed > 0) toast.warning(m.album_trashed({ count: trashed, shown: formatCount(trashed), album: album.name }))
     return result
   }

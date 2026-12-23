@@ -49,6 +49,15 @@ describe('sendCommand', () => {
     expect(new Set(ids).size).toBe(1)
   })
 
+  it('sends it again when a photo was edited just then', async () => {
+    vi.useFakeTimers()
+    const answers = [() => apiError(409, 'photos_changed')]
+    const calls = mockApi({ 'POST /api/commands': (call) => (answers.shift() ?? applied)(call) })
+
+    expect((await settle(sendCommand(command))).status).toBe('fulfilled')
+    expect(calls).toHaveLength(2)
+  })
+
   it('gives up after its retries', async () => {
     vi.useFakeTimers()
     const calls = mockApi({ 'POST /api/commands': () => Promise.reject(new TypeError('Failed to fetch')) })

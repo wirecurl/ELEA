@@ -2,15 +2,27 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 
 import type { Command, CommandResult } from '@/lib/api/schema.gen'
+import type { BatchOptions } from '@/lib/commands/batches'
 import { useBatchedCommand } from '@/lib/commands/use-batched-command'
 import { useCommand } from '@/lib/commands/use-command'
 import { m } from '@/paraglide/messages'
 
-/** Sends what `make` builds for the ids, says `message` once it is done, and answers whether anything changed. */
+export interface CorrectOptions extends BatchOptions {
+  /** Says more below the message. */
+  description?: string
+  /** Hears of the assets that `leaveOut` left out. */
+  onLeftOut?: (ids: readonly string[]) => void
+}
+
+/**
+ * Sends what `make` builds for the ids, says `message`, which may count the assets, once it is done, and answers
+ * whether anything changed.
+ */
 export type Correct = (
   ids: readonly string[],
   make: (assetIds: string[]) => Command,
-  message: string,
+  message: string | ((count: number) => string),
+  options?: CorrectOptions,
 ) => Promise<boolean>
 
 /** Long enough to look at the result before taking it back. */
@@ -40,10 +52,12 @@ export function useUndoable(
 
   return {
     pending: command.pending || following,
-    correct: async (ids, make, message) => {
-      const { done, answers } = await command.send(ids, make)
+    correct: async (ids, make, message, { description, onLeftOut, ...options } = {}) => {
+      const { done, answers, leftOut } = await command.send(ids, make, options)
+      if (leftOut.length > 0) onLeftOut?.(leftOut)
       if (done.length === 0) return false
-      toast.success(message, {
+      toast.success(typeof message === 'string' ? message : message(done.length), {
+        description,
         duration: UNDO_MS,
         action: {
           label: m.action_undo(),
