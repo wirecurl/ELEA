@@ -18,22 +18,31 @@ const inAnotherTab = (newValue: string | null, key: string | null = COPIED_COLOU
   act(() => window.dispatchEvent(new StorageEvent('storage', { key, newValue })))
 
 describe('the copied light and colour', () => {
-  const settings: Adjustments = { exposure: 0.5, look: { name: 'A film', lut: '0'.repeat(64), strength: 80 } }
+  const settings: Adjustments = { exposure: 0.5, tint: 5 }
+  const colour = { adjustments: settings }
 
   it('outlast a reload, without what is neutral', async () => {
     copyColour({ ...settings, contrast: 0 })
-    expect(await reloaded()).toEqual(settings)
+    expect(await reloaded()).toEqual(colour)
     forgetCopiedColour()
     expect(localStorage.getItem(COPIED_COLOUR_KEY)).toBeNull()
     expect(await reloaded()).toBeUndefined()
   })
 
+  it('keep the style in them, or their look as one', async () => {
+    const style = { strength: 50, own: { tint: 5 }, fitted: { exposure: 1, tint: 5 } }
+    copyColour(settings, style)
+    expect(await reloaded()).toEqual({ ...colour, style })
+    copyColour({ look: { name: 'mist', strength: 40 } })
+    expect((await reloaded())?.style).toMatchObject({ exact: true, strength: 40 })
+  })
+
   it('follow the other tabs, also when the user signs out there', () => {
     const { result } = renderHook(useCopiedColour)
-    inAnotherTab(JSON.stringify(settings))
-    expect(result.current).toEqual(settings)
+    inAnotherTab(JSON.stringify(colour))
+    expect(result.current).toEqual(colour)
     inAnotherTab('"dark"', 'elea-theme')
-    expect(result.current).toEqual(settings)
+    expect(result.current).toEqual(colour)
     inAnotherTab(null)
     expect(result.current).toBeUndefined()
     act(() => copyColour(settings))
@@ -42,7 +51,15 @@ describe('the copied light and colour', () => {
   })
 
   it('are nothing when what is stored is damaged', async () => {
-    for (const stored of ['{', 'null', '[]', '{"exposure":9}', '{"curves":{"red":[{"x":0}]}}', '{"unknown":1}']) {
+    for (const stored of [
+      '{',
+      'null',
+      '[]',
+      '{"exposure":1}',
+      '{"adjustments":{"exposure":9}}',
+      '{"adjustments":{"unknown":1}}',
+      '{"adjustments":{},"style":{"strength":"all"}}',
+    ]) {
       localStorage.setItem(COPIED_COLOUR_KEY, stored)
       expect(await reloaded()).toBeUndefined()
     }
@@ -54,6 +71,6 @@ describe('the copied light and colour', () => {
     })
     const { result } = renderHook(useCopiedColour)
     act(() => copyColour(settings))
-    expect(result.current).toEqual(settings)
+    expect(result.current).toEqual(colour)
   })
 })

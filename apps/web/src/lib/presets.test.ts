@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest'
 
+import type { EditStyle } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 
-import { appliedTo, builtInStyles, groupsOf, lookName, notesOf, presetsIn, styleOf, withStyle } from './presets'
+import {
+  autoStyle,
+  builtInStyles,
+  findStyle,
+  groupsOf,
+  lookName,
+  notesOf,
+  presetsIn,
+  styleName,
+  styleOf,
+} from './presets'
 
 const preset = (id: string, name: string, group?: string) => ({
   id,
@@ -32,26 +43,31 @@ describe('groups', () => {
   })
 })
 
-describe('the look a photo has', () => {
-  const styles = [...builtInStyles(), styleOf(preset('a', 'Bought'))]
+describe('the style a photo has', () => {
+  const styles = [autoStyle(), ...builtInStyles(), styleOf(preset('a', 'Bought')), styleOf(preset('c', 'Other'))]
+  const find = (style: Partial<EditStyle>) => findStyle(styles, { strength: 50, ...style })?.id
 
-  it('is found by its key or its table, and can be made weaker', () => {
-    const adjustments = { exposure: 1, look: { name: 'Renamed', lut: 'a'.repeat(64), strength: 60 } }
-    const applied = appliedTo(adjustments, undefined, styles)
-    expect(applied).toMatchObject({ id: 'a', strength: 60, over: { exposure: 1 } })
-    if (applied) expect(withStyle(applied)).toEqual(adjustments)
-    expect(appliedTo({ look: { name: 'golden', strength: 5 } }, undefined, styles)?.id).toBe('look:golden')
+  it('is found by its key, its table or its settings', () => {
+    expect(find({})).toBe('auto')
+    expect(find({ adjustments: { look: { name: 'golden', strength: 100 } } })).toBe('look:golden')
+    expect(find({ adjustments: { look: { name: 'Renamed', lut: 'a'.repeat(64), strength: 100 } } })).toBe('a')
+    expect(find({ adjustments: { look: { name: 'golden', lut: 'b'.repeat(64), strength: 100 } } })).toBeUndefined()
+    expect(find({ adjustments: { contrast: 5 }, name: 'Deleted' })).toBeUndefined()
   })
 
-  it('keeps its strength when it is none of those offered', () => {
-    const adjustments = { look: { name: 'golden', lut: 'b'.repeat(64), strength: 60 } }
-    const applied = appliedTo(adjustments, undefined, styles)
-    expect(applied?.id).toBeUndefined()
-    if (applied) expect(withStyle({ ...applied, strength: 30 }).look?.strength).toBe(30)
+  it('is the one of its name when several set the same', () => {
+    const [one, two] = [preset('a', 'One'), preset('b', 'Two')].map((made) =>
+      styleOf({ ...made, adjustments: { contrast: 5 } }),
+    )
+    const of = (name: string) => findStyle([one, two], { adjustments: { contrast: 5 }, name, strength: 100 })?.id
+    expect([of('One'), of('Two'), of('Renamed')]).toEqual(['a', 'b', 'a'])
   })
 
-  it('is nothing for a photo without one', () => {
-    expect(appliedTo({ exposure: 1 }, undefined, styles)).toBeUndefined()
+  it('has a name wherever it is from', () => {
+    expect(styleName({ strength: 5 })).toBe(m.look_auto())
+    expect(styleName({ strength: 5, adjustments: { look: { name: 'golden', strength: 100 } } })).toBe(m.look_golden())
+    expect(styleName({ strength: 5, adjustments: { contrast: 5 }, name: 'Mine' })).toBe('Mine')
+    expect(styleName({ strength: 5, adjustments: { contrast: 5 } })).toBe(m.edit_look_unnamed())
   })
 })
 

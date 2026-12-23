@@ -1,11 +1,12 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, vi } from 'vitest'
 
-import type { Asset, AssetEdit, PhotoEdit } from '@/lib/api/schema.gen'
+import type { Asset, AssetEdit, FittedStyles, PhotoEdit, StylesToFit } from '@/lib/api/schema.gen'
+import { BUILT_IN_LOOKS } from '@/lib/color/looks'
 import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 
-import { applied, empty, json, mockApi } from './api'
+import { type ApiCall, applied, empty, json, mockApi } from './api'
 import { me, type renderApp, shellApi } from './app'
 import { withWindowLayout } from './layout'
 import { bucket, detail, entry, personal, withLayoutWidth } from './timeline'
@@ -43,6 +44,26 @@ export const edited = (extra: Partial<AssetEdit> = {}): AssetEdit => ({
   ...extra,
 })
 
+const isStylesToFit = (body: unknown): body is StylesToFit =>
+  typeof body === 'object' && body !== null && 'edit' in body && 'presetIds' in body
+
+/** Styles fitted to a photo that is half a stop too dark: every look at 80 %, every preset as some contrast. */
+export function fitted({ body }: ApiCall): Response {
+  if (!isStylesToFit(body)) throw new Error(`no styles to fit: ${JSON.stringify(body)}`)
+  const { edit, looks, presetIds = [] } = body
+  const correction = { exposure: 0.5, ...edit.adjustments }
+  const answer: FittedStyles = {
+    correction,
+    looks: looks
+      ? Object.fromEntries(
+          [...BUILT_IN_LOOKS.keys()].map((name) => [name, { ...correction, look: { name, strength: 80 } }]),
+        )
+      : {},
+    presets: Object.fromEntries(presetIds.map((id) => [id, { exposure: 0.5, contrast: 7 }])),
+  }
+  return json(200, answer)
+}
+
 export function api(
   edit: AssetEdit | null = null,
   overrides: Parameters<typeof mockApi>[0] = {},
@@ -58,6 +79,7 @@ export function api(
     'GET /api/assets/v': () => json(200, detail(film)),
     'GET /api/assets/a/preview?unedited=true&v=a-r': () => empty(),
     'GET /api/assets/a/edits': () => json(200, { entries: [] }),
+    'POST /api/assets/a/fitted': fitted,
     'POST /api/commands': applied,
     ...overrides,
   })

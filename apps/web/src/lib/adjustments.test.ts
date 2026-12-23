@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
 import cases from '../../../../crates/protocol/style-cases.json'
-import { atStrength, isAdjustments, isNeutral, sameAdjustments, styled, tidy } from './adjustments'
+import ways from '../../../../crates/protocol/towards-cases.json'
+import {
+  atStrength,
+  isAdjustments,
+  isNeutral,
+  sameAdjustments,
+  styled,
+  tidy,
+  towards,
+  withChanges,
+} from './adjustments'
 
 describe('settings', () => {
   it('leave out what is neutral', () => {
@@ -83,7 +93,45 @@ describe('settings', () => {
 })
 
 describe('a style', () => {
-  it.each(cases)('goes over a photo as on the server: $name', ({ settings, strength, current, result }) => {
-    expect(styled(settings, strength, current)).toEqual(result)
+  it.each(cases)('goes over a photo as on the server: $name', ({ settings, current, result }) => {
+    expect(styled(settings, current)).toEqual(result)
+  })
+})
+
+describe('the way to a style', () => {
+  it.each(ways)('is that of the server: $name', ({ own, fitted, strength, result }) => {
+    expect(towards(own, fitted, strength)).toEqual(result)
+  })
+})
+
+describe('changes', () => {
+  it('go over to other settings one by one', () => {
+    const line = (from: number) => [
+      { x: 0, y: from },
+      { x: 255, y: 255 },
+    ]
+    const before = {
+      exposure: 1,
+      contrast: 10,
+      curves: { red: line(5), blue: line(7) },
+      ranges: { red: { hue: 5, saturation: 5 } },
+      grading: { shadows: { hue: 200, saturation: 20 }, balance: 5 },
+    }
+    const after = {
+      exposure: 1,
+      tint: 4,
+      curves: { red: line(5), blue: line(9) },
+      ranges: { red: { hue: 5, saturation: 9 } },
+      grading: { shadows: { hue: 200, saturation: 30 }, balance: 5, blending: 70 },
+    }
+    expect(withChanges({}, before, after)).toEqual({
+      tint: 4,
+      curves: { blue: line(9) },
+      ranges: { red: { saturation: 9 } },
+      grading: { shadows: { hue: 200, saturation: 30 }, blending: 70 },
+    })
+    expect(withChanges({ contrast: 3, vibrance: 2 }, before, after)).toMatchObject({ tint: 4, vibrance: 2 })
+    expect(withChanges({ contrast: 3 }, before, after).contrast).toBeUndefined()
+    expect(withChanges({ contrast: 3 }, before, { ...before, tint: 0 })).toEqual({ contrast: 3 })
   })
 })

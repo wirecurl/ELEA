@@ -7,11 +7,11 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Skeleton } from '@/components/ui/skeleton'
 import { editHistoryQuery } from '@/lib/api/endpoints'
-import type { EditHistoryEntry, PhotoEdit } from '@/lib/api/schema.gen'
+import type { EditHistoryEntry } from '@/lib/api/schema.gen'
 import type { Session } from '@/lib/edit-steps'
 import { changeWords, type HistoryStep, versionsOf } from '@/lib/edit-words'
 import { formatCount, formatDateTime } from '@/lib/format'
-import { sameEdit, settingsOf, UNEDITED } from '@/lib/photo-edit'
+import { type EditState, sameState, stateOf, UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 
 import { EditPreview } from './edit-preview'
@@ -34,18 +34,19 @@ export function EditHistory({
   /** Goes to a step since the photo was opened. */
   onStep: (index: number) => void
   /** Goes to a saved state. */
-  onEdit: (edit: PhotoEdit) => void
+  onEdit: (state: EditState) => void
 }) {
   const history = useQuery(editHistoryQuery(assetId))
   const { size } = source
   const versions = versionsOf(history.data?.entries ?? [], size)
-  const opened = settingsOf(session.steps[0].draft, size)
+  const opened = stateOf(session.steps[0].draft, size)
   const steps = stepsOf(session, source)
   // What the photo was opened with is the first step at the same time.
   const newest = versions.at(-1)
-  const isOpened = (edit: PhotoEdit, last: boolean) => last && sameEdit(edit, opened)
-  const saved = (edit: PhotoEdit, last: boolean) => () => (isOpened(edit, last) ? onStep(0) : onEdit(edit))
-  const isCurrent = (edit: PhotoEdit, last: boolean) => session.at === 0 && isOpened(edit, last)
+  const isOpened = (state: EditState, last: boolean) => last && sameState(state, opened)
+  const saved = (state: EditState, last: boolean) => () => (isOpened(state, last) ? onStep(0) : onEdit(state))
+  const isCurrent = (state: EditState, last: boolean) => session.at === 0 && isOpened(state, last)
+  const original = { edit: UNEDITED }
 
   return (
     <div className="flex flex-col gap-4">
@@ -77,8 +78,8 @@ export function EditHistory({
                 source={source}
                 step={version}
                 detail={detailOf(version.entry)}
-                current={isCurrent(version.edit, version === newest)}
-                onChoose={saved(version.edit, version === newest)}
+                current={isCurrent(version, version === newest)}
+                onChoose={saved(version, version === newest)}
               >
                 {version.steps.length > 0 && <Steps source={source} steps={version.steps} onEdit={onEdit} />}
               </State>
@@ -86,9 +87,9 @@ export function EditHistory({
             .toReversed()}
           <State
             source={source}
-            step={{ title: m.history_original(), edit: UNEDITED }}
-            current={isCurrent(UNEDITED, newest === undefined)}
-            onChoose={saved(UNEDITED, newest === undefined)}
+            step={{ title: m.history_original(), ...original }}
+            current={isCurrent(original, newest === undefined)}
+            onChoose={saved(original, newest === undefined)}
           />
         </Part>
       )}
@@ -98,9 +99,9 @@ export function EditHistory({
 
 /** The steps since the photo was opened, in words. */
 const stepsOf = ({ steps }: Session, { size }: PreviewSource): HistoryStep[] =>
-  steps.slice(1).map(({ draft, applied }, index) => {
-    const edit = settingsOf(draft, size)
-    return { edit, title: changeWords(settingsOf(steps[index].draft, size), edit, size, applied?.name) }
+  steps.slice(1).map(({ draft }, index) => {
+    const state = stateOf(draft, size)
+    return { ...state, title: changeWords(stateOf(steps[index].draft, size), state, size) }
   })
 
 const detailOf = ({ author, createdAt, undone }: EditHistoryEntry) =>
@@ -161,7 +162,7 @@ function Steps({
 }: {
   source: PreviewSource
   steps: readonly HistoryStep[]
-  onEdit: (edit: PhotoEdit) => void
+  onEdit: (state: EditState) => void
 }) {
   return (
     <Collapsible className="pl-14">
@@ -174,7 +175,7 @@ function Steps({
       <CollapsibleContent render={<ol />} className="flex flex-col">
         {steps
           .map((step, index) => (
-            <State key={index} source={source} step={step} current={false} onChoose={() => onEdit(step.edit)} />
+            <State key={index} source={source} step={step} current={false} onChoose={() => onEdit(step)} />
           ))
           .toReversed()}
       </CollapsibleContent>

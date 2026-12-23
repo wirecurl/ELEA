@@ -19,14 +19,14 @@ import { shownResource } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { isNeutral } from '@/lib/adjustments'
 import { assetQuery } from '@/lib/api/endpoints'
-import type { Adjustments } from '@/lib/api/schema.gen'
+import type { Adjustments, EditStyle } from '@/lib/api/schema.gen'
 import { smallPicture } from '@/lib/color/painter'
 import { useCopiedColour } from '@/lib/copied-colour'
+import { ownOf, resultOf, withOwnChange } from '@/lib/edit-style'
 import {
   begin,
   canRedo,
   canUndo,
-  type Change,
   changed,
   current,
   redone,
@@ -39,12 +39,14 @@ import {
 import {
   type Draft,
   draftOf,
+  type EditState,
   mirror,
   photoSize,
   pixelsOf,
-  sameEdit,
+  sameState,
   settingsOf,
   type Size,
+  stateOf,
   turn,
   turnedSize,
   UNEDITED,
@@ -168,8 +170,8 @@ function Editor({
 
   const ready = asset.data && preview && preview !== 'failed' ? { asset: asset.data, preview } : undefined
   const size = ready && photoSize(shownResource(ready.asset), ready.preview)
-  const before = asset.data?.edit?.settings ?? UNEDITED
-  const now = session ?? (size && begin(draftOf(before, size)))
+  const before: EditState = { edit: asset.data?.edit?.settings ?? UNEDITED, style: asset.data?.edit?.style }
+  const now = session ?? (size && begin(draftOf(before.edit, size, before.style)))
   const draft = now && current(now).draft
   const settings = draft && size && settingsOf(draft, size)
   const cut = settings && size && pixelsOf(settings.crop, turnedSize(size, settings.quarterTurns))
@@ -187,28 +189,39 @@ function Editor({
     setSession(next)
     // What is changed has to be seen.
     setComparing(false)
-    onUnsaved(!sameEdit(settingsOf(current(next).draft, size), before))
+    onUnsaved(!sameState(stateOf(current(next).draft, size), before))
   }
-  const change = (make: (draft: Draft, size: Size) => Draft | Change, subject?: string) => {
+  const change = (make: (draft: Draft, size: Size) => Draft, subject?: string) => {
     if (!now || !draft || !size) return
-    const made = make(draft, size)
-    const next: Change = 'draft' in made ? made : { draft: made }
-    if (sameEdit(settingsOf(next.draft, size), settingsOf(draft, size)) && !next.applied) {
+    const next = make(draft, size)
+    if (sameState(stateOf(next, size), stateOf(draft, size))) {
       // The ratio and the like are no part of the photo yet.
-      if (next.draft !== draft)
-        setSession({ ...now, steps: now.steps.with(now.at, { ...current(now), draft: next.draft }) })
+      if (next !== draft) setSession({ ...now, steps: now.steps.with(now.at, { ...current(now), draft: next }) })
       return
     }
-    update(changed(now, { subject, ...next }, Date.now()))
+    update(changed(now, { draft: next, subject }, Date.now()))
   }
   const settle = () => setSession((held) => held && settled(held, Date.now()))
-  const adjust = (next: Adjustments, subject: string) => change((held) => ({ ...held, adjustments: next }), subject)
+  const adjust = (next: Adjustments, subject: string) =>
+    change(
+      ({ style, ...held }) => ({
+        ...held,
+        adjustments: next,
+        style: style && withOwnChange(style, held.adjustments, next),
+      }),
+      subject,
+    )
+  const lay = (style: EditStyle | undefined, subject?: string) =>
+    change(
+      (held) => ({ ...held, adjustments: style ? resultOf(style) : ownOf(held.adjustments, held.style), style }),
+      subject,
+    )
   const undo = () => now && update(undone(now))
   const redo = () => now && update(redone(now))
 
-  const copy = () => settings && copyColour(assetId, adjustments)
+  const copy = () => settings && copyColour(assetId, adjustments, draft.style)
   const paste = () => {
-    if (copied) change((held) => ({ ...held, adjustments: copied }))
+    if (copied) change((held) => ({ ...held, ...copied }))
     else
       toast.info(m.action_colour_paste(), {
         description: m.colour_paste_none({ key: shortcutLabel(ASSET_KEYS.copyColour) }),
@@ -218,9 +231,9 @@ function Editor({
   const save = async () => {
     if (!now || !size || !settings || edits.pending) return
     // Saved again, an edit that could not be drawn is tried once more.
-    const same = sameEdit(settings, before) && asset.data?.edit?.state !== 'failed'
-    const { edit, steps } = saved(now, size)
-    if (same || (await edits.set(assetId, edit, steps))) onSaved()
+    const same = sameState({ edit: settings, style: draft.style }, before) && asset.data?.edit?.state !== 'failed'
+    const { steps, ...state } = saved(now, size)
+    if (same || (await edits.set(assetId, state, steps))) onSaved()
   }
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     // From a dialog over the editor.
@@ -249,8 +262,8 @@ function Editor({
         update(wentTo(now, index))
         if (!wide) setShowsHistory(false)
       }}
-      onEdit={(edit) => {
-        change((_, whole) => draftOf(edit, whole))
+      onEdit={({ edit, style }) => {
+        change((_, whole) => draftOf(edit, whole, style))
         if (!wide) setShowsHistory(false)
       }}
     />
@@ -338,7 +351,8 @@ function Editor({
               cropping={part === 'crop'}
               comparing={comparing}
               image={image}
-              lut={lut === 'failed' || isNeutral(adjustments) ? undefined : lut}
+              // The browser scales the bare photo with other edges, which must not show as a look fades to nothing.
+              lut={lut === 'failed' || (isNeutral(adjustments) && !draft?.style) ? undefined : lut}
               onLoad={(loaded) =>
                 setPreview({ width: loaded.naturalWidth, height: loaded.naturalHeight, image: loaded })
               }
@@ -382,14 +396,12 @@ function Editor({
             </TabsContent>
             <TabsContent value="looks" className={PANEL}>
               <LookControls
+                assetId={assetId}
                 source={source}
                 edit={settings}
-                adjustments={adjustments}
-                applied={now && current(now).applied}
+                style={draft?.style}
                 disabled={disabled}
-                onApply={(next, applied, subject) =>
-                  change((held) => ({ draft: { ...held, adjustments: next }, applied }), subject)
-                }
+                onChange={lay}
                 onSettle={settle}
               />
             </TabsContent>

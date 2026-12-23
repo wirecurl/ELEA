@@ -2179,7 +2179,7 @@
   "colour_paste_none": "Zuerst von einem Foto kopieren ({key}).",
   "colour_only_photos": "Videos haben keine Einstellungen für Licht und Farbe.",
   "colour_copy_none": "Dieses Foto hat keine eigenen Einstellungen für Licht und Farbe.",
-  "style_description": "Belichtung und Weißabgleich jedes Fotos bleiben, wenn ein Preset keine eigenen setzt.",
+  "style_description": "Der Look wird an jedes Foto einzeln angepasst.",
   "style_title": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],
@@ -2279,8 +2279,6 @@
   "history_cropped": "Zugeschnitten",
   "history_cropped_to": "Auf {ratio} zugeschnitten",
   "history_cropped_not": "Zuschnitt entfernt",
-  "history_look": "Look {name}",
-  "history_look_strength": "Look {name}, {strength} %",
   "history_look_not": "Look entfernt",
   "history_preset": "Preset „{name}“",
   "history_copied": "Licht und Farbe eines anderen Fotos",
@@ -2302,6 +2300,42 @@
   "edit_looks_collection": "Sammlung",
   "edit_looks_built_in": "Mitgelieferte Looks",
   "edit_looks_ungrouped": "Presets ohne Gruppe",
+  "look_auto": "Automatik",
+  "edit_look_unnamed": "Preset",
+  "history_look": "Look {name}",
+  "history_strength": "{strength} %",
+  "history_exact": "exakte Einstellungen",
+  "history_copied_style": "{style}, von einem anderen Foto",
+  "edit_look_menu": "Mehr zu „{name}“",
+  "edit_look_exact": "Exakte Einstellungen",
+  "edit_look_exact_hint": "Übernimmt die Einstellungen, wie sie sind, statt sie an dieses Foto anzupassen.",
+  "edit_looks_offline": "Keine Verbindung zum Server. Bis sie wieder da ist, werden Looks mit ihren exakten Einstellungen angewendet.",
+  "edit_looks_not_ready": "Dieses Foto wird noch vorbereitet. Bis dahin werden Looks mit ihren exakten Einstellungen angewendet.",
+  "edit_looks_not_fitted": "Looks lassen sich gerade nicht an dieses Foto anpassen und werden darum mit ihren exakten Einstellungen angewendet.",
+  "style_preview_exact": "Die Vorschau zeigt die exakten Einstellungen, weil sich dieses Foto gerade nicht anpassen lässt. Beim Anwenden wird jedes Foto angepasst.",
+  "style_late_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto ist noch nicht bereit",
+        "category=*": "{shown} Fotos sind noch nicht bereit"
+      }
+    }
+  ],
+  "style_late_description": "Elea bereitet sie noch vor, darum haben sie den Look noch nicht. Alle anderen sind fertig.",
+  "style_late_more": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "und {shown} weiteres",
+        "category=*": "und {shown} weitere"
+      }
+    }
+  ],
+  "style_progress": "{done} von {total}",
+  "edit_look_fitting": "„{name}“ wird an dieses Foto angepasst",
   "edit_look_none": "Ohne",
   "edit_look_strength": "Stärke",
   "edit_look_save": "Als Preset speichern …",

@@ -35,6 +35,7 @@ import type {
   PasskeyCreate,
   PasskeySignIn,
   PasswordChange,
+  PhotoEdit,
   PresetCreate,
   PresetMove,
   PresetRename,
@@ -828,6 +829,28 @@ export const editHistoryQuery = (assetId: string) =>
   queryOptions({
     queryKey: ['assets', assetId, 'edits'],
     queryFn: ({ signal }) => request('get', '/api/assets/{id}/edits', { params: { id: assetId }, signal }),
+  })
+
+/** The most presets the server fits at once. */
+const MAX_FITTED_PRESETS = 50
+
+/**
+ * What light and colour of a photo become with the correction, with the built-in looks or with presets, those in parts.
+ * `edit` has light and colour without a style. Under the asset, so another file of it refreshes it.
+ */
+export const fittedStylesQuery = (assetId: string, edit: PhotoEdit, looks: boolean, presetIds: readonly string[]) =>
+  infiniteQueryOptions({
+    queryKey: ['assets', assetId, 'fitted', edit, looks, presetIds],
+    queryFn: ({ pageParam, signal }) =>
+      request('post', '/api/assets/{id}/fitted', {
+        params: { id: assetId },
+        body: { edit, looks, presetIds: presetIds.slice(pageParam, pageParam + MAX_FITTED_PRESETS) },
+        signal,
+      }),
+    initialPageParam: 0,
+    getNextPageParam: (_last, _pages, start) =>
+      start + MAX_FITTED_PRESETS < presetIds.length ? start + MAX_FITTED_PRESETS : undefined,
+    staleTime: Infinity,
   })
 
 /** The user's imports, newest first. */

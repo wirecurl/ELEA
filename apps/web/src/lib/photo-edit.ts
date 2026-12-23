@@ -1,6 +1,7 @@
-import type { Adjustments, AssetResource, CropArea, PhotoEdit } from '@/lib/api/schema.gen'
+import type { Adjustments, AssetResource, CropArea, EditStyle, PhotoEdit } from '@/lib/api/schema.gen'
 
 import { isNeutral, sameAdjustments, tidy } from './adjustments'
+import { sameStyle, tidyStyle } from './edit-style'
 
 /*
  * An edit while it is made, and its geometry. What the numbers of an edit mean is defined in the protocol crate (`edit.rs`); the
@@ -48,6 +49,14 @@ export interface Draft {
   upright: boolean
   /** Light and colour. */
   adjustments: Adjustments
+  /** The style that is in them. */
+  style?: EditStyle
+}
+
+/** How a photo is shown, and the style that is in it. */
+export interface EditState {
+  edit: PhotoEdit
+  style?: EditStyle | null
 }
 
 /** The side or corner of a crop that is dragged: -1 for its left or top, 1 for its right or bottom, 0 for neither. */
@@ -172,7 +181,9 @@ export const settingsOf = (draft: Draft, size: Size): PhotoEdit => ({
   ...(!isNeutral(draft.adjustments) && { adjustments: tidy(draft.adjustments) }),
 })
 
-export function draftOf(edit: PhotoEdit, size: Size): Draft {
+export const stateOf = (draft: Draft, size: Size): EditState => ({ edit: settingsOf(draft, size), style: draft.style })
+
+export function draftOf(edit: PhotoEdit, size: Size, style?: EditStyle | null): Draft {
   const { width, height } = toPixels(edit.crop, turnedSize(size, edit.quarterTurns))
   return {
     mirrored: edit.mirrored,
@@ -182,6 +193,7 @@ export function draftOf(edit: PhotoEdit, size: Size): Draft {
     ratio: 'free',
     upright: height > width,
     adjustments: edit.adjustments ?? {},
+    style: style ? tidyStyle(style) : undefined,
   }
 }
 
@@ -203,6 +215,10 @@ export function sameEdit(a: PhotoEdit, b: PhotoEdit): boolean {
     sameAdjustments(a.adjustments, b.adjustments)
   )
 }
+
+/** Whether two states are the same. A style that leaves the photo as its file is none. */
+export const sameState = (a: EditState, b: EditState): boolean =>
+  sameEdit(a.edit, b.edit) && (sameEdit(a.edit, UNEDITED) || sameStyle(a.style ?? undefined, b.style ?? undefined))
 
 /** Turns what the draft shows clockwise by a quarter. */
 function quarter(draft: Draft): Draft {

@@ -1,23 +1,11 @@
-import type { Adjustments, EditStep, PhotoEdit } from '@/lib/api/schema.gen'
+import type { EditStep } from '@/lib/api/schema.gen'
 
-import { type Draft, sameEdit, settingsOf, type Size } from './photo-edit'
-
-/** A look or preset laid over what a photo had, while its strength can still be changed. */
-export interface AppliedStyle {
-  /** Missing when it is none that is offered, as the look of a preset that was deleted. */
-  id?: string
-  /** The name of a preset. */
-  name?: string
-  settings: Adjustments
-  strength: number
-  over: Adjustments
-}
+import { sameStyle } from './edit-style'
+import { type Draft, type EditState, sameState, type Size, stateOf } from './photo-edit'
 
 /** A state of the photo in the editor. */
 export interface Step {
   draft: Draft
-  /** The look or preset it applied, if it did. */
-  applied?: AppliedStyle
   /** What was changed: one change after the other of the same thing is one step. */
   subject?: string
   /** The step an undo leads to. */
@@ -50,7 +38,6 @@ export const current = ({ steps, at }: Session): Step => steps[at] ?? steps[0]
 
 export interface Change {
   draft: Draft
-  applied?: AppliedStyle
   subject?: string
 }
 
@@ -63,9 +50,9 @@ export function changed(session: Session, change: Change, now: number): Session 
     const step = { ...change, before: current(session).before }
     return { ...session, steps: [...steps.slice(0, last), step], joins: Infinity }
   }
-  const { draft, applied, before } = current(session)
+  const { draft, before } = current(session)
   // After going back, the state gone back to follows the ones left behind, so that the steps read in order.
-  const back = at === last ? steps : [...steps, { draft, applied, before }]
+  const back = at === last ? steps : [...steps, { draft, before }]
   return {
     steps: [...back, { ...change, before: back.length - 1 }],
     at: back.length,
@@ -96,13 +83,19 @@ export const wentTo = (session: Session, at: number): Session =>
   at === session.at ? session : { ...session, at, ahead: [], joins: 0 }
 
 /** What to save: the state shown, and how it came to be. */
-export function saved(session: Session, size: Size): { edit: PhotoEdit; steps: EditStep[] } {
-  const stepOf = ({ draft, applied }: Step): EditStep => ({ edit: settingsOf(draft, size), name: applied?.name })
-  const shown = stepOf(current(session))
-  const steps = session.steps.slice(1).map(stepOf)
+export function saved(session: Session, size: Size): EditState & { steps: EditStep[] } {
+  const shown = stateOf(current(session).draft, size)
+  const [start, ...steps] = session.steps.map(({ draft }) => stateOf(draft, size))
   if (session.at !== session.steps.length - 1) steps.push(shown)
-  const told = steps.filter(({ edit }, index) => index === 0 || !sameEdit(edit, steps[index - 1].edit))
-  return { edit: shown.edit, steps: thinned([...told.slice(0, -1), { ...shown, name: told.at(-1)?.name }]) }
+  const told = steps.filter((step, index) => index === 0 || !sameState(step, steps[index - 1]))
+  const states = [...told.slice(0, -1), shown]
+  const named = states.map((state, index): EditStep => {
+    const before = index === 0 ? start : states[index - 1]
+    // Of a preset only the step that laid it on or changed its strength is one of it.
+    const laid = state.style && !sameStyle(before.style ?? undefined, state.style)
+    return { ...state, name: laid ? state.style?.name : undefined }
+  })
+  return { ...shown, steps: thinned(named) }
 }
 
 /** Evenly fewer steps, the last always among them. */

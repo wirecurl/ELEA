@@ -1,20 +1,34 @@
 import { Radio } from '@base-ui/react/radio'
 import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
 import { LoadError } from '@/components/load-error'
 import { RadioGroup } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { withLook } from '@/lib/adjustments'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
+import { styled } from '@/lib/adjustments'
 import { presetsQuery } from '@/lib/api/endpoints'
-import type { Adjustments, PhotoEdit, Preset } from '@/lib/api/schema.gen'
-import type { AppliedStyle } from '@/lib/edit-steps'
+import type { Adjustments, EditStyle, PhotoEdit, Preset } from '@/lib/api/schema.gen'
+import { laidExactlyOn, laidOn, ownOf, styleIn } from '@/lib/edit-style'
 import { UNEDITED } from '@/lib/photo-edit'
-import { builtInStyles, groupsOf, presetsIn, type Style, styleOf, withStyle } from '@/lib/presets'
+import {
+  autoStyle,
+  builtInStyles,
+  choiceOf,
+  findStyle,
+  groupsOf,
+  notesOf,
+  presetsIn,
+  type Style,
+  styleOf,
+} from '@/lib/presets'
 import { m } from '@/paraglide/messages'
 
+import { ChosenStyle } from './chosen-style'
 import { EditPreview } from './edit-preview'
+import { type FittingProblem, useFittedStyles } from './use-fitted-styles'
 import type { PreviewSource } from './use-preview-source'
 
 const BUILT_IN = 'builtIn'
@@ -29,57 +43,142 @@ function stylesOf(collection: string, presets: readonly Preset[]): Style[] {
   return presetsIn(presets, collection === UNGROUPED ? undefined : collection.slice(GROUP.length)).map(styleOf)
 }
 
+const PROBLEMS: Record<FittingProblem, () => string> = {
+  offline: m.edit_looks_offline,
+  notReady: m.edit_looks_not_ready,
+  failed: m.edit_looks_not_fitted,
+}
+
+const LAYOUTS = {
+  /** A strip where there is little room, with a place below it for what is chosen, so that the photo above stays put. */
+  panel: {
+    grid: 'flex flex-col gap-3 p-1 max-lg:min-h-57 lg:grid lg:grid-cols-3 lg:gap-x-2.5',
+    tiles:
+      'gap-2.5 max-lg:-m-1 max-lg:auto-cols-[5rem] max-lg:grid-flow-col max-lg:overflow-x-auto max-lg:p-1 max-lg:pb-3 lg:contents',
+    chosen: 'lg:order-(--after-3) lg:col-span-full',
+  },
+  dialog: {
+    grid: 'grid grid-cols-3 gap-x-2.5 gap-y-3 p-1 sm:grid-cols-5',
+    tiles: 'contents',
+    chosen: 'order-(--after-3) col-span-full sm:order-(--after-5)',
+  },
+} as const
+
+/** The place of the last tile in the row of the one at `index`. What has the same place but comes later follows it. */
+const endOfRow = (index: number, columns: number) => (Math.floor(index / columns) + 1) * columns - 1
+
 /**
- * The built-in looks and the user's presets, each as a preview of the very photo with it. `onPick` gets the one chosen
- * laid over `base`, or nothing for none.
+ * The correction, the built-in looks and the user's presets, each as a preview of the very photo with it, and how
+ * strong the chosen one is. `onChange` gets what is then laid on the photo in the place of what was.
  */
 export function LookPicker({
+  assetId,
   source,
   edit,
-  base,
-  applied,
+  style: kept,
   withNone = true,
+  forMany = false,
   disabled,
-  onPick,
-  className,
+  layout,
+  onChange,
+  onSettle,
 }: {
+  assetId: string
   source: PreviewSource | undefined
-  /** The crop and rotation of the previews. */
+  /** How the photo is shown, with the light and colour the style is in. */
   edit: PhotoEdit | undefined
-  base: Adjustments
-  applied: AppliedStyle | undefined
+  style: EditStyle | undefined
   /** Whether to offer to go without. */
   withNone?: boolean
+  /** Whether the photo only stands for others, each of which will be fitted on its own. */
+  forMany?: boolean
   disabled: boolean
-  onPick: (applied: AppliedStyle | undefined) => void
-  /** Lays out the previews. */
-  className: string
+  layout: keyof typeof LAYOUTS
+  /** With `subject` it is one change with those before it of the same subject. */
+  onChange: (style: EditStyle | undefined, subject?: string) => void
+  onSettle: () => void
 }) {
   const query = useQuery(presetsQuery)
   const presets = query.data ?? []
-  const [chosen, setChosen] = useState<string>()
-  const current = presets.find(({ id }) => id === applied?.id)
+  const [opened, setOpened] = useState<string>()
+  // Chosen, but not fitted yet.
+  const [awaited, setAwaited] = useState<string>()
+  const auto = autoStyle()
+  const adjustments = edit?.adjustments ?? {}
+  const style = styleIn(adjustments, kept)
+  const own = ownOf(adjustments, style)
+  const chosen = style && findStyle([auto, ...builtInStyles(), ...presets.map(styleOf)], style)
+
   const collections = [
     { value: BUILT_IN, label: m.edit_looks_built_in() },
     ...groupsOf(presets).map((group) => ({ value: GROUP + group, label: group })),
     ...(presetsIn(presets, undefined).length > 0 ? [{ value: UNGROUPED, label: m.edit_looks_ungrouped() }] : []),
   ]
-  const wanted = chosen ?? (current ? collectionOf(current) : BUILT_IN)
+  const wanted = opened ?? (chosen?.preset ? collectionOf(chosen.preset) : BUILT_IN)
   const collection = collections.some(({ value }) => value === wanted) ? wanted : BUILT_IN
-  const styles = stylesOf(collection, presets)
-  const tiles: { id: string; name: string; applied?: AppliedStyle }[] = [
-    ...(withNone ? [{ id: NONE, name: m.edit_look_none() }] : []),
-    ...styles.map(({ id, name, settings, preset }) => ({
-      id,
-      name,
-      applied: { id, name: preset?.name, settings, strength: 100, over: base },
-    })),
-  ]
+  const styles = [auto, ...stylesOf(collection, presets)]
+  const fitting = useFittedStyles(assetId, edit && { ...edit, adjustments: own }, styles)
+  const { problem } = fitting
+
+  const layFitted = (next: Style): EditStyle | undefined => {
+    const found = fitting.isCurrent ? fitting.of(next) : undefined
+    return found && laidOn(own, choiceOf(next, false), found)
+  }
+  /** All of a style on the photo, or nothing while it is being fitted. */
+  const lay = (next: Style): EditStyle | undefined => {
+    const fitted = layFitted(next)
+    if (fitted || !problem) return fitted
+    if (forMany) return laidOn(own, choiceOf(next, false), styled(next.settings, own))
+    // The correction is nothing but fitted.
+    return next.id === auto.id ? undefined : laidExactlyOn(own, choiceOf(next, true))
+  }
+  const pick = (id: string) => {
+    const next = styles.find((offered) => offered.id === id)
+    const laid = next && lay(next)
+    setAwaited(next && !laid ? id : undefined)
+    if (laid || !next) onChange(laid)
+  }
+  const expected = styles.find(({ id }) => id === awaited)
+  const hasArrived = expected !== undefined && lay(expected) !== undefined
+  const finish = useEffectEvent(() => expected && pick(expected.id))
+  useEffect(() => {
+    // What is awaited ends with its arrival, which nobody here causes.
+    // oxlint-disable-next-line react/set-state-in-effect
+    if (hasArrived) finish()
+  }, [hasArrived])
+
+  const again = chosen && lay(chosen)
+  const canChange = style !== undefined && (!style.exact || (again !== undefined && !again.exact))
+  /** Exchanges the chosen style for the same one laid on exactly or fitted, as strong as it was. */
+  const changeExact = (exact: boolean) => {
+    if (!style) return
+    const next = exact ? laidExactlyOn(own, style) : again
+    if (next) onChange({ ...next, strength: style.strength })
+  }
+
+  const tiles = [...(withNone ? [undefined] : []), ...styles]
+  const shownOf = (offered: Style | undefined) => {
+    if (!offered) return own
+    if (style && offered.id === chosen?.id) return style.fitted ?? {}
+    const found = fitting.of(offered)
+    return found || !problem ? found : styled(offered.settings, own)
+  }
+  const place = tiles.findIndex((offered) => offered !== undefined && offered.id === chosen?.id)
+  const strip = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    strip.current?.querySelector('[data-checked]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [collection])
+  // Below a look at the bottom its strength would be out of sight.
+  const strength = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    strength.current?.scrollIntoView({ block: 'nearest' })
+  }, [chosen?.id])
+  const { grid, tiles: tilesLayout, chosen: chosenLayout } = LAYOUTS[layout]
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {collections.length > 1 && (
-        <Select items={collections} value={collection} onValueChange={(next) => next !== null && setChosen(next)}>
+        <Select items={collections} value={collection} onValueChange={(next) => next !== null && setOpened(next)}>
           <SelectTrigger aria-label={m.edit_looks_collection()} className="w-full">
             <SelectValue />
           </SelectTrigger>
@@ -93,44 +192,104 @@ export function LookPicker({
         </Select>
       )}
       {query.isError && <LoadError error={query.error} onRetry={() => void query.refetch()} />}
-      <RadioGroup
-        aria-label={m.edit_looks()}
-        value={applied ? (applied.id ?? null) : withNone ? NONE : null}
-        onValueChange={(next) => {
-          if (typeof next === 'string') onPick(tiles.find(({ id }) => id === next)?.applied)
-        }}
-        disabled={disabled}
-        className={className}
-      >
-        {tiles.map((tile) => (
-          <Radio.Root
-            key={tile.id}
-            value={tile.id}
-            className="group flex min-w-0 cursor-pointer flex-col gap-1.5 outline-none data-disabled:cursor-default"
-          >
-            <EditPreview
+      <div role="status" className="text-xs text-pretty text-muted-foreground empty:hidden">
+        {problem && (forMany ? m.style_preview_exact() : PROBLEMS[problem]())}
+      </div>
+      <div className={grid}>
+        <RadioGroup
+          ref={strip}
+          aria-label={m.edit_looks()}
+          value={awaited ?? (style ? (chosen?.id ?? null) : withNone ? NONE : null)}
+          onValueChange={(next) => typeof next === 'string' && pick(next)}
+          disabled={disabled}
+          className={tilesLayout}
+        >
+          {tiles.map((offered, index) => (
+            <Tile
+              key={offered?.id ?? NONE}
+              value={offered?.id ?? NONE}
+              name={offered?.name ?? m.edit_look_none()}
+              order={index}
               source={source}
-              edit={{
-                ...(edit ?? UNEDITED),
-                adjustments: tile.applied ? withStyle(tile.applied) : withLook(base, undefined),
-              }}
-              className={cn(
-                'aspect-square w-full rounded-lg ring-offset-2 ring-offset-background',
-                'group-focus-visible:ring-3 group-focus-visible:ring-ring/60 group-data-checked:ring-2 group-data-checked:ring-primary',
-              )}
+              edit={edit}
+              adjustments={shownOf(offered)}
+              waiting={offered !== undefined && offered.id === awaited}
+              disabled={offered?.id === auto.id && problem !== undefined && lay(auto) === undefined}
             />
-            <span
-              title={tile.name}
-              className="w-full truncate text-center text-xs text-muted-foreground group-data-checked:font-medium group-data-checked:text-foreground"
-            >
-              {tile.name}
-            </span>
-          </Radio.Root>
-        ))}
-      </RadioGroup>
+          ))}
+        </RadioGroup>
+        {style && (
+          <ChosenStyle
+            ref={strength}
+            style={style}
+            notes={notesOf(chosen?.preset?.notes ?? [])}
+            disabled={disabled}
+            onStrength={(strength) => onChange({ ...style, strength }, 'strength')}
+            onSettle={onSettle}
+            onExact={canChange ? changeExact : undefined}
+            order={{ '--after-3': endOfRow(place, 3), '--after-5': endOfRow(place, 5) }}
+            className={cn('flex flex-col gap-2 rounded-xl bg-muted/60 p-3 pt-2', chosenLayout)}
+          />
+        )}
+      </div>
       {query.isSuccess && presets.length === 0 && (
         <p className="text-xs text-pretty text-muted-foreground">{m.edit_looks_import_hint()}</p>
       )}
     </div>
+  )
+}
+
+/** A look over the photo. Without `adjustments` it is not known yet what they become with it. */
+function Tile({
+  value,
+  name,
+  order,
+  source,
+  edit,
+  adjustments,
+  waiting,
+  disabled,
+}: {
+  value: string
+  name: string
+  order: number
+  source: PreviewSource | undefined
+  /** The crop and rotation. */
+  edit: PhotoEdit | undefined
+  adjustments: Adjustments | undefined
+  /** Whether it was chosen and is laid on as soon as it can be. */
+  waiting: boolean
+  disabled: boolean
+}) {
+  const picture = cn(
+    'aspect-square w-full rounded-lg ring-offset-2 ring-offset-background',
+    'group-focus-visible:ring-3 group-focus-visible:ring-ring/60 group-data-checked:ring-2 group-data-checked:ring-primary',
+  )
+  return (
+    <Radio.Root
+      value={value}
+      disabled={disabled}
+      style={{ order }}
+      className="group flex min-w-0 cursor-pointer flex-col gap-1.5 outline-none data-disabled:cursor-default data-disabled:opacity-50"
+    >
+      <span className="relative">
+        {adjustments ? (
+          <EditPreview source={source} edit={{ ...(edit ?? UNEDITED), adjustments }} className={picture} />
+        ) : (
+          <Skeleton className={picture} />
+        )}
+        {waiting && (
+          <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-background/50">
+            <Spinner aria-label={m.edit_look_fitting({ name })} />
+          </span>
+        )}
+      </span>
+      <span
+        title={name}
+        className="w-full truncate text-center text-xs text-muted-foreground group-data-checked:font-medium group-data-checked:text-foreground"
+      >
+        {name}
+      </span>
+    </Radio.Root>
   )
 }

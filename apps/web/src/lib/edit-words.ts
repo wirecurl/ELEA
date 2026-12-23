@@ -1,14 +1,17 @@
-import type { Adjustments, EditHistoryEntry, PhotoEdit } from '@/lib/api/schema.gen'
+import type { Adjustments, EditHistoryEntry, EditStyle, PhotoEdit } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 
-import { COLOUR, LIGHT, tidy } from './adjustments'
+import { COLOUR, isNeutral, LIGHT, tidy } from './adjustments'
+import { ownOf, sameStyle, styleIn } from './edit-style'
 import {
   type Draft,
   draftOf,
+  type EditState,
   mirror,
   pixelsOf,
   sameEdit,
+  sameState,
   settingsOf,
   type Size,
   turn,
@@ -16,7 +19,7 @@ import {
   UNEDITED,
 } from './photo-edit'
 import { formatDateTime } from './format'
-import { lookName } from './presets'
+import { styleName } from './presets'
 import { AMOUNT_NAMES } from './setting-names'
 
 const signed = (value: number) =>
@@ -75,22 +78,33 @@ function geometryWords(before: PhotoEdit, after: PhotoEdit, size: Size): string[
   return words
 }
 
-function lookWords(look: Adjustments['look']): string {
-  if (!look) return m.history_look_not()
-  const name = lookName(look)
-  return look.strength === 100
-    ? m.history_look({ name })
-    : m.history_look_strength({ name, strength: plain(look.strength, { maximumFractionDigits: 0 }) })
+function kindWords(style: EditStyle): string {
+  const name = styleName(style)
+  if (isNeutral(style.adjustments)) return name
+  return typeof style.name === 'string' || !style.adjustments?.look
+    ? m.history_preset({ name })
+    : m.history_look({ name })
 }
 
-function colourWords(before: Adjustments = {}, after: Adjustments = {}): string[] {
-  const [old, next] = [tidy(before), tidy(after)]
+/** Which style it is and, unless it is all of it, how strong. */
+export function styleWords(style: EditStyle): string {
+  const { exact, strength } = style
+  return [
+    kindWords(style),
+    ...(strength < 100 ? [m.history_strength({ strength: plain(strength, { maximumFractionDigits: 0 }) })] : []),
+    ...(exact ? [m.history_exact()] : []),
+  ].join(', ')
+}
+
+/** What of light and colour the user changed by hand, with the value it has now. */
+function colourWords(before: EditState, after: EditState): string[] {
+  const [old, next] = [before, after].map(({ edit, style }) => tidy(ownOf(edit.adjustments, style)))
+  const shown = tidy(after.edit.adjustments ?? {})
   const differs = (field: keyof Adjustments) => JSON.stringify(old[field]) !== JSON.stringify(next[field])
   return [
-    ...(differs('look') ? [lookWords(next.look)] : []),
     ...[...LIGHT, ...COLOUR]
       .filter(differs)
-      .map((name) => m.history_amount({ name: AMOUNT_NAMES[name](), value: signed(next[name] ?? 0) })),
+      .map((name) => m.history_amount({ name: AMOUNT_NAMES[name](), value: signed(shown[name] ?? 0) })),
     ...(differs('curves') ? [m.edit_curve()] : []),
     ...(differs('ranges') ? [m.edit_ranges()] : []),
     ...(differs('grading') ? [m.edit_grading()] : []),
@@ -106,35 +120,46 @@ function joined(phrases: string[]): string {
   return count > 0 ? m.history_more({ phrases: shown, count: plain(count) }) : shown || m.history_nothing()
 }
 
+/** The style of a state in words when it is another than before. */
+function newStyleWords(before: EditState, after: EditState): string[] {
+  const [old, next] = [before, after].map(({ edit, style }) => styleIn(edit.adjustments, style))
+  if (sameStyling(old, next)) return []
+  if (!next) return [m.history_look_not()]
+  // Without a style beside it nobody chose to have its look exactly.
+  return [styleWords({ ...next, exact: after.style?.exact })]
+}
+
+/** Whether two styles are the same whatever is changed beside them. */
+const sameStyling = (a: EditStyle | undefined, b: EditStyle | undefined) =>
+  sameStyle(a && { ...a, own: undefined, fitted: undefined }, b && { ...b, own: undefined, fitted: undefined })
+
 /** A state the photo was in, and when it was saved. */
-interface Version {
-  edit: PhotoEdit
+interface Version extends EditState {
   createdAt: string
 }
 
 /**
- * What an edit changed, in a few words. `name` is the preset it applied. A change of several things at once that leads
- * to one of the `earlier` versions was a way back to it.
+ * What an edit changed, in a few words. `name` is the preset it applied, which says all there is of an edit that keeps
+ * no style. A change of several things at once that leads to one of the `earlier` versions was a way back to it.
  */
 export function changeWords(
-  before: PhotoEdit,
-  after: PhotoEdit,
+  before: EditState,
+  after: EditState,
   size: Size,
   name?: string | null,
   earlier: readonly Version[] = [],
 ): string {
-  if (sameEdit(after, UNEDITED) && !sameEdit(before, UNEDITED)) return m.history_reset()
-  const geometry = geometryWords(before, after, size)
-  if (typeof name === 'string') return joined([m.history_preset({ name }), ...geometry])
-  const phrases = [...geometry, ...colourWords(before.adjustments, after.adjustments)]
-  const back = phrases.length > 1 ? earlier.findLast(({ edit }) => sameEdit(edit, after)) : undefined
+  if (sameEdit(after.edit, UNEDITED) && !sameEdit(before.edit, UNEDITED)) return m.history_reset()
+  const geometry = geometryWords(before.edit, after.edit, size)
+  if (typeof name === 'string' && !after.style) return joined([m.history_preset({ name }), ...geometry])
+  const phrases = [...newStyleWords(before, after), ...geometry, ...colourWords(before, after)]
+  const back = phrases.length > 1 ? earlier.findLast((version) => sameState(version, after)) : undefined
   return back ? m.history_back({ date: formatDateTime(back.createdAt) }) : joined(phrases)
 }
 
 /** One state of a photo in its history. */
-export interface HistoryStep {
+export interface HistoryStep extends EditState {
   title: string
-  edit: PhotoEdit
 }
 
 export interface HistoryVersion extends HistoryStep {
@@ -144,38 +169,41 @@ export interface HistoryVersion extends HistoryStep {
 }
 
 function titleOf(
-  { action, name, edit }: EditHistoryEntry,
-  before: PhotoEdit,
+  { action, name, style }: EditHistoryEntry,
+  before: EditState,
+  after: EditState,
   size: Size,
   earlier: readonly Version[],
 ): string {
-  if (action === 'copied') return m.history_copied()
+  if (action === 'copied') return style ? m.history_copied_style({ style: styleWords(style) }) : m.history_copied()
   if (action === 'reset') return m.history_reset()
   if (action === 'undone') return m.history_undone()
   if (action === 'takenOver') return m.history_taken_over()
-  return changeWords(before, edit ?? UNEDITED, size, name, action === 'edited' ? earlier : [])
+  return changeWords(before, after, size, name, action === 'edited' ? earlier : [])
 }
 
 /** The saved versions of a photo in words, in the order they came. */
 export function versionsOf(entries: readonly EditHistoryEntry[], size: Size): HistoryVersion[] {
   const versions: HistoryVersion[] = []
   const earlier: Version[] = []
-  let before = UNEDITED
+  let before: EditState = { edit: UNEDITED }
   for (const entry of entries) {
-    const edit = entry.edit ?? UNEDITED
-    versions.push({ entry, edit, title: titleOf(entry, before, size, earlier), steps: stepsOf(entry, before, size) })
-    earlier.push({ edit, createdAt: entry.createdAt })
-    before = edit
+    const after = { edit: entry.edit ?? UNEDITED, style: entry.style }
+    const title = titleOf(entry, before, after, size, earlier)
+    versions.push({ entry, ...after, title, steps: stepsOf(entry, before, size) })
+    earlier.push({ ...after, createdAt: entry.createdAt })
+    before = after
   }
   return versions
 }
 
-function stepsOf({ steps }: EditHistoryEntry, start: PhotoEdit, size: Size): HistoryStep[] {
+function stepsOf({ steps }: EditHistoryEntry, start: EditState, size: Size): HistoryStep[] {
   if (steps.length < 2) return []
   let before = start
-  return steps.map(({ edit, name }) => {
-    const title = changeWords(before, edit, size, name)
-    before = edit
-    return { title, edit }
+  return steps.map(({ edit, style, name }) => {
+    const after = { edit, style }
+    const title = changeWords(before, after, size, name)
+    before = after
+    return { title, ...after }
   })
 }

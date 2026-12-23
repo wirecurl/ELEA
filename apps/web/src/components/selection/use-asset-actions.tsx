@@ -201,7 +201,7 @@ export function useAssetActions({
         if (!photo) return
         queryClient
           .fetchQuery(assetQuery(photo.id))
-          .then(({ edit }) => copyColour(photo.id, edit?.settings.adjustments), toastError)
+          .then(({ edit }) => copyColour(photo.id, edit?.settings.adjustments, edit?.style), toastError)
       },
     },
     /** Gives the photos among the assets the light and colour copied last. */
@@ -261,9 +261,7 @@ export function useAssetActions({
           onOpenChange={(open) => setStyling((current) => ({ ...current, open }))}
           photos={styling.ids}
           pending={edits.pending}
-          onApply={async (style) => {
-            if (await edits.style(styling.ids, style)) setStyling((current) => ({ ...current, open: false }))
-          }}
+          onApply={edits.style}
         />
         <ConfirmDialog
           open={trash.open}

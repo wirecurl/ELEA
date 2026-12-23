@@ -1,12 +1,20 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ComponentProps } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { createQueryClient } from '@/lib/api/query-client'
 import { copyColour, forgetCopiedColour } from '@/lib/copied-colour'
+import { formatWallClock } from '@/lib/format'
 import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 import { apiError, commandOf, commandsIn, json } from '@/test/api'
 import { renderApp } from '@/test/app'
 import { api, edited, editorEnvironment, openEditor, save, type User, viewer } from '@/test/photo-editor'
+import { detail, entry } from '@/test/timeline'
+
+import { StyleDialog } from './style-dialog'
 
 editorEnvironment()
 beforeEach(() => forgetCopiedColour())
@@ -55,7 +63,8 @@ describe('looks for a selection', () => {
     await user.click(await within(dialog).findByRole('combobox', { name: m.edit_looks_collection() }))
     await user.click(await screen.findByRole('option', { name: m.edit_looks_ungrouped() }))
     await user.click(within(dialog).getByRole('radio', { name: 'Warm' }))
-    act(() => within(dialog).getByRole('slider', { name: m.edit_look_strength() }).focus())
+    const strength = await within(dialog).findByRole('slider', { name: m.edit_look_strength() })
+    act(() => strength.focus())
     await user.keyboard('{Shift>}{ArrowLeft}{ArrowLeft}{/Shift}')
     await user.click(apply)
 
@@ -70,6 +79,7 @@ describe('looks for a selection', () => {
         name: 'Warm',
       },
     ])
+    expect(await screen.findByText('Preset “Warm”, 80 %')).toBeTruthy()
     await user.click(await screen.findByRole('button', { name: m.action_undo() }))
     await waitFor(() => expect(commandsIn(calls)).toHaveLength(2))
     const { id } = commandOf(calls.find((call) => call.path === '/api/commands'))
@@ -81,11 +91,94 @@ describe('looks for a selection', () => {
     const { user, bar } = await selectAll()
     await chooseStyle(user, bar)
     const dialog = await screen.findByRole('dialog')
-    await user.click(within(dialog).getByRole('radio', { name: m.look_deep() }))
+    await user.click(await within(dialog).findByRole('radio', { name: m.look_deep() }))
+    await within(dialog).findByRole('slider', { name: m.edit_look_strength() })
     await user.click(within(dialog).getByRole('button', { name: m.style_apply({ count: 1, shown: '1' }) }))
 
     expect(await screen.findByText(m.error_unknown_look())).toBeTruthy()
     expect(within(dialog).getByRole('radio', { name: m.look_deep() }).getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('has every photo fitted even when the one it shows cannot be', async () => {
+    const calls = api(null, { 'POST /api/assets/a/fitted': () => apiError(409, 'not_ready') })
+    const { user, bar } = await selectAll()
+    await chooseStyle(user, bar)
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText(m.style_preview_exact())).toBeTruthy()
+    await user.click(within(dialog).getByRole('radio', { name: m.look_auto() }))
+    await user.click(within(dialog).getByRole('button', { name: m.style_apply({ count: 1, shown: '1' }) }))
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
+    expect(commandsIn(calls)[0]).toEqual({
+      type: 'adjustPhotos',
+      assetIds: ['a'],
+      adjustments: {},
+      strength: 100,
+      mode: 'style',
+    })
+  })
+})
+
+/** The dialog for photos, without the app around it. */
+function openFor(photos: string[], onApply: ComponentProps<typeof StyleDialog>['onApply'], pending = false) {
+  const client = createQueryClient({ onSessionEnded: () => undefined })
+  const onOpenChange = vi.fn()
+  const dialog = (waits: boolean) => (
+    <QueryClientProvider client={client}>
+      <StyleDialog open photos={photos} pending={waits} onApply={onApply} onOpenChange={onOpenChange} />
+    </QueryClientProvider>
+  )
+  const { rerender } = render(dialog(pending))
+  return { user: userEvent.setup(), onOpenChange, wait: (waits: boolean) => rerender(dialog(waits)) }
+}
+
+describe('laying a look on many photos', () => {
+  const photos = ['a', ...Array.from({ length: 149 }, (_, index) => `p${index}`)]
+  const shown = (count: number) => ({ count, shown: String(count) })
+
+  it('says how far it is', async () => {
+    api()
+    let report: (answered: number) => void = () => undefined
+    const { user, wait } = openFor(photos, (_photos, _style, { onProgress }) => {
+      report = onProgress
+      return new Promise(() => undefined)
+    })
+    await user.click(await screen.findByRole('radio', { name: m.look_deep() }))
+    await screen.findByRole('slider', { name: m.edit_look_strength() })
+    await user.click(screen.getByRole('button', { name: m.style_apply(shown(150)) }))
+    wait(true)
+    act(() => report(100))
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('100')
+    expect(screen.getByText(m.style_progress({ done: '100', total: '150' }))).toBeTruthy()
+  })
+
+  it('names the photos that were not ready and tries those again', async () => {
+    const late = ['a', 'p1', 'p2', 'p3']
+    const nameless = detail(entry('p3', '2024-06', 21))
+    api(null, {
+      'GET /api/assets/p1': () => json(200, detail(entry('p1', '2024-06', 20))),
+      'GET /api/assets/p2': () => apiError(503, 'internal'),
+      'GET /api/assets/p3': () =>
+        json(200, { ...nameless, resources: nameless.resources.map((file) => ({ ...file, originalFilename: null })) }),
+    })
+    const onApply = vi.fn<ComponentProps<typeof StyleDialog>['onApply']>(async (ids, _style, { onLeftOut }) => {
+      if (ids.length > late.length) onLeftOut(late)
+      return true
+    })
+    const { user, onOpenChange } = openFor(photos, onApply)
+    await user.click(await screen.findByRole('radio', { name: m.look_deep() }))
+    await screen.findByRole('slider', { name: m.edit_look_strength() })
+    await user.click(screen.getByRole('button', { name: m.style_apply(shown(150)) }))
+
+    expect(await screen.findByRole('heading', { name: m.style_late_title(shown(4)) })).toBeTruthy()
+    expect(await screen.findByText('p1.jpg')).toBeTruthy()
+    expect(screen.getByText('a.jpg')).toBeTruthy()
+    expect(screen.getByText(formatWallClock('2024-06-21T12:00:00'))).toBeTruthy()
+    expect(screen.getByText(m.style_late_more(shown(1)))).toBeTruthy()
+    expect(onOpenChange).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: m.error_retry() }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(onApply.mock.calls.map(([ids]) => ids.length)).toEqual([150, 4])
+    expect(onApply.mock.calls[1]?.[1]).toEqual(onApply.mock.calls[0]?.[1])
   })
 })
 
@@ -100,10 +193,18 @@ describe('copying light and colour', () => {
     expect(commandsIn(calls)).toEqual([])
     await user.keyboard('c')
     expect(await screen.findByText(m.colour_copied())).toBeTruthy()
-    expect(screen.getByText(m.colour_copied_hint({ key: 'V' }))).toBeTruthy()
+    expect(screen.getByText(`Look Mist, 50 %. ${m.colour_copied_hint({ key: 'V' })}`)).toBeTruthy()
     await user.keyboard('v')
 
-    const pasted = { type: 'adjustPhotos', assetIds: ['a'], adjustments, strength: 100, mode: 'replace' }
+    const look = { name: 'mist', strength: 100 }
+    const pasted = {
+      type: 'adjustPhotos',
+      assetIds: ['a'],
+      adjustments,
+      strength: 100,
+      mode: 'replace',
+      style: { adjustments: { look }, exact: true, strength: 50, own: { exposure: 1 }, fitted: { exposure: 1, look } },
+    }
     await waitFor(() => expect(commandsIn(calls)).toEqual([pasted]))
     await user.keyboard('{Control>}v{/Control}')
     await waitFor(() => expect(commandsIn(calls)).toEqual([pasted, pasted]))

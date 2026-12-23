@@ -23,6 +23,7 @@ export function AmountSlider({
   disabled,
   onChange,
   onSettle,
+  className,
 }: {
   label: string
   value: number
@@ -36,6 +37,7 @@ export function AmountSlider({
   onChange: (value: number) => void
   /** Follows the last change of a drag, and every other change. */
   onSettle: () => void
+  className?: string
 }) {
   const id = useId()
   const reset = () => {
@@ -44,7 +46,10 @@ export function AmountSlider({
   }
   const digits = step < 1 ? 2 : 0
   return (
-    <div className="grid grid-cols-[6.25rem_minmax(0,1fr)_3.75rem] items-center gap-2.5" onDoubleClick={reset}>
+    <div
+      className={cn('grid grid-cols-[6.25rem_minmax(0,1fr)_3.75rem] items-center gap-2.5', className)}
+      onDoubleClick={reset}
+    >
       <span id={id} title={m.edit_neutral({ name: label })} className="truncate text-sm select-none">
         {label}
       </span>

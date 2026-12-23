@@ -503,11 +503,19 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   becomes richer. Wood, sand and food of the same colour are taken for skin where the photo is not warm all over;
   faces in strongly coloured light are not recognised.
 - **Strength** goes from the photo as it was to all of the style, `Adjustments::towards` in `crates/protocol`, tested in
-  every client against `towards-cases.json`.
+  every client against `towards-cases.json`. What is the same without the style and with it stays so at every strength.
 - **Kept beside the edit** are the style, its strength, what light and colour are without it and with all of it. So the
   strength can be changed later, another style takes the place of the first instead of adding to it, and the user's own
-  corrections stay under both. An edit from before this counts as made by hand and keeps its picture.
-- **Exactly as it is** a style can be laid on, too. Light and colour copied from one photo to others are always exact.
+  corrections stay under both. What the user then sets by hand is set in both, so it stays exactly so at any strength
+  and under another style. In an edit from before this the look counts as a style laid on exactly, all else as made by
+  hand; its picture stays.
+- **Exactly as it is** a style can be laid on, too. Light and colour copied from one photo to others are always exact
+  and take their style along, so its strength can be changed there as well.
+- **In the editor** the correction heads the looks as "Auto". Each tile shows the photo with all of its look, and the
+  strength appears with the one that is chosen, always at 100 % to begin with. While the server cannot be reached or
+  the photo is not ready, styles are laid on exactly and the editor says so.
+- **Over a selection** the clients send a style in batches of 100 photos, which are one change to undo. Photos without a
+  thumbnail are left out, named, and can be tried again.
 
 ### Presets
 

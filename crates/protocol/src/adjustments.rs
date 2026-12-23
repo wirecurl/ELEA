@@ -358,25 +358,23 @@ impl Adjustments {
         self
     }
 
-    /// These settings at `strength` percent as a style for a photo that has `current`. They replace its light and
-    /// colour, except that exposure and white balance, which are right for that one photo, stay where the style has none
-    /// of its own. A style that is nothing but a look replaces only the look.
+    /// These settings as a style for a photo that has `current`. They replace its light and colour, except that exposure
+    /// and white balance, which are right for that one photo, stay where the style has none of its own. A style that is
+    /// nothing but a look replaces only the look.
     ///
     /// `style-cases.json` beside this crate's manifest holds examples.
     #[must_use]
-    pub fn styled(self, strength: f64, current: &Self) -> Self {
-        let only_a_look = self.look.is_some() && (Self { look: None, ..self.clone() }).is_neutral();
-        let style = self.at_strength(strength);
-        if only_a_look {
-            return Self { look: style.look, ..current.clone() };
+    pub fn styled(self, current: &Self) -> Self {
+        if self.look.is_some() && (Self { look: None, ..self.clone() }).is_neutral() {
+            return Self { look: self.look, ..current.clone() };
         }
-        let exposure = if style.exposure == 0.0 { current.exposure } else { style.exposure };
-        let (temperature, tint) = if style.temperature == 0.0 && style.tint == 0.0 {
+        let exposure = if self.exposure == 0.0 { current.exposure } else { self.exposure };
+        let (temperature, tint) = if self.temperature == 0.0 && self.tint == 0.0 {
             (current.temperature, current.tint)
         } else {
-            (style.temperature, style.tint)
+            (self.temperature, self.tint)
         };
-        Self { exposure, temperature, tint, ..style }
+        Self { exposure, temperature, tint, ..self }
     }
 
     /// The settings `strength` percent of the way to `fitted`, which are these with a style and what the photo needs for
@@ -664,14 +662,14 @@ mod tests {
         let current = adjustments(json!({"exposure": 1.0, "temperature": 10.0, "contrast": 20.0, "vibrance": 5.0}));
         let style = adjustments(json!({"contrast": -10.0, "saturation": 15.0}));
         assert_eq!(
-            style.styled(100.0, &current),
+            style.styled(&current),
             adjustments(json!({"exposure": 1.0, "temperature": 10.0, "contrast": -10.0, "saturation": 15.0}))
         );
         // Temperature and tint are one white balance.
         let own = adjustments(json!({"exposure": -0.5, "tint": 5.0}));
-        assert_eq!(own.clone().styled(100.0, &current), own);
+        assert_eq!(own.clone().styled(&current), own);
         let look = adjustments(json!({"look": {"name": "ember", "strength": 60.0}}));
-        assert_eq!(look.clone().styled(100.0, &current), Adjustments { look: look.look, ..current });
+        assert_eq!(look.clone().styled(&current), Adjustments { look: look.look, ..current });
     }
 
     #[test]
@@ -717,14 +715,13 @@ mod tests {
         struct Case {
             name: String,
             settings: Adjustments,
-            strength: f64,
             current: Adjustments,
             result: Adjustments,
         }
         let cases: Vec<Case> =
             serde_json::from_str(include_str!("../style-cases.json")).expect("the cases are readable");
-        for Case { name, settings, strength, current, result } in cases {
-            assert_eq!(settings.styled(strength, &current), result, "{name}");
+        for Case { name, settings, current, result } in cases {
+            assert_eq!(settings.styled(&current), result, "{name}");
         }
     }
 

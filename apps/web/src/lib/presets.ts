@@ -1,14 +1,14 @@
-import type { Adjustments, Preset, PresetNote, PresetNoteKind } from '@/lib/api/schema.gen'
+import type { Adjustments, EditStyle, Preset, PresetNote, PresetNoteKind } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 
-import { isOnlyLook, styled, withLook } from './adjustments'
+import { isNeutral, isOnlyLook, sameAdjustments } from './adjustments'
 import { BUILT_IN_LOOKS, type BuiltInLook } from './color/looks'
-import type { AppliedStyle } from './edit-steps'
+import type { StyleChoice } from './edit-style'
 import { formatList } from './format'
 import { nameError } from './names'
 
-/** Something that can be laid over a photo: a built-in look or a preset of the user. */
+/** Something that can be laid on a photo: a built-in look, a preset of the user or the correction alone. */
 export interface Style {
   id: string
   name: string
@@ -48,6 +48,9 @@ export const builtInStyles = (): Style[] =>
     settings: { look: { name: key, strength: 100 } },
   }))
 
+/** The correction without a look, which sets nothing of its own. */
+export const autoStyle = (): Style => ({ id: 'auto', name: m.look_auto(), settings: {} })
+
 export const styleOf = (preset: Preset): Style => ({
   id: preset.id,
   name: preset.name,
@@ -76,35 +79,31 @@ export const groupError = (choice: GroupChoice) => (choice.kind === 'new' ? name
 /** The group as it is sent. */
 export const chosenGroup = (choice: GroupChoice) => (choice.kind === 'none' ? null : choice.name.trim())
 
-/** The style whose look a photo has, wherever its strength stands. */
-export const styleOfLook = (styles: readonly Style[], look: Adjustments['look']): Style | undefined =>
-  look &&
-  styles.find(
-    ({ settings }) =>
-      isOnlyLook(settings) &&
-      settings.look?.lut === look.lut &&
-      (look.lut !== undefined || settings.look?.name === look.name),
-  )
+/** How a style is laid on a photo. */
+export const choiceOf = ({ name, settings, preset }: Style, exact: boolean): StyleChoice => ({
+  adjustments: settings,
+  name: preset && name,
+  exact,
+})
 
-/** The style a photo has: the one just laid over it, or else its look, whose strength can always be changed. */
-export function appliedTo(
-  adjustments: Adjustments,
-  applied: AppliedStyle | undefined,
-  styles: readonly Style[],
-): AppliedStyle | undefined {
+/** Which of the offered styles a photo has: none of them when it is one of a preset that was changed or deleted. */
+export function findStyle(styles: readonly Style[], { adjustments = {}, name }: EditStyle): Style | undefined {
   const { look } = adjustments
-  if (applied || !look) return applied
-  return {
-    id: styleOfLook(styles, look)?.id,
-    settings: { look: { ...look, strength: 100 } },
-    strength: look.strength,
-    over: withLook(adjustments, undefined),
-  }
+  const alike = styles.filter(
+    ({ settings }) =>
+      sameAdjustments(settings, adjustments) ||
+      // The title of a table may have changed since.
+      (look?.lut !== undefined && isOnlyLook(adjustments) && isOnlyLook(settings) && settings.look?.lut === look.lut),
+  )
+  return alike.find((style) => (style.preset && style.name) === (name ?? undefined)) ?? alike[0]
 }
 
-/** Light and colour with a style over it. */
-export const withStyle = (applied: AppliedStyle): Adjustments =>
-  styled(applied.settings, applied.strength, applied.over)
+/** What the style of a photo is called, wherever it is from. */
+export function styleName({ adjustments, name }: EditStyle): string {
+  if (typeof name === 'string') return name
+  if (isNeutral(adjustments)) return m.look_auto()
+  return adjustments?.look ? lookName(adjustments.look) : m.edit_look_unnamed()
+}
 
 const NOTES: Record<PresetNoteKind, (detail: string | undefined) => string> = {
   profile: (detail) =>

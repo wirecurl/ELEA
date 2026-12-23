@@ -1,13 +1,19 @@
 import { useQueryClient } from '@tanstack/react-query'
 
-import { useUndoable } from '@/components/corrections/use-correction'
-import type { Adjustments, EditStep, PhotoEdit } from '@/lib/api/schema.gen'
-import type { AppliedStyle } from '@/lib/edit-steps'
+import { type CorrectOptions, useUndoable } from '@/components/corrections/use-correction'
+import type { EditStep, EditStyle } from '@/lib/api/schema.gen'
+import type { CopiedColour } from '@/lib/copied-colour'
+import { styleWords } from '@/lib/edit-words'
 import { formatCount } from '@/lib/format'
-import { sameEdit, UNEDITED } from '@/lib/photo-edit'
+import { type EditState, sameEdit, UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 
 import { showEdits } from './show-edits'
+
+/** Few enough photos that the user sees how it goes on, each of which takes the server some milliseconds. */
+export const STYLED_AT_ONCE = 100
+
+const changedWords = (count: number) => m.style_applied({ count, shown: formatCount(count) })
 
 /** Edits photos, shows them as edited at once and offers to undo it; what fails shows as a toast. */
 export function usePhotoEdits() {
@@ -19,10 +25,10 @@ export function usePhotoEdits() {
   return {
     pending,
     /** Saves an edit with the steps that led to it. */
-    set: (assetId: string, edit: PhotoEdit, steps: EditStep[]) =>
+    set: (assetId: string, { edit, style }: EditState, steps: EditStep[]) =>
       correct(
         [assetId],
-        () => ({ type: 'setPhotoEdit', assetId, edit, steps }),
+        () => ({ type: 'setPhotoEdit', assetId, edit, style, steps }),
         sameEdit(edit, UNEDITED) ? m.edit_reset_done() : m.edit_saved(),
       ),
     /** Turns photos clockwise by quarters. */
@@ -32,19 +38,27 @@ export function usePhotoEdits() {
         (assetIds) => ({ type: 'turnPhotos', assetIds, quarterTurns }),
         m.edit_turned({ count: ids.length, shown: formatCount(ids.length) }),
       ),
-    /** Lays a look or preset over photos, each over what it has. */
-    style: (ids: readonly string[], { settings, strength, name }: AppliedStyle) =>
-      correct(
+    /** Lays a look or preset on photos, on each in the place of the one it has. */
+    style: (
+      ids: readonly string[],
+      style: EditStyle,
+      report: Required<Pick<CorrectOptions, 'onProgress' | 'onLeftOut'>>,
+    ) => {
+      const { adjustments = {}, name, exact, strength } = style
+      return correct(
         ids,
-        (assetIds) => ({ type: 'adjustPhotos', assetIds, adjustments: settings, strength, mode: 'style', name }),
-        m.style_applied({ count: ids.length, shown: formatCount(ids.length) }),
-      ),
+        (assetIds) => ({ type: 'adjustPhotos', assetIds, adjustments, strength, mode: 'style', exact, name }),
+        changedWords,
+        { ...report, size: STYLED_AT_ONCE, leaveOut: 'photos_not_ready', description: styleWords(style) },
+      )
+    },
     /** Gives photos the light and colour of another. */
-    paste: (ids: readonly string[], adjustments: Adjustments) =>
+    paste: (ids: readonly string[], { adjustments, style }: CopiedColour) =>
       correct(
         ids,
-        (assetIds) => ({ type: 'adjustPhotos', assetIds, adjustments, strength: 100, mode: 'replace' }),
-        m.style_applied({ count: ids.length, shown: formatCount(ids.length) }),
+        (assetIds) => ({ type: 'adjustPhotos', assetIds, adjustments, strength: 100, mode: 'replace', style }),
+        changedWords,
+        { description: style && styleWords(style) },
       ),
     reset: (assetId: string) =>
       correct([assetId], (assetIds) => ({ type: 'resetPhotoEdit', assetIds }), m.edit_reset_done()),

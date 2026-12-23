@@ -1,22 +1,33 @@
 import { useSyncExternalStore } from 'react'
 
-import type { Adjustments } from '@/lib/api/schema.gen'
+import type { Adjustments, EditStyle } from '@/lib/api/schema.gen'
 
-import { isAdjustments, tidy } from './adjustments'
+import { isAdjustments, isEditStyle, tidy } from './adjustments'
+import { styleIn, tidyStyle } from './edit-style'
 
 export const COPIED_COLOUR_KEY = 'elea-copied-colour'
 
-function parsed(saved: string | null): Adjustments | undefined {
+export interface CopiedColour {
+  adjustments: Adjustments
+  /** The style that is in them. */
+  style?: EditStyle
+}
+
+function parsed(saved: string | null): CopiedColour | undefined {
   if (saved === null) return undefined
   try {
     const value: unknown = JSON.parse(saved)
-    return isAdjustments(value) ? value : undefined
+    if (typeof value !== 'object' || value === null || !('adjustments' in value)) return undefined
+    const { adjustments } = value
+    const style = 'style' in value ? value.style : undefined
+    if (!isAdjustments(adjustments) || (style !== undefined && !isEditStyle(style))) return undefined
+    return { adjustments, style }
   } catch {
     return undefined
   }
 }
 
-function load(): Adjustments | undefined {
+function load(): CopiedColour | undefined {
   try {
     return parsed(localStorage.getItem(COPIED_COLOUR_KEY))
   } catch {
@@ -28,8 +39,8 @@ function load(): Adjustments | undefined {
 let copied = load()
 const listeners = new Set<() => void>()
 
-function hold(adjustments: Adjustments | undefined) {
-  copied = adjustments
+function hold(colour: CopiedColour | undefined) {
+  copied = colour
   for (const listener of listeners) listener()
 }
 
@@ -39,11 +50,12 @@ window.addEventListener('storage', ({ key, newValue }) => {
 })
 
 /** Keeps the light and colour of a photo for others, across reloads and tabs. */
-export function copyColour(adjustments: Adjustments): void {
-  const settings = tidy(adjustments)
-  hold(settings)
+export function copyColour(adjustments: Adjustments, style?: EditStyle | null): void {
+  const found = styleIn(adjustments, style)
+  const colour = { adjustments: tidy(adjustments), style: found && tidyStyle(found) }
+  hold(colour)
   try {
-    localStorage.setItem(COPIED_COLOUR_KEY, JSON.stringify(settings))
+    localStorage.setItem(COPIED_COLOUR_KEY, JSON.stringify(colour))
   } catch {
     // Storage is unavailable; it lasts until the page is left.
   }

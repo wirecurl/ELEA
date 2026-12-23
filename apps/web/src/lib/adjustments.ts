@@ -1,4 +1,4 @@
-import type { Adjustments, ColorRange, CurvePoint, Look, Tone } from '@/lib/api/schema.gen'
+import type { Adjustments, ColorRange, CurvePoint, EditStyle, Look, Tone } from '@/lib/api/schema.gen'
 import { DEFAULT_BLENDING, RANGES, type RangeName, TONES, type ToneName } from '@/lib/color/color'
 import { CURVE_END } from '@/lib/color/curve'
 
@@ -114,16 +114,80 @@ function mapped<Name extends string, T>(
 export const isOnlyLook = ({ look, ...rest }: Adjustments): boolean => look !== undefined && isNeutral(rest)
 
 /**
- * Settings at `strength` percent as a style for a photo that has `current`. They replace its light and colour, except
- * that exposure and white balance, which are right for that one photo, stay where the style has none of its own. A
- * style that is nothing but a look replaces only the look.
+ * Settings as a style for a photo that has `current`. They replace its light and colour, except that exposure and white
+ * balance, which are right for that one photo, stay where the style has none of its own. A style that is nothing but a
+ * look replaces only the look.
  */
-export function styled(settings: Adjustments, strength: number, current: Adjustments): Adjustments {
-  const style = atStrength(settings, strength)
-  if (isOnlyLook(settings)) return tidy({ ...current, look: style.look })
-  const { exposure = current.exposure } = style
-  const { temperature, tint } = style.temperature || style.tint ? style : current
-  return tidy({ ...style, exposure, temperature, tint })
+export function styled(settings: Adjustments, current: Adjustments): Adjustments {
+  if (isOnlyLook(settings)) return tidy({ ...current, look: settings.look })
+  const exposure = settings.exposure || current.exposure
+  const { temperature, tint } = settings.temperature || settings.tint ? settings : current
+  return tidy({ ...settings, exposure, temperature, tint })
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * The settings `strength` percent of the way from `own` to `fitted`, which are these with a style. What is the same in
+ * both stays at every strength. A curve, a tone of the grading or a look that takes the place of another does so at
+ * once and only then grows, since there is nothing between the two.
+ */
+export function towards(own: Adjustments, fitted: Adjustments, strength: number): Adjustments {
+  const [from, to] = [tidy(own), tidy(fitted)]
+  if (strength === 0) return from
+  const part = strength / 100
+  const mix = (a = 0, b = 0) => a + (b - a) * part
+  const grown = atStrength(to, strength)
+  const range = (a: ColorRange = {}, b: ColorRange = {}): ColorRange => ({
+    hue: mix(a.hue, b.hue),
+    saturation: mix(a.saturation, b.saturation),
+    luminance: mix(a.luminance, b.luminance),
+  })
+  const sameLook = from.look && to.look && from.look.name === to.look.name && from.look.lut === to.look.lut
+  return tidy({
+    ...Object.fromEntries([...LIGHT, ...COLOUR].map((name) => [name, mix(from[name], to[name])])),
+    curves: Object.fromEntries(
+      CURVES.map((name) => [name, (same(from.curves?.[name], to.curves?.[name]) ? to : grown).curves?.[name]]),
+    ),
+    ranges: Object.fromEntries(RANGES.map((name) => [name, range(from.ranges?.[name], to.ranges?.[name])])),
+    grading: {
+      ...Object.fromEntries(
+        TONES.map((name) => [name, (same(from.grading?.[name], to.grading?.[name]) ? to : grown).grading?.[name]]),
+      ),
+      balance: to.grading?.balance,
+      blending: to.grading?.blending,
+    },
+    look: sameLook && to.look ? { ...to.look, strength: mix(from.look?.strength, to.look.strength) } : grown.look,
+  })
+}
+
+/** `settings` with everything that differs between `earlier` and `later` as it is in the latter. */
+export function withChanges(settings: Adjustments, earlier: Adjustments, later: Adjustments): Adjustments {
+  const [before, after] = [tidy(earlier), tidy(later)]
+  const pick = <T>(held: T, old: T, next: T): T => (same(old, next) ? held : next)
+  const range = (name: RangeName): ColorRange => {
+    const [held, old, next] = [settings, before, after].map(({ ranges }) => ranges?.[name] ?? {})
+    return {
+      hue: pick(held.hue, old.hue, next.hue),
+      saturation: pick(held.saturation, old.saturation, next.saturation),
+      luminance: pick(held.luminance, old.luminance, next.luminance),
+    }
+  }
+  const [held, old, next] = [settings, before, after].map(({ grading }) => grading ?? {})
+  return tidy({
+    ...Object.fromEntries([...LIGHT, ...COLOUR].map((name) => [name, pick(settings[name], before[name], after[name])])),
+    curves: Object.fromEntries(
+      CURVES.map((name) => [name, pick(settings.curves?.[name], before.curves?.[name], after.curves?.[name])]),
+    ),
+    ranges: Object.fromEntries(RANGES.map((name) => [name, range(name)])),
+    grading: Object.fromEntries(
+      [...TONES, 'balance' as const, 'blending' as const].map((name) => [
+        name,
+        pick(held[name], old[name], next[name]),
+      ]),
+    ),
+    look: pick(settings.look, before.look, after.look),
+  })
 }
 
 type Check = (value: unknown) => boolean
@@ -172,6 +236,19 @@ const settingsFields = fields({
 
 /** Whether a value from outside are settings as {@link tidy} leaves them. */
 export const isAdjustments = (value: unknown): value is Adjustments => settingsFields(value)
+
+const styleFields = fields(
+  {
+    ...all(['adjustments', 'own', 'fitted'], settingsFields),
+    name: text,
+    exact: (value) => typeof value === 'boolean',
+    strength: between(0, 100),
+  },
+  ['strength'],
+)
+
+/** Whether a value from outside is a style whose settings are such. */
+export const isEditStyle = (value: unknown): value is EditStyle => styleFields(value)
 
 /** The settings with another look, or none. */
 export const withLook = (settings: Adjustments, look: Look | undefined): Adjustments => tidy({ ...settings, look })

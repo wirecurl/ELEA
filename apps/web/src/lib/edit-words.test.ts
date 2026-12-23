@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import type { EditHistoryEntry, PhotoEdit } from '@/lib/api/schema.gen'
+import type { EditHistoryEntry, EditStyle, PhotoEdit } from '@/lib/api/schema.gen'
 import { overwriteGetLocale } from '@/paraglide/runtime'
 
+import { resultOf, withOwnChange } from './edit-style'
 import { changeWords, versionsOf } from './edit-words'
-import { draftOf, mirror, settingsOf, straightenTo, turn, UNEDITED, withRatio } from './photo-edit'
+import { draftOf, type EditState, mirror, settingsOf, straightenTo, turn, UNEDITED, withRatio } from './photo-edit'
 
 const SIZE = { width: 3000, height: 2000 }
 const START = draftOf(UNEDITED, SIZE)
-const words = (before: PhotoEdit, after: PhotoEdit, name?: string) => changeWords(before, after, SIZE, name)
+const words = (before: PhotoEdit, after: PhotoEdit, name?: string) =>
+  changeWords({ edit: before }, { edit: after }, SIZE, name)
 const adjusted = (adjustments: PhotoEdit['adjustments']): PhotoEdit => ({ ...UNEDITED, adjustments })
 
 beforeEach(() => overwriteGetLocale(() => 'en'))
@@ -30,6 +32,28 @@ describe('what an edit changed', () => {
     expect(words(UNEDITED, adjusted({ look: { name: 'Bought', lut: 'a'.repeat(64), strength: 100 } }))).toBe(
       'Look Bought',
     )
+  })
+
+  it('names the style and how strong it is, and what was changed by hand under it', () => {
+    const own = { contrast: 5 }
+    const laid = (style: Partial<EditStyle>) => {
+      const whole: EditStyle = { strength: 100, own, fitted: { ...own, exposure: 0.8 }, ...style }
+      return { edit: adjusted(resultOf(whole)), style: whole }
+    }
+    const change = (before: EditState, after: EditState) => changeWords(before, after, SIZE)
+    const plainly = { edit: adjusted(own) }
+    const dusk = laid({ adjustments: { look: { name: 'dusk', strength: 100 } } })
+    expect(change(plainly, laid({}))).toBe('Auto')
+    expect(change(plainly, dusk)).toBe('Look Dusk')
+    expect(change(dusk, laid({ ...dusk.style, strength: 59.6 }))).toBe('Look Dusk, 60 %')
+    expect(change(dusk, laid({ ...dusk.style, exact: true }))).toBe('Look Dusk, exact settings')
+    expect(change(dusk, laid({ name: 'Warm', adjustments: { tint: 5 }, strength: 40 }))).toBe('Preset “Warm”, 40 %')
+    expect(change(dusk, plainly)).toBe('Look removed')
+    const brighter = withOwnChange(dusk.style, dusk.edit.adjustments ?? {}, { ...dusk.edit.adjustments, exposure: 1 })
+    expect(change(dusk, laid(brighter))).toBe('Exposure +1')
+    expect(change(plainly, laid(brighter))).toBe('Look Dusk, Exposure +1')
+    overwriteGetLocale(() => 'de')
+    expect(change(plainly, laid({ strength: 30 }))).toBe('Automatik, 30 %')
   })
 
   it('counts what it does not name', () => {
@@ -119,5 +143,12 @@ describe('the saved versions', () => {
       ...Array.from({ length: 7 }, () => []),
     ])
     expect(versions[3].edit).toEqual(UNEDITED)
+  })
+
+  it('say of what style copied light and colour are', () => {
+    const style = { adjustments: { look: { name: 'mist', strength: 100 } }, strength: 60, fitted: { contrast: 10 } }
+    const [version] = versionsOf([entry(1, adjusted({ contrast: 6 }), { action: 'copied', style })], SIZE)
+    expect(version.title).toBe('Look Mist, 60 %, from another photo')
+    expect(version.style).toEqual(style)
   })
 })

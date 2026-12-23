@@ -2170,7 +2170,7 @@
   "colour_paste_none": "Copy it from a photo first ({key}).",
   "colour_only_photos": "Videos have no settings for light and colour.",
   "colour_copy_none": "This photo has no light and colour of its own to copy.",
-  "style_description": "Exposure and white balance of each photo stay, unless a preset sets its own.",
+  "style_description": "The look is fitted to each photo on its own.",
   "style_title": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],
@@ -2270,8 +2270,6 @@
   "history_cropped": "Cropped",
   "history_cropped_to": "Cropped to {ratio}",
   "history_cropped_not": "Crop removed",
-  "history_look": "Look {name}",
-  "history_look_strength": "Look {name}, {strength} %",
   "history_look_not": "Look removed",
   "history_preset": "Preset “{name}”",
   "history_copied": "Light and colour of another photo",
@@ -2293,6 +2291,42 @@
   "edit_looks_collection": "Collection",
   "edit_looks_built_in": "Built-in looks",
   "edit_looks_ungrouped": "Presets without a group",
+  "look_auto": "Auto",
+  "edit_look_unnamed": "Preset",
+  "history_look": "Look {name}",
+  "history_strength": "{strength} %",
+  "history_exact": "exact settings",
+  "history_copied_style": "{style}, from another photo",
+  "edit_look_menu": "More about “{name}”",
+  "edit_look_exact": "Exact settings",
+  "edit_look_exact_hint": "Takes the settings as they are instead of fitting them to this photo.",
+  "edit_looks_offline": "No connection to the server. Until it is back, looks are laid on with their exact settings.",
+  "edit_looks_not_ready": "This photo is still being prepared. Until then, looks are laid on with their exact settings.",
+  "edit_looks_not_fitted": "Looks cannot be fitted to this photo right now, so they are laid on with their exact settings.",
+  "style_preview_exact": "The preview shows exact settings, because this photo cannot be fitted right now. Every photo is fitted when you apply it.",
+  "style_late_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo is not ready yet",
+        "category=*": "{shown} photos are not ready yet"
+      }
+    }
+  ],
+  "style_late_description": "Elea is still preparing them, so the look was not laid on them. Everything else is done.",
+  "style_late_more": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "and {shown} more",
+        "category=*": "and {shown} more"
+      }
+    }
+  ],
+  "style_progress": "{done} of {total}",
+  "edit_look_fitting": "Fitting “{name}” to this photo",
   "edit_look_none": "None",
   "edit_look_strength": "Strength",
   "edit_look_save": "Save as preset…",

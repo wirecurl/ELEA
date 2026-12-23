@@ -13,7 +13,7 @@ import {
   undone,
   wentTo,
 } from './edit-steps'
-import { draftOf, UNEDITED } from './photo-edit'
+import { type Draft, draftOf, UNEDITED } from './photo-edit'
 
 const SIZE = { width: 3000, height: 2000 }
 const START = begin(draftOf(UNEDITED, SIZE))
@@ -74,17 +74,30 @@ describe('steps', () => {
 })
 
 describe('saving', () => {
-  it('names the presets and leaves out steps that changed nothing', () => {
-    const preset = { id: 'p', name: 'Warm', settings: {}, strength: 100, over: {} }
+  it('names the presets where they were laid on and leaves out steps that changed nothing', () => {
+    const warm = { name: 'Warm', adjustments: { exposure: 2 }, strength: 100, fitted: { exposure: 2 } }
     const { draft } = current(START)
-    const session = changed(
-      exposed(START, 1),
-      { draft: { ...draft, adjustments: { exposure: 2 } }, applied: preset },
+    const step = (session: Session, change: Partial<Draft>) =>
+      changed(session, { draft: { ...draft, style: warm, ...change } }, 0)
+    const laid = step(exposed(START, 1), { adjustments: { exposure: 2 } })
+    const names = (session: Session) => saved(session, SIZE).steps.map(({ name }) => name)
+    expect(names(laid)).toEqual([undefined, 'Warm'])
+    expect(names(step(laid, { adjustments: { exposure: 2, tint: 0 } }))).toEqual([undefined, 'Warm'])
+    expect(names(step(laid, { adjustments: { exposure: 2 }, mirrored: true }))).toEqual([undefined, 'Warm', undefined])
+    expect(saved(laid, SIZE)).toMatchObject({ edit: { adjustments: { exposure: 2 } }, style: warm })
+  })
+
+  it('keeps a step that only changed how strong a style is', () => {
+    const { draft } = current(START)
+    const nothing = { adjustments: { look: { name: 'dusk', strength: 100 } }, strength: 0 }
+    const session = changed(exposed(START, 1), { draft: { ...draft, adjustments: { exposure: 1 } } }, 0)
+    const own = { own: { exposure: 1 }, fitted: { exposure: 1 } }
+    const styled = changed(
+      session,
+      { draft: { ...draft, adjustments: { exposure: 1 }, style: { ...nothing, ...own } } },
       0,
     )
-    const same = changed(session, { draft: { ...draft, adjustments: { exposure: 2, tint: 0 } } }, 0)
-    expect(saved(same, SIZE).steps.map(({ name }) => name)).toEqual([undefined, 'Warm'])
-    expect(saved(session, SIZE).steps.map(({ name }) => name)).toEqual([undefined, 'Warm'])
+    expect(saved(styled, SIZE).steps.map(({ style }) => style?.strength)).toEqual([undefined, 0])
   })
 
   it('thins many steps evenly and always keeps the last', () => {

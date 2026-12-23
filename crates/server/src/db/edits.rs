@@ -159,7 +159,7 @@ pub fn adjust(
                     style: copied.clone(),
                 }));
             }
-            AdjustmentMode::Style if *exact => adjustments.clone().styled(100.0, &own),
+            AdjustmentMode::Style if *exact => adjustments.clone().styled(&own),
             AdjustmentMode::Style => match fitted.get(&asset) {
                 Some(found) if found.own == own => found.fitted.clone(),
                 _ => {
