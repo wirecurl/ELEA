@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { CircleAlertIcon } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, type ReactNode, useState } from 'react'
 
 import { AuthLayout } from '@/components/auth-layout'
 import { OidcButtons } from '@/components/oidc-buttons'
+import { RestoreBackup } from '@/components/restore-backup'
 import { TextField } from '@/components/text-field'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -21,11 +22,19 @@ import {
   validateNames,
 } from '@/lib/account'
 import { isApiError } from '@/lib/api/client'
-import { acceptInvitation, invitationQuery, meQuery, serverInfoQuery, startOidcInvitation } from '@/lib/api/endpoints'
+import {
+  acceptInvitation,
+  backupQuery,
+  invitationQuery,
+  meQuery,
+  serverInfoQuery,
+  startOidcInvitation,
+} from '@/lib/api/endpoints'
 import { codeMessage, errorMessage } from '@/lib/api/errors'
 import { errorCode } from '@/lib/error-code'
 import type { InvitationAccept } from '@/lib/api/schema.gen'
 import { PRODUCT_NAME } from '@/lib/product'
+import { isRestoring } from '@/lib/snapshots'
 import { m } from '@/paraglide/messages'
 
 /** Accepting an invitation: the invited person creates their account and is signed in with it. */
@@ -46,31 +55,84 @@ function Invite() {
   const { token } = Route.useParams()
   const invitation = useQuery(invitationQuery(token))
 
-  if (invitation.isPending) {
+  if (invitation.isPending) return <Loading />
+
+  if (invitation.isError) return <InvalidInvitation token={token} error={invitation.error} />
+
+  const { admin, first } = invitation.data
+  if (admin && first) return <FirstInvitation token={token} />
+  return <Welcome token={token} admin={admin} />
+}
+
+function Loading() {
+  return (
+    <div className="flex min-h-svh items-center justify-center">
+      <Spinner className="size-6 text-muted-foreground" />
+    </div>
+  )
+}
+
+function InvalidInvitation({ token, error }: { token: string; error: Error }) {
+  // A restored server no longer knows the invitation that restored it, but still tells its holder how that went.
+  const backup = useQuery({ ...backupQuery(token), enabled: isApiError(error, 'invitation_not_found') })
+  if (backup.isLoading) return <Loading />
+  if (backup.data !== undefined) return <BackupPage token={token} />
+  return (
+    <AuthLayout title={m.invite_invalid_title()} description={errorMessage(error)}>
+      <Link to="/sign-in" className={buttonVariants({ size: 'lg' })}>
+        {m.invite_sign_in()}
+      </Link>
+    </AuthLayout>
+  )
+}
+
+function BackupPage({ token, children }: { token: string; children?: ReactNode }) {
+  return (
+    <AuthLayout title={m.backup_title()} description={m.backup_description()}>
+      <RestoreBackup token={token} />
+      {children}
+    </AuthLayout>
+  )
+}
+
+/** The first admin's invitation offers to bring back an earlier server instead of starting empty. */
+function FirstInvitation({ token }: { token: string }) {
+  const [chosen, setChosen] = useState<boolean>()
+  const restore = useQuery(backupQuery(token)).data?.restore
+  // Whoever comes back to the link while it runs sees how far it is.
+  const restoring = chosen ?? (isRestoring(restore) || restore?.state === 'done')
+
+  if (restoring) {
     return (
-      <div className="flex min-h-svh items-center justify-center">
-        <Spinner className="size-6 text-muted-foreground" />
-      </div>
+      <BackupPage token={token}>
+        {restore !== undefined && !isRestoring(restore) && restore.state !== 'done' && (
+          <Button variant="ghost" onClick={() => setChosen(false)}>
+            {m.backup_start_empty()}
+          </Button>
+        )}
+      </BackupPage>
     )
   }
+  return (
+    <Welcome token={token} admin>
+      <section className="flex flex-col items-center gap-3 text-center">
+        <p className="text-sm text-muted-foreground">{m.backup_have_hint()}</p>
+        <Button variant="outline" size="lg" onClick={() => setChosen(true)}>
+          {m.backup_have()}
+        </Button>
+      </section>
+    </Welcome>
+  )
+}
 
-  if (invitation.isError) {
-    return (
-      <AuthLayout title={m.invite_invalid_title()} description={errorMessage(invitation.error)}>
-        <Link to="/sign-in" className={buttonVariants({ size: 'lg' })}>
-          {m.invite_sign_in()}
-        </Link>
-      </AuthLayout>
-    )
-  }
-
-  const { admin } = invitation.data
+function Welcome({ token, admin, children }: { token: string; admin: boolean; children?: ReactNode }) {
   return (
     <AuthLayout
       title={admin ? m.invite_admin_title() : m.invite_title()}
       description={admin ? m.invite_admin_description() : m.invite_description({ product: PRODUCT_NAME })}
     >
       <InvitationForm token={token} />
+      {children}
     </AuthLayout>
   )
 }

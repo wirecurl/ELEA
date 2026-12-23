@@ -170,7 +170,7 @@
   "setup_step_docker": "Oder, wenn der Server in Docker läuft:",
   "setup_step_open": "Öffne den ausgegebenen Link und lege das Administratorkonto an.",
   "setup_restore_title": "Umzug aus einer Sicherung?",
-  "setup_restore": "Um stattdessen einen Snapshot wiederherzustellen, führe dies aus, solange der Server noch leer ist. Vor der Wiederherstellung wird geprüft, ob alle Originale vorhanden sind.",
+  "setup_restore": "Öffne ebenfalls den Link und wähle dort „Ich habe eine Sicherung“. Oder halte den Server an und führe stattdessen aus:",
   "field_name": "Name",
   "field_new_password": "Passwort",
   "field_password_confirmation": "Passwort wiederholen",
@@ -192,6 +192,48 @@
   "invite_or_provider": "oder ohne Passwort anlegen",
   "invite_invalid_title": "Diese Einladung kann nicht verwendet werden",
   "invite_sign_in": "Zur Anmeldung",
+  "backup_have": "Ich habe eine Sicherung",
+  "backup_have_hint": "Du kannst auch die Mediathek eines früheren Servers zurückholen, statt leer anzufangen.",
+  "backup_title": "Sicherung zurückholen",
+  "backup_description": "Alles kommt zurück: Fotos und Videos, Alben, Personen und alle Konten.",
+  "backup_start_empty": "Ohne Sicherung anfangen",
+  "backup_step_copy": "Kopiere dies aus deiner Sicherung in das Datenverzeichnis dieses Servers. Der Server darf dabei laufen.",
+  "backup_step_originals": "die Fotos und Videos",
+  "backup_step_snapshots": "was dazu gehört",
+  "backup_step_key": "falls vorhanden: öffnet gespeicherte Zugangsdaten für Immich und Anmeldeanbieter",
+  "backup_step_owner": "Das Datenverzeichnis ist der Ordner, den ELEA_DATA_DIR nennt, mit Docker /data. Der Server muss die kopierten Dateien lesen und schreiben können.",
+  "backup_step_choose": "Wähle den Stand, der zurückkommen soll.",
+  "backup_none": "Im Ordner snapshots liegt noch kein Snapshot.",
+  "backup_none_readable": "Dieser Server kann die gefundenen Snapshots nicht lesen. Stammen sie von einer neueren Version, aktualisiere zuerst den Server.",
+  "backup_look_again": "Noch einmal nachsehen",
+  "backup_step_restore": "Der Server liest jede Fotodatei und prüft, ob sie unversehrt ist. Bei einer großen Mediathek dauert das eine Weile.",
+  "backup_restore": "Zurückholen",
+  "backup_incomplete": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Fotodatei fehlt oder ist beschädigt. Kopiere sie aus der Sicherung oder einer älteren und starte noch einmal. Ohne sie zeigt ihr Foto kein Bild, bis die Datei wieder da ist.",
+        "category=*": "{shown} Fotodateien fehlen oder sind beschädigt. Kopiere sie aus der Sicherung oder einer älteren und starte noch einmal. Ohne sie zeigen ihre Fotos kein Bild, bis die Dateien wieder da sind."
+      }
+    }
+  ],
+  "backup_restore_anyway": "Ohne sie zurückholen",
+  "backup_restoring": "Die Sicherung wird zurückgeholt",
+  "backup_restoring_hint": "Du kannst diese Seite schließen und den Link später wieder öffnen. Hält der Server an, starte noch einmal; nichts bleibt halb fertig.",
+  "backup_done_title": "Deine Mediathek ist zurück",
+  "backup_done": "Melde dich mit deinem bisherigen Konto an. Alle melden sich auf ihren Handys und Computern neu an, und diese schicken dann, was hier noch fehlt.",
+  "backup_done_missing": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Fotodatei fehlt oder ist beschädigt. Die Seite Integrität nennt sie.",
+        "category=*": "{shown} Fotodateien fehlen oder sind beschädigt. Die Seite Integrität nennt sie."
+      }
+    }
+  ],
+  "backup_done_sealed": "Die gespeicherten Zugangsdaten für Immich oder Anmeldeanbieter lassen sich mit dem Schlüssel nicht öffnen. Gib sie in der Verwaltung neu ein.",
   "skip_to_content": "Zum Inhalt springen",
   "user_menu_label": "Konto und Einstellungen",
   "sign_out": "Abmelden",

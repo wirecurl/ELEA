@@ -170,7 +170,7 @@
   "setup_step_docker": "Or, when the server runs in Docker:",
   "setup_step_open": "Open the link it prints and create the administrator account.",
   "setup_restore_title": "Moving from a backup?",
-  "setup_restore": "To restore a snapshot instead, run this while the server is still empty. It checks that every original is there before it restores.",
+  "setup_restore": "Open the link as well and choose “I have a backup” there. Or stop the server and run this instead:",
   "field_name": "Name",
   "field_new_password": "Password",
   "field_password_confirmation": "Repeat password",
@@ -192,6 +192,48 @@
   "invite_or_provider": "or create it without a password",
   "invite_invalid_title": "This invitation can't be used",
   "invite_sign_in": "Go to sign-in",
+  "backup_have": "I have a backup",
+  "backup_have_hint": "Instead of starting empty, bring back the library of an earlier server.",
+  "backup_title": "Restore a backup",
+  "backup_description": "Everything comes back: photos and videos, albums, people and all accounts.",
+  "backup_start_empty": "Start without a backup",
+  "backup_step_copy": "Copy these from your backup into the data directory of this server. The server can keep running.",
+  "backup_step_originals": "the photos and videos",
+  "backup_step_snapshots": "what belongs to them",
+  "backup_step_key": "if there is one: opens the stored credentials for Immich and sign-in providers",
+  "backup_step_owner": "The data directory is the folder ELEA_DATA_DIR names, /data with Docker. The server must be able to read and write what you copy.",
+  "backup_step_choose": "Choose the moment to go back to.",
+  "backup_none": "No snapshot found in the folder snapshots yet.",
+  "backup_none_readable": "This server can't read the snapshots it found. If a newer version made them, update the server first.",
+  "backup_look_again": "Look again",
+  "backup_step_restore": "The server reads every photo file and checks that it is intact. That takes a while for a large library.",
+  "backup_restore": "Restore",
+  "backup_incomplete": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo file is missing or damaged. Copy it from the backup, or from an older one, and start again. Without it, its photo shows no picture until the file is back.",
+        "category=*": "{shown} photo files are missing or damaged. Copy them from the backup, or from an older one, and start again. Without them, their photos show no picture until the files are back."
+      }
+    }
+  ],
+  "backup_restore_anyway": "Restore without them",
+  "backup_restoring": "Restoring the backup",
+  "backup_restoring_hint": "You can close this page and open the link again later. If the server stops, start again; nothing is half done.",
+  "backup_done_title": "Your library is back",
+  "backup_done": "Sign in with the account you had. Everybody signs in again on their phones and computers, which then send what is missing here.",
+  "backup_done_missing": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo file is missing or damaged. The Integrity page names it.",
+        "category=*": "{shown} photo files are missing or damaged. The Integrity page names them."
+      }
+    }
+  ],
+  "backup_done_sealed": "The stored passwords for Immich or sign-in providers can't be opened with the secret key. Enter them again in the administration.",
   "skip_to_content": "Skip to content",
   "user_menu_label": "Account and settings",
   "sign_out": "Sign out",

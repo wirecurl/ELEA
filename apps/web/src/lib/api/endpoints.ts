@@ -5,6 +5,7 @@ import type {
   AlbumLinkCreate,
   AlbumLinkUpdate,
   AssetMove,
+  BackupRestoreRequest,
   DownloadRequest,
   ContributionRules,
   FaceRecognitionUpdate,
@@ -59,6 +60,17 @@ export const invitationQuery = (token: string) =>
 export const signIn = (body: SessionCreate) => request('post', '/api/auth/session', { body })
 
 export const signOut = () => request('delete', '/api/auth/session')
+
+/** What a server without accounts can be restored from, and how far that is. */
+export const backupQuery = (token: string) =>
+  queryOptions({
+    queryKey: ['backup', token],
+    queryFn: ({ signal }) => request('get', '/api/invitations/{token}/backup', { params: { token }, signal }),
+    refetchInterval: ({ state }) => (isRestoring(state.data?.restore) ? RESTORE_POLL_MS : false),
+  })
+
+export const restoreBackup = (token: string, body: BackupRestoreRequest) =>
+  request('post', '/api/invitations/{token}/backup', { params: { token }, body })
 
 /** Creates the account and signs it in; answers with the new user. */
 export const acceptInvitation = (token: string, body: InvitationAccept) =>

@@ -1,7 +1,7 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
 
 import { AuthLayout } from '@/components/auth-layout'
+import { Step } from '@/components/step'
 import { Card, CardContent } from '@/components/ui/card'
 import { serverInfoQuery } from '@/lib/api/endpoints'
 import { PRODUCT_NAME } from '@/lib/product'
@@ -26,20 +26,6 @@ function Command({ children }: { children: string }) {
     <pre className="rounded-xl bg-muted px-3 py-2 font-mono text-sm whitespace-pre-wrap wrap-anywhere">
       <code>{children}</code>
     </pre>
-  )
-}
-
-function Step({ number, children }: { number: number; children: ReactNode }) {
-  return (
-    <li className="flex gap-4">
-      <span
-        aria-hidden
-        className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground"
-      >
-        {number}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-2 pt-0.5">{children}</div>
-    </li>
   )
 }
 

@@ -72,7 +72,10 @@ describe('invitation', () => {
     ['invitation_expired', 410, m.error_invitation_expired],
     ['invitation_used', 410, m.error_invitation_used],
   ])('explains %s and offers sign-in', async (code, status, message) => {
-    mockApi({ [`GET ${INVITATION}`]: () => apiError(status, code) })
+    mockApi({
+      [`GET ${INVITATION}`]: () => apiError(status, code),
+      [`GET ${INVITATION}/backup`]: () => apiError(status, code),
+    })
     renderApp(`/invite/${TOKEN}`)
 
     expect(await screen.findByRole('heading', { name: m.invite_invalid_title() })).toBeTruthy()
