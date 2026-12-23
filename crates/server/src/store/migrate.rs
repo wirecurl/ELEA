@@ -83,6 +83,7 @@ fn apply(conn: &mut Connection, sql: &str, version: usize) -> rusqlite::Result<(
 #[cfg(test)]
 mod tests {
     use rusqlite::Connection;
+    use rusqlite::types::Value;
 
     use super::{MIGRATIONS, Migration, migrate_to, version};
     use crate::store::Error;
@@ -133,6 +134,68 @@ mod tests {
             assert_eq!(schema(&conn), schema(&database_at(target)), "migrating down to version {target}");
         }
         assert_eq!(schema(&database_at(0)), []);
+    }
+
+    /// The rows of every table of the schema `at` a version, as `conn` holds them now.
+    fn rows(conn: &Connection, at: usize) -> Vec<(String, Vec<Vec<Value>>)> {
+        let tables = schema(&database_at(at)).into_iter().filter(|(kind, ..)| kind == "table");
+        tables
+            .map(|(_, table, _)| {
+                let mut statement = conn.prepare(&format!("SELECT * FROM {table}")).expect("prepare");
+                let columns = statement.column_count();
+                let rows = statement
+                    .query_map([], |row| (0..columns).map(|column| row.get(column)).collect::<Result<Vec<Value>, _>>())
+                    .expect("query");
+                let rows = rows.collect::<Result<_, _>>().expect("rows");
+                (table, rows)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_library_from_before_people_goes_to_them_and_back_unchanged() {
+        let mut conn = database_at(22);
+        conn.execute_batch(&format!(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO blobs (sha256, size, created_at) VALUES ('{sha256}', 10, 0); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+               VALUES ('a', 'l', 'u', 'image', 1, 0, 2); \
+             INSERT INTO resources (id, asset_id, role, blob_sha256, kind, metadata, metadata_version, created_at, \
+                 clip_offset, clip_length) \
+               VALUES ('r', 'a', 'photo', '{sha256}', 'image', '{{}}', 1, 0, 4, 6); \
+             UPDATE assets SET primary_resource_id = 'r'; UPDATE settings SET smart_search_enabled = 0;",
+            sha256 = "b".repeat(64),
+        ))
+        .expect("a library with a motion photo");
+        let before = rows(&conn, 22);
+
+        migrate_to(&mut conn, MIGRATIONS, 23).expect("up");
+        let state = "SELECT faces_enabled || ' ' || smart_search_enabled || ' ' || people_seq FROM settings, libraries";
+        let state: String = conn.query_row(state, [], |row| row.get(0)).expect("the settings");
+        assert_eq!(state, "0 0 0", "faces are off, and nothing else changed");
+        conn.execute_batch(
+            "UPDATE settings SET faces_enabled = 1, faces_licence_accepted_at = 5, faces_licence_accepted_by = 'u'; \
+             INSERT INTO people (id, library_id, name, cover_face_id, created_at, seq) \
+               VALUES ('p', 'l', 'Ben', 'f', 0, 3), ('q', 'l', NULL, NULL, 0, 3); \
+             INSERT INTO faces (id, asset_id, library_id, \"left\", top, width, height, pixels, score, clarity, model, \
+                 vector, person_id, by_hand, suggested_person_id, created_at, seq) \
+               VALUES ('f', 'a', 'l', 0, 0, 1, 1, 90, 1, 20, 'm', x'01', 'p', 1, NULL, 0, 3), \
+                 ('g', 'a', 'l', 0, 0, 1, 1, 90, 1, 20, 'm', x'01', NULL, 0, 'q', 0, 3); \
+             INSERT INTO face_scans (asset_id, model, created_at) VALUES ('a', 'm', 0); \
+             INSERT INTO face_rejections (face_id, person_id) VALUES ('g', 'p'); \
+             INSERT INTO face_former_people (face_id, person_id, by_hand) VALUES ('f', 'q', 1); \
+             INSERT INTO people_apart (person_id, other_id) VALUES ('p', 'q'); \
+             INSERT INTO people_alike (person_id, other_id, similarity) VALUES ('p', 'q', 0.6); \
+             UPDATE libraries SET people_seq = 3;",
+        )
+        .expect("people");
+
+        migrate_to(&mut conn, MIGRATIONS, 22).expect("down");
+        assert_eq!(rows(&conn, 22), before);
+        assert_eq!(schema(&conn), schema(&database_at(22)));
+        migrate_to(&mut conn, MIGRATIONS, 23).expect("up again");
     }
 
     #[test]
