@@ -1742,6 +1742,7 @@ export interface components {
             cameraPhoto: boolean;
             caption?: string | null;
             capture?: components["schemas"]["Capture"] | null;
+            captureCorrection?: components["schemas"]["CaptureCorrection"] | null;
             /** @description Who brought it into the library. */
             contributor: components["schemas"]["LibraryMember"];
             /** Format: date-time */
@@ -1764,6 +1765,7 @@ export interface components {
             /** @description A photo with a motion video, in a file of its own or inside the photo, which plays from the video address. */
             livePhoto: boolean;
             location?: components["schemas"]["Coordinates"] | null;
+            locationCorrection?: components["schemas"]["LocationCorrection"] | null;
             place?: components["schemas"]["Place"] | null;
             /**
              * Format: uuid
@@ -1922,11 +1924,44 @@ export interface components {
             offsetSeconds?: number | null;
             source: components["schemas"]["CaptureSource"];
         };
+        /** @description What a corrected capture time replaces. */
+        CaptureCorrection: {
+            original?: components["schemas"]["Capture"] | null;
+        };
+        CaptureOffsetChange: {
+            assetIds: string[];
+            /**
+             * Format: int32
+             * @description At most 14 hours either way.
+             */
+            offsetSeconds: number;
+        };
         /**
          * @description Where a capture time comes from.
          * @enum {string}
          */
         CaptureSource: "offset" | "gps" | "local" | "client";
+        CaptureTimeChange: {
+            assetIds: string[];
+            /**
+             * @description Wall-clock time where the assets were taken, `YYYY-MM-DDThh:mm:ss.nnnnnnnnn`, from 1800 to tomorrow.
+             * @example 2024-05-01T12:34:56.000000000
+             */
+            local: string;
+            /**
+             * Format: int32
+             * @description The UTC offset of `local`, at most 14 hours; missing when it is unknown.
+             */
+            offsetSeconds?: number | null;
+        };
+        CaptureTimeShift: {
+            assetIds: string[];
+            /**
+             * Format: int64
+             * @description Forward, or back when negative. Every time must stay from 1800 to tomorrow.
+             */
+            seconds: number;
+        };
         /**
          * @description The data of each `change` event on `/api/events`: the highest sequence number at which something the user sees
          *     changed. The first event comes right after connecting; a client syncs whenever one arrives.
@@ -2017,6 +2052,30 @@ export interface components {
         }) | (components["schemas"]["PeopleEdit"] & {
             /** @enum {string} */
             type: "undoPeopleEdit";
+        }) | (components["schemas"]["CaptureTimeChange"] & {
+            /** @enum {string} */
+            type: "setCaptureTime";
+        }) | (components["schemas"]["CaptureTimeShift"] & {
+            /** @enum {string} */
+            type: "shiftCaptureTime";
+        }) | (components["schemas"]["CaptureOffsetChange"] & {
+            /** @enum {string} */
+            type: "setCaptureOffset";
+        }) | (components["schemas"]["AssetSelection"] & {
+            /** @enum {string} */
+            type: "resetCaptureTime";
+        }) | (components["schemas"]["LocationChange"] & {
+            /** @enum {string} */
+            type: "setLocation";
+        }) | (components["schemas"]["AssetSelection"] & {
+            /** @enum {string} */
+            type: "removeLocation";
+        }) | (components["schemas"]["AssetSelection"] & {
+            /** @enum {string} */
+            type: "resetLocation";
+        }) | (components["schemas"]["CorrectionUndo"] & {
+            /** @enum {string} */
+            type: "undoCorrection";
         });
         /**
          * @description A change a client asks for, under an id the client made (a UUIDv7) so that a retry is safe. Sent again with the
@@ -2061,6 +2120,13 @@ export interface components {
             latitude: number;
             /** Format: double */
             longitude: number;
+        };
+        CorrectionUndo: {
+            /**
+             * Format: uuid
+             * @description The command that corrected them.
+             */
+            commandId: string;
         };
         /** @description A signed-in app install. */
         Device: {
@@ -2546,6 +2612,23 @@ export interface components {
         /** @description A visitor entering the password of a link. */
         LinkUnlock: {
             password: string;
+        };
+        LocationChange: {
+            assetIds: string[];
+            /**
+             * Format: double
+             * @description -90 to 90 degrees.
+             */
+            latitude: number;
+            /**
+             * Format: double
+             * @description -180 to 180 degrees.
+             */
+            longitude: number;
+        };
+        /** @description What a corrected location replaces. */
+        LocationCorrection: {
+            original?: components["schemas"]["Coordinates"] | null;
         };
         /** @description The signed-in user. */
         Me: {
@@ -3626,7 +3709,11 @@ export type AssetSummary = components['schemas']['AssetSummary'];
 export type Camera = components['schemas']['Camera'];
 export type CaptionChange = components['schemas']['CaptionChange'];
 export type Capture = components['schemas']['Capture'];
+export type CaptureCorrection = components['schemas']['CaptureCorrection'];
+export type CaptureOffsetChange = components['schemas']['CaptureOffsetChange'];
 export type CaptureSource = components['schemas']['CaptureSource'];
+export type CaptureTimeChange = components['schemas']['CaptureTimeChange'];
+export type CaptureTimeShift = components['schemas']['CaptureTimeShift'];
 export type ChangeEvent = components['schemas']['ChangeEvent'];
 export type Command = components['schemas']['Command'];
 export type CommandRequest = components['schemas']['CommandRequest'];
@@ -3634,6 +3721,7 @@ export type CommandResult = components['schemas']['CommandResult'];
 export type ContributionRule = components['schemas']['ContributionRule'];
 export type ContributionRules = components['schemas']['ContributionRules'];
 export type Coordinates = components['schemas']['Coordinates'];
+export type CorrectionUndo = components['schemas']['CorrectionUndo'];
 export type Device = components['schemas']['Device'];
 export type DeviceCodeExchange = components['schemas']['DeviceCodeExchange'];
 export type DeviceCreate = components['schemas']['DeviceCreate'];
@@ -3677,6 +3765,8 @@ export type Library = components['schemas']['Library'];
 export type LibraryKind = components['schemas']['LibraryKind'];
 export type LibraryMember = components['schemas']['LibraryMember'];
 export type LinkUnlock = components['schemas']['LinkUnlock'];
+export type LocationChange = components['schemas']['LocationChange'];
+export type LocationCorrection = components['schemas']['LocationCorrection'];
 export type Me = components['schemas']['Me'];
 export type Memory = components['schemas']['Memory'];
 export type MemoryAssets = components['schemas']['MemoryAssets'];
@@ -6539,7 +6629,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommandResult"];
                 };
             };
-            /** @description `invalid_request`, `invalid_caption`, `invalid_album_name` or `invalid_person_name`; nothing changed */
+            /** @description `invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_capture_offset` or `invalid_location`; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6566,7 +6656,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo. Nothing changed */
+            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone. Nothing changed */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6575,7 +6665,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;

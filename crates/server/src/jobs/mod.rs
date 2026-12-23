@@ -31,6 +31,9 @@ pub mod search;
 mod transcode;
 mod trash;
 
+#[cfg(test)]
+pub(crate) use places::run as find_places;
+
 /// The error a handler fails with; its text is kept with the job.
 pub type JobError = Box<dyn std::error::Error + Send + Sync>;
 

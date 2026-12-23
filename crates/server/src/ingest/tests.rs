@@ -340,6 +340,29 @@ async fn a_camera_pair_becomes_one_asset_shown_from_the_processed_file_in_either
 }
 
 #[tokio::test]
+async fn a_camera_pair_and_a_live_photo_come_together_after_the_first_file_was_corrected() {
+    let Household { app, anna, .. } = household().await;
+    let correct = "UPDATE assets SET captured_local = 0, captured_offset = NULL, capture_source = 'local', \
+                   capture_fixed = 1 WHERE id = ?1";
+    let live = |media: MediaFacts| MediaFacts { content_id: Some("LIVE-1".to_owned()), ..media };
+    for (first, second) in [
+        (camera(true), upload("jpg", ResourceRole::Photo, Some(camera(false)))),
+        (live(image()), upload("mov", ResourceRole::Video, Some(live(video())))),
+    ] {
+        let a = upload(if first.camera_raw { "raf" } else { "heic" }, ResourceRole::Photo, Some(first))
+            .ok(&app, &anna)
+            .await;
+        app.sql(correct, [a.asset.to_string()]).await;
+
+        let b = second.ok(&app, &anna).await;
+
+        assert_eq!((b.asset, b.outcome), (a.asset, Outcome::Extended));
+        let time = "SELECT captured_local || ' ' || capture_source FROM assets WHERE id = ?1";
+        assert_eq!(text(&app, time, a.asset).await, "0 local", "both files share the corrected time");
+    }
+}
+
+#[tokio::test]
 async fn camera_files_pair_only_on_proof() {
     type Change = fn(&mut MediaFacts);
     let cases: [(&str, Change); 6] = [

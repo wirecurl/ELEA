@@ -10,6 +10,7 @@ use tempfile::TempDir;
 use uuid::Uuid;
 
 use super::{ExportError, Library, Summary, export};
+use crate::api::command;
 use crate::db;
 use crate::db::resources::ResourceFacts;
 use crate::error::Error;
@@ -168,7 +169,13 @@ async fn writes_months_with_original_names_and_a_sidecar_per_asset() {
     let second = house.photo(&house.anna, 2, "img_0001.jpg", Some("2024:06:20 10:00:00")).await;
     let undated = house.photo(&house.anna, 3, "IMG_0003.JPG", None).await;
     house.app.sql("UPDATE assets SET favourite = 1, caption = 'Am See' WHERE id = ?1", [first.to_string()]).await;
-    house.app.sql("UPDATE assets SET latitude = 46.2, longitude = 6.15 WHERE id = ?1", [second.to_string()]).await;
+    house
+        .app
+        .sql(
+            "UPDATE assets SET latitude = 46.2, longitude = 6.15, location_fixed = 1 WHERE id = ?1",
+            [second.to_string()],
+        )
+        .await;
     house.photo(&house.bob, 4, "BOB.JPG", Some("2024:06:10 09:00:00")).await;
     house.album(&house.anna, "Zoo", &[first]).await;
     house.album(&house.anna, "Am See 2024", &[first, second]).await;
@@ -364,6 +371,34 @@ async fn moves_the_files_of_an_asset_whose_month_changed() {
     assert_eq!((again.moved, again.copied), (1, 0));
     assert_eq!(files(house.target.path()), ["2024/07/IMG_0001.JPG", "2024/07/IMG_0001.JPG.json"]);
     assert_eq!(house.sidecar("2024/07/IMG_0001.JPG.json")["capture"]["local"], "2024-07-20T08:00:00");
+}
+
+#[tokio::test]
+async fn a_corrected_asset_moves_and_its_sidecar_says_the_corrected_values_while_the_file_stays_as_it_is() {
+    let house = household().await;
+    let file = fixtures::picture(house.media.path(), "scan.jpg", 1);
+    fixtures::tag(
+        &file,
+        &["-DateTimeOriginal=2024:06:10 08:15:30", "-GPSLatitude=48.1", "-GPSLatitudeRef=N", "-GPSLongitude=11.5"],
+    );
+    let asset = house.app.ingest(&house.anna.id, &file, ResourceRole::Photo, "SCAN.JPG").await;
+    house.export("personal:anna").await.expect("export");
+    let original = house.original(asset).await;
+
+    let change = json!({
+        "type": "setCaptureTime", "assetIds": [asset], "local": "1984-02-29T18:30:00.000000000", "offsetSeconds": 3600,
+    });
+    command(&house.app, &house.anna, &change).await;
+    command(&house.app, &house.anna, &json!({ "type": "removeLocation", "assetIds": [asset] })).await;
+    let again = house.export("personal:anna").await.expect("again");
+
+    assert_eq!((again.moved, again.copied), (1, 0));
+    assert_eq!(files(house.target.path()), ["1984/02/SCAN.JPG", "1984/02/SCAN.JPG.json"]);
+    let sidecar = house.sidecar("1984/02/SCAN.JPG.json");
+    assert_eq!(sidecar["capture"], json!({ "local": "1984-02-29T18:30:00", "offset": "+01:00", "source": "offset" }));
+    assert_eq!(sidecar["location"], json!(null));
+    assert_eq!(std::fs::read(house.path("1984/02/SCAN.JPG")).expect("copy"), original);
+    assert_eq!(house.original(asset).await, original);
 }
 
 #[tokio::test]

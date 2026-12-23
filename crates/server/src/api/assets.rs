@@ -659,6 +659,8 @@ pub(crate) mod tests {
                 "cameraPhoto": true,
                 "favourite": true,
                 "archived": false,
+                "captureCorrection": null,
+                "locationCorrection": null,
                 "caption": "Lake",
                 "trashedAt": null,
                 "display": "processed",

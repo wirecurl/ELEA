@@ -958,6 +958,22 @@ pub struct Place {
     pub longitude: f64,
 }
 
+/// What a corrected capture time replaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureCorrection {
+    /// The capture time the asset has without the correction; missing when its file tells none.
+    pub original: Option<Capture>,
+}
+
+/// What a corrected location replaces.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LocationCorrection {
+    /// The location the asset has without the correction; missing when its file tells none.
+    pub original: Option<Coordinates>,
+}
+
 /// A place and the assets taken there that the library timeline shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -980,10 +996,14 @@ pub struct Asset {
     pub contributor: LibraryMember,
     pub kind: AssetKind,
     pub capture: Option<Capture>,
+    /// Set when someone corrected the capture time or a merge of duplicates took over another.
+    pub capture_correction: Option<CaptureCorrection>,
     /// From the metadata of the primary resource, when it names any.
     pub camera: Option<Camera>,
-    /// From the metadata of the primary resource.
+    /// From the metadata of the primary resource unless it was corrected.
     pub location: Option<Coordinates>,
+    /// Set when someone corrected or removed the location or a merge of duplicates took over another.
+    pub location_correction: Option<LocationCorrection>,
     /// The place nearest to the location; missing while it is looked up and far from any place.
     pub place: Option<Place>,
     pub width: Option<u32>,
@@ -1860,7 +1880,7 @@ pub struct DuplicatePage {
 /// A change a client asks for, under an id the client made (a UUIDv7) so that a retry is safe. Sent again with the
 /// same id and content, an applied command is not applied again and answers with its first result; the same id with
 /// other content is refused with `command_conflict`. A command that was refused changed nothing and may be sent again.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CommandRequest {
     pub id: Uuid,
@@ -1870,7 +1890,7 @@ pub struct CommandRequest {
 /// What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all
 /// of them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:
 /// a deletion wins over an edit made at the same time.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Command {
     /// Favourites of an asset in the shared library are the same for every member.
@@ -1925,6 +1945,26 @@ pub enum Command {
     /// Undo what one of the user's commands above that can be changed about faces and people, except where somebody
     /// changed it again since. Possible for 30 days, once.
     UndoPeopleEdit(PeopleEdit),
+    /// Correct the capture time of assets to one time. A correction stays when the files are read again and never
+    /// changes them; in the shared library it is the same for every member. It moves no asset between libraries.
+    SetCaptureTime(CaptureTimeChange),
+    /// Move the capture time of assets by the same difference, keeping their offsets. Every asset must have a capture
+    /// time, else `no_capture_time`.
+    ShiftCaptureTime(CaptureTimeShift),
+    /// Set the UTC offset of the capture times and keep their local time. Every asset must have a capture time, else
+    /// `no_capture_time`.
+    SetCaptureOffset(CaptureOffsetChange),
+    /// Go back to the capture time of the files.
+    ResetCaptureTime(AssetSelection),
+    /// Correct where assets were taken. The capture time and its offset stay.
+    SetLocation(LocationChange),
+    /// Leave assets without a location, whatever their files say.
+    RemoveLocation(AssetSelection),
+    /// Go back to the location of the files.
+    ResetLocation(AssetSelection),
+    /// Undo one of the user's corrections of capture times or locations while its command is kept, for 30 days. An
+    /// asset corrected again since keeps the later correction.
+    UndoCorrection(CorrectionUndo),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -2054,6 +2094,52 @@ pub struct DisplayChange {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StackKeyChange {
     pub asset_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CaptureTimeChange {
+    pub asset_ids: Vec<Uuid>,
+    /// Wall-clock time where the assets were taken, `YYYY-MM-DDThh:mm:ss.nnnnnnnnn`, from 1800 to tomorrow.
+    #[serde(with = "local_date_time")]
+    #[schema(value_type = String, example = "2024-05-01T12:34:56.000000000")]
+    pub local: PrimitiveDateTime,
+    /// The UTC offset of `local`, at most 14 hours; missing when it is unknown.
+    #[serde(default)]
+    pub offset_seconds: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CaptureTimeShift {
+    pub asset_ids: Vec<Uuid>,
+    /// Forward, or back when negative. Every time must stay from 1800 to tomorrow.
+    pub seconds: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CaptureOffsetChange {
+    pub asset_ids: Vec<Uuid>,
+    /// At most 14 hours either way.
+    pub offset_seconds: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LocationChange {
+    pub asset_ids: Vec<Uuid>,
+    /// -90 to 90 degrees.
+    pub latitude: f64,
+    /// -180 to 180 degrees.
+    pub longitude: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CorrectionUndo {
+    /// The command that corrected them.
+    pub command_id: Uuid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

@@ -10,7 +10,7 @@ use crate::state::AppState;
 /// How many assets one run looks up; a full batch queues the next run, so other jobs get their turn in between.
 const BATCH: u32 = 200;
 
-pub(super) async fn run(state: &AppState) -> Result<(), JobError> {
+pub(crate) async fn run(state: &AppState) -> Result<(), JobError> {
     let dataset = geocoding::embedded();
     let batch: Vec<Unchecked> = state
         .store()
@@ -150,7 +150,7 @@ mod tests {
         assert_eq!(city(&app, &anna, asset).await, "Munich");
 
         app.sql(
-            "UPDATE assets SET latitude = ?1, longitude = ?2, place_checked = 0 WHERE id = ?3",
+            "UPDATE assets SET latitude = ?1, longitude = ?2, location_fixed = 1, place_checked = 0 WHERE id = ?3",
             (ESSLINGEN.0, ESSLINGEN.1, asset.to_string()),
         )
         .await;
@@ -187,7 +187,7 @@ mod tests {
         let batch =
             app.store().read(|conn| Ok::<_, Error>(db::places::unchecked(conn, BATCH)?)).await.expect("unchecked");
         app.sql(
-            "UPDATE assets SET latitude = ?1, longitude = ?2 WHERE id = ?3",
+            "UPDATE assets SET latitude = ?1, longitude = ?2, location_fixed = 1 WHERE id = ?3",
             (ESSLINGEN.0, ESSLINGEN.1, asset.to_string()),
         )
         .await;

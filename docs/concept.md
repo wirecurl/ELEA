@@ -97,6 +97,13 @@ choice above is ours.
   time stays local and is marked as such. Without any time in the file, the device's creation time
   of the file stands in, in UTC, marked as coming from the client. The desktop store already sorts
   by local time.
+- **Corrections:** the capture time and the location of one or many assets can be corrected: one time for all, a
+  shift that keeps the distances, another UTC offset with the same wall clock, another position or none. The value is
+  kept with the asset, wins over the files, stays when they are read again and is never written to them; what the files
+  say is shown beside it and comes back with a reset. A shift keeps each offset, and correcting the location moves
+  neither the clock nor the offset. A correction belongs to the asset, so a Live Photo or a RAW pair moves as one and a
+  burst stays stacked; a copy in another library keeps its own. It moves nothing between libraries: contribution rules
+  decide only when an asset arrives. In the shared library any member corrects, for all.
 - **Roles** of resources follow `PHAssetResourceType`: `photo`, `video`, `audio`,
   `alternatePhoto` (the RAW of a pair), `fullSizePhoto` and `fullSizeVideo` (edits),
   `pairedVideo` and `fullSizePairedVideo` (Live Photo), `adjustmentData`, the three
@@ -163,8 +170,9 @@ without the user unless no information can be lost.
      the original format (RAW, HEIC, AVIF, PNG, TIFF, MOV) over JPEG or MP4 over the rest, then more
      metadata, the larger file, the earlier arrival. The user may pick another. The kept asset takes
      over what the others add: favourite if any was, every album entry whose owner sees it, a
-     location and a caption or capture time it lacks. Differing captions or capture times must be
-     picked in the review; the server refuses the merge otherwise.
+     location and a caption or capture time it lacks, and a corrected location where its own is only
+     the file's. Differing captions or capture times must be picked in the review; the server
+     refuses the merge otherwise.
    - The other assets go to the trash. Restoring them undoes the trashing, not the takeover: the
      kept asset keeps the caption, time, location and album entries it took over.
    - A merge names the assets the user reviewed and is refused when the group shows others by then.
@@ -258,10 +266,11 @@ Clients keep a full local store and read only from it; the server is the source 
 - A server may be newer than its clients: they skip fields and kinds of tombstones they do not know.
 - Changes from clients are **commands** (`POST /api/commands`) under a client-generated UUIDv7:
   favourite, archive, caption, which file of a RAW pair to show, the key photo of a stack, trash,
-  restore, delete for good, and create, rename, delete, fill and empty an album. A command over several assets applies to all
-  or none. Applied commands are kept for 30 days: the same id with the same content answers with
-  the first result, with other content `409 command_conflict`. A refused command changed nothing
-  and may be sent again. This fits the persistent change queue the desktop client already has.
+  restore, delete for good, correct, reset and undo a correction of capture times and locations, and
+  create, rename, delete, fill and empty an album. A command over several assets applies to all or
+  none. Applied commands are kept for 30 days: the same id with the same content answers with the
+  first result, with other content `409 command_conflict`. A refused command changed nothing and may
+  be sent again. This fits the persistent change queue the desktop client already has.
 - **Conflicts:** fields are last-writer-wins in the order commands arrive. A delete wins over an
   edit: an asset in the trash refuses edits with `409 asset_trashed` until it is restored, while
   taking it out of an album, restoring and deleting it for good still work.
@@ -587,13 +596,17 @@ Choices made when building stage 1, with the reason for each.
   hash or library changed since their last check, 200 at a time. Two photos match within 4 of 64
   hash bits when both capture times from metadata agree (UTC when both know their offset, else the
   wall clock; to the millisecond when both have it), within 3 bits when either lacks one, never
-  when the times differ. Aspect ratios must agree within 2 %, the thumbhash colours on an 8 x 8 grid
-  within 6 of 255 on average, which keeps exposure brackets and colour edits apart; videos also by
-  duration within 200 ms. A group takes only assets that match every member, closest first, at most
-  12; an asset is in one open group. Groups are kept after a merge or dismissal, so those assets are
-  not suggested together again. A merge that changes the capture time marks it fixed, so reading
-  the files again does not undo it; a location it takes over is stored on the asset and wins over
-  the GPS in the metadata, also in an export.
+  when the times differ. The times are those of the files, so a correction neither hides nor makes a
+  match. Aspect ratios must agree within 2 %, the thumbhash colours on an 8 x 8 grid within 6 of 255
+  on average, which keeps exposure brackets and colour edits apart; videos also by duration within
+  200 ms. A group takes only assets that match every member, closest first, at most 12; an asset is
+  in one open group. Groups are kept after a merge or dismissal, so those assets are not suggested
+  together again. A merge that changes the capture time marks it fixed, so reading
+  the files again does not undo it; a location it takes over is fixed the same way.
+- **Corrections** are the columns of the asset with a flag each, `capture_fixed` and `location_fixed`; a fixed location
+  that is empty is a removed one. Resources keep what the files say. Each correction is a command that remembers what
+  it replaced per asset, so `undoCorrection` restores exactly that for as long as the command is kept. An asset
+  corrected again since keeps the later correction. Times from 1800 to tomorrow and offsets of up to 14 hours are taken.
 - **Maintenance** is queued hourly at backlog priority: forgetting old commands, tombstones and
   seen notices, purging the trash, removing files, looking for duplicates, naming places and looking
   for the videos inside photos stored before.
@@ -603,8 +616,8 @@ Choices made when building stage 1, with the reason for each.
   file that `scripts/places-dataset.py` builds and that records the date of its download. Parts of a city and places
   that no longer exist are left out. A grid of 1° cells finds the nearest place to a position in 11 µs on average and
   takes about 7 MB of memory; nothing is fetched at run time. An asset more than 25 km from every place, or without
-  a position, has none. A job after each upload and merge, and hourly for the backlog, looks up assets not yet
-  checked, 200 at a time; a server with another version of the dataset checks every asset again. Places are rows
+  a position, has none. A job after each upload, merge and corrected location, and hourly for the backlog, looks up
+  assets not yet checked, 200 at a time; a server with another version of the dataset checks every asset again. Places are rows
   of their own under their GeoNames id (city, region, ISO 3166 country code and position), and an asset refers to
   one. City and region keep the dataset's names; clients name the country in the user's language. Sync carries an
   asset's place, album links never. `GET /api/places` lists the places of the timeline of a scope with count and

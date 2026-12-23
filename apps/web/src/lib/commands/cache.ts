@@ -108,6 +108,16 @@ function affected(command: Command): QueryKey[] {
         ['notices'],
         ...command.assetIds.map((id) => ['assets', id]),
       ]
+    case 'setCaptureTime':
+    case 'shiftCaptureTime':
+    case 'setCaptureOffset':
+    case 'resetCaptureTime':
+    case 'setLocation':
+    case 'removeLocation':
+    case 'resetLocation':
+      return [['timeline'], ['albums'], ['duplicates'], ...command.assetIds.map((id) => ['assets', id])]
+    case 'undoCorrection':
+      return [['timeline'], ['albums'], ['duplicates'], ['assets']]
     case 'createAlbum':
     case 'renameAlbum':
     case 'deleteAlbum':

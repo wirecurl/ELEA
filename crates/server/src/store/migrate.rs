@@ -47,6 +47,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0021_search"),
     migration!("0022_clips"),
     migration!("0023_people"),
+    migration!("0024_corrections"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
@@ -284,6 +285,42 @@ mod tests {
         migrate_to(&mut conn, MIGRATIONS, after - 1).expect("downgraded once every account has a password");
         let kept: String = conn.query_row("SELECT username FROM users", [], |row| row.get(0)).expect("the account");
         assert_eq!(kept, "anna");
+    }
+
+    #[test]
+    fn corrections_keep_locations_taken_over_and_go_back_to_the_files_on_the_way_down() {
+        let after =
+            MIGRATIONS.iter().position(|migration| migration.name.ends_with("_corrections")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+             VALUES ('u', 'u', 'U', 'hash', 0, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq, place_checked, \
+               latitude, longitude) \
+             VALUES ('merged', 'l', 'u', 'image', 0, 0, 1, 1, 47.5, 7.5), ('plain', 'l', 'u', 'image', 0, 0, 1, 1, NULL, NULL);",
+        )
+        .expect("rows");
+        let text = |conn: &Connection, sql: &str| conn.query_row(sql, [], |row| row.get::<_, String>(0)).expect("text");
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+        assert_eq!(text(&conn, "SELECT group_concat(id) FROM assets WHERE location_fixed = 1"), "merged");
+        conn.execute_batch(
+            "UPDATE assets SET location_fixed = 1 WHERE id = 'plain'; \
+             INSERT INTO commands (id, user_id, kind, payload_sha256, result, applied_at) \
+             VALUES ('c', 'u', 'removeLocation', 'h', '{}', 0); \
+             INSERT INTO replaced_corrections (command_id, asset_id, field, seq, fixed) \
+             VALUES ('c', 'plain', 'location', 1, 0);",
+        )
+        .expect("a removed location");
+
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(text(&conn, "SELECT id FROM assets WHERE latitude = 47.5 AND place_checked = 1"), "merged");
+        assert_eq!(
+            text(&conn, "SELECT id FROM assets WHERE place_checked = 0"),
+            "plain",
+            "looked up from its file again"
+        );
     }
 
     #[test]

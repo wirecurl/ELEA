@@ -154,8 +154,35 @@ async fn hashed(app: &TestApp, session: &Session, phash: i64, captured: Option<i
     .await;
     let sha256 = format!("{:064x}", asset.as_u128());
     app.sql("INSERT INTO blobs (sha256, size, created_at) VALUES (?1, 3, 0)", [sha256.clone()]).await;
-    app.sql("UPDATE resources SET blob_sha256 = ?1 WHERE asset_id = ?2", (sha256, asset.to_string())).await;
+    app.sql(
+        "UPDATE resources SET blob_sha256 = ?1, captured_local = a.captured_local, captured_nanos = a.captured_nanos, \
+           capture_source = a.capture_source \
+         FROM (SELECT * FROM assets WHERE id = ?2) AS a WHERE asset_id = ?2",
+        (sha256, asset.to_string()),
+    )
+    .await;
     asset
+}
+
+#[tokio::test]
+async fn a_corrected_time_neither_hides_nor_makes_a_suggestion() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let first = hashed(&app, &anna, 0, Some(1000)).await;
+    let copy = hashed(&app, &anna, 1, Some(1000)).await;
+    let later = hashed(&app, &anna, 2, Some(2000)).await;
+    let time = |asset: Uuid, second: u8| {
+        json!({
+            "type": "setCaptureTime", "assetIds": [asset], "local": format!("2024-05-01T00:00:0{second}.000000000"),
+        })
+    };
+    command(&app, &anna, &time(first, 1)).await;
+    command(&app, &anna, &time(copy, 2)).await;
+    command(&app, &anna, &time(later, 2)).await;
+
+    find(&app).await;
+
+    assert_eq!(groups(&app, "open").await, BTreeSet::from([set([first, copy])]));
 }
 
 #[tokio::test]

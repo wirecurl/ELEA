@@ -3565,7 +3565,7 @@
             }
           },
           "400": {
-            "description": "`invalid_request`, `invalid_caption`, `invalid_album_name` or `invalid_person_name`; nothing changed",
+            "description": "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_capture_offset` or `invalid_location`; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3595,7 +3595,7 @@
             }
           },
           "404": {
-            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo. Nothing changed",
+            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3605,7 +3605,7 @@
             }
           },
           "409": {
-            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed",
+            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -9290,6 +9290,17 @@
               }
             ]
           },
+          "captureCorrection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaptureCorrection",
+                "description": "Set when someone corrected the capture time or a merge of duplicates took over another."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "contributor": {
             "$ref": "#/components/schemas/LibraryMember",
             "description": "Who brought it into the library."
@@ -9353,7 +9364,18 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Coordinates",
-                "description": "From the metadata of the primary resource."
+                "description": "From the metadata of the primary resource unless it was corrected."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "locationCorrection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LocationCorrection",
+                "description": "Set when someone corrected or removed the location or a merge of duplicates took over another."
               },
               {
                 "type": "null"
@@ -9858,6 +9880,45 @@
           }
         }
       },
+      "CaptureCorrection": {
+        "type": "object",
+        "description": "What a corrected capture time replaces.",
+        "properties": {
+          "original": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Capture",
+                "description": "The capture time the asset has without the correction; missing when its file tells none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CaptureOffsetChange": {
+        "type": "object",
+        "required": [
+          "assetIds",
+          "offsetSeconds"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "offsetSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "At most 14 hours either way."
+          }
+        },
+        "additionalProperties": false
+      },
       "CaptureSource": {
         "type": "string",
         "description": "Where a capture time comes from.",
@@ -9867,6 +9928,58 @@
           "local",
           "client"
         ]
+      },
+      "CaptureTimeChange": {
+        "type": "object",
+        "required": [
+          "assetIds",
+          "local"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "local": {
+            "type": "string",
+            "description": "Wall-clock time where the assets were taken, `YYYY-MM-DDThh:mm:ss.nnnnnnnnn`, from 1800 to tomorrow.",
+            "example": "2024-05-01T12:34:56.000000000"
+          },
+          "offsetSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The UTC offset of `local`, at most 14 hours; missing when it is unknown."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CaptureTimeShift": {
+        "type": "object",
+        "required": [
+          "assetIds",
+          "seconds"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Forward, or back when negative. Every time must stay from 1800 to tomorrow."
+          }
+        },
+        "additionalProperties": false
       },
       "ChangeEvent": {
         "type": "object",
@@ -10414,6 +10527,190 @@
               }
             ],
             "description": "Undo what one of the user's commands above that can be changed about faces and people, except where somebody\nchanged it again since. Possible for 30 days, once."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaptureTimeChange",
+                "description": "Correct the capture time of assets to one time. A correction stays when the files are read again and never\nchanges them; in the shared library it is the same for every member. It moves no asset between libraries."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setCaptureTime"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Correct the capture time of assets to one time. A correction stays when the files are read again and never\nchanges them; in the shared library it is the same for every member. It moves no asset between libraries."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaptureTimeShift",
+                "description": "Move the capture time of assets by the same difference, keeping their offsets. Every asset must have a capture\ntime, else `no_capture_time`."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "shiftCaptureTime"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Move the capture time of assets by the same difference, keeping their offsets. Every asset must have a capture\ntime, else `no_capture_time`."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaptureOffsetChange",
+                "description": "Set the UTC offset of the capture times and keep their local time. Every asset must have a capture time, else\n`no_capture_time`."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setCaptureOffset"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Set the UTC offset of the capture times and keep their local time. Every asset must have a capture time, else\n`no_capture_time`."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetSelection",
+                "description": "Go back to the capture time of the files."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "resetCaptureTime"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Go back to the capture time of the files."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LocationChange",
+                "description": "Correct where assets were taken. The capture time and its offset stay."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setLocation"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Correct where assets were taken. The capture time and its offset stay."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetSelection",
+                "description": "Leave assets without a location, whatever their files say."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "removeLocation"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Leave assets without a location, whatever their files say."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetSelection",
+                "description": "Go back to the location of the files."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "resetLocation"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Go back to the location of the files."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CorrectionUndo",
+                "description": "Undo one of the user's corrections of capture times or locations while its command is kept, for 30 days. An\nasset corrected again since keeps the later correction."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "undoCorrection"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Undo one of the user's corrections of capture times or locations while its command is kept, for 30 days. An\nasset corrected again since keeps the later correction."
           }
         ],
         "description": "What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all\nof them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:\na deletion wins over an edit made at the same time."
@@ -10518,6 +10815,20 @@
             "format": "double"
           }
         }
+      },
+      "CorrectionUndo": {
+        "type": "object",
+        "required": [
+          "commandId"
+        ],
+        "properties": {
+          "commandId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The command that corrected them."
+          }
+        },
+        "additionalProperties": false
       },
       "Device": {
         "type": "object",
@@ -11755,6 +12066,51 @@
           }
         },
         "additionalProperties": false
+      },
+      "LocationChange": {
+        "type": "object",
+        "required": [
+          "assetIds",
+          "latitude",
+          "longitude"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double",
+            "description": "-90 to 90 degrees."
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double",
+            "description": "-180 to 180 degrees."
+          }
+        },
+        "additionalProperties": false
+      },
+      "LocationCorrection": {
+        "type": "object",
+        "description": "What a corrected location replaces.",
+        "properties": {
+          "original": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Coordinates",
+                "description": "The location the asset has without the correction; missing when its file tells none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "Me": {
         "type": "object",

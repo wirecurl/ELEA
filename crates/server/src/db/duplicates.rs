@@ -12,7 +12,6 @@ use elea_protocol::{
     Camera, Coordinates, DuplicateAsset, DuplicateGroup, DuplicateKind, DuplicateMerge, Exposure, KeepReason,
     LibraryMember, ShownFile,
 };
-use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -71,6 +70,14 @@ fn phash(row: &Row<'_>, index: usize) -> rusqlite::Result<PerceptualHash> {
     Ok(PerceptualHash(u64::from_be_bytes(row.get::<_, i64>(index)?.to_be_bytes())))
 }
 
+/// The capture time from the columns local seconds, nanoseconds and offset, starting at `index`.
+fn moment(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Moment>> {
+    Ok(match (row.get(index)?, row.get(index + 1)?) {
+        (Some(local), Some(nanos)) => Some(Moment { local, nanos, offset: row.get(index + 2)? }),
+        _ => None,
+    })
+}
+
 fn stored(phash: PerceptualHash) -> i64 {
     i64::from_be_bytes(phash.0.to_be_bytes())
 }
@@ -106,27 +113,19 @@ pub fn hashes(conn: &Connection, library: Uuid) -> rusqlite::Result<Vec<(Uuid, M
         .collect()
 }
 
-/// The asset as the finder compares it, with its library, while it is visible, outside the trash and hashed.
+/// The asset as the finder compares it, with its library, while it is visible, outside the trash and hashed. The time
+/// is the one in its file: a corrected one says nothing about whether two files show the same moment.
 fn candidate(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<(Uuid, Candidate)>> {
     conn.query_row(
-        "SELECT a.library_id, a.kind, a.phash, a.width, a.height, a.duration_ms, a.captured_local, a.captured_nanos, \
-           a.captured_offset, a.capture_source, a.burst_id, a.stack_id, a.thumbhash, p.blob_sha256, \
+        "SELECT a.library_id, a.kind, a.phash, a.width, a.height, a.duration_ms, p.captured_local, p.captured_nanos, \
+           p.captured_offset, p.capture_source, a.burst_id, a.stack_id, a.thumbhash, p.blob_sha256, \
            coalesce(p.camera_serial, p.camera_make || ' ' || p.camera_model, p.camera_model), p.image_number, \
            p.image_unique_id, p.content_id \
          FROM assets a JOIN resources p ON p.id = a.primary_resource_id \
          WHERE a.id = ?1 AND a.trashed_at IS NULL AND a.phash IS NOT NULL",
         [asset.to_string()],
         |row| {
-            let source: Option<String> = row.get(9)?;
-            let moment = match (row.get::<_, Option<i64>>(6)?, source.as_deref()) {
-                (Some(local), Some("offset" | "gps" | "local")) => Some(Moment {
-                    local,
-                    nanos: u32::try_from(row.get::<_, i64>(7)?)
-                        .map_err(|error| rusqlite::Error::FromSqlConversionFailure(7, Type::Integer, error.into()))?,
-                    offset: row.get(8)?,
-                }),
-                _ => None,
-            };
+            let moment = moment(row, 6)?;
             let candidate = Candidate {
                 id: asset,
                 kind: super::assets::kind(row, 1)?,
@@ -431,6 +430,7 @@ pub struct Member {
     pub asset: DuplicateAsset,
     pub shared: bool,
     pub moment: Option<Moment>,
+    location_fixed: bool,
 }
 
 impl Member {
@@ -502,14 +502,15 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
     let live_photo = super::assets::LIVE_PHOTO;
     let mut statement = conn.prepare(&format!(
         "SELECT a.id, a.library_id, l.kind = 'shared', a.kind, a.width, a.height, a.duration_ms, a.captured_local, \
-           a.captured_nanos, a.captured_offset, a.capture_source, a.caption, a.favourite, a.thumbhash, a.latitude, \
-           a.longitude, a.altitude, a.created_at, p.mime_type, p.metadata, b.size, \
+           a.captured_nanos, a.captured_offset, a.capture_source, a.caption, a.favourite, a.thumbhash, \
+           a.created_at, p.mime_type, p.metadata, b.size, \
            EXISTS (SELECT 1 FROM resources r WHERE r.asset_id = a.id AND r.camera_raw = 1 AND r.metadata IS NOT NULL), \
            (SELECT count(*) FROM album_assets e JOIN albums al ON al.id = e.album_id \
              WHERE e.asset_id = a.id AND al.user_id = ?1), \
            u.id, u.name, p.original_filename, a.stack_id, \
            {live_photo}, \
-           s.id, s.mime_type, s.width, s.height, {place} \
+           s.id, s.mime_type, s.width, s.height, {place}, a.latitude, a.longitude, a.altitude, \
+           a.location_fixed \
          FROM duplicate_members d JOIN duplicate_groups g ON g.id = d.group_id \
          JOIN assets a ON a.id = d.asset_id JOIN libraries l ON l.id = a.library_id \
          JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
@@ -522,52 +523,45 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
     let mut members = statement
         .query_map((user.to_string(), group.to_string()), |row| {
             let capture = super::assets::capture(row, 7)?;
-            let moment = match (row.get::<_, Option<i64>>(7)?, row.get::<_, Option<i64>>(8)?) {
-                (Some(local), Some(nanos)) => Some(Moment {
-                    local,
-                    nanos: u32::try_from(nanos)
-                        .map_err(|error| rusqlite::Error::FromSqlConversionFailure(8, Type::Integer, error.into()))?,
-                    offset: row.get(9)?,
-                }),
-                _ => None,
-            };
-            let read = Read::of(row.get::<_, Option<String>>(19)?.as_deref());
+            let moment = moment(row, 7)?;
+            let read = Read::of(row.get::<_, Option<String>>(16)?.as_deref());
             Ok(Member {
                 asset: DuplicateAsset {
                     id: uuid(row, 0)?,
                     library_id: uuid(row, 1)?,
-                    contributor: LibraryMember { id: uuid(row, 23)?, name: row.get(24)? },
-                    created_at: super::time(row, 17)?,
+                    contributor: LibraryMember { id: uuid(row, 20)?, name: row.get(21)? },
+                    created_at: super::time(row, 14)?,
                     kind: super::assets::asset_kind(row, 3)?,
-                    filename: row.get(25)?,
+                    filename: row.get(22)?,
                     width: row.get(4)?,
                     height: row.get(5)?,
                     duration_ms: super::assets::optional_unsigned(row, 6)?,
-                    mime_type: row.get(18)?,
+                    mime_type: row.get(15)?,
                     codec: read.codec,
-                    raw: row.get(21)?,
-                    size: super::unsigned(20, row.get(20)?)?,
+                    raw: row.get(18)?,
+                    size: super::unsigned(17, row.get(17)?)?,
                     metadata_tags: read.tags,
                     capture,
                     camera: read.camera,
                     exposure: read.exposure,
-                    location: super::assets::stored_location(row, 14)?.or(read.gps),
-                    place: super::assets::place(row, 32)?,
+                    location: super::assets::location_of(row, 35, read.gps)?,
+                    place: super::assets::place(row, 29)?,
                     caption: row.get(11)?,
                     favourite: row.get(12)?,
-                    album_count: row.get(22)?,
-                    live_photo: row.get(27)?,
-                    stack_id: super::assets::optional_uuid(row, 26)?,
+                    album_count: row.get(19)?,
+                    live_photo: row.get(24)?,
+                    stack_id: super::assets::optional_uuid(row, 23)?,
                     shown: ShownFile {
-                        resource_id: uuid(row, 28)?,
-                        mime_type: row.get(29)?,
-                        width: row.get(30)?,
-                        height: row.get(31)?,
+                        resource_id: uuid(row, 25)?,
+                        mime_type: row.get(26)?,
+                        width: row.get(27)?,
+                        height: row.get(28)?,
                     },
                     thumbhash: row.get::<_, Option<Vec<u8>>>(13)?.map(|bytes| Base64::encode_string(&bytes)),
                 },
                 shared: row.get(2)?,
                 moment,
+                location_fixed: row.get(38)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -706,11 +700,11 @@ pub fn merge(conn: &Connection, user: Uuid, merge: &DuplicateMerge, now: i64) ->
     if members.iter().any(|m| m.asset.favourite) {
         super::assets::set_favourite(conn, &[kept], true)?;
     }
-    if keep.asset.location.is_none()
-        && let Some(location) = members.iter().find_map(|m| m.asset.location)
-    {
+    if let Some(location) = location_to_take(keep, &members) {
+        super::corrections::forget(conn, kept, super::corrections::Field::Location)?;
         conn.execute(
-            "UPDATE assets SET latitude = ?1, longitude = ?2, altitude = ?3, place_checked = 0, seq = ?4 WHERE id = ?5",
+            "UPDATE assets SET latitude = ?1, longitude = ?2, altitude = ?3, location_fixed = 1, place_checked = 0, \
+               seq = ?4 WHERE id = ?5",
             (location.latitude, location.longitude, location.altitude, super::next_seq(conn)?, kept.to_string()),
         )?;
     }
@@ -723,8 +717,21 @@ pub fn merge(conn: &Connection, user: Uuid, merge: &DuplicateMerge, now: i64) ->
     Ok(())
 }
 
+/// The location the kept asset takes over: one that somebody corrected before the one its own file names, any when it
+/// has none. A location that somebody corrected or removed on the kept asset stays.
+fn location_to_take(keep: &Member, members: &[Member]) -> Option<Coordinates> {
+    if keep.location_fixed {
+        return None;
+    }
+    let corrected = members.iter().filter(|member| member.location_fixed).find_map(|member| member.asset.location);
+    corrected.or_else(|| {
+        if keep.asset.location.is_some() { None } else { members.iter().find_map(|member| member.asset.location) }
+    })
+}
+
 /// Sets the capture time of `kept` to that of `from` and keeps it when the files are read again.
 fn take_capture(conn: &Connection, kept: Uuid, from: Uuid) -> rusqlite::Result<()> {
+    super::corrections::forget(conn, kept, super::corrections::Field::Capture)?;
     conn.execute(
         "UPDATE assets SET captured_local = s.captured_local, captured_nanos = s.captured_nanos, \
            captured_offset = s.captured_offset, capture_source = s.capture_source, capture_fixed = 1, seq = ?3 \

@@ -237,7 +237,8 @@ struct Resource {
 fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, after: &str) -> rusqlite::Result<Vec<Asset>> {
     let mut statement = conn.prepare(
         "SELECT a.id, a.kind, a.captured_local, a.captured_nanos, a.captured_offset, a.capture_source, a.caption, \
-           a.favourite, a.archived, u.username, u.name, p.metadata, p.id, a.latitude, a.longitude, a.altitude \
+           a.favourite, a.archived, u.username, u.name, p.metadata, p.id, a.latitude, a.longitude, a.altitude, \
+           a.location_fixed \
          FROM assets a JOIN users u ON u.id = a.contributor_id JOIN resources p ON p.id = a.primary_resource_id \
          WHERE a.library_id = ?1 AND a.trashed_at IS NULL AND a.id > ?2 ORDER BY a.id LIMIT ?3",
     )?;
@@ -252,8 +253,8 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, after: &str
             }
             _ => None,
         };
-        let (camera, location) = db::assets::camera_and_location(row.get(11)?);
-        let location = db::assets::stored_location(row, 13)?.or(location);
+        let (camera, in_file) = db::assets::camera_and_location(row.get(11)?);
+        let location = db::assets::location_of(row, 13, in_file)?;
         let asset = Asset {
             id: db::uuid(row, 0)?,
             kind: row.get(1)?,

@@ -1,5 +1,5 @@
 //! The places assets were taken at. A job looks each asset up in the geocoding dataset while `place_checked` is 0,
-//! which a new primary resource, a location taken over in a merge or another dataset sets again.
+//! which a new primary resource, a corrected location or another dataset sets again.
 
 use elea_protocol::Coordinates;
 use rusqlite::{Connection, OptionalExtension};
@@ -13,7 +13,8 @@ use crate::geocoding::Place;
 pub struct Unchecked {
     pub asset: Uuid,
     primary: Option<String>,
-    stored: Option<(f64, f64)>,
+    /// The columns `latitude`, `longitude` and `location_fixed`.
+    stored: (Option<f64>, Option<f64>, bool),
     /// Where the asset was taken, as the API shows it.
     pub location: Option<Coordinates>,
 }
@@ -31,19 +32,19 @@ pub fn use_dataset(conn: &Connection, version: &str) -> rusqlite::Result<()> {
 /// Up to `limit` assets whose place is to be looked up, the newest first.
 pub fn unchecked(conn: &Connection, limit: u32) -> rusqlite::Result<Vec<Unchecked>> {
     let mut statement = conn.prepare(
-        "SELECT a.id, a.primary_resource_id, a.latitude, a.longitude, a.altitude, p.metadata FROM assets a \
+        "SELECT a.id, a.primary_resource_id, a.latitude, a.longitude, a.altitude, a.location_fixed, \
+           p.metadata FROM assets a \
          LEFT JOIN resources p ON p.id = a.primary_resource_id \
          WHERE a.place_checked = 0 ORDER BY a.id DESC LIMIT ?1",
     )?;
     statement
         .query_map([limit], |row| {
-            let stored = super::assets::stored_location(row, 2)?;
-            let (_, from_metadata) = super::assets::camera_and_location(row.get(5)?);
+            let (_, in_file) = super::assets::camera_and_location(row.get(6)?);
             Ok(Unchecked {
                 asset: uuid(row, 0)?,
                 primary: row.get(1)?,
-                stored: stored.map(|location| (location.latitude, location.longitude)),
-                location: stored.or(from_metadata),
+                stored: (row.get(2)?, row.get(3)?, row.get(5)?),
+                location: super::assets::location_of(row, 2, in_file)?,
             })
         })?
         .collect()
@@ -59,12 +60,13 @@ pub fn record(conn: &Connection, checked: &Unchecked, place: Option<&Place>, seq
         }
         None => None,
     };
-    let (latitude, longitude) = checked.stored.unzip();
+    let (latitude, longitude, fixed) = checked.stored;
     let current: Option<Option<u32>> = conn
         .query_row(
             "SELECT place_id FROM assets WHERE id = ?1 AND place_checked = 0 \
-             AND primary_resource_id IS ?2 AND latitude IS ?3 AND longitude IS ?4",
-            (checked.asset.to_string(), &checked.primary, latitude, longitude),
+             AND primary_resource_id IS ?2 AND latitude IS ?3 AND longitude IS ?4 \
+             AND location_fixed = ?5",
+            (checked.asset.to_string(), &checked.primary, latitude, longitude, fixed),
             |row| row.get(0),
         )
         .optional()?;

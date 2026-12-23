@@ -129,7 +129,7 @@ pub(crate) mod tests {
         app.sql(
             "UPDATE assets SET caption = 'Lake', favourite = 1, captured_local = 1714564800, captured_nanos = 0, \
                captured_offset = 7200, capture_source = 'offset', thumbhash = x'0102', latitude = 47.5, longitude = 7.5, \
-               created_at = 1714600000 \
+               location_fixed = 1, created_at = 1714600000 \
              WHERE id = ?1",
             [small.to_string()],
         )
@@ -261,7 +261,7 @@ pub(crate) mod tests {
         assert_eq!(plain["location"], json!({ "latitude": 47.5, "longitude": 7.5, "altitude": null }), "from the GPS");
 
         app.sql(
-            "UPDATE assets SET latitude = 10.0, longitude = 20.0 WHERE id = ?1",
+            "UPDATE assets SET latitude = 10.0, longitude = 20.0, location_fixed = 1 WHERE id = ?1",
             [plain["id"].as_str().expect("id").to_owned()],
         )
         .await;
@@ -518,7 +518,8 @@ pub(crate) mod tests {
         file(&app, small, 300_000, "image/jpeg", (1600, 1200)).await;
         app.sql(
             "UPDATE assets SET caption = 'Lake', favourite = 1, captured_local = 1714564800, captured_nanos = 0, \
-               captured_offset = 7200, capture_source = 'offset', latitude = 47.5, longitude = 7.5, altitude = 260.0 \
+               captured_offset = 7200, capture_source = 'offset', latitude = 47.5, longitude = 7.5, altitude = 260.0, \
+               location_fixed = 1 \
              WHERE id = ?1",
             [small.to_string()],
         )
@@ -588,6 +589,65 @@ pub(crate) mod tests {
         assert_eq!((&faces[0]["person"]["name"], &faces[1]["person"]), (&json!("Anna"), &json!(null)));
         let cover = app.query_text("SELECT cover_face_id FROM people").await;
         assert_eq!(json!(cover), faces[0]["id"], "the copy is in the trash");
+    }
+
+    #[tokio::test]
+    async fn a_merge_prefers_a_corrected_location_and_respects_the_one_of_the_kept_asset() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let gps = |latitude: f64| json!({ "File:MIMEType": "image/jpeg", "Composite:GPSLatitude": latitude, "Composite:GPSLongitude": 7.5 });
+        let in_file = json!({ "latitude": 1.0, "longitude": 7.5, "altitude": null });
+        let corrected = json!({ "latitude": 3.0, "longitude": 4.0, "altitude": null });
+        let locate = |id| json!({ "type": "setLocation", "assetIds": [id], "latitude": 3, "longitude": 4 });
+        let remove = |id| json!({ "type": "removeLocation", "assetIds": [id] });
+        for (keep, other, taken) in [
+            (None, None, &in_file),
+            (None, Some(locate as fn(Uuid) -> serde_json::Value), &corrected),
+            (None, Some(remove as fn(Uuid) -> serde_json::Value), &in_file),
+            (
+                Some(remove as fn(Uuid) -> serde_json::Value),
+                Some(locate as fn(Uuid) -> serde_json::Value),
+                &json!(null),
+            ),
+            (Some(locate as fn(Uuid) -> serde_json::Value), Some(remove as fn(Uuid) -> serde_json::Value), &corrected),
+        ] {
+            let (first, second) = (asset(&app, &anna).await, asset(&app, &anna).await);
+            for (id, latitude, change) in [(first, 1.0, keep), (second, 2.0, other)] {
+                app.sql(
+                    "UPDATE resources SET metadata = ?1 WHERE asset_id = ?2",
+                    [gps(latitude).to_string(), id.to_string()],
+                )
+                .await;
+                if let Some(change) = change {
+                    assert_eq!(command(&app, &anna, &change(id)).await.status, StatusCode::OK);
+                }
+            }
+            let id = group(&app, "similar", &[first, second]).await;
+
+            let request = json!({ "groupId": id, "assetIds": [first, second], "keepAssetId": first });
+            assert_eq!(merge(&app, &anna, request).await.0, StatusCode::OK);
+
+            assert_eq!(shown(&app, &anna, first).await["location"], *taken);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_correction_is_not_undone_after_a_merge_replaced_it() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (first, second) = (asset(&app, &anna).await, asset(&app, &anna).await);
+        let time = |id: Uuid, day: u8| json!({ "type": "setCaptureTime", "assetIds": [id], "local": format!("2024-05-0{day}T00:00:00.000000000") });
+        let correction = command(&app, &anna, &time(first, 1)).await.json()["id"].clone();
+        command(&app, &anna, &time(second, 2)).await;
+        let id = group(&app, "similar", &[first, second]).await;
+        let request =
+            json!({ "groupId": id, "assetIds": [first, second], "keepAssetId": first, "captureFrom": second });
+        assert_eq!(merge(&app, &anna, request).await.0, StatusCode::OK);
+
+        let undo = command(&app, &anna, &json!({ "type": "undoCorrection", "commandId": correction })).await;
+
+        assert_eq!((undo.status, undo.error()), (StatusCode::NOT_FOUND, "correction_not_found".to_owned()));
+        assert_eq!(shown(&app, &anna, first).await["capture"]["local"], "2024-05-02T00:00:00.000000000");
     }
 
     #[tokio::test]
@@ -690,7 +750,7 @@ pub(crate) mod tests {
         file(&app, best, 2_000_000, "image/jpeg", (4032, 3024)).await;
         app.sql(
             "UPDATE assets SET captured_local = 1000, captured_nanos = 0, capture_source = 'local', latitude = 47.5, \
-               longitude = 7.5 WHERE id = ?1",
+               longitude = 7.5, location_fixed = 1 WHERE id = ?1",
             [other.to_string()],
         )
         .await;

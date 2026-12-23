@@ -5,16 +5,18 @@ use std::collections::HashSet;
 use axum::extract::State;
 use axum::http::StatusCode;
 use elea_protocol::{
-    AlbumAssets, AlbumName, AlbumSelection, ArchiveChange, AssetDisplay, AssetSelection, CaptionChange, Command,
-    CommandRequest, CommandResult, DisplayChange, DuplicateMerge, ErrorBody, FaceIds, FaceSelection, FacesOfPerson,
-    FavouriteChange, PeopleEdit, PeopleMerge, PeoplePair, PersonCover, PersonCreate, PersonHiding, PersonName,
-    PersonPhotos, StackKeyChange,
+    AlbumAssets, AlbumName, AlbumSelection, ArchiveChange, AssetDisplay, AssetSelection, CaptionChange,
+    CaptureOffsetChange, CaptureTimeChange, CaptureTimeShift, Command, CommandRequest, CommandResult, CorrectionUndo,
+    DisplayChange, DuplicateMerge, ErrorBody, FaceIds, FaceSelection, FacesOfPerson, FavouriteChange, LocationChange,
+    PeopleEdit, PeopleMerge, PeoplePair, PersonCover, PersonCreate, PersonHiding, PersonName, PersonPhotos,
+    StackKeyChange,
 };
 use rusqlite::Transaction;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::auth::Auth;
+use crate::db::corrections::{Field, Moment};
 use crate::error::Error;
 use crate::extract::Json;
 use crate::jobs::{self, Derive, Job, Priority};
@@ -28,6 +30,8 @@ const MAX_ASSETS: usize = 1000;
 const MAX_MERGED: usize = 100;
 /// The longest caption, in characters.
 const MAX_CAPTION: usize = 2000;
+/// The largest UTC offset in use, in seconds.
+const MAX_OFFSET: i32 = 14 * 60 * 60;
 
 #[utoipa::path(
     post,
@@ -38,11 +42,11 @@ const MAX_CAPTION: usize = 2000;
     request_body = CommandRequest,
     responses(
         (status = OK, description = "The command is applied, by this request or an earlier one with the same id", body = CommandResult),
-        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_album_name` or `invalid_person_name`; nothing changed", body = ErrorBody),
+        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_capture_offset` or `invalid_location`; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
-        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo. Nothing changed", body = ErrorBody),
-        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed", body = ErrorBody),
+        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone. Nothing changed", body = ErrorBody),
+        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed", body = ErrorBody),
     )
 )]
 pub(super) async fn apply(
@@ -107,10 +111,19 @@ fn kind(command: &Command) -> &'static str {
         Command::RejectFaces(_) => "rejectFaces",
         Command::KeepPeopleApart(_) => "keepPeopleApart",
         Command::UndoPeopleEdit(_) => "undoPeopleEdit",
+        Command::SetCaptureTime(_) => "setCaptureTime",
+        Command::ShiftCaptureTime(_) => "shiftCaptureTime",
+        Command::SetCaptureOffset(_) => "setCaptureOffset",
+        Command::ResetCaptureTime(_) => "resetCaptureTime",
+        Command::SetLocation(_) => "setLocation",
+        Command::RemoveLocation(_) => "removeLocation",
+        Command::ResetLocation(_) => "resetLocation",
+        Command::UndoCorrection(_) => "undoCorrection",
     }
 }
 
 /// Checks the command's fields and brings them into the form that is applied: repeated ids once, a caption trimmed.
+#[expect(clippy::too_many_lines, reason = "one arm per command")]
 fn normalize(command: Command) -> Result<Command, Error> {
     Ok(match command {
         Command::SetFavourite(FavouriteChange { asset_ids, favourite }) => {
@@ -153,6 +166,38 @@ fn normalize(command: Command) -> Result<Command, Error> {
         Command::MergeDuplicates(merge) => {
             Command::MergeDuplicates(DuplicateMerge { asset_ids: asset_ids_of(merge.asset_ids)?, ..merge })
         }
+        Command::SetCaptureTime(change) => Command::SetCaptureTime(CaptureTimeChange {
+            asset_ids: asset_ids_of(change.asset_ids)?,
+            offset_seconds: change.offset_seconds.map(offset_of).transpose()?,
+            ..change
+        }),
+        Command::ShiftCaptureTime(CaptureTimeShift { asset_ids, seconds }) => {
+            Command::ShiftCaptureTime(CaptureTimeShift { asset_ids: asset_ids_of(asset_ids)?, seconds })
+        }
+        Command::SetCaptureOffset(CaptureOffsetChange { asset_ids, offset_seconds }) => {
+            Command::SetCaptureOffset(CaptureOffsetChange {
+                asset_ids: asset_ids_of(asset_ids)?,
+                offset_seconds: offset_of(offset_seconds)?,
+            })
+        }
+        Command::ResetCaptureTime(AssetSelection { asset_ids }) => {
+            Command::ResetCaptureTime(AssetSelection { asset_ids: asset_ids_of(asset_ids)? })
+        }
+        Command::SetLocation(LocationChange { asset_ids, latitude, longitude }) => {
+            if !(-90.0..=90.0).contains(&latitude) || !(-180.0..=180.0).contains(&longitude) {
+                return Err(Error::bad_request(
+                    "invalid_location",
+                    "a latitude is from -90 to 90 degrees and a longitude from -180 to 180",
+                ));
+            }
+            Command::SetLocation(LocationChange { asset_ids: asset_ids_of(asset_ids)?, latitude, longitude })
+        }
+        Command::RemoveLocation(AssetSelection { asset_ids }) => {
+            Command::RemoveLocation(AssetSelection { asset_ids: asset_ids_of(asset_ids)? })
+        }
+        Command::ResetLocation(AssetSelection { asset_ids }) => {
+            Command::ResetLocation(AssetSelection { asset_ids: asset_ids_of(asset_ids)? })
+        }
         Command::RenamePerson(PersonName { person_id, name }) => {
             Command::RenamePerson(PersonName { person_id, name: person_name_of(name.as_deref())? })
         }
@@ -183,7 +228,8 @@ fn normalize(command: Command) -> Result<Command, Error> {
         | Command::SetPersonHidden(_)
         | Command::SetPersonCover(_)
         | Command::KeepPeopleApart(_)
-        | Command::UndoPeopleEdit(_)) => unchecked,
+        | Command::UndoPeopleEdit(_)
+        | Command::UndoCorrection(_)) => unchecked,
     })
 }
 
@@ -222,6 +268,14 @@ fn asset_ids_of(ids: Vec<Uuid>) -> Result<Vec<Uuid>, Error> {
     Ok(ids)
 }
 
+fn offset_of(seconds: i32) -> Result<i32, Error> {
+    if (-MAX_OFFSET..=MAX_OFFSET).contains(&seconds) {
+        Ok(seconds)
+    } else {
+        Err(Error::bad_request("invalid_capture_offset", "a UTC offset is at most 14 hours either way"))
+    }
+}
+
 /// Trimmed, without control characters but line breaks and tabs; empty is no caption.
 fn caption_of(caption: Option<&str>) -> Result<Option<String>, Error> {
     let caption = caption.map(str::trim).filter(|caption| !caption.is_empty());
@@ -238,6 +292,7 @@ fn caption_of(caption: Option<&str>) -> Result<Option<String>, Error> {
 }
 
 /// Applies a normalized command for `user`, sent under `id`; returns whether it queued jobs.
+#[expect(clippy::too_many_lines, reason = "one arm per command")]
 fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i64) -> Result<bool, Error> {
     match command {
         Command::SetFavourite(FavouriteChange { asset_ids, favourite }) => {
@@ -309,8 +364,7 @@ fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i
         Command::MergeDuplicates(merge) => {
             db::duplicates::merge(tx, user, merge, now)?;
             // A location the kept asset took over gives it a place.
-            jobs::enqueue(tx, &Job::FindPlaces, Priority::Upload)?;
-            return Ok(true);
+            return find_places(tx);
         }
         Command::SetStackKey(StackKeyChange { asset_id }) => {
             db::assets::check_editable(tx, user, &[*asset_id])?;
@@ -332,8 +386,54 @@ fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i
             jobs::enqueue(tx, &Job::GroupFaces, Priority::Upload)?;
             return Ok(true);
         }
+        Command::SetCaptureTime(CaptureTimeChange { asset_ids, local, offset_seconds }) => {
+            db::assets::check_editable(tx, user, asset_ids)?;
+            let moment = Moment {
+                local: local.assume_utc().unix_timestamp(),
+                nanos: local.nanosecond(),
+                offset: *offset_seconds,
+            };
+            db::corrections::set_capture(tx, id, asset_ids, moment, now)?;
+        }
+        Command::ShiftCaptureTime(CaptureTimeShift { asset_ids, seconds }) => {
+            db::assets::check_editable(tx, user, asset_ids)?;
+            db::corrections::shift_capture(tx, id, asset_ids, *seconds, now)?;
+        }
+        Command::SetCaptureOffset(CaptureOffsetChange { asset_ids, offset_seconds }) => {
+            db::assets::check_editable(tx, user, asset_ids)?;
+            db::corrections::set_offset(tx, id, asset_ids, *offset_seconds)?;
+        }
+        Command::ResetCaptureTime(AssetSelection { asset_ids }) => {
+            db::assets::check_editable(tx, user, asset_ids)?;
+            db::corrections::reset_capture(tx, id, asset_ids)?;
+        }
+        Command::SetLocation(LocationChange { asset_ids, latitude, longitude }) => {
+            db::assets::check_editable(tx, user, asset_ids)?;
+            db::corrections::set_location(tx, id, asset_ids, Some((*latitude, *longitude)))?;
+            return find_places(tx);
+        }
+        Command::RemoveLocation(AssetSelection { asset_ids }) => {
+            db::assets::check_editable(tx, user, asset_ids)?;
+            db::corrections::set_location(tx, id, asset_ids, None)?;
+            return find_places(tx);
+        }
+        Command::ResetLocation(AssetSelection { asset_ids }) => {
+            db::assets::check_editable(tx, user, asset_ids)?;
+            db::corrections::reset_location(tx, id, asset_ids)?;
+            return find_places(tx);
+        }
+        Command::UndoCorrection(CorrectionUndo { command_id }) => {
+            if db::corrections::undo(tx, user, *command_id)? == Field::Location {
+                return find_places(tx);
+            }
+        }
     }
     Ok(false)
+}
+
+fn find_places(tx: &Transaction<'_>) -> Result<bool, Error> {
+    jobs::enqueue(tx, &Job::FindPlaces, Priority::Upload)?;
+    Ok(true)
 }
 
 fn execute_people(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i64) -> Result<(), Error> {
@@ -370,6 +470,9 @@ fn execute_people(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command,
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod correction_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {
