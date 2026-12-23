@@ -16,6 +16,7 @@ export const albumOf = (fields: Pick<Album, 'id' | 'name'> & Partial<Album>): Al
   smart: false,
   criteriaGone: false,
   newestLocal: null,
+  coverChosen: false,
   ...fields,
 })
 

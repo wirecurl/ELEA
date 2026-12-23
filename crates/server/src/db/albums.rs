@@ -16,7 +16,7 @@ use super::album_access::{
     picture_columns, selection, shown, source,
 };
 use super::album_rules::{Counts, Summary};
-use super::assets::{SUMMARY, SUMMARY_COLUMNS};
+use super::assets::{SUMMARY, SUMMARY_COLUMNS, optional_uuid};
 use super::edits;
 use super::timeline::{PLACED, local};
 use super::{next_seq, time, uuid};
@@ -48,6 +48,19 @@ pub fn rename(conn: &Connection, album: Uuid, name: &str) -> rusqlite::Result<()
         (name, seq, album.to_string()),
     )?;
     if renamed > 0 {
+        super::album_members::touch(conn, album, seq)?;
+    }
+    Ok(())
+}
+
+/// Shows the album by `asset`, or by the one the server picks.
+pub fn set_cover(conn: &Connection, album: Uuid, asset: Option<Uuid>) -> rusqlite::Result<()> {
+    let seq = next_seq(conn)?;
+    let changed = conn.execute(
+        "UPDATE albums SET cover_id = ?1, seq = ?2 WHERE id = ?3 AND cover_id IS NOT ?1",
+        (asset.map(|asset| asset.to_string()), seq, album.to_string()),
+    )?;
+    if changed > 0 {
         super::album_members::touch(conn, album, seq)?;
     }
     Ok(())
@@ -168,8 +181,8 @@ pub fn add(
     if changed { super::album_members::touch(conn, album, seq) } else { Ok(()) }
 }
 
-/// Gives the albums that hold one of `others` the asset `kept` in its place, as added by who added the other, where they
-/// see it.
+/// Gives the albums that hold one of `others` or are shown by it the asset `kept` in its place, as added by who added
+/// the other, where they see it.
 pub fn follow(conn: &Connection, kept: Uuid, others: &[Uuid]) -> rusqlite::Result<()> {
     let mut statement = conn.prepare(
         "SELECT e.album_id, e.added_at, e.added_by, e.downloads FROM album_assets e JOIN assets k ON k.id = ?1 \
@@ -177,6 +190,7 @@ pub fn follow(conn: &Connection, kept: Uuid, others: &[Uuid]) -> rusqlite::Resul
          WHERE e.asset_id = ?2 ORDER BY e.album_id",
     )?;
     for other in others {
+        conn.execute("UPDATE albums SET cover_id = ?1 WHERE cover_id = ?2", (kept.to_string(), other.to_string()))?;
         let entries = statement
             .query_map((kept.to_string(), other.to_string()), |row| {
                 Ok((uuid(row, 0)?, Entry { added_at: row.get(1)?, added_by: uuid(row, 2)?, downloads: row.get(3)? }))
@@ -272,6 +286,13 @@ pub(super) fn leave_library(
         }
         super::album_members::touch(conn, album, seq)?;
     }
+    for (asset, copy) in copies {
+        conn.execute(
+            "UPDATE albums SET cover_id = ?1 WHERE cover_id = ?2 AND (rule IS NOT NULL AND user_id = ?3 \
+               OR EXISTS (SELECT 1 FROM album_assets e WHERE e.album_id = albums.id AND e.asset_id = ?1))",
+            (copy.to_string(), asset.to_string(), user.to_string()),
+        )?;
+    }
     conn.execute(
         "DELETE FROM replaced_album_entries WHERE added_by = ?1 \
            AND asset_id IN (SELECT id FROM assets WHERE library_id = ?2)",
@@ -330,7 +351,7 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<
     let id = user.to_string();
     let mut statement = tx.prepare(&format!(
         "SELECT al.id, al.name, al.created_at, o.id, o.name, iif(p.role IS NULL, 'owner', p.role), \
-           (SELECT count(*) FROM album_members c WHERE c.album_id = al.id), al.rule IS NOT NULL \
+           (SELECT count(*) FROM album_members c WHERE c.album_id = al.id), al.rule IS NOT NULL, al.cover_id \
          FROM albums al JOIN users o ON o.id = al.user_id \
          LEFT JOIN album_members p ON p.album_id = al.id AND p.user_id = ?1 \
          WHERE al.id IN ({ALBUMS}) AND (al.user_id = ?1 OR o.disabled_at IS NULL) \
@@ -338,7 +359,7 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<
     ))?;
     let mut albums = statement
         .query_map([&id], |row| {
-            Ok(Album {
+            let album = Album {
                 id: uuid(row, 0)?,
                 name: row.get(1)?,
                 created_at: time(row, 2)?,
@@ -346,13 +367,15 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<
                 cover_asset_id: None,
                 cover_thumbhash: None,
                 cover_in_library: false,
+                cover_chosen: false,
                 owner: LibraryMember { id: uuid(row, 3)?, name: row.get(4)? },
                 role: album_role(row, 5)?,
                 member_count: row.get(6)?,
                 smart: row.get(7)?,
                 criteria_gone: false,
                 newest_local: None,
-            })
+            };
+            Ok((album, optional_uuid(row, 8)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut added_last =
@@ -363,15 +386,20 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<
         own = edits::shown!("thumbhash"),
         shared = edited_thumbhash!(),
     ))?;
-    for album in &mut albums {
-        let asset = if album.smart {
+    for (album, chosen) in &mut albums {
+        let automatic = if album.smart {
             fill(&tx, album, counts)?
         } else {
             (album.asset_count, album.newest_local) =
                 summary.query_row((&id, album.id.to_string()), |row| Ok((row.get(0)?, local(row, 1)?)))?;
             added_last.query_row((&id, album.id.to_string()), |row| uuid(row, 0)).optional()?
         };
-        if let Some(asset) = asset {
+        let chosen = match *chosen {
+            Some(chosen) if album_access::shows(&tx, user, album.id, chosen)? => Some(chosen),
+            _ => None,
+        };
+        album.cover_chosen = chosen.is_some();
+        if let Some(asset) = chosen.or(automatic) {
             let (in_library, thumbhash) = cover
                 .query_row((&id, asset.to_string()), |row| Ok((row.get(0)?, row.get::<_, Option<Vec<u8>>>(1)?)))?;
             album.cover_asset_id = Some(asset);
@@ -379,7 +407,7 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<
             album.cover_thumbhash = thumbhash.map(|bytes| Base64::encode_string(&bytes));
         }
     }
-    Ok(albums)
+    Ok(albums.into_iter().map(|(album, _)| album).collect())
 }
 
 /// Counts what a smart album shows and says whether its criteria name something gone, which is the owner's to know.

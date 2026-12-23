@@ -467,6 +467,62 @@ pub(crate) mod tests {
         assert_eq!((unknown.status, unknown.error()), (StatusCode::BAD_REQUEST, "invalid_request".to_owned()));
     }
 
+    /// The asset the user sees for their first album, and whether its owner chose it.
+    async fn cover(app: &TestApp, session: &Session) -> (Value, Value) {
+        let listed = &albums(app, session).await[0];
+        (listed["coverAssetId"].clone(), listed["coverChosen"].clone())
+    }
+
+    #[tokio::test]
+    async fn an_album_is_shown_by_what_its_owner_chose_while_that_is_in_it() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (first, last, outside) = (asset(&app, &anna).await, asset(&app, &anna).await, asset(&app, &anna).await);
+        let album = create(&app, &anna, "Trip").await;
+        for photo in [first, last] {
+            let add = json!({ "type": "addToAlbum", "albumId": album, "assetIds": [photo] });
+            assert_eq!(command(&app, &anna, &add).await.status, StatusCode::OK);
+        }
+        let choose = |asset: Option<Uuid>| {
+            let body = json!({ "type": "setAlbumCover", "albumId": album, "assetId": asset });
+            let (app, anna) = (&app, &anna);
+            async move { command(app, anna, &body).await }
+        };
+        let (chosen, automatic) = ((json!(first), json!(true)), (json!(last), json!(false)));
+        assert_eq!(cover(&app, &anna).await, automatic);
+
+        assert_eq!(choose(Some(first)).await.status, StatusCode::OK);
+        assert_eq!(cover(&app, &anna).await, chosen);
+        let refused = choose(Some(outside)).await;
+        assert_eq!((refused.status, refused.error()), (StatusCode::NOT_FOUND, "asset_not_in_album".to_owned()));
+        assert_eq!(choose(Some(Uuid::now_v7())).await.status, StatusCode::NOT_FOUND);
+        assert_eq!(cover(&app, &anna).await, chosen);
+
+        for (away, back) in [("trash", "restore"), ("removeFromAlbum", "addToAlbum")] {
+            let change = |kind: &str| {
+                let mut body = json!({ "type": kind, "assetIds": [first] });
+                if kind.ends_with("Album") {
+                    body["albumId"] = json!(album);
+                }
+                body
+            };
+            assert_eq!(command(&app, &anna, &change(away)).await.status, StatusCode::OK);
+            assert_eq!(cover(&app, &anna).await, automatic, "{away}");
+            assert_eq!(command(&app, &anna, &change(back)).await.status, StatusCode::OK);
+            assert_eq!(cover(&app, &anna).await, chosen, "{back}");
+        }
+
+        assert_eq!(choose(None).await.status, StatusCode::OK);
+        assert_eq!(cover(&app, &anna).await.1, json!(false));
+
+        assert_eq!(choose(Some(last)).await.status, StatusCode::OK);
+        for kind in ["trash", "deletePermanently"] {
+            let body = json!({ "type": kind, "assetIds": [last] });
+            assert_eq!(command(&app, &anna, &body).await.status, StatusCode::OK);
+        }
+        assert_eq!(cover(&app, &anna).await, (json!(first), json!(false)));
+    }
+
     #[tokio::test]
     async fn a_member_who_leaves_finds_the_copies_in_their_albums() {
         let app = TestApp::new();

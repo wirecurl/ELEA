@@ -431,6 +431,7 @@ fn about(house: &House, kind: &str, asset: Uuid, person: Uuid, others: (Uuid, Uu
             "rule": { "version": 1, "scope": "all", "people": [person] } }),
         // Adding what Ben only sees through the album would pass it on.
         "addToAlbum" => json!({ "albumId": house.album, "assetIds": [asset] }),
+        "setAlbumCover" => json!({ "albumId": house.album, "assetId": asset }),
         // These name the user's own albums or commands; the album's rules are tested on their own.
         "createAlbum" | "renameAlbum" | "deleteAlbum" | "removeFromAlbum" | "setAlbumRule" | "undoAlbumChange"
         | "undoPeopleEdit" | "undoCorrection" | "undoPhotoEdit" => return None,

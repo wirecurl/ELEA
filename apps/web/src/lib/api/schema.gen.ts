@@ -2361,9 +2361,12 @@ export interface components {
             assetCount: number;
             /**
              * Format: uuid
-             * @description The asset added last, of a smart album the one taken last, to show for the album.
+             * @description The asset to show for the album: the one its owner chose while the album shows it to the user, else the one
+             *     added last, of a smart album the one taken last.
              */
             coverAssetId?: string | null;
+            /** @description The owner chose the cover. */
+            coverChosen: boolean;
             /**
              * @description The user sees the cover in their own libraries. Else its thumbnail comes from
              *     `/api/albums/{id}/assets/{assetId}/thumbnail` alone.
@@ -2410,6 +2413,15 @@ export interface components {
              * @description The command that added the assets or took them out.
              */
             commandId: string;
+        };
+        AlbumCover: {
+            /** Format: uuid */
+            albumId: string;
+            /**
+             * Format: uuid
+             * @description Left out for the one the server picks.
+             */
+            assetId?: string | null;
         };
         /** @description The criteria of a smart album as they stand now: a person who was merged into another is the other one. */
         AlbumCriteria: {
@@ -3113,6 +3125,9 @@ export interface components {
         }) | (components["schemas"]["AlbumName"] & {
             /** @enum {string} */
             type: "renameAlbum";
+        }) | (components["schemas"]["AlbumCover"] & {
+            /** @enum {string} */
+            type: "setAlbumCover";
         }) | (components["schemas"]["AlbumSelection"] & {
             /** @enum {string} */
             type: "deleteAlbum";
@@ -5868,6 +5883,7 @@ export type Album = components['schemas']['Album'];
 export type AlbumAsset = components['schemas']['AlbumAsset'];
 export type AlbumAssets = components['schemas']['AlbumAssets'];
 export type AlbumChangeUndo = components['schemas']['AlbumChangeUndo'];
+export type AlbumCover = components['schemas']['AlbumCover'];
 export type AlbumCriteria = components['schemas']['AlbumCriteria'];
 export type AlbumEntry = components['schemas']['AlbumEntry'];
 export type AlbumEntryGone = components['schemas']['AlbumEntryGone'];

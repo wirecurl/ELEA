@@ -108,6 +108,7 @@
   "error_album_exists": "Das Album ließ sich nicht anlegen. Versuche es noch einmal.",
   "error_album_forbidden": "Dieses Album gehört jemand anderem, der bestimmt, was du darin tun kannst.",
   "error_album_entry_forbidden": "Herausnehmen kann ein Foto nur, wer es hinzugefügt hat oder wem das Album gehört.",
+  "error_asset_not_in_album": "Dieses Foto ist nicht mehr im Album.",
   "error_album_member_not_found": "Das Album ist nicht mehr mit dieser Person geteilt.",
   "error_album_change_not_found": "Diese Änderung lässt sich nicht mehr rückgängig machen.",
   "error_link_not_found": "Dieser Link funktioniert nicht. Vielleicht ist er abgelaufen oder wurde widerrufen.",
@@ -1303,6 +1304,10 @@
   "album_empty_title": "Dieses Album ist leer",
   "album_empty_description": "Wähle Fotos in der Mediathek aus und füge sie diesem Album hinzu.",
   "album_remove": "Aus dem Album entfernen",
+  "album_cover_choose": "Als Titelbild des Albums verwenden",
+  "album_cover_automatic": "Titelbild automatisch wählen",
+  "album_cover_chosen": "Titelbild des Albums geändert",
+  "album_cover_reset": "Das Titelbild wird automatisch gewählt",
   "album_removed": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

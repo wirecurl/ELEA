@@ -2643,6 +2643,9 @@ pub enum Command {
     /// Change the criteria of one of the user's smart albums.
     SetAlbumRule(Box<AlbumRuleChange>),
     RenameAlbum(AlbumName),
+    /// Choose the asset one of the user's albums is shown by, out of what it shows them, or leave the choice to the
+    /// server again.
+    SetAlbumCover(AlbumCover),
     /// Delete one of the user's albums; its assets stay where they are.
     DeleteAlbum(AlbumSelection),
     /// Add assets the user sees in their own libraries to an album of theirs or one they contribute to; those in it
@@ -3043,6 +3046,15 @@ pub struct AlbumName {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AlbumCover {
+    pub album_id: Uuid,
+    /// Left out for the one the server picks.
+    #[serde(default)]
+    pub asset_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SmartAlbum {
     pub album_id: Uuid,
     pub name: String,
@@ -3122,19 +3134,23 @@ pub enum AlbumMemberRole {
 /// left out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts of the album")]
 pub struct Album {
     pub id: Uuid,
     pub name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     pub asset_count: u32,
-    /// The asset added last, of a smart album the one taken last, to show for the album.
+    /// The asset to show for the album: the one its owner chose while the album shows it to the user, else the one
+    /// added last, of a smart album the one taken last.
     pub cover_asset_id: Option<Uuid>,
     /// The thumbhash of the cover, which is new whenever its thumbnail is.
     pub cover_thumbhash: Option<String>,
     /// The user sees the cover in their own libraries. Else its thumbnail comes from
     /// `/api/albums/{id}/assets/{assetId}/thumbnail` alone.
     pub cover_in_library: bool,
+    /// The owner chose the cover.
+    pub cover_chosen: bool,
     pub owner: LibraryMember,
     /// What the user is in it.
     pub role: AlbumRole,

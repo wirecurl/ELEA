@@ -20,7 +20,7 @@ import { assetQuery } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { Asset, TimelineAsset } from '@/lib/api/schema.gen'
 import { useDrawnEdit } from '@/lib/drawn-edits'
-import { type EntryGroups, runShortcut } from '@/lib/entries'
+import { type ActionEntry, type EntryGroups, runShortcut } from '@/lib/entries'
 import { formatWallClock } from '@/lib/format'
 import { asksForShortcuts, HELP_KEY, isShortcut } from '@/lib/shortcuts'
 import { thumbhashUrl } from '@/lib/thumbhash'
@@ -68,6 +68,7 @@ export function ViewerFrame({
   previous,
   next,
   leaveAfter,
+  here,
   onShow,
   onClose,
 }: {
@@ -85,6 +86,8 @@ export function ViewerFrame({
   next?: Neighbour
   /** Changes that take the asset out of the grid; after them the viewer moves on to a neighbour. */
   leaveAfter: readonly AssetChange[]
+  /** What only the place offers, such as making it the cover of an album. */
+  here?: readonly ActionEntry[]
   onShow: (id: string) => void
   onClose: () => void
 }) {
@@ -153,6 +156,7 @@ export function ViewerFrame({
   const { actions, entries, groups, keys, dialogs } = useAssetEntries({
     assets: asset.data ? [actionAsset(asset.data)] : [],
     onDone: (change) => leaveAfter.includes(change) && leave(),
+    here,
     people: faces.people,
     look: [
       ...(player ? [player.entry] : []),

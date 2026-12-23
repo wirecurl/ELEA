@@ -117,6 +117,9 @@ exports and sync know the libraries alone.
   their library. The owner's dialog says how many before it asks. Somebody who leaves the shared library keeps what they
   added from it as far as they keep copies.
 - **A disabled owner** shares nothing: the album is out of the members' reach until the account is enabled.
+- **The cover** is what the owner chose, or else the photo added last, of a smart album the one taken last. Each user sees
+  the choice only while the album shows them that photo, and the server's own otherwise. It comes back with the photo,
+  and a duplicate or a copy that takes its place takes over.
 - **Links** to a shared album show only what the owner sees in their own libraries. A member agreed to the people in
   the album, not to everybody with a link; the link dialog says so.
 - **Undo:** adding to an album and taking out of it can be undone for 30 days, once, by whoever did it. What others

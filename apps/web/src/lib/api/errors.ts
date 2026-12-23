@@ -25,6 +25,7 @@ const messages = new Map<string, () => string>([
   ['user_not_found', m.error_user_not_found],
   ['album_forbidden', m.error_album_forbidden],
   ['album_entry_forbidden', m.error_album_entry_forbidden],
+  ['asset_not_in_album', m.error_asset_not_in_album],
   ['smart_album', m.error_smart_album],
   ['not_a_smart_album', m.error_not_a_smart_album],
   ['invalid_album_rule', m.error_invalid_album_rule],

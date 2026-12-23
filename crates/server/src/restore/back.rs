@@ -555,6 +555,7 @@ fn albums(conn: &Connection) -> rusqlite::Result<()> {
         "UPDATE main.albums SET allow_downloads = \
            coalesce((SELECT d.allow_downloads FROM back_downloads d WHERE d.id = albums.id), 0); \
          DROP TABLE temp.back_downloads; \
+         UPDATE main.albums SET cover_id = NULL WHERE cover_id NOT IN (SELECT id FROM main.assets); \
          DELETE FROM main.album_assets AS e WHERE asset_id IN (SELECT id FROM back_since) AND NOT EXISTS ( \
            SELECT 1 FROM main.assets a JOIN main.library_members m ON m.library_id = a.library_id \
            WHERE a.id = e.asset_id AND m.user_id = e.added_by); \

@@ -587,3 +587,67 @@ async fn merging_duplicates_keeps_shared_albums_whole() {
     let added_by = album_assets(&app, &cleo, trip, "").await.json()["items"][0]["addedBy"]["name"].clone();
     assert_eq!(added_by, "ben");
 }
+
+async fn choose_cover(app: &TestApp, user: &Session, album: Uuid, asset: Uuid) -> TestResponse {
+    command(app, user, &json!({ "type": "setAlbumCover", "albumId": album, "assetId": asset })).await
+}
+
+/// The asset the user sees for the album, and whether its owner chose it.
+async fn cover(app: &TestApp, user: &Session, album: Uuid) -> (Value, Value) {
+    let listed = albums(app, user).await;
+    let listed = listed.as_array().expect("albums").iter().find(|listed| listed["id"] == json!(album)).expect("it");
+    (listed["coverAssetId"].clone(), listed["coverChosen"].clone())
+}
+
+#[tokio::test]
+async fn members_see_the_cover_the_owner_chose_only_while_the_album_shows_it_to_them() {
+    let app = TestApp::new();
+    let (anna, ben, cleo) =
+        (app.sign_up("anna", false).await, app.sign_up("ben", false).await, app.sign_up("cleo", false).await);
+    shared_with(&app, &anna, &[&ben]).await;
+    let (annas, bens) = (asset(&app, &anna).await, asset(&app, &ben).await);
+    move_to(&app, &ben, &[bens], "shared").await;
+    let trip = album(&app, &anna, &[bens]).await;
+    add(&app, &anna, trip, &[annas]).await;
+    share(&app, &anna, trip, &ben, "contributor").await;
+    share(&app, &anna, trip, &cleo, "viewer").await;
+
+    assert_eq!(error(&choose_cover(&app, &ben, trip, bens).await), forbidden(), "a member does not choose");
+    let stranger = app.sign_up("dora", false).await;
+    assert_eq!(error(&choose_cover(&app, &stranger, trip, bens).await), album_not_found());
+    assert_eq!(choose_cover(&app, &anna, trip, bens).await.status, StatusCode::OK);
+    for user in [&anna, &ben, &cleo] {
+        assert_eq!(cover(&app, user, trip).await, (json!(bens), json!(true)));
+    }
+
+    // Anna, who added it, no longer sees the photo, so it is nobody's business but Ben's.
+    move_to(&app, &ben, &[bens], "personal").await;
+    assert_eq!(cover(&app, &ben, trip).await, (json!(bens), json!(true)));
+    for user in [&anna, &cleo] {
+        assert_eq!(cover(&app, user, trip).await, (json!(annas), json!(false)));
+    }
+}
+
+#[tokio::test]
+async fn a_cover_goes_on_as_the_copy_or_the_duplicate_that_takes_its_place() {
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    shared_with(&app, &anna, &[&ben]).await;
+    let (cover_photo, last) = (asset(&app, &ben).await, asset(&app, &ben).await);
+    move_to(&app, &ben, &[cover_photo], "shared").await;
+    let trip = album(&app, &ben, &[cover_photo]).await;
+    add(&app, &ben, trip, &[last]).await;
+    assert_eq!(choose_cover(&app, &ben, trip, cover_photo).await.status, StatusCode::OK);
+
+    assert_eq!(leave(&app, &ben, "mine").await.status, StatusCode::NO_CONTENT);
+    let (copy, chosen) = cover(&app, &ben, trip).await;
+    assert_eq!(chosen, json!(true));
+    assert!(copy != json!(cover_photo) && copy != json!(last));
+
+    let keep = asset(&app, &ben).await;
+    let copy: Uuid = copy.as_str().and_then(|id| id.parse().ok()).expect("an id");
+    let group = group(&app, "similar", &[keep, copy]).await;
+    let merge = json!({ "type": "mergeDuplicates", "groupId": group, "assetIds": [keep, copy], "keepAssetId": keep });
+    assert_eq!(command(&app, &ben, &merge).await.status, StatusCode::OK);
+    assert_eq!(cover(&app, &ben, trip).await, (json!(keep), json!(true)));
+}

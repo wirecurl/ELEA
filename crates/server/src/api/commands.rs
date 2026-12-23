@@ -5,12 +5,12 @@ use std::collections::{HashMap, HashSet};
 use axum::extract::State;
 use axum::http::StatusCode;
 use elea_protocol::{
-    AdjustmentMode, AlbumAssets, AlbumChangeUndo, AlbumName, AlbumRuleChange, AlbumSelection, ArchiveChange,
-    AssetDisplay, AssetSelection, CaptionChange, CaptureOffsetChange, CaptureTimeChange, CaptureTimeShift, Command,
-    CommandRequest, CommandResult, CorrectionUndo, CropArea, DisplayChange, DuplicateMerge, ErrorBody, FaceAddition,
-    FaceDismissal, FaceIds, FaceMove, FacePlace, FaceSelection, FacesOfPerson, FavouriteChange, LocationChange,
-    PeopleEdit, PeopleMerge, PeoplePair, PersonCover, PersonCreate, PersonHiding, PersonName, PersonPhotos,
-    PhotoEditChange, PhotoEditUndo, PhotoTurn, SmartAlbum, StackKeyChange,
+    AdjustmentMode, AlbumAssets, AlbumChangeUndo, AlbumCover, AlbumName, AlbumRuleChange, AlbumSelection,
+    ArchiveChange, AssetDisplay, AssetSelection, CaptionChange, CaptureOffsetChange, CaptureTimeChange,
+    CaptureTimeShift, Command, CommandRequest, CommandResult, CorrectionUndo, CropArea, DisplayChange, DuplicateMerge,
+    ErrorBody, FaceAddition, FaceDismissal, FaceIds, FaceMove, FacePlace, FaceSelection, FacesOfPerson,
+    FavouriteChange, LocationChange, PeopleEdit, PeopleMerge, PeoplePair, PersonCover, PersonCreate, PersonHiding,
+    PersonName, PersonPhotos, PhotoEditChange, PhotoEditUndo, PhotoTurn, SmartAlbum, StackKeyChange,
 };
 use rusqlite::Transaction;
 use time::OffsetDateTime;
@@ -121,6 +121,7 @@ fn kind(command: &Command) -> &'static str {
         Command::CreateSmartAlbum(_) => "createSmartAlbum",
         Command::SetAlbumRule(_) => "setAlbumRule",
         Command::RenameAlbum(_) => "renameAlbum",
+        Command::SetAlbumCover(_) => "setAlbumCover",
         Command::DeleteAlbum(_) => "deleteAlbum",
         Command::AddToAlbum(_) => "addToAlbum",
         Command::RemoveFromAlbum(_) => "removeFromAlbum",
@@ -308,7 +309,8 @@ fn normalize(command: Command) -> Result<Command, Error> {
         Command::MoveFace(FaceMove { face_id, place, geometry_id }) => {
             Command::MoveFace(FaceMove { face_id, place: place_of(place)?, geometry_id })
         }
-        unchecked @ (Command::UndoAlbumChange(_)
+        unchecked @ (Command::SetAlbumCover(_)
+        | Command::UndoAlbumChange(_)
         | Command::SetStackKey(_)
         | Command::SetPersonHidden(_)
         | Command::SetPersonCover(_)
@@ -477,6 +479,15 @@ fn execute(
         Command::RenameAlbum(AlbumName { album_id, name }) => {
             db::album_access::check_owner(tx, user, *album_id)?;
             db::albums::rename(tx, *album_id, name)?;
+        }
+        Command::SetAlbumCover(AlbumCover { album_id, asset_id }) => {
+            db::album_access::check_owner(tx, user, *album_id)?;
+            if let Some(asset) = *asset_id
+                && !db::album_access::shows(tx, user, *album_id, asset)?
+            {
+                return Err(Error::not_found("asset_not_in_album"));
+            }
+            db::albums::set_cover(tx, *album_id, *asset_id)?;
         }
         Command::DeleteAlbum(AlbumSelection { album_id }) => {
             db::album_access::check_owner(tx, user, *album_id)?;

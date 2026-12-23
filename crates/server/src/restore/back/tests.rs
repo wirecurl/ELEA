@@ -258,6 +258,29 @@ async fn photos_deleted_for_good_since_are_left_out_and_their_phones_send_them_a
 }
 
 #[tokio::test]
+async fn an_album_whose_cover_is_lost_goes_without_a_choice_and_others_have_theirs_again() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let (lost, kept) =
+        (app.upload(&anna, "photo", &camera.shoot()).await, app.upload(&anna, "photo", &camera.shoot()).await);
+    let trips = [("one", lost), ("other", kept)].map(|(name, cover)| (name, Uuid::now_v7(), cover));
+    for (name, trip, cover) in trips {
+        run(&app, &anna, json!({ "type": "createAlbum", "albumId": trip, "name": name })).await;
+        run(&app, &anna, json!({ "type": "addToAlbum", "albumId": trip, "assetIds": [lost, kept] })).await;
+        run(&app, &anna, json!({ "type": "setAlbumCover", "albumId": trip, "assetId": cover })).await;
+    }
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "setAlbumCover", "albumId": trips[1].1, "assetId": null })).await;
+    delete_for_good(&app, &anna, &[lost]).await;
+
+    go_back(&app, &anna, &before).await;
+
+    let covers = "SELECT group_concat(name || ' ' || ifnull(cover_id, '-'), ', ' ORDER BY name) FROM albums";
+    assert_eq!(app.query_text(covers).await, format!("one -, other {kept}"));
+}
+
+#[tokio::test]
 async fn an_original_damaged_since_is_not_taken_for_whole() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", true).await;

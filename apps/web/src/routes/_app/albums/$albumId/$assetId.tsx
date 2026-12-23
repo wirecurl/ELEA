@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { createFileRoute, useLocation, useNavigate, useRouter } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 
+import { useAlbumCover } from '@/components/albums/use-album-cover'
 import { MediaUrlsContext } from '@/components/media-urls'
 import { SharedViewer } from '@/components/viewer/shared-viewer'
 import { ViewerFrame } from '@/components/viewer/viewer-frame'
@@ -25,6 +26,7 @@ function AlbumViewer() {
   const router = useRouter()
   const fromGrid = useLocation({ select: (location) => location.state.fromTimeline === true })
   const album = useQuery(albumsQuery).data?.find((entry) => entry.id === albumId)
+  const coverOf = useAlbumCover(album)
   const [order] = useAlbumOrder(albumId)
   const pages = useInfiniteQuery(albumItemsQuery(albumId, order))
   const urls = useMemo(() => albumMediaUrls(albumId), [albumId])
@@ -76,6 +78,7 @@ function AlbumViewer() {
         {...viewer}
         current={asset?.source === 'library' ? tileOf(asset) : undefined}
         leaveAfter={['trashed']}
+        here={coverOf(assetId)}
       />
     )
   }

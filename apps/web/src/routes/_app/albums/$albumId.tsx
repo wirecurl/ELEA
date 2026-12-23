@@ -19,6 +19,7 @@ import { AlbumContextMenu } from '@/components/albums/album-context-menu'
 import { AlbumMenu } from '@/components/albums/album-menu'
 import { EditSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
 import { useAlbumActions } from '@/components/albums/use-album-actions'
+import { useAlbumCover } from '@/components/albums/use-album-cover'
 import { AssetGrid } from '@/components/grid/asset-grid'
 import { LoadError } from '@/components/load-error'
 import { MediaUrlsContext } from '@/components/media-urls'
@@ -249,6 +250,7 @@ function AlbumGrid({
     icon: ImageMinusIcon,
     run: () => void remove(ids, onRemoved),
   })
+  const coverOf = useAlbumCover(album)
   const open = { albumId: album.id }
   const slideshow = useSlideshow(open)
   const play = (ids: readonly string[]) =>
@@ -305,10 +307,9 @@ function AlbumGrid({
                   }),
                 ]
               : []
+          const here = [...(target.ids.length === 1 ? coverOf(target.id) : []), ...removals]
           if (own.length === picked.length)
-            return (
-              <AssetMenu target={target} assets={own} place={open} onOpen={onOpen} onClear={clear} here={removals} />
-            )
+            return <AssetMenu target={target} assets={own} place={open} onOpen={onOpen} onClear={clear} here={here} />
           const downloads =
             picked.length === 1 && only?.asset.source === 'album' && only.asset.canDownload
               ? [
@@ -326,7 +327,7 @@ function AlbumGrid({
                 kind="context"
                 groups={[
                   [{ key: 'open', label: m.menu_open(), icon: MaximizeIcon, run: onOpen }, play(target.ids)],
-                  [...removals, ...downloads],
+                  [...here, ...downloads],
                 ]}
               />
             </ContextMenuContent>

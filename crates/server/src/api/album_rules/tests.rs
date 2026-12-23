@@ -126,6 +126,16 @@ async fn a_user_creates_a_smart_album_changes_its_criteria_renames_and_deletes_i
     let item = &album_assets(&app, &anna, album, "").await.json()["items"][0];
     assert_eq!((&item["addedBy"]["name"], &item["canRemove"]), (&json!("anna"), &json!(false)));
 
+    run(&app, &anna, &json!({ "type": "setAlbumCover", "albumId": album, "assetId": june })).await;
+    assert_eq!(albums(&app, &anna).await[0]["coverChosen"], true);
+    run(&app, &anna, &json!({ "type": "setAlbumCover", "albumId": album, "assetId": may })).await;
+    assert_eq!(albums(&app, &anna).await[0]["coverAssetId"], json!(may));
+    set(&app, "UPDATE assets SET archived = 1 WHERE id = ?1", may).await;
+    set(&app, "UPDATE sequence SET value = value + 1 WHERE ?1 = ?1", may).await;
+    assert_eq!(albums(&app, &anna).await[0]["coverAssetId"], json!(june), "what matches no more is no cover");
+    set(&app, "UPDATE assets SET archived = 0 WHERE id = ?1", may).await;
+    set(&app, "UPDATE sequence SET value = value + 1 WHERE ?1 = ?1", may).await;
+
     let favourites = json!({ "favourites": true });
     assert_eq!(change(&app, &anna, album, &favourites, false).await.status, StatusCode::OK);
     run(&app, &anna, &json!({ "type": "renameAlbum", "albumId": album, "name": "Best" })).await;

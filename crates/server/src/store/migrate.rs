@@ -57,6 +57,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0031_shared_albums"),
     migration!("0032_smart_albums"),
     migration!("0033_edit_styles"),
+    migration!("0034_album_covers"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
@@ -328,6 +329,33 @@ mod tests {
         migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
         assert_eq!(rows(&conn, after - 1), before);
         migrate_to(&mut conn, MIGRATIONS, after).expect("up again");
+    }
+
+    #[test]
+    fn a_chosen_cover_goes_with_its_photo_and_on_the_way_down() {
+        let after =
+            MIGRATIONS.iter().position(|migration| migration.name.ends_with("_album_covers")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+               VALUES ('a', 'l', 'u', 'image', 1, 0, 2); \
+             INSERT INTO albums (id, user_id, name, created_at, seq) VALUES ('t', 'u', 'Trip', 0, 3);",
+        )
+        .expect("an album");
+        let before = rows(&conn, after - 1);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+        conn.execute("UPDATE albums SET cover_id = 'a'", []).expect("a cover");
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(rows(&conn, after - 1), before);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up again");
+        conn.execute("UPDATE albums SET cover_id = 'a'", []).expect("a cover");
+        conn.execute("DELETE FROM assets", []).expect("deleted");
+        assert_eq!(conn.query_row("SELECT cover_id FROM albums", [], |row| row.get::<_, Option<String>>(0)), Ok(None));
     }
 
     #[test]

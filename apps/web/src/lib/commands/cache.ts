@@ -132,6 +132,7 @@ function affected(command: Command): QueryKey[] {
     case 'createSmartAlbum':
     case 'setAlbumRule':
     case 'renameAlbum':
+    case 'setAlbumCover':
     case 'deleteAlbum':
     case 'addToAlbum':
     case 'removeFromAlbum':

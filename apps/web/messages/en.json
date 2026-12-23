@@ -108,6 +108,7 @@
   "error_album_exists": "The album could not be created. Try again.",
   "error_album_forbidden": "This album belongs to somebody else, who decides what you can do in it.",
   "error_album_entry_forbidden": "Only the album's owner and whoever added a photo can take it out.",
+  "error_asset_not_in_album": "This photo is not in the album any more.",
   "error_album_member_not_found": "The album is no longer shared with this person.",
   "error_album_change_not_found": "This change can no longer be undone.",
   "error_link_not_found": "This link doesn't work. It may have expired, or its owner revoked it.",
@@ -1303,6 +1304,10 @@
   "album_empty_title": "This album is empty",
   "album_empty_description": "Select photos in the library and add them to this album.",
   "album_remove": "Remove from album",
+  "album_cover_choose": "Use as album cover",
+  "album_cover_automatic": "Choose album cover automatically",
+  "album_cover_chosen": "Album cover changed",
+  "album_cover_reset": "The album cover is chosen automatically",
   "album_removed": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

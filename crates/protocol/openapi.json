@@ -13485,6 +13485,7 @@
           "createdAt",
           "assetCount",
           "coverInLibrary",
+          "coverChosen",
           "owner",
           "role",
           "memberCount",
@@ -13503,7 +13504,11 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The asset added last, of a smart album the one taken last, to show for the album."
+            "description": "The asset to show for the album: the one its owner chose while the album shows it to the user, else the one\nadded last, of a smart album the one taken last."
+          },
+          "coverChosen": {
+            "type": "boolean",
+            "description": "The owner chose the cover."
           },
           "coverInLibrary": {
             "type": "boolean",
@@ -13639,6 +13644,27 @@
             "type": "string",
             "format": "uuid",
             "description": "The command that added the assets or took them out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlbumCover": {
+        "type": "object",
+        "required": [
+          "albumId"
+        ],
+        "properties": {
+          "albumId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assetId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Left out for the one the server picks."
           }
         },
         "additionalProperties": false
@@ -15710,6 +15736,29 @@
                 }
               }
             ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AlbumCover",
+                "description": "Choose the asset one of the user's albums is shown by, out of what it shows them, or leave the choice to the\nserver again."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setAlbumCover"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Choose the asset one of the user's albums is shown by, out of what it shows them, or leave the choice to the\nserver again."
           },
           {
             "allOf": [

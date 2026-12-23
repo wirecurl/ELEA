@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Album } from '@/lib/api/schema.gen'
@@ -290,6 +290,55 @@ describe('an album', () => {
     )
     await user.keyboard('{ArrowRight}')
     await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${summer.id}/a`))
+  })
+
+  it('has the owner choose the cover in the menu of a photo and give the choice back, also in the viewer', async () => {
+    let album = summer
+    const calls = albumsApi({
+      'GET /api/albums': () => json(200, [album]),
+      'GET /api/assets/a': () => json(200, detail(entries[0] ?? entry('a', '2024-05'))),
+    })
+    const { router, user } = renderApp(`/albums/${summer.id}`)
+    const tile = await waitFor(() => document.querySelector<HTMLElement>('[data-asset-id="a"]') ?? Promise.reject())
+
+    fireEvent.contextMenu(tile)
+    album = { ...summer, coverAssetId: 'a', coverChosen: true }
+    await user.click(await screen.findByRole('menuitem', { name: m.album_cover_choose() }))
+    expect(await screen.findByText(m.album_cover_chosen())).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([{ type: 'setAlbumCover', albumId: summer.id, assetId: 'a' }])
+
+    await act(() => router.navigate({ to: '/albums/$albumId/$assetId', params: { albumId: summer.id, assetId: 'a' } }))
+    await user.click(await screen.findByRole('button', { name: m.menu_more() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.album_cover_automatic() }))
+    await waitFor(() =>
+      expect(commandsIn(calls).at(-1)).toEqual({ type: 'setAlbumCover', albumId: summer.id, assetId: null }),
+    )
+  })
+
+  it('offers no cover for several photos at once, and none to a member', async () => {
+    const shared = { ...summer, role: 'contributor' as const }
+    let album = summer
+    albumsApi({
+      'GET /api/albums': () => json(200, [album]),
+      'GET /api/assets/a': () => json(200, detail(entries[0] ?? entry('a', '2024-05'))),
+    })
+    const { user } = renderApp(`/albums/${summer.id}`)
+    const tile = (id: string) =>
+      waitFor(() => document.querySelector<HTMLElement>(`[data-asset-id="${id}"]`) ?? Promise.reject())
+    for (const id of ['a', 'b']) {
+      const beside = (await tile(id)).parentElement ?? document.body
+      await user.click(within(beside).getByRole('button', { name: m.tile_select() }))
+    }
+    fireEvent.contextMenu(await tile('a'))
+    expect(await screen.findByRole('menuitem', { name: m.album_remove() })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: m.album_cover_choose() })).toBeNull()
+
+    cleanup()
+    album = shared
+    renderApp(`/albums/${summer.id}`)
+    fireEvent.contextMenu(await tile('a'))
+    expect(await screen.findByRole('menuitem', { name: m.menu_open() })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: m.album_cover_choose() })).toBeNull()
   })
 
   it('lists the albums by name or by their newest photo, in the sidebar as well', async () => {
