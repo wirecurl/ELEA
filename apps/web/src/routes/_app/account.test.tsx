@@ -166,6 +166,65 @@ describe('changing the password', () => {
   })
 })
 
+describe('the backup of devices', () => {
+  const backup = { activeAt: '2026-12-21T19:00:00Z', report: null, silent: false, unused: false }
+  const row = async (name: string) => {
+    const item = (await screen.findByText(name)).closest<HTMLElement>('[role=listitem]')
+    if (!item) throw new Error('the device')
+    return within(item)
+  }
+
+  it('says when a device last backed up and what is left', async () => {
+    const report = { waiting: 1200, failed: 1, leftOut: 2 }
+    const devices = [
+      { ...phone, name: 'busy', backup: { ...backup, report } },
+      { ...phone, id: '2', name: 'done', backup: { ...backup, report: { waiting: 0, failed: 0, leftOut: 0 } } },
+      { ...phone, id: '3', name: 'old app', backup: { ...backup, silent: true } },
+      { ...laptop, backup: null },
+    ]
+    await openAccount({ 'GET /api/devices': () => json(200, devices) })
+
+    const last = m.devices_backup({ date: formatDateTime(backup.activeAt) })
+    const busy = [
+      last,
+      m.devices_backup_waiting({ count: 1200, shown: '1,200' }),
+      m.devices_backup_failed({ count: 1, shown: '1' }),
+      m.devices_backup_left_out({ count: 2, shown: '2' }),
+    ]
+    expect((await row('busy')).getByText(busy.join(' · '), { exact: false })).toBeTruthy()
+    expect((await row('done')).getByText(`${last} · ${m.devices_backup_done()}`, { exact: false })).toBeTruthy()
+    const old = await row('old app')
+    expect(old.getByText(last, { exact: false }).textContent.endsWith(last)).toBe(true)
+    expect(old.getByText(m.devices_silent())).toBeTruthy()
+    const desktop = await row(laptop.name)
+    expect(desktop.queryByText(last, { exact: false })).toBeNull()
+    expect(desktop.queryByRole('button', { name: m.devices_unused_label({ name: laptop.name }) })).toBeNull()
+  })
+
+  it('takes note that a device is no longer used, and that it is again', async () => {
+    let unused = false
+    const { calls, user } = await openAccount({
+      'GET /api/devices': () => json(200, [{ ...phone, backup: { ...backup, unused } }]),
+      [`PUT /api/devices/${phone.id}/use`]: () => {
+        unused = !unused
+        return empty()
+      },
+    })
+    const { name } = phone
+
+    await user.click(await screen.findByRole('button', { name: m.devices_unused_label({ name }) }))
+    expect(await screen.findByText(m.devices_unused_done({ name }))).toBeTruthy()
+    expect(await (await row(name)).findByText(m.devices_unused())).toBeTruthy()
+    await user.click(await screen.findByRole('button', { name: m.devices_used_label({ name }) }))
+    expect(await screen.findByText(m.devices_used_done({ name }))).toBeTruthy()
+
+    expect(calls.filter((call) => call.method === 'PUT').map((call) => call.body)).toEqual([
+      { unused: true },
+      { unused: false },
+    ])
+  })
+})
+
 describe('devices', () => {
   it('lists the signed-in apps with platform and times', async () => {
     await openAccount({ 'GET /api/devices': () => json(200, [phone, { ...laptop, current: true }]) })

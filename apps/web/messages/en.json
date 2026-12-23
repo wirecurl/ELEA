@@ -465,6 +465,45 @@
   "devices_current": "This device",
   "devices_last_seen": "{platform} · Last active {date}",
   "devices_created": "Signed in on {date}",
+  "devices_backup": "Last backup {date}",
+  "devices_backup_done": "nothing left to do",
+  "devices_backup_waiting": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} file waiting",
+        "category=*": "{shown} files waiting"
+      }
+    }
+  ],
+  "devices_backup_failed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} file refused",
+        "category=*": "{shown} files refused"
+      }
+    }
+  ],
+  "devices_backup_left_out": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} left out because you deleted it for good",
+        "category=*": "{shown} left out because you deleted them for good"
+      }
+    }
+  ],
+  "devices_silent": "Not heard from",
+  "devices_unused": "No longer used",
+  "devices_unused_label": "{name} is no longer used",
+  "devices_unused_done": "You won't be told when {name} stops backing up.",
+  "devices_used": "Still in use",
+  "devices_used_label": "{name} is still in use",
+  "devices_used_done": "You'll be told when {name} stops backing up.",
   "devices_revoke": "Sign out",
   "devices_revoke_label": "Sign out {name}",
   "devices_revoke_title": "Sign out {name}?",
@@ -1037,7 +1076,7 @@
   "notices_title": "Notifications",
   "notices_label_unseen": "Notifications, {shown} new",
   "notices_empty": "No notifications",
-  "notices_empty_description": "When someone else puts a photo you added to the shared library in the trash, you'll see it here.",
+  "notices_empty_description": "You'll hear here when a phone stops backing up, or someone puts a photo you shared in the trash.",
   "notices_trashed": [
     {
       "declarations": ["input count", "input shown", "input names", "local category = count: plural"],
@@ -1064,6 +1103,24 @@
   "notices_show_in_trash": "Show in trash",
   "notices_mark_seen": "Mark as seen",
   "notices_more": "Show more",
+  "alerts_space": "The server is running out of disk space",
+  "alerts_space_derived": "The disk with the previews is filling up",
+  "alerts_snapshot_failed": "The nightly snapshot of the database failed",
+  "alerts_snapshot_overdue": "No snapshot of the database for two days",
+  "alerts_snapshot_hint": "Snapshots are what albums, people and accounts are restored from. Make one by hand to see what is wrong.",
+  "alerts_damage": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} original is damaged or missing",
+        "category=*": "{shown} originals are damaged or missing"
+      }
+    }
+  ],
+  "alerts_damage_hint": "The integrity check found it. Bring the files back from your backup while it still has them intact.",
+  "alerts_silent_device": "Nothing heard from {name} since {date}",
+  "alerts_silent_device_hint": "It used to back up regularly. Open Elea on it to see whether its photos are safe.",
   "trash_notice_filter": "Showing only what one notification is about.",
   "trash_notice_show_all": "Show whole trash",
   "trash_notice_empty_title": "None of these are in the trash any more",

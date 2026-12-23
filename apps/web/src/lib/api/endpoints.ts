@@ -13,6 +13,7 @@ import type {
   InvitationAccept,
   InvitationCreate,
   LeaveKeep,
+  DeviceUse,
   NoticeSettings,
   OidcConfirmationStart,
   OidcInvitationAccept,
@@ -113,6 +114,9 @@ export const devicesQuery = queryOptions({
 })
 
 export const revokeDevice = (id: string) => request('delete', '/api/devices/{id}', { params: { id } })
+
+export const setDeviceUse = (id: string, use: DeviceUse) =>
+  request('put', '/api/devices/{id}/use', { params: { id }, body: use })
 
 export const deletedFilesQuery = queryOptions({
   queryKey: ['deleted-files'],

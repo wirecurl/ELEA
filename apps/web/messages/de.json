@@ -465,6 +465,45 @@
   "devices_current": "Dieses Gerät",
   "devices_last_seen": "{platform} · Zuletzt aktiv {date}",
   "devices_created": "Angemeldet am {date}",
+  "devices_backup": "Letzte Sicherung {date}",
+  "devices_backup_done": "nichts mehr zu tun",
+  "devices_backup_waiting": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Datei wartet",
+        "category=*": "{shown} Dateien warten"
+      }
+    }
+  ],
+  "devices_backup_failed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Datei abgelehnt",
+        "category=*": "{shown} Dateien abgelehnt"
+      }
+    }
+  ],
+  "devices_backup_left_out": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} ausgelassen, weil du sie endgültig gelöscht hast",
+        "category=*": "{shown} ausgelassen, weil du sie endgültig gelöscht hast"
+      }
+    }
+  ],
+  "devices_silent": "Meldet sich nicht",
+  "devices_unused": "Nicht mehr in Gebrauch",
+  "devices_unused_label": "{name} ist nicht mehr in Gebrauch",
+  "devices_unused_done": "Du wirst nicht mehr benachrichtigt, wenn {name} nicht mehr sichert.",
+  "devices_used": "Noch in Gebrauch",
+  "devices_used_label": "{name} ist noch in Gebrauch",
+  "devices_used_done": "Du wirst benachrichtigt, wenn {name} nicht mehr sichert.",
   "devices_revoke": "Abmelden",
   "devices_revoke_label": "{name} abmelden",
   "devices_revoke_title": "{name} abmelden?",
@@ -1037,7 +1076,7 @@
   "notices_title": "Benachrichtigungen",
   "notices_label_unseen": "Benachrichtigungen, {shown} neue",
   "notices_empty": "Keine Benachrichtigungen",
-  "notices_empty_description": "Wenn jemand anderes ein Foto, das du zur geteilten Mediathek hinzugefügt hast, in den Papierkorb legt, siehst du es hier.",
+  "notices_empty_description": "Hier erfährst du, wenn ein Handy nicht mehr sichert oder jemand ein Foto, das du geteilt hast, in den Papierkorb legt.",
   "notices_trashed": [
     {
       "declarations": [
@@ -1073,6 +1112,24 @@
   "notices_show_in_trash": "Im Papierkorb zeigen",
   "notices_mark_seen": "Als gesehen markieren",
   "notices_more": "Mehr anzeigen",
+  "alerts_space": "Dem Server geht der Speicherplatz aus",
+  "alerts_space_derived": "Der Datenträger mit den Vorschauen wird voll",
+  "alerts_snapshot_failed": "Der nächtliche Snapshot der Datenbank ist fehlgeschlagen",
+  "alerts_snapshot_overdue": "Seit zwei Tagen kein Snapshot der Datenbank",
+  "alerts_snapshot_hint": "Aus Snapshots werden Alben, Personen und Konten wiederhergestellt. Erstelle einen von Hand, um zu sehen, was los ist.",
+  "alerts_damage": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Original ist beschädigt oder fehlt",
+        "category=*": "{shown} Originale sind beschädigt oder fehlen"
+      }
+    }
+  ],
+  "alerts_damage_hint": "Das hat die Integritätsprüfung gefunden. Hole die Dateien aus deinem Backup zurück, solange es sie noch unversehrt hat.",
+  "alerts_silent_device": "{name} hat sich seit {date} nicht gemeldet",
+  "alerts_silent_device_hint": "Das Gerät hat regelmäßig gesichert. Öffne Elea darauf und sieh nach, ob seine Fotos sicher sind.",
   "trash_notice_filter": "Hier siehst du nur, worum es in einer Benachrichtigung geht.",
   "trash_notice_show_all": "Ganzen Papierkorb zeigen",
   "trash_notice_empty_title": "Nichts davon liegt noch im Papierkorb",

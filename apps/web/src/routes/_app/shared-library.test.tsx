@@ -161,7 +161,8 @@ describe('an invitation into the shared library', () => {
 })
 
 describe('the invitation notice', () => {
-  const albums = { 'GET /api/albums': () => json(200, []) }
+  const { 'GET /api/albums': albums, 'GET /api/me/notices?offset=0&limit=20': notices } = shellApi()
+  const shell = { 'GET /api/albums': albums, 'GET /api/me/notices?offset=0&limit=20': notices }
 
   it('shows on every page and leads to the account', async () => {
     mockApi({
@@ -169,7 +170,7 @@ describe('the invitation notice', () => {
       'GET /api/libraries': () => json(200, [personal]),
       'GET /api/libraries/shared/invitations': () => json(200, [received]),
       ...accountPage,
-      ...albums,
+      ...shell,
     })
     const { router, user } = renderApp('/albums')
 
@@ -188,7 +189,6 @@ describe('the invitation notice', () => {
       'GET /api/me': () => json(200, me),
       'GET /api/libraries': () => json(200, [personal, shared]),
       ...shellApi(),
-      ...albums,
     })
     renderApp('/albums')
     await screen.findByText(m.albums_empty_title())
@@ -202,7 +202,7 @@ describe('the invitation notice', () => {
       'GET /api/me': () => json(200, me),
       'GET /api/libraries': () => json(200, [personal]),
       'GET /api/libraries/shared/invitations': () => json(200, [invitation(carla, ben)]),
-      ...albums,
+      ...shell,
     })
     renderApp('/albums')
     await screen.findByText(m.albums_empty_title())

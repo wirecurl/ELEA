@@ -1,7 +1,8 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { NoticePage, TrashNotice } from '@/lib/api/schema.gen'
+import type { Alert, AlertSubject, NoticePage, TrashNotice } from '@/lib/api/schema.gen'
+import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, applied, commandsIn, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
@@ -31,6 +32,21 @@ function notice(id: string, extra: Partial<TrashNotice> = {}): TrashNotice {
   }
 }
 
+const silentDevice = {
+  type: 'silentDevice',
+  deviceId: '01890a5d-ac96-774b-bcce-b302099a8099',
+  name: 'Pixel 9',
+  platform: 'android',
+  lastSeenAt: '2026-11-20T10:00:00Z',
+} as const
+
+const alert = (id: string, about: AlertSubject, seenAt: string | null = null): Alert => ({
+  id,
+  createdAt: '2026-12-20T10:00:00Z',
+  seenAt,
+  about,
+})
+
 const page = (notices: TrashNotice[], unseen: number): NoticePage => ({ notices, unseen, alerts: [], hasMore: false })
 
 /** The app at an empty trash, with the user in the shared library unless `libraries` says otherwise. */
@@ -58,15 +74,75 @@ async function openMenu(user: ReturnType<typeof renderApp>['user']) {
 }
 
 describe('notices', () => {
-  it('shows no bell outside the shared library and asks for nothing', async () => {
-    const calls = noticesApi(() => json(200, page([], 0)), {
+  it('tells those outside the shared library what needs attention, with where to look into it', async () => {
+    const about: [AlertSubject, string, string][] = [
+      [{ type: 'space', level: 'full', originals: true }, m.alerts_space(), '/admin/storage'],
+      [{ type: 'space', level: 'derivedWaits', originals: false }, m.alerts_space_derived(), '/admin/storage'],
+      [{ type: 'snapshotFailed' }, m.alerts_snapshot_failed(), '/admin/backups'],
+      [{ type: 'snapshotOverdue' }, m.alerts_snapshot_overdue(), '/admin/backups'],
+      [{ type: 'damage', originals: 2 }, m.alerts_damage({ count: 2, shown: '2' }), '/admin/integrity'],
+      [
+        silentDevice,
+        m.alerts_silent_device({ name: 'Pixel 9', date: formatDate(silentDevice.lastSeenAt) }),
+        '/account',
+      ],
+    ]
+    const alerts = about.map(([about], index) => alert(`a${index}`, about))
+    noticesApi(() => json(200, { ...page([], 0), alerts }), {
       'GET /api/libraries': () => json(200, [personal]),
     })
-    renderApp('/trash')
+    const { user } = renderApp('/trash')
 
-    expect(await screen.findByText(m.trash_empty_title())).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /^Notifications/ })).toBeNull()
-    expect(calls.some((call) => call.path.startsWith('/api/me/notices'))).toBe(false)
+    await waitFor(async () =>
+      expect((await bell()).getAttribute('aria-label')).toBe(m.notices_label_unseen({ shown: '6' })),
+    )
+    const items = within(await openMenu(user)).getAllByRole('listitem')
+    expect(items).toHaveLength(about.length)
+    for (const [index, [, title, page]] of about.entries()) {
+      const item = within(items[index] ?? document.body)
+      expect(item.getByText(title)).toBeTruthy()
+      expect(item.getByRole('button', { name: /^(?!Mark|No longer)/ }).getAttribute('href')).toBe(page)
+    }
+  })
+
+  it('counts alerts with the notices and takes one away that is solved before it is marked as seen', async () => {
+    let alerts = [alert('a1', { type: 'snapshotFailed' }), alert('a0', silentDevice, '2026-12-21T10:00:00Z')]
+    noticesApi(() => json(200, { ...page([notice('n1')], 1), alerts }), {
+      'POST /api/me/notices/seen': () => {
+        alerts = alerts.slice(1)
+        return json(404, { error: 'notice_not_found', message: 'gone' })
+      },
+    })
+    const { user } = renderApp('/trash')
+    await waitFor(async () =>
+      expect((await bell()).getAttribute('aria-label')).toBe(m.notices_label_unseen({ shown: '2' })),
+    )
+    const menu = await openMenu(user)
+
+    const failed = within(menu).getByText(m.alerts_snapshot_failed()).closest<HTMLElement>('[role=listitem]')
+    if (!failed) throw new Error('the alert')
+    await user.click(within(failed).getByRole('button', { name: m.notices_mark_seen() }))
+
+    await waitFor(() => expect(within(menu).queryByText(m.alerts_snapshot_failed())).toBeNull())
+    expect(screen.queryByText(m.error_notice_not_found())).toBeNull()
+  })
+
+  it('lets the owner say that a silent device is no longer used', async () => {
+    let alerts = [alert('a1', silentDevice)]
+    const calls = noticesApi(() => json(200, { ...page([], 0), alerts }), {
+      [`PUT /api/devices/${silentDevice.deviceId}/use`]: () => {
+        alerts = []
+        return empty()
+      },
+    })
+    const { user } = renderApp('/trash')
+    const menu = await openMenu(user)
+
+    await user.click(within(menu).getByRole('button', { name: m.devices_unused() }))
+
+    expect(await screen.findByText(m.devices_unused_done({ name: 'Pixel 9' }))).toBeTruthy()
+    expect(await within(menu).findByText(m.notices_empty())).toBeTruthy()
+    expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ unused: true })
   })
 
   it('counts the notices not seen on the bell and lists who put how many photos in the trash', async () => {

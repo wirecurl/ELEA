@@ -1,6 +1,5 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { cn } from 'cn'
 import { BellIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -8,37 +7,39 @@ import { toast } from 'sonner'
 import { LoadError } from '@/components/load-error'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/components/ui/item'
+import { ItemGroup } from '@/components/ui/item'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
-import { librariesQuery, markNoticesSeen, noticesQuery, thumbnailUrl } from '@/lib/api/endpoints'
+import { noticesQuery, thumbnailUrl } from '@/lib/api/endpoints'
 import type { AssetSummary, TrashNotice } from '@/lib/api/schema.gen'
 import { useCommand } from '@/lib/commands/use-command'
 import { formatCount, formatDateTime, formatList } from '@/lib/format'
 import { thumbhashUrl } from '@/lib/thumbhash'
-import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
 
+import { AlertEntry } from './alert-entry'
+import { Entry } from './entry'
+
 /**
- * The bell in the header for members of the shared library: how many notices are not seen yet, and the notices
- * themselves, which tell the user what others put in the trash of what they contributed.
+ * The bell in the header: what needs the user's attention, such as a full disk or a phone that stopped backing up, and
+ * what others put in the trash of what the user contributed to the shared library, with how many of it are not seen yet.
  */
 export function NoticesMenu() {
-  const member = useQuery(librariesQuery).data?.some((library) => library.kind === 'shared') ?? false
-  const notices = useInfiniteQuery({ ...noticesQuery, enabled: member })
+  const notices = useInfiniteQuery(noticesQuery)
   const [open, setOpen] = useState(false)
   const popup = useRef<HTMLDivElement>(null)
-  if (!member) return null
 
-  const unseen = notices.data?.pages[0]?.unseen ?? 0
+  const latest = notices.data?.pages[0]
+  const alerts = latest?.alerts ?? []
+  const unseen = (latest?.unseen ?? 0) + alerts.filter((alert) => !alert.seenAt).length
   const entries = notices.data?.pages.flatMap((page) => page.notices) ?? []
   let content
   if (notices.isError) {
     content = <LoadError error={notices.error} onRetry={() => void notices.refetch()} />
   } else if (!notices.data) {
     content = <Skeleton role="status" aria-label={m.ui_loading()} className="h-24" />
-  } else if (entries.length === 0) {
+  } else if (alerts.length + entries.length === 0) {
     content = (
       <div className="flex flex-col gap-1 py-6 text-center">
         <p className="font-medium">{m.notices_empty()}</p>
@@ -49,6 +50,9 @@ export function NoticesMenu() {
     content = (
       <ScrollArea className="-mx-2 [&>[data-slot=scroll-area-viewport]]:max-h-[min(32rem,70vh)]">
         <ItemGroup className="gap-1 px-2">
+          {alerts.map((alert) => (
+            <AlertEntry key={alert.id} alert={alert} onLeave={() => setOpen(false)} />
+          ))}
           {entries.map((notice) => (
             <NoticeEntry key={notice.id} notice={notice} onLeave={() => setOpen(false)} />
           ))}
@@ -101,20 +105,6 @@ export function NoticesMenu() {
   )
 }
 
-function MarkSeen({ id }: { id: string }) {
-  const queryClient = useQueryClient()
-  const mutation = useMutation({
-    mutationFn: () => markNoticesSeen([id]),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: noticesQuery.queryKey }),
-    onError: toastError,
-  })
-  return (
-    <Button variant="ghost" size="sm" disabled={mutation.isPending} onClick={() => mutation.mutate()}>
-      {m.notices_mark_seen()}
-    </Button>
-  )
-}
-
 /** How many of a notice's assets are deleted for good, when some are. */
 function outcome(notice: TrashNotice): string | undefined {
   if (notice.deleted === 0) return undefined
@@ -129,7 +119,6 @@ function outcome(notice: TrashNotice): string | undefined {
 
 function NoticeEntry({ notice, onLeave }: { notice: TrashNotice; onLeave: () => void }) {
   const command = useCommand()
-  const attention = !notice.seenAt
   const inTrash = notice.assetIds.length
   const more = inTrash - notice.previews.length
   const result = outcome(notice)
@@ -140,26 +129,18 @@ function NoticeEntry({ notice, onLeave }: { notice: TrashNotice; onLeave: () => 
     )
 
   return (
-    <Item
-      role="listitem"
-      size="sm"
-      variant={attention ? 'muted' : 'default'}
-      className="flex-nowrap items-start gap-2.5"
-    >
-      <span className={cn('mt-1.5 size-2 shrink-0 rounded-full', attention && 'bg-primary')}>
-        {attention && <span className="sr-only">{m.notices_new()}</span>}
-      </span>
-      <ItemContent className="min-w-0">
-        <ItemTitle className="line-clamp-2">
-          {m.notices_trashed({
-            names: formatList(notice.trashedBy.map((member) => member.name)),
-            people: notice.trashedBy.length,
-            count: notice.count,
-            shown: formatCount(notice.count),
-          })}
-        </ItemTitle>
-        <ItemDescription>{[formatDateTime(notice.updatedAt), result].filter(Boolean).join(' · ')}</ItemDescription>
-        {inTrash > 0 && (
+    <Entry
+      id={notice.id}
+      seenAt={notice.seenAt}
+      title={m.notices_trashed({
+        names: formatList(notice.trashedBy.map((member) => member.name)),
+        people: notice.trashedBy.length,
+        count: notice.count,
+        shown: formatCount(notice.count),
+      })}
+      description={[formatDateTime(notice.updatedAt), result].filter(Boolean).join(' · ')}
+      details={
+        inTrash > 0 && (
           <ul className="mt-1 flex gap-1.5">
             {notice.previews.map((asset) => (
               <li key={asset.id}>
@@ -175,28 +156,27 @@ function NoticeEntry({ notice, onLeave }: { notice: TrashNotice; onLeave: () => 
               </li>
             )}
           </ul>
-        )}
-        <ItemActions className="mt-1 flex-wrap gap-1">
-          {inTrash > 0 && (
-            <>
-              <Button size="sm" variant="outline" disabled={command.isPending} onClick={restore}>
-                {m.trash_restore()}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                nativeButton={false}
-                render={<Link to="/trash" search={{ notice: notice.id }} />}
-                onClick={onLeave}
-              >
-                {m.notices_show_in_trash()}
-              </Button>
-            </>
-          )}
-          {attention && <MarkSeen id={notice.id} />}
-        </ItemActions>
-      </ItemContent>
-    </Item>
+        )
+      }
+      actions={
+        inTrash > 0 && (
+          <>
+            <Button size="sm" variant="outline" disabled={command.isPending} onClick={restore}>
+              {m.trash_restore()}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              nativeButton={false}
+              render={<Link to="/trash" search={{ notice: notice.id }} />}
+              onClick={onLeave}
+            >
+              {m.notices_show_in_trash()}
+            </Button>
+          </>
+        )
+      }
+    />
   )
 }
 
