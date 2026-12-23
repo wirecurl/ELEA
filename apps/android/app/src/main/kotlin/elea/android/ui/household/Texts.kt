@@ -8,8 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import elea.android.R
 import elea.android.ui.components.announced
+import elea.android.ui.photos.showEach
 import elea.core.ApiException
 
 /** Why the server did not do something about the household, and what to do about it. */
@@ -55,8 +57,9 @@ internal fun Outcomes(
     messages: SnackbarHostState,
 ) {
     val resources = LocalResources.current
-    LaunchedEffect(dealings, messages, resources) {
-        dealings.outcomes.collect {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(dealings, messages, resources, lifecycle) {
+        dealings.outcomes.showEach(lifecycle) {
             messages.showSnackbar(
                 when (it) {
                     is Outcome.Done -> resources.getString(it.text, it.name)

@@ -7,9 +7,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import elea.android.R
 import elea.store.Library
 import elea.store.RefusedChange
+import kotlinx.coroutines.flow.Flow
 
 /** Where a page shows short messages, and with them when the server refused a change, which was undone. */
 @Composable
@@ -20,14 +24,32 @@ internal fun Messages(
 ) {
     val labels = rememberLabels()
     val resources = LocalResources.current
-    LaunchedEffect(library, resources) {
-        library.refused.collect {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(library, resources, lifecycle) {
+        library.refused.showEach(lifecycle) {
             // It may be the very change the one before says was made.
             host.currentSnackbarData?.dismiss()
             host.showSnackbar(it.text(resources, labels))
         }
     }
     SnackbarHost(host, modifier)
+}
+
+/** Shows one after the other while the user can see it; one that is cut short comes again when they are back. */
+internal suspend fun <T : Any> Flow<T>.showEach(
+    lifecycle: Lifecycle,
+    show: suspend (T) -> Unit,
+) {
+    var open: T? = null
+    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        open?.let { show(it) }
+        open = null
+        collect {
+            open = it
+            show(it)
+            open = null
+        }
+    }
 }
 
 private fun RefusedChange.text(
