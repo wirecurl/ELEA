@@ -442,6 +442,22 @@
   "passkey_error_exists_here": "Dieses Gerät hat schon einen Passkey für dein Konto.",
   "passkey_error_address": "Passkeys funktionieren nur unter der eigenen Adresse dieses Servers. Öffne ihn dort und versuche es noch einmal.",
   "passkey_error_browser": "Der Browser konnte keinen Passkey verwenden. Versuche es noch einmal oder nimm dein Passwort.",
+  "deleted_files_title": "Endgültig gelöscht",
+  "deleted_files_description": "Was du endgültig gelöscht hast, wird nicht noch einmal gesichert, auch wenn es noch auf einem deiner Geräte liegt. Selbst hochladen kannst du es jederzeit.",
+  "deleted_files_count": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Datei wird ausgelassen",
+        "category=*": "{shown} Dateien werden ausgelassen"
+      }
+    }
+  ],
+  "deleted_files_forget": "Wieder sichern",
+  "deleted_files_forget_title": "Gelöschte Dateien wieder sichern?",
+  "deleted_files_forget_description": "Geräte, die diese Dateien noch haben, laden sie bei der nächsten Sicherung wieder hoch, und sie kommen in deine Mediathek zurück.",
+  "deleted_files_forgotten": "Deine Geräte sichern diese Dateien wieder.",
   "devices_title": "Geräte",
   "devices_description": "Apps, die mit deinem Konto angemeldet sind. Melde ein Gerät ab, das du nicht mehr nutzt oder verloren hast.",
   "devices_empty_title": "Keine Apps angemeldet",

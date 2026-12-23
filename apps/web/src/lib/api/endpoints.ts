@@ -114,6 +114,14 @@ export const devicesQuery = queryOptions({
 
 export const revokeDevice = (id: string) => request('delete', '/api/devices/{id}', { params: { id } })
 
+export const deletedFilesQuery = queryOptions({
+  queryKey: ['deleted-files'],
+  queryFn: ({ signal }) => request('get', '/api/me/deleted-files', { signal }),
+})
+
+/** Lets devices back up again what the user deleted for good. */
+export const forgetDeletedFiles = () => request('delete', '/api/me/deleted-files')
+
 /** Signs out the user's other web sessions; devices stay signed in. */
 export const changePassword = (body: PasswordChange) => request('post', '/api/me/password', { body })
 

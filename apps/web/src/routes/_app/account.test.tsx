@@ -44,6 +44,7 @@ const outside = {
   'GET /api/libraries': () => json(200, [personal]),
   ...shellApi(),
   'GET /api/devices': () => json(200, []),
+  'GET /api/me/deleted-files': () => json(200, { count: 0 }),
   'GET /api/me/notice-settings': () => json(200, { trashed: true }),
   'GET /api/me/sign-in-methods': () => json(200, { password: true, identities: [] }),
   'GET /api/auth/oidc/providers': () => json(200, []),
@@ -610,5 +611,49 @@ describe('passkeys', () => {
 
     expect(await screen.findByText(m.error_passkey_not_found())).toBeTruthy()
     expect(await screen.findByText(m.passkeys_empty_title())).toBeTruthy()
+  })
+})
+
+describe('files deleted for good', () => {
+  const section = () => screen.findByRole('region', { name: m.deleted_files_title() })
+
+  it('take no room while there are none', async () => {
+    const { calls } = await openAccount()
+
+    await waitFor(() => expect(calls.some(({ path }) => path === '/api/me/deleted-files')).toBe(true))
+    expect(screen.queryByRole('region', { name: m.deleted_files_title() })).toBeNull()
+  })
+
+  it('are backed up again after asking', async () => {
+    let count = 1234
+    const { calls, user } = await openAccount({
+      'GET /api/me/deleted-files': () => json(200, { count }),
+      'DELETE /api/me/deleted-files': () => {
+        count = 0
+        return empty()
+      },
+    })
+    expect(within(await section()).getByText(m.deleted_files_count({ count, shown: '1,234' }))).toBeTruthy()
+
+    await user.click(within(await section()).getByRole('button', { name: m.deleted_files_forget() }))
+    const dialog = await screen.findByRole('alertdialog', { name: m.deleted_files_forget_title() })
+    expect(calls.some(({ method }) => method === 'DELETE')).toBe(false)
+    await user.click(within(dialog).getByRole('button', { name: m.deleted_files_forget() }))
+
+    expect(await screen.findByText(m.deleted_files_forgotten())).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('region', { name: m.deleted_files_title() })).toBeNull())
+  })
+
+  it('stay left out when taking it back fails, and say why', async () => {
+    const { user } = await openAccount({
+      'GET /api/me/deleted-files': () => json(200, { count: 1 }),
+      'DELETE /api/me/deleted-files': () => apiError(500, 'internal'),
+    })
+    await user.click(within(await section()).getByRole('button', { name: m.deleted_files_forget() }))
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: m.deleted_files_forget() }))
+
+    expect(await screen.findByText(m.error_internal())).toBeTruthy()
+    expect(await section()).toBeTruthy()
   })
 })

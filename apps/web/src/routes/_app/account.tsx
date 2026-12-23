@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 
+import { DeletedFilesSection } from '@/components/account/deleted-files-section'
 import { DevicesSection } from '@/components/account/devices-section'
 import { NoticeSettingsSection } from '@/components/account/notice-settings-section'
 import { OidcSection } from '@/components/account/oidc-section'
@@ -31,6 +32,7 @@ function Account() {
       <PasskeySection username={me.username} />
       <OidcSection username={me.username} />
       <DevicesSection />
+      <DeletedFilesSection />
     </SectionPage>
   )
 }

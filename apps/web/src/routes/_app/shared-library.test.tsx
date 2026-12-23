@@ -50,6 +50,7 @@ function changing(before: unknown, after: unknown) {
 const accountPage = {
   'GET /api/server': () => json(200, { version: '0.1.0', needsSetup: false, passkeys: false }),
   'GET /api/devices': () => json(200, []),
+  'GET /api/me/deleted-files': () => json(200, { count: 0 }),
   'GET /api/me/notice-settings': () => json(200, { trashed: true }),
   'GET /api/me/sign-in-methods': () => json(200, { password: true, identities: [] }),
   'GET /api/auth/oidc/providers': () => json(200, []),

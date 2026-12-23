@@ -27,6 +27,7 @@ async function openAccount(path = '/account', handlers: Handlers = {}) {
     'GET /api/libraries': () => json(200, [personal]),
     ...shellApi(),
     'GET /api/devices': () => json(200, []),
+    'GET /api/me/deleted-files': () => json(200, { count: 0 }),
     'GET /api/me/notice-settings': () => json(200, { trashed: true }),
     'GET /api/auth/oidc/providers': () =>
       json(200, [
@@ -170,6 +171,7 @@ describe('sign-in providers on the account page', () => {
       'GET /api/libraries': () => json(200, [personal]),
       ...shellApi(),
       'GET /api/devices': () => json(200, []),
+      'GET /api/me/deleted-files': () => json(200, { count: 0 }),
       'GET /api/me/notice-settings': () => json(200, { trashed: true }),
       'GET /api/auth/oidc/providers': () => json(200, []),
       'GET /api/me/sign-in-methods': () => json(200, { password: true, identities: [] }),

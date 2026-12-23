@@ -442,6 +442,22 @@
   "passkey_error_exists_here": "This device already has a passkey for your account.",
   "passkey_error_address": "Passkeys only work at this server’s own address. Open it there and try again.",
   "passkey_error_browser": "The browser could not use a passkey. Try again or use your password.",
+  "deleted_files_title": "Deleted for good",
+  "deleted_files_description": "What you deleted for good is not backed up again, even if it is still on one of your devices. Uploading a file yourself always works.",
+  "deleted_files_count": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} file is left out",
+        "category=*": "{shown} files are left out"
+      }
+    }
+  ],
+  "deleted_files_forget": "Back these up again",
+  "deleted_files_forget_title": "Back up deleted files again?",
+  "deleted_files_forget_description": "Devices that still have these files upload them again with their next backup, and they come back to your library.",
+  "deleted_files_forgotten": "Your devices back these files up again.",
   "devices_title": "Devices",
   "devices_description": "Apps signed in with your account. Sign out a device you no longer use or have lost.",
   "devices_empty_title": "No apps signed in",
