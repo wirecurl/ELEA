@@ -798,10 +798,12 @@ LibraryPage {
 
     Frost {
         id: exportNotice
+        objectName: "exportNotice"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -viewer.rightInset / 2
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: viewer.active && viewer.video ? 92 : 28
+        // Above the dock, the bar for picked photos or the video controls; only below a still is the space free.
+        anchors.bottomMargin: viewer.active && !viewer.video ? 28 : 92
         width: noticeRow.implicitWidth + 24
         height: 48
         source: root.blurSource
@@ -854,6 +856,7 @@ LibraryPage {
     // What can be done with the picked photos, where the dock is otherwise.
     Frost {
         id: actionBar
+        objectName: "actionBar"
         // Below this width the actions show only their icons.
         readonly property bool compact: root.width < 1000
         anchors.horizontalCenter: parent.horizontalCenter

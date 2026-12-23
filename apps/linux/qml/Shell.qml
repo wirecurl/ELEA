@@ -195,6 +195,7 @@ FocusScope {
 
     Frost {
         id: dock
+        objectName: "dock"
         // Only the sections are centred; on pages with a timeline the zoom joins at the right end.
         readonly property real sectionsWidth: sectionRow.implicitWidth + 16
         property real zoomReach: root.timeline !== null ? zoomRow.implicitWidth + 4 : 0
