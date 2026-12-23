@@ -22,7 +22,7 @@ const saved: AlbumLink = {
 describe('a new link', () => {
   it('leaves out what was not filled in', () => {
     expect(createRequest(blank, TODAY)).toEqual({
-      request: { label: null, expiresAt: null, password: null, allowDownloads: false },
+      request: { label: null, expiresAt: null, password: null, allowDownloads: false, access: 'view' },
     })
   })
 
@@ -34,13 +34,20 @@ describe('a new link', () => {
       protect: true,
       password: 'a long secret',
       allowDownloads: true,
+      access: 'viewAndAdd' as const,
     }
     expect(createRequest(draft, TODAY).request).toEqual({
       label: 'Grandma',
       expiresAt: expiryOf(TODAY),
       password: 'a long secret',
       allowDownloads: true,
+      access: 'viewAndAdd',
     })
+  })
+
+  it('allows no downloads where nothing is shown', () => {
+    const draft: LinkDraft = { ...blank, allowDownloads: true, access: 'add' }
+    expect(createRequest(draft, TODAY).request).toMatchObject({ access: 'add', allowDownloads: false })
   })
 
   it('refuses a missing or past day, a short password and a long label', () => {
@@ -70,6 +77,11 @@ describe('a changed link', () => {
       password: null,
       allowDownloads: true,
     })
+  })
+
+  it('leaves the downloads as they were for a link that no longer shows the album', () => {
+    const draft: LinkDraft = { ...draftOf(saved), access: 'add', allowDownloads: true }
+    expect(updateRequest(draft, saved, TODAY).request).toEqual({ access: 'add' })
   })
 
   it('sends a new day and a new password', () => {

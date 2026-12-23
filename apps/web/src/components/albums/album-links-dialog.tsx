@@ -12,6 +12,7 @@ import {
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { toast } from 'sonner'
 
+import { LinkAccessField } from '@/components/albums/link-access-field'
 import { SmartSharingAlert } from '@/components/albums/smart-sharing-alert'
 import { useSharingBlocked } from '@/components/albums/use-sharing-blocked'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -125,6 +126,7 @@ export function AlbumLinksDialog({
           <LinkForm
             key={view.link?.id ?? 'new'}
             link={view.link}
+            smart={album.smart}
             pending={pending}
             error={formError ? errorMessage(formError) : undefined}
             onBack={() => setView({ name: 'list' })}
@@ -223,10 +225,15 @@ function LinkList({
                 <ItemDescription className="line-clamp-none">
                   {m.link_created({ date: formatDate(link.createdAt) })} · {expiry(link, now)}
                 </ItemDescription>
-                {(link.hasPassword || link.allowDownloads) && (
+                {(link.hasPassword || link.allowDownloads || link.access !== 'view') && (
                   <div className="flex flex-wrap gap-1 pt-1">
+                    {link.access !== 'view' && (
+                      <Badge variant="secondary">{link.access === 'add' ? m.link_only_adds() : m.link_adds()}</Badge>
+                    )}
                     {link.hasPassword && <Badge variant="secondary">{m.link_has_password()}</Badge>}
-                    {link.allowDownloads && <Badge variant="secondary">{m.link_has_downloads()}</Badge>}
+                    {link.allowDownloads && link.access !== 'add' && (
+                      <Badge variant="secondary">{m.link_has_downloads()}</Badge>
+                    )}
                   </div>
                 )}
               </ItemContent>
@@ -298,6 +305,7 @@ function expiry(link: AlbumLink, now: Date): string {
 
 function LinkForm({
   link,
+  smart,
   pending,
   error,
   onBack,
@@ -306,6 +314,8 @@ function LinkForm({
 }: {
   /** Absent for a new link. */
   link: AlbumLink | undefined
+  /** Nobody adds to an album that fills itself. */
+  smart: boolean
   pending: boolean
   error: string | undefined
   onBack: () => void
@@ -359,6 +369,9 @@ function LinkForm({
             <FieldError>{errors.label}</FieldError>
           )}
         </Field>
+        {!smart && (
+          <LinkAccessField access={draft.access} saved={link?.access} onChange={(access) => change({ access })} />
+        )}
         <Toggle
           id={`${id}-expires`}
           label={m.link_expires_toggle()}
@@ -404,13 +417,15 @@ function LinkForm({
             </Field>
           )}
         </Toggle>
-        <Toggle
-          id={`${id}-downloads`}
-          label={m.link_downloads_toggle()}
-          description={m.link_downloads_description()}
-          checked={draft.allowDownloads}
-          onChange={(allowDownloads) => change({ allowDownloads })}
-        />
+        {draft.access !== 'add' && (
+          <Toggle
+            id={`${id}-downloads`}
+            label={m.link_downloads_toggle()}
+            description={m.link_downloads_description()}
+            checked={draft.allowDownloads}
+            onChange={(allowDownloads) => change({ allowDownloads })}
+          />
+        )}
       </FieldGroup>
       <DialogFooter>
         <Button variant="outline" disabled={pending} onClick={onBack}>

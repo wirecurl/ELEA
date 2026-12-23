@@ -1,5 +1,5 @@
 import { NAME_MAX_LENGTH, passwordError } from '@/lib/account'
-import type { AlbumLink, AlbumLinkCreate, AlbumLinkUpdate } from '@/lib/api/schema.gen'
+import type { AlbumLink, AlbumLinkCreate, AlbumLinkUpdate, LinkAccess } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 
 /** What the owner fills in for a link. Days are `YYYY-MM-DD` in the browser's time zone. */
@@ -11,6 +11,7 @@ export interface LinkDraft {
   /** Empty while editing a link that keeps its password. */
   password: string
   allowDownloads: boolean
+  access: LinkAccess
 }
 
 export type LinkErrors = Partial<Record<'label' | 'expiryDay' | 'password', string>>
@@ -40,6 +41,7 @@ export const draftOf = (link?: AlbumLink): LinkDraft => ({
   protect: link?.hasPassword ?? false,
   password: '',
   allowDownloads: link?.allowDownloads ?? false,
+  access: link?.access ?? 'view',
 })
 
 /** Mirrors the server's rule for names: 1 to 100 characters after trimming, no control characters. */
@@ -69,7 +71,8 @@ export function createRequest(draft: LinkDraft, today: string): Validation<Album
       label: label === '' ? null : label,
       expiresAt: draft.expires && draft.expiryDay ? expiryOf(draft.expiryDay) : null,
       password: draft.protect ? draft.password : null,
-      allowDownloads: draft.allowDownloads,
+      allowDownloads: draft.allowDownloads && draft.access !== 'add',
+      access: draft.access,
     },
   }
 }
@@ -92,7 +95,9 @@ export function updateRequest(draft: LinkDraft, link: AlbumLink, today: string):
   if (!keepsExpiry) request.expiresAt = draft.expires && draft.expiryDay ? expiryOf(draft.expiryDay) : null
   if (!draft.protect && link.hasPassword) request.password = null
   else if (draft.protect && !keepsPassword) request.password = draft.password
-  if (draft.allowDownloads !== link.allowDownloads) request.allowDownloads = draft.allowDownloads
+  if (draft.access !== link.access) request.access = draft.access
+  if (draft.access !== 'add' && draft.allowDownloads !== link.allowDownloads)
+    request.allowDownloads = draft.allowDownloads
   return { request }
 }
 

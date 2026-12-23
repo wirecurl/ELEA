@@ -1260,7 +1260,7 @@
   "sharing_downloads_on": "Members can download originals, with all their metadata such as where they were taken. This covers what the owner added and what others add while it is on.",
   "sharing_downloads_off": "Members can't download originals. If the owner allows it later, that doesn't cover what others added until then.",
   "links_title": "Links to “{album}”",
-  "links_description": "People with a link see this album without an account: its photos and videos and when they were taken, as the album changes. Nothing else from your library.",
+  "links_description": "A link needs no account. Whoever can see the album through it sees its photos and videos and when they were taken, as the album changes. Nothing else from your library.",
   "links_empty": "No links yet.",
   "link_new": "New link",
   "link_unnamed": "Link from {date}",
@@ -2902,6 +2902,53 @@
   "error_criteria_gone": "A person, place or album among the criteria no longer exists. Take it out and try again.",
   "error_future_photos_not_accepted": "Others see this album, also what matches later. Confirm that first.",
   "error_album_not_shareable": "An album that leaves people or places out can't be shared.",
+  "error_file_unreadable": "Your browser can't read this file any more. Choose it again.",
+  "guest_add_title": "Add photos and videos",
+  "guest_add_description": "Only the owner of the album sees what you send, and decides what goes into it. You can't take it back once it has arrived.",
+  "guest_choose": "Choose photos and videos",
+  "guest_choose_more": "Choose more",
+  "guest_metadata": "Photos and videos usually carry the time, the place and the camera they were taken with. Whoever gets them sees that too.",
+  "guest_name_label": "Your name",
+  "guest_name_description": "So the owner of the album knows who the photos are from.",
+  "guest_name_missing": "Enter your name.",
+  "guest_send": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Send {shown} file",
+        "category=*": "Send {shown} files"
+      }
+    }
+  ],
+  "guest_retry": "Try the failed ones again",
+  "guest_progress": "{sent} of {total} arrived",
+  "guest_stay": "Keep this page open until everything has arrived.",
+  "guest_files": "Chosen files",
+  "guest_held": "On hold. Goes on by itself.",
+  "guest_sent": "Arrived",
+  "guest_remove": "Remove {name}",
+  "guest_arrived": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} file has arrived. Thank you!",
+        "category=*": "{shown} files have arrived. Thank you!"
+      }
+    }
+  ],
+  "guest_next": "The owner of the album now looks through them. What isn't decided on within {days} days is deleted.",
+  "guest_arrived_anyway": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} file had arrived before.",
+        "category=*": "{shown} files had arrived before."
+      }
+    }
+  ],
   "guest_named": "{name} (guest)",
   "nav_guests": "From guests",
   "nav_admin_guests": "Guests",
@@ -3029,6 +3076,15 @@
   ],
   "notices_guests_open": "Look through",
   "info_guest": "Sent by {name} (guest)",
+  "link_access": "Whoever has the link can",
+  "link_access_view": "See the album",
+  "link_access_view_description": "Nobody can add anything.",
+  "link_access_both": "See the album and add photos",
+  "link_access_both_description": "What guests send, only you see at first. What you accept goes into the album.",
+  "link_access_add": "Only add photos",
+  "link_access_add_description": "Guests see the name of the album, but none of the photos in it.",
+  "link_adds": "Guests can add",
+  "link_only_adds": "Only for adding",
   "guests_admin_description": "People without an account can send photos and videos through links to albums that allow it. Whoever owns the album decides what goes into it.",
   "guests_enabled": "Guests may add photos through links",
   "guests_enabled_description": "The server then opens files of strangers with its photo and video tools. Their time and memory are limited, but nothing seals them off from the rest of the server, so a flaw in them could be used by anyone who has such a link."

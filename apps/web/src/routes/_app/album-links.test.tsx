@@ -7,7 +7,7 @@ import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { albumOf } from '@/test/albums'
 import { type ApiCall, apiError, empty, json, mockApi } from '@/test/api'
-import { me, renderApp, shellApi } from '@/test/app'
+import { me, noGuests, renderApp, shellApi } from '@/test/app'
 import { personal, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
@@ -114,7 +114,16 @@ describe('album links', () => {
     const address = await within(dialog).findByLabelText(m.link_url())
     expect(address).toHaveProperty('value', `${window.location.origin}/s/${TOKEN}`)
     expect(callsTo(calls, 'POST')).toEqual([
-      { path: LINKS, body: { label: null, expiresAt: null, password: 'short but longer', allowDownloads: false } },
+      {
+        path: LINKS,
+        body: {
+          label: null,
+          expiresAt: null,
+          password: 'short but longer',
+          allowDownloads: false,
+          access: 'view',
+        },
+      },
     ])
     await user.click(within(dialog).getByRole('button', { name: m.invitation_copy() }))
     expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/s/${TOKEN}`)
@@ -220,5 +229,74 @@ describe('album links', () => {
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.link_revoke() }))
     expect(await screen.findByText(m.link_gone())).toBeTruthy()
     expect(callsTo(calls, 'DELETE').map((call) => call.path)).toEqual([`${LINKS}/${grandma.id}`, `${LINKS}/${open.id}`])
+  })
+
+  const guestsAllowed = { 'GET /api/guest-files?limit=1': () => json(200, { ...noGuests, enabled: true }) }
+
+  it('lets guests add, and offers no downloads where the album is not shown', async () => {
+    const calls = linksApi(
+      () => [
+        { ...open, access: 'viewAndAdd' },
+        { ...grandma, access: 'add' },
+      ],
+      {
+        ...guestsAllowed,
+        [`POST ${LINKS}`]: () => json(201, { link: { ...grandma, access: 'add' }, token: TOKEN, url: null }),
+      },
+    )
+    const { user, dialog } = await openLinks()
+    const [both, only] = await within(dialog).findAllByRole('listitem')
+    if (!both || !only) throw new Error('two links expected')
+    expect(within(both).getByText(m.link_adds())).toBeTruthy()
+    expect(within(only).getByText(m.link_only_adds())).toBeTruthy()
+
+    await user.click(within(dialog).getByRole('button', { name: m.link_new() }))
+    expect(within(dialog).getByRole('radio', { name: m.link_access_view() }).getAttribute('aria-checked')).toBe('true')
+    await user.click(within(dialog).getByRole('switch', { name: m.link_downloads_toggle() }))
+    await user.click(within(dialog).getByRole('radio', { name: m.link_access_add() }))
+    expect(within(dialog).queryByRole('switch', { name: m.link_downloads_toggle() })).toBeNull()
+    expect(within(dialog).queryByText(m.guests_disabled())).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: m.link_create() }))
+
+    await within(dialog).findByLabelText(m.link_url())
+    expect(callsTo(calls, 'POST')[0]?.body).toMatchObject({ access: 'add', allowDownloads: false })
+  })
+
+  it('says who can allow it while the server takes nothing from guests', async () => {
+    linksApi(() => [])
+    const { user, dialog } = await openLinks()
+    await user.click(await within(dialog).findByRole('button', { name: m.link_new() }))
+
+    expect(await within(dialog).findByText(m.guests_disabled())).toBeTruthy()
+    expect(within(dialog).getByRole('radio', { name: m.link_access_both() }).getAttribute('aria-disabled')).toBe('true')
+    expect(within(dialog).queryByRole('link', { name: m.guests_enable_open() })).toBeNull()
+  })
+
+  it('leads an admin to the switch, and lets a link keep what it allows', async () => {
+    const calls = linksApi(() => [{ ...open, access: 'viewAndAdd' }], {
+      'GET /api/me': () => json(200, { ...me, isAdmin: true }),
+      'GET /api/admin/guest-uploads': () => json(200, { enabled: false }),
+    })
+    const { router, user, dialog } = await openLinks()
+    await user.click(await within(dialog).findByRole('button', { name: /Edit/ }))
+    const both = await within(dialog).findByRole('radio', { name: m.link_access_both() })
+    expect(both.getAttribute('aria-checked')).toBe('true')
+    expect(both.getAttribute('aria-disabled')).not.toBe('true')
+
+    await user.click(within(dialog).getByRole('link', { name: m.guests_enable_open() }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin/guests'))
+    expect(callsTo(calls, 'PATCH')).toEqual([])
+  })
+
+  it('offers nothing of it for an album that fills itself', async () => {
+    linksApi(() => [], {
+      ...guestsAllowed,
+      'GET /api/albums': () => json(200, [{ ...album, smart: true }]),
+      [`GET /api/albums/${album.id}/criteria`]: () => apiError(404, 'album_not_found'),
+    })
+    const { user, dialog } = await openLinks()
+    await user.click(await within(dialog).findByRole('button', { name: m.link_new() }))
+    expect(within(dialog).getByRole('switch', { name: m.link_downloads_toggle() })).toBeTruthy()
+    expect(within(dialog).queryByRole('radio')).toBeNull()
   })
 })

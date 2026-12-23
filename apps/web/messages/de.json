@@ -1260,7 +1260,7 @@
   "sharing_downloads_on": "Mitglieder können Originale herunterladen, mit allen Metadaten wie dem Aufnahmeort. Das gilt für alles, was die Person hinzugefügt hat, der das Album gehört, und für das, was andere hinzufügen, während es erlaubt ist.",
   "sharing_downloads_off": "Mitglieder können keine Originale herunterladen. Wird es später erlaubt, gilt das nicht für das, was andere bis dahin hinzugefügt haben.",
   "links_title": "Links zu „{album}“",
-  "links_description": "Wer einen Link hat, sieht dieses Album ohne Konto: seine Fotos und Videos und wann sie aufgenommen wurden, auch wenn sich das Album ändert. Sonst nichts aus deiner Mediathek.",
+  "links_description": "Ein Link braucht kein Konto. Wer das Album darüber ansehen kann, sieht seine Fotos und Videos und wann sie aufgenommen wurden, auch wenn sich das Album ändert. Sonst nichts aus deiner Mediathek.",
   "links_empty": "Noch keine Links.",
   "link_new": "Neuer Link",
   "link_unnamed": "Link vom {date}",
@@ -2917,6 +2917,53 @@
   "error_criteria_gone": "Eine Person, einen Ort oder ein Album unter den Kriterien gibt es nicht mehr. Entferne es und versuch es noch einmal.",
   "error_future_photos_not_accepted": "Andere sehen dieses Album, auch was später passt. Bestätige das zuerst.",
   "error_album_not_shareable": "Ein Album, das Personen oder Orte ausschließt, lässt sich nicht teilen.",
+  "error_file_unreadable": "Dein Browser kommt nicht mehr an diese Datei heran. Wähle sie noch einmal aus.",
+  "guest_add_title": "Fotos und Videos hinzufügen",
+  "guest_add_description": "Nur die Person, der das Album gehört, sieht, was du schickst. Sie entscheidet, was hineinkommt. Was angekommen ist, kannst du nicht zurückholen.",
+  "guest_choose": "Fotos und Videos auswählen",
+  "guest_choose_more": "Weitere auswählen",
+  "guest_metadata": "Fotos und Videos enthalten meist, wann, wo und womit sie aufgenommen wurden. Wer sie bekommt, sieht das auch.",
+  "guest_name_label": "Dein Name",
+  "guest_name_description": "Damit klar ist, von wem die Fotos sind.",
+  "guest_name_missing": "Gib deinen Namen ein.",
+  "guest_send": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Datei senden",
+        "category=*": "{shown} Dateien senden"
+      }
+    }
+  ],
+  "guest_retry": "Fehlgeschlagene noch einmal senden",
+  "guest_progress": "{sent} von {total} angekommen",
+  "guest_stay": "Lass diese Seite offen, bis alles angekommen ist.",
+  "guest_files": "Ausgewählte Dateien",
+  "guest_held": "Pausiert. Geht von allein weiter.",
+  "guest_sent": "Angekommen",
+  "guest_remove": "{name} entfernen",
+  "guest_arrived": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Datei ist angekommen. Danke!",
+        "category=*": "{shown} Dateien sind angekommen. Danke!"
+      }
+    }
+  ],
+  "guest_next": "Die Person, der das Album gehört, sieht sie jetzt durch. Was nach {days} Tagen nicht entschieden ist, wird gelöscht.",
+  "guest_arrived_anyway": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Datei ist vorher noch angekommen.",
+        "category=*": "{shown} Dateien sind vorher noch angekommen."
+      }
+    }
+  ],
   "guest_named": "{name} (Gast)",
   "nav_guests": "Von Gästen",
   "nav_admin_guests": "Gäste",
@@ -3044,6 +3091,15 @@
   ],
   "notices_guests_open": "Durchsehen",
   "info_guest": "Geschickt von {name} (Gast)",
+  "link_access": "Wer den Link hat, kann",
+  "link_access_view": "Das Album ansehen",
+  "link_access_view_description": "Niemand kann etwas hinzufügen.",
+  "link_access_both": "Das Album ansehen und Fotos hinzufügen",
+  "link_access_both_description": "Was Gäste schicken, siehst zuerst nur du. Was du übernimmst, kommt ins Album.",
+  "link_access_add": "Nur Fotos hinzufügen",
+  "link_access_add_description": "Gäste sehen den Namen des Albums, aber keine Fotos daraus.",
+  "link_adds": "Gäste können hinzufügen",
+  "link_only_adds": "Nur zum Hinzufügen",
   "guests_admin_description": "Menschen ohne Konto können über Links zu Alben, die es erlauben, Fotos und Videos schicken. Die Person, der das Album gehört, entscheidet, was hineinkommt.",
   "guests_enabled": "Gäste dürfen über Links Fotos hinzufügen",
   "guests_enabled_description": "Der Server öffnet dann Dateien von Fremden mit seinen Foto- und Videowerkzeugen. Deren Zeit und Speicher sind begrenzt, doch vom Rest des Servers sind sie nicht abgeschottet: Eine Lücke darin könnte ausnutzen, wer einen solchen Link hat."

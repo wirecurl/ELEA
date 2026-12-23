@@ -5,6 +5,8 @@ export const NETWORK_ERROR = 'network_error'
 export const INVALID_RESPONSE = 'invalid_response'
 /** The server refuses files while its disk is nearly full; nothing is wrong with them. */
 export const INSUFFICIENT_STORAGE = 'insufficient_storage'
+/** The browser no longer gets at a file the user picked. */
+export const FILE_UNREADABLE = 'file_unreadable'
 
 /** A failed API call: the server's `{ error, message }`, or a client code with status 0 when no answer came. */
 export class ApiError extends Error {

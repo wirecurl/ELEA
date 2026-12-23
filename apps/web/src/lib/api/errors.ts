@@ -1,10 +1,11 @@
 import { m } from '@/paraglide/messages'
 
-import { ApiError, INSUFFICIENT_STORAGE, INVALID_RESPONSE, NETWORK_ERROR } from './client'
+import { ApiError, FILE_UNREADABLE, INSUFFICIENT_STORAGE, INVALID_RESPONSE, NETWORK_ERROR } from './client'
 
 const messages = new Map<string, () => string>([
   [NETWORK_ERROR, m.error_network],
   [INVALID_RESPONSE, m.error_invalid_response],
+  [FILE_UNREADABLE, m.error_file_unreadable],
   ['unauthenticated', m.error_unauthenticated],
   ['invalid_credentials', m.error_invalid_credentials],
   ['too_many_attempts', m.error_too_many_attempts],
