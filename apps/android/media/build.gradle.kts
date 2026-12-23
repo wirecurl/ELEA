@@ -33,3 +33,10 @@ kotlin {
         allWarningsAsErrors = true
     }
 }
+
+dependencies {
+    api(libs.kotlinx.coroutines.core)
+    implementation(libs.androidx.exifinterface)
+
+    testImplementation(libs.junit)
+}

@@ -21,6 +21,7 @@ public class FakePhone(
     )
 
     private val files = mutableMapOf<MediaKey, Stored>()
+    private val times = mutableMapOf<MediaKey, Long>()
     private var nextId = 1L
     public var generation: Long = 1L
     public var version: String = "1"
@@ -39,6 +40,8 @@ public class FakePhone(
         folder: String = CAMERA_FOLDER,
         volume: String = PRIMARY,
         addedSeconds: Long = clock.millis / 1000,
+        taken: Long? = null,
+        mimeType: String? = null,
     ): MediaKey {
         val key = MediaKey(volume, nextId++)
         val item =
@@ -49,11 +52,15 @@ public class FakePhone(
                 name,
                 bytes.size.toLong(),
                 modifiedSeconds = addedSeconds,
-                createdMillis = addedSeconds * 1000,
+                takenMillis = null,
                 addedSeconds,
                 ++generation,
+                mimeType,
+                width = 4000,
+                height = 3000,
             )
         files[key] = Stored(item, bytes)
+        taken?.let { times[key] = it }
         return key
     }
 
@@ -90,10 +97,13 @@ public class FakePhone(
         val kept = files.values.toList().reversed()
         files.clear()
         nextId = 1
+        val moved = mutableMapOf<MediaKey, Long>()
         for (stored in kept) {
             val key = MediaKey(stored.item.key.volume, nextId++)
             files[key] = Stored(stored.item.copy(key = key, generation = ++generation), stored.bytes)
+            times.remove(stored.item.key)?.let { moved[key] = it }
         }
+        times.putAll(moved)
         version += "1"
     }
 
@@ -101,6 +111,8 @@ public class FakePhone(
         files.values
             .single { it.item.name == name }
             .item.key
+
+    public fun modifiedSeconds(key: MediaKey): Long = files.getValue(key).item.modifiedSeconds
 
     override fun access(): MediaAccess = access
 
@@ -137,6 +149,15 @@ public class FakePhone(
         onOpen(key)
         val text = stored.bytes
         return (if (locations) text else blanked(text)).inputStream()
+    }
+
+    override fun takenAt(
+        key: MediaKey,
+        kind: MediaKind,
+        locations: Boolean,
+    ): Long? {
+        open(key, kind, locations)
+        return times[key]
     }
 
     public companion object {

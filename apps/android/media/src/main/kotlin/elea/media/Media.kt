@@ -22,10 +22,29 @@ public data class MediaItem(
     val name: String,
     val size: Long,
     val modifiedSeconds: Long,
-    val createdMillis: Long,
+    /** When it was taken as Android read it from the file; null when the file did not say. */
+    val takenMillis: Long?,
     val addedSeconds: Long,
     /** The volume's generation at the last change, [NO_GENERATION] before Android 11. */
     val generation: Long,
+    val mimeType: String? = null,
+    /** In pixels as displayed; null when Android could not tell. */
+    val width: Int? = null,
+    val height: Int? = null,
+    /** How long a video plays. */
+    val durationMs: Long? = null,
+) {
+    /** When it was made; the last change is the best that is known without a date in the file. */
+    val createdMillis: Long get() = takenMillis ?: (modifiedSeconds * 1000)
+}
+
+/** What a photo says of the camera and of where it was taken. */
+public data class PhotoDetails(
+    val make: String?,
+    val model: String?,
+    val lens: String?,
+    val latitude: Double?,
+    val longitude: Double?,
 )
 
 public const val NO_GENERATION: Long = 0L
@@ -90,4 +109,14 @@ public interface MediaIndex {
         kind: MediaKind,
         locations: Boolean,
     ): InputStream
+
+    /**
+     * When the item was taken by what its file says, read as the server reads it: the wall clock there, in milliseconds
+     * as if it were UTC. Null when the file does not say; throws an [java.io.IOException] when it cannot be read.
+     */
+    public fun takenAt(
+        key: MediaKey,
+        kind: MediaKind,
+        locations: Boolean,
+    ): Long?
 }

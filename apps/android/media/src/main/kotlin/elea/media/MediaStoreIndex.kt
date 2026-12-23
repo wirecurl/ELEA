@@ -5,15 +5,29 @@ import android.annotation.SuppressLint
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.AssetFileDescriptor
+import android.database.ContentObserver
 import android.database.Cursor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
+import androidx.exifinterface.media.ExifInterface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.withContext
+import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
+import java.time.ZoneId
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Reads Android's media store. By itself it leaves out what is still being written and what is in the trash. */
 public class MediaStoreIndex(
@@ -73,22 +87,30 @@ public class MediaStoreIndex(
                 FileColumns.DATE_MODIFIED,
                 FileColumns.DATE_ADDED,
                 FileColumns.DATE_TAKEN,
+                FileColumns.MIME_TYPE,
+                FileColumns.WIDTH,
+                FileColumns.HEIGHT,
+                FileColumns.ORIENTATION,
+                FileColumns.DURATION,
                 FileColumns.GENERATION_MODIFIED.takeIf { generations },
             )
         val changed = if (after == null) null else "${FileColumns.GENERATION_MODIFIED} > $after"
         return query(volume, folders, columns, changed) {
-            val modified = it.getLong(5)
+            val sideways = it.getInt(11) % 180 != 0
             MediaItem(
                 key = MediaKey(volume.name, it.getLong(0)),
                 kind = kind(it.getInt(1)),
                 folder = it.getString(2),
                 name = it.getString(3) ?: "",
                 size = it.getLong(4),
-                modifiedSeconds = modified,
-                // Android takes it from the file's metadata; without one, the last change is the best that is known.
-                createdMillis = if (it.isNull(7)) modified * MILLIS else it.getLong(7),
+                modifiedSeconds = it.getLong(5),
+                takenMillis = it.longOrNull(7),
                 addedSeconds = it.getLong(6),
-                generation = if (generations) it.getLong(8) else NO_GENERATION,
+                generation = if (generations) it.getLong(13) else NO_GENERATION,
+                mimeType = it.getString(8),
+                width = it.sizeOrNull(if (sideways) 10 else 9),
+                height = it.sizeOrNull(if (sideways) 9 else 10),
+                durationMs = it.longOrNull(12),
             )
         }
     }
@@ -147,13 +169,58 @@ public class MediaStoreIndex(
         key: MediaKey,
         kind: MediaKind,
         locations: Boolean,
-    ): InputStream {
-        val collection =
+    ): InputStream = openFile(key, kind, locations).createInputStream()
+
+    override fun takenAt(
+        key: MediaKey,
+        kind: MediaKind,
+        locations: Boolean,
+    ): Long? =
+        openFile(key, kind, locations).use { file ->
             when (kind) {
-                MediaKind.PHOTO -> MediaStore.Images.Media.getContentUri(key.volume)
-                MediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(key.volume)
+                MediaKind.PHOTO -> {
+                    val exif = ExifInterface(file.fileDescriptor)
+                    takenAt(
+                        PhotoTags(exif::getAttribute, exif.getAttributeBytes(ExifInterface.TAG_XMP)?.decodeToString()),
+                    )
+                }
+
+                MediaKind.VIDEO -> {
+                    FileInputStream(file.fileDescriptor).channel.use(::readVideoTags)?.let {
+                        takenAt(it, ZoneId.systemDefault())
+                    }
+                }
             }
-        val uri = ContentUris.withAppendedId(collection, key.id)
+        }
+
+    /** What the photo [key] says of itself; null when it cannot be read. The position is only there if it may be. */
+    public suspend fun details(key: MediaKey): PhotoDetails? =
+        withContext(Dispatchers.IO) {
+            try {
+                openFile(key, MediaKind.PHOTO, access().locations).use { file ->
+                    val exif = ExifInterface(file.fileDescriptor)
+                    val position = exif.latLong
+                    PhotoDetails(
+                        make = exif.text(ExifInterface.TAG_MAKE),
+                        model = exif.text(ExifInterface.TAG_MODEL),
+                        lens = exif.text(ExifInterface.TAG_LENS_MODEL),
+                        latitude = position?.get(0),
+                        longitude = position?.get(1),
+                    )
+                }
+            } catch (_: IOException) {
+                null
+            }
+        }
+
+    private fun ExifInterface.text(tag: String) = getAttribute(tag)?.trim()?.ifEmpty { null }
+
+    private fun openFile(
+        key: MediaKey,
+        kind: MediaKind,
+        locations: Boolean,
+    ): AssetFileDescriptor {
+        val uri = uriOf(key, kind)
         return try {
             openOriginal(if (locations) MediaStore.setRequireOriginal(uri) else uri)
         } catch (e: SecurityException) {
@@ -163,17 +230,52 @@ public class MediaStoreIndex(
         } ?: throw FileNotFoundException()
     }
 
-    private fun openOriginal(uri: Uri): InputStream? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return resolver.openInputStream(uri)
+    private fun openOriginal(uri: Uri): AssetFileDescriptor? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return resolver.openAssetFileDescriptor(uri, "r")
         // From Android 12 on, apps that do not say they play HEVC may get videos converted.
         val unconverted = Bundle().apply { putBoolean(MediaStore.EXTRA_ACCEPT_ORIGINAL_MEDIA_FORMAT, true) }
-        return resolver.openTypedAssetFileDescriptor(uri, "*/*", unconverted)?.createInputStream()
+        return resolver.openTypedAssetFileDescriptor(uri, "*/*", unconverted)
     }
 
-    private companion object {
-        const val MILLIS = 1000
-        val generations = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    private fun Cursor.longOrNull(column: Int) = if (isNull(column)) null else getLong(column)
 
-        fun kind(mediaType: Int) = if (mediaType == FileColumns.MEDIA_TYPE_VIDEO) MediaKind.VIDEO else MediaKind.PHOTO
+    private fun Cursor.sizeOrNull(column: Int) = getInt(column).takeIf { it > 0 }
+
+    public companion object {
+        private val generations = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+
+        private fun kind(mediaType: Int) =
+            if (mediaType == FileColumns.MEDIA_TYPE_VIDEO) MediaKind.VIDEO else MediaKind.PHOTO
+
+        /** Where other parts of Android find the item, such as a player or an app it is shared with. */
+        public fun uriOf(
+            key: MediaKey,
+            kind: MediaKind,
+        ): Uri {
+            val collection =
+                when (kind) {
+                    MediaKind.PHOTO -> MediaStore.Images.Media.getContentUri(key.volume)
+                    MediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(key.volume)
+                }
+            return ContentUris.withAppendedId(collection, key.id)
+        }
     }
 }
+
+/** Emits whenever something in the media store may have changed, at once and then in steps while much does. */
+public fun mediaChanges(context: Context): Flow<Unit> =
+    callbackFlow {
+        val observer =
+            object : ContentObserver(null) {
+                override fun onChange(selfChange: Boolean) {
+                    trySend(Unit)
+                }
+            }
+        context.contentResolver.registerContentObserver(MediaStore.AUTHORITY_URI, true, observer)
+        awaitClose { context.contentResolver.unregisterContentObserver(observer) }
+    }.conflate().transform {
+        emit(Unit)
+        delay(BETWEEN_CHANGES)
+    }
+
+private val BETWEEN_CHANGES = 500.milliseconds
