@@ -94,14 +94,17 @@ private fun memoryOf(
 
 /**
  * What the library shows of [scope] and of the parameters `?2` to `?3`, without what has no capture time: when that
- * arrived says nothing about the day it was taken.
+ * arrived says nothing about the day it was taken. A stack is there on the day of the photo it is shown as.
  */
-internal fun memoryAssets(scope: Scope): String =
-    """
-    SELECT $TIMELINE_COLUMNS FROM assets a
-    WHERE a.taken_at BETWEEN ?2 AND ?3 AND a.capture_source IS NOT NULL AND ${shownIn(TimelineView.LIBRARY, scope)}
-    ORDER BY a.taken_at DESC, a.id DESC
-    """
+internal fun memoryAssets(scope: Scope): String {
+    val nearby = "SELECT stack_id FROM assets WHERE taken_at BETWEEN ?2 AND ?3 AND stack_id IS NOT NULL"
+    val shows = shownIn(TimelineView.LIBRARY, scope)
+    return """
+        ${selectStacked(timelineColumns(STACKED_PHOTOS), shows, stacks = "a.stack_id IN ($nearby)")}
+            AND a.taken_at BETWEEN ?2 AND ?3 AND a.capture_source IS NOT NULL
+        ORDER BY a.taken_at DESC, a.id DESC
+        """
+}
 
 internal val MEMORY_FILES: String = phoneTimeline("f.taken_at BETWEEN ?1 AND ?2")
 

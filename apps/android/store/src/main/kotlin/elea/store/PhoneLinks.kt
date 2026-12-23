@@ -85,7 +85,7 @@ private const val MOUNTED = "f.volume IN (SELECT name FROM phone_volumes WHERE m
 private const val SAME_SIZE = "EXISTS (SELECT 1 FROM resources r WHERE r.size = f.size)"
 
 /**
- * The files that are entries of their own, with [TIMELINE_COLUMNS]. A RAW or clip belongs to the photo it was taken
+ * The files that are entries of their own, with [timelineColumns]. A RAW or clip belongs to the photo it was taken
  * with, as on the server. Of a file that is there twice one is shown. One that may be the server's waits until its
  * content is read, which takes a moment, rather than be shown twice for that long. With a [condition] only those of
  * them that meet it. SQLite would rather look for the volume, which nearly all files have in common.
@@ -99,7 +99,7 @@ internal fun phoneTimeline(condition: String = "TRUE"): String =
             + (f.is_video = 0 AND (f.companion = 1 OR EXISTS (
                 SELECT 1 FROM phone_files c WHERE c.stem = f.stem AND c.folder = f.folder AND c.volume = f.volume
                     AND c.companion = 1 AND c.is_video = 0))) * ${Timeline.RAW},
-        ifnull(f.duration_ms, -1), CAST(f.modified || ' ' || f.size AS BLOB), -1
+        ifnull(f.duration_ms, -1), CAST(f.modified || ' ' || f.size AS BLOB), -1, 1
     FROM phone_files f INDEXED BY phone_files_by_time
     WHERE $condition AND f.asset_key IS NULL AND $MOUNTED
         AND NOT (f.hashed_at IS NULL AND $SAME_SIZE)

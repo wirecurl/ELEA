@@ -8,7 +8,7 @@ import java.time.ZoneOffset
 
 /** What a timeline shows of the libraries the user sees. */
 public sealed class TimelineView(
-    /** Whether a photo that is in both libraries is shown once. */
+    /** Whether what belongs together is shown once: a photo that is in both libraries, the photos of a stack. */
     internal val once: Boolean,
 ) {
     /** The condition for an asset, by its [alias] in SQL. */
@@ -81,6 +81,8 @@ public class Timeline(
     /** One after the other, each up to its place in [thumbhashEnds]; for a file of the phone what tells its edits apart. */
     private val thumbhashes: ByteArray,
     private val thumbhashEnds: IntArray,
+    /** How many photos each stands for, as a stack does. */
+    private val photos: IntArray,
     public val months: List<Month>,
     public val oldestFirst: Boolean = false,
     /** The place of each among the results of a search. */
@@ -130,6 +132,9 @@ public class Timeline(
 
     /** Whether one of its files is a camera's RAW. */
     public fun isRaw(index: Int): Boolean = flags[index].toInt() and RAW != 0
+
+    /** How many photos it stands for: more than one if it is a stack. */
+    public fun photos(index: Int): Int = photos[index]
 
     /** Null unless it is in the trash. */
     public fun expiry(index: Int): Expiry? = expiries?.get(index)
@@ -193,30 +198,41 @@ internal fun within(scope: Scope): String =
         Scope.SHARED -> "AND a.library_id = ?1"
     }
 
-/** The condition for what [view] shows of [scope]; `?1` is the shared library, null without one, `?2` an album. */
+/**
+ * The condition for what [view] shows of [scope], and only of one place if it is [inPlace], before any stack is shown as
+ * one. `?1` is the shared library, null without one, `?2` an album and `?3` the place.
+ */
 internal fun shownIn(
     view: TimelineView,
     scope: Scope,
-): String = "${view.shown("a")} ${if (scope == Scope.ALL && view.once) once(view) else within(scope)}"
+    inPlace: Boolean = false,
+): String {
+    fun shown(alias: String) = view.shown(alias) + if (inPlace) " AND $alias.place_id = ?3" else ""
+    if (scope != Scope.ALL || !view.once) return "${shown("a")} ${within(scope)}"
+    // Shown once: a personal asset steps back while the same is shown of the shared library.
+    return """
+        ${shown("a")} AND (?1 IS NULL OR a.library_id = ?1 OR NOT EXISTS (
+            SELECT 1 FROM resources p JOIN resources r ON r.sha256 = p.sha256 JOIN assets s ON s.key = r.asset_key
+            WHERE p.id = a.primary_resource_id AND s.library_id = ?1 AND ${shown("s")}))
+        """
+}
 
-/** Shown once: a personal asset steps back while [view] shows its file from the shared library. */
-private fun once(view: TimelineView) =
-    """
-    AND (?1 IS NULL OR a.library_id = ?1 OR NOT EXISTS (
-        SELECT 1 FROM resources p JOIN resources r ON r.sha256 = p.sha256 JOIN assets s ON s.key = r.asset_key
-        WHERE p.id = a.primary_resource_id AND s.library_id = ?1 AND ${view.shown("s")}))
-    """
-
-/** What [TimelineRows] reads of an asset `a`; `?1` is the shared library. */
-internal const val TIMELINE_COLUMNS =
+/** What [TimelineRows] reads of an asset `a` that stands for so many [photos]; `?1` is the shared library. */
+internal fun timelineColumns(photos: String = "1"): String =
     """
     a.key, a.taken_at, a.width, a.height,
     a.is_video * ${Timeline.VIDEO} + a.favourite * ${Timeline.FAVOURITE}
         + (a.library_id IS ?1) * ${Timeline.SHARED} + a.archived * ${Timeline.ARCHIVED}
         + (a.contributor_id IS NOT ($OWNER)) * ${Timeline.FOREIGN} + a.live * ${Timeline.LIVE}
         + a.raw * ${Timeline.RAW},
-    ifnull(a.duration_ms, -1), a.thumbhash, ifnull(a.place_id, -1)
+    ifnull(a.duration_ms, -1), a.thumbhash, ifnull(a.place_id, -1), $photos
     """
+
+/** How many columns [timelineColumns] has. */
+internal const val TIMELINE_COLUMNS = 9
+
+/** How many photos the row of [selectStacked] stands for. */
+internal const val STACKED_PHOTOS = "ifnull(m.photos, 1)"
 
 /** What tells the [Expiry] of an asset `a`: when it was trashed, on this phone too, and by whom else. */
 private const val TRASHED_COLUMNS =
@@ -240,12 +256,17 @@ internal fun readTimeline(
 ): Timeline {
     val album = view as? TimelineView.Album
     val order = if (album == null) "DESC" else "ASC"
+    val shows = shownIn(view, scope, inPlace = place != null)
     val isTrash = view == TimelineView.TRASH
+    val selected =
+        if (view.once) {
+            selectStacked(timelineColumns(STACKED_PHOTOS), shows)
+        } else {
+            "SELECT ${timelineColumns()} ${if (isTrash) ", $TRASHED_COLUMNS" else ""} FROM assets a WHERE $shows"
+        }
     val sql =
         """
-        SELECT $TIMELINE_COLUMNS ${if (isTrash) ", $TRASHED_COLUMNS" else ""} FROM assets a
-        WHERE (?3 IS NULL OR a.place_id = ?3) AND (?4 IS NULL OR a.id IN (SELECT value FROM json_each(?4)))
-            AND ${shownIn(view, scope)}
+        $selected AND (?4 IS NULL OR a.id IN (SELECT value FROM json_each(?4)))
         ORDER BY a.taken_at $order, a.id $order
         """
     val withPhone = view == TimelineView.LIBRARY && scope != Scope.SHARED && place == null && among == null
@@ -290,14 +311,14 @@ private fun expiryOf(
     row: SQLiteStatement,
     kept: Long?,
 ): Expiry {
-    val told = row.longOrNull(8)
-    val queued = row.longOrNull(9)
+    val told = row.longOrNull(TIMELINE_COLUMNS)
+    val queued = row.longOrNull(TIMELINE_COLUMNS + 1)
     // Put there on this phone, perhaps after someone else did and it was restored.
     val isQueued = queued != null && (told == null || queued > told)
     val since = if (isQueued) queued else told
     return Expiry(
         at = if (since != null && kept != null) since + kept else null,
-        by = if (isQueued) null else row.textOrNull(10),
+        by = if (isQueued) null else row.textOrNull(TIMELINE_COLUMNS + 2),
     )
 }
 
@@ -312,6 +333,7 @@ internal class TimelineRows(
     private val durations = IntArray(capacity)
     private var thumbhashes = ByteArray(capacity * 25)
     private val thumbhashEnds = IntArray(capacity)
+    private val photos = IntArray(capacity)
     private var size = 0
 
     private class Gathered(
@@ -323,7 +345,7 @@ internal class TimelineRows(
     private val months = ArrayList<Gathered>()
     private var lastMonth = LongRange.EMPTY
 
-    /** Adds what [first] and [second] bring, both the newest first and with [TIMELINE_COLUMNS], in one order. */
+    /** Adds what [first] and [second] bring, both the newest first and with [timelineColumns], in one order. */
     fun addByTime(
         first: SQLiteStatement,
         second: SQLiteStatement,
@@ -341,7 +363,7 @@ internal class TimelineRows(
         }
     }
 
-    /** Adds a row that begins with [TIMELINE_COLUMNS]. */
+    /** Adds a row that begins with [timelineColumns]. */
     fun add(row: SQLiteStatement) {
         val width = row.longOrNull(2) ?: 0
         val height = row.longOrNull(3) ?: 0
@@ -353,6 +375,7 @@ internal class TimelineRows(
             durationMs = row.getLong(5).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             thumbhash = if (row.isNull(6)) null else row.getBlob(6),
             place = row.getLong(7),
+            photos = row.getLong(8).toInt(),
         )
     }
 
@@ -364,6 +387,7 @@ internal class TimelineRows(
         durationMs: Int,
         thumbhash: ByteArray?,
         place: Long,
+        photos: Int,
     ) {
         if (takenAt !in lastMonth) {
             val month = YearMonth.from(Instant.ofEpochMilli(takenAt).atOffset(ZoneOffset.UTC))
@@ -376,6 +400,7 @@ internal class TimelineRows(
         ratios[size] = ratio
         this.flags[size] = flags.toByte()
         durations[size] = durationMs
+        this.photos[size] = photos
         val start = if (size == 0) 0 else thumbhashEnds[size - 1]
         val end = start + (thumbhash?.size ?: 0)
         if (end > thumbhashes.size) thumbhashes = thumbhashes.copyOf(maxOf(end, thumbhashes.size * 2))
@@ -416,6 +441,7 @@ internal class TimelineRows(
         durations.copyOf(size),
         thumbhashes.copyOf(if (size == 0) 0 else thumbhashEnds[size - 1]),
         thumbhashEnds.copyOf(size),
+        photos.copyOf(size),
         months,
         oldestFirst,
         ranks,

@@ -521,7 +521,7 @@ class SendingTest {
 
     @Test
     fun `sends each change as the command the server knows`() {
-        assets = listOf(asset(1), asset(2, caption = "Old"))
+        assets = listOf(asset(1), asset(2, caption = "Old", stack = 90))
         test { library ->
             library.refresh()
             val keys = library.all().copyOf(1)
@@ -542,6 +542,7 @@ class SendingTest {
                 """{"type":"restore",$many}""",
                 """{"type":"setDisplay","display":"raw",$many}""",
                 """{"type":"setDisplay","display":"processed",$many}""",
+                """{"type":"setStackKey",$one}""",
                 """{"type":"setCaption","caption":"The \"sea\"",$one}""",
                 """{"type":"setCaption","caption":null,$one}""",
             ),

@@ -27,6 +27,16 @@ internal enum class Field(
     /** Whether a RAW pair shows its RAW. */
     DISPLAY("display", "coalesce(${queued("display")}, assets.display = 'raw')"),
 
+    /** Whether it is the key photo of its stack. */
+    STACK_KEY(
+        "stack_key",
+        """
+        (assets.id IS coalesce(
+            (SELECT asset_id FROM ($PICKED_KEYS) WHERE stack_id = assets.stack_id),
+            (SELECT key_asset_id FROM stacks WHERE stacks.id = assets.stack_id)))
+        """,
+    ),
+
     /** Whether it has a caption, which is the change's name. */
     CAPTION("caption"),
 
@@ -64,6 +74,9 @@ public enum class Change(
     /** Shows the RAW of pairs, or the processed photo next to it. */
     SHOW_RAW(Field.DISPLAY, true),
     SHOW_PROCESSED(Field.DISPLAY, false),
+
+    /** Has each stand for its stack. */
+    MAKE_KEY_PHOTO(Field.STACK_KEY, true),
 }
 
 /** What a user does to the one of their albums with the id [album]. Names have 1 to 100 characters. */
@@ -155,7 +168,7 @@ internal class QueuedChange(
             if (field == Field.DISPLAY) put("display", if (value) "raw" else "processed")
             album?.let { put("albumId", it) }
             if (field == Field.CAPTION) put("caption", name) else name?.let { put("name", it) }
-            if (field == Field.CAPTION) {
+            if (field.takesOne) {
                 put("assetId", assetIds.single())
             } else if (assetIds.isNotEmpty()) {
                 putJsonArray("assetIds") { assetIds.forEach { add(it) } }
@@ -172,6 +185,7 @@ internal class QueuedChange(
                 Field.ALBUM_NAME -> "renameAlbum"
                 Field.ALBUM_ENTRY -> if (value) "addToAlbum" else "removeFromAlbum"
                 Field.DISPLAY -> "setDisplay"
+                Field.STACK_KEY -> "setStackKey"
                 Field.CAPTION -> "setCaption"
                 Field.SHARED -> error("a move is not a command")
             }
@@ -179,6 +193,9 @@ internal class QueuedChange(
 
 /** The most assets the server takes in one command. */
 private const val MAX_COMMAND_ASSETS = 1000
+
+/** Whether its command is for one asset only. */
+private val Field.takesOne: Boolean get() = this == Field.STACK_KEY || this == Field.CAPTION
 
 /** The changes on their way to the server, in the order they were made. */
 internal class Changes(
@@ -213,7 +230,9 @@ internal class Changes(
                         if (find.bind(key, change.value).step()) find.getText(0) else null
                     }
                 }
-            ids.chunked(MAX_COMMAND_ASSETS).forEach { insert(connection, change.field, change.value, assetIds = it) }
+            ids.chunked(if (change.field.takesOne) 1 else MAX_COMMAND_ASSETS).forEach {
+                insert(connection, change.field, change.value, assetIds = it)
+            }
             apply(connection, ids)
             ids.isNotEmpty()
         }

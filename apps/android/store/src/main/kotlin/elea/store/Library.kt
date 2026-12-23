@@ -147,6 +147,28 @@ public class Library private constructor(
         query: SearchQuery,
     ): Flow<Found> = following { readFound(it, ids, query) }
 
+    /**
+     * The stack of the asset with this [key] as [view] shows it of [scope] and the [place], and again whenever it may
+     * have changed; null when it is in none.
+     */
+    public fun stack(
+        key: Long,
+        view: TimelineView,
+        scope: Scope = Scope.ALL,
+        place: Long? = null,
+    ): Flow<Stack?> =
+        revision
+            .map { database.look { connection -> readStack(connection, key, view, scope, place) } }
+            .flowOn(Dispatchers.IO)
+
+    /** What [view] shows of the assets with these [keys], each together with all of its stack. */
+    public suspend fun withStacks(
+        keys: LongArray,
+        view: TimelineView,
+        scope: Scope = Scope.ALL,
+        place: Long? = null,
+    ): Timeline = withContext(Dispatchers.IO) { database.look { readWithStacks(it, keys, view, scope, place) } }
+
     /** What [read] finds, and again whenever that may have changed. */
     private fun <T> following(read: (SQLiteConnection) -> T): Flow<T> =
         revision

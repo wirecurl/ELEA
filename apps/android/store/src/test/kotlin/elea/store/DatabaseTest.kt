@@ -210,14 +210,15 @@ class DatabaseTest {
     }
 
     @Test
-    fun `a store from before RAW files were marked keeps what waits, and needs no other sync for them`() {
+    fun `a store from before stacks showed once keeps what waits, and needs no other sync for them`() {
         val raw = "INSERT INTO resources (id, asset_key, role, sha256, size, camera_raw) VALUES (?, ?, ?, ?, 10, 1)"
         Database(file, MIGRATIONS.take(6)).use { old ->
             old.write { store ->
                 (1..4).forEach { store.insertAsset(it, PERSONAL) }
                 store.run(raw, "r1", 1, "alternatePhoto", "%064x".format(1).hexToByteArray())
                 store.run(raw, "r2", 2, "adjustmentBasePhoto", "%064x".format(2).hexToByteArray())
-                store.execSQL("UPDATE assets SET caption = 'Sea', trashed_at = 5 WHERE key <= 3")
+                store.execSQL("UPDATE assets SET stack_id = 's', caption = 'Sea', trashed_at = 5 WHERE key <= 3")
+                store.execSQL("INSERT INTO stacks VALUES ('s', '$PERSONAL', 'burst', '${id(2)}', 0)")
                 store.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1, generation = 4")
                 store
                     .execSQL("INSERT INTO changes (command_id, field, value, made_at) VALUES ('c1', 'favourite', 1, 9)")
@@ -230,9 +231,10 @@ class DatabaseTest {
 
         Database(file).use { database ->
             val timeline = database.scan { readTimeline(it, TimelineView.LIBRARY) }
-            assertEquals(listOf(4L, 2L, 1L), (0..2).map(timeline::key))
-            assertEquals(listOf(false, false, true), (0..2).map(timeline::isRaw))
-            assertEquals(listOf(false, false, true), (0..2).map(timeline::isFavourite))
+            assertEquals(listOf(4L to 1, 2L to 2), (0..1).map { timeline.key(it) to timeline.photos(it) })
+            val stack = checkNotNull(database.look { readStack(it, 1, TimelineView.LIBRARY, Scope.ALL, place = null) })
+            assertEquals(listOf(true, false), (0..1).map(stack.photos::isRaw))
+            assertEquals(listOf(true, false), (0..1).map(stack.photos::isFavourite))
             assertEquals("Sea", database.look { readAsset(it, 1) }?.caption)
 
             val mirror = Mirror(database)

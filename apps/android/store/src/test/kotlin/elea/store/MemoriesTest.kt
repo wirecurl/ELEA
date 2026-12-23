@@ -280,7 +280,13 @@ class MemoriesTest {
     fun `reads only the day from the indexes of the timeline`() {
         for (scope in Scope.entries) {
             val assets = plan(memoryAssets(scope), " a ")
-            assertEquals(listOf("SEARCH a USING INDEX assets_by_time (taken_at>? AND taken_at<?)"), assets)
+            assertEquals(
+                listOf(
+                    "SEARCH a USING INDEX assets_by_stack (stack_id=?)",
+                    "SEARCH a USING INDEX assets_by_time (taken_at>? AND taken_at<?)",
+                ),
+                assets,
+            )
         }
         val files = plan(MEMORY_FILES, " f ")
         assertEquals(listOf("SEARCH f USING INDEX phone_files_by_time (taken_at>? AND taken_at<?)"), files)

@@ -95,7 +95,8 @@ internal fun resource(
 internal fun stack(
     number: Int,
     keyAsset: Int,
-) = """{"id":"${id(number)}","libraryId":"$PERSONAL","kind":"burst","keyAssetId":"${id(keyAsset)}"}"""
+    library: String = PERSONAL,
+) = """{"id":"${id(number)}","libraryId":"$library","kind":"burst","keyAssetId":"${id(keyAsset)}"}"""
 
 internal fun album(
     number: Int,

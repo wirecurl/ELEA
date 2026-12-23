@@ -11,6 +11,8 @@ internal fun timelineOf(
     vararg photos: Pair<Long, LocalDate>,
     ratio: Float = 1f,
     flags: Map<Long, Int> = emptyMap(),
+    /** How many photos those stand for that are not on their own. */
+    stacks: Map<Long, Int> = emptyMap(),
     oldestFirst: Boolean = false,
     /** The places among the results of a search, which have no months. */
     ranks: IntArray? = null,
@@ -27,6 +29,7 @@ internal fun timelineOf(
         durations = IntArray(photos.size) { -1 },
         thumbhashes = ByteArray(0),
         thumbhashEnds = IntArray(photos.size),
+        photos = IntArray(photos.size) { stacks[photos[it].first] ?: 1 },
         months = if (ranks == null) months else emptyList(),
         oldestFirst = oldestFirst,
         ranks = ranks,

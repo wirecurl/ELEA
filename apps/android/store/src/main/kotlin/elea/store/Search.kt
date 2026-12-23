@@ -96,7 +96,13 @@ public class Found(
 /** The [ids] for SQLite's `json_each`. */
 internal fun jsonOf(ids: List<String>): String = JsonArray(ids.map(::JsonPrimitive)).toString()
 
-/** The assets with these [ids] in this order, without those a change has since taken out of the results of [query]. */
+/** The [keys] for SQLite's `json_each`. */
+internal fun jsonOf(keys: Collection<Long>): String = JsonArray(keys.map(::JsonPrimitive)).toString()
+
+/**
+ * The assets with these [ids] in this order, without those a change has since taken out of the results of [query]. Each
+ * is the photo of its stack that matches best, which the server has chosen.
+ */
 internal fun readFound(
     connection: SQLiteConnection,
     ids: List<String>,
@@ -109,17 +115,26 @@ internal fun readFound(
     var unknown = 0
     val sql =
         """
-        SELECT $TIMELINE_COLUMNS, a.key IS NULL, $shown, j.key
-        FROM json_each(?2) j LEFT JOIN assets a ON a.id = j.value ORDER BY j.key
+        WITH stacked AS MATERIALIZED (
+            SELECT a.stack_id, a.library_id, count(*) AS photos FROM assets a
+            WHERE a.stack_id IN (SELECT f.stack_id FROM json_each(?2) i JOIN assets f ON f.id = i.value)
+                AND ${shownIn(query.view, query.scope, inPlace = query.place != null)}
+            GROUP BY a.stack_id, a.library_id
+        )
+        SELECT ${timelineColumns(STACKED_PHOTOS)}, a.key IS NULL, $shown, j.key
+        FROM json_each(?2) j LEFT JOIN assets a ON a.id = j.value
+            LEFT JOIN stacked m ON m.stack_id = a.stack_id AND m.library_id = a.library_id
+        ORDER BY j.key
         """
     connection.prepare(sql).use { row ->
         row.bind(sharedLibrary(connection), jsonOf(ids))
+        query.place?.let { row.bindLong(3, it) }
         while (row.step()) {
-            if (row.getLong(8) == 1L) {
+            if (row.getLong(TIMELINE_COLUMNS) == 1L) {
                 unknown += 1
-            } else if (row.getLong(9) == 1L) {
+            } else if (row.getLong(TIMELINE_COLUMNS + 1) == 1L) {
                 rows.add(row)
-                ranks += row.getLong(10).toInt()
+                ranks += row.getLong(TIMELINE_COLUMNS + 2).toInt()
             }
         }
     }

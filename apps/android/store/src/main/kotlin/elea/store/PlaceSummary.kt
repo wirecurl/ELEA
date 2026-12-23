@@ -15,6 +15,12 @@ public class PlaceSummary(
     public val cover: Cover,
 )
 
+private const val PLACE_COLUMNS =
+    """
+    a.place_id, a.city, a.region, a.country_code, a.latitude, a.longitude, count(*), a.key, a.thumbhash,
+    max(a.taken_at)
+    """
+
 /** The places of what the library shows of [scope], the one with the most first. */
 internal fun readPlaces(
     connection: SQLiteConnection,
@@ -23,9 +29,7 @@ internal fun readPlaces(
     connection.query(
         // Beside max(), SQLite takes the other columns from the row that has it.
         """
-        SELECT a.place_id, a.city, a.region, a.country_code, a.latitude, a.longitude, count(*), a.key, a.thumbhash,
-            max(a.taken_at)
-        FROM assets a WHERE a.place_id IS NOT NULL AND ${shownIn(TimelineView.LIBRARY, scope)}
+        ${selectStacked(PLACE_COLUMNS, shownIn(TimelineView.LIBRARY, scope))} AND a.place_id IS NOT NULL
         GROUP BY a.place_id ORDER BY count(*) DESC, a.city, a.place_id
         """,
         sharedLibrary(connection),

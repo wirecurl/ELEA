@@ -187,6 +187,10 @@
         <item quantity="one">Das ist die einzige Kopie: Dein Server hat sie nicht. Android behält sie etwa 30 Tage im eigenen Papierkorb und löscht sie dann endgültig.</item>
         <item quantity="other">Das sind die einzigen Kopien: Dein Server hat sie nicht. Android behält sie etwa 30 Tage im eigenen Papierkorb und löscht sie dann endgültig.</item>
     </plurals>
+    <plurals name="tile_stack">
+        <item quantity="one">Stapel mit %1$s Foto</item>
+        <item quantity="other">Stapel mit %1$s Fotos</item>
+    </plurals>
     <plurals name="trash_days_left">
         <item quantity="one">Noch %1$s Tag</item>
         <item quantity="other">Noch %1$s Tage</item>

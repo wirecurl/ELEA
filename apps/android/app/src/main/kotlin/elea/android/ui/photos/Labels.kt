@@ -176,6 +176,7 @@ internal class Labels(
             if (timeline.isShared(index)) resources.getString(R.string.tile_shared) else null,
             if (timeline.isOnlyOnPhone(index)) resources.getString(R.string.tile_only_on_phone) else null,
             raw.takeIf { timeline.isRaw(index) },
+            timeline.photos(index).takeIf { it > 1 }?.let { count(R.plurals.tile_stack, it) },
             *timeline
                 .expiry(index)
                 ?.let(::expiry)

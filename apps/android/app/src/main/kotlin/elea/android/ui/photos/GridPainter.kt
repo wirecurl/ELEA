@@ -65,6 +65,7 @@ internal class GridPainter(
     private val localShadow = icon(context, R.drawable.lucide_cloud_off, 16, Scrim)
     private val live = icon(context, R.drawable.lucide_circle_dot_dashed, 16, OnScrim)
     private val liveShadow = icon(context, R.drawable.lucide_circle_dot_dashed, 16, Scrim)
+    private val stack = icon(context, R.drawable.lucide_layers_2, 12, OnScrim)
     private val shared = icon(context, R.drawable.lucide_users, 16, OnScrim)
     private val sharedShadow = icon(context, R.drawable.lucide_users, 16, Scrim)
     private val check = icon(context, R.drawable.lucide_check, 16, colours.onPrimary)
@@ -186,7 +187,7 @@ internal class GridPainter(
         drawCircle(if (over) OnScrim else colours.onSurfaceVariant, radius - line / 2, centre, style = Stroke(line))
     }
 
-    /** Whether it is shared and has a RAW, from the right as far as there is room. */
+    /** How many photos it stands for, whether it is shared and has a RAW, from the right as far as there is room. */
     private fun DrawScope.topBadges(
         rect: Rect,
         timeline: Timeline,
@@ -206,6 +207,11 @@ internal class GridPainter(
             draw(right - width)
             right -= width + BETWEEN.toPx()
         }
+        val photos = timeline.photos(index)
+        if (photos > 1) {
+            val count = text(labels.number(photos), badge)
+            place(plateOf(count, stack).width) { plate(Offset(it, top), count, stack) }
+        }
         if (marksShared && timeline.isShared(index)) {
             place(shared.width.toFloat()) { mark(it, top + shared.height, shared, sharedShadow) }
         }
@@ -215,16 +221,31 @@ internal class GridPainter(
         }
     }
 
-    private fun DrawScope.plateOf(text: TextLayoutResult) =
-        Size(text.size.width + 8.dp.toPx(), text.size.height + 2.dp.toPx())
+    private fun DrawScope.plateOf(
+        text: TextLayoutResult,
+        icon: Bitmap? = null,
+    ) = Size(
+        text.size.width + 8.dp.toPx() + (icon?.let { it.width + 2.dp.toPx() } ?: 0f),
+        text.size.height + 2.dp.toPx(),
+    )
 
-    /** A few characters on a dark plate. */
+    /** A few characters on a dark plate, behind their [icon] if they have one. */
     private fun DrawScope.plate(
         topLeft: Offset,
         text: TextLayoutResult,
+        icon: Bitmap? = null,
     ) {
-        drawRoundRect(Scrim, topLeft, plateOf(text), CornerRadius(4.dp.toPx()))
-        drawText(text, topLeft = topLeft + Offset(4.dp.toPx(), 1.dp.toPx()))
+        val size = plateOf(text, icon)
+        drawRoundRect(Scrim, topLeft, size, CornerRadius(4.dp.toPx()))
+        val left = topLeft.x + 4.dp.toPx()
+        if (icon != null) {
+            val top = topLeft.y + (size.height - icon.height) / 2
+            drawContext.canvas.nativeCanvas.drawBitmap(icon, left, top, null)
+        }
+        drawText(
+            text,
+            topLeft = Offset(topLeft.x + size.width - 4.dp.toPx() - text.size.width, topLeft.y + 1.dp.toPx()),
+        )
     }
 
     /** What the trash says of a photo, one line for each of [lines], in place of what is at its foot elsewhere. */

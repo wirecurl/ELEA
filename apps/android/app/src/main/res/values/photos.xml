@@ -187,6 +187,10 @@
         <item quantity="one">This is the only copy: your server doesn’t have it. Android keeps it in its own trash for about 30 days and then deletes it for good.</item>
         <item quantity="other">These are the only copies: your server doesn’t have them. Android keeps them in its own trash for about 30 days and then deletes them for good.</item>
     </plurals>
+    <plurals name="tile_stack">
+        <item quantity="one">stack of %1$s photo</item>
+        <item quantity="other">stack of %1$s photos</item>
+    </plurals>
     <plurals name="trash_days_left">
         <item quantity="one">%1$s day left</item>
         <item quantity="other">%1$s days left</item>
