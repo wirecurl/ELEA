@@ -4,6 +4,8 @@ import { type KeyboardEvent, type RefObject, useCallback, useEffect, useLayoutEf
 import type { RevealRequest } from '@/components/timeline/reveal'
 import { type Direction, type GridAsset, type Layout, neighbour } from '@/lib/timeline/layout'
 
+import { focusTile } from './focus-tile'
+
 const ARROWS: Partial<Record<string, Direction>> = {
   ArrowLeft: 'left',
   ArrowRight: 'right',
@@ -36,7 +38,7 @@ export function useGridKeys({
     const id = pendingFocus.current
     const tile = id && container.current?.querySelector(`[data-asset-id="${CSS.escape(id)}"]`)
     if (tile instanceof HTMLElement) {
-      tile.focus({ preventScroll: true })
+      focusTile(tile)
       pendingFocus.current = undefined
     }
   }, [container])

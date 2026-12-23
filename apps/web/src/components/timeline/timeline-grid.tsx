@@ -17,6 +17,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import { useHeaderSlots } from '@/components/header-slots'
+import { focusTile } from '@/components/grid/focus-tile'
 import { TileContextMenu } from '@/components/grid/tile-context-menu'
 import { useTileDrag } from '@/components/grid/use-tile-drag'
 import { usePersonPhotos } from '@/components/people/use-person-photos'
@@ -388,7 +389,7 @@ export function TimelineGrid({
     if (index === undefined) return
     const tile = containerRef.current?.querySelector(`a[data-index="${index}"], [data-index="${index}"] a`)
     if (tile instanceof HTMLElement) {
-      tile.focus({ preventScroll: true })
+      focusTile(tile)
       pendingFocus.current = undefined
     }
   }
