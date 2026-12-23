@@ -466,7 +466,7 @@ public class Phone internal constructor(
         locations: Boolean,
     ): Long? =
         try {
-            index.takenAt(item.key, item.kind, locations) ?: item.withoutTags
+            index.facts(item.key, item.kind, locations).takenAt ?: item.withoutTags
         } catch (_: IOException) {
             null
         }

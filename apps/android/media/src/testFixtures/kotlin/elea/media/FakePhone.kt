@@ -21,7 +21,7 @@ public class FakePhone(
     )
 
     private val files = mutableMapOf<MediaKey, Stored>()
-    private val times = mutableMapOf<MediaKey, Long>()
+    private val facts = mutableMapOf<MediaKey, MediaFacts>()
     private var nextId = 1L
     public var generation: Long = 1L
     public var version: String = "1"
@@ -42,6 +42,7 @@ public class FakePhone(
         addedSeconds: Long = clock.millis / 1000,
         taken: Long? = null,
         mimeType: String? = null,
+        clip: Clip? = null,
     ): MediaKey {
         val key = MediaKey(volume, nextId++)
         val item =
@@ -60,7 +61,7 @@ public class FakePhone(
                 height = 3000,
             )
         files[key] = Stored(item, bytes)
-        taken?.let { times[key] = it }
+        facts[key] = MediaFacts(taken, clip)
         return key
     }
 
@@ -71,7 +72,9 @@ public class FakePhone(
         modifiedSeconds: Long? = null,
         folder: String? = null,
         name: String? = null,
+        clip: Clip? = null,
     ) {
+        if (bytes != null) facts[key] = facts.getValue(key).copy(clip = clip)
         val old = files.getValue(key)
         val item = old.item
         files[key] =
@@ -97,13 +100,13 @@ public class FakePhone(
         val kept = files.values.toList().reversed()
         files.clear()
         nextId = 1
-        val moved = mutableMapOf<MediaKey, Long>()
+        val moved = mutableMapOf<MediaKey, MediaFacts>()
         for (stored in kept) {
             val key = MediaKey(stored.item.key.volume, nextId++)
             files[key] = Stored(stored.item.copy(key = key, generation = ++generation), stored.bytes)
-            times.remove(stored.item.key)?.let { moved[key] = it }
+            facts.remove(stored.item.key)?.let { moved[key] = it }
         }
-        times.putAll(moved)
+        facts.putAll(moved)
         version += "1"
     }
 
@@ -151,13 +154,13 @@ public class FakePhone(
         return (if (locations) text else blanked(text)).inputStream()
     }
 
-    override fun takenAt(
+    override fun facts(
         key: MediaKey,
         kind: MediaKind,
         locations: Boolean,
-    ): Long? {
+    ): MediaFacts {
         open(key, kind, locations)
-        return times[key]
+        return facts.getValue(key)
     }
 
     public companion object {

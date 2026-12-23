@@ -171,24 +171,25 @@ public class MediaStoreIndex(
         locations: Boolean,
     ): InputStream = openFile(key, kind, locations).createInputStream()
 
-    override fun takenAt(
+    override fun facts(
         key: MediaKey,
         kind: MediaKind,
         locations: Boolean,
-    ): Long? =
+    ): MediaFacts =
         openFile(key, kind, locations).use { file ->
             when (kind) {
                 MediaKind.PHOTO -> {
                     val exif = ExifInterface(file.fileDescriptor)
-                    takenAt(
-                        PhotoTags(exif::getAttribute, exif.getAttributeBytes(ExifInterface.TAG_XMP)?.decodeToString()),
+                    val xmp = exif.getAttributeBytes(ExifInterface.TAG_XMP)?.decodeToString()
+                    MediaFacts(
+                        takenAt(PhotoTags(exif::getAttribute, xmp)),
+                        FileInputStream(file.fileDescriptor).channel.use { findClip(it, xmp) },
                     )
                 }
 
                 MediaKind.VIDEO -> {
-                    FileInputStream(file.fileDescriptor).channel.use(::readVideoTags)?.let {
-                        takenAt(it, ZoneId.systemDefault())
-                    }
+                    val tags = FileInputStream(file.fileDescriptor).channel.use(::readVideoTags)
+                    MediaFacts(tags?.let { takenAt(it, ZoneId.systemDefault()) })
                 }
             }
         }

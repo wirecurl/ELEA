@@ -1,6 +1,5 @@
 package elea.media
 
-import java.io.EOFException
 import java.nio.ByteBuffer
 import java.nio.channels.SeekableByteChannel
 
@@ -94,67 +93,6 @@ private fun appleValues(meta: Boxes.Box): Map<String, String> {
     return names.withIndex().mapNotNull { (index, name) -> values[index + 1]?.let { name to it } }.toMap()
 }
 
-private const val LARGEST_LIST = 65_536
+internal const val LARGEST_LIST = 65_536
 
 private fun ByteBuffer.text(size: Int): String = ByteArray(size).also(::get).decodeToString()
-
-/** The boxes of [file] from [start] to [end]. */
-private class Boxes(
-    private val file: SeekableByteChannel,
-    private val start: Long,
-    private val end: Long,
-) {
-    inner class Box(
-        val type: String,
-        /** The type read as a number, which is how a value names its key. */
-        val number: Int,
-        val start: Long,
-        val end: Long,
-    ) {
-        /** The boxes inside. */
-        fun boxes(): Sequence<Box> = Boxes(file, start, end).all()
-
-        /** The boxes inside of a `meta`, before which MP4, unlike QuickTime, has a version. */
-        fun metaBoxes(): Sequence<Box> {
-            val versioned = end - start >= 4 && read(start, 4).getInt() == 0
-            return Boxes(file, if (versioned) start + 4 else start, end).all()
-        }
-
-        fun isBlank(): Boolean = head(LARGEST_LIST).array().none { it.toInt() != 0 }
-
-        fun head(most: Int): ByteBuffer = read(start, minOf(end - start, most.toLong()).toInt())
-    }
-
-    fun find(type: String): Box? = all().firstOrNull { it.type == type }
-
-    fun all(): Sequence<Box> =
-        sequence {
-            var at = start
-            while (at + 8 <= end) {
-                val head = read(at, 8)
-                val short = head.getInt().toLong() and 0xffffffffL
-                val number = head.getInt(4)
-                val type = String(head.array(), 4, 4, Charsets.ISO_8859_1)
-                val (header, size) =
-                    when (short) {
-                        0L -> 8 to end - at
-                        1L -> if (at + 16 <= end) 16 to read(at + 8, 8).getLong() else return@sequence
-                        else -> 8 to short
-                    }
-                if (size < header || size > end - at) return@sequence
-                yield(Box(type, number, at + header, at + size))
-                at += size
-            }
-        }
-
-    private fun read(
-        at: Long,
-        size: Int,
-    ): ByteBuffer {
-        val bytes = ByteBuffer.allocate(size)
-        file.position(at)
-        while (bytes.hasRemaining()) if (file.read(bytes) < 0) throw EOFException()
-        bytes.flip()
-        return bytes
-    }
-}

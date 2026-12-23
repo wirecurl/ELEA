@@ -38,6 +38,14 @@ public data class MediaItem(
     val createdMillis: Long get() = takenMillis ?: (modifiedSeconds * 1000)
 }
 
+/** What only the file of an item says, read as the server reads it. */
+public data class MediaFacts(
+    /** The wall clock when it was taken, in milliseconds as if it were UTC; null when the file does not say. */
+    val takenAt: Long?,
+    /** The video inside a motion photo. */
+    val clip: Clip? = null,
+)
+
 /** What a photo says of the camera and of where it was taken. */
 public data class PhotoDetails(
     val make: String?,
@@ -110,13 +118,10 @@ public interface MediaIndex {
         locations: Boolean,
     ): InputStream
 
-    /**
-     * When the item was taken by what its file says, read as the server reads it: the wall clock there, in milliseconds
-     * as if it were UTC. Null when the file does not say; throws an [java.io.IOException] when it cannot be read.
-     */
-    public fun takenAt(
+    /** What the item's file itself says; throws an [java.io.IOException] when it cannot be read. */
+    public fun facts(
         key: MediaKey,
         kind: MediaKind,
         locations: Boolean,
-    ): Long?
+    ): MediaFacts
 }
