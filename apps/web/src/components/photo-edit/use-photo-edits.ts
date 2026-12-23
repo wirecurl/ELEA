@@ -1,5 +1,6 @@
 import { useUndoable } from '@/components/corrections/use-correction'
-import type { EditStep, PhotoEdit } from '@/lib/api/schema.gen'
+import type { Adjustments, EditStep, PhotoEdit } from '@/lib/api/schema.gen'
+import type { AppliedStyle } from '@/lib/edit-steps'
 import { formatCount } from '@/lib/format'
 import { sameEdit, UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
@@ -22,6 +23,20 @@ export function usePhotoEdits() {
         ids,
         (assetIds) => ({ type: 'turnPhotos', assetIds, quarterTurns }),
         m.edit_turned({ count: ids.length, shown: formatCount(ids.length) }),
+      ),
+    /** Lays a look or preset over photos, each over what it has. */
+    style: (ids: readonly string[], { settings, strength, name }: AppliedStyle) =>
+      correct(
+        ids,
+        (assetIds) => ({ type: 'adjustPhotos', assetIds, adjustments: settings, strength, mode: 'style', name }),
+        m.style_applied({ count: ids.length, shown: formatCount(ids.length) }),
+      ),
+    /** Gives photos the light and colour of another. */
+    paste: (ids: readonly string[], adjustments: Adjustments) =>
+      correct(
+        ids,
+        (assetIds) => ({ type: 'adjustPhotos', assetIds, adjustments, strength: 100, mode: 'replace' }),
+        m.style_applied({ count: ids.length, shown: formatCount(ids.length) }),
       ),
     reset: (assetId: string) =>
       correct([assetId], (assetIds) => ({ type: 'resetPhotoEdit', assetIds }), m.edit_reset_done()),

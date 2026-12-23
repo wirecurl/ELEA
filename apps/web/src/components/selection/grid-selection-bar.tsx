@@ -10,8 +10,8 @@ import { DownloadAction } from './download-action'
 import { SelectionBar } from './selection-bar'
 
 /**
- * The selection bar of a grid, with the shortcuts F to favourite, E to edit one photo, R and Shift+R to turn, T for the
- * capture time, L for the location and Delete to trash, and a download of all.
+ * The selection bar of a grid, with the shortcuts F to favourite, E to edit one photo, R and Shift+R to turn, C and V to
+ * copy and paste light and colour, T for the capture time, L for the location and Delete to trash, and a download of all.
  */
 export function GridSelectionBar({
   assets,
@@ -32,6 +32,8 @@ export function GridSelectionBar({
     else if (event.key === 'e') actions.current?.edit()
     else if (event.key === 'r') actions.current?.turn(1)
     else if (event.key === 'R') actions.current?.turn(3)
+    else if (event.key === 'c') actions.current?.copyColour()
+    else if (event.key === 'v') actions.current?.pasteColour()
     else if (event.key === 'l') actions.current?.askLocation()
     else if (event.key === 'Delete') actions.current?.askTrash()
     else return

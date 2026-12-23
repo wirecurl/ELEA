@@ -6,27 +6,26 @@ import type { PhotoEdit } from '@/lib/api/schema.gen'
 import { SMALL_LUT_SIZE } from '@/lib/color/lut'
 import { requestLut } from '@/lib/color/luts'
 import { cutPicture, paint } from '@/lib/color/painter'
-import { draftOf, type Size } from '@/lib/photo-edit'
+import { draftOf } from '@/lib/photo-edit'
 
-/** The pixels of the longer side of a preview: sharp at the largest size it is shown in. */
-const SIDE = 224
+import type { PreviewSource } from './use-preview-source'
+
+/** The pixels of the longer side of a preview: sharp at the size of a tile. */
+const TILE_SIDE = 224
 /** How long a preview has to stay in sight to be drawn, so that a long list can be scrolled past. */
 const GLANCE_MS = 80
-
-/** What previews of a photo are drawn from: a small copy of its file, and the size of the file. */
-export interface PreviewSource {
-  picture: HTMLCanvasElement
-  size: Size
-}
 
 /** A small picture of the photo with an edit, drawn once it is in sight. */
 export function EditPreview({
   source,
   edit,
+  side = TILE_SIDE,
   className,
 }: {
   source: PreviewSource | undefined
   edit: PhotoEdit
+  /** The pixels of its longer side. */
+  side?: number
   className?: string
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -51,7 +50,7 @@ export function EditPreview({
     if (!seen || !source) return
     let current = true
     const settings: PhotoEdit = JSON.parse(key)
-    const picture = cutPicture(source.picture, draftOf(settings, source.size), source.size, SIDE)
+    const picture = cutPicture(source.picture, draftOf(settings, source.size), source.size, side)
     const draw = async () => {
       const { adjustments } = settings
       const plain = !adjustments || isNeutral(adjustments)
@@ -62,7 +61,7 @@ export function EditPreview({
     return () => {
       current = false
     }
-  }, [seen, source, key])
+  }, [seen, source, key, side])
 
   return <canvas ref={canvas} aria-hidden width={1} height={1} className={cn('bg-muted object-cover', className)} />
 }

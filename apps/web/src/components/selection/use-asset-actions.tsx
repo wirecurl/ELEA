@@ -8,13 +8,16 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { CaptureTimeDialog } from '@/components/corrections/capture-time-dialog'
 import { LocationDialog } from '@/components/corrections/location-dialog'
 import { PhotoEditor } from '@/components/photo-edit/photo-editor'
+import { StyleDialog } from '@/components/photo-edit/style-dialog'
 import { usePhotoEdits } from '@/components/photo-edit/use-photo-edits'
 import { useAccess } from '@/hooks/use-access'
-import { moveAssets } from '@/lib/api/endpoints'
+import { isNeutral } from '@/lib/adjustments'
+import { assetQuery, moveAssets } from '@/lib/api/endpoints'
 import type { Album, LibraryKind } from '@/lib/api/schema.gen'
 import type { Dated } from '@/lib/capture-time'
 import { sendInBatches } from '@/lib/commands/batches'
 import { reportPartial, useBatchedCommand } from '@/lib/commands/use-batched-command'
+import { copyColour, useCopiedColour } from '@/lib/copied-colour'
 import { formatCount } from '@/lib/format'
 import { type MoveBlock, moveBlock } from '@/lib/permissions'
 import type { TimelineOf } from '@/lib/timeline/views'
@@ -67,6 +70,9 @@ export function useAssetActions({
     open: false,
     history: false,
   })
+  // The photos a look is chosen for, kept while the dialog is open.
+  const [styling, setStyling] = useState<{ open: boolean; ids: readonly string[] }>({ open: false, ids: [] })
+  const copied = useCopiedColour()
   const ids = idsOf(assets)
   const photos = idsOf(assets.filter((asset) => asset.kind === 'image'))
   const count = assets.length
@@ -175,6 +181,30 @@ export function useAssetActions({
     turn: (quarterTurns: 1 | 3) => {
       if (photos.length > 0) void edits.turn(photos, quarterTurns)
     },
+    /** Asks for a look or preset for the photos among the assets. */
+    askStyle: () => {
+      if (photos.length > 0) setStyling({ open: true, ids: photos })
+    },
+    /** Copies the light and colour, when it is a single photo. */
+    copyColour:
+      count === 1 && photos.length === 1
+        ? async () => {
+            try {
+              const { edit } = await queryClient.fetchQuery(assetQuery(photos[0]))
+              const adjustments = edit?.settings.adjustments
+              if (isNeutral(adjustments)) {
+                toast.info(m.colour_copy_none())
+              } else {
+                copyColour(adjustments)
+                toast.success(m.colour_copied())
+              }
+            } catch (error) {
+              toastError(error)
+            }
+          }
+        : undefined,
+    /** Gives the photos among the assets the light and colour copied last, if any was. */
+    pasteColour: copied && photos.length > 0 ? () => void edits.paste(photos, copied) : undefined,
     /** Moving between the libraries, when the user has a shared one. */
     move:
       access?.sharedLibraryId === undefined
@@ -215,6 +245,15 @@ export function useAssetActions({
             onOpenChange={(open) => setEditing((current) => ({ ...current, open }))}
           />
         )}
+        <StyleDialog
+          open={styling.open}
+          onOpenChange={(open) => setStyling((current) => ({ ...current, open }))}
+          photos={styling.ids}
+          pending={edits.pending}
+          onApply={async (style) => {
+            if (await edits.style(styling.ids, style)) setStyling((current) => ({ ...current, open: false }))
+          }}
+        />
         <ConfirmDialog
           open={trash.open}
           onOpenChange={(open) => setTrash((current) => ({ ...current, open }))}

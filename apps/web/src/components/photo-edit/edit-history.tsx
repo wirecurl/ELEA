@@ -14,7 +14,8 @@ import { formatCount, formatDateTime } from '@/lib/format'
 import { sameEdit, settingsOf, UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 
-import { EditPreview, type PreviewSource } from './edit-preview'
+import { EditPreview } from './edit-preview'
+import type { PreviewSource } from './use-preview-source'
 
 /**
  * Every state of the photo, the newest first: the steps since it was opened, all that was ever saved with the steps

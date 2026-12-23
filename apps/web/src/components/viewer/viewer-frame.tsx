@@ -112,6 +112,8 @@ export function ViewerFrame({
     else if (event.key === 'e') actions.current?.edit()
     else if (event.key === 'r') actions.current?.turn(1)
     else if (event.key === 'R') actions.current?.turn(3)
+    else if (event.key === 'c') actions.current?.copyColour()
+    else if (event.key === 'v') actions.current?.pasteColour()
     else if (event.key === 't') actions.current?.askCaptureTime()
     else if (event.key === 'l') actions.current?.askLocation()
     else if (event.key === 'Delete') actions.current?.askTrash()

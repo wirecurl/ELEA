@@ -3,6 +3,8 @@ import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   CalendarClockIcon,
+  ClipboardPasteIcon,
+  CopyIcon,
   DownloadIcon,
   FolderInputIcon,
   HeartIcon,
@@ -10,6 +12,7 @@ import {
   ListIcon,
   MapPinIcon,
   MaximizeIcon,
+  PaletteIcon,
   PlusIcon,
   RotateCcwSquareIcon,
   RotateCwSquareIcon,
@@ -153,7 +156,23 @@ export function AssetMenu({
               <RotateCwSquareIcon />
               {m.action_turn_right()}
             </ContextMenuItem>
+            <ContextMenuItem onClick={actions.askStyle}>
+              <PaletteIcon />
+              {m.action_style()}
+            </ContextMenuItem>
           </>
+        )}
+        {actions.copyColour && (
+          <ContextMenuItem onClick={() => void actions.copyColour?.()}>
+            <CopyIcon />
+            {m.action_colour_copy()}
+          </ContextMenuItem>
+        )}
+        {actions.pasteColour && (
+          <ContextMenuItem onClick={actions.pasteColour}>
+            <ClipboardPasteIcon />
+            {m.action_colour_paste()}
+          </ContextMenuItem>
         )}
         <ContextMenuItem onClick={actions.askCaptureTime}>
           <CalendarClockIcon />

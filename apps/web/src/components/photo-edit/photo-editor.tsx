@@ -16,7 +16,7 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { isNeutral } from '@/lib/adjustments'
 import { assetQuery } from '@/lib/api/endpoints'
 import type { Adjustments } from '@/lib/api/schema.gen'
-import { shrunk, smallPicture } from '@/lib/color/painter'
+import { smallPicture } from '@/lib/color/painter'
 import {
   begin,
   canRedo,
@@ -48,7 +48,6 @@ import { m } from '@/paraglide/messages'
 
 import { ColourControls } from './colour-controls'
 import { CropControls } from './crop-controls'
-import type { PreviewSource } from './edit-preview'
 import { EditHistory } from './edit-history'
 import { EditorCanvas } from './editor-canvas'
 import { Histogram } from './histogram'
@@ -57,11 +56,10 @@ import { LookControls } from './look-controls'
 import { useHold } from './use-hold'
 import { useLut } from './use-lut'
 import { usePhotoEdits } from './use-photo-edits'
+import { usePreviewSource } from './use-preview-source'
 
 /** How many pixels of the photo the histogram counts. */
 const COUNTED_PIXELS = 20_000
-/** How many pixels small previews are drawn from. */
-const PREVIEW_PIXELS = 300_000
 
 const PARTS = [
   { value: 'crop', label: m.edit_crop },
@@ -168,11 +166,7 @@ function Editor({
   const lut = useLut(adjustments)
   const image = ready?.preview.image
   const picture = useMemo(() => image && smallPicture(image, COUNTED_PIXELS), [image])
-  const [width, height] = [size?.width, size?.height]
-  const source = useMemo<PreviewSource | undefined>(
-    () => (image && width && height ? { picture: shrunk(image, PREVIEW_PIXELS), size: { width, height } } : undefined),
-    [image, width, height],
-  )
+  const source = usePreviewSource(image, size)
   const disabled = !draft
 
   const update = (next: Session) => {

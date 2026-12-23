@@ -14,7 +14,8 @@ import { UNEDITED } from '@/lib/photo-edit'
 import { builtInStyles, groupsOf, presetsIn, type Style, styleOf, withStyle } from '@/lib/presets'
 import { m } from '@/paraglide/messages'
 
-import { EditPreview, type PreviewSource } from './edit-preview'
+import { EditPreview } from './edit-preview'
+import type { PreviewSource } from './use-preview-source'
 
 const BUILT_IN = 'builtIn'
 const UNGROUPED = 'ungrouped'
@@ -37,6 +38,7 @@ export function LookPicker({
   edit,
   base,
   applied,
+  withNone = true,
   disabled,
   onPick,
   className,
@@ -46,6 +48,8 @@ export function LookPicker({
   edit: PhotoEdit | undefined
   base: Adjustments
   applied: AppliedStyle | undefined
+  /** Whether to offer to go without. */
+  withNone?: boolean
   disabled: boolean
   onPick: (applied: AppliedStyle | undefined) => void
   /** Lays out the previews. */
@@ -64,7 +68,7 @@ export function LookPicker({
   const collection = collections.some(({ value }) => value === wanted) ? wanted : BUILT_IN
   const styles = stylesOf(collection, presets)
   const tiles: { id: string; name: string; applied?: AppliedStyle }[] = [
-    { id: NONE, name: m.edit_look_none() },
+    ...(withNone ? [{ id: NONE, name: m.edit_look_none() }] : []),
     ...styles.map(({ id, name, settings, preset }) => ({
       id,
       name,
@@ -91,7 +95,7 @@ export function LookPicker({
       {query.isError && <LoadError error={query.error} onRetry={() => void query.refetch()} />}
       <RadioGroup
         aria-label={m.edit_looks()}
-        value={applied ? (applied.id ?? null) : NONE}
+        value={applied ? (applied.id ?? null) : withNone ? NONE : null}
         onValueChange={(next) => {
           if (typeof next === 'string') onPick(tiles.find(({ id }) => id === next)?.applied)
         }}

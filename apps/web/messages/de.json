@@ -1953,6 +1953,43 @@
   "edit_side_bottom": "Untere Seite des Zuschnitts",
   "edit_saved": "Bearbeitung gespeichert. Das Original bleibt, wie es ist.",
   "edit_reset_done": "Es gilt wieder das Original.",
+  "action_colour": "Licht und Farbe",
+  "action_style": "Look darüberlegen …",
+  "action_colour_copy": "Licht und Farbe kopieren",
+  "action_colour_paste": "Licht und Farbe einsetzen",
+  "colour_copied": "Licht und Farbe kopiert. Wähle andere Fotos aus und setze sie dort ein.",
+  "colour_copy_none": "Dieses Foto hat keine eigenen Einstellungen für Licht und Farbe.",
+  "style_description": "Belichtung und Weißabgleich jedes Fotos bleiben, wenn ein Preset keine eigenen setzt.",
+  "style_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Look für {shown} Foto",
+        "category=*": "Look für {shown} Fotos"
+      }
+    }
+  ],
+  "style_apply": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Anwenden",
+        "category=*": "Auf {shown} Fotos anwenden"
+      }
+    }
+  ],
+  "style_applied": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto geändert.",
+        "category=*": "{shown} Fotos geändert."
+      }
+    }
+  ],
   "edit_parts": "Bereiche des Editors",
   "edit_light": "Licht",
   "edit_colour": "Farbe",

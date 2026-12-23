@@ -11,7 +11,7 @@ import { appliedTo, builtInStyles, notesOf, styleOf, withStyle } from '@/lib/pre
 import { m } from '@/paraglide/messages'
 
 import { AmountSlider } from './amount-slider'
-import type { PreviewSource } from './edit-preview'
+import type { PreviewSource } from './use-preview-source'
 import { LookPicker } from './look-picker'
 import { SavePresetDialog } from './save-preset-dialog'
 

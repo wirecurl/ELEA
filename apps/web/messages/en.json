@@ -1944,6 +1944,43 @@
   "edit_side_bottom": "Bottom side of the crop",
   "edit_saved": "Edit saved. The original stays as it is.",
   "edit_reset_done": "Back to the original.",
+  "action_colour": "Light and colour",
+  "action_style": "Lay a look over it…",
+  "action_colour_copy": "Copy light and colour",
+  "action_colour_paste": "Paste light and colour",
+  "colour_copied": "Light and colour copied. Select other photos and paste them there.",
+  "colour_copy_none": "This photo has no light and colour of its own to copy.",
+  "style_description": "Exposure and white balance of each photo stay, unless a preset sets its own.",
+  "style_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Look for {shown} photo",
+        "category=*": "Look for {shown} photos"
+      }
+    }
+  ],
+  "style_apply": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Apply",
+        "category=*": "Apply to {shown} photos"
+      }
+    }
+  ],
+  "style_applied": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo changed.",
+        "category=*": "{shown} photos changed."
+      }
+    }
+  ],
   "edit_parts": "Parts of the editor",
   "edit_light": "Light",
   "edit_colour": "Colour",
