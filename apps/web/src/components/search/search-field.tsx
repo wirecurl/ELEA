@@ -1,4 +1,5 @@
 import { useMatch, useNavigate } from '@tanstack/react-router'
+import { cn } from 'cn'
 import { SearchIcon } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
 
@@ -53,7 +54,15 @@ function Field({ search }: { search: SearchOf | undefined }) {
   }
 
   return (
-    <form role="search" onSubmit={submit} className="w-36 sm:w-56 md:w-36 lg:w-72">
+    <form
+      role="search"
+      onSubmit={submit}
+      className={cn(
+        'w-36 transition-[width] motion-reduce:transition-none sm:w-56 md:w-36 lg:w-72',
+        // Phones need the room for the page's title.
+        !text && 'max-sm:not-focus-within:w-10',
+      )}
+    >
       <InputGroup>
         <InputGroupAddon>
           <SearchIcon />
@@ -69,6 +78,7 @@ function Field({ search }: { search: SearchOf | undefined }) {
           aria-keyshortcuts="/ Control+K Meta+K"
           maxLength={300}
           enterKeyHint="search"
+          className="max-sm:not-focus:placeholder:text-transparent"
         />
         {!text && (
           <InputGroupAddon align="inline-end" className="max-md:hidden">
