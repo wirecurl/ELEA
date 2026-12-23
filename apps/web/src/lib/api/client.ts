@@ -154,6 +154,13 @@ async function answer(
   return response
 }
 
+/** Asks for the first byte of a file that the server may have to make first. */
+export async function probe(url: string, signal: AbortSignal): Promise<Response> {
+  const response = await answer('get', url, { Range: 'bytes=0-0' }, undefined, signal)
+  await response.body?.cancel()
+  return response
+}
+
 /** The error of a failed answer from its parsed body, which is `undefined` when it had none. */
 export function apiErrorOf(url: string, status: number, body: unknown): ApiError {
   if (typeof body === 'object' && body !== null && 'error' in body && 'message' in body) {
@@ -171,6 +178,6 @@ export function apiErrorOf(url: string, status: number, body: unknown): ApiError
   return new ApiError(status, INVALID_RESPONSE, `${url}: HTTP ${status} without an error body`)
 }
 
-export async function errorFrom(url: string, response: Response): Promise<ApiError> {
+async function errorFrom(url: string, response: Response): Promise<ApiError> {
   return apiErrorOf(url, response.status, await response.json().catch(() => undefined))
 }

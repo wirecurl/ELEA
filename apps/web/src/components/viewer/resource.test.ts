@@ -4,7 +4,7 @@ import type { AssetResource } from '@/lib/api/schema.gen'
 import { UNEDITED } from '@/lib/photo-edit'
 import { detail, entry } from '@/test/timeline'
 
-import { originalPictures, shownResource, untouchedResource, zoomOriginal } from './resource'
+import { originalPicture, shownResource, untouchedResource, zoomOriginal } from './resource'
 
 const photo = detail(entry('p', '2024-06'))
 const [jpeg] = photo.resources
@@ -15,6 +15,8 @@ const file = (id: string, extra: Partial<AssetResource>): AssetResource => ({
   ...extra,
 })
 const raw = file('p-raw', { role: 'alternatePhoto', mimeType: 'image/x-sony-arw', cameraRaw: true })
+const plain = (id: string) => file(id, { role: 'photo' })
+const resources = (...files: AssetResource[]) => ({ ...photo, resources: files })
 const edit = file('p-edit', { role: 'fullSizePhoto', mimeType: 'image/png' })
 
 describe('the file an asset shows', () => {
@@ -76,9 +78,6 @@ describe('the original a zoomed photo shows', () => {
 })
 
 describe('the untouched photo', () => {
-  const resources = (...files: AssetResource[]) => ({ ...photo, resources: files })
-  const plain = (id: string) => file(id, { role: 'photo' })
-
   it('is there beside the edit of a phone, the processed one first, whenever it arrived', () => {
     const dng = file('p-0', { role: 'photo', mimeType: 'image/x-adobe-dng', cameraRaw: true })
     expect(untouchedResource(resources(edit, plain('p-r')))?.id).toBe('p-r')
@@ -99,19 +98,31 @@ describe('the untouched photo', () => {
   })
 })
 
-describe('the pictures of the original', () => {
+describe('the picture of the original', () => {
   const rendering = { id: 'p-drawn', width: 2000, height: 3000, size: 1 }
+  const drawn = { settings: UNEDITED, state: 'ready', rendering } as const
 
-  it('go back before an edit made here once it is drawn', () => {
-    expect(originalPictures({ ...photo, edit: { settings: UNEDITED, state: 'ready', rendering } }, true)).toEqual([
-      {
-        url: '/api/assets/p/preview?unedited=true&v=p-r',
-        full: { url: '/api/assets/p/resources/p-r/original', width: 3000, height: 2000 },
-        editedBefore: false,
-      },
-    ])
+  it('goes back before an edit made here once it is drawn', () => {
+    expect(originalPicture({ ...photo, edit: drawn }, true)).toMatchObject({
+      preview: '/api/assets/p/preview?unedited=true&v=p-r',
+      file: { id: 'p-r' },
+      full: { url: '/api/assets/p/resources/p-r/original', width: 3000, height: 2000 },
+    })
     expect(
-      originalPictures({ ...photo, edit: { settings: UNEDITED, state: 'pending', rendering: null } }, false),
-    ).toEqual([])
+      originalPicture({ ...photo, edit: { settings: UNEDITED, state: 'pending', rendering: null } }, false),
+    ).toBeUndefined()
+  })
+
+  it('goes back before the edit of a phone, whose file stays a preview when no browser decodes it', () => {
+    const heic = { ...plain('p-1'), mimeType: 'image/heic' }
+    for (const edited of [false, true])
+      expect(originalPicture({ ...resources(edit, heic), edit: edited ? drawn : null }, edited)).toEqual({
+        preview: '/api/assets/p/resources/p-1/preview',
+        file: heic,
+        full: undefined,
+      })
+    expect(originalPicture(resources(edit, plain('p-1')), false)?.full?.url).toBe(
+      '/api/assets/p/resources/p-1/original',
+    )
   })
 })

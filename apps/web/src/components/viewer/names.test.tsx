@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Asset, AssetEdit, AssetFace } from '@/lib/api/schema.gen'
 import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
-import { type ApiCall, apiError, applied, commandOf, commandsIn, json, mockApi } from '@/test/api'
+import { type ApiCall, apiError, applied, commandOf, commandsIn, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { withResizeObserver, withWindowLayout } from '@/test/layout'
 import { cutAway, face, faceId, person } from '@/test/people'
@@ -47,6 +47,7 @@ async function open(faces: AssetFace[], extra: Partial<Asset> = {}, answer = app
     'GET /api/assets/a': () => json(200, shown),
     'GET /api/assets/b': () => json(200, detail(other, { faces: [face(9, { person: refTo(ben) })] })),
     'GET /api/people?scope=all': () => json(200, { enabled: false, people: [anna, ben], suggestionCount: 0 }),
+    'GET /api/assets/a/preview': () => empty(),
     'GET /api/assets/a/video': () => new Response('x', { status: 206 }),
     'POST /api/commands': answer,
   })
@@ -291,8 +292,8 @@ describe('names on a photo', () => {
       edit: edited('a-1'),
     })
     const badge = within(viewer).getByRole('button', { name: `${m.viewer_edited()}: ${m.edit_compare()}` })
-    const original = viewer.querySelector('img[data-viewer-original]')
-    fireEvent.load(original ?? viewer)
+    await waitFor(() => expect(viewer.querySelector('img[data-viewer-original]')).toBeTruthy())
+    fireEvent.load(viewer.querySelector('img[data-viewer-original]') ?? viewer)
     await user.click(badge)
     await waitFor(() => expect(viewer.querySelector('[data-face-hint]')).toBeNull())
     await user.click(badge)

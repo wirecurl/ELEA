@@ -5,7 +5,7 @@ import type { Asset, AssetEdit, PhotoEdit } from '@/lib/api/schema.gen'
 import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 
-import { applied, json, mockApi } from './api'
+import { applied, empty, json, mockApi } from './api'
 import { me, type renderApp, shellApi } from './app'
 import { withWindowLayout } from './layout'
 import { bucket, detail, entry, personal, withLayoutWidth } from './timeline'
@@ -56,6 +56,7 @@ export function api(
     'GET /api/timeline?scope=all&month=2024-06': () => json(200, [photo, film]),
     'GET /api/assets/a': () => json(200, detail(photo, { edit, ...extra })),
     'GET /api/assets/v': () => json(200, detail(film)),
+    'GET /api/assets/a/preview?unedited=true&v=a-r': () => empty(),
     'GET /api/assets/a/edits': () => json(200, { entries: [] }),
     'POST /api/commands': applied,
     ...overrides,

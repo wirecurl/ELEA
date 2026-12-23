@@ -1,6 +1,6 @@
 import { DownloadIcon } from 'lucide-react'
 
-import { originalUrl, uneditedPreviewUrl } from '@/lib/api/endpoints'
+import { originalUrl, resourcePreviewUrl, uneditedPreviewUrl } from '@/lib/api/endpoints'
 import type { Asset, AssetResource, ResourceRole } from '@/lib/api/schema.gen'
 import type { MenuEntry } from '@/lib/entries'
 import { DECODED } from '@/lib/zoom'
@@ -84,34 +84,31 @@ export function untouchedResource(asset: Asset): AssetResource | undefined {
   return processed && processed.id < shown.id ? processed : undefined
 }
 
+/** A photo as it was taken, beside what is shown of it. */
 export interface OriginalPicture {
-  url: string
-  /** Its file for a close look, when that is another one. */
+  preview: string
+  file?: AssetResource
+  /** Its file for a close look, when the browser decodes it. */
   full?: FullSize
-  /** Only without what was edited here: an edit from before is still in it. */
-  editedBefore: boolean
 }
 
 /**
- * The pictures to show as the original of a photo, best first, as a browser may not decode the first: the untouched
- * photo, then the one without the edit made here. Empty when the photo shows as it was taken, which for a RAW pair is
- * the file it shows and for a Live Photo its still. `edited` says whether the picture shown has an edit made here.
+ * The picture to show as the original of a photo: that of the untouched photo, else the one without the edit made
+ * here, when the photo shows as `edited`. There is none when the photo shows as it was taken, which for a RAW pair is
+ * the file it shows and for a Live Photo its still.
  */
-export function originalPictures(asset: Asset, edited: boolean): OriginalPicture[] {
-  const shown = shownResource(asset)
+export function originalPicture(asset: Asset, edited: boolean): OriginalPicture | undefined {
   const untouched = untouchedResource(asset)
-  return [
-    ...(untouched ? [{ url: originalUrl(asset.id, untouched.id), editedBefore: false }] : []),
-    ...(edited
-      ? [
-          {
-            url: uneditedPreviewUrl(asset.id, shown?.id),
-            full: fullSize(asset, shown),
-            editedBefore: untouched !== undefined,
-          },
-        ]
-      : []),
-  ]
+  if (untouched)
+    return {
+      preview: resourcePreviewUrl(asset.id, untouched.id),
+      file: untouched,
+      full: fullSize(asset, untouched),
+    }
+  const shown = shownResource(asset)
+  return edited
+    ? { preview: uneditedPreviewUrl(asset.id, shown?.id), file: shown, full: fullSize(asset, shown) }
+    : undefined
 }
 
 /**

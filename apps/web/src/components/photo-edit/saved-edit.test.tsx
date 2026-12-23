@@ -6,7 +6,7 @@ import type { Asset, AssetEdit, Command, PhotoEdit, TimelineAsset } from '@/lib/
 import { drawnEdits } from '@/lib/drawn-edits'
 import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
-import { applied, commandOf, commandsIn, json, mockApi } from '@/test/api'
+import { applied, commandOf, commandsIn, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { FakeEventSource } from '@/test/event-source'
 import { editorEnvironment, openEditor, photo, save, viewer } from '@/test/photo-editor'
@@ -54,6 +54,7 @@ function slowServer(assets: TimelineAsset[] = [photo, other], extra: Partial<Ass
     ...shellApi(),
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
+    'GET /api/assets/a/preview': () => empty(),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', assets.length)]),
     'GET /api/timeline?scope=all&month=2024-06': () => json(200, [...pictures.values()]),
     'POST /api/commands': (call) => {

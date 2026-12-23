@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { ApiError, errorFrom, NETWORK_ERROR } from '@/lib/api/client'
+import { probe } from '@/lib/api/client'
 
 /** The codecs the server can be told about in `GET /api/assets/{id}/video`. */
 export type Codec = 'h264' | 'hevc' | 'vp9' | 'av1' | 'aac' | 'mp3' | 'opus'
@@ -59,18 +59,10 @@ export async function probeVideo(
   url: string,
   signal: AbortSignal,
 ): Promise<{ status: 'ready' } | { status: 'preparing'; retryAfterMs: number }> {
-  let response: Response
-  try {
-    response = await fetch(url, { headers: { Range: 'bytes=0-0' }, credentials: 'same-origin', signal })
-  } catch (error) {
-    if (signal.aborted) throw error
-    throw new ApiError(0, NETWORK_ERROR, `${url}: ${String(error)}`)
-  }
+  const response = await probe(url, signal)
   if (response.status === 202) {
     return { status: 'preparing', retryAfterMs: retryAfterMs(response.headers.get('Retry-After')) }
   }
-  if (!response.ok) throw await errorFrom(url, response)
-  await response.body?.cancel()
   return { status: 'ready' }
 }
 

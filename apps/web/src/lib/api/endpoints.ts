@@ -485,6 +485,10 @@ export const uneditedPreviewUrl = (id: string, version?: string) =>
 export const originalUrl = (id: string, resourceId: string) =>
   `${assetPath(id)}/resources/${encodeURIComponent(resourceId)}/original`
 
+/** The preview of a photo among an asset's files that the asset does not show; made when first asked for. */
+export const resourcePreviewUrl = (id: string, resourceId: string) =>
+  `${assetPath(id)}/resources/${encodeURIComponent(resourceId)}/preview`
+
 /**
  * The video an asset plays, or the motion video of a Live Photo, as the original when the browser decodes its
  * `codecs`, else as a transcode. Answers 202 while the transcode is being made.

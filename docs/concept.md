@@ -412,9 +412,10 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   tiles on screen.
 - **The original is a key away:** O, or the badge of an edited photo, switches the viewer to the original and back, and
   shows it for as long as it is held, at the same spot as large as before. The editor has the same key. The original is
-  the untouched file where a photo arrived with an edit of a phone, otherwise the file the photo shows without the edit
-  made here: of a RAW pair the one that is chosen, of a Live Photo the still. A browser that cannot decode the untouched
-  file, such as HEIC outside Safari, says so. Guests of a link have no such key.
+  the untouched photo where one arrived with an edit of a phone, otherwise the file the photo shows without the edit
+  made here: of a RAW pair the one that is chosen, of a Live Photo the still. The untouched photo comes as a preview the
+  server makes the first time somebody looks at the photo, so HEIC shows in every browser. Guests of a link have no such
+  key.
 - **The desktop app** turns, crops, straightens and mirrors like the web app, offline too, and has the same key for the
   original; see [Editing](desktop.md#editing). Light, colour and the history follow there.
 - **The Android app** crops, straightens, turns and mirrors with touch, and offline; see

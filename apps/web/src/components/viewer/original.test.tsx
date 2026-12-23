@@ -5,7 +5,7 @@ import { HOLD_MS } from '@/components/photo-edit/use-peek'
 import type { Asset, AssetResource } from '@/lib/api/schema.gen'
 import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
-import { empty, json } from '@/test/api'
+import { apiError, empty, json } from '@/test/api'
 import { renderApp } from '@/test/app'
 import { api, edited, editorEnvironment, photo, viewer } from '@/test/photo-editor'
 import { detail, entry } from '@/test/timeline'
@@ -182,36 +182,76 @@ describe('the original in the viewer', () => {
     expect(note(dialog)).toBe(m.viewer_original_same())
   })
 
-  it('is the untouched photo when that arrived with an edit of it', async () => {
-    const { user, dialog } = await open([null, {}, { resources: phoneEdit }])
-    await load()
-    expect(picture()?.getAttribute('src')).toBe('/api/assets/a/resources/a-1/original')
-    await user.click(within(dialog).getByRole('button', { name: `${m.viewer_edited()}: ${m.edit_compare()}` }))
-    expect(note(dialog)).toBe(m.viewer_original())
-  })
+  describe('of a photo edited on a phone', () => {
+    const PREVIEW = '/api/assets/a/resources/a-1/preview'
+    const opened = (answer: () => Response, edit: Parameters<typeof api>[0] = null) =>
+      open([edit, { [`GET ${PREVIEW}`]: answer }, { resources: phoneEdit }])
 
-  it('says when the browser cannot show the untouched photo, and tries again when asked again', async () => {
-    const { user, dialog } = await open([null, {}, { resources: phoneEdit }])
-    await waitFor(() => expect(picture()).toBeTruthy())
-    fireEvent.error(picture() ?? dialog)
-    expect(note(dialog)).toBe('')
+    it('is the server’s picture of the untouched photo, also after an edit made here', async () => {
+      const { user, dialog } = await opened(() => empty(), edited())
+      await load()
+      expect(picture()?.getAttribute('src')).toBe(PREVIEW)
+      await user.click(within(dialog).getByRole('button', { name: `${m.viewer_edited()}: ${m.edit_compare()}` }))
+      expect(note(dialog)).toBe(m.viewer_original())
+    })
 
-    await user.keyboard('o')
-    expect(note(dialog)).toBe(m.viewer_original_loading())
-    fireEvent.error(picture() ?? dialog)
-    expect(note(dialog)).toBe(m.viewer_original_unshowable())
-    await settled(NOTE_MS)
-    expect(note(dialog)).toBe('')
-  })
+    it('is waited for while the server makes it', async () => {
+      let made = false
+      const { user, dialog, calls } = await opened(() => (made ? empty() : apiError(404, 'not_ready')))
+      await user.keyboard('o')
+      await waitFor(() => expect(calls.some(({ path }) => path === PREVIEW)).toBe(true))
+      expect(note(dialog)).toBe(m.viewer_original_loading())
+      expect(picture()).toBeNull()
 
-  it('goes back to before the edit made here when the untouched photo cannot be shown', async () => {
-    const { user, dialog } = await open([edited(), {}, { resources: phoneEdit }])
-    await waitFor(() => expect(picture()).toBeTruthy())
-    fireEvent.error(picture() ?? dialog)
-    await load()
-    expect(picture()?.getAttribute('src')).toBe('/api/assets/a/preview?unedited=true&v=a-2')
-    await user.keyboard('o')
-    expect(note(dialog)).toBe(m.viewer_unedited())
+      made = true
+      await load()
+      expect(note(dialog)).toBe(m.viewer_original())
+    })
+
+    it('is said to be missing when the server cannot make it, and asked for again with the next O', async () => {
+      let answer = () => apiError(404, 'rendition_unavailable')
+      const { user, dialog } = await opened(() => answer())
+      await user.keyboard('o')
+      await waitFor(() => expect(note(dialog)).toBe(m.viewer_original_unshowable()))
+      await settled(NOTE_MS)
+      expect(note(dialog)).toBe('')
+
+      answer = () => empty()
+      await user.keyboard('o')
+      expect(note(dialog)).toBe(m.viewer_original_loading())
+      await load()
+      expect(note(dialog)).toBe(m.viewer_original())
+    })
+
+    it('gets another try when the picture did not load', async () => {
+      const { user, dialog } = await opened(() => empty())
+      await waitFor(() => expect(picture()).toBeTruthy())
+      fireEvent.error(picture() ?? dialog)
+      expect(note(dialog)).toBe('')
+
+      await user.keyboard('o')
+      expect(note(dialog)).toBe(m.viewer_original_loading())
+      fireEvent.error(picture() ?? dialog)
+      expect(note(dialog)).toBe(m.viewer_original_unshowable())
+    })
+
+    it('is not asked for of a photo that is stepped past', async () => {
+      const next = entry('b', '2024-06', 19)
+      const calls = api(
+        null,
+        {
+          [`GET ${PREVIEW}`]: () => empty(),
+          'GET /api/timeline?scope=all&month=2024-06': () => json(200, [photo, next]),
+          'GET /api/assets/b': () => json(200, detail(next)),
+        },
+        { resources: phoneEdit },
+      )
+      const { user } = renderApp('/photos/a')
+      await viewer()
+      await user.keyboard('{ArrowRight}')
+      await settled(500)
+      expect(calls.filter(({ path }) => path === PREVIEW)).toEqual([])
+    })
   })
 
   it('does not take the key for a video', async () => {
