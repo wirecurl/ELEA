@@ -16,6 +16,7 @@ mod media;
 mod model;
 mod proxy;
 mod runtime;
+mod stay;
 mod store;
 mod sync;
 
@@ -46,6 +47,7 @@ use changes::{Change, Request};
 use media::{MediaCache, MediaKind};
 use proxy::Proxy;
 use runtime::Runtime;
+use stay::Stay;
 use store::{Collection, Store};
 
 /// Disk space for cached thumbnails and previews.
@@ -192,17 +194,11 @@ struct HeldNotices {
     epoch: u64,
 }
 
-impl HeldNotices {
-    /// Whether what was fetched for `account` since `epoch` is still right.
-    fn takes(&self, inner: &Inner, account: &str, epoch: u64) -> bool {
-        self.epoch == epoch && inner.session().is_some_and(|session| session.file.secret_name() == account)
-    }
-}
-
 #[derive(Debug, Clone)]
 struct Session {
     backend: Backend,
     file: AccountFile,
+    stay: Stay,
 }
 
 impl Library {
@@ -216,7 +212,9 @@ impl Library {
 
         let session = match AccountFile::load(&account_path(&paths))? {
             Some(file) => match secrets.load(&file.secret_name())? {
-                Some(secret) => Some(Session { backend: Backend::connect(&file, &secret)?, file }),
+                Some(secret) => {
+                    Some(Session { backend: Backend::connect(&file, &secret)?, file, stay: Stay::default() })
+                }
                 None => None,
             },
             None => None,
@@ -262,7 +260,7 @@ impl Library {
             tokio::try_join!(client.current_user(), client.features())
         })?;
         let file = AccountFile::immich(base.to_string(), user, features, read_only);
-        self.adopt(Session { backend: Backend::Immich(client), file }, api_key)
+        self.adopt(Session { backend: Backend::Immich(client), file, stay: Stay::default() }, api_key)
     }
 
     /// Signs this install in to an Elea server with the user's password and makes it the account of the library. The
@@ -331,16 +329,18 @@ impl Library {
     }
 
     /// Makes `session` the account of the library, with `secret` kept for it.
-    fn adopt(&self, session: Session, secret: &str) -> Result<Account> {
-        let file = &session.file;
-        let previous = self.session();
-        if let Some(previous) = previous.filter(|previous| previous.file.secret_name() != file.secret_name()) {
-            // Or a refresh for it could begin after the clearing.
-            self.inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-            self.inner.store.clear()?;
-            self.inner.media.clear()?;
-            self.inner.secrets.delete(&previous.file.secret_name())?;
+    fn adopt(&self, mut session: Session, secret: &str) -> Result<Account> {
+        if let Some(previous) = self.session() {
+            if previous.file.secret_name() == session.file.secret_name() {
+                session.stay = previous.stay;
+            } else {
+                self.end_session();
+                self.inner.store.clear()?;
+                self.inner.media.clear()?;
+                self.inner.secrets.delete(&previous.file.secret_name())?;
+            }
         }
+        let file = &session.file;
         self.inner.secrets.save(&file.secret_name(), secret)?;
         file.save(&account_path(&self.inner.paths))?;
         let account = file.account();
@@ -354,11 +354,20 @@ impl Library {
         Ok(account)
     }
 
+    /// Takes the account from the library, so that nothing begins for it any more and nothing that began is kept.
+    fn end_session(&self) -> Option<Session> {
+        let session = self.inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        if let Some(session) = &session {
+            session.stay.end();
+        }
+        session
+    }
+
     /// Forgets the account, its secret and the local copy of its library, with the changes that have not reached
     /// the server. On an Elea server the install's device is signed out first, which needs the server; one that
     /// signed the install out already needs nothing. Blocks; call it from a worker thread.
     pub fn sign_out(&self) -> Result<()> {
-        if let Some(Session { backend: Backend::Elea(client), file }) = self.session()
+        if let Some(Session { backend: Backend::Elea(client), file, .. }) = self.session()
             && let (Some(device), false) = (file.device_id, file.expired)
         {
             match self.inner.runtime.block_on(client.revoke_device(device)) {
@@ -368,8 +377,7 @@ impl Library {
             }
         }
         stop_following(&self.inner);
-        let previous = self.inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        if let Some(previous) = previous {
+        if let Some(previous) = self.end_session() {
             self.inner.secrets.delete(&previous.file.secret_name())?;
         }
         AccountFile::remove(&account_path(&self.inner.paths))?;
@@ -400,17 +408,16 @@ impl Library {
             Scope::Person(id) => (BucketFilter { person_id: Some(id.clone()), ..BucketFilter::default() }, id.clone()),
             _ => return,
         };
-        let Some(Session { backend: Backend::Immich(client), .. }) = self.inner.live_session() else { return };
+        let Some(Session { backend: Backend::Immich(client), stay, .. }) = self.inner.live_session() else { return };
         let inner = Arc::clone(&self.inner);
         let is_album = matches!(scope, Scope::Album(_));
         self.inner.runtime.spawn(async move {
-            let result = match sync::asset_ids(&client, filter).await {
-                Ok(ids) => {
-                    let collection = if is_album { Collection::Album(&id) } else { Collection::Person(&id) };
-                    inner.store.set_members(collection, &ids, jiff::Timestamp::now().as_second())
-                }
-                Err(error) => Err(error),
-            };
+            let fetched = sync::asset_ids(&client, filter).await;
+            let kept = stay.keep(|| {
+                let collection = if is_album { Collection::Album(&id) } else { Collection::Person(&id) };
+                inner.store.set_members(collection, &fetched?, jiff::Timestamp::now().as_second())
+            });
+            let Some(result) = kept else { return };
             match result {
                 Ok(()) => inner.events.send(Event::Changed),
                 Err(error) => inner.events.send(Event::RefreshFailed(error.kind(), error.to_string())),
@@ -494,7 +501,7 @@ impl Library {
     /// Turns the notices about trashed assets on or off for every client of the user. Off marks the open ones seen;
     /// on tells of what happens from then on. Blocks; call it from a worker thread.
     pub fn set_trash_notices(&self, on: bool) -> Result<()> {
-        let session = self.inner.live_session().ok_or(Error::SignedOut)?;
+        let session = self.live_session()?;
         let Backend::Elea(client) = &session.backend else { return Err(Error::Unsupported) };
         let fetched = self.inner.runtime.block_on(async {
             client.set_notice_settings(elea_protocol::NoticeSettings { trashed: on }).await?;
@@ -502,7 +509,7 @@ impl Library {
             Ok::<_, elea::Error>((epoch, elea::notices::fetch(client).await?))
         });
         let (epoch, notices) = self.inner.noting(client, fetched)?;
-        keep_notices(&self.inner, &session.file.secret_name(), epoch, notices);
+        keep_notices(&self.inner, &session.stay, epoch, notices);
         Ok(())
     }
 
@@ -573,10 +580,10 @@ impl Library {
         let bytes = if let Some(bytes) = self.inner.media.read(MediaKind::Face, person_id, None)? {
             bytes
         } else {
-            let Backend::Immich(client) = self.backend()? else { return Err(Error::Unsupported) };
+            let session = self.live_session()?;
+            let Backend::Immich(client) = &session.backend else { return Err(Error::Unsupported) };
             let bytes = self.inner.runtime.block_on(client.person_thumbnail(person_id))?;
-            self.inner.media.write(MediaKind::Face, person_id, None, &bytes)?;
-            bytes
+            self.keep_media(&session, MediaKind::Face, person_id, None, bytes)?
         };
         media::decode(&bytes, None)
     }
@@ -594,8 +601,7 @@ impl Library {
         } else {
             let Backend::Immich(client) = &session.backend else { return Err(Error::NoPicture) };
             let bytes = self.inner.runtime.block_on(client.profile_picture(user_id))?;
-            self.inner.media.write(MediaKind::Picture, user_id, None, &bytes)?;
-            bytes
+            self.keep_media(&session, MediaKind::Picture, user_id, None, bytes)?
         };
         media::decode(&bytes, None)
     }
@@ -657,8 +663,7 @@ impl Library {
     /// Deletes everything in the trash for good that the user may delete, as the library shows it now; what lands
     /// in the trash later stays. Only for an action the user confirmed.
     pub fn empty_trash(&self) -> Result<()> {
-        let session = self.session().ok_or(Error::SignedOut)?;
-        self.enqueue(Change::Delete { ids: self.inner.store.trashed_ids(&session.file.user_id)? })
+        self.enqueue(|session| Ok(Change::Delete { ids: self.inner.store.trashed_ids(&session.file.user_id)? }))
     }
 
     pub fn add_to_album(&self, album_id: &str, keys: &[i64]) -> Result<()> {
@@ -671,8 +676,7 @@ impl Library {
 
     /// Gives an asset a description; an empty one removes it.
     pub fn set_description(&self, key: i64, description: &str) -> Result<()> {
-        let id = self.asset_id(key)?;
-        self.enqueue(Change::Describe { id, description: description.to_owned() })
+        self.enqueue(|_| Ok(Change::Describe { id: self.asset_id(key)?, description: description.to_owned() }))
     }
 
     /// Shows the stack of an asset as this one, for everyone who sees the library.
@@ -680,8 +684,7 @@ impl Library {
         if self.session().is_some_and(|session| session.file.kind != ServerKind::Elea) {
             return Err(Error::Unsupported);
         }
-        let id = self.asset_id(key)?;
-        self.enqueue(Change::KeyPhoto { id })
+        self.enqueue(|_| Ok(Change::KeyPhoto { id: self.asset_id(key)? }))
     }
 
     /// Moves assets into the shared library, or back into the user's personal one: all of them or, when one cannot be
@@ -691,7 +694,8 @@ impl Library {
         if session.file.kind != ServerKind::Elea {
             return Err(Error::Unsupported);
         }
-        let moved = self.inner.store.enqueue_move(keys, shared, &session.file.user_id, MAX_COMMAND_ASSETS)?;
+        let queue = || self.inner.store.enqueue_move(keys, shared, &session.file.user_id, MAX_COMMAND_ASSETS);
+        let moved = session.stay.keep(queue).ok_or(Error::SignedOut)??;
         if !moved.keys.is_empty() {
             self.queued();
         }
@@ -706,25 +710,31 @@ impl Library {
 
     /// Assets that left the library since the keys were read are left out.
     fn change_assets(&self, keys: &[i64], change: impl FnOnce(Vec<String>) -> Change) -> Result<()> {
-        self.enqueue(change(self.inner.store.asset_ids(keys)?))
+        self.enqueue(|_| Ok(change(self.inner.store.asset_ids(keys)?)))
     }
 
     /// Applies a change to the store and queues it for the server. Refused for read-only accounts. For an Elea
     /// server it is queued in parts the size of a command.
-    fn enqueue(&self, change: Change) -> Result<()> {
+    fn enqueue(&self, change: impl FnOnce(&Session) -> Result<Change>) -> Result<()> {
         let session = self.session().ok_or(Error::SignedOut)?;
         if session.file.read_only {
             return Err(elea_immich::Error::ReadOnly.into());
         }
-        if change.is_empty() {
-            return Ok(());
-        }
-        let changes = match session.file.kind {
-            ServerKind::Immich => vec![change],
-            ServerKind::Elea => change.split(MAX_COMMAND_ASSETS),
+        let queue = || {
+            let change = change(&session)?;
+            if change.is_empty() {
+                return Ok(false);
+            }
+            let changes = match session.file.kind {
+                ServerKind::Immich => vec![change],
+                ServerKind::Elea => change.split(MAX_COMMAND_ASSETS),
+            };
+            self.inner.store.enqueue(&changes)?;
+            Ok::<_, Error>(true)
         };
-        self.inner.store.enqueue(&changes)?;
-        self.queued();
+        if session.stay.keep(queue).ok_or(Error::SignedOut)?? {
+            self.queued();
+        }
         Ok(())
     }
 
@@ -779,7 +789,8 @@ impl Library {
     /// [`Scope::Search`]. `language` is the ISO 639-1 code of the query. Blocks; call it from a
     /// worker thread.
     pub fn search(&self, query: &str, language: &str) -> Result<()> {
-        let ids = match self.backend()? {
+        let session = self.live_session()?;
+        let ids = match &session.backend {
             Backend::Immich(client) => self.inner.runtime.block_on(client.smart_search(query, language))?,
             // The server's model reads the query in any language.
             Backend::Elea(client) => {
@@ -787,7 +798,8 @@ impl Library {
                 found.assets.into_iter().map(|asset| asset.id.to_string()).collect()
             }
         };
-        self.inner.store.set_search_results(query, &ids, jiff::Timestamp::now().as_second())
+        let now = jiff::Timestamp::now().as_second();
+        session.stay.keep(|| self.inner.store.set_search_results(query, &ids, now)).ok_or(Error::SignedOut)?
     }
 
     /// Where a media player streams the video of an asset from. Valid while the library is open;
@@ -837,27 +849,45 @@ impl Library {
         let bytes = if let Some(bytes) = self.inner.media.read(kind, &id, Some(version))? {
             bytes
         } else {
-            let bytes = match self.backend()? {
+            let session = self.live_session()?;
+            let bytes = match &session.backend {
                 Backend::Immich(client) => self.inner.runtime.block_on(client.media(&id, server_size))?,
                 Backend::Elea(client) => {
                     let preview = server_size == MediaSize::Preview;
                     let bytes = self.inner.runtime.block_on(client.rendition(elea_id(&id)?, preview));
-                    self.inner.noting(&client, bytes)?
+                    self.inner.noting(client, bytes)?
                 }
             };
-            self.inner.media.write(kind, &id, Some(version), &bytes)?;
-            bytes
+            self.keep_media(&session, kind, &id, Some(version), bytes)?
         };
         Ok(Rendition { image: media::decode(&bytes, bound)?, version })
+    }
+
+    /// Caches what was fetched for the account of `session` and hands it on.
+    fn keep_media(
+        &self,
+        session: &Session,
+        kind: MediaKind,
+        id: &str,
+        version: Option<u32>,
+        bytes: Vec<u8>,
+    ) -> Result<Vec<u8>> {
+        session.stay.keep(|| self.inner.media.write(kind, id, version, &bytes)).ok_or(Error::SignedOut)??;
+        Ok(bytes)
     }
 
     fn session(&self) -> Option<Session> {
         self.inner.session()
     }
 
-    /// The server of the account, unless the user is signed out or the server signed the install out.
+    /// The session, unless the user is signed out or the server signed the install out.
+    fn live_session(&self) -> Result<Session> {
+        self.inner.live_session().ok_or(Error::SignedOut)
+    }
+
+    /// The server of the account.
     fn backend(&self) -> Result<Backend> {
-        Ok(self.inner.live_session().ok_or(Error::SignedOut)?.backend)
+        Ok(self.live_session()?.backend)
     }
 }
 
@@ -928,27 +958,28 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
     inner.runtime.spawn(async move {
         let inner = task;
         inner.events.send(Event::RefreshStarted);
-        let account = session.file.secret_name();
+        let stay = &session.stay;
         let result = match &session.backend {
             Backend::Immich(client) => {
                 async {
                     let (user, features) = tokio::try_join!(client.current_user(), client.features())?;
-                    update_account(&inner, &account, |file| file.update(user, features))?;
-                    inner.store.apply(&sync::snapshot(client).await?, begun)
+                    update_account(&inner, stay, |file| file.update(user, features))?;
+                    let snapshot = sync::snapshot(client).await?;
+                    stay.keep(|| inner.store.apply(&snapshot, begun)).ok_or(Error::SignedOut)?
                 }
                 .await
             }
             Backend::Elea(client) => {
                 let synced = async {
                     let me = client.me().await?;
-                    update_account(&inner, &account, |file| file.update_elea(me))?;
+                    update_account(&inner, stay, |file| file.update_elea(me))?;
                     // Read before the sync and kept after it, so the store already shows what they name in the trash.
                     let epoch = lock(&inner.notices).epoch;
                     let (notices, sharing) =
                         tokio::try_join!(elea::notices::fetch(client), elea::sharing::fetch(client))?;
-                    elea::sync::run(client, &inner.store, begun, elea::sync::PAGE_ROWS).await?;
-                    keep_sharing(&inner, &account, epoch, sharing);
-                    keep_notices(&inner, &account, epoch, notices);
+                    elea::sync::run(client, &inner.store, stay, begun, elea::sync::PAGE_ROWS).await?;
+                    keep_sharing(&inner, stay, epoch, sharing);
+                    keep_notices(&inner, stay, epoch, notices);
                     Ok::<_, Error>(())
                 }
                 .await;
@@ -966,6 +997,8 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
                 // The server answers again; changes that waited for it need not wait any longer.
                 inner.wake.notify_one();
             }
+            // That it got nowhere is nothing to tell whoever signed out.
+            Err(_) if stay.has_ended() => inner.events.send(Event::RefreshFinished),
             Err(error) => inner.events.send(Event::RefreshFailed(error.kind(), error.to_string())),
         }
         if again {
@@ -1087,27 +1120,29 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
     };
     let sent = match &session.backend {
         Backend::Immich(client) => change.send(client).await,
-        Backend::Elea(client) => match inner.store.command_id(id) {
-            Ok(command_id) => match change.request(command_id) {
+        Backend::Elea(client) => match session.stay.keep(|| inner.store.command_id(id)) {
+            None => return Next::Now,
+            Some(Ok(command_id)) => match change.request(command_id) {
                 Some(Request::Command(command)) => inner.noting(client, client.command(&command).await.map(drop)),
                 Some(Request::Move(assets)) => inner.noting(client, client.move_assets(&assets).await),
                 None => Err(Error::UnknownAsset),
             },
-            Err(error) => return sending.wait(inner, &error),
+            Some(Err(error)) => return sending.wait(inner, &error),
         },
     };
-    match sent {
-        Ok(()) => {
-            if let Err(error) = inner.store.complete(id) {
-                return sending.wait(inner, &error);
-            }
-        }
+    let settled = session.stay.keep(|| match &sent {
+        Ok(()) => inner.store.complete(id),
+        Err(error) if waits(error) => Ok(()),
+        Err(_) => inner.store.reject(id),
+    });
+    match (settled, sent) {
+        // Signed out meanwhile, and the queue is gone.
+        (None, _) => return Next::Now,
+        (Some(Err(error)), _) => return sending.wait(inner, &error),
+        (Some(Ok(())), Ok(())) => {}
         // Nothing wrong with the change itself: it waits for the server or for a usable key.
-        Err(error) if waits(&error) => return sending.wait(inner, &error),
-        Err(error) => {
-            if let Err(error) = inner.store.reject(id) {
-                return sending.wait(inner, &error);
-            }
+        (Some(Ok(())), Err(error)) if waits(&error) => return sending.wait(inner, &error),
+        (Some(Ok(())), Err(error)) => {
             inner.events.send(Event::Changed);
             inner.events.send(Event::ChangeFailed(error.kind(), error.to_string()));
         }
@@ -1146,7 +1181,7 @@ async fn elea_session(base: &reqwest::Url, device: elea_protocol::DeviceCreated)
     match client.me().await {
         Ok(me) => {
             let file = AccountFile::elea(base.to_string(), me, device.device_id);
-            Ok((Session { backend: Backend::Elea(client), file }, device.token))
+            Ok((Session { backend: Backend::Elea(client), file, stay: Stay::default() }, device.token))
         }
         Err(error) => {
             let _ = client.revoke_device(device.device_id).await;
@@ -1161,48 +1196,56 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// Keeps the account in step with what the server says about the user: name, login and picture. `update` changes the
 /// account file and says whether anything changed.
-fn update_account(inner: &Inner, account: &str, update: impl FnOnce(&mut AccountFile) -> bool) -> Result<()> {
-    let mut session = inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-    // Signed out or into another account while the user was fetched.
-    let Some(current) = session.as_mut().filter(|current| current.file.secret_name() == account) else {
-        return Ok(());
-    };
-    let mut file = current.file.clone();
-    if !update(&mut file) {
-        return Ok(());
+fn update_account(inner: &Inner, stay: &Stay, update: impl FnOnce(&mut AccountFile) -> bool) -> Result<()> {
+    let updated = stay.keep(|| {
+        let mut session = inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Taken already by who is about to end the stay.
+        let Some(current) = session.as_mut() else { return Ok(false) };
+        let mut file = current.file.clone();
+        if !update(&mut file) {
+            return Ok(false);
+        }
+        if file.picture != current.file.picture {
+            inner.media.remove(MediaKind::Picture, &file.user_id, None)?;
+        }
+        file.save(&account_path(&inner.paths))?;
+        current.file = file;
+        Ok::<_, Error>(true)
+    });
+    if updated.ok_or(Error::SignedOut)?? {
+        inner.events.send(Event::AccountChanged);
     }
-    if file.picture != current.file.picture {
-        inner.media.remove(MediaKind::Picture, &file.user_id, None)?;
-    }
-    file.save(&account_path(&inner.paths))?;
-    current.file = file;
-    drop(session);
-    inner.events.send(Event::AccountChanged);
     Ok(())
 }
 
-/// Holds the notices fetched for `account` since `epoch`, unless the user changed them since, or another account or
-/// none is signed in by now.
-fn keep_notices(inner: &Inner, account: &str, epoch: u64, notices: elea::notices::Notices) {
-    // Taken before the session, as signing out takes the session before it forgets the notices.
-    let mut held = lock(&inner.notices);
-    if !held.takes(inner, account, epoch) || held.current.as_ref() == Some(&notices) {
-        return;
+/// Holds the notices fetched for an account since `epoch`, unless the user changed them since or signed out.
+fn keep_notices(inner: &Inner, stay: &Stay, epoch: u64, notices: elea::notices::Notices) {
+    let changed = stay.keep(|| {
+        let mut held = lock(&inner.notices);
+        if held.epoch != epoch || held.current.as_ref() == Some(&notices) {
+            return false;
+        }
+        held.current = Some(notices);
+        true
+    });
+    if changed == Some(true) {
+        inner.events.send(Event::NoticesChanged);
     }
-    held.current = Some(notices);
-    drop(held);
-    inner.events.send(Event::NoticesChanged);
 }
 
 /// Like [`keep_notices`], for the invitations and the rules.
-fn keep_sharing(inner: &Inner, account: &str, epoch: u64, sharing: elea::sharing::Sharing) {
-    let mut held = lock(&inner.notices);
-    if !held.takes(inner, account, epoch) || held.sharing.as_ref() == Some(&sharing) {
-        return;
+fn keep_sharing(inner: &Inner, stay: &Stay, epoch: u64, sharing: elea::sharing::Sharing) {
+    let changed = stay.keep(|| {
+        let mut held = lock(&inner.notices);
+        if held.epoch != epoch || held.sharing.as_ref() == Some(&sharing) {
+            return false;
+        }
+        held.sharing = Some(sharing);
+        true
+    });
+    if changed == Some(true) {
+        inner.events.send(Event::SharingChanged);
     }
-    held.sharing = Some(sharing);
-    drop(held);
-    inner.events.send(Event::SharingChanged);
 }
 
 /// Starts a new epoch of the notices and returns it.

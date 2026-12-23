@@ -2,21 +2,26 @@
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use elea_protocol::{AlbumAssets, AlbumName, AssetSelection, Command, LeaveKeep, LibraryKind};
+use serde_json::json;
 use uuid::Uuid;
+use wiremock::matchers::path;
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::testing::{MemorySecrets, PASSWORD, TestServer, User, open, paths, queue, wait_for, wait_until};
 use super::{Client, Error as EleaError, sync};
 use crate::backend::Backend;
 use crate::map::Tile;
+use crate::stay::Stay;
 use crate::store::{Store, rendition_version};
 use crate::{BrowserPages, Error, ErrorKind, Event, ImageSize, Library, LibraryFilter, Scope, ServerKind, flags};
 
 const DEVICE: &str = "test-host";
+const ASSET: &str = "0b6c9a3e-8f2d-4a71-9c55-1e2f3a4b5c6d";
 
 /// A device of `user` and a store of its own, for syncing without a library around them.
 fn mirror(server: &TestServer, user: &User) -> (Client, Store, tempfile::TempDir) {
@@ -27,6 +32,12 @@ fn mirror(server: &TestServer, user: &User) -> (Client, Store, tempfile::TempDir
     let directory = tempfile::tempdir().expect("temp dir");
     let store = Store::open(&directory.path().join("library.sqlite3")).expect("store");
     (client, store, directory)
+}
+
+/// Syncs `store` up to the server's latest change, `rows` a page.
+fn sync_all(server: &TestServer, client: &Client, store: &Store, rows: u32) {
+    let epoch = store.begin_refresh();
+    server.runtime.block_on(sync::run(client, store, &Stay::default(), epoch, rows)).expect("sync");
 }
 
 fn ids(store: &Store, scope: &Scope) -> HashSet<String> {
@@ -250,7 +261,7 @@ fn syncs_page_by_page_and_buries_what_went_away() {
     assert_eq!(server.command(&anna, Command::AddToAlbum(entries)), 200);
 
     let (client, store, _directory) = mirror(&server, &anna);
-    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
+    sync_all(&server, &client, &store, 2);
     assert_eq!(ids(&store, &Scope::Library), set(&assets));
     let albums = store.albums().expect("albums");
     assert_eq!(albums.iter().map(|album| (album.name.as_str(), album.count)).collect::<Vec<_>>(), [("Trip", 2)]);
@@ -259,25 +270,25 @@ fn syncs_page_by_page_and_buries_what_went_away() {
     let removed = AlbumAssets { album_id: album, asset_ids: vec![assets[0]] };
     assert_eq!(server.command(&anna, Command::RemoveFromAlbum(removed)), 200);
     trash_for_good(&server, &anna, assets[4]);
-    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
+    sync_all(&server, &client, &store, 2);
     assert_eq!(ids(&store, &Scope::Library), set(&assets[..4]));
     assert_eq!(ids(&store, &Scope::Album(album.to_string())), set(&assets[1..2]));
     assert_eq!(store.albums().expect("albums")[0].count, 1);
     assert!(ids(&store, &Scope::Trash).is_empty());
 
     assert_eq!(server.command(&anna, Command::DeleteAlbum(elea_protocol::AlbumSelection { album_id: album })), 200);
-    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
+    sync_all(&server, &client, &store, 2);
     assert_eq!(store.albums().expect("albums").len(), 0);
 
     server.share(&anna, &[&bob]);
     server.move_to(&anna, &assets[..2], LibraryKind::Shared);
     let (bobs_client, bobs_store, _bobs_directory) = mirror(&server, &bob);
-    server.runtime.block_on(sync::run(&bobs_client, &bobs_store, bobs_store.begin_refresh(), 2)).expect("sync");
+    sync_all(&server, &bobs_client, &bobs_store, 2);
     assert_eq!(ids(&bobs_store, &Scope::Library), set(&assets[..2]));
     assert!(bobs_store.has_shared_library().expect("libraries"));
 
     server.leave(&bob, LeaveKeep::Mine);
-    server.runtime.block_on(sync::run(&bobs_client, &bobs_store, bobs_store.begin_refresh(), 2)).expect("sync");
+    sync_all(&server, &bobs_client, &bobs_store, 2);
     assert!(ids(&bobs_store, &Scope::Library).is_empty());
     assert!(!bobs_store.has_shared_library().expect("libraries"));
 }
@@ -298,13 +309,13 @@ fn an_asset_moved_between_the_libraries_keeps_its_key_and_albums() {
         let rows = store.timeline(&Scope::Album(album.to_string()), LibraryFilter::All, 0).expect("timeline");
         rows.iter().map(|row| (row.key, store.asset_id(row.key).expect("id"))).collect()
     };
-    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
+    sync_all(&server, &client, &store, 2);
     let before = keys();
     assert_eq!(before.len(), 5);
 
     // One row a page, so the page that takes an asset away is never the one that brings it back.
     server.move_to(&anna, &assets, LibraryKind::Shared);
-    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 1)).expect("sync");
+    sync_all(&server, &client, &store, 1);
 
     assert_eq!(keys(), before);
     let origin = |key| store.origin(key).expect("origin").expect("an origin");
@@ -317,7 +328,7 @@ fn starts_over_when_the_server_cannot_continue_from_the_cursor() {
     let anna = server.admin().clone();
     let assets: Vec<Uuid> = (1..=3).map(|seed| server.upload(&anna, seed)).collect();
     let (client, store, directory) = mirror(&server, &anna);
-    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
+    sync_all(&server, &client, &store, 2);
     assert_eq!(ids(&store, &Scope::Library), set(&assets));
 
     // A cursor ahead of the server, as after it was restored from a backup, which also hides this deletion.
@@ -325,7 +336,7 @@ fn starts_over_when_the_server_cannot_continue_from_the_cursor() {
     connection.execute("UPDATE sync_state SET cursor = '999999999'", []).expect("cursor");
     trash_for_good(&server, &anna, assets[0]);
 
-    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
+    sync_all(&server, &client, &store, 2);
     assert_eq!(ids(&store, &Scope::Library), set(&assets[1..]));
     let state = store.sync_state().expect("state");
     assert!(!state.resyncing);
@@ -338,12 +349,13 @@ fn a_sync_for_the_account_before_brings_nothing() {
     let anna = server.admin().clone();
     server.upload(&anna, 1);
     let (client, store, _directory) = mirror(&server, &anna);
-    let begun = store.begin_refresh();
+    let stay = Stay::default();
+    stay.end();
     store.clear().expect("clear");
 
-    server.runtime.block_on(sync::run(&client, &store, begun, 2)).expect("sync");
+    let synced = server.runtime.block_on(sync::run(&client, &store, &stay, store.begin_refresh(), 2));
+    assert!(matches!(synced, Err(Error::SignedOut)), "{synced:?}");
     assert!(ids(&store, &Scope::Library).is_empty());
-    assert!(!store.begin_resync(begun).expect("resync"));
     let state = store.sync_state().expect("state");
     assert_eq!((state.cursor, state.resyncing), (None, false), "the next account starts from the first page");
 }
@@ -527,13 +539,101 @@ fn the_tiles_of_the_map_come_through_the_server_and_stay_for_offline() {
     assert!(matches!(library.map_tiles_url(), Err(Error::SignedOut)));
 }
 
+/// An Elea server of one user that holds back its answer at `address` until the sender is dropped; the receiver tells
+/// when it was asked for one.
+async fn holding_back(address: String, answer: ResponseTemplate) -> (MockServer, Receiver<()>, Sender<()>) {
+    let server = MockServer::start().await;
+    let (ask, asked) = channel();
+    let (go, gone) = channel::<()>();
+    let gone = Mutex::new(gone);
+    let hold = move |_: &wiremock::Request| {
+        let _ = ask.send(());
+        let _ = gone.lock().expect("lock").recv();
+        answer.clone()
+    };
+    Mock::given(path(address)).respond_with(hold).with_priority(1).mount(&server).await;
+    let id = Uuid::now_v7();
+    let answers = [
+        ("auth/device", json!({ "deviceId": id, "token": "token" })),
+        ("me", json!({ "id": id, "username": "anna", "name": "Anna", "isAdmin": true, "personalLibraryId": id })),
+        ("me/notices", json!({ "notices": [], "unseen": 0, "hasMore": false })),
+        ("me/notice-settings", json!({ "trashed": true })),
+        ("me/contribution-rules", json!({ "rules": [] })),
+        ("libraries/shared/invitations", json!([])),
+        (
+            "sync",
+            json!({
+                "users": [], "libraries": [{ "id": id, "kind": "personal", "name": null, "members": [] }], "stacks": [],
+                "assets": [{
+                    "id": ASSET, "libraryId": id, "contributorId": id, "kind": "image", "capture": null, "place": null,
+                    "width": 4, "height": 3, "durationMs": null, "livePhoto": false, "cameraPhoto": true,
+                    "favourite": false, "archived": false, "caption": null, "trashedAt": null, "trashedBy": null,
+                    "display": "processed", "primaryResourceId": id, "stackId": null, "thumbhash": null,
+                    "createdAt": "2026-12-20T10:00:00Z", "resources": [],
+                }],
+                "albums": [], "albumAssets": [], "tombstones": [], "cursor": "1", "hasMore": false, "trashDays": 30,
+            }),
+        ),
+    ];
+    for (address, answer) in answers {
+        Mock::given(path(format!("/api/{address}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+            .mount(&server)
+            .await;
+    }
+    (server, asked, go)
+}
+
+#[test]
+fn what_arrives_after_someone_else_signed_in_is_not_kept() {
+    type Fetch = fn(&Library) -> Result<(), Error>;
+    let png = || ResponseTemplate::new(200).set_body_raw("png", "image/png");
+    let found = json!({ "assets": [], "total": 0 });
+    let cases: [(String, ResponseTemplate, Fetch); 3] = [
+        (format!("/api/assets/{ASSET}/thumbnail"), png(), |library| {
+            library.image(library.timeline(&Scope::Library)?[0].key, ImageSize::Regular).map(drop)
+        }),
+        ("/api/map/tiles/3/2/1".to_owned(), png(), |library| {
+            let url = format!("{}3/2/1.png", library.map_tiles_url()?);
+            let answer = tokio::runtime::Runtime::new()?.block_on(reqwest::get(url)).expect("the proxy answers");
+            assert_eq!(answer.status().as_u16(), 502);
+            Err(Error::SignedOut)
+        }),
+        ("/api/search".to_owned(), ResponseTemplate::new(200).set_body_json(found), |library| {
+            library.search("snow", "en")
+        }),
+    ];
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    for (address, answer, fetch) in cases {
+        let (server, asked, go) = runtime.block_on(holding_back(address.clone(), answer.clone()));
+        let (next, ..) = runtime.block_on(holding_back(String::new(), answer));
+        let directory = tempfile::tempdir().expect("temp dir");
+        let (library, events) = open(&paths(&directory), &MemorySecrets::default());
+        let sign_in = |server: &MockServer| {
+            library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+            wait_for(&events, |event| *event == Event::RefreshFinished);
+        };
+        sign_in(&server);
+        std::thread::scope(|scope| {
+            let fetching = scope.spawn(|| fetch(&library));
+            asked.recv_timeout(Duration::from_secs(10)).expect("on its way");
+            sign_in(&next);
+            drop(go);
+            let fetched = fetching.join().expect("no panic");
+            assert!(matches!(fetched, Err(Error::SignedOut)), "{address}: {fetched:?}");
+        });
+        let cache = paths(&directory).cache.join("media");
+        assert_eq!(std::fs::read_dir(&cache).expect("the cache").count(), 0, "{address}");
+    }
+}
+
 #[test]
 fn a_page_in_place_of_a_tile_is_none() {
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let tile = runtime.block_on(async {
-        let server = wiremock::MockServer::start().await;
-        wiremock::Mock::given(wiremock::matchers::path("/api/map/tiles/3/2/1"))
-            .respond_with(wiremock::ResponseTemplate::new(200).set_body_raw("<p>Sign in to the network", "text/html"))
+        let server = MockServer::start().await;
+        Mock::given(path("/api/map/tiles/3/2/1"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw("<p>Sign in to the network", "text/html"))
             .mount(&server)
             .await;
         let base = elea_immich::parse_server_address(&server.uri()).expect("address");
@@ -738,11 +838,11 @@ fn a_dissolved_stack_leaves_the_store() {
         let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).expect("stacks");
         rows.collect::<rusqlite::Result<_>>().expect("stacks")
     };
-    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
+    sync_all(&server, &client, &store, 2);
     assert_eq!(stacks(), [(burst[0].to_string(), 2)]);
 
     trash_for_good(&server, &anna, burst[1]);
-    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
+    sync_all(&server, &client, &store, 2);
 
     assert_eq!(ids(&store, &Scope::Library), set(&burst[..1]));
     assert_eq!(stacks(), []);

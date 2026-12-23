@@ -1,7 +1,7 @@
 mod common;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -385,6 +385,21 @@ fn signed_in(server: &MockServer, directory: &tempfile::TempDir, read_only: bool
     (library, events)
 }
 
+/// Has the server hold `answer` back until the sender is dropped; the receiver tells when it was asked for.
+fn held_back(
+    answer: ResponseTemplate,
+) -> (impl Fn(&Request) -> ResponseTemplate + Send + Sync, Receiver<()>, Sender<()>) {
+    let (ask, asked) = channel();
+    let (go, gone) = channel::<()>();
+    let gone = Mutex::new(gone);
+    let answer = move |_: &Request| {
+        let _ = ask.send(());
+        let _ = gone.lock().expect("lock").recv();
+        answer.clone()
+    };
+    (answer, asked, go)
+}
+
 fn favorite_request() -> wiremock::MockBuilder {
     Mock::given(method("PUT"))
         .and(path("/api/assets"))
@@ -515,14 +530,7 @@ fn signing_out_leaves_nothing_held_up_by_a_change_on_its_way() {
     let (library, events) = signed_in(&server, &directory, false);
     let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
     away.exhaust(&library, key);
-    let (ask, asked) = channel();
-    let (go, gone) = channel();
-    let gone = Mutex::new(gone);
-    let answer = move |_: &Request| {
-        let _ = ask.send(());
-        let _ = gone.lock().expect("lock").recv();
-        ResponseTemplate::new(503)
-    };
+    let (answer, asked, go) = held_back(ResponseTemplate::new(503));
     runtime.block_on(
         Mock::given(method("PUT")).and(path("/api/assets")).respond_with(answer).with_priority(1).mount(&server),
     );
@@ -531,10 +539,11 @@ fn signing_out_leaves_nothing_held_up_by_a_change_on_its_way() {
 
     library.sign_out().expect("sign out");
     events.try_iter().for_each(drop);
-    go.send(()).expect("the server waits");
+    drop(go);
 
-    wait_for(&events, |event| *event == Event::QueueChanged);
-    wait_for_queue(&library, &events, |queue| *queue == elea_library::Queue::default());
+    let told = events.recv_timeout(Duration::from_millis(500));
+    assert_eq!(told, Err(RecvTimeoutError::Timeout), "nothing to tell whoever is signed in by then");
+    assert_eq!(library.queue().expect("queue"), elea_library::Queue::default());
 }
 
 #[test]
@@ -543,14 +552,7 @@ fn a_refresh_that_ends_after_signing_out_brings_nothing_back() {
     let server = runtime.block_on(server());
     let directory = tempfile::tempdir().expect("temp dir");
     let (library, events) = signed_in(&server, &directory, false);
-    let (ask, asked) = channel();
-    let (go, gone) = channel::<()>();
-    let gone = Mutex::new(gone);
-    let answer = move |_: &Request| {
-        let _ = ask.send(());
-        let _ = gone.lock().expect("lock").recv();
-        ResponseTemplate::new(200).set_body_json(json!([]))
-    };
+    let (answer, asked, go) = held_back(ResponseTemplate::new(200).set_body_json(json!([])));
     runtime.block_on(Mock::given(path("/api/albums")).respond_with(answer).with_priority(1).mount(&server));
     library.refresh();
     asked.recv_timeout(Duration::from_secs(10)).expect("on its way");
@@ -561,6 +563,89 @@ fn a_refresh_that_ends_after_signing_out_brings_nothing_back() {
     let ended = wait_for(&events, |event| matches!(event, Event::RefreshFinished | Event::RefreshFailed(..)));
     assert_eq!(ended, Event::RefreshFinished);
     assert_eq!(library.timeline(&Scope::Library).expect("timeline").len(), 0);
+}
+
+/// The files and rows the library keeps of what it fetched beyond the timeline.
+fn kept(directory: &tempfile::TempDir) -> Vec<String> {
+    let paths = paths(directory);
+    let mut kept = Vec::new();
+    let mut directories = vec![paths.cache];
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(directory).expect("directory") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() { directories.push(path) } else { kept.push(path.display().to_string()) }
+        }
+    }
+    let store = rusqlite::Connection::open(paths.data.join("library.sqlite3")).expect("store");
+    for table in ["members", "search_results"] {
+        let rows: u32 = store.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row.get(0)).expect("rows");
+        kept.extend((rows > 0).then(|| format!("{rows} of {table}")));
+    }
+    kept
+}
+
+#[test]
+fn what_arrives_after_signing_out_is_not_kept_for_the_next_account() {
+    type Fetch = fn(&Library, i64) -> elea_library::Result<()>;
+    let image = || ResponseTemplate::new(200).set_body_bytes(jpeg());
+    let found = json!({ "assets": { "items": [{ "id": ASSET }], "count": 1, "total": 1 } });
+    let members = |fetch: Fetch| {
+        let months = json!([{ "timeBucket": "2026-11-01", "count": 1 }]);
+        ("timeline/buckets".to_owned(), ResponseTemplate::new(200).set_body_json(months), fetch)
+    };
+    let cases: [(String, ResponseTemplate, Fetch); 7] = [
+        (format!("assets/{ASSET}/thumbnail"), image(), |library, key| library.image(key, ImageSize::Regular).map(drop)),
+        (format!("assets/{ASSET}/thumbnail"), image(), |library, key| library.image(key, ImageSize::Full).map(drop)),
+        (format!("people/{USER}/thumbnail"), image(), |library, _| library.face(USER).map(drop)),
+        (format!("users/{USER}/profile-image"), image(), |library, _| library.picture().map(drop)),
+        ("search/smart".to_owned(), ResponseTemplate::new(200).set_body_json(found), |library, _| {
+            library.search("snow", "en")
+        }),
+        members(|library, _| {
+            library.refresh_members(&Scope::Album(USER.to_owned()));
+            Err(elea_library::Error::SignedOut)
+        }),
+        members(|library, _| {
+            library.refresh_members(&Scope::Person(USER.to_owned()));
+            Err(elea_library::Error::SignedOut)
+        }),
+    ];
+
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    for (address, answer, fetch) in cases {
+        let (first, next) = runtime.block_on(async {
+            let first = server_without_user().await;
+            Mock::given(path("/api/users/me"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "id": USER, "name": "Ada", "email": "ada@example.com",
+                    "profileImagePath": "picture.jpg", "profileChangedAt": "2026-11-01T00:00:00Z"
+                })))
+                .mount(&first)
+                .await;
+            (first, server().await)
+        });
+        let directory = tempfile::tempdir().expect("temp dir");
+        let (library, events) = signed_in(&first, &directory, false);
+        let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
+        let (held, asked, go) = held_back(answer);
+        runtime
+            .block_on(Mock::given(path(format!("/api/{address}"))).respond_with(held).with_priority(1).mount(&first));
+
+        std::thread::scope(|scope| {
+            let fetching = scope.spawn(|| fetch(&library, key));
+            asked.recv_timeout(Duration::from_secs(10)).expect("on its way");
+            library.sign_out().expect("sign out");
+            library.sign_in(&next.uri(), "the-key", false).expect("the next account");
+            wait_for(&events, |event| *event == Event::RefreshFinished);
+            drop(go);
+            let fetched = fetching.join().expect("no panic");
+            assert!(matches!(fetched, Err(elea_library::Error::SignedOut)), "{address}: {fetched:?}");
+        });
+        // What runs in the background says nothing when it drops its answer.
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(kept(&directory), Vec::<String>::new(), "{address}");
+        assert_eq!(library.timeline(&Scope::Library).expect("timeline").len(), 1, "of the next account");
+    }
 }
 
 #[test]

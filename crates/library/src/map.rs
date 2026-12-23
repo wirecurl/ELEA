@@ -48,14 +48,11 @@ pub(crate) async fn tile(inner: &Arc<Inner>, tile: Tile) -> Option<Vec<u8>> {
 
 /// Gets the tile from the server and keeps it; `None` while the account cannot ask it.
 async fn fetch(inner: &Inner, tile: Tile) -> Result<Option<Vec<u8>>> {
-    let Some(Session { backend: Backend::Elea(client), file }) = inner.live_session() else { return Ok(None) };
+    let Some(Session { backend: Backend::Elea(client), stay, .. }) = inner.live_session() else { return Ok(None) };
     let png = inner.noting(&client, client.map_tile(tile).await)?;
-    // Signing out empties the cache; an answer that comes after it must not leave a trace there.
-    if inner.session().is_some_and(|session| session.file.secret_name() == file.secret_name()) {
-        // The map shows it even when the disk is full.
-        let _ = inner.media.keep_tile(tile, &png);
-    }
-    Ok(Some(png))
+    // The map shows it even when the disk is full.
+    let kept = stay.keep(|| drop(inner.media.keep_tile(tile, &png)));
+    Ok(kept.map(|()| png))
 }
 
 #[cfg(test)]

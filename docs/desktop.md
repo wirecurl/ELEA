@@ -50,6 +50,9 @@ offline from a local copy and never loses a change.
   disabled) marks the account as signed out: syncing and sending stop, and the app asks to sign in again with the
   server and username filled in, with the password or through the browser. The local copy and the queued changes stay; signing in again as the same user
   continues with them, signing in as someone else replaces them.
+- **After signing out** nothing is kept of what is still on its way. Everything fetched (pages of the sync, members,
+  search results, images, tiles, notices) and every answer to a queued change is stored only during the stay of the
+  account it was asked for (`Stay`); signing out ends the stay before it clears the store and the caches.
 - **Immich.** Requests carry the API key in `x-api-key`.
 - The token or key is stored in the Secret Service under `application=elea`, never in a file or a log.
 - User-configured addresses are validated: `https` unless the host is local, no redirects to other hosts. A
