@@ -293,7 +293,9 @@ void Household::setPeople(const elea::bridge::PeopleResult &result)
     std::vector<std::pair<QString, QString>> people;
     for (const auto &person : result.people)
         people.emplace_back(toQString(person.name), toQString(person.id));
-    const QCollator collator;
+    QCollator collator;
+    // Without a language set, upper case would come before all lower case.
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
     std::ranges::sort(people, [&collator](const auto &one, const auto &other) {
         return collator.compare(one.first, other.first) < 0;
     });
