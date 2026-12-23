@@ -808,7 +808,6 @@ impl Store {
     pub fn places(&self, filter: LibraryFilter) -> Result<Vec<PlaceSummary>> {
         let connection = lock(&self.reader);
         let mut statement = connection.prepare_cached(&places_sql(filter))?;
-        // A stack counts once, where the photo it is shown as was taken.
         let assets =
             stacks::once_each(&mut statement.query([])?, |row| row.get::<_, Option<String>>(stacks::NEXT_COLUMN))?;
         // How many each city has, and its newest.
@@ -913,7 +912,9 @@ fn places_sql(filter: LibraryFilter) -> String {
     // A copy is left out where the place it was taken at shows the shared one, so each place counts what it shows.
     let same_place = format!("{} AND s.city IS (SELECT city FROM assets WHERE id = p.asset_id)", visible("s"));
     let (visible, once) = (visible("a"), filter.clause_once(&same_place));
-    format!("SELECT {COLUMNS}, {STACK_COLUMNS}, a.city FROM assets a WHERE {visible} {once}")
+    // So does a stack: what was taken of it in each city counts there as a stack of its own.
+    let stacks = STACK_COLUMNS.replacen("a.stack_id", "a.stack_id || '/' || a.city", 1);
+    format!("SELECT {COLUMNS}, {stacks}, a.city FROM assets a WHERE {visible} {once}")
 }
 
 fn view_sql(scope: &Scope, condition: &str) -> String {

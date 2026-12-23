@@ -481,20 +481,21 @@ mod tests {
     }
 
     #[test]
-    fn a_place_counts_a_stack_once_where_the_photo_it_is_shown_as_was_taken() {
+    fn a_place_counts_a_stack_once_by_what_was_taken_there() {
         let burst = mine();
-        let [first, key, _] = burst.photos;
+        let [first, key, last] = burst.photos;
         let update = "UPDATE assets SET city = ?2 WHERE key = ?1";
-        for (photo, city) in [(first, "Porto"), (key, "Lisbon")] {
+        for (photo, city) in [(first, "Porto"), (key, "Lisbon"), (last, "Porto")] {
             lock(&burst.home.store.writer).execute(update, rusqlite::params![photo, city]).expect("city");
         }
         let places = |filter| -> Vec<(String, u32, i64)> {
             let places = burst.home.store.places(filter).expect("places");
             places.into_iter().map(|place| (place.city, place.count, place.cover)).collect()
         };
-        assert_eq!(places(LibraryFilter::All), [("Lisbon".to_owned(), 1, key)]);
+        assert_eq!(places(LibraryFilter::All), [("Lisbon".to_owned(), 1, key), ("Porto".to_owned(), 1, first)]);
         assert_eq!(places(LibraryFilter::Shared), []);
-        assert_eq!(burst.shown_in(&Scope::Place("Porto".to_owned()), LibraryFilter::All), [(first, 0)]);
+        assert_eq!(burst.shown_in(&Scope::Place("Lisbon".to_owned()), LibraryFilter::All), [(key, 0)]);
+        assert_eq!(burst.shown_in(&Scope::Place("Porto".to_owned()), LibraryFilter::All), [(first, 2)]);
 
         burst.change(Change::Trash { ids: burst.ids(&[key]) });
         assert_eq!(places(LibraryFilter::Personal), [("Porto".to_owned(), 1, first)]);
