@@ -16,7 +16,7 @@ use crate::phash::{self, PerceptualHash};
 use crate::process::run;
 use crate::video::{Probe, tone_map, transcode_size};
 
-const VIPS_TIMEOUT: Duration = Duration::from_secs(120);
+pub(crate) const VIPS_TIMEOUT: Duration = Duration::from_secs(120);
 /// A full RAW decode through `ImageMagick` takes seconds even on fast machines.
 const RAW_DECODE_TIMEOUT: Duration = Duration::from_secs(600);
 const EXTRACT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -127,7 +127,7 @@ impl Media {
         persist(output, destination).await
     }
 
-    async fn render_from(&self, input: &Path, out: Renditions<'_>) -> Result<Rendered, Error> {
+    pub(crate) async fn render_from(&self, input: &Path, out: Renditions<'_>) -> Result<Rendered, Error> {
         let preview = temp_beside(out.preview, ".jpg")?;
         self.thumbnail(input, &preview, &PREVIEW).await?;
         // Both are already oriented and in sRGB, so smaller renderings start from them.
@@ -164,14 +164,14 @@ impl Media {
         netpbm::parse(&output).ok_or_else(|| Error::Output { tool: Tool::Vips, message: "unreadable PPM".into() })
     }
 
-    async fn vips(&self, args: &[OsString], timeout: Duration) -> Result<Vec<u8>, Error> {
+    pub(crate) async fn vips(&self, args: &[OsString], timeout: Duration) -> Result<Vec<u8>, Error> {
         let threads = self.limits.threads_per_job.to_string();
         run(Tool::Vips, &self.tools.vips, args, &[("VIPS_CONCURRENCY", threads)], timeout).await
     }
 
     /// The file to render a RAW from: its embedded JPEG with the RAW's orientation, or the decoded
     /// RAW. Intermediate files go to `work`.
-    async fn raw_input(&self, source: &Path, metadata: &Metadata, work: &Path) -> Result<PathBuf, Error> {
+    pub(crate) async fn raw_input(&self, source: &Path, metadata: &Metadata, work: &Path) -> Result<PathBuf, Error> {
         if let Some(tag) = embedded_jpeg(&metadata.raw) {
             let args = vec![OsString::from("-b"), format!("-{tag}").into(), source.into()];
             let jpeg = run(Tool::ExifTool, &self.tools.exiftool, &args, &[], EXTRACT_TIMEOUT).await?;
@@ -223,7 +223,7 @@ impl Media {
     }
 }
 
-fn strings(args: &[&str]) -> Vec<OsString> {
+pub(crate) fn strings(args: &[&str]) -> Vec<OsString> {
     args.iter().map(OsString::from).collect()
 }
 

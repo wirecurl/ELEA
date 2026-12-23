@@ -6,6 +6,7 @@
 //! cannot become an option. [`Media`] is the entry point; share one per process.
 
 mod capture_time;
+mod edit;
 mod error;
 mod exiftool;
 mod files;
@@ -23,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub use capture_time::{CaptureTime, CaptureTimeSource};
+pub use edit::{EditedFiles, EditedPicture};
 pub use error::{Error, Tool};
 pub use limits::Limits;
 pub use metadata::{Exposure, Gps, MediaKind, Metadata, Orientation, Parsed, VideoFields, parse};

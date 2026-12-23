@@ -1084,6 +1084,7 @@ dependencies = [
 name = "elea-media"
 version = "0.1.0"
 dependencies = [
+ "elea-protocol",
  "jiff 1.1.1",
  "serde",
  "serde_json",
