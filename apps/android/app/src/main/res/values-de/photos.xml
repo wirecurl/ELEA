@@ -2,6 +2,8 @@
 <resources>
     <string name="photos_empty_title">Noch keine Fotos</string>
     <string name="photos_empty_text">Fotos, die du hochlädst oder importierst, erscheinen hier.</string>
+    <string name="photos_empty_shared_title">Keine Fotos in der geteilten Mediathek</string>
+    <string name="photos_empty_shared_text">Fotos, die der Haushalt teilt, erscheinen hier.</string>
     <string name="favourites_empty_title">Noch keine Favoriten</string>
     <string name="favourites_empty_text">Markiere Fotos als Favoriten, um sie hier wiederzufinden.</string>
     <string name="archive_empty_title">Nichts archiviert</string>
@@ -67,6 +69,8 @@
     <string name="info_files">Dateien</string>
     <string name="library_personal">Persönliche Mediathek</string>
     <string name="library_shared">Geteilte Mediathek</string>
+    <string name="library_both">Beide Mediatheken</string>
+    <string name="library_filter">Angezeigt: %1$s</string>
     <string name="capture_source_offset">Zeitzone aus der Datei</string>
     <string name="capture_source_gps">Zeitzone aus dem Aufnahmeort</string>
     <string name="capture_source_local">Kamerazeit, Zeitzone unbekannt</string>

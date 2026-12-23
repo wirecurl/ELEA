@@ -2,6 +2,8 @@
 <resources>
     <string name="photos_empty_title">No photos yet</string>
     <string name="photos_empty_text">Photos you upload or import will appear here.</string>
+    <string name="photos_empty_shared_title">No photos in the shared library</string>
+    <string name="photos_empty_shared_text">Photos shared with the household will appear here.</string>
     <string name="favourites_empty_title">No favourites yet</string>
     <string name="favourites_empty_text">Mark photos as favourites to find them here.</string>
     <string name="archive_empty_title">Nothing archived</string>
@@ -67,6 +69,8 @@
     <string name="info_files">Files</string>
     <string name="library_personal">Personal library</string>
     <string name="library_shared">Shared library</string>
+    <string name="library_both">Both libraries</string>
+    <string name="library_filter">Libraries shown: %1$s</string>
     <string name="capture_source_offset">Time zone from the file</string>
     <string name="capture_source_gps">Time zone from the location</string>
     <string name="capture_source_local">Camera time, time zone unknown</string>

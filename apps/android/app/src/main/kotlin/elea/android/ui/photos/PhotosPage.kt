@@ -118,6 +118,9 @@ internal interface PhotoSource {
 
     /** Null until it is known. */
     val timeline: Timeline?
+
+    /** What to say when there are none. */
+    val absence: Absence get() = view.absence
 }
 
 /** The photos and videos of a [view] of [library]: what outlasts a rotation, which is the timeline and the images. */
@@ -126,7 +129,7 @@ internal class Photos(
     context: Context,
     override val library: Library,
     override val view: TimelineView,
-    private val scope: Scope,
+    scope: Scope,
     /** The id of the place where they were taken; null for any. */
     private val place: Long?,
 ) : PhotoSource,
@@ -136,8 +139,16 @@ internal class Photos(
     override var timeline: Timeline? by mutableStateOf(null)
         private set
 
+    /** The libraries they are from. */
+    var scope: Scope by mutableStateOf(scope)
+
+    override val absence: Absence
+        get() = if (view == TimelineView.LIBRARY && scope == Scope.SHARED) NothingShared else view.absence
+
     override fun onRetained() {
-        work.launch { library.timeline(view, scope, place).collect { timeline = it } }
+        work.launch {
+            snapshotFlow { scope }.collectLatest { library.timeline(view, it, place).collect { new -> timeline = new } }
+        }
     }
 
     override fun onEnteredComposition() = Unit
@@ -160,6 +171,9 @@ internal fun rememberPhotos(
     return retain(library, view, scope, place) { Photos(context, library, view, scope, place) }
 }
 
+private val NothingShared =
+    Absence(R.drawable.lucide_users, R.string.photos_empty_shared_title, R.string.photos_empty_shared_text)
+
 /** The tab with all photos. [onCover] tells whether something of it takes the place of the tab bar. */
 @Composable
 internal fun PhotosTab(
@@ -174,7 +188,15 @@ internal fun PhotosTab(
     }
     LaunchedEffect(state) { snapshotFlow { state.coversTabBar }.collect { cover(it) } }
     DisposableEffect(state) { onDispose { cover(false) } }
-    PhotosPage(photos, stringResource(R.string.photos), state)
+    val shared by photos.library.hasSharedLibrary.collectAsStateWithLifecycle(null)
+    // Without a shared library there is nothing to choose, and what was chosen would hide photos for good.
+    LaunchedEffect(photos, shared) { if (shared == false) photos.scope = Scope.ALL }
+    PhotosPage(
+        photos,
+        stringResource(R.string.photos),
+        state,
+        actions = { if (shared == true) LibraryFilter(photos.scope) { photos.scope = it } },
+    )
 }
 
 /** The favourites, the archive, the trash or an album. */
@@ -339,7 +361,7 @@ private fun Timeline(
             if (instead != null) {
                 instead(contentPadding)
             } else if (state.isEmpty) {
-                Empty(photos.view.absence, status, state.empty, contentPadding) { scope.launch { library.refresh() } }
+                Empty(photos.absence, status, state.empty, contentPadding) { scope.launch { library.refresh() } }
             } else {
                 PhotoGrid(
                     grid,
