@@ -207,7 +207,8 @@
   *,
   ::before,
   ::after {
-    animation-duration: 0.01ms !important;
+    /* Not above zero as for transitions: Base UI warns of an element that has both. */
+    animation-duration: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
