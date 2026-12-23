@@ -98,6 +98,8 @@
     <string name="role_sidecar">Metadata file</string>
     <string name="tile_only_on_phone">not backed up yet</string>
     <string name="action_send">Share</string>
+    <string name="action_delete_from_phone">Delete from this phone</string>
+    <string name="delete_from_phone_confirm">Delete</string>
     <string name="unsaved">Not backed up yet</string>
     <string name="unsaved_off">Backup is off</string>
     <string name="unsaved_sending">Being uploaded</string>
@@ -150,5 +152,13 @@
     <plurals name="unsaved_picked">
         <item quantity="one">%1$s item isn’t backed up yet. You can do more with it once it is.</item>
         <item quantity="other">%1$s items aren’t backed up yet. You can do more with them once they are.</item>
+    </plurals>
+    <plurals name="delete_from_phone_title">
+        <item quantity="one">Delete %1$s item from this phone?</item>
+        <item quantity="other">Delete %1$s items from this phone?</item>
+    </plurals>
+    <plurals name="delete_from_phone_only_copy">
+        <item quantity="one">This is the only copy: your server doesn’t have it. Android keeps it in its own trash for about 30 days and then deletes it for good.</item>
+        <item quantity="other">These are the only copies: your server doesn’t have them. Android keeps them in its own trash for about 30 days and then deletes them for good.</item>
     </plurals>
 </resources>

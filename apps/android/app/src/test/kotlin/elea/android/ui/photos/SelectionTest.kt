@@ -221,13 +221,19 @@ class SelectionTest {
     }
 
     @Test
-    fun `what the server does not have is only shared`() {
-        fun offered(isMember: Boolean) = actionsFor(TimelineView.LIBRARY, picked(3, onlyOnPhone = 1), isMember)
-        assertEquals(listOf(Offer(Action.SEND)), offered(isMember = false))
+    fun `what the server does not have is only shared, or deleted without anything else`() {
+        fun offered(
+            onlyOnPhone: Int,
+            deletes: Boolean = true,
+            isMember: Boolean = false,
+        ) = actionsFor(TimelineView.LIBRARY, picked(3, onlyOnPhone = onlyOnPhone), isMember, deletes)
+        assertEquals(listOf(Offer(Action.SEND)), offered(onlyOnPhone = 1))
+        assertEquals(listOf(Offer(Action.SEND), Offer(Action.DELETE_FROM_PHONE)), offered(onlyOnPhone = 3))
+        assertEquals("Android 10 cannot", listOf(Offer(Action.SEND)), offered(onlyOnPhone = 3, deletes = false))
         assertEquals(
             "a member is told what a move waits for",
             listOf(Offer(Action.SEND), Offer(Action.SHARE, R.string.move_not_backed_up)),
-            offered(isMember = true),
+            offered(onlyOnPhone = 1, isMember = true),
         )
     }
 

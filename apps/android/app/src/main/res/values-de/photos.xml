@@ -98,6 +98,8 @@
     <string name="role_sidecar">Metadatendatei</string>
     <string name="tile_only_on_phone">noch nicht gesichert</string>
     <string name="action_send">Teilen</string>
+    <string name="action_delete_from_phone">Von diesem Gerät löschen</string>
+    <string name="delete_from_phone_confirm">Löschen</string>
     <string name="unsaved">Noch nicht gesichert</string>
     <string name="unsaved_off">Sicherung ist aus</string>
     <string name="unsaved_sending">Wird hochgeladen</string>
@@ -150,5 +152,13 @@
     <plurals name="unsaved_picked">
         <item quantity="one">%1$s Objekt ist noch nicht gesichert. Danach kannst du mehr damit machen.</item>
         <item quantity="other">%1$s Objekte sind noch nicht gesichert. Danach kannst du mehr damit machen.</item>
+    </plurals>
+    <plurals name="delete_from_phone_title">
+        <item quantity="one">%1$s Objekt von diesem Gerät löschen?</item>
+        <item quantity="other">%1$s Objekte von diesem Gerät löschen?</item>
+    </plurals>
+    <plurals name="delete_from_phone_only_copy">
+        <item quantity="one">Das ist die einzige Kopie: Dein Server hat sie nicht. Android behält sie etwa 30 Tage im eigenen Papierkorb und löscht sie dann endgültig.</item>
+        <item quantity="other">Das sind die einzigen Kopien: Dein Server hat sie nicht. Android behält sie etwa 30 Tage im eigenen Papierkorb und löscht sie dann endgültig.</item>
     </plurals>
 </resources>

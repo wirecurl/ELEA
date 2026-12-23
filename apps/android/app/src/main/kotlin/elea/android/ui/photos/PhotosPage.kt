@@ -289,6 +289,7 @@ internal fun PhotosPage(
     val isMember by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
     var adds by rememberSaveable { mutableStateOf(false) }
     val sharing = rememberSharing(library)
+    val deletion = rememberPhoneDeletion(library)
 
     // The timeline that outlasted a rotation is there in the first frame.
     if (grid.timeline == null) photos.timeline?.let { grid.place(it) }
@@ -341,6 +342,10 @@ internal fun PhotosPage(
                     sharing.start(shown?.let { inOrder(it, keys) } ?: keys.toList())
                 }
 
+                action == Action.DELETE_FROM_PHONE -> {
+                    deletion.asked = keys
+                }
+
                 view is TimelineView.Album -> {
                     scope.launch { library.change(listOf(AlbumChange.Remove(view.id, keys))) }
                 }
@@ -362,6 +367,7 @@ internal fun PhotosPage(
             )
         }
         ShareDialog(sharing, labels, onShared = state.selection::clear)
+        PhoneDeletionDialog(deletion, labels)
         if (adds) {
             AddToAlbum(
                 library,
@@ -519,7 +525,7 @@ private fun BoxScope.Selected(
     val act = { action: Action ->
         onAction(action, keys.toLongArray())
         // The others may still be called off, or fail.
-        if (action !in setOf(Action.ADD_TO_ALBUM, Action.SEND)) selection.clear()
+        if (action !in setOf(Action.ADD_TO_ALBUM, Action.SEND, Action.DELETE_FROM_PHONE)) selection.clear()
     }
 
     BackHandler(enabled = picked != null) { selection.clear() }

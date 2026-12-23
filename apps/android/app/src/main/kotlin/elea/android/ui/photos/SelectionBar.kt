@@ -107,6 +107,7 @@ internal enum class Action(
     UNARCHIVE(R.drawable.lucide_archive_arrow_up, R.string.action_unarchive, Change.UNARCHIVE),
     TRASH(R.drawable.lucide_trash, R.string.action_trash, Change.TRASH),
     RESTORE(R.drawable.lucide_rotate_ccw, R.string.action_restore, Change.RESTORE),
+    DELETE_FROM_PHONE(R.drawable.lucide_trash, R.string.action_delete_from_phone),
     SHARE(R.drawable.lucide_users, R.string.action_share, Change.SHARE, onlyInMenu = true),
     UNSHARE(R.drawable.lucide_user, R.string.action_unshare, Change.UNSHARE, onlyInMenu = true),
 }
@@ -125,11 +126,13 @@ internal fun actionsFor(
     view: TimelineView,
     picked: Picked,
     isMember: Boolean,
+    deletesFromPhone: Boolean = PhoneDeletion.isPossible,
 ): List<Offer> {
     if (view == TimelineView.TRASH) return listOf(Offer(Action.RESTORE))
     if (picked.onlyOnPhone > 0) {
         return listOfNotNull(
             Offer(Action.SEND),
+            Offer(Action.DELETE_FROM_PHONE).takeIf { deletesFromPhone && picked.onlyOnPhone == picked.count },
             Offer(Action.SHARE, R.string.move_not_backed_up).takeIf { isMember && !picked.allShared },
         )
     }
