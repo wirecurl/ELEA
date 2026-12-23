@@ -132,12 +132,13 @@ The store holds assets with their metadata, albums and their assets, people, mem
 - **Stacks.** From the timeline, archiving, trashing and moving a stack take every photo of it that is shown there;
   a favourite, an album or an export takes only the photo the stack shows as. In the viewer every action takes the one
   photo shown.
-- **People.** Who is who is queued as well: names, hidden people, covers, merges, faces given to someone or taken
-  away, and two people kept apart. A new person gets its id here, so what follows can name it before the server
-  knows it. Undoing a merge or an assignment is a change of its own that names the command it takes back and carries
-  what the store showed before, so it also works before the server saw either. When the server refuses the first, its
-  undo goes with it. Whether the server looks for faces, and what it suggests, is asked of the server and needs it;
-  suggestions a queued change answers are left out.
+- **People.** Who is who is queued as well: names, hidden people, covers, merges, faces given to someone or taken away,
+  frames drawn, moved and removed, and two people kept apart. A new person or face gets its id here, so what follows can
+  name it before the server knows it. Undoing a merge or an assignment is a change of its own that names the command it
+  takes back and carries what the store showed before, so it also works before the server saw either. When the server
+  refuses the first, its undo goes with it. The server refuses a frame drawn in a picture that was turned or cropped
+  meanwhile; the app takes it back, with what was said about it, and says so. Whether the server looks for faces, and
+  what it suggests, is asked of the server and needs it; suggestions a queued change answers are left out.
 - "Empty Trash" deletes the assets the user saw in the trash, not what lands there before the change is sent. On
   Elea that is what the user may delete: their own, and in the shared library what they added.
 - "Delete" always asks before it puts anything in the trash, as on the web. The question counts every photo that
@@ -210,6 +211,11 @@ The people of an Elea account can be named, merged, hidden and corrected, by any
 - **The info panel** lists the faces of the photo from left to right, those with a name first. It asks about
   a face the server has a suggestion for, which comes with the details of the photo, and shows three unknown faces of
   a crowd until asked for more.
+- **On the photo** in the viewer, names are as on the web (see [Concept](concept.md#names-on-a-photo)): pointing at a
+  face, or at its row in the info panel, shows its frame and name, `N` shows all of them until the viewer closes, and a
+  click on a name opens what can be done. `P` draws a frame around somebody the server did not find. A double click and
+  a drag on a face still zoom and move the photo. Nothing of it appears on videos, nor while the server looks for no
+  faces and none is known.
 - **Suggestions** wait behind a button on the page, which is there only while the server has some.
 - **Undo** follows every decision but a cover, for as long as the message shows.
 - **No faces looked for.** An empty page then says so. Administrators read where the web app turns it on; the app

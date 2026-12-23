@@ -92,7 +92,7 @@ private slots:
     {
         AssetInfo info;
         const auto face = [](const char *id, const char *person, const char *name) {
-            return elea::bridge::Face{text(id), text(person), text(name), {}, false};
+            return elea::bridge::Face{text(id), text(person), text(name), {0.25, 0.5, 0.1, 0.2}, false};
         };
         const auto shown = [&info] {
             QStringList faces;
@@ -108,7 +108,7 @@ private slots:
         faces.push_back(face("f1", "", ""));
         faces.push_back(face("f2", "group", ""));
         faces.push_back(face("f3", "ada", "Ada"));
-        info.setFaces(faces);
+        info.setFaces({text(""), faces});
         QCOMPARE(shown(), QStringList({u"f3/ada/Ada//"_s, u"f1////"_s, u"f2/group///"_s}));
 
         // The server is not sure about two, one of whom the user named meanwhile.
@@ -118,6 +118,67 @@ private slots:
         info.setResult(result);
         QCOMPARE(shown(), QStringList({u"f2/group//bea/Bea"_s, u"f3/ada/Ada//"_s, u"f1////"_s}));
         QVERIFY(info.people().isEmpty());
+    }
+
+    void listsTheFacesInThePictureShown()
+    {
+        AssetInfo info;
+        QSignalSpy faces(&info, &AssetInfo::facesChanged);
+        QSignalSpy geometry(&info, &AssetInfo::geometryChanged);
+        const auto show = [&info](const char *picture, bool hasMoved) {
+            elea::bridge::PhotoFaces found{text(picture), {}};
+            // A crop left nothing of the first two.
+            found.faces.push_back({text("cut"), text("bea"), text("Bea"), {0.0, 0.2, 0.0, 0.3}, false});
+            found.faces.push_back({text("lost"), text(""), text(""), {0.0, 0.2, 0.0, 0.3}, false});
+            found.faces.push_back({text("found"), text(""), text(""), {hasMoved ? 0.6 : 0.5, 0.25, 0.25, 0.5}, false});
+            found.faces.push_back({text("here"), text("ada"), text("Ada"), {0.5, 0.25, 0.25, 0.5}, true});
+            info.setFaces(found);
+        };
+        const auto each = [&info](const QString &key) {
+            QVariantList values;
+            for (const QVariant &face : info.faces())
+                values.append(face.toMap()[key]);
+            return values;
+        };
+        show("", false);
+        QCOMPARE(each(u"id"_s), (QVariantList{u"here"_s, u"found"_s, u"cut"_s}));
+        QCOMPARE(each(u"cutAway"_s), (QVariantList{false, false, true}));
+        QCOMPARE(each(u"drawn"_s), (QVariantList{true, false, false}));
+        QCOMPARE(each(u"place"_s).at(1).toRectF(), QRectF(0.5, 0.25, 0.25, 0.5));
+        QCOMPARE(info.geometry(), QString());
+        QCOMPARE(faces.count(), 1);
+        QCOMPARE(geometry.count(), 0);
+
+        // Told again as after every change of the library.
+        show("", false);
+        QCOMPARE(faces.count(), 1);
+        show("", true);
+        QCOMPARE(faces.count(), 2);
+        // The same places in another picture are other faces to look at.
+        show("turned", true);
+        QCOMPARE(faces.count(), 3);
+        QCOMPARE(geometry.count(), 1);
+        QCOMPARE(info.geometry(), u"turned"_s);
+
+        elea::bridge::DetailsResult result{};
+        result.details.drawn.push_back(text("found"));
+        info.setResult(result);
+        QCOMPARE(each(u"drawn"_s), (QVariantList{true, true, false}));
+        QCOMPARE(faces.count(), 4);
+    }
+
+    void asksTheServerOnlyAboutPhotosItIsToTellOf()
+    {
+        QTemporaryDir directory;
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        AssetInfo info;
+        info.setLibrary(&library);
+        info.setDetailed(false);
+        info.setKey(7);
+        QTest::qWait(400);
+        QCOMPARE(info.status(), AssetInfo::Status::Loading);
+        info.setDetailed(true);
+        QTRY_COMPARE(info.status(), AssetInfo::Status::Failed);
     }
 
     void followsTheLocale()

@@ -37,6 +37,10 @@ LibraryPage {
     }
     // In the viewer the chrome steps aside while the pointer rests.
     property bool chromeVisible: true
+    // Nothing is in the way while a frame is drawn around a face.
+    readonly property bool controlsShown: chromeVisible && !faceLayer.drawing
+    // Whether the keys of the page apply: not while they adjust such a frame.
+    readonly property bool takesKeys: root.current && !faceLayer.drawing
     // The info panel beside the photo; it stays open from one photo to the next.
     property bool infoShown: false
 
@@ -73,6 +77,10 @@ LibraryPage {
     signal back()
 
     function stepBack(): bool {
+        if (faceLayer.drawing) {
+            faceLayer.finish()
+            return true
+        }
         if (viewer.active) {
             viewer.close()
             return true
@@ -241,6 +249,13 @@ LibraryPage {
         library: Library
     }
 
+    AssetInfo {
+        id: viewedInfo
+        library: Library
+        key: (viewer.active || infoPanel.visible) && viewer.key !== "" ? Number(viewer.key) : -1
+        detailed: infoPanel.visible
+    }
+
     Selection {
         id: picked
         assets: libraryAssets
@@ -383,8 +398,47 @@ LibraryPage {
         Timer {
             id: idle
             interval: 2200
-            onTriggered: root.chromeVisible = false
+            onTriggered: {
+                if (faceLayer.overTag)
+                    idle.restart()
+                else
+                    root.chromeVisible = false
+            }
         }
+    }
+
+    FaceLayer {
+        id: faceLayer
+        objectName: "faceLayer"
+        anchors.fill: parent
+        photoViewer: viewer
+        info: viewedInfo
+        actions: personActions
+        blurSource: root.blurSource
+        backdrop: root.backdrop
+        tint: root.frostTint
+        canChange: !root.inTrash
+        controlsVisible: root.chromeVisible
+        topInset: Theme.headerHeight
+        // Clear of the photos of a stack.
+        bottomInset: viewer.member >= 0 ? 104 : 16
+        marked: infoPanel.visible ? infoPanel.markedFace : ""
+        held: faceMenu.visible ? faceMenu.face.id : ""
+        onDrawingChanged: {
+            root.chromeVisible = true
+            idle.stop()
+        }
+        onMenuRequested: (face, tag) => faceMenu.show(face, tag, false)
+    }
+
+    FaceMenu {
+        id: faceMenu
+        objectName: "faceMenu"
+        actions: personActions
+        canChange: !root.inTrash
+        shared: visible && Library.whereabouts([viewedInfo.key]).shared
+        onPersonRequested: (id, name) => root.opened(Assets.Person, id, name)
+        onMoveRequested: face => faceLayer.draw(face)
     }
 
     // Month headings in the flow of the timeline.
@@ -616,7 +670,7 @@ LibraryPage {
         width: parent.width
         height: Theme.headerHeight
         // Only the viewer hides its chrome; a timer left over from it must not hide the header.
-        opacity: !viewer.active || root.chromeVisible || viewerMoveMenu.visible ? 1 : 0
+        opacity: !viewer.active || root.controlsShown || viewerMoveMenu.visible ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.slow } }
 
@@ -719,6 +773,25 @@ LibraryPage {
                 color: Qt.rgba(1, 1, 1, 0.7)
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
+            }
+            IconButton {
+                objectName: "addPersonButton"
+                height: 44
+                visible: faceLayer.named && faceLayer.canDraw
+                iconName: "person-add"
+                tip: qsTr("Add person (%1)").arg(personKey.nativeText)
+                onClicked: faceLayer.draw(null)
+            }
+            IconButton {
+                objectName: "namesButton"
+                height: 44
+                visible: faceLayer.offered
+                iconName: "names"
+                fill: faceLayer.named ? Qt.rgba(1, 1, 1, 0.16) : "transparent"
+                tip: qsTr("Names in the photo (%1)").arg(namesKey.nativeText)
+                Accessible.checkable: true
+                Accessible.checked: faceLayer.named
+                onClicked: faceLayer.toggleNames()
             }
             IconButton {
                 height: 44
@@ -891,7 +964,7 @@ LibraryPage {
         current: viewer.member
         canChange: root.canChange
         keyHint: keyPhotoKey.nativeText
-        opacity: viewer.active && viewer.member >= 0 && root.chromeVisible ? 1 : 0
+        opacity: viewer.active && viewer.member >= 0 && root.controlsShown ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.slow } }
         onChosen: index => viewer.showMember(index)
@@ -1257,8 +1330,12 @@ LibraryPage {
         tint: root.frostTint
         assets: viewer.shown
         index: viewer.shownIndex
+        info: viewedInfo
         actions: personActions
+        enabled: !faceLayer.drawing
         canCorrect: root.canCorrect
+        canChange: !root.inTrash
+        faceMenuShown: faceMenu.visible
         opacity: root.infoShown && viewer.active ? 1 : 0
         visible: opacity > 0
         transform: Translate { x: (1 - infoPanel.opacity) * 40 }
@@ -1266,6 +1343,7 @@ LibraryPage {
         onOpened: (scope, id, title) => root.opened(scope, id, title)
         onTimeRequested: root.correctTime()
         onLocationRequested: root.correctLocation()
+        onFaceMenuRequested: (face, button) => faceMenu.show(face, button, true)
     }
 
     Frost {
@@ -1276,7 +1354,7 @@ LibraryPage {
         source: root.blurSource
         backdrop: root.backdrop
         tint: root.frostTint
-        opacity: viewer.active && root.chromeVisible && viewer.index > 0 ? 1 : 0
+        opacity: viewer.active && root.controlsShown && viewer.index > 0 ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.slow } }
         IconButton { anchors.fill: parent; iconName: "previous"; tip: qsTr("Previous"); onClicked: viewer.step(-1) }
@@ -1291,49 +1369,51 @@ LibraryPage {
         source: root.blurSource
         backdrop: root.backdrop
         tint: root.frostTint
-        opacity: viewer.active && root.chromeVisible && viewer.index < libraryAssets.count - 1 ? 1 : 0
+        opacity: viewer.active && root.controlsShown && viewer.index < libraryAssets.count - 1 ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.slow } }
         IconButton { anchors.fill: parent; iconName: "next"; tip: qsTr("Next"); onClicked: viewer.step(1) }
     }
 
-    Shortcut { sequences: [StandardKey.Cancel]; enabled: root.current && viewer.active; onActivated: viewer.close() }
-    Shortcut { sequences: [StandardKey.Cancel]; enabled: root.current && !viewer.active && picked.active; onActivated: picked.active = false }
-    Shortcut { sequences: [StandardKey.Cancel]; enabled: root.current && !viewer.active && !picked.active && root.backTitle !== ""; onActivated: root.back() }
-    Shortcut { id: selectAllKey; sequences: [StandardKey.SelectAll]; enabled: root.current && !viewer.active && root.period === TimelinePage.AllPhotos && libraryAssets.count > 0; onActivated: picked.selectAll() }
-    Shortcut { id: deleteKey; sequences: [StandardKey.Delete, "Backspace"]; enabled: root.current && root.canChange && (viewer.active || picked.count > 0); onActivated: root.remove() }
+    Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && viewer.active; onActivated: viewer.close() }
+    Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && !viewer.active && picked.active; onActivated: picked.active = false }
+    Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && !viewer.active && !picked.active && root.backTitle !== ""; onActivated: root.back() }
+    Shortcut { id: selectAllKey; sequences: [StandardKey.SelectAll]; enabled: root.takesKeys && !viewer.active && root.period === TimelinePage.AllPhotos && libraryAssets.count > 0; onActivated: picked.selectAll() }
+    Shortcut { id: deleteKey; sequences: [StandardKey.Delete, "Backspace"]; enabled: root.takesKeys && root.canChange && (viewer.active || picked.count > 0); onActivated: root.remove() }
     // As in Apple Photos.
-    Shortcut { id: favoriteKey; sequence: "."; enabled: root.current && root.canChange && !root.inTrash && (viewer.active || picked.count > 0); onActivated: root.toggleFavorite() }
-    Shortcut { id: moveKey; sequence: "M"; enabled: root.current && root.canMove && (viewer.active || picked.count > 0); onActivated: viewer.active ? viewerMoveMenu.open() : pickedMoveMenu.open() }
-    Shortcut { id: timeKey; sequence: "T"; enabled: root.current && root.canCorrect && (viewer.active || picked.count > 0); onActivated: root.correctTime() }
-    Shortcut { id: locationKey; sequence: "L"; enabled: root.current && root.canCorrect && (viewer.active || picked.count > 0); onActivated: root.correctLocation() }
+    Shortcut { id: favoriteKey; sequence: "."; enabled: root.takesKeys && root.canChange && !root.inTrash && (viewer.active || picked.count > 0); onActivated: root.toggleFavorite() }
+    Shortcut { id: moveKey; sequence: "M"; enabled: root.takesKeys && root.canMove && (viewer.active || picked.count > 0); onActivated: viewer.active ? viewerMoveMenu.open() : pickedMoveMenu.open() }
+    Shortcut { id: timeKey; sequence: "T"; enabled: root.takesKeys && root.canCorrect && (viewer.active || picked.count > 0); onActivated: root.correctTime() }
+    Shortcut { id: locationKey; sequence: "L"; enabled: root.takesKeys && root.canCorrect && (viewer.active || picked.count > 0); onActivated: root.correctLocation() }
+    Shortcut { id: namesKey; sequence: "N"; enabled: root.takesKeys && faceLayer.offered; onActivated: faceLayer.toggleNames() }
+    Shortcut { id: personKey; sequence: "P"; enabled: root.takesKeys && faceLayer.canDraw; onActivated: faceLayer.draw(null) }
     // As in the grid, the space bar opens and closes a photo; a video it plays and pauses.
-    Shortcut { sequence: "Space"; enabled: root.current && viewer.active; onActivated: viewer.video ? viewer.togglePlayback() : viewer.close() }
-    Shortcut { sequences: ["I", "Ctrl+I"]; enabled: root.current && viewer.active; onActivated: root.infoShown = !root.infoShown }
-    Shortcut { sequence: "Ctrl+Shift+E"; enabled: root.current && viewer.active && exporter.status !== Exporter.Status.Exporting; onActivated: root.exportOriginal() }
-    Shortcut { sequence: "Left"; enabled: root.current && viewer.active; onActivated: viewer.step(-1) }
-    Shortcut { sequence: "Right"; enabled: root.current && viewer.active; onActivated: viewer.step(1) }
+    Shortcut { sequence: "Space"; enabled: root.takesKeys && viewer.active; onActivated: viewer.video ? viewer.togglePlayback() : viewer.close() }
+    Shortcut { sequences: ["I", "Ctrl+I"]; enabled: root.takesKeys && viewer.active; onActivated: root.infoShown = !root.infoShown }
+    Shortcut { sequence: "Ctrl+Shift+E"; enabled: root.takesKeys && viewer.active && exporter.status !== Exporter.Status.Exporting; onActivated: root.exportOriginal() }
+    Shortcut { sequence: "Left"; enabled: root.takesKeys && viewer.active; onActivated: viewer.step(-1) }
+    Shortcut { sequence: "Right"; enabled: root.takesKeys && viewer.active; onActivated: viewer.step(1) }
     // Through the photos of a stack, the earliest at the top.
-    Shortcut { sequence: "Up"; enabled: root.current && viewer.active && viewer.member >= 0; onActivated: viewer.showMember(viewer.member - 1) }
-    Shortcut { sequence: "Down"; enabled: root.current && viewer.active && viewer.member >= 0; onActivated: viewer.showMember(viewer.member + 1) }
+    Shortcut { sequence: "Up"; enabled: root.takesKeys && viewer.active && viewer.member >= 0; onActivated: viewer.showMember(viewer.member - 1) }
+    Shortcut { sequence: "Down"; enabled: root.takesKeys && viewer.active && viewer.member >= 0; onActivated: viewer.showMember(viewer.member + 1) }
     Shortcut {
         id: keyPhotoKey
         sequence: "K"
-        enabled: root.current && root.canChange && viewer.active && viewer.member >= 0 && viewer.member !== viewer.stack.keyPhoto
+        enabled: root.takesKeys && root.canChange && viewer.active && viewer.member >= 0 && viewer.member !== viewer.stack.keyPhoto
         onActivated: Library.setKeyPhoto(Number(viewer.key))
     }
-    Shortcut { id: openKey; sequences: ["Return", "Enter"]; enabled: root.current && !viewer.active && root.period === TimelinePage.AllPhotos && timelineView.selectedIndex >= 0; onActivated: viewer.show(timelineView.selectedIndex) }
+    Shortcut { id: openKey; sequences: ["Return", "Enter"]; enabled: root.takesKeys && !viewer.active && root.period === TimelinePage.AllPhotos && timelineView.selectedIndex >= 0; onActivated: viewer.show(timelineView.selectedIndex) }
     // While picking, the space bar picks the photo under the keyboard cursor instead of opening it.
     Shortcut {
         sequence: "Space"
-        enabled: root.current && !viewer.active && root.period === TimelinePage.AllPhotos && timelineView.selectedIndex >= 0
+        enabled: root.takesKeys && !viewer.active && root.period === TimelinePage.AllPhotos && timelineView.selectedIndex >= 0
         onActivated: picked.active ? picked.toggle(timelineView.selectedIndex) : viewer.show(timelineView.selectedIndex)
     }
-    Shortcut { id: deselectAllKey; sequences: [StandardKey.Deselect]; enabled: root.current && !viewer.active && picked.count > 0; onActivated: picked.clear() }
+    Shortcut { id: deselectAllKey; sequences: [StandardKey.Deselect]; enabled: root.takesKeys && !viewer.active && picked.count > 0; onActivated: picked.clear() }
     // The menu of the photo under the keyboard cursor.
     Shortcut {
         sequences: ["Menu", "Shift+F10"]
-        enabled: root.current && !viewer.active && root.period === TimelinePage.AllPhotos && timelineView.selectedIndex >= 0
+        enabled: root.takesKeys && !viewer.active && root.period === TimelinePage.AllPhotos && timelineView.selectedIndex >= 0
         onActivated: {
             const tile = timelineView.tileRect(timelineView.selectedIndex)
             photoMenu.show(timelineView.selectedIndex, Qt.point(tile.x + tile.width / 2, tile.y + tile.height / 2))

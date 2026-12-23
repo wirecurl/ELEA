@@ -448,6 +448,114 @@
     </message>
 </context>
 <context>
+    <name>FaceEditor</name>
+    <message>
+        <source>Frame %1 % from the left, %2 % from the top, %3 % wide and %4 % high</source>
+        <translation>Rahmen %1 % von links, %2 % von oben, %3 % breit und %4 % hoch</translation>
+    </message>
+    <message>
+        <source>Frame around the face</source>
+        <translation>Rahmen um das Gesicht</translation>
+    </message>
+    <message>
+        <source>Enter puts a frame down and then takes it. The arrow keys move it, with Shift they change its size. Escape cancels.</source>
+        <translation>Die Eingabetaste setzt einen Rahmen und übernimmt ihn dann. Die Pfeiltasten verschieben ihn, mit Umschalt ändern sie seine Größe. Escape bricht ab.</translation>
+    </message>
+    <message>
+        <source>Drag the frame or its corners until it fits.</source>
+        <translation>Ziehe den Rahmen oder seine Ecken, bis er passt.</translation>
+    </message>
+    <message>
+        <source>Click the face or draw a frame around it.</source>
+        <translation>Klicke auf das Gesicht oder ziehe einen Rahmen darum.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+</context>
+<context>
+    <name>FaceLayer</name>
+    <message>
+        <source>Continue</source>
+        <translation>Weiter</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+</context>
+<context>
+    <name>FaceMenu</name>
+    <message>
+        <source>Yes, %1</source>
+        <translation>Ja, %1</translation>
+    </message>
+    <message>
+        <source>Not %1</source>
+        <translation>Nicht %1</translation>
+    </message>
+    <message>
+        <source>Show photos of %1</source>
+        <translation>Fotos von %1 zeigen</translation>
+    </message>
+    <message>
+        <source>Show photos of this person</source>
+        <translation>Fotos dieser Person zeigen</translation>
+    </message>
+    <message>
+        <source>Unnamed</source>
+        <translation>Ohne Namen</translation>
+    </message>
+    <message>
+        <source>Somebody else…</source>
+        <translation>Jemand anderes …</translation>
+    </message>
+    <message>
+        <source>Add name…</source>
+        <translation>Namen hinzufügen …</translation>
+    </message>
+    <message>
+        <source>Not this person</source>
+        <translation>Nicht diese Person</translation>
+    </message>
+    <message>
+        <source>Use as cover photo</source>
+        <translation>Als Titelbild verwenden</translation>
+    </message>
+    <message>
+        <source>Move frame…</source>
+        <translation>Rahmen verschieben …</translation>
+    </message>
+    <message>
+        <source>Remove frame</source>
+        <translation>Rahmen entfernen</translation>
+    </message>
+    <message>
+        <source>This is not a face</source>
+        <translation>Das ist kein Gesicht</translation>
+    </message>
+</context>
+<context>
+    <name>FaceTags</name>
+    <message>
+        <source>Is this %1?</source>
+        <translation>Ist das %1?</translation>
+    </message>
+    <message>
+        <source>Add name…</source>
+        <translation>Namen hinzufügen …</translation>
+    </message>
+    <message>
+        <source>People in this photo</source>
+        <translation>Personen in diesem Foto</translation>
+    </message>
+    <message>
+        <source>Add name, face %L1 of %L2</source>
+        <translation>Namen hinzufügen, Gesicht %L1 von %L2</translation>
+    </message>
+</context>
+<context>
     <name>HouseholdPage</name>
     <message>
         <source>Shared Library</source>
@@ -577,32 +685,12 @@
 <context>
     <name>InfoPanel</name>
     <message>
-        <source>This is not %1</source>
-        <translation>Das ist nicht %1</translation>
-    </message>
-    <message>
-        <source>Face removed from this person</source>
-        <translation>Gesicht von dieser Person entfernt</translation>
-    </message>
-    <message>
-        <source>Somebody else…</source>
-        <translation>Jemand anderes …</translation>
-    </message>
-    <message>
         <source>Add name…</source>
         <translation>Namen hinzufügen …</translation>
     </message>
     <message>
         <source>Not %1</source>
         <translation>Nicht %1</translation>
-    </message>
-    <message>
-        <source>Not this person</source>
-        <translation>Nicht diese Person</translation>
-    </message>
-    <message>
-        <source>Use as cover photo</source>
-        <translation>Als Titelbild verwenden</translation>
     </message>
     <message>
         <source>Adjust date and time…</source>
@@ -625,16 +713,16 @@
         <translation>Personen</translation>
     </message>
     <message>
+        <source>Not in the crop</source>
+        <translation>Nicht im Zuschnitt</translation>
+    </message>
+    <message>
         <source>Is this %1?</source>
         <translation>Ist das %1?</translation>
     </message>
     <message>
         <source>Yes, %1</source>
         <translation>Ja, %1</translation>
-    </message>
-    <message>
-        <source>Given to %1</source>
-        <translation>%1 zugeordnet</translation>
     </message>
     <message>
         <source>Actions for %1</source>
@@ -1143,6 +1231,30 @@
             <numerusform>Wer ist stattdessen auf diesem Foto?</numerusform>
             <numerusform>Wer ist stattdessen auf diesen %Ln Fotos?</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>This is not %1</source>
+        <translation>Das ist nicht %1</translation>
+    </message>
+    <message>
+        <source>Face removed from this person</source>
+        <translation>Gesicht von dieser Person entfernt</translation>
+    </message>
+    <message>
+        <source>Frame removed</source>
+        <translation>Rahmen entfernt</translation>
+    </message>
+    <message>
+        <source>Not a face, removed</source>
+        <translation>Kein Gesicht, entfernt</translation>
+    </message>
+    <message>
+        <source>Frame moved</source>
+        <translation>Rahmen verschoben</translation>
+    </message>
+    <message>
+        <source>Added to the photo</source>
+        <translation>Zum Foto hinzugefügt</translation>
     </message>
     <message>
         <source>They stay two people</source>
@@ -2030,6 +2142,14 @@
     <message>
         <source>Read-only</source>
         <translation>Nur lesend</translation>
+    </message>
+    <message>
+        <source>Add person (%1)</source>
+        <translation>Person hinzufügen (%1)</translation>
+    </message>
+    <message>
+        <source>Names in the photo (%1)</source>
+        <translation>Namen im Foto (%1)</translation>
     </message>
     <message>
         <source>Unfavorite</source>

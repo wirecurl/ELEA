@@ -113,12 +113,27 @@ void AssetInfo::setKey(qint64 key)
     m_delay.start();
 }
 
+bool AssetInfo::detailed() const
+{
+    return m_detailed;
+}
+
+void AssetInfo::setDetailed(bool detailed)
+{
+    if (m_detailed == detailed)
+        return;
+    m_detailed = detailed;
+    emit detailedChanged();
+    if (detailed && m_library && m_key >= 0 && m_status != Status::Ready)
+        m_delay.start();
+}
+
 // Read from the local library, so it shows while the details are still on their way.
 void AssetInfo::readLocal()
 {
     try {
         setOrigin(m_library->bridge().origin(m_key));
-        setFaces(m_library->bridge().faces(m_key).faces);
+        setFaces(m_library->bridge().faces(m_key));
     } catch (const rust::Error &) {
         // The asset went away; the next change clears the key.
         setOrigin({});
@@ -132,15 +147,18 @@ void AssetInfo::setOrigin(const elea::bridge::Origin &origin)
     emit changed();
 }
 
-void AssetInfo::setFaces(const rust::Vec<elea::bridge::Face> &faces)
+void AssetInfo::setFaces(const elea::bridge::PhotoFaces &faces)
 {
-    m_faces = faces;
-    emit changed();
+    const QString before = geometry();
+    m_found = faces;
+    updateFaces();
+    if (geometry() != before)
+        emit geometryChanged();
 }
 
 void AssetInfo::fetch()
 {
-    if (!m_library || m_key < 0)
+    if (!m_library || m_key < 0 || (!m_detailed && m_found.faces.empty()))
         return;
     const elea::bridge::Library *bridge = &m_library->bridge();
     PhotoLibrary *library = m_library;
@@ -165,16 +183,17 @@ void AssetInfo::setResult(const elea::bridge::DetailsResult &result)
     m_details = result.details;
     m_status = m_problem == PhotoLibrary::Problem::None ? Status::Ready : Status::Failed;
     emit changed();
+    updateFaces();
 }
 
 void AssetInfo::clear(Status status)
 {
     m_details = {};
     m_origin = {};
-    m_faces = {};
     m_problem = PhotoLibrary::Problem::None;
     m_status = status;
     emit changed();
+    setFaces({});
 }
 
 AssetInfo::Status AssetInfo::status() const
@@ -351,18 +370,42 @@ QVariantList AssetInfo::people() const
 
 QVariantList AssetInfo::faces() const
 {
+    return m_faces;
+}
+
+QString AssetInfo::geometry() const
+{
+    return toQString(m_found.geometry);
+}
+
+void AssetInfo::updateFaces()
+{
     QVariantList known;
     QVariantList unknown;
-    for (const elea::bridge::Face &face : m_faces) {
+    QVariantList away;
+    for (const elea::bridge::Face &face : m_found.faces) {
         const auto suggestion = std::ranges::find(m_details.suggestions, face.id, &elea::bridge::FaceSuggestion::face);
         // One the user named meanwhile needs no suggestion.
         const bool suggested = face.name.empty() && suggestion != m_details.suggestions.end();
+        const QRectF place(face.place.left, face.place.top, face.place.width, face.place.height);
+        const bool cutAway = place.width() <= 0 || place.height() <= 0;
+        const bool drawn = face.drawn || std::ranges::find(m_details.drawn, face.id) != m_details.drawn.end();
         const QVariantMap entry{{u"id"_s, toQString(face.id)},
                                 {u"person"_s, toQString(face.person_id)},
                                 {u"name"_s, toQString(face.name)},
                                 {u"suggested"_s, suggested ? toQString(suggestion->person) : QString()},
-                                {u"suggestedName"_s, suggested ? toQString(suggestion->name) : QString()}};
-        (suggested || !face.name.empty() ? known : unknown).append(entry);
+                                {u"suggestedName"_s, suggested ? toQString(suggestion->name) : QString()},
+                                {u"place"_s, place},
+                                {u"drawn"_s, drawn},
+                                {u"cutAway"_s, cutAway},
+                                {u"geometry"_s, geometry()}};
+        if (!cutAway)
+            (suggested || !face.name.empty() ? known : unknown).append(entry);
+        else if (!face.name.empty())
+            away.append(entry);
     }
-    return known + unknown;
+    if (const QVariantList faces = known + unknown + away; faces != m_faces) {
+        m_faces = faces;
+        emit facesChanged();
+    }
 }

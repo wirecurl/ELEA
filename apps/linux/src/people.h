@@ -4,6 +4,7 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QRectF>
 #include <QStringList>
 #include <QTimer>
 #include <QVariant>
@@ -74,6 +75,14 @@ public:
     Q_INVOKABLE QVariant create(const QStringList &faces, const QString &name);
     Q_INVOKABLE QVariant assign(const QString &id, const QStringList &faces);
     Q_INVOKABLE QVariant reject(const QString &id, const QStringList &faces);
+    // Marks somebody the server did not find, at a place in parts of the photo: the person or, without one, somebody new
+    // with this name. geometry names the picture the place is in, as AssetInfo has it.
+    Q_INVOKABLE QVariant add(qint64 key, const QRectF &place, const QString &geometry, const QString &person,
+                             const QString &name);
+    // Moves a frame a user drew.
+    Q_INVOKABLE QVariant move(const QString &face, const QRectF &place, const QString &geometry);
+    // The face is none.
+    Q_INVOKABLE QVariant dismiss(const QString &face);
     // Of a person's faces in photos and in the rest of their stacks.
     Q_INVOKABLE QVariant createFrom(const QString &person, const QList<qint64> &keys, const QString &name);
     Q_INVOKABLE QVariant assignFrom(const QString &person, const QList<qint64> &keys, const QString &id);

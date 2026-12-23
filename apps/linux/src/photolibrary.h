@@ -73,6 +73,8 @@ class PhotoLibrary : public QObject
     // count 0 on Immich, cover the face to pass to faceSource(), empty without one, and coverVersion changes with its
     // picture. Counting takes long in a large library, so the list follows a change a moment later.
     Q_PROPERTY(QVariantList people READ people NOTIFY peopleChanged)
+    // Whether some photo has a face; never on Immich. As late as the people.
+    Q_PROPERTY(bool hasFaces READ hasFaces NOTIFY hasFacesChanged)
     // [{city, country, count, cover}], the most photographed first.
     Q_PROPERTY(QVariantList places READ places NOTIFY changed)
     // [{id, kind, year, days, personName, count, cover}], the newest first: this day in earlier years of an Elea
@@ -183,6 +185,7 @@ public:
     QString problemDetails() const;
     QVariantList albums() const;
     QVariantList people() const;
+    bool hasFaces() const;
     QVariantList places() const;
     QVariantList memories() const;
     int pendingChanges() const;
@@ -254,6 +257,7 @@ signals:
     // The library changed, or a new day began.
     void memoriesChanged();
     void peopleChanged();
+    void hasFacesChanged();
     void accountChanged();
     void signingInChanged();
     // Also when signing in again as the same account, which changes nothing.
@@ -306,6 +310,7 @@ private:
     int m_pendingChanges = 0;
     Problem m_queueProblem = Problem::None;
     QVariantList m_people;
+    bool m_hasFaces = false;
     bool m_readingPeople = false;
     // They changed again while they were being read.
     bool m_peopleStale = false;

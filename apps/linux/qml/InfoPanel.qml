@@ -11,13 +11,20 @@ Frost {
 
     required property Assets assets
     property int index: -1
+    // Of the same photo.
+    required property AssetInfo info
     required property PersonActions actions
     // Those nobody knows wait behind a button: a photo of a crowd has more than anybody wants to name.
     property bool allFaces: false
     readonly property var faces: {
-        const unknown = info.faces.findIndex(face => face.name === "" && face.suggested === "")
-        return root.allFaces || unknown < 0 ? info.faces : info.faces.slice(0, unknown + 3)
+        // Their pictures come from the server, so none are asked for behind a closed panel.
+        if (!root.visible)
+            return []
+        const unknown = root.info.faces.filter(face => face.name === "" && face.suggested === "")
+        return root.allFaces ? root.info.faces : root.info.faces.filter(face => !unknown.slice(3).includes(face))
     }
+    // The face whose row the pointer or the focus is in; empty for none.
+    property string markedFace
     readonly property bool hasPhoto: index >= 0 && index < assets.count
     // A reload is when these change, so reading the count ties them to it.
     readonly property string date: assets.count > 0 ? assets.longDateText(index) : ""
@@ -28,49 +35,20 @@ Frost {
 
     // Whether the time and the location can be corrected.
     property bool canCorrect: false
+    // Off in the trash, where the faces can only be looked at.
+    property bool canChange: true
+    property bool faceMenuShown: false
 
     // Opens a part of the library as a timeline.
     signal opened(int scope, string id, string title)
     signal timeRequested()
     signal locationRequested()
+    signal faceMenuRequested(var face, Item button)
 
     radius: 22
 
     function askFace(face: var) {
-        root.actions.askFace(face, Library.whereabouts([info.key]).shared)
-    }
-
-    function rejectFace(face: var, person: string, name: string) {
-        root.actions.rejectFaces({ id: person }, [face.id], name !== "" ? qsTr("This is not %1").arg(name)
-                                                                       : qsTr("Face removed from this person"))
-    }
-
-    AssetInfo {
-        id: info
-        library: Library
-        key: root.visible && root.hasPhoto ? root.assets.assetKey(root.index) : -1
-    }
-
-    AppMenu {
-        id: faceMenu
-        property var face: null
-        readonly property bool named: (face?.name ?? "") !== ""
-        readonly property bool known: (face?.person ?? "") !== ""
-
-        AppMenuItem {
-            text: faceMenu.named ? qsTr("Somebody else…") : qsTr("Add name…")
-            onTriggered: root.askFace(faceMenu.face)
-        }
-        AppMenuItem {
-            visible: faceMenu.known
-            text: faceMenu.named ? qsTr("Not %1").arg(faceMenu.face.name) : qsTr("Not this person")
-            onTriggered: root.rejectFace(faceMenu.face, faceMenu.face.person, faceMenu.face.name)
-        }
-        AppMenuItem {
-            visible: faceMenu.known
-            text: qsTr("Use as cover photo")
-            onTriggered: root.actions.setCover(faceMenu.face.person, faceMenu.face.id)
-        }
+        root.actions.askFace(face, Library.whereabouts([root.info.key]).shared)
     }
 
     component Heading: Label {
@@ -157,14 +135,14 @@ Frost {
                     font.pixelSize: 13
                 }
                 Value {
-                    text: info.correctedTime
+                    text: root.info.correctedTime
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
                 Value {
                     Layout.topMargin: 8
                     visible: Library.readOnly && text !== ""
-                    text: info.caption
+                    text: root.info.caption
                     font.italic: true
                 }
                 TextArea {
@@ -173,7 +151,7 @@ Frost {
                     Layout.topMargin: 6
                     Layout.leftMargin: -8
                     Layout.rightMargin: -8
-                    visible: !Library.readOnly && info.status === AssetInfo.Ready
+                    visible: !Library.readOnly && root.info.status === AssetInfo.Ready
                     leftPadding: 8
                     rightPadding: 8
                     topPadding: 6
@@ -193,14 +171,14 @@ Frost {
                     }
 
                     function save() {
-                        if (info.key >= 0 && text !== info.caption)
-                            Library.setDescription(info.key, text)
+                        if (root.info.key >= 0 && text !== root.info.caption)
+                            Library.setDescription(root.info.key, text)
                     }
 
                     // Keys typed here are text, not the viewer's shortcuts.
                     Keys.onShortcutOverride: event => event.accepted = true
                     Keys.onEscapePressed: {
-                        text = info.caption
+                        text = root.info.caption
                         focus = false
                     }
                     Keys.onReturnPressed: event => {
@@ -212,10 +190,10 @@ Frost {
                     onActiveFocusChanged: if (!activeFocus) save()
 
                     Connections {
-                        target: info
+                        target: root.info
                         function onChanged() {
                             if (!description.activeFocus)
-                                description.text = info.caption
+                                description.text = root.info.caption
                         }
                     }
                 }
@@ -226,22 +204,22 @@ Frost {
                 Layout.preferredWidth: 32
                 Layout.preferredHeight: 32
                 visible: running
-                running: info.status === AssetInfo.Loading
+                running: root.info.status === AssetInfo.Loading
             }
 
             Label {
                 Layout.fillWidth: true
                 Layout.leftMargin: 14
                 Layout.rightMargin: 14
-                visible: info.status === AssetInfo.Failed
-                text: qsTr("Details are not available.") + " " + Library.describe(info.problem)
+                visible: root.info.status === AssetInfo.Failed
+                text: qsTr("Details are not available.") + " " + Library.describe(root.info.problem)
                 color: Theme.secondaryText
                 wrapMode: Text.Wrap
                 font.pixelSize: 13
             }
 
             Group {
-                visible: info.status === AssetInfo.Ready
+                visible: root.info.status === AssetInfo.Ready
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -249,15 +227,15 @@ Frost {
 
                     Label {
                         Layout.fillWidth: true
-                        text: info.camera !== "" ? info.camera : qsTr("Unknown camera")
+                        text: root.info.camera !== "" ? root.info.camera : qsTr("Unknown camera")
                         color: Theme.text
                         elide: Text.ElideRight
                         font.pixelSize: 15
                         font.weight: Font.DemiBold
                     }
                     Label {
-                        visible: info.format !== ""
-                        text: info.format
+                        visible: root.info.format !== ""
+                        text: root.info.format
                         color: Theme.secondaryText
                         font.pixelSize: 11
                         font.weight: Font.Bold
@@ -272,12 +250,12 @@ Frost {
                     }
                 }
                 Value {
-                    text: info.lens
+                    text: root.info.lens
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
                 Value {
-                    text: [info.megapixels, info.dimensions, info.fileSize].filter(part => part !== "").join("  ·  ")
+                    text: [root.info.megapixels, root.info.dimensions, root.info.fileSize].filter(part => part !== "").join("  ·  ")
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
@@ -294,11 +272,11 @@ Frost {
                 RowLayout {
                     id: exposure
                     Layout.fillWidth: true
-                    visible: info.iso !== "" || info.focalLength !== "" || info.aperture !== "" || info.exposure !== ""
+                    visible: root.info.iso !== "" || root.info.focalLength !== "" || root.info.aperture !== "" || root.info.exposure !== ""
                     spacing: 0
 
                     Repeater {
-                        model: [info.iso, info.focalLength, info.aperture, info.exposure]
+                        model: [root.info.iso, root.info.focalLength, root.info.aperture, root.info.exposure]
 
                         Label {
                             required property string modelData
@@ -315,7 +293,7 @@ Frost {
             }
 
             Group {
-                visible: info.people.length > 0 || info.faces.length > 0
+                visible: root.info.people.length > 0 || root.info.faces.length > 0
 
                 Heading { text: qsTr("People") }
 
@@ -327,11 +305,24 @@ Frost {
                         required property var modelData
                         readonly property bool named: modelData.name !== ""
                         readonly property bool suggested: modelData.suggested !== ""
+                        readonly property bool pointed: rowHover.hovered || name.activeFocus || yes.activeFocus
+                                                        || no.activeFocus || more.activeFocus
+
+                        function mark() {
+                            if (row.pointed)
+                                root.markedFace = row.modelData.id
+                            else if (root.markedFace === row.modelData.id)
+                                root.markedFace = ""
+                        }
+
+                        onPointedChanged: row.mark()
+                        Component.onDestruction: if (root.markedFace === row.modelData.id) root.markedFace = ""
 
                         Layout.fillWidth: true
                         Layout.topMargin: 6
                         spacing: 4
 
+                        HoverHandler { id: rowHover }
                         Face {
                             Layout.preferredWidth: 36
                             Layout.preferredHeight: 36
@@ -340,7 +331,7 @@ Frost {
                         }
                         Item {
                             Layout.fillWidth: true
-                            implicitHeight: name.implicitHeight
+                            implicitHeight: name.implicitHeight + (away.visible ? away.implicitHeight : 0)
                             visible: !row.suggested
 
                             IconButton {
@@ -358,6 +349,15 @@ Frost {
                                         root.askFace(row.modelData)
                                 }
                             }
+                            Label {
+                                id: away
+                                anchors.top: name.bottom
+                                visible: row.modelData.cutAway
+                                leftPadding: 8
+                                text: qsTr("Not in the crop")
+                                color: Theme.secondaryText
+                                font.pixelSize: 13
+                            }
                         }
                         Label {
                             Layout.fillWidth: true
@@ -369,51 +369,49 @@ Frost {
                             font.pixelSize: 14
                         }
                         IconButton {
+                            id: yes
                             visible: row.suggested
                             implicitHeight: 32
                             iconName: "check"
                             fill: Theme.control
                             tip: qsTr("Yes, %1").arg(row.modelData.suggestedName)
-                            onClicked: root.actions.assignFaces({ id: row.modelData.suggested }, [row.modelData.id],
-                                                                qsTr("Given to %1").arg(row.modelData.suggestedName))
+                            onClicked: root.actions.confirmFace(row.modelData)
                         }
                         IconButton {
+                            id: no
                             visible: row.suggested
                             implicitHeight: 32
                             iconName: "close"
                             fill: Theme.control
                             tip: qsTr("Not %1").arg(row.modelData.suggestedName)
-                            onClicked: root.rejectFace(row.modelData, row.modelData.suggested, row.modelData.suggestedName)
+                            onClicked: root.actions.rejectFace(row.modelData, row.modelData.suggested, row.modelData.suggestedName)
                         }
                         IconButton {
                             id: more
-                            visible: row.modelData.person !== "" || row.suggested
+                            visible: root.canChange || row.modelData.person !== ""
                             implicitHeight: 32
                             iconName: "more"
                             tip: row.named ? qsTr("Actions for %1").arg(row.modelData.name) : qsTr("Actions for this face")
-                            ToolTip.visible: hovered && !faceMenu.visible
-                            onClicked: {
-                                faceMenu.face = row.modelData
-                                faceMenu.popup(more, more.width - faceMenu.width, more.height + 4)
-                            }
+                            ToolTip.visible: hovered && !root.faceMenuShown
+                            onClicked: root.faceMenuRequested(row.modelData, more)
                         }
                     }
                 }
                 Button {
-                    visible: root.faces.length < info.faces.length
+                    visible: root.faces.length < root.info.faces.length
                     flat: true
-                    text: qsTr("%Ln more face(s)", "", info.faces.length - root.faces.length)
+                    text: qsTr("%Ln more face(s)", "", root.info.faces.length - root.faces.length)
                     onClicked: root.allFaces = true
                 }
 
                 Flow {
-                    visible: info.people.length > 0
+                    visible: root.info.people.length > 0
                     Layout.fillWidth: true
                     Layout.topMargin: 6
                     spacing: 6
 
                     Repeater {
-                        model: info.people
+                        model: root.info.people
 
                         ToolButton {
                             id: person
@@ -456,7 +454,7 @@ Frost {
 
             Group {
                 id: whereabouts
-                readonly property string place: info.location !== "" ? info.location : root.storedPlace
+                readonly property string place: root.info.location !== "" ? root.info.location : root.storedPlace
                 visible: whereabouts.place !== "" || root.canCorrect
 
                 RowLayout {
@@ -481,54 +479,54 @@ Frost {
                     text: whereabouts.place
                 }
                 Value {
-                    visible: info.status === AssetInfo.Ready && info.coordinates === "" && whereabouts.place === ""
+                    visible: root.info.status === AssetInfo.Ready && root.info.coordinates === "" && whereabouts.place === ""
                     text: qsTr("No location")
                     color: Theme.secondaryText
                 }
                 Value {
-                    text: info.coordinates
+                    text: root.info.coordinates
                     color: Theme.secondaryText
                     font.pixelSize: 13
                     font.features: { "tnum": 1 }
                 }
                 Value {
-                    text: info.correctedLocation
+                    text: root.info.correctedLocation
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
                 Button {
                     Layout.topMargin: 6
-                    visible: info.mapUrl.toString() !== ""
+                    visible: root.info.mapUrl.toString() !== ""
                     flat: true
                     text: qsTr("Show on Map")
-                    onClicked: Qt.openUrlExternally(info.mapUrl)
+                    onClicked: Qt.openUrlExternally(root.info.mapUrl)
                 }
             }
 
             Group {
-                visible: info.libraryName !== ""
+                visible: root.info.libraryName !== ""
 
                 Heading { text: qsTr("Library") }
 
                 Value {
                     Layout.topMargin: 4
-                    text: info.libraryName
+                    text: root.info.libraryName
                 }
                 Value {
-                    text: info.contributor
+                    text: root.info.contributor
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
             }
 
             Group {
-                visible: info.status === AssetInfo.Ready && info.fileName !== ""
+                visible: root.info.status === AssetInfo.Ready && root.info.fileName !== ""
 
                 Heading { text: qsTr("File") }
 
                 Value {
                     Layout.topMargin: 4
-                    text: info.fileName
+                    text: root.info.fileName
                     wrapMode: Text.WrapAnywhere
                 }
             }

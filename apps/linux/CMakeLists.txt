@@ -43,6 +43,7 @@ qt_add_qml_module(eleaui
         src/countries.cpp src/countries.h
         src/datetexts.cpp src/datetexts.h
         src/exporter.cpp src/exporter.h
+        src/faceframes.cpp src/faceframes.h
         src/household.cpp src/household.h
         src/imageprovider.cpp src/imageprovider.h
         src/mapflight.cpp src/mapflight.h
@@ -84,6 +85,11 @@ qt_add_qml_module(eleaui
         qml/InfoPanel.qml
         qml/Face.qml
         qml/FaceButton.qml
+        qml/FaceEditor.qml
+        qml/FaceFrame.qml
+        qml/FaceLayer.qml
+        qml/FaceMenu.qml
+        qml/FaceTags.qml
         qml/CorrectionActions.qml
         qml/CaptureTimeDialog.qml
         qml/LocationDialog.qml
@@ -132,7 +138,7 @@ qt_add_qml_module(eleaui
         icons/minus.svg icons/next.svg icons/pause.svg icons/people.svg icons/photos.svg icons/pin.svg icons/play.svg icons/plus.svg icons/previous.svg
         icons/sound.svg icons/sparkle.svg icons/stack.svg icons/trash.svg icons/video.svg
         icons/muted.svg icons/search.svg icons/export.svg icons/live.svg icons/bell.svg
-        icons/check.svg icons/close.svg icons/more.svg
+        icons/check.svg icons/close.svg icons/more.svg icons/names.svg icons/person-add.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf
         fonts/FiraSans-Bold.ttf fonts/FiraSans-ExtraBold.ttf fonts/OFL.txt
 )

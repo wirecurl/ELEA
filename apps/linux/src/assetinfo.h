@@ -22,6 +22,8 @@ class AssetInfo : public QObject
     Q_PROPERTY(PhotoLibrary *library READ library WRITE setLibrary NOTIFY libraryChanged)
     // -1 for none.
     Q_PROPERTY(qint64 key READ key WRITE setKey NOTIFY keyChanged)
+    // Off, the server is only asked about an asset with faces, for what it knows about those.
+    Q_PROPERTY(bool detailed READ detailed WRITE setDetailed NOTIFY detailedChanged)
     Q_PROPERTY(Status status READ status NOTIFY changed)
     // Why the details could not be fetched; meaningful when the status is Failed.
     Q_PROPERTY(PhotoLibrary::Problem problem READ problem NOTIFY changed)
@@ -53,10 +55,14 @@ class AssetInfo : public QObject
     Q_PROPERTY(QString contributor READ contributor NOTIFY changed)
     // [{id, name}] of the named people in the photo; empty on Elea, whose library knows the faces.
     Q_PROPERTY(QVariantList people READ people NOTIFY changed)
-    // [{id, person, name, suggested, suggestedName}], from left to right, those with a name or a suggestion first:
-    // whose face it is, with an empty name for somebody nobody named, and who else the server thinks it may be, which
-    // comes with the details. Empty on Immich.
-    Q_PROPERTY(QVariantList faces READ faces NOTIFY changed)
+    // [{id, person, name, suggested, suggestedName, place, drawn, cutAway, geometry}], from left to right, those with a
+    // name or a suggestion first: whose face it is, with an empty name for somebody nobody named, and who else the
+    // server thinks it may be, which comes with the details. place is in parts of the picture shown, drawn whether a
+    // user put the frame there, and geometry that of the asset, so the list differs whenever a picture of a face does.
+    // Those with a name that a crop cut away come last, the others it cut away are left out. Empty on Immich.
+    Q_PROPERTY(QVariantList faces READ faces NOTIFY facesChanged)
+    // Which picture the places are in, to be handed back with a frame; empty for the photo as its file is.
+    Q_PROPERTY(QString geometry READ geometry NOTIFY geometryChanged)
 
 public:
     enum class Status { None, Loading, Ready, Failed };
@@ -68,6 +74,8 @@ public:
     void setLibrary(PhotoLibrary *library);
     qint64 key() const;
     void setKey(qint64 key);
+    bool detailed() const;
+    void setDetailed(bool detailed);
     Status status() const;
     PhotoLibrary::Problem problem() const;
     QString fileName() const;
@@ -92,6 +100,7 @@ public:
     QString contributor() const;
     QVariantList people() const;
     QVariantList faces() const;
+    QString geometry() const;
 
     // Such as "48,7758° N, 9,1829° O"; empty when it is not valid.
     Q_INVOKABLE static QString coordinatesText(const QGeoCoordinate &coordinate);
@@ -101,20 +110,26 @@ public:
     // Shows what the library returned; fetching ends here.
     void setResult(const elea::bridge::DetailsResult &result);
     void setOrigin(const elea::bridge::Origin &origin);
-    void setFaces(const rust::Vec<elea::bridge::Face> &faces);
+    void setFaces(const elea::bridge::PhotoFaces &faces);
 
 signals:
     void libraryChanged();
     void keyChanged();
+    void detailedChanged();
     void changed();
+    // Only when they differ, so what shows them is not made anew by every change of the library.
+    void facesChanged();
+    void geometryChanged();
 
 private:
     void fetch();
     void readLocal();
     void clear(Status status);
+    void updateFaces();
 
     QPointer<PhotoLibrary> m_library;
     qint64 m_key = -1;
+    bool m_detailed = true;
     // Skips answers to requests that were overtaken while they ran.
     quint64 m_generation = 0;
     QTimer m_delay;
@@ -122,5 +137,6 @@ private:
     PhotoLibrary::Problem m_problem = PhotoLibrary::Problem::None;
     elea::bridge::Details m_details;
     elea::bridge::Origin m_origin;
-    rust::Vec<elea::bridge::Face> m_faces;
+    elea::bridge::PhotoFaces m_found;
+    QVariantList m_faces;
 };

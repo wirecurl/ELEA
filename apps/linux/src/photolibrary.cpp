@@ -517,7 +517,9 @@ void PhotoLibrary::readPeople()
     m_readingPeople = true;
     m_readers.start([this] {
         QVariantList people;
+        bool hasFaces = false;
         try {
+            hasFaces = m_bridge->has_faces();
             for (const auto &person : m_bridge->people()) {
                 QVariantMap entry = toVariant(person);
                 entry.insert(u"coverVersion"_s, m_bridge->face_version(person.cover));
@@ -526,16 +528,23 @@ void PhotoLibrary::readPeople()
         } catch (const rust::Error &) {
             // As in albums().
         }
-        QMetaObject::invokeMethod(this, [this, people = std::move(people)] {
+        QMetaObject::invokeMethod(this, [this, people = std::move(people), hasFaces] {
             m_readingPeople = false;
             if (m_peopleStale)
                 readPeople();
+            if (std::exchange(m_hasFaces, hasFaces) != hasFaces)
+                emit hasFacesChanged();
             if (people == m_people)
                 return;
             m_people = people;
             emit peopleChanged();
         }, Qt::QueuedConnection);
     });
+}
+
+bool PhotoLibrary::hasFaces() const
+{
+    return m_hasFaces;
 }
 
 QVariantList PhotoLibrary::places() const

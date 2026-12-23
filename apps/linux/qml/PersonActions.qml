@@ -94,6 +94,37 @@ Item {
         return root.done(persons.reject(person.id, faces), text)
     }
 
+    // The server is right about who it may be.
+    function confirmFace(face: var): bool {
+        return root.assignFaces({ id: face.suggested }, [face.id], qsTr("Given to %1").arg(face.suggestedName))
+    }
+
+    // The face is not that of the person, whose name is empty when nobody gave them one.
+    function rejectFace(face: var, person: string, name: string): bool {
+        return root.rejectFaces({ id: person }, [face.id], name !== "" ? qsTr("This is not %1").arg(name)
+                                                                       : qsTr("Face removed from this person"))
+    }
+
+    function dismissFace(face: var): bool {
+        return root.done(persons.dismiss(face.id), face.drawn ? qsTr("Frame removed") : qsTr("Not a face, removed"))
+    }
+
+    // To a place in the picture `geometry` names, both as in AssetInfo.
+    function moveFace(face: var, place: rect, geometry: string): bool {
+        return root.done(persons.move(face.id, place, geometry), qsTr("Frame moved"))
+    }
+
+    // Asks who is in a new frame, and calls `done` once somebody is.
+    function askNewFace(key: real, place: rect, geometry: string, done: var) {
+        const added = undo => {
+            if (root.done(undo, qsTr("Added to the photo")))
+                done()
+        }
+        dialog.ask({ title: qsTr("Who is this?"), shared: Library.whereabouts([key]).shared, except: "" },
+                   person => added(persons.add(key, place, geometry, person.id, "")),
+                   name => added(persons.add(key, place, geometry, "", name)))
+    }
+
     function keepApart(one: var, other: var): bool {
         return root.done(persons.keepApart(one.id, other.id), qsTr("They stay two people"))
     }

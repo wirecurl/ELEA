@@ -671,13 +671,14 @@ the personal or the shared library and, if they like, to which albums, also a ne
 
 ### Names on a photo
 
-The viewer of the web app shows who is who on the photo itself. A photo opens without any of it: the mouse over a face
-brings up its frame and a tag with the name, which opens the same actions as the list of people in the info, and
-pointing at somebody in that list shows where they are. A button (N) shows all of them until the viewer closes. A tag
-goes next to its face, clear of the other faces and tags; in a crowd the faces without room for one are buttons
-themselves. Album links show neither names nor frames. Whoever the crop of an edited photo leaves out has no frame, but
-stays in the photo for the People pages and in the info, which says so. Holding the photo to compare it with its
-original hides the frames, as the faces are elsewhere in that picture.
+The viewers of the web app and the desktop app show who is who on the photo itself. A photo opens without any of it: the
+mouse over a face brings up its frame and a tag with the name, which opens the same actions as the list of people in the
+info, and pointing at somebody in that list shows where they are. A button (N) shows all of them until the viewer
+closes. A tag goes next to its face, clear of the other faces and tags; in a crowd the faces without room for one are
+buttons themselves on the web and show their name when pointed at on the desktop. Album links show neither names nor
+frames. Whoever the crop of an edited photo leaves out has no frame, but stays in the photo for the People pages and in
+the info, which says so. On the web, holding the photo to compare it with its original hides the frames, as the faces
+are elsewhere in that picture.
 
 The other apps get marked faces through the sync as they are and need no change to show who is in a photo. To offer the
 same they need:
@@ -1335,7 +1336,7 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
 4. **Search and faces:** smart search with SigLIP 2 through ONNX Runtime, and places from an offline geocoding
    dataset, are done, as are memories in the web app, on Android and on the desktop. So are faces on the server and
    people in the web app, on Android and on the desktop, off unless an admin turns them on, and names on the photo in
-   the web app and on Android. Names on the photo in the desktop app and faces in videos follow.
+   the web app, on Android and on the desktop. Faces in videos follow.
 5. **Editing:** crop, light, colour, looks, presets and the history are done on the server and in the web app, and
    cropping, straightening, turning and mirroring on Android. The rest there and editing on the desktop follow (see
    Editing).

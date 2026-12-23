@@ -36,6 +36,11 @@ Item {
     // timeline. Untyped: QML has no list of 64-bit keys.
     property var successors: []
     readonly property MediaPlayer player: mediaPlayer
+    // Where the photo is, reaching beyond the viewer while it is zoomed in.
+    readonly property rect photoRect: Qt.rect(frame.x + photo.x, frame.y + photo.y, photo.width, photo.height)
+    // Whether the photo itself is seen, in its place: not on its way there or back, nor its motion.
+    readonly property bool settled: visible && !openAnimation.running && !closeAnimation.running
+                                    && motionPlayer.playbackState !== MediaPlayer.PlayingState
     // Room kept free on the right, for the info panel.
     property real rightInset: 0
     readonly property rect target: {

@@ -30,6 +30,11 @@ elea::bridge::FaceChoice facesIn(const QString &person, const QList<qint64> &key
     return choice;
 }
 
+elea::bridge::FacePlace toPlace(const QRectF &place)
+{
+    return {place.x(), place.y(), place.width(), place.height()};
+}
+
 } // namespace
 
 People::People(QObject *parent)
@@ -223,6 +228,24 @@ QVariant People::assignFrom(const QString &person, const QList<qint64> &keys, co
 QVariant People::rejectIn(const QString &person, const QList<qint64> &keys)
 {
     return m_library ? keep(m_library->bridge().reject_faces(toRust(person.toUtf8()), facesIn(person, keys))) : QVariant();
+}
+
+QVariant People::add(qint64 key, const QRectF &place, const QString &geometry, const QString &person, const QString &name)
+{
+    return m_library ? keep(m_library->bridge().add_face(key, toPlace(place), toRust(geometry.toUtf8()), toRust(person.toUtf8()),
+                                                         toRust(name.trimmed().toUtf8())))
+                     : QVariant();
+}
+
+QVariant People::move(const QString &face, const QRectF &place, const QString &geometry)
+{
+    return m_library ? keep(m_library->bridge().move_face(toRust(face.toUtf8()), toPlace(place), toRust(geometry.toUtf8())))
+                     : QVariant();
+}
+
+QVariant People::dismiss(const QString &face)
+{
+    return m_library ? keep(m_library->bridge().dismiss_face(toRust(face.toUtf8()))) : QVariant();
 }
 
 bool People::setCover(const QString &id, const QString &face)
