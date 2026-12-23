@@ -1,10 +1,11 @@
 //! The faces users mark in photos themselves, and what they say is none.
 
+use elea_protocol::CropArea;
 use rusqlite::{Connection, Row};
 use uuid::Uuid;
 
 use super::super::assets::check_editable;
-use super::super::edits::check_photos;
+use super::super::edits::{self, check_photos};
 use super::super::{faces, uuid};
 use super::edits::{Edit, find_ids};
 use crate::error::Error;
@@ -13,7 +14,32 @@ use crate::faces::{Area, same_place};
 /// The most frames users draw in one photo.
 const MAX_DRAWN: u32 = 100;
 
-/// Adds a face at `place` that a user sees in the photo `asset`, under the id the client made. It has no vector: the
+/// Where a client put a frame, in the picture `rendering` of a photo or, without one, in the photo as its file is.
+#[derive(Debug, Clone, Copy)]
+pub struct Frame {
+    pub place: CropArea,
+    pub rendering: Option<Uuid>,
+}
+
+impl Frame {
+    /// The part of the file of `asset` the frame is around; `before` is the part it was around until now.
+    fn in_file(self, conn: &Connection, asset: Uuid, before: Option<Area>) -> Result<Area, Error> {
+        let shown = edits::rendering(conn, asset)?;
+        if shown.as_ref().map(|shown| shown.id) != self.rendering {
+            return Err(Error::conflict("picture_changed", "the photo shows another picture than the place is in"));
+        }
+        let before = before.map(|Area { left, top, width, height }| CropArea { left, top, width, height });
+        let part = match shown {
+            Some(shown) => shown.part_at(self.place, before),
+            None => Some(self.place),
+        };
+        let CropArea { left, top, width, height } =
+            part.ok_or_else(|| Error::bad_request("invalid_face_place", "the frame is not on the photo"))?;
+        Ok(Area { left, top, width, height })
+    }
+}
+
+/// Adds a face at `frame` that a user sees in the photo `asset`, under the id the client made. It has no vector: the
 /// models compare faces by eyes, nose and mouth, which one they did not find may not show.
 pub fn add(
     conn: &Connection,
@@ -21,7 +47,7 @@ pub fn add(
     command: Uuid,
     face: Uuid,
     asset: Uuid,
-    place: Area,
+    frame: Frame,
     now: i64,
 ) -> Result<(), Error> {
     check_editable(conn, user, &[asset])?;
@@ -45,6 +71,7 @@ pub fn add(
     if drawn >= MAX_DRAWN {
         return Err(Error::conflict("too_many_faces", "users drew 100 frames in the photo already"));
     }
+    let place = frame.in_file(conn, asset, None)?;
     check_free(conn, asset, face, place)?;
     let edit = Edit::start(conn, command, user, library, now)?;
     conn.execute(
@@ -60,7 +87,7 @@ pub fn add(
 
 /// Moves the frame a user drew of `face`. Its vector was made of the place before, and so was a person the server gave
 /// it on its own.
-pub fn move_to(conn: &Connection, user: Uuid, command: Uuid, face: Uuid, place: Area, now: i64) -> Result<(), Error> {
+pub fn move_to(conn: &Connection, user: Uuid, command: Uuid, face: Uuid, frame: Frame, now: i64) -> Result<(), Error> {
     let (_, library) = find_ids(conn, user, &[face])?;
     let (asset, before, drawn, by_hand) = conn.query_row(
         "SELECT asset_id, \"left\", top, width, height, drawn, by_hand FROM faces WHERE id = ?1",
@@ -71,6 +98,7 @@ pub fn move_to(conn: &Connection, user: Uuid, command: Uuid, face: Uuid, place: 
     if !drawn {
         return Err(Error::conflict("face_not_drawn", "only a frame a user drew can be moved"));
     }
+    let place = frame.in_file(conn, asset, Some(before))?;
     check_free(conn, asset, face, place)?;
     let mut edit = Edit::start(conn, command, user, library, now)?;
     if !by_hand {

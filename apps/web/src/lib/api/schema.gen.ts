@@ -2596,6 +2596,12 @@ export interface components {
             /** Format: uuid */
             faceId: string;
             place: components["schemas"]["FacePlace"];
+            /**
+             * Format: uuid
+             * @description Which picture of the photo the place is in: the id of the `rendering` of its edit, missing for the photo as its
+             *     file is. The command is refused when the photo shows another one by now.
+             */
+            renderingId?: string | null;
         };
         FaceDismissal: {
             /** Format: uuid */
@@ -2609,6 +2615,12 @@ export interface components {
             /** Format: uuid */
             faceId: string;
             place: components["schemas"]["FacePlace"];
+            /**
+             * Format: uuid
+             * @description Which picture of the photo the place is in: the id of the `rendering` of its edit, missing for the photo as its
+             *     file is. The command is refused when the photo shows another one by now.
+             */
+            renderingId?: string | null;
         };
         /** @description A person a face shows. */
         FacePerson: {
@@ -2618,8 +2630,11 @@ export interface components {
             name?: string | null;
         };
         /**
-         * @description Where a face is, in fractions of the photo's width and height as displayed. It lies within the photo, and each side
-         *     is at least 0.005.
+         * @description Where a face is, in fractions of the width and height of the picture the photo shows. It lies within the picture, and
+         *     each side is at least 0.005.
+         *
+         *     A face the edit cut a part of has the place of what is left. Edges that stay where they were keep what is behind
+         *     them, so moving another one does not cut the face to the picture.
          */
         FacePlace: {
             /** Format: double */
@@ -7219,7 +7234,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew. Nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;

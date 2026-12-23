@@ -141,6 +141,7 @@ const messages = new Map<string, () => string>([
   ['place_taken', m.error_place_taken],
   ['too_many_faces', m.error_too_many_faces],
   ['face_not_drawn', m.error_face_not_drawn],
+  ['picture_changed', m.error_picture_changed],
   ['invalid_person_name', m.error_invalid_person_name],
   ['search_disabled', m.error_search_disabled],
   ['search_not_ready', m.error_search_not_ready],

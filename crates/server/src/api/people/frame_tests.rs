@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use axum::http::{Method, StatusCode};
+use axum::http::{Method, StatusCode, header};
+use elea_protocol::{CropArea, PhotoEdit};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -12,8 +13,8 @@ use crate::api::{move_to, shared_with};
 use crate::derived::Rendition;
 use crate::error::Error;
 use crate::jobs::faces::tests::{people_of, photo, recognised};
-use crate::jobs::{Derive, Job, run_now};
-use crate::testing::{Session, TestApp, fixtures, request};
+use crate::jobs::{Derive, DrawEdit, Job, run_now};
+use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
 /// Where nothing is in the pictures of [`fixtures::faces`].
 const EMPTY: [f64; 4] = [0.7, 0.7, 0.1, 0.2];
@@ -369,7 +370,7 @@ async fn a_moved_frame_loses_the_looks_and_the_person_the_server_gave_it() {
     assert_eq!(people_of(&app, assets[0]).await, [Some(red.to_string())]);
     assert_eq!(get(&app, &anna, &thumbnail).await.body, before);
     let cut_outs = std::fs::read_dir(app.state().derived().faces_dir(assets[0])).expect("cut-outs");
-    assert_eq!(cut_outs.count(), 1, "one of each place would be older than what a browser holds");
+    assert_eq!(cut_outs.count(), 1, "those of other places go");
     recognised(&app).await;
     assert_eq!(app.query_i64("SELECT count(*) FROM faces WHERE vector IS NOT NULL", []).await, 3);
 
@@ -633,4 +634,217 @@ async fn a_frame_is_where_the_photo_shows_it_however_the_camera_was_held() {
         let (middle, corner) = (cut.get_pixel(128, 128), cut.get_pixel(4, 4));
         assert!(middle[0] > 200 && corner[0] < 60, "orientation {orientation}: {middle:?} {corner:?}");
     }
+}
+
+/// The pixels of [`square`] and where the red one is.
+const PLAIN: (u32, u32) = (640, 240);
+const RED: CropArea = CropArea { left: 0.05, top: 64.0 / 240.0, width: 0.1, height: 64.0 / 240.0 };
+
+fn sides(CropArea { left, top, width, height }: CropArea) -> [f64; 4] {
+    [left, top, width, height]
+}
+
+fn area([left, top, width, height]: [f64; 4]) -> CropArea {
+    CropArea { left, top, width, height }
+}
+
+fn assert_near(actual: [f64; 4], expected: [f64; 4], what: &str) {
+    let near = actual.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-9);
+    assert!(near, "{what}: {actual:?} is not {expected:?}");
+}
+
+/// A photo with a red square that no model looked at.
+async fn square(app: &TestApp, session: &Session, dir: &Path) -> Uuid {
+    let asset = app.upload(session, "photo", &fixtures::faces(dir, "square.jpg", &["red"], 80)).await;
+    run_now(app.state(), Job::Derive(Derive { asset })).await.expect("derived");
+    asset
+}
+
+/// Shows the photo with `edit` and returns the id of its picture.
+async fn edited(app: &TestApp, session: &Session, asset: Uuid, edit: PhotoEdit) -> Uuid {
+    run(app, session, &json!({ "type": "setPhotoEdit", "assetId": asset, "edit": edit })).await;
+    run_now(app.state(), Job::DrawEdit(DrawEdit { asset })).await.expect("drawn");
+    id_in(&shown(app, session, asset).await["edit"]["rendering"]["id"])
+}
+
+fn id_in(value: &Value) -> Uuid {
+    value.as_str().and_then(|id| id.parse().ok()).expect("an id")
+}
+
+/// `command` with a place in the picture `rendering`.
+fn on(rendering: Uuid, mut command: Value) -> Value {
+    command["renderingId"] = json!(rendering);
+    command
+}
+
+#[tokio::test]
+async fn a_frame_in_an_edited_photo_is_around_the_same_part_of_its_file() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("directory");
+    let asset = square(&app, &anna, dir.path()).await;
+    let crop = |left, top, width, height| CropArea { left, top, width, height };
+    let edits = [
+        PhotoEdit { mirrored: true, ..PhotoEdit::NONE },
+        PhotoEdit { quarter_turns: 1, ..PhotoEdit::NONE },
+        PhotoEdit { quarter_turns: 2, ..PhotoEdit::NONE },
+        PhotoEdit { mirrored: true, quarter_turns: 3, ..PhotoEdit::NONE },
+        PhotoEdit { crop: crop(0.0, 0.1, 0.4, 0.8), ..PhotoEdit::NONE },
+        PhotoEdit { straighten: 3.0, crop: crop(0.03, 0.1, 0.9, 0.8), ..PhotoEdit::NONE },
+        PhotoEdit { mirrored: true, quarter_turns: 1, straighten: -4.0, crop: crop(0.25, 0.55, 0.6, 0.4) },
+    ];
+    for edit in edits {
+        let rendering = edited(&app, &anna, asset, edit).await;
+        let at = sides(edit.place_of(RED, PLAIN.0, PLAIN.1));
+        let face = Uuid::now_v7();
+
+        let added = run(&app, &anna, &on(rendering, adding(face, asset, at))).await;
+
+        assert_near(place_of(&app, &anna, asset, face).await, at, &format!("{edit:?}"));
+        let cut = get(&app, &anna, &format!("/api/faces/{face}/thumbnail")).await;
+        let cut = image::load_from_memory(&cut.body).expect("a picture").into_rgb8();
+        let (middle, corner) = (cut.get_pixel(128, 128), cut.get_pixel(4, 4));
+        assert!(middle[0] > 200 && corner[0] < 60, "{edit:?}: {middle:?} {corner:?}");
+
+        let away = around(at, -0.2);
+        let moved = run(&app, &anna, &on(rendering, moving(face, away))).await;
+        assert_near(place_of(&app, &anna, asset, face).await, away, &format!("{edit:?}"));
+        run(&app, &anna, &undoing(moved)).await;
+        run(&app, &anna, &json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
+        assert_near(place_of(&app, &anna, asset, face).await, sides(RED), &format!("{edit:?}"));
+        run(&app, &anna, &undoing(added)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_place_in_another_picture_than_the_photo_shows_is_refused() {
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    shared_with(&app, &anna, &[&ben]).await;
+    let dir = tempfile::tempdir().expect("directory");
+    let asset = square(&app, &anna, dir.path()).await;
+    move_to(&app, &anna, &[asset], "shared").await;
+    let (face, _) = add(&app, &anna, asset, EMPTY).await;
+    let refused = async |rendering: Option<Uuid>| {
+        for mut body in [adding(Uuid::now_v7(), asset, [0.1; 4]), moving(face, [0.1; 4])] {
+            body["renderingId"] = json!(rendering);
+            let changed = (StatusCode::CONFLICT, "picture_changed".to_owned());
+            assert_eq!(refusal(&app, &anna, &body).await, changed, "{body}");
+        }
+    };
+    refused(Some(Uuid::now_v7())).await;
+
+    let turned = PhotoEdit { quarter_turns: 1, ..PhotoEdit::NONE };
+    let first = edited(&app, &ben, asset, turned).await;
+    refused(None).await;
+    run(&app, &ben, &json!({ "type": "turnPhotos", "assetIds": [asset], "quarterTurns": 1 })).await;
+    let at = [0.2, 0.1, 0.3, 0.1];
+    run(&app, &anna, &on(first, moving(face, at))).await;
+    assert_near(place_of(&app, &anna, asset, face).await, at, "the photo shows the picture before until that is drawn");
+    run_now(app.state(), Job::DrawEdit(DrawEdit { asset })).await.expect("drawn");
+    refused(Some(first)).await;
+    refused(None).await;
+
+    run(&app, &ben, &json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
+    refused(Some(first)).await;
+    assert_eq!(faces_in(&app, &anna, asset).await, [face]);
+    let file = sides(turned.part_at(area(at), PLAIN.0, PLAIN.1));
+    assert_near(place_of(&app, &anna, asset, face).await, file, "nothing of it changed anything");
+}
+
+#[tokio::test]
+async fn a_frame_the_crop_cut_keeps_what_is_behind_the_edges_that_stay() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("directory");
+    let asset = square(&app, &anna, dir.path()).await;
+    let whole = [0.2, 0.3, 0.2, 0.4];
+    let (face, _) = add(&app, &anna, asset, whole).await;
+    // The left half of the frame is behind the left edge of the picture.
+    let edit = PhotoEdit { crop: area([0.3, 0.0, 0.5, 1.0]), ..PhotoEdit::NONE };
+    let rendering = edited(&app, &anna, asset, edit).await;
+    let in_file = async || sides(edit.part_at(area(place_of(&app, &anna, asset, face).await), PLAIN.0, PLAIN.1));
+    let stored = async || {
+        let part = "SELECT \"left\" || ' ' || top || ' ' || width || ' ' || height FROM faces";
+        let numbers = app.query_text(part).await;
+        let numbers: Vec<f64> = numbers.split(' ').map(|number| number.parse().expect("a number")).collect();
+        <[f64; 4]>::try_from(numbers).expect("four sides")
+    };
+    let seen = place_of(&app, &anna, asset, face).await;
+    assert_near(seen, [0.0, 0.3, 0.2, 0.4], "half of it is seen");
+
+    for _ in 0..3 {
+        run(&app, &anna, &on(rendering, moving(face, seen))).await;
+        assert_near(stored().await, whole, "it stays as it was");
+        assert_near(place_of(&app, &anna, asset, face).await, seen, "and looks so");
+    }
+    run(&app, &anna, &on(rendering, moving(face, [0.0, 0.5, 0.3, 0.4]))).await;
+    assert_near(stored().await, [0.2, 0.5, 0.25, 0.4], "lower and with another right edge");
+    run(&app, &anna, &on(rendering, moving(face, [0.1, 0.5, 0.3, 0.4]))).await;
+    assert_near(stored().await, [0.35, 0.5, 0.15, 0.4], "what left the edge is all there is");
+    assert_near(in_file().await, stored().await, "and none of it is cut");
+
+    // Away from the picture there is no edge to keep.
+    let elsewhere = PhotoEdit { crop: area([0.6, 0.0, 0.4, 1.0]), ..PhotoEdit::NONE };
+    let rendering = edited(&app, &anna, asset, elsewhere).await;
+    assert_near(place_of(&app, &anna, asset, face).await, [0.0, 0.5, 0.0, 0.4], "it is cut away");
+    run(&app, &anna, &on(rendering, moving(face, [0.0, 0.1, 0.5, 0.2]))).await;
+    assert_near(stored().await, [0.6, 0.1, 0.2, 0.2], "a new place is as it was drawn");
+}
+
+#[tokio::test]
+async fn a_frame_in_the_corner_of_a_straightened_photo_ends_where_the_photo_does() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("directory");
+    let asset = square(&app, &anna, dir.path()).await;
+    // The crop touches the upper and the lower side of the photo with its corners.
+    let edit = PhotoEdit { straighten: 45.0, crop: area([0.375, 0.13, 0.25, 0.74]), ..PhotoEdit::NONE };
+    let rendering = edited(&app, &anna, asset, edit).await;
+    let corner = [0.9, 0.0, 0.1, 0.4];
+    let raw = edit.part_at(area(corner), PLAIN.0, PLAIN.1);
+    assert!(raw.top < 0.0, "{raw:?}");
+    let face = Uuid::now_v7();
+
+    run(&app, &anna, &on(rendering, adding(face, asset, corner))).await;
+
+    let seen = place_of(&app, &anna, asset, face).await;
+    let kept = edit.part_at(area(seen), PLAIN.0, PLAIN.1);
+    assert_near(sides(kept), [raw.left, 0.0, raw.width, raw.height + raw.top], "what is on the photo");
+    for _ in 0..3 {
+        run(&app, &anna, &on(rendering, moving(face, seen))).await;
+        assert_near(place_of(&app, &anna, asset, face).await, seen, "cut once, not each time");
+    }
+}
+
+#[tokio::test]
+async fn a_cut_out_follows_its_frame_and_the_turns_of_its_photo() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("directory");
+    let asset = square(&app, &anna, dir.path()).await;
+    // The red square is in the left half of this frame.
+    let (face, _) = add(&app, &anna, asset, [0.05, 64.0 / 240.0, 0.2, 128.0 / 240.0]).await;
+    let uri = format!("/api/faces/{face}/thumbnail");
+    let files = || std::fs::read_dir(app.state().derived().faces_dir(asset)).expect("cut-outs").count();
+    let before = get(&app, &anna, &uri).await;
+    let tag_of = |response: &TestResponse| response.headers[header::ETAG].to_str().expect("a tag").to_owned();
+    let again = async |held: &TestResponse| {
+        let tag = tag_of(held);
+        app.send(request(Method::GET, &uri).session(&anna).header(header::IF_NONE_MATCH, tag).empty()).await
+    };
+    assert_eq!(again(&before).await.status, StatusCode::NOT_MODIFIED);
+
+    // Within the same second, so its time says nothing.
+    let edit = PhotoEdit { mirrored: true, ..PhotoEdit::NONE };
+    let rendering = edited(&app, &anna, asset, edit).await;
+    let mirrored = again(&before).await;
+    assert_eq!((mirrored.status, files()), (StatusCode::OK, 1));
+    assert_ne!(mirrored.body, before.body);
+    let [left, top, width, height] = place_of(&app, &anna, asset, face).await;
+    run(&app, &anna, &on(rendering, moving(face, [left - 0.1, top, width, height]))).await;
+    let moved = again(&mirrored).await;
+    assert_eq!((moved.status, files()), (StatusCode::OK, 1));
+    assert_ne!(moved.body, mirrored.body);
+    assert_eq!(again(&moved).await.status, StatusCode::NOT_MODIFIED);
 }

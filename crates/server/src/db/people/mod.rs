@@ -18,7 +18,7 @@ mod frames;
 mod shown;
 
 pub use edits::{assign, create, keep_apart, merge, prune, reject, rename, set_cover, set_hidden, undo};
-pub use frames::{add, dismiss, move_to};
+pub use frames::{Frame, add, dismiss, move_to};
 pub use shown::{faces, get, list, suggestion_count, suggestions};
 
 /// How good a face looks: sure, large and sharp. Beyond 200 pixels size no longer helps.

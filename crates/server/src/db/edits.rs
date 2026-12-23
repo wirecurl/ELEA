@@ -252,6 +252,35 @@ impl Rendering {
         let ((left, width), (top, height)) = (clip(left, width), clip(top, height));
         CropArea { left, top, width, height }
     }
+
+    /// The part of the file that a frame a user put at `place` in the picture is around, as far as it lies in the file;
+    /// `None` when too little does. `before` is the part it was around: where the edit cut that and an edge is
+    /// still at the rim of the picture, the edge stays where it was behind it.
+    pub fn part_at(&self, place: CropArea, before: Option<CropArea>) -> Option<CropArea> {
+        /// How far an edge that did not move may be off, as adding up fractions does.
+        const ROUNDING: f64 = 1e-6;
+        /// How much of each side has to be left. The middle of a frame within the picture is in the file, so a half is.
+        const LEAST: f64 = 0.25;
+        let (width, height) = (self.source_width, self.source_height);
+        let before = before.map(|part| (self.settings.place_of(part, width, height), self.place(part)));
+        let frame = before.filter(|(_, seen)| seen.width > 0.0 && seen.height > 0.0).map_or(place, |(whole, seen)| {
+            let edges = |start: f64, length: f64, whole: (f64, f64), seen: (f64, f64)| {
+                let edge = |now: f64, seen: f64, whole: f64| if (now - seen).abs() < ROUNDING { whole } else { now };
+                let from = edge(start, seen.0, whole.0);
+                (from, edge(start + length, seen.0 + seen.1, whole.0 + whole.1) - from)
+            };
+            let (left, width) = edges(place.left, place.width, (whole.left, whole.width), (seen.left, seen.width));
+            let (top, height) = edges(place.top, place.height, (whole.top, whole.height), (seen.top, seen.height));
+            CropArea { left, top, width, height }
+        });
+        let part = self.settings.part_at(frame, width, height);
+        let clip = |start: f64, length: f64| {
+            let (from, to) = (start.clamp(0.0, 1.0), (start + length).clamp(0.0, 1.0));
+            (to - from >= length * LEAST).then_some((from, to - from))
+        };
+        let ((left, width), (top, height)) = (clip(part.left, part.width)?, clip(part.top, part.height)?);
+        Some(CropArea { left, top, width, height })
+    }
 }
 
 /// The picture a photo shows instead of its file.

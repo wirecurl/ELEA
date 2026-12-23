@@ -1167,6 +1167,7 @@
   "error_place_taken": "An dieser Stelle ist schon ein Gesicht.",
   "error_too_many_faces": "Dieses Foto hat schon 100 Rahmen.",
   "error_face_not_drawn": "Nur gezeichnete Rahmen lassen sich verschieben.",
+  "error_picture_changed": "Das Foto sieht inzwischen anders aus, deshalb wurde nichts geändert. Versuche es auf dem neuen Bild noch einmal.",
   "error_invalid_person_name": "Ein Name hat 1 bis 100 Zeichen.",
   "error_search_not_ready": "Die intelligente Suche wird noch eingerichtet. Versuch es in ein paar Minuten noch einmal.",
   "error_search_unavailable": "Die intelligente Suche kann gerade nicht laufen. Versuch es später noch einmal.",

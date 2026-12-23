@@ -2235,8 +2235,11 @@ pub struct FacesOfPerson {
     pub faces: FaceSelection,
 }
 
-/// Where a face is, in fractions of the photo's width and height as displayed. It lies within the photo, and each side
-/// is at least 0.005.
+/// Where a face is, in fractions of the width and height of the picture the photo shows. It lies within the picture, and
+/// each side is at least 0.005.
+///
+/// A face the edit cut a part of has the place of what is left. Edges that stay where they were keep what is behind
+/// them, so moving another one does not cut the face to the picture.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FacePlace {
@@ -2252,6 +2255,10 @@ pub struct FaceAddition {
     pub face_id: Uuid,
     pub asset_id: Uuid,
     pub place: FacePlace,
+    /// Which picture of the photo the place is in: the id of the `rendering` of its edit, missing for the photo as its
+    /// file is. The command is refused when the photo shows another one by now.
+    #[serde(default)]
+    pub rendering_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -2259,6 +2266,10 @@ pub struct FaceAddition {
 pub struct FaceMove {
     pub face_id: Uuid,
     pub place: FacePlace,
+    /// Which picture of the photo the place is in: the id of the `rendering` of its edit, missing for the photo as its
+    /// file is. The command is refused when the photo shows another one by now.
+    #[serde(default)]
+    pub rendering_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
