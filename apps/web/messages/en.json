@@ -446,6 +446,7 @@
   "confirm_reason_passkey": "A passkey is another way into your account, so confirm it's you first.",
   "confirm_reason_password": "A password is another way into your account, so confirm it's you first.",
   "confirm_reason_link": "Connecting {name} gives another way into your account, so confirm it's you first.",
+  "confirm_reason_restore": "Going back changes the library for everybody, so confirm it's you first.",
   "confirm_submit": "Continue",
   "confirm_with_provider": "Confirm with {name}",
   "confirm_with_passkey": "Confirm with a passkey",
@@ -530,7 +531,7 @@
   "platform_windows": "Windows",
   "platform_linux": "Linux",
   "settings_snapshots_label": "Nightly database snapshots",
-  "settings_snapshots_description": "Every night the server saves a copy of the database beside the originals and keeps the last 14. A backup of that folder then holds photos and database together.",
+  "settings_snapshots_description": "A snapshot remembers what belongs to the photos: albums, captions, people and accounts. The server makes one every night and keeps the last 14.",
   "oidc_title": "Sign-in providers",
   "oidc_description": "People can sign in with their account at an OpenID Connect provider such as Authentik or Pocket ID, once they connected it on their account page.",
   "oidc_add": "Add provider",
@@ -583,7 +584,165 @@
   "snapshots_create": "Make a snapshot now",
   "snapshots_creating": "Making a snapshot…",
   "snapshots_created": "Snapshot made.",
-  "snapshots_where": "Snapshots are files named elea-<time>.sqlite in the snapshots folder of the data directory, beside the originals. How to back them up and restore one is described in the backup guide in the documentation.",
+  "snapshots_where": "Each one shows how the library was at that moment. If something went wrong since, you can go back to it.",
+  "snapshots_files": "They are files in the snapshots folder of the data directory, beside the originals.",
+  "snapshot_photos": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo or video",
+        "category=*": "{shown} photos and videos"
+      }
+    }
+  ],
+  "snapshot_albums": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} album",
+        "category=*": "{shown} albums"
+      }
+    }
+  ],
+  "snapshot_users": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} account",
+        "category=*": "{shown} accounts"
+      }
+    }
+  ],
+  "snapshot_unreadable": "This server can't read it.",
+  "snapshot_go_back": "Go back…",
+  "snapshot_go_back_to": "Go back to {date}",
+  "backup_state_title": "Is everything safe?",
+  "backup_last_snapshot": "Last snapshot: {date}",
+  "backup_last_snapshot_hint": "Albums, captions, people and accounts can be brought back to this moment.",
+  "backup_last_snapshot_old": "That is more than two days ago. Make one now to see what is wrong.",
+  "backup_no_snapshot": "There is no snapshot yet",
+  "backup_no_snapshot_hint": "Until there is one, nothing can be undone that goes wrong in the library.",
+  "backup_originals_ok": "All photos and videos were read and are intact",
+  "backup_originals_none": "No file has been checked yet",
+  "backup_originals_partly": "{checked} of {originals} files checked, all intact",
+  "backup_originals_hint": "The server reads some every night, so each one about once a month.",
+  "backup_originals_details": "See which ones",
+  "backup_elsewhere": "Copies on the same disk are no backup",
+  "backup_elsewhere_hint": "Snapshots and photos are on one disk. If it breaks or is stolen, both are gone. Copy the data directory to a second place regularly.",
+  "backup_guide": "How to do that",
+  "restore_title": "Go back to {date}?",
+  "restore_description": "The library becomes as it was then, for everybody. This is what changes compared with now:",
+  "restore_comparing": "Comparing with the library now…",
+  "restore_same": "The photos and albums are the same as then. Names of people and the like may still differ.",
+  "restore_photos_back": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} deleted photo or video comes back.",
+        "category=*": "{shown} deleted photos and videos come back."
+      }
+    }
+  ],
+  "restore_photos_since": [
+    {
+      "declarations": ["input count", "input shown", "input album", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo or video that arrived since stays. Who added it finds it in the new album “{album}”.",
+        "category=*": "{shown} photos and videos that arrived since stay. Who added them finds them in the new album “{album}”."
+      }
+    }
+  ],
+  "restore_photos_changed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo or video gets back its caption, favourite, edit, time, place or library.",
+        "category=*": "{shown} photos and videos get back their caption, favourite, edit, time, place or library."
+      }
+    }
+  ],
+  "restore_photos_trashed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo or video goes to the trash, where it can be brought back.",
+        "category=*": "{shown} photos and videos go to the trash, where they can be brought back."
+      }
+    }
+  ],
+  "restore_photos_lost": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo or video was deleted for good since, so it can't come back.",
+        "category=*": "{shown} photos and videos were deleted for good since, so they can't come back."
+      }
+    }
+  ],
+  "restore_albums_back": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} deleted album comes back.",
+        "category=*": "{shown} deleted albums come back."
+      }
+    }
+  ],
+  "restore_albums_undone": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} album made since goes; its photos stay.",
+        "category=*": "{shown} albums made since go; their photos stay."
+      }
+    }
+  ],
+  "restore_links_ended": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} shared album link stops working.",
+        "category=*": "{shown} shared album links stop working."
+      }
+    }
+  ],
+  "restore_devices": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} phone or computer has to sign in again. It then sends the lost photos again if it still has them.",
+        "category=*": "{shown} phones and computers have to sign in again. They then send the lost photos again if they still have them."
+      }
+    }
+  ],
+  "restore_undo_hint": "The library as it is now is kept in a new snapshot first, so you can undo this. No photo file is deleted. Accounts, passwords and settings stay as they are.",
+  "restore_confirm": "Go back",
+  "restore_album": "Arrived after {date}",
+  "restore_reading": "Reading the snapshot…",
+  "restore_checking": "Checking the photo files…",
+  "restore_checking_of": "Checking the photo files: {checked} of {total}",
+  "restore_saving": "Keeping the library as it is now in a snapshot…",
+  "restore_switching": "Changing the library…",
+  "restore_running_title": "Going back to {date}",
+  "restore_running_hint": "You can go on using everything and close this page. If the server stops now, the library is either as before or completely as it was then.",
+  "restore_done_title": "The library is as it was on {date}",
+  "restore_done_description": "Not what you wanted? Go back to the snapshot made just before.",
+  "restore_undo": "Undo…",
+  "restore_failed_title": "Nothing was changed",
+  "restore_interrupted_title": "The server restarted meanwhile",
+  "restore_interrupted": "The library is either as before or completely as in the snapshot. Look at your photos, and go back again if needed.",
   "storage_title": "Disk space",
   "storage_description": "The server keeps some space free for its database. When a disk fills up, it first stops making previews and then takes no more files, before anything breaks.",
   "storage_unknown": "The server's disks don't tell how much space is free.",

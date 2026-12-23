@@ -6,6 +6,7 @@ import { THEME_STORAGE_KEY } from '@/lib/theme'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
+import { idle } from '@/test/restore'
 import { FakeEventSource } from '@/test/event-source'
 import { personal } from '@/test/timeline'
 
@@ -107,6 +108,7 @@ describe('administration', () => {
     'GET /api/admin/oidc-providers': () => json(200, { redirectUri: null, providers: [] }),
     'GET /api/admin/settings': () => json(200, { snapshotsEnabled: true, trashDays: 30 }),
     'GET /api/admin/snapshots': () => json(200, []),
+    'GET /api/admin/restore': () => json(200, idle),
     'GET /api/admin/integrity': () => json(200, { originals: 0, checked: 0, lastCheckedAt: null, problems: [] }),
     'GET /api/admin/immich-sources': () => json(200, []),
   }

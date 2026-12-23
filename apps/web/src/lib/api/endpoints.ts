@@ -31,8 +31,12 @@ import type {
   UserUpdate,
 } from './schema.gen'
 import type { MemoryOf } from '@/lib/memories'
+import { isRestoring } from '@/lib/snapshots'
 import { type SearchOf, searchBody } from '@/lib/search'
 import type { TimelineOf } from '@/lib/timeline/views'
+
+/** How often to ask how far a restore is. */
+const RESTORE_POLL_MS = 1_000
 
 export const serverInfoQuery = queryOptions({
   queryKey: ['server'],
@@ -191,6 +195,24 @@ export const deleteFaces = () => request('delete', '/api/admin/faces')
 export const snapshotsQuery = queryOptions({
   queryKey: ['admin', 'snapshots'],
   queryFn: ({ signal }) => request('get', '/api/admin/snapshots', { signal }),
+})
+
+/** What going back to the snapshot would change, which the server works out anew each time. */
+export const snapshotChangesQuery = (name: string) =>
+  queryOptions({
+    queryKey: ['admin', 'snapshots', name, 'changes'],
+    queryFn: ({ signal }) => request('get', '/api/admin/snapshots/{name}/changes', { params: { name }, signal }),
+  })
+
+/** Starts going back; `albumName` is the album each person finds their photos in that arrived since. */
+export const goBack = (name: string, albumName: string) =>
+  request('post', '/api/admin/snapshots/{name}/restore', { params: { name }, body: { albumName } })
+
+/** Going back to a snapshot: how far it is, or how the last one ended. */
+export const restoreQuery = queryOptions({
+  queryKey: ['admin', 'restore'],
+  queryFn: ({ signal }) => request('get', '/api/admin/restore', { signal }),
+  refetchInterval: ({ state }) => (isRestoring(state.data) ? RESTORE_POLL_MS : false),
 })
 
 /** Answers once the snapshot is written, which takes a while for a large library. */

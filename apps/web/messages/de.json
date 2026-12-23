@@ -446,6 +446,7 @@
   "confirm_reason_passkey": "Ein Passkey ist ein weiterer Weg in dein Konto, darum bestätige zuerst, dass du es bist.",
   "confirm_reason_password": "Ein Passwort ist ein weiterer Weg in dein Konto, darum bestätige zuerst, dass du es bist.",
   "confirm_reason_link": "Die Verbindung mit {name} ist ein weiterer Weg in dein Konto, darum bestätige zuerst, dass du es bist.",
+  "confirm_reason_restore": "Damit änderst du die Mediathek für alle, bestätige also zuerst, dass du es bist.",
   "confirm_submit": "Weiter",
   "confirm_with_provider": "Mit {name} bestätigen",
   "confirm_with_passkey": "Mit einem Passkey bestätigen",
@@ -530,7 +531,7 @@
   "platform_windows": "Windows",
   "platform_linux": "Linux",
   "settings_snapshots_label": "Nächtliche Snapshots der Datenbank",
-  "settings_snapshots_description": "Jede Nacht legt der Server eine Kopie der Datenbank neben den Originalen ab und behält die letzten 14. Eine Sicherung dieses Ordners enthält dann Fotos und Datenbank zusammen.",
+  "settings_snapshots_description": "Ein Snapshot merkt sich, was zu den Fotos gehört: Alben, Beschreibungen, Personen und Konten. Der Server legt jede Nacht einen an und behält die letzten 14.",
   "oidc_title": "Anmeldeanbieter",
   "oidc_description": "Man kann sich mit seinem Konto bei einem OpenID-Connect-Anbieter wie Authentik oder Pocket ID anmelden, sobald man es auf seiner Kontoseite verbunden hat.",
   "oidc_add": "Anbieter hinzufügen",
@@ -583,7 +584,165 @@
   "snapshots_create": "Jetzt einen Snapshot erstellen",
   "snapshots_creating": "Snapshot wird erstellt …",
   "snapshots_created": "Snapshot erstellt.",
-  "snapshots_where": "Snapshots sind Dateien namens elea-<Zeit>.sqlite im Ordner snapshots des Datenverzeichnisses, neben den Originalen. Wie du sie sicherst und einen wiederherstellst, beschreibt die Anleitung zu Sicherungen in der Dokumentation.",
+  "snapshots_where": "Jeder zeigt, wie die Mediathek in diesem Moment war. Ist seitdem etwas schiefgegangen, kannst du dorthin zurück.",
+  "snapshots_files": "Sie liegen als Dateien im Ordner snapshots des Datenverzeichnisses, neben den Originalen.",
+  "snapshot_photos": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto oder Video",
+        "category=*": "{shown} Fotos und Videos"
+      }
+    }
+  ],
+  "snapshot_albums": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Album",
+        "category=*": "{shown} Alben"
+      }
+    }
+  ],
+  "snapshot_users": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Konto",
+        "category=*": "{shown} Konten"
+      }
+    }
+  ],
+  "snapshot_unreadable": "Dieser Server kann ihn nicht lesen.",
+  "snapshot_go_back": "Zurückkehren …",
+  "snapshot_go_back_to": "Zurück zu {date}",
+  "backup_state_title": "Ist alles sicher?",
+  "backup_last_snapshot": "Letzter Snapshot: {date}",
+  "backup_last_snapshot_hint": "Alben, Beschreibungen, Personen und Konten lassen sich auf diesen Moment zurückbringen.",
+  "backup_last_snapshot_old": "Das ist mehr als zwei Tage her. Erstelle jetzt einen, um zu sehen, woran es liegt.",
+  "backup_no_snapshot": "Es gibt noch keinen Snapshot",
+  "backup_no_snapshot_hint": "Bis es einen gibt, lässt sich nichts zurückholen, was in der Mediathek schiefgeht.",
+  "backup_originals_ok": "Alle Fotos und Videos wurden gelesen und sind unversehrt",
+  "backup_originals_none": "Noch wurde keine Datei geprüft",
+  "backup_originals_partly": "{checked} von {originals} Dateien geprüft, alle unversehrt",
+  "backup_originals_hint": "Der Server liest jede Nacht einige, jede also etwa einmal im Monat.",
+  "backup_originals_details": "Welche es sind",
+  "backup_elsewhere": "Kopien auf derselben Platte sind keine Sicherung",
+  "backup_elsewhere_hint": "Snapshots und Fotos liegen auf einer Platte. Geht sie kaputt oder wird sie gestohlen, ist beides weg. Kopiere das Datenverzeichnis regelmäßig an einen zweiten Ort.",
+  "backup_guide": "So geht das",
+  "restore_title": "Zurück zu {date}?",
+  "restore_description": "Die Mediathek wird für alle wieder so, wie sie damals war. Das ändert sich gegenüber jetzt:",
+  "restore_comparing": "Vergleich mit der Mediathek von jetzt …",
+  "restore_same": "Fotos und Alben sind dieselben wie damals. Namen von Personen und Ähnliches können sich trotzdem unterscheiden.",
+  "restore_photos_back": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} gelöschtes Foto oder Video kommt zurück.",
+        "category=*": "{shown} gelöschte Fotos und Videos kommen zurück."
+      }
+    }
+  ],
+  "restore_photos_since": [
+    {
+      "declarations": ["input count", "input shown", "input album", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto oder Video, das seitdem dazukam, bleibt. Wer es hinzugefügt hat, findet es im neuen Album „{album}“.",
+        "category=*": "{shown} Fotos und Videos, die seitdem dazukamen, bleiben. Wer sie hinzugefügt hat, findet sie im neuen Album „{album}“."
+      }
+    }
+  ],
+  "restore_photos_changed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto oder Video bekommt Beschreibung, Favorit, Bearbeitung, Zeit, Ort oder Mediathek von damals zurück.",
+        "category=*": "{shown} Fotos und Videos bekommen Beschreibung, Favorit, Bearbeitung, Zeit, Ort oder Mediathek von damals zurück."
+      }
+    }
+  ],
+  "restore_photos_trashed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto oder Video kommt in den Papierkorb und lässt sich von dort zurückholen.",
+        "category=*": "{shown} Fotos und Videos kommen in den Papierkorb und lassen sich von dort zurückholen."
+      }
+    }
+  ],
+  "restore_photos_lost": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto oder Video wurde seitdem endgültig gelöscht und kann nicht zurückkommen.",
+        "category=*": "{shown} Fotos und Videos wurden seitdem endgültig gelöscht und können nicht zurückkommen."
+      }
+    }
+  ],
+  "restore_albums_back": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} gelöschtes Album kommt zurück.",
+        "category=*": "{shown} gelöschte Alben kommen zurück."
+      }
+    }
+  ],
+  "restore_albums_undone": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} seitdem angelegtes Album verschwindet, die Fotos darin bleiben.",
+        "category=*": "{shown} seitdem angelegte Alben verschwinden, die Fotos darin bleiben."
+      }
+    }
+  ],
+  "restore_links_ended": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} geteilter Album-Link funktioniert nicht mehr.",
+        "category=*": "{shown} geteilte Album-Links funktionieren nicht mehr."
+      }
+    }
+  ],
+  "restore_devices": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Handy oder Computer muss sich neu anmelden und schickt verlorene Fotos dann noch einmal, falls sie dort noch sind.",
+        "category=*": "{shown} Handys und Computer müssen sich neu anmelden und schicken verlorene Fotos dann noch einmal, falls sie dort noch sind."
+      }
+    }
+  ],
+  "restore_undo_hint": "Der jetzige Stand wird vorher in einem neuen Snapshot festgehalten, du kannst das also rückgängig machen. Keine Fotodatei wird gelöscht. Konten, Passwörter und Einstellungen bleiben, wie sie sind.",
+  "restore_confirm": "Zurückkehren",
+  "restore_album": "Neu nach {date}",
+  "restore_reading": "Snapshot wird gelesen …",
+  "restore_checking": "Fotodateien werden geprüft …",
+  "restore_checking_of": "Fotodateien werden geprüft: {checked} von {total}",
+  "restore_saving": "Der jetzige Stand wird in einem Snapshot festgehalten …",
+  "restore_switching": "Mediathek wird umgestellt …",
+  "restore_running_title": "Rückkehr zu {date}",
+  "restore_running_hint": "Du kannst alles weiter benutzen und diese Seite schließen. Hält der Server jetzt an, ist die Mediathek entweder wie zuvor oder ganz wie damals.",
+  "restore_done_title": "Die Mediathek ist wieder wie am {date}",
+  "restore_done_description": "Nicht das, was du wolltest? Kehre zu dem Snapshot zurück, der unmittelbar davor entstand.",
+  "restore_undo": "Rückgängig machen …",
+  "restore_failed_title": "Es wurde nichts geändert",
+  "restore_interrupted_title": "Der Server wurde zwischendurch neu gestartet",
+  "restore_interrupted": "Die Mediathek ist entweder wie zuvor oder ganz wie im Snapshot. Sieh dir deine Fotos an und kehre bei Bedarf noch einmal zurück.",
   "storage_title": "Speicherplatz",
   "storage_description": "Der Server hält etwas Platz für seine Datenbank frei. Wird es eng, erstellt er zuerst keine Vorschauen mehr und nimmt dann keine Dateien mehr an, bevor etwas kaputtgeht.",
   "storage_unknown": "Die Datenträger des Servers geben nicht an, wie viel Platz frei ist.",

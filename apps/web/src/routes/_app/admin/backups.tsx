@@ -1,6 +1,9 @@
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { type FormEvent, useId, useState } from 'react'
 
+import { BackupState } from '@/components/admin/backup-state'
+import { RestoreStatus } from '@/components/admin/restore-status'
 import { ServerSettings } from '@/components/admin/server-settings'
 import { SnapshotsCard } from '@/components/admin/snapshots-card'
 import { SectionPage } from '@/components/section'
@@ -10,18 +13,26 @@ import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { useSaveSettings } from '@/hooks/use-save-settings'
+import { meQuery } from '@/lib/api/endpoints'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/admin/backups')({
   staticData: { title: m.nav_backups },
-  component: () => (
-    <SectionPage>
-      <ServerSettings>{(saved) => <SnapshotsForm saved={saved.snapshotsEnabled} />}</ServerSettings>
-      <SnapshotsCard />
-    </SectionPage>
-  ),
+  component: Backups,
 })
+
+function Backups() {
+  const { username } = useSuspenseQuery(meQuery).data
+  return (
+    <SectionPage>
+      <RestoreStatus username={username} />
+      <BackupState />
+      <SnapshotsCard username={username} />
+      <ServerSettings>{(saved) => <SnapshotsForm saved={saved.snapshotsEnabled} />}</ServerSettings>
+    </SectionPage>
+  )
+}
 
 function SnapshotsForm({ saved }: { saved: boolean }) {
   const id = useId()
