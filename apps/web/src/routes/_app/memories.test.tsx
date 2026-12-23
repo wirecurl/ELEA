@@ -8,6 +8,7 @@ import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { FakeEventSource } from '@/test/event-source'
+import { faceId, person } from '@/test/people'
 import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
@@ -92,6 +93,25 @@ describe('a memory', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
     expect(router.state.location.search).toEqual({ scope: 'shared' })
     expect(new Set(pagesOf(calls))).toEqual(new Set([`scope=shared&date=${address.split('/')[2]}&offset=0&limit=200`]))
+  })
+
+  it('names the people of its photos in the viewer', async () => {
+    const anna = person(1, 'Anna')
+    const faces = [
+      { id: faceId(1), left: 0.1, top: 0.1, width: 0.1, height: 0.1, person: anna, suggestion: null },
+      { id: faceId(2), left: 0.4, top: 0.1, width: 0.1, height: 0.1, person: null, suggestion: null },
+    ]
+    memoryApi(() => three, {
+      'GET /api/assets/a': () => json(200, detail(taken('a'), { faces })),
+      'GET /api/people?scope=all': () => json(200, { enabled: true, people: [anna], suggestionCount: 0 }),
+    })
+    const { user } = renderApp(`/memories/${DAY}/2023/a`)
+
+    await screen.findByRole('dialog')
+    await user.keyboard('i')
+    const info = within(await screen.findByRole('complementary', { name: m.viewer_info() }))
+    expect((await info.findByRole('link', { name: 'Anna' })).getAttribute('href')).toBe(`/people/${anna.id}`)
+    expect(info.getByRole('button', { name: m.person_add_name() })).toBeTruthy()
   })
 
   it('says how long ago it was, when, and how much it holds, and leads to the photos', async () => {
