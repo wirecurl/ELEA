@@ -8325,10 +8325,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "The language of names that a file has in several, such as `de`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
-          "description": "A `.cube` file of at most 64 MiB",
+          "description": "A Lightroom preset (`.xmp`, `.lrtemplate`, or `.dng` with one in it), a `.cube` table, or a `.zip` of them; at most 64 MiB",
           "content": {
             "application/octet-stream": {
               "schema": {

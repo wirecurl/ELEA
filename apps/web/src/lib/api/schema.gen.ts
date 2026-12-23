@@ -11459,7 +11459,10 @@ export interface operations {
     };
     import_presets: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The language of names that a file has in several, such as `de`. */
+                language?: string;
+            };
             header: {
                 /** @description The file name, percent-encoded UTF-8. Its ending says what the file is */
                 "Elea-Filename": string;
@@ -11467,7 +11470,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A `.cube` file of at most 64 MiB */
+        /** @description A Lightroom preset (`.xmp`, `.lrtemplate`, or `.dng` with one in it), a `.cube` table, or a `.zip` of them; at most 64 MiB */
         requestBody: {
             content: {
                 "application/octet-stream": number[];

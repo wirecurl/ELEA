@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 
 use crate::api::assets::tests::move_to;
 use crate::api::commands::edit_tests::{adjust, applied, draw, photo, set, turned};
+use crate::api::libraries::tests::leave;
 use crate::api::{command, shared_with};
 use crate::jobs::{Job, run_now};
 use crate::testing::{Session, TestApp, TestResponse, request};
@@ -155,9 +156,18 @@ async fn an_imported_table_is_drawn_and_kept_while_something_uses_it() {
     let prune = async || run_now(app.state(), Job::Prune).await.expect("pruned");
     prune().await;
     assert_eq!(lut(&app, &ben, &sha256).await.status, StatusCode::OK, "the history leads back to it");
-    applied(&app, &anna, &json!({ "type": "trash", "assetIds": [asset] })).await;
-    applied(&app, &anna, &json!({ "type": "deletePermanently", "assetIds": [asset] })).await;
-    prune().await;
+    assert_eq!(leave(&app, &ben, "everything").await.status, StatusCode::NO_CONTENT);
+    let delete = async |session: &Session, asset: &Value| {
+        applied(&app, session, &json!({ "type": "trash", "assetIds": [asset] })).await;
+        applied(&app, session, &json!({ "type": "deletePermanently", "assetIds": [asset] })).await;
+        prune().await;
+    };
+    delete(&anna, &json!(asset)).await;
+    assert_eq!(lut(&app, &ben, &sha256).await.status, StatusCode::OK, "a copy brings its history along");
+    let copies = app.send(request(Method::GET, "/api/sync").session(&ben).empty()).await.json();
+    for copy in copies["assets"].as_array().expect("a list") {
+        delete(&ben, &copy["id"]).await;
+    }
     assert_eq!(app.query_i64("SELECT count(*) FROM luts", []).await, 0);
 }
 
@@ -180,4 +190,35 @@ async fn files_that_are_no_presets_say_why() {
     let nobody = app.send(request(Method::GET, "/api/presets").empty()).await;
     assert_eq!(nobody.status, StatusCode::UNAUTHORIZED);
     assert_eq!(list(&app, &anna).await, [] as [Value; 0]);
+}
+
+#[tokio::test]
+async fn an_archive_is_imported_in_the_language_that_was_asked_for() {
+    const NAMES: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF
+        xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about=""
+        xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:PresetType="Normal" crs:Vibrance="+5"
+        crs:GrainAmount="20"><crs:Name><rdf:Alt><rdf:li xml:lang="x-default">Warm</rdf:li><rdf:li
+        xml:lang="de-DE">Warmes Licht</rdf:li></rdf:Alt></crs:Name></rdf:Description></rdf:RDF></x:xmpmeta>"#;
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, content) in [("Pack/Warm.xmp", NAMES), ("Pack/Swap.cube", SWAP), ("Pack/Bad.xmp", "?"), ("a.txt", "")] {
+        archive.start_file(name, zip::write::SimpleFileOptions::default()).expect("an entry");
+        std::io::Write::write_all(&mut archive, content.as_bytes()).expect("its content");
+    }
+    let bytes = archive.finish().expect("an archive").into_inner();
+    let asked = request(Method::POST, "/api/presets/import?language=de").session(&anna);
+    let asked = asked.header("elea-filename", "Bought.zip").body("application/octet-stream", bytes);
+
+    let imported = app.send(asked).await;
+
+    assert_eq!(imported.status, StatusCode::OK, "{:?}", imported.body);
+    let imported = imported.json();
+    assert_eq!((&imported["existing"], &imported["ignored"]), (&json!(0), &json!(1)));
+    assert_eq!(imported["failed"], json!([{ "file": "Bad.xmp", "reason": "damaged", "notes": [] }]));
+    let presets = list(&app, &anna).await;
+    let named: Vec<Value> = presets.iter().map(|p| json!([p["group"], p["name"], p["notes"]])).collect();
+    let grain = json!([{ "kind": "grain" }]);
+    assert_eq!(named, [json!(["Pack", "Swap", []]), json!(["Pack", "Warmes Licht", grain])]);
+    assert_eq!(presets[1]["adjustments"], json!({ "vibrance": 5.0 }));
 }

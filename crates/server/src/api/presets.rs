@@ -9,8 +9,10 @@ use elea_protocol::{
     PresetSelection,
 };
 use rusqlite::Connection;
+use serde::Deserialize;
 use time::OffsetDateTime;
 use tokio::sync::Semaphore;
+use utoipa::IntoParams;
 use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouterExt};
 use utoipa_axum::routes;
 use uuid::Uuid;
@@ -18,7 +20,7 @@ use uuid::Uuid;
 use super::uploads::filename;
 use crate::auth::Auth;
 use crate::error::Error;
-use crate::extract::{Json, Path};
+use crate::extract::{Json, Path, Query};
 use crate::presets::{Contents, Found};
 use crate::state::AppState;
 use crate::{db, presets, validate};
@@ -176,14 +178,24 @@ async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct ImportQuery {
+    /// The language of names that a file has in several, such as `de`.
+    language: Option<String>,
+}
+
 #[utoipa::path(
     post,
     operation_id = "import_presets",
     path = "/api/presets/import",
     tag = "presets",
     security(("session" = []), ("device" = [])),
-    params(("Elea-Filename" = String, Header, description = "The file name, percent-encoded UTF-8. Its ending says what the file is")),
-    request_body(content = Vec<u8>, content_type = "application/octet-stream", description = "A `.cube` file of at most 64 MiB"),
+    params(
+        ("Elea-Filename" = String, Header, description = "The file name, percent-encoded UTF-8. Its ending says what the file is"),
+        ImportQuery,
+    ),
+    request_body(content = Vec<u8>, content_type = "application/octet-stream", description = "A Lightroom preset (`.xmp`, `.lrtemplate`, or `.dng` with one in it), a `.cube` table, or a `.zip` of them; at most 64 MiB"),
     responses(
         (status = OK, description = "What the file gave. Files that gave nothing are listed with the reason", body = PresetImport),
         (status = BAD_REQUEST, description = "`invalid_request`, or `invalid_upload_header` when the file name is missing or malformed", body = ErrorBody),
@@ -195,6 +207,7 @@ async fn delete(
 async fn import(
     State(state): State<AppState>,
     auth: Auth,
+    Query(ImportQuery { language }): Query<ImportQuery>,
     headers: HeaderMap,
     body: Body,
 ) -> Result<axum::Json<PresetImport>, Error> {
@@ -203,7 +216,9 @@ async fn import(
         Error::client(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large", "the file is larger than the server accepts")
     })?;
     let _turn = READING.acquire().await.map_err(Error::internal)?;
-    let contents = tokio::task::spawn_blocking(move || presets::read(&file, &bytes)).await.map_err(Error::internal)?;
+    let contents = tokio::task::spawn_blocking(move || presets::read(&file, &bytes, language.as_deref()))
+        .await
+        .map_err(Error::internal)?;
     let created_at = now()?;
     Ok(axum::Json(state.store().write(move |tx| store(tx, auth.user, contents, created_at)).await?))
 }

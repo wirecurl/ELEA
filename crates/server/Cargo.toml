@@ -28,6 +28,7 @@ ipnet.workspace = true
 jiff.workspace = true
 jsonwebtoken.workspace = true
 reqwest.workspace = true
+roxmltree.workspace = true
 rusqlite = { workspace = true, features = ["backup"] }
 rustix.workspace = true
 serde.workspace = true
