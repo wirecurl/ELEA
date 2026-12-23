@@ -24,7 +24,7 @@ import kotlin.time.Duration.Companion.seconds
 
 /** Someone with an account on the server. */
 @Serializable
-public data class Person(
+public data class User(
     val id: String,
     val name: String,
 )
@@ -34,15 +34,15 @@ public data class SharedLibrary(
     val id: String,
     val name: String,
     /** In the order they joined. */
-    val members: List<Person>,
+    val members: List<User>,
 )
 
 /** An invitation into the shared library that [user] has not answered yet. */
 @Serializable
 public data class LibraryInvitation(
     val id: String,
-    val user: Person,
-    val invitedBy: Person,
+    val user: User,
+    val invitedBy: User,
     /** Milliseconds since 1970. */
     @Serializable(InstantText::class) val createdAt: Long,
 )
@@ -155,7 +155,7 @@ public class Household internal constructor(
         }
 
     /** Everyone with an account that is in use, by name. */
-    public suspend fun people(): List<Person> = requests.answered { api.get("api/users") }
+    public suspend fun users(): List<User> = requests.answered { api.get("api/users") }
 
     public suspend fun contributionRules(): List<ContributionRule> =
         requests.answered { api.get<ContributionRules>(RULES).rules }
@@ -233,6 +233,6 @@ private fun readSharedLibrary(connection: SQLiteConnection): SharedLibrary? =
                     WHERE m.library_id = ? ORDER BY m.position
                     """,
                     id,
-                ) { Person(it.getText(0), it.getText(1)) }
+                ) { User(it.getText(0), it.getText(1)) }
             SharedLibrary(id, library.getText(1), members)
         }.firstOrNull()

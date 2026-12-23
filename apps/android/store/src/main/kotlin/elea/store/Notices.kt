@@ -60,7 +60,7 @@ private class NoticePage(
     @Serializable
     class Entry(
         val id: String,
-        val trashedBy: List<Person>,
+        val trashedBy: List<User>,
         @Serializable(InstantText::class) val updatedAt: Long,
         val seenAt: String? = null,
         val deleted: Int,
@@ -136,7 +136,7 @@ internal class Inbox(
                     it.id,
                     Told(
                         id = it.id,
-                        trashedBy = it.trashedBy.map(Person::name),
+                        trashedBy = it.trashedBy.map(User::name),
                         updatedAt = it.updatedAt,
                         isSeen = it.seenAt != null,
                         deleted = it.deleted,

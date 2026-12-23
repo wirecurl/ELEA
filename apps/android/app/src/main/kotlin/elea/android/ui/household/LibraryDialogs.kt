@@ -112,7 +112,7 @@ private fun InviteDialog(
     shared: SharedLibrary,
     invitations: List<LibraryInvitation>,
 ) {
-    val people = viewModel { Asked(household::people) }
+    val people = viewModel { Asked(household::users) }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     // Asked for whenever the dialog opens.
     LaunchedEffect(people) { people.load() }

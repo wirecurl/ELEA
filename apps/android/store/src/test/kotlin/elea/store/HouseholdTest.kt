@@ -130,7 +130,7 @@ class HouseholdTest {
         server.close()
         test { library ->
             val shared = checkNotNull(library.household.sharedLibrary.first())
-            assertEquals(listOf(Person(ME, "Anna"), Person(BEN, "Ben")), shared.members)
+            assertEquals(listOf(User(ME, "Anna"), User(BEN, "Ben")), shared.members)
             assertNull("only the server knows", library.household.invitations.first())
             assertNull(library.household.notices.first())
         }
@@ -143,7 +143,7 @@ class HouseholdTest {
             library.refresh()
             val made = Instant.parse(trashed).toEpochMilli()
             assertEquals(
-                listOf(LibraryInvitation(id(7), Person(ME, "Anna"), Person(BEN, "Ben"), made)),
+                listOf(LibraryInvitation(id(7), User(ME, "Anna"), User(BEN, "Ben"), made)),
                 library.household.invitations.first(),
             )
         }
@@ -383,7 +383,7 @@ class HouseholdTest {
                 { library.household.create("Home") },
                 { library.household.contributionRules() },
                 { library.household.markSeen(id(7)) },
-                { library.household.people() },
+                { library.household.users() },
             ).forEach { ask -> assertThrows(ApiException.Unreachable::class.java) { runBlocking { ask() } } }
             library.refresh()
             assertEquals(Problem.OFFLINE, library.status.value.problem)
@@ -409,7 +409,7 @@ class HouseholdTest {
     fun `a device that was signed out notices it here as well`() =
         test { library ->
             on("GET /api/users", """{"error":"unauthenticated","message":""}""", 401)
-            assertThrows(ApiException.Refused::class.java) { runBlocking { library.household.people() } }
+            assertThrows(ApiException.Refused::class.java) { runBlocking { library.household.users() } }
             assertTrue(library.status.value.signedOut)
         }
 }
