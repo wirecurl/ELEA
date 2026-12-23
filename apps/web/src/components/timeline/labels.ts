@@ -1,6 +1,7 @@
 import type { TimelineBucket } from '@/lib/api/schema.gen'
-import { formatCount, formatList, formatWallClock } from '@/lib/format'
+import { formatCount, formatList, formatMonth, formatWallClock } from '@/lib/format'
 import type { GridAsset } from '@/lib/timeline/layout'
+import type { TimelineOf } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 /** What a tile is called for assistive technology, such as "Photo, 31 May 2024 at 23:30, favourite". */
@@ -24,6 +25,10 @@ export function assetLabel(
     .filter(Boolean)
     .join(', ')
 }
+
+/** The heading of a month, which says so when it is the month its photos were added in. */
+export const monthTitle = (month: string, order: TimelineOf['order']) =>
+  order === 'added' ? m.timeline_added({ month: formatMonth(month) }) : formatMonth(month)
 
 /** What a month holds, such as "Lisbon, Porto and 2 more places · 312 items". */
 export function monthDetail({ count, places, morePlaces }: TimelineBucket, withPlaces = true): string {

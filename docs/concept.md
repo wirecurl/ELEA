@@ -800,6 +800,16 @@ the personal or the shared library and, if they like, to which albums, also a ne
 - **The info** goes from what people look for to what they rarely need: caption, people, when, where, then camera and
   size in two lines, the edit, the library and the files, folded up when there are many. No fact is told twice.
 
+### Order
+
+- **Photos** go by when they were taken, or by when they were added; the headings then say so. The favourites, the
+  archive, places and people always go by when photos were taken.
+- **An album** goes from its oldest photo to its newest, the other way round, or by what was added last, in the grid, the
+  viewer and the slideshow. A smart album has no moment of adding, so it takes the arrival in the library. A link shows
+  the oldest first.
+- **The list of albums** goes by when they were created, by name or by the newest photo, in the sidebar as well.
+- Each is a view of one browser, for every album of its own, and changes nothing for others.
+
 ### Slideshow
 
 The web app shows the photos and videos of a timeline, an album, a person, a memory, a search or an album link one after
@@ -1285,6 +1295,7 @@ Choices made when building stage 1, with the reason for each.
   asset when the key is left out. In the combined view a personal asset is left out while the shared library shows
   an asset holding its primary file. The favourites outside the archive and the archive itself are views of the same
   timeline, with the same months and stacks.
+  The library can also go by when assets were added, by month in UTC and the last first, to find what arrived just now.
 - **Originals** are served as stored, with ranges, cached for good. Only photos, videos and audio
   keep their media type; anything else is plain bytes, and a sandboxing content security policy
   keeps a file from running as a page of the server.

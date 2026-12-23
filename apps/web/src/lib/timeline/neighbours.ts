@@ -1,8 +1,10 @@
 import type { Asset, TimelineAsset, TimelineBucket } from '@/lib/api/schema.gen'
 
-/** The month the timeline places an asset in: by its local capture date, else by when it arrived. */
-export const monthOf = (asset: Pick<Asset, 'capture' | 'createdAt'>) =>
-  (asset.capture?.local ?? asset.createdAt).slice(0, 7)
+import type { TimelineOf } from './views'
+
+/** The month the timeline places an asset in: by its local capture date, else by when it arrived, or always by that. */
+export const monthOf = ({ capture, createdAt }: Pick<Asset, 'capture' | 'createdAt'>, order?: TimelineOf['order']) =>
+  (order === 'added' ? createdAt : (capture?.local ?? createdAt)).slice(0, 7)
 
 export interface Neighbours {
   /** The asset as the timeline lists it; absent when the timeline does not show it. */

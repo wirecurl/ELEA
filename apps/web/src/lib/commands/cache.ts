@@ -38,8 +38,8 @@ function changeOf(command: Command): Change | undefined {
 
 const isMonthKey = (
   key: QueryKey,
-): key is ['timeline', TimelineView, string, number | null, string | null, 'month', string] =>
-  key[0] === 'timeline' && key[5] === 'month'
+): key is ['timeline', TimelineView, string, number | null, string | null, string | null, 'month', string] =>
+  key[0] === 'timeline' && key[6] === 'month'
 
 /**
  * Shows a favourite or archive change at once, in the timeline views and the assets' details, before the server

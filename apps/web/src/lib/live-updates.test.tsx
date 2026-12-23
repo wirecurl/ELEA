@@ -21,7 +21,7 @@ afterEach(() => {
 function setup() {
   const queryClient = new QueryClient()
   for (const key of [
-    ['timeline', 'library', 'all', null, null, 'buckets'],
+    ['timeline', 'library', 'all', null, null, null, 'buckets'],
     ['timeline', 'library', 'all', null, 'a-person', 'buckets'],
     ['timeline', 'search', { q: 'cake', people: ['a-person'] }],
     ['timeline', 'search', { q: 'cake' }],
@@ -63,9 +63,11 @@ describe('useLiveUpdates', () => {
     expect(stale(['trash'])).toBe(false)
     await act(() => vi.advanceTimersByTimeAsync(300))
 
-    expect([stale(['timeline', 'library', 'all', null, null, 'buckets']), stale(['trash']), stale(['albums'])]).toEqual(
-      [true, true, true],
-    )
+    expect([
+      stale(['timeline', 'library', 'all', null, null, null, 'buckets']),
+      stale(['trash']),
+      stale(['albums']),
+    ]).toEqual([true, true, true])
     expect([stale(['me']), stale(['devices'])]).toEqual([false, false])
   })
 
@@ -102,7 +104,7 @@ describe('useLiveUpdates', () => {
       stale(['timeline', 'search', { q: 'cake', people: ['a-person'] }]),
     ]).toEqual([true, true, true, true, true])
     expect([
-      stale(['timeline', 'library', 'all', null, null, 'buckets']),
+      stale(['timeline', 'library', 'all', null, null, null, 'buckets']),
       stale(['timeline', 'search', { q: 'cake' }]),
       stale(['trash']),
     ]).toEqual([false, false, false])

@@ -1,4 +1,4 @@
-import type { TimelineScope, TimelineView } from '@/lib/api/schema.gen'
+import type { TimelineOrder, TimelineScope, TimelineView } from '@/lib/api/schema.gen'
 
 /** What a timeline shows: one of its views, of both libraries or one, of every place or one, of
  *  everybody or one person. */
@@ -9,7 +9,20 @@ export interface TimelineOf {
   place?: number
   /** Only the assets that show the person with this id. */
   person?: string
+  /** What its months go by; absent for the capture time. */
+  order?: Exclude<TimelineOrder, 'captured'>
 }
+
+/** The timeline of all photos. */
+export const libraryTimeline = (scope: TimelineScope = 'all', order: TimelineOrder = 'captured'): TimelineOf => ({
+  view: 'library',
+  scope,
+  order: order === 'captured' ? undefined : order,
+})
+
+/** Whether a timeline shows all photos of its libraries. */
+export const showsEverything = ({ view, place, person }: TimelineOf) =>
+  view === 'library' && place === undefined && person === undefined
 
 /** The page of each timeline view, and the viewer over it. */
 export const VIEW_ROUTES = {

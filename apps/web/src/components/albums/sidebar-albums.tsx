@@ -21,7 +21,8 @@ import {
   SidebarMenuSkeleton,
   useSidebar,
 } from '@/components/ui/sidebar'
-import { coverUrl, sharedLine } from '@/lib/albums'
+import { useAlbumsOrder } from '@/hooks/use-orders'
+import { coverUrl, sharedLine, sortedAlbums } from '@/lib/albums'
 import { albumsQuery } from '@/lib/api/endpoints'
 import type { Album } from '@/lib/api/schema.gen'
 import { loadAlbumsShown, saveAlbumsShown } from '@/lib/sidebar-albums'
@@ -78,12 +79,13 @@ export function SidebarAlbums() {
 
 function AlbumList({ onNavigate }: { onNavigate: () => void }) {
   const albums = useQuery(albumsQuery)
+  const [order] = useAlbumsOrder()
 
   // Albums already shown stay while a later refresh fails; the next change refreshes them again.
   if (albums.data) {
     return (
       <SidebarMenu className="mt-0.5">
-        {albums.data.map((album) => (
+        {sortedAlbums(albums.data, order).map((album) => (
           <AlbumItem key={album.id} album={album} onNavigate={onNavigate} />
         ))}
       </SidebarMenu>

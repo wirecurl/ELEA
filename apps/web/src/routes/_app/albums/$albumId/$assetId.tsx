@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { MediaUrlsContext } from '@/components/media-urls'
 import { SharedViewer } from '@/components/viewer/shared-viewer'
 import { ViewerFrame } from '@/components/viewer/viewer-frame'
+import { useAlbumOrder } from '@/hooks/use-orders'
 import { pictureOf } from '@/lib/albums'
 import { albumItemsQuery, albumMediaUrls, albumOriginalUrl, albumsQuery } from '@/lib/api/endpoints'
 import type { AlbumItem } from '@/lib/api/schema.gen'
@@ -24,7 +25,8 @@ function AlbumViewer() {
   const router = useRouter()
   const fromGrid = useLocation({ select: (location) => location.state.fromTimeline === true })
   const album = useQuery(albumsQuery).data?.find((entry) => entry.id === albumId)
-  const pages = useInfiniteQuery(albumItemsQuery(albumId))
+  const [order] = useAlbumOrder(albumId)
+  const pages = useInfiniteQuery(albumItemsQuery(albumId, order))
   const urls = useMemo(() => albumMediaUrls(albumId), [albumId])
   const list = pages.data?.pages.flatMap((page) => page.items) ?? []
   const index = list.findIndex((item) => pictureOf(item).id === assetId)

@@ -5,6 +5,7 @@ import type {
   AlbumLinkCreate,
   AlbumLinkUpdate,
   AlbumMemberUpdate,
+  AlbumOrder,
   AlbumRule,
   AssetMove,
   BackupRestoreRequest,
@@ -367,8 +368,8 @@ export const replaceContributionRules = (body: ContributionRules) =>
   request('put', '/api/me/contribution-rules', { body })
 
 /** The start of the query keys of a timeline. */
-export const timelineKey = ({ view, scope, place, person }: TimelineOf) =>
-  ['timeline', view, scope, place ?? null, person ?? null] as const
+export const timelineKey = ({ view, scope, place, person, order }: TimelineOf) =>
+  ['timeline', view, scope, place ?? null, person ?? null, order ?? null] as const
 
 /** The library view is the server's default and goes unnamed. */
 const timelineParams = ({ view, scope, place, person }: TimelineOf) => ({
@@ -381,14 +382,19 @@ const timelineParams = ({ view, scope, place, person }: TimelineOf) => ({
 export const timelineBucketsQuery = (timeline: TimelineOf) =>
   queryOptions({
     queryKey: [...timelineKey(timeline), 'buckets'],
-    queryFn: ({ signal }) => request('get', '/api/timeline/buckets', { query: timelineParams(timeline), signal }),
+    queryFn: ({ signal }) =>
+      request('get', '/api/timeline/buckets', {
+        query: { ...timelineParams(timeline), order: timeline.order },
+        signal,
+      }),
   })
 
 /** The assets of a month, `YYYY-MM`, newest first. */
 export const timelineMonthQuery = (timeline: TimelineOf, month: string) =>
   queryOptions({
     queryKey: [...timelineKey(timeline), 'month', month],
-    queryFn: ({ signal }) => request('get', '/api/timeline', { query: { ...timelineParams(timeline), month }, signal }),
+    queryFn: ({ signal }) =>
+      request('get', '/api/timeline', { query: { ...timelineParams(timeline), order: timeline.order, month }, signal }),
   })
 
 /** The assets of a stack that the timeline shows, earliest first, and its key photo. */
@@ -589,14 +595,15 @@ export const camerasQuery = queryOptions({
   queryFn: ({ signal }) => request('get', '/api/cameras', { query: { scope: 'all' }, signal }),
 })
 
-/** What an album holds, by capture time, oldest first. */
-export const albumItemsQuery = (id: string) =>
+/** What an album holds, in `order`. */
+export const albumItemsQuery = (id: string, order: AlbumOrder) =>
   infiniteQueryOptions({
-    queryKey: ['albums', id, 'assets'],
+    queryKey: ['albums', id, 'assets', order],
     queryFn: ({ pageParam, signal }) =>
       request('get', '/api/albums/{id}/assets', {
         params: { id },
-        query: { offset: pageParam, limit: PAGE_SIZE },
+        // The oldest first is the server's default and goes unnamed.
+        query: { order: order === 'oldest' ? undefined : order, offset: pageParam, limit: PAGE_SIZE },
         signal,
       }),
     initialPageParam: 0,

@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { formatList, formatMonth } from '@/lib/format'
@@ -16,6 +16,7 @@ beforeEach(() => {
 
 afterEach(() => {
   restoreWidth()
+  localStorage.clear()
   vi.unstubAllGlobals()
 })
 
@@ -185,6 +186,48 @@ describe('timeline', () => {
     await waitFor(() => expect(router.state.location.search).toEqual({ scope: 'shared' }))
     expect(router.state.location.pathname).toBe('/favourites')
     expect(await screen.findByText(m.favourites_empty_title())).toBeTruthy()
+  })
+
+  it('goes by when photos were added, says so, and remembers it, also in the viewer', async () => {
+    const added = [entry('c', '2020-01', 2), entry('a', '2024-06', 20)]
+    const calls = timelineApi({
+      'GET /api/timeline/buckets?scope=all&order=added': () => json(200, [bucket('2026-01', 2)]),
+      'GET /api/timeline?scope=all&order=added&month=2026-01': () => json(200, added),
+      'GET /api/assets/c': () => json(200, detail(added[0] ?? entry('c', '2020-01'))),
+      'GET /api/assets/a': () => json(200, detail(added[1] ?? entry('a', '2024-06'))),
+    })
+    const { user } = renderApp('/')
+    await user.click(await screen.findByRole('button', { name: m.sort_label() }))
+    expect(screen.getByRole('menuitemradio', { name: m.sort_captured() }).getAttribute('aria-checked')).toBe('true')
+    await user.click(screen.getByRole('menuitemradio', { name: m.sort_added() }))
+
+    const heading = m.timeline_added({ month: formatMonth('2026-01') })
+    expect(await screen.findByRole('heading', { level: 2, name: heading })).toBeTruthy()
+    await waitFor(() => expect([...document.querySelectorAll('[data-asset-id]')]).toHaveLength(2))
+    cleanup()
+
+    // Opened by its address, the viewer finds the month by when the photo was added.
+    const { router } = renderApp('/photos/c')
+    await screen.findByRole('dialog')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: m.viewer_next() }).hasAttribute('disabled')).toBe(false),
+    )
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/a'))
+    expect(calls.map((call) => call.path)).not.toContain('/api/timeline?scope=all&month=2020-01')
+  })
+
+  it('offers no other order for a part of the photos', async () => {
+    localStorage.setItem('elea-timeline-order', 'added')
+    timelineApi({
+      'GET /api/timeline/buckets?scope=all&view=favourites': () => json(200, [bucket('2024-06', 1)]),
+      'GET /api/timeline?scope=all&view=favourites&month=2024-06': () => json(200, june.slice(0, 1)),
+    })
+    renderApp('/favourites')
+
+    expect(await screen.findByRole('heading', { level: 2, name: formatMonth('2024-06') })).toBeTruthy()
+    await waitFor(() => expect(tile('a')).toBeTruthy())
+    expect(screen.queryByRole('button', { name: m.sort_label() })).toBeNull()
   })
 
   it('stays at the top of the page when loaded months change the layout', async () => {

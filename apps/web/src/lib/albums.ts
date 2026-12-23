@@ -2,9 +2,25 @@ import { albumMediaUrls, previewUrl, thumbnailUrl, videoUrl } from '@/lib/api/en
 import type { Album, AlbumItem, AssetSummary, PublicAsset } from '@/lib/api/schema.gen'
 import { formatCount } from '@/lib/format'
 import { m } from '@/paraglide/messages'
+import { getLocale } from '@/paraglide/runtime'
 
 /** Whether the user may add to an album; a smart one fills itself. */
 export const canAddTo = (album: Pick<Album, 'role' | 'smart'>) => album.role !== 'viewer' && !album.smart
+
+/** What the lists of albums can go by; the server lists them by when they were created, the latest first. */
+export const ALBUMS_ORDERS = ['created', 'name', 'newest'] as const
+export type AlbumsOrder = (typeof ALBUMS_ORDERS)[number]
+
+/** The albums by name, or the one with the newest photo first and those without any last. */
+export function sortedAlbums(albums: readonly Album[], order: AlbumsOrder): readonly Album[] {
+  if (order === 'created') return albums
+  if (order === 'newest') {
+    // Local times of one format compare as text.
+    return albums.toSorted((a, b) => (b.newestLocal ?? '').localeCompare(a.newestLocal ?? '', 'en'))
+  }
+  const names = new Intl.Collator(getLocale(), { numeric: true })
+  return albums.toSorted((a, b) => names.compare(a.name, b.name))
+}
 
 /** Where the thumbnail of an album's cover comes from, when it has one. */
 export function coverUrl({ id, coverAssetId, coverThumbhash, coverInLibrary }: Album): string | undefined {

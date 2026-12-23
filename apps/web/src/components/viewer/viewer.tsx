@@ -40,7 +40,7 @@ export function Viewer({ of, assetId }: { of: TimelineOf; assetId: string }) {
     months.find(([, assets]) => assets?.some((entry) => entry.id === assetId)) ??
     months.find(([, assets]) => assets?.some(placedAs))
   const cachedMonth = cached?.[0].at(-1)
-  const month = typeof cachedMonth === 'string' ? cachedMonth : asset.data && monthOf(asset.data)
+  const month = typeof cachedMonth === 'string' ? cachedMonth : asset.data && monthOf(asset.data, of.order)
   const monthAssets = useQuery(monthQuery(of, month))
   const gridId = (monthAssets.data?.find((entry) => entry.id === assetId) ?? monthAssets.data?.find(placedAs))?.id
   const around =

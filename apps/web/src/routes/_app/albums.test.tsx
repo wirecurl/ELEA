@@ -21,6 +21,7 @@ beforeEach(() => {
 
 afterEach(() => {
   restoreWidth()
+  localStorage.clear()
   vi.unstubAllGlobals()
 })
 
@@ -263,6 +264,63 @@ describe('an album', () => {
     expect(screen.getByRole('button', { name: m.viewer_next() }).hasAttribute('disabled')).toBe(true)
     await user.keyboard('{Escape}')
     await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${summer.id}`))
+  })
+
+  it('shows the photos in the chosen order, which each album remembers for itself, also in the viewer', async () => {
+    const newest = entries.toReversed()
+    albumsApi({
+      [`GET /api/albums/${summer.id}/assets?order=newest&offset=0&limit=200`]: () =>
+        json(200, { items: newest.map((asset) => ownItem(summary(asset))), hasMore: false }),
+      ...Object.fromEntries(entries.map((asset) => [`GET /api/assets/${asset.id}`, () => json(200, detail(asset))])),
+    })
+    const { router, user } = renderApp(`/albums/${summer.id}`)
+    const shown = () =>
+      [...document.querySelectorAll('[data-asset-id]')].map((tile) => tile.getAttribute('data-asset-id'))
+    await waitFor(() => expect(shown()).toEqual(['a', 'b', 'c']))
+
+    await user.click(screen.getByRole('button', { name: m.sort_label() }))
+    await user.click(await screen.findByRole('menuitemradio', { name: m.sort_newest() }))
+    await waitFor(() => expect(shown()).toEqual(['c', 'b', 'a']))
+    expect(Object.entries(localStorage)).toEqual([[`elea-album-order-${summer.id}`, 'newest']])
+
+    await user.click(document.querySelector<HTMLElement>('[data-asset-id="b"]') ?? document.body)
+    await screen.findByRole('dialog')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: m.viewer_next() }).hasAttribute('disabled')).toBe(false),
+    )
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${summer.id}/a`))
+  })
+
+  it('lists the albums by name or by their newest photo, in the sidebar as well', async () => {
+    const zoo = albumOf({
+      ...empty,
+      id: '01890a5d-ac96-774b-bcce-b302099a8102',
+      name: 'Zoo',
+      newestLocal: '2026-02-01T00:00:00',
+    })
+    albumsApi({ 'GET /api/albums': () => json(200, [summer, zoo, empty]) })
+    const { user } = renderApp('/albums')
+    const names = [summer.name, zoo.name, empty.name]
+    const listed = async (area: HTMLElement) =>
+      within(area)
+        .getAllByRole('link')
+        .map((link) => names.find((name) => link.textContent.startsWith(name)))
+        .filter((name) => name !== undefined)
+    const main = await screen.findByRole('main')
+    await waitFor(async () => expect(await listed(main)).toEqual(['Summer', 'Zoo', 'Empty']))
+
+    await user.click(within(main).getByRole('button', { name: m.sort_label() }))
+    await user.click(await screen.findByRole('menuitemradio', { name: m.sort_albums_name() }))
+    await waitFor(async () => expect(await listed(main)).toEqual(['Empty', 'Summer', 'Zoo']))
+    const sidebar = screen
+      .getByRole('button', { name: m.nav_albums() })
+      .closest<HTMLElement>('[data-slot="sidebar-group"]')
+    expect(await listed(sidebar ?? document.body)).toEqual(['Empty', 'Summer', 'Zoo'])
+
+    await user.click(within(main).getByRole('button', { name: m.sort_label() }))
+    await user.click(await screen.findByRole('menuitemradio', { name: m.sort_albums_newest() }))
+    await waitFor(async () => expect((await listed(main))[0]).toBe('Zoo'))
   })
 
   it('stays on an asset archived from the album, and moves on from one trashed', async () => {

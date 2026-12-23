@@ -30,6 +30,7 @@ import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
 import { SelectionBar } from '@/components/selection/selection-bar'
 import { slideshowEntry } from '@/components/selection/use-asset-entries'
 import { useSlideshow } from '@/components/slideshow/use-slideshow'
+import { SortMenu } from '@/components/sort-menu'
 import { RevealContext, type RevealRequest } from '@/components/timeline/reveal'
 import { tileLink } from '@/components/timeline/tile-link'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -38,6 +39,7 @@ import { ContextMenuContent } from '@/components/ui/context-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { FileDropZone } from '@/components/upload/drop-zone'
+import { useAlbumOrder } from '@/hooks/use-orders'
 import { canAddTo, itemMediaUrls, pictureOf, sharedLine } from '@/lib/albums'
 import { isApiError } from '@/lib/api/client'
 import { albumItemsQuery, albumOriginalUrl, albumsQuery } from '@/lib/api/endpoints'
@@ -59,7 +61,8 @@ function AlbumPage() {
   const { albumId } = Route.useParams()
   const navigate = useNavigate()
   const albums = useQuery(albumsQuery)
-  const pages = useInfiniteQuery(albumItemsQuery(albumId))
+  const [order] = useAlbumOrder(albumId)
+  const pages = useInfiniteQuery(albumItemsQuery(albumId, order))
   const items = useMemo(() => pages.data?.pages.flatMap((page) => page.items), [pages.data])
   const urls = useMemo(() => itemMediaUrls(albumId, items ?? []), [albumId, items])
   const [reveal, setReveal] = useState<RevealRequest>()
@@ -139,6 +142,7 @@ function emptyDescription(album: Album): string {
 
 function AlbumHeading({ album, onGone }: { album: Album; onGone: () => void }) {
   const actions = useAlbumActions(album, onGone)
+  const [order, setOrder] = useAlbumOrder(album.id)
   return (
     <>
       <AlbumContextMenu actions={actions} opened render={<div className="flex min-w-0 flex-1 items-center gap-2" />}>
@@ -162,6 +166,17 @@ function AlbumHeading({ album, onGone }: { album: Album; onGone: () => void }) {
             <Link2Icon data-icon="inline-start" />
             <span className="max-sm:sr-only">{m.album_share()}</span>
           </Button>
+        )}
+        {album.assetCount > 1 && (
+          <SortMenu
+            items={[
+              { value: 'oldest', label: m.sort_oldest() },
+              { value: 'newest', label: m.sort_newest() },
+              { value: 'added', label: m.sort_added() },
+            ]}
+            value={order}
+            onChange={setOrder}
+          />
         )}
         <AlbumMenu actions={actions} opened />
       </AlbumContextMenu>

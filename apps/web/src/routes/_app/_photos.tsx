@@ -2,7 +2,8 @@ import { createFileRoute } from '@tanstack/react-router'
 
 import { TimelinePage } from '@/components/timeline/timeline-page'
 import { FileDropZone } from '@/components/upload/drop-zone'
-import { validatePhotosSearch } from '@/lib/timeline/views'
+import { useTimelineOrder } from '@/hooks/use-orders'
+import { libraryTimeline, validatePhotosSearch } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/_photos')({
@@ -13,8 +14,9 @@ export const Route = createFileRoute('/_app/_photos')({
 
 function Photos() {
   const { scope } = Route.useSearch()
+  const [order] = useTimelineOrder()
   return (
-    <TimelinePage of={{ view: 'library', scope: scope ?? 'all' }}>
+    <TimelinePage of={libraryTimeline(scope, order)}>
       <FileDropZone />
     </TimelinePage>
   )

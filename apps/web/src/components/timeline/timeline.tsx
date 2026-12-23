@@ -7,7 +7,7 @@ import { PagePlaceholder } from '@/components/page-placeholder'
 import { Skeleton } from '@/components/ui/skeleton'
 import { librariesQuery, timelineBucketsQuery } from '@/lib/api/endpoints'
 import type { TimelineScope } from '@/lib/api/schema.gen'
-import type { TimelineOf } from '@/lib/timeline/views'
+import { showsEverything, type TimelineOf } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 import { MemoriesStrip } from './memories-strip'
@@ -17,13 +17,12 @@ import { timelineLink } from './tile-link'
 import { TimelineGrid } from './timeline-grid'
 import { useMemories } from './use-memories'
 
-/** The user's photos and videos by month, newest first, in one or both libraries, in one of the timeline's views. */
+/** The user's photos and videos by month, newest or added last first, in one or both libraries, in one of the timeline's views. */
 export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealRequest }) {
   const navigate = useNavigate()
   const libraries = useQuery(librariesQuery)
   const buckets = useQuery(timelineBucketsQuery(of))
-  const everything = of.view === 'library' && of.place === undefined && of.person === undefined
-  const memories = useMemories(everything ? of.scope : undefined)
+  const memories = useMemories(showsEverything(of) ? of.scope : undefined)
   const showScope = (scope: TimelineScope) => void navigate(timelineLink({ ...of, scope }))
   const failed = libraries.isError ? libraries : buckets.isError ? buckets : undefined
 
@@ -42,7 +41,7 @@ export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealReques
       <>
         {memories.data && memories.data.memories.length > 0 && <MemoriesStrip {...memories.data} scope={of.scope} />}
         <TimelineGrid
-          key={`${of.scope}:${of.place ?? ''}:${of.person ?? ''}`}
+          key={`${of.scope}:${of.place ?? ''}:${of.person ?? ''}:${of.order ?? ''}`}
           of={of}
           buckets={buckets.data}
           sharedLibraryId={bothLibraries ? sharedLibraryId : undefined}

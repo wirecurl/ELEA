@@ -16,7 +16,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const key = ['timeline', 'library', 'all', null, null, 'month', '2024-06']
+const key = ['timeline', 'library', 'all', null, null, null, 'month', '2024-06']
 
 function setup() {
   const queryClient = new QueryClient()

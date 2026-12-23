@@ -10,9 +10,11 @@ import { useAlbumDrop } from '@/components/albums/use-album-drop'
 import { useNewAlbum } from '@/components/albums/use-new-album'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
+import { SortMenu } from '@/components/sort-menu'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { coverUrl, sharedLine } from '@/lib/albums'
+import { useAlbumsOrder } from '@/hooks/use-orders'
+import { coverUrl, sharedLine, sortedAlbums } from '@/lib/albums'
 import { albumsQuery } from '@/lib/api/endpoints'
 import type { Album } from '@/lib/api/schema.gen'
 import { formatCount } from '@/lib/format'
@@ -28,6 +30,7 @@ const GRID = 'grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 2xl
 function Albums() {
   const albums = useQuery(albumsQuery)
   const newAlbum = useNewAlbum()
+  const [order, setOrder] = useAlbumsOrder()
 
   let content
   if (albums.isError) {
@@ -51,7 +54,7 @@ function Albums() {
   } else {
     content = (
       <ul className={GRID}>
-        {albums.data.map((album) => (
+        {sortedAlbums(albums.data, order).map((album) => (
           <AlbumCard key={album.id} album={album} />
         ))}
       </ul>
@@ -69,6 +72,17 @@ function Albums() {
           <PlusIcon data-icon="inline-start" />
           {m.album_new()}
         </Button>
+        {albums.data && albums.data.length > 1 && (
+          <SortMenu
+            items={[
+              { value: 'created', label: m.sort_albums_created() },
+              { value: 'name', label: m.sort_albums_name() },
+              { value: 'newest', label: m.sort_albums_newest() },
+            ]}
+            value={order}
+            onChange={setOrder}
+          />
+        )}
       </div>
       {content}
       {newAlbum.dialogs}

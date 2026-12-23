@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useMemo, useState } from 'react'
 import type { AssetPages } from '@/components/grid/timeline-asset-grid'
 import { MediaUrlsContext } from '@/components/media-urls'
 import type { TileOpen } from '@/components/timeline/tile'
+import { useAlbumOrder } from '@/hooks/use-orders'
 import { itemMediaUrls } from '@/lib/albums'
 import {
   albumItemsQuery,
@@ -103,7 +104,8 @@ function pagedSlides(
 }
 
 function AlbumSlides({ album, shown, children }: { album: string; shown: Shown; children: Render }) {
-  const query = useInfiniteQuery(albumItemsQuery(album))
+  const [order] = useAlbumOrder(album)
+  const query = useInfiniteQuery(albumItemsQuery(album, order))
   const items = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data])
   const urls = useMemo(() => itemMediaUrls(album, items), [album, items])
   const slides = useMemo(() => items.map(itemTileOf), [items])

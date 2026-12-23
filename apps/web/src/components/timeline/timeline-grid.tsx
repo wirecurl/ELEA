@@ -54,18 +54,18 @@ import {
   tilesIn,
 } from '@/lib/timeline/grid'
 import type { Direction } from '@/lib/timeline/layout'
-import type { TimelineOf } from '@/lib/timeline/views'
+import { showsEverything, type TimelineOf } from '@/lib/timeline/views'
 import { durationToken, easingToken } from '@/lib/tokens'
 import { awaitsThumbnail } from '@/lib/upload'
 import { scrollDirection, scrollsFast, subscribeScroll } from '@/lib/window-scroll'
 import { m } from '@/paraglide/messages'
 
 import { GridBlock } from './grid-tile'
-import { monthDetail } from './labels'
+import { monthDetail, monthTitle } from './labels'
 import type { RevealRequest } from './reveal'
 import { TimelineScrubber } from './scrubber'
 import { tileLink, timelineAssetLink } from './tile-link'
-import { HeaderTitle, type Placement, ZoomControls } from './timeline-header'
+import { HeaderTitle, type Placement, TimelineOrderMenu, ZoomControls } from './timeline-header'
 
 type MonthState =
   | {
@@ -626,7 +626,7 @@ export function TimelineGrid({
         style={{ top: section.top, height: metrics.headingHeight }}
       >
         <div className="min-w-0">
-          <h2 className="truncate text-headline md:text-title">{formatMonth(section.month)}</h2>
+          <h2 className="truncate text-headline md:text-title">{monthTitle(section.month, of.order)}</h2>
           <p className="truncate text-sm text-muted-foreground">{monthDetail(bucket, of.place === undefined)}</p>
         </div>
         <MonthPick
@@ -753,12 +753,15 @@ export function TimelineGrid({
           </div>
         )}
         {slots.title &&
-          createPortal(
-            <HeaderTitle grid={grid} buckets={buckets} placement={placement} showPlaces={of.place === undefined} />,
-            slots.title,
-          )}
+          createPortal(<HeaderTitle grid={grid} of={of} buckets={buckets} placement={placement} />, slots.title)}
         {slots.actions &&
-          createPortal(<ZoomControls level={level} levels={levels} onZoom={(step) => zoomBy(step)} />, slots.actions)}
+          createPortal(
+            <>
+              <ZoomControls level={level} levels={levels} onZoom={(step) => zoomBy(step)} />
+              {showsEverything(of) && <TimelineOrderMenu />}
+            </>,
+            slots.actions,
+          )}
       </div>
       {corrections.dialogs}
       <GridSlideshow of={place} grid={containerRef} enabled={selection.ids.size === 0} />

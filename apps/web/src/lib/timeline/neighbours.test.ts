@@ -55,9 +55,10 @@ describe('neighbours', () => {
 })
 
 describe('monthOf', () => {
-  it('takes the local capture date, else the arrival', () => {
+  it('takes the local capture date, else the arrival, or always the arrival', () => {
     const capture = { local: '2024-05-31T23:30:00.000000000', offsetSeconds: 7200, source: 'offset' as const }
     expect(monthOf({ capture, createdAt: '2024-07-01T00:00:00Z' })).toBe('2024-05')
     expect(monthOf({ capture: null, createdAt: '2024-07-01T00:00:00Z' })).toBe('2024-07')
+    expect(monthOf({ capture, createdAt: '2024-07-01T00:00:00Z' }, 'added')).toBe('2024-07')
   })
 })
