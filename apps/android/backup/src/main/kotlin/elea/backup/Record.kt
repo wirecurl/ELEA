@@ -543,6 +543,15 @@ internal class Record(
             }
         }
 
+    /** The server forgot at [forgottenAt] what the user deleted for good, so what was left out for it is due again. */
+    fun redoDeleted(forgottenAt: String?) {
+        if (forgottenAt == read { value("forgotten") }) return
+        write {
+            run("UPDATE files SET $RETRY WHERE failure = '$DELETED'")
+            put("forgotten", forgottenAt)
+        }
+    }
+
     /** Lifts every rest, but not what was refused. */
     fun wake() =
         write {

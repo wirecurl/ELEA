@@ -447,7 +447,9 @@ on the server. What the user has removed from the phone to [free up space](#free
 that is gone; if it comes back, its hash keeps it from being sent again.
 
 **What is left out.** A file the user deleted for good on the server is not sent again by itself. It is listed with
-those the server refused, says why, and goes up when the user retries it there.
+those the server refused, says why, and goes up when the user retries it there, or has all of them backed up again on
+the account page. Each run reports at its start and end how much is waiting, refused and left out, also when nothing is
+new, so the server notices a phone that falls silent.
 
 **Local ids.** The id the server knows an item by is a random one from the app's own record. Android's ids start over
 when the media store is rebuilt and could then name another photo. The record follows an item through edits, renames

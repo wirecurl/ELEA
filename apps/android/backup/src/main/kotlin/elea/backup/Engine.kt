@@ -135,11 +135,35 @@ internal class Engine(
         /** Files in a row the server failed on while it was there. */
         private var stumbles = 0
 
+        private var reported: BackupReport? = null
+
         suspend fun drain(): Waiting? {
+            chooseLane()
+            scan()
+            report()
+            return work().also { report() }
+        }
+
+        /** Tells the server how far the backup is, unless it knows. It also shows that this device still backs up. */
+        private suspend fun report() {
+            if (lane != Lane.ALL || !signedIn(session.first())) return
+            val deleted = record.deletedCount()
+            val report = BackupReport(record.left().all, record.failedCount() - deleted, deleted)
+            if (report == reported) return
+            try {
+                val answer = account.api.send<BackupReport, BackupReported>("PUT", "api/devices/current/backup", report)
+                reported = report
+                record.redoDeleted(answer.deletedFilesForgottenAt)
+            } catch (e: ApiException) {
+                // Any other failure is told by the uploads, if there are any.
+                leaveAlone(e)
+            }
+        }
+
+        private suspend fun work(): Waiting? {
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val missing = settings.value.missing(access)
-                lane = if (settings.value.on && missing == null) Lane.ALL else Lane.SHARED
+                val missing = chooseLane()
                 val signIn = session.first()
                 // The guard stops a file for this, often before the refusal of the token that told of it gets here.
                 if (signIn is SessionState.Expired) return ended(Waiting.SIGNED_OUT)
@@ -158,6 +182,13 @@ internal class Engine(
                     !rested(allowed) -> return ended(Waiting.SERVER)
                 }
             }
+        }
+
+        /** Leaves only what other apps shared when the backup is off, or lacks the access that is returned. */
+        private fun chooseLane(): Waiting? {
+            val missing = settings.value.missing(access)
+            lane = if (settings.value.on && missing == null) Lane.ALL else Lane.SHARED
+            return missing
         }
 
         /** Without the backup, or access to what it takes, nobody needs to know what is new. */
@@ -439,13 +470,17 @@ internal class Engine(
                 // A proxy may answer 401 too, which says nothing about the sign-in.
                 failure is ApiException.Refused && failure.code == "unauthenticated" -> throw SignedOut()
 
-                failure.status in AWAY -> throw ServerAway((failure as? ApiException.Refused)?.retryAfter)
+                else -> leaveAlone(failure)
             }
             for (pause in SERVER_PAUSES) {
                 if (answers()) return
                 sleep(pause)
             }
             if (!answers()) throw ServerAway()
+        }
+
+        private fun leaveAlone(failure: ApiException) {
+            if (failure.status in AWAY) throw ServerAway((failure as? ApiException.Refused)?.retryAfter)
         }
 
         private suspend fun answers(): Boolean =

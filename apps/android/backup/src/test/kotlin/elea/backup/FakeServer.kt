@@ -71,6 +71,10 @@ internal class FakeServer {
     /** The hashes of what the user deleted for good. */
     val deleted = mutableSetOf<String>()
 
+    /** What the device said of its backup, and when the user had [deleted] forgotten. */
+    val reports = mutableListOf<BackupReport>()
+    var forgottenAt: String? = null
+
     /** May answer in the server's place. */
     var instead: (RecordedRequest) -> MockResponse? = { null }
 
@@ -105,6 +109,11 @@ internal class FakeServer {
         return when {
             path == "server" -> {
                 json(200, """{"version":"1","needsSetup":false,"passkeys":false}""")
+            }
+
+            path == "devices/current/backup" -> {
+                reports += Json.decodeFromString<BackupReport>(request.bytes().decodeToString())
+                json(200, """{"deletedFilesForgottenAt":${forgottenAt?.let { "\"$it\"" }}}""")
             }
 
             path == "uploads/check" -> {

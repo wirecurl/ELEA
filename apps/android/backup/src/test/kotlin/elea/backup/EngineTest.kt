@@ -119,7 +119,7 @@ class EngineTest {
         val asked = server.requests.size
         phone.opened.clear()
         assertNull(run())
-        assertEquals(asked, server.requests.size)
+        assertEquals("only that it is still there", asked + 1, server.requests.size)
         assertEquals(emptyList<MediaKey>(), phone.opened)
     }
 
@@ -162,7 +162,8 @@ class EngineTest {
 
         phone.delete(key)
         assertNull(run())
-        assertEquals("nothing is told of what is gone", asked, server.requests.size)
+        assertEquals("nothing is told of what is gone", asked + 1, server.requests.size)
+        assertEquals(BackupReport(waiting = 0, failed = 0, leftOut = 0), server.reports.last())
 
         phone.add("a.jpg")
         assertNull(run())
@@ -420,6 +421,51 @@ class EngineTest {
     }
 
     @Test
+    fun `reports what is left at the start and the end, and what is refused apart from what was deleted`() {
+        phone.add("fine.jpg")
+        phone.add("strange.jpg")
+        phone.add("deleted.jpg")
+        server.deleted += sha256("deleted.jpg".encodeToByteArray())
+        server.instead = { if (it.uploads("strange.jpg")) FakeServer.error(415, "unsupported_media") else null }
+
+        assertNull(run())
+        assertNull(run())
+
+        val done = BackupReport(waiting = 0, failed = 1, leftOut = 1)
+        assertEquals(listOf(BackupReport(waiting = 3, failed = 0, leftOut = 0), done, done), server.reports)
+    }
+
+    @Test
+    fun `backs up again what the user had forgotten in the web app`() {
+        val key = phone.add("deleted.jpg")
+        server.deleted += sha256("deleted.jpg".encodeToByteArray())
+        assertNull(run())
+        assertEquals(FileState.FAILED, state(key).state)
+
+        server.deleted.clear()
+        server.forgottenAt = "2026-12-23T10:00:00Z"
+        assertNull(run())
+        assertEquals(FileState.BACKED_UP, state(key).state)
+
+        server.assets.clear()
+        server.deleted += sha256("deleted.jpg".encodeToByteArray())
+        session.signIn("another")
+        assertNull(run())
+        assertNull(run())
+        assertEquals("only once for each time", FileState.FAILED, state(key).state)
+    }
+
+    @Test
+    fun `a report that fails holds nothing up`() {
+        val key = phone.add("a.jpg")
+        server.instead = { if (it.method == "PUT") FakeServer.error(404, "not_found") else null }
+
+        assertNull(run())
+
+        assertEquals(FileState.BACKED_UP, state(key).state)
+    }
+
+    @Test
     fun `asking for a file the server refused is no wish to bring a deleted one back`() {
         val key = phone.add("strange.jpg")
         server.instead = { if (it.uploads("strange.jpg")) FakeServer.error(415, "unsupported_media") else null }
@@ -618,7 +664,8 @@ class EngineTest {
         device.value = device.value.copy(network = Network.MOBILE)
 
         assertEquals(Waiting.WIFI, run())
-        assertEquals(0, server.requests.size)
+        assertEquals(emptyList<String>(), server.sent())
+        assertEquals("the user sees that they wait", 2, server.reports.single().waiting)
         settings.value = settings.value.copy(photosOverMobile = true)
         assertEquals(Waiting.WIFI, run())
         assertEquals(listOf("a.jpg"), server.sent())

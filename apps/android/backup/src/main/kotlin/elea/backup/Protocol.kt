@@ -57,6 +57,22 @@ internal enum class Found {
     BYTES,
 }
 
+/** How far the backup is, for the user to see with the device in the web app. */
+@Serializable
+internal data class BackupReport(
+    val waiting: Int,
+    /** What the server refused. */
+    val failed: Int,
+    /** What is deleted for good on the server. */
+    val leftOut: Int,
+)
+
+@Serializable
+internal data class BackupReported(
+    /** When the user last asked to have files they deleted for good backed up again. */
+    val deletedFilesForgottenAt: String? = null,
+)
+
 @Serializable
 internal data class Uploaded(
     val assetId: String,

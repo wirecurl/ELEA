@@ -143,6 +143,8 @@ class SharesTest {
         assertEquals(emptySet<String>(), record.sharedIds())
         assertTrue(jobs.asked.value.isEmpty())
         assertNull("the backup has done nothing", record.lastRun.succeededMillis)
+        assertEquals("nor looked for anything", 0, record.left().all)
+        assertEquals("nor said anything", emptyList<BackupReport>(), server.reports)
     }
 
     @Test
