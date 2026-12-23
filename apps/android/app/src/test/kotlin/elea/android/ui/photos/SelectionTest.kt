@@ -125,7 +125,7 @@ class SelectionTest {
     ) = Picked(count, photos, favourites, archived, anyShared, allShared, foreign, onlyOnPhone, videos)
 
     /** What has tests of its own. */
-    private val ofEdits = setOf(Action.TURN_LEFT, Action.TURN_RIGHT)
+    private val ofEdits = setOf(Action.EDIT, Action.TURN_LEFT, Action.TURN_RIGHT)
 
     private fun offered(
         view: TimelineView,
@@ -341,21 +341,32 @@ class SelectionTest {
         }
 
     @Test
-    fun `photos are turned in every view but the trash, once they are backed up`() {
+    fun `photos are edited in every view but the trash, once they are backed up`() {
+        val (turns, all) = listOf(Action.TURN_LEFT, Action.TURN_RIGHT).let { it to listOf(Action.EDIT) + it }
+
         fun offered(
             picked: Picked,
             view: TimelineView = TimelineView.LIBRARY,
             alone: Boolean = false,
-        ) = actionsFor(view, picked, isMember = false, alone = alone).filter { it.action in ofEdits }.map {
-            it.obstacle
-        }
-        assertEquals(listOf(null, null), offered(picked(3)))
-        assertEquals("videos among them stay as they are", listOf(null, null), offered(picked(3, videos = 2)))
-        assertEquals(List(2) { R.string.edit_only_photos }, offered(picked(3, videos = 3)))
-        assertEquals(List(2) { R.string.edit_not_backed_up }, offered(picked(3, onlyOnPhone = 1)))
-        assertEquals(emptyList<Int>(), offered(picked(3), TimelineView.TRASH))
-        assertEquals("an open video", emptyList<Int>(), offered(picked(1, videos = 1), alone = true))
-        assertEquals("an open photo", listOf(null, null), offered(picked(1), alone = true))
+        ) = actionsFor(view, picked, isMember = false, alone = alone).filter { it.action in ofEdits }
+        assertEquals("many are only turned", turns.map(::Offer), offered(picked(3)))
+        assertEquals("videos among them stay as they are", turns.map(::Offer), offered(picked(3, videos = 2)))
+        assertEquals(turns.map { Offer(it, R.string.edit_only_photos) }, offered(picked(3, videos = 3)))
+        assertEquals(turns.map { Offer(it, R.string.edit_not_backed_up) }, offered(picked(3, onlyOnPhone = 1)))
+        assertEquals(emptyList<Offer>(), offered(picked(3), TimelineView.TRASH))
+        assertEquals("an open photo", all.map(::Offer), offered(picked(1), alone = true))
+        assertEquals("an open video", emptyList<Offer>(), offered(picked(1, videos = 1), alone = true))
+        assertEquals(
+            "a photo that is only on the phone",
+            listOf(Offer(Action.EDIT, R.string.edit_not_backed_up)),
+            offered(picked(1, onlyOnPhone = 1), alone = true),
+        )
+    }
+
+    @Test
+    fun `what cannot be done is in the menu, where it says why`() {
+        val offers = listOf(Offer(Action.SEND), Offer(Action.EDIT, R.string.edit_not_backed_up))
+        assertEquals(Arranged(offers.take(1), offers.drop(1)), arranged(offers, 5))
     }
 
     @Test

@@ -38,6 +38,7 @@ internal class ViewerState(
     entry: Long? = key,
     names: Boolean = false,
     framing: Framing? = null,
+    editing: Boolean = false,
 ) {
     /** The asset shown; null while the viewer is closed. */
     var key: Long? by mutableStateOf(key)
@@ -67,6 +68,10 @@ internal class ViewerState(
     var framing by mutableStateOf(framing)
         private set
 
+    /** Whether the photo is open in the editor. */
+    var editing by mutableStateOf(editing)
+        private set
+
     /** How much of the bottom the bars take, in pixels. */
     var barsHeight by mutableIntStateOf(0)
     var zoom by mutableStateOf(Zoom())
@@ -82,15 +87,18 @@ internal class ViewerState(
     /** Whether it has come out of its tile. */
     val isOpen: Boolean by derivedStateOf { opened == 1f }
 
+    /** Whether something is done to the photo that nothing else may get in the way of. */
+    private val isBusy: Boolean get() = this.framing != null || this.editing
+
     /** Whether there is room for what floats over the photo. */
-    private val isClear: Boolean get() = opened > 0f && !closing && pull.share == 0f && this.framing == null
+    private val isClear: Boolean get() = opened > 0f && !closing && pull.share == 0f && !isBusy
 
     val showsBars: Boolean by derivedStateOf { this.controls && isClear }
 
     val showsFaces: Boolean by derivedStateOf { showsBars && isOpen && (this.names || pointed != null) }
 
     /** At rest, when a swipe goes on to the next photo. */
-    val turns: Boolean by derivedStateOf { isOpen && !closing && zoom.isFit && pull == Pull() && this.framing == null }
+    val turns: Boolean by derivedStateOf { isOpen && !closing && zoom.isFit && pull == Pull() && !isBusy }
 
     /** Only one thing moves the photo at a time, the last one that wants to. */
     private val moves = MutatorMutex()
@@ -129,6 +137,7 @@ internal class ViewerState(
     suspend fun close() {
         if (key == null || closing) return
         framing = null
+        editing = false
         closing = true
         moves.mutate {
             animate(opened, 0f, animationSpec = Motion.page()) { value, _ -> opened = value }
@@ -165,6 +174,7 @@ internal class ViewerState(
     private fun leave() {
         pointed = null
         framing = null
+        editing = false
     }
 
     /** Shows who is who, or no longer. */
@@ -186,6 +196,15 @@ internal class ViewerState(
 
     fun endFraming() {
         framing = null
+    }
+
+    /** Opens the photo in the editor. */
+    fun edit() {
+        editing = true
+    }
+
+    fun endEditing() {
+        editing = false
     }
 
     /** Shows the photo with this [key] of the same stack. */
@@ -265,7 +284,8 @@ internal class ViewerState(
                 save = { state ->
                     val (key, entry) = if (state.closing) null to null else state.key to state.entry
                     val framing = state.framing
-                    listOf(key, state.order, state.controls, entry, state.names, framing != null, framing?.face)
+                    val framed = listOf(framing != null, framing?.face)
+                    listOf(key, state.order, state.controls, entry, state.names) + framed + state.editing
                 },
                 restore = {
                     ViewerState(
@@ -275,6 +295,7 @@ internal class ViewerState(
                         entry = it[3] as Long?,
                         names = it[4] as Boolean,
                         framing = if (it[5] as Boolean) Framing(it[6] as Long?) else null,
+                        editing = it[7] as Boolean,
                     )
                 },
             )

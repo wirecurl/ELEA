@@ -1,0 +1,363 @@
+package elea.android.ui.photos.edit
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import elea.android.R
+import elea.android.ui.components.EleaIcon
+import elea.android.ui.photos.BarButton
+import elea.android.ui.photos.Labels
+import elea.android.ui.photos.PhoneImages
+import elea.android.ui.photos.uneditedOf
+import elea.core.ApiException
+import elea.core.PhotoDraft
+import elea.core.PhotoEdit
+import elea.core.PhotoSize
+import elea.core.photoSizeOf
+import elea.store.Asset
+import elea.store.Library
+import elea.store.Resource
+import kotlin.coroutines.cancellation.CancellationException
+
+/** The controls stand beside the photo where there is less height than this for both, or more width than height. */
+private val Tall = 480.dp
+
+private val SidePanel = 340.dp
+
+/** Changes how the photo of [asset] is shown, over everything else, until [onClose]. */
+@Composable
+internal fun PhotoEditor(
+    asset: Asset,
+    library: Library,
+    edits: PhotoEdits,
+    labels: Labels,
+    onClose: () -> Unit,
+) {
+    val edit = asset.edit
+    if (edit != null && !edit.isKnown) return UnknownEdit(onReset = { edits.reset(longArrayOf(asset.key)) }, onClose)
+    var attempt by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current.applicationContext
+    val source by produceState<Source>(Source.Loading, asset.key, attempt) {
+        value = Source.Loading
+        value = sourceOf(context, library, asset)
+    }
+    val title = stringResource(R.string.edit_title)
+    var back by remember { mutableFloatStateOf(0f) }
+    Surface(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val scale = 1 - 0.1f * back
+                scaleX = scale
+                scaleY = scale
+                alpha = 1 - 0.5f * back
+            }.semantics { paneTitle = title },
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        when (val photo = source) {
+            is Source.Ready -> {
+                val state =
+                    rememberSaveable(asset.key, saver = EditorState.Saver) {
+                        EditorState(PhotoDraft.of(edit?.settings ?: PhotoEdit.NONE, photo.size))
+                    }
+                Editor(state, photo.image, labels, edits.isSaving, onBack = { back = it }, onClose) {
+                    edits.save(asset.key, state.draft.edit)
+                }
+            }
+
+            Source.Loading, Source.Missing -> {
+                FollowBack({ back = it }, onClose)
+                Absent(photo is Source.Missing, onRetry = { attempt += 1 }, onClose)
+            }
+        }
+    }
+    CloseOnceSaved(edits, onClose)
+}
+
+/** What is edited: the photo without its edit. */
+private sealed interface Source {
+    data object Loading : Source
+
+    /** Neither the phone nor, just now, the server has it. */
+    data object Missing : Source
+
+    class Ready(
+        val image: Bitmap,
+        val size: PhotoSize,
+    ) : Source
+}
+
+private suspend fun sourceOf(
+    context: Context,
+    library: Library,
+    asset: Asset,
+): Source {
+    val image =
+        try {
+            uneditedOf(library, PhoneImages(context, library.phone), asset.key)
+        } catch (_: ApiException) {
+            null
+        } ?: return Source.Missing
+    return Source.Ready(image, photoSizeOf(asset.file.pixels, PhotoSize(image.width, image.height)))
+}
+
+private val Resource.pixels: PhotoSize?
+    get() = width?.let { width -> height?.let { PhotoSize(width, it) } }
+
+/** Saving goes on while the phone is turned, and the editor that comes back must know it when it is done. */
+@Composable
+private fun CloseOnceSaved(
+    edits: PhotoEdits,
+    onClose: () -> Unit,
+) {
+    var saves by retain { mutableStateOf(false) }
+    LaunchedEffect(edits.isSaving) {
+        if (edits.isSaving) {
+            saves = true
+        } else if (saves) {
+            onClose()
+        }
+    }
+}
+
+/** Follows the finger on its way back with [onMove], from 0 to 1, and ends with [onBack] unless that is called off. */
+@Composable
+private fun FollowBack(
+    onMove: (Float) -> Unit,
+    onBack: () -> Unit,
+) = PredictiveBackHandler { events ->
+    try {
+        events.collect { onMove(it.progress) }
+        onBack()
+    } catch (e: CancellationException) {
+        onMove(0f)
+        throw e
+    }
+}
+
+@Composable
+private fun Editor(
+    state: EditorState,
+    photo: Bitmap,
+    labels: Labels,
+    isSaving: Boolean,
+    onBack: (Float) -> Unit,
+    onClose: () -> Unit,
+    onSave: () -> Unit,
+) {
+    var asks by rememberSaveable { mutableStateOf(false) }
+    val leave = { if (state.isChanged) asks = true else onClose() }
+    // What asks first does not go along with the finger.
+    FollowBack({ if (!state.isChanged) onBack(it) }) { if (!isSaving) leave() }
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val (width, height) = maxWidth to maxHeight
+        if (height < Tall || width > height * 1.2f) {
+            Row {
+                CropStage(state, photo, labels, Modifier.weight(1f).fillMaxHeight())
+                Column(Modifier.width(SidePanel.coerceAtMost(width / 2)).fillMaxHeight()) {
+                    Bar(state, isSaving, leave, onSave)
+                    Box(Modifier.weight(1f), Alignment.Center) {
+                        CropControls(
+                            state,
+                            labels,
+                            Modifier.verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
+                        )
+                    }
+                }
+            }
+        } else {
+            Column {
+                Bar(state, isSaving, leave, onSave)
+                CropStage(state, photo, labels, Modifier.weight(1f).fillMaxWidth())
+                CropControls(
+                    state,
+                    labels,
+                    // Large text must leave some of the photo.
+                    Modifier
+                        .heightIn(max = height / 2)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 12.dp),
+                )
+            }
+        }
+    }
+    if (asks) {
+        DiscardDialog(
+            onDiscard = {
+                asks = false
+                onClose()
+            },
+            onDismiss = { asks = false },
+        )
+    }
+}
+
+@Composable
+private fun Bar(
+    state: EditorState,
+    isSaving: Boolean,
+    onLeave: () -> Unit,
+    onSave: () -> Unit,
+) {
+    // Large text puts the last button into a line of its own.
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onLeave, enabled = !isSaving) {
+            EleaIcon(R.drawable.lucide_x, stringResource(R.string.edit_close))
+        }
+        Row {
+            IconButton(state::undo, enabled = state.canUndo) {
+                EleaIcon(R.drawable.lucide_undo_2, stringResource(R.string.undo))
+            }
+            IconButton(state::redo, enabled = state.canRedo) {
+                EleaIcon(R.drawable.lucide_redo_2, stringResource(R.string.edit_redo))
+            }
+            CompareButton(state)
+            IconButton(state::reset, enabled = !state.isOriginal) {
+                EleaIcon(R.drawable.lucide_rotate_ccw, stringResource(R.string.edit_reset))
+            }
+        }
+        Button(onSave, Modifier.padding(end = 8.dp), enabled = state.isChanged && !isSaving) {
+            if (isSaving) {
+                CircularProgressIndicator(Modifier.size(18.dp), LocalContentColor.current, 2.dp)
+            } else {
+                Text(stringResource(R.string.save))
+            }
+        }
+    }
+}
+
+/** Shows the original for as long as it is held; a screen reader, which holds nothing, switches it. */
+@Composable
+private fun CompareButton(state: EditorState) {
+    val label = stringResource(R.string.edit_compare)
+    val shows = stringResource(if (state.compares) R.string.edit_shows_original else R.string.edit_shows_edit)
+    val touches = remember { MutableInteractionSource() }
+    val isHeld by touches.collectIsPressedAsState()
+    LaunchedEffect(isHeld) { state.compares = isHeld }
+    IconButton(
+        onClick = {},
+        Modifier.semantics {
+            contentDescription = label
+            stateDescription = shows
+            onClick {
+                state.compares = !state.compares
+                true
+            }
+        },
+        enabled = !state.isOriginal,
+        interactionSource = touches,
+    ) { EleaIcon(R.drawable.lucide_columns_2, null) }
+}
+
+@Composable
+private fun Absent(
+    isMissing: Boolean,
+    onRetry: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Box(Modifier.padding(4.dp)) { BarButton(R.drawable.lucide_x, stringResource(R.string.edit_close), onClose) }
+        if (isMissing) {
+            Column(
+                Modifier.align(Alignment.Center).padding(32.dp),
+                Arrangement.spacedBy(12.dp),
+                Alignment.CenterHorizontally,
+            ) {
+                Text(stringResource(R.string.edit_missing), textAlign = TextAlign.Center)
+                Button(onRetry) { Text(stringResource(R.string.try_again)) }
+            }
+        } else {
+            CircularProgressIndicator(Modifier.align(Alignment.Center))
+        }
+    }
+}
+
+@Composable
+private fun DiscardDialog(
+    onDiscard: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.edit_discard_title)) },
+        text = { Text(stringResource(R.string.edit_discard_text)) },
+        confirmButton = { TextButton(onDiscard) { Text(stringResource(R.string.edit_discard)) } },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.edit_go_on)) } },
+    )
+}
+
+/** An edit of a newer app, of which this one would lose what it does not know. */
+@Composable
+private fun UnknownEdit(
+    onReset: () -> Unit,
+    onClose: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.edit_unknown_title)) },
+        text = { Text(stringResource(R.string.edit_unknown_text)) },
+        confirmButton = { TextButton(onClose) { Text(stringResource(R.string.viewer_close)) } },
+        dismissButton = {
+            TextButton(
+                {
+                    onReset()
+                    onClose()
+                },
+            ) { Text(stringResource(R.string.action_reset_edit)) }
+        },
+    )
+}

@@ -40,6 +40,11 @@ internal class Labels(
 ) {
     private val locale: Locale = resources.configuration.locales[0]
     private val numbers = NumberFormat.getIntegerInstance(locale)
+    private val tenths =
+        NumberFormat.getInstance(locale).apply {
+            minimumFractionDigits = 1
+            maximumFractionDigits = 1
+        }
     private val months = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "LLLLyyyy"), locale)
     private val spans = DateIntervalFormat.getInstance("yMMM", locale).apply { timeZone = TimeZone.GMT_ZONE }
     private val daySpans = DateIntervalFormat.getInstance("yMMMMd", locale).apply { timeZone = TimeZone.GMT_ZONE }
@@ -117,6 +122,9 @@ internal class Labels(
     fun shortDay(day: LocalDate): String = shortDays.format(day)
 
     fun number(value: Int): String = numbers.format(value)
+
+    /** An angle to a tenth, as the ruler of the editor has it. */
+    fun degrees(value: Double): String = tenths.format(value)
 
     fun month(month: YearMonth): String = months.format(month)
 

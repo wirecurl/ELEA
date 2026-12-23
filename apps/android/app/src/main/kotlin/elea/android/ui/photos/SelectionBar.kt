@@ -118,6 +118,7 @@ internal enum class Action(
     FAVOURITE(R.drawable.lucide_heart, R.string.action_favourite, Change.FAVOURITE),
     UNFAVOURITE(R.drawable.lucide_heart_off, R.string.action_unfavourite, Change.UNFAVOURITE),
     SEND(R.drawable.lucide_share_2, R.string.action_send),
+    EDIT(R.drawable.lucide_sliders_horizontal, R.string.action_edit),
     ADD_TO_ALBUM(R.drawable.lucide_square_plus, R.string.album_add_title),
     REMOVE_FROM_ALBUM(R.drawable.lucide_image_minus, R.string.album_remove),
     NOT_THIS_PERSON(R.drawable.lucide_user_x, R.string.person_not_them),
@@ -175,13 +176,13 @@ internal fun actionsFor(
     if (view == TimelineView.TRASH) return listOf(Offer(Action.RESTORE))
     // Videos among photos are left as they are.
     val onlyVideos = picked.videos == picked.count
-    val canTurn = !onlyVideos || !alone
     if (picked.onlyOnPhone > 0) {
         return listOfNotNull(
             Offer(Action.SEND),
             Offer(Action.DELETE_FROM_PHONE).takeIf { deletesFromPhone && picked.onlyOnPhone == picked.count },
-            Offer(Action.TURN_LEFT, R.string.edit_not_backed_up).takeIf { canTurn },
-            Offer(Action.TURN_RIGHT, R.string.edit_not_backed_up).takeIf { canTurn },
+            Offer(Action.EDIT, R.string.edit_not_backed_up).takeIf { alone && !onlyVideos },
+            Offer(Action.TURN_LEFT, R.string.edit_not_backed_up).takeIf { !alone },
+            Offer(Action.TURN_RIGHT, R.string.edit_not_backed_up).takeIf { !alone },
             Offer(Action.CORRECT_TIME, R.string.correct_not_backed_up).takeIf { !alone },
             Offer(Action.CORRECT_LOCATION, R.string.correct_not_backed_up).takeIf { !alone },
             Offer(Action.SHARE, R.string.move_not_backed_up).takeIf { isMember && !picked.allShared },
@@ -192,13 +193,14 @@ internal fun actionsFor(
         Offer(Action.NOT_THIS_PERSON).takeIf { ofPerson },
         Offer(if (picked.allFavourites) Action.UNFAVOURITE else Action.FAVOURITE),
         Offer(Action.SEND),
+        Offer(Action.EDIT).takeIf { alone && !onlyVideos },
         Offer(Action.ADD_TO_ALBUM),
         Offer(Action.REMOVE_FROM_ALBUM).takeIf { view is TimelineView.Album },
         Offer(if (picked.allArchived) Action.UNARCHIVE else Action.ARCHIVE),
         Offer(Action.TRASH),
         Offer(Action.SOMEBODY_ELSE).takeIf { ofPerson },
-        Offer(Action.TURN_LEFT, R.string.edit_only_photos.takeIf { onlyVideos }).takeIf { canTurn },
-        Offer(Action.TURN_RIGHT, R.string.edit_only_photos.takeIf { onlyVideos }).takeIf { canTurn },
+        Offer(Action.TURN_LEFT, R.string.edit_only_photos.takeIf { onlyVideos }).takeIf { !onlyVideos || !alone },
+        Offer(Action.TURN_RIGHT, R.string.edit_only_photos.takeIf { onlyVideos }).takeIf { !onlyVideos || !alone },
         Offer(Action.RESET_EDIT).takeIf { isEdited },
         Offer(Action.CORRECT_TIME).takeIf { !alone },
         Offer(Action.CORRECT_LOCATION).takeIf { !alone },
@@ -222,7 +224,8 @@ internal fun arranged(
     offers: List<Offer>,
     room: Int,
 ): Arranged {
-    val (rare, main) = offers.partition { it.action.onlyInMenu }
+    // Only the menu can say what keeps something from being done.
+    val (rare, main) = offers.partition { it.action.onlyInMenu || it.obstacle != null }
     if (rare.isEmpty() && main.size <= room) return Arranged(main, emptyList())
     val left = room - 1
     val trash = main.filter { it.action == Action.TRASH }

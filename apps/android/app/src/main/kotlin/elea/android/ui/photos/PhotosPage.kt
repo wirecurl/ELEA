@@ -488,6 +488,10 @@ internal fun PhotosPage(
                     corrections.ask(CorrectionQuestion.Location(keys))
                 }
 
+                action == Action.EDIT -> {
+                    state.viewer.edit()
+                }
+
                 action == Action.TURN_LEFT -> {
                     photoEdits.turn(-1, keys)
                 }
@@ -527,6 +531,7 @@ internal fun PhotosPage(
                 messages,
                 edits,
                 corrections,
+                photoEdits,
                 online = status.problem == null,
                 onAction = { action, key, shown -> act(action, longArrayOf(key), shown) },
                 onChange = { change, key, done ->

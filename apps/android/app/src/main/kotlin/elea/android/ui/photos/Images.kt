@@ -83,6 +83,16 @@ internal suspend fun previewOf(
         ?: phone.picture(key, PREVIEW_BYTES)
         ?: if (fetch) library.image(key, Rendition.PREVIEW)?.let { decode(it, WHOLE) } else null
 
+/** The preview of the photo without its edit, as [previewOf] has that of what it shows. */
+internal suspend fun uneditedOf(
+    library: Library,
+    phone: PhoneImages,
+    key: Long,
+): Bitmap? =
+    library.unedited(key, fetch = false)?.let { decode(it, WHOLE) }
+        ?: phone.unedited(key, PREVIEW_BYTES)
+        ?: library.unedited(key)?.let { decode(it, WHOLE) }
+
 /** Reads an image at least [pixels] wide and high, or in full if it is smaller; null if it cannot be read. */
 internal suspend fun decode(
     file: File,

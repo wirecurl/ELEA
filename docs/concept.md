@@ -337,6 +337,8 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   a selection without the editor (R and Shift+R). Over a selection it also lays a look or preset, and the light and
   colour copied from one photo. It draws the edit itself while it is made; the server's picture is the reference.
   Holding a button shows the photo without its edit.
+- **The Android app** crops, straightens, turns and mirrors with touch, and offline; see
+  [Editing on Android](#editing-on-android). Light, colour and the history follow there.
 
 ### Light and colour
 
@@ -699,6 +701,25 @@ are shown before saving, and the message after it offers the undo.
 - **Only on the phone:** what is not backed up cannot be corrected, and the app says why. A correction that waited for
   the backup would leave the phone showing another time than its file for as long as the backup is off. No file on the
   phone is ever written to, and a copy of a corrected photo on the phone does not bring its old time back.
+
+### Editing on Android
+
+A photo opens in the editor from the viewer; a selection is turned from its menu. The crop stays in the middle while one
+finger moves the photo below it and two enlarge it, its sides and corners are dragged, and a ruler straightens. The
+phone ticks for each degree, at 0° and where a free crop meets one of the usual ratios. A screen reader finds each side
+of the crop as a slider and moves the crop with actions.
+
+- **Offline:** edits, turns and the way back to the original wait for the server like other changes, and so do their
+  undos. The phone draws the picture itself meanwhile, by the same numbers as the server: from the server's picture
+  turned if that is all there is to it, else from the photo without its edit, which it takes from its cache, its own
+  file or the server. The grid, the viewer and the faces follow at once. The server's own picture takes its place.
+- **What the phone drew is a preview.** Sharing such a photo waits for the server, whose file would still show what the
+  edit takes away, and so do adding and moving frames of faces.
+- **Settings of a newer version** stay. Turning keeps them, as the server adds the turn to what it has. The editor does
+  not open such a photo, since saving replaces all settings; it says so and offers the way back to the original.
+- **Only on the phone:** what is not backed up cannot be edited, and the app says why: the edit belongs to the asset,
+  which does not exist yet. No file on the phone is ever written to.
+- An editor left by the back gesture asks before it drops changes, and one that Android ended comes back with its steps.
 
 ## Implementation
 
@@ -1199,6 +1220,11 @@ Choices made when building stage 1, with the reason for each.
   A place counts for the picture it was made on only: once the photo shows another one, the queued frame is no longer
   laid over it, and the server refuses it. The tags are laid out in the layout phase from where the photo is, so they
   follow a zoom without composing anew.
+- **Android edits:** a queued edit keeps the settings each photo has after it, with those the app does not know as they
+  came. Where the server's picture is not the one wanted, the app works out the size, sets the server's size, hash and
+  motion aside and marks the photo as drawn by the phone; the files are made when somebody looks at them, under a
+  version of their own in the cache of images. The geometry in `core` runs against the same `edit-cases.json` as the
+  server and the web, and what draws is one matrix for the editor and for the files.
 - **Android albums:** changes to albums wait in the same queue as those to photos, sent in order, each under the id
   it was given on the phone. As the client gives an album its id, one made offline can be filled, renamed and deleted
   before the server knows it. The queue is laid over the albums when they are read, not written into them, so a
@@ -1256,6 +1282,7 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
 4. **Search and faces:** smart search with SigLIP 2 through ONNX Runtime, and places from an offline geocoding
    dataset, are done, as are memories in the web app, on Android and on the desktop. So are faces on the server and
    people in the web app, on Android and on the desktop, off unless an admin turns them on, and names on the photo in
-   the web app. Names on the photo in the other apps and faces in videos follow.
-5. **Editing:** crop, light, colour, looks, presets and the history are done on the server and in the web app. Editing
-   in the other apps follows (see Editing).
+   the web app and on Android. Names on the photo in the desktop app and faces in videos follow.
+5. **Editing:** crop, light, colour, looks, presets and the history are done on the server and in the web app, and
+   cropping, straightening, turning and mirroring on Android. The rest there and editing on the desktop follow (see
+   Editing).

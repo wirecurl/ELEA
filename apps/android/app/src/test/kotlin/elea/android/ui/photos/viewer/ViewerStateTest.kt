@@ -245,6 +245,22 @@ class ViewerStateTest {
         }
 
     @Test
+    fun `while a photo is edited nothing turns, and turning away ends it`() =
+        animated {
+            state.open(timeline, 1)
+            state.edit()
+            assertFalse(state.turns)
+            assertFalse(state.showsBars)
+            assertEquals(true, restored()?.editing)
+
+            state.endEditing()
+            assertTrue(state.turns)
+            state.edit()
+            state.turnTo(timeline, 2)
+            assertFalse("the photo is gone, and another one takes its place", state.editing)
+        }
+
+    @Test
     fun `goes on to the next result when one leaves the search`() =
         animated {
             val found = timelineOf(*daily(listOf(4L, 2L, 7L)), ranks = intArrayOf(0, 1, 2))

@@ -50,6 +50,8 @@ import elea.android.ui.photos.GridState
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.PhotoSource
 import elea.android.ui.photos.Placeholders
+import elea.android.ui.photos.edit.PhotoEditor
+import elea.android.ui.photos.edit.PhotoEdits
 import elea.android.ui.photos.rememberCovers
 import elea.store.Asset
 import elea.store.Change
@@ -82,6 +84,7 @@ internal fun Viewer(
     messages: SnackbarHostState,
     edits: PeopleEdits,
     corrections: CorrectionEdits,
+    photoEdits: PhotoEdits,
     online: Boolean,
     onAction: (Action, Long, Timeline) -> Unit,
     /** Makes a change to the photo with a key, and says so with a text. */
@@ -164,8 +167,8 @@ internal fun Viewer(
                 pager,
                 Modifier
                     .fillMaxSize()
-                    // What is framed covers it for a screen reader as well.
-                    .then(if (state.framing == null) Modifier else Modifier.clearAndSetSemantics {})
+                    // What is done to the photo covers it for a screen reader as well.
+                    .then(if (state.framing == null && !state.editing) Modifier else Modifier.clearAndSetSemantics {})
                     .flies(state, tile),
                 // Those next to it would only hold up the first frames of its way out of the tile.
                 beyondViewportPageCount = if (state.isOpen) 1 else 0,
@@ -250,6 +253,9 @@ internal fun Viewer(
             }
         }
         state.framing?.let { if (asset != null) Framer(state, it, asset, library, edits, labels) }
+        AnimatedVisibility(state.editing && asset != null, enter = fadeIn(), exit = fadeOut()) {
+            if (asset != null) PhotoEditor(asset, library, photoEdits, labels, onClose = state::endEditing)
+        }
     }
 }
 
