@@ -436,6 +436,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{id}/edits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_photo_edits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{id}/preview": {
         parameters: {
             query?: never;
@@ -2801,6 +2817,40 @@ export interface components {
             trashDays: number;
         };
         /**
+         * @description What made an entry of a photo's history.
+         * @enum {string}
+         */
+        EditAction: "edited" | "turned" | "copied" | "styled" | "reset" | "undone" | "takenOver";
+        /** @description Who changed a photo. */
+        EditAuthor: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /** @description Every edit a photo ever had, the oldest first. The first was made of the photo as its file is. */
+        EditHistory: {
+            entries: components["schemas"]["EditHistoryEntry"][];
+        };
+        /** @description One change of a photo's edit. What it changed is the difference to the entry before. */
+        EditHistoryEntry: {
+            action: components["schemas"]["EditAction"];
+            author?: components["schemas"]["EditAuthor"] | null;
+            /** Format: date-time */
+            createdAt: string;
+            edit?: components["schemas"]["PhotoEdit"] | null;
+            /** Format: int64 */
+            id: number;
+            /** @description The preset that was applied, if one was. */
+            name?: string | null;
+            /**
+             * @description What it went through in the editor before, the last of them `edit`. A few in between are left out when there
+             *     were many. Empty when there was only the one.
+             */
+            steps: components["schemas"]["EditStep"][];
+            /** @description Whether it was undone since. The undo has an entry of its own unless a later edit stayed. */
+            undone: boolean;
+        };
+        /**
          * @description An edited photo in full size, a JPEG with the colour profile of the file it is made from and no other metadata.
          *
          *     It is fetched like the original of a resource under its id, which is new whenever the picture is. In a sync it is
@@ -2825,6 +2875,12 @@ export interface components {
          * @enum {string}
          */
         EditState: "pending" | "ready" | "failed";
+        /** @description A state the photo had in an editor before it was saved. */
+        EditStep: {
+            edit: components["schemas"]["PhotoEdit"];
+            /** @description The preset the step applied, if it did. */
+            name?: string | null;
+        };
         /** @description The body of every error response. Clients map `error` to translated text; `message` is for logs. */
         ErrorBody: {
             /** @description For errors about some of the assets a request names: those assets. */
@@ -3814,6 +3870,8 @@ export interface components {
             /** Format: uuid */
             assetId: string;
             edit: components["schemas"]["PhotoEdit"];
+            /** @description What the photo went through in the editor since the edit it had, at most 200 steps, the last of them `edit`. */
+            steps?: components["schemas"]["EditStep"][];
         };
         PhotoEditUndo: {
             /**
@@ -3834,6 +3892,8 @@ export interface components {
             adjustments: components["schemas"]["Adjustments"];
             assetIds: string[];
             mode: components["schemas"]["AdjustmentMode"];
+            /** @description The preset they come from, for the history of the photos. */
+            name?: string | null;
             /**
              * Format: double
              * @description How much of them, 0 to 100 percent.
@@ -4716,8 +4776,13 @@ export type DuplicateGroup = components['schemas']['DuplicateGroup'];
 export type DuplicateKind = components['schemas']['DuplicateKind'];
 export type DuplicateMerge = components['schemas']['DuplicateMerge'];
 export type DuplicatePage = components['schemas']['DuplicatePage'];
+export type EditAction = components['schemas']['EditAction'];
+export type EditAuthor = components['schemas']['EditAuthor'];
+export type EditHistory = components['schemas']['EditHistory'];
+export type EditHistoryEntry = components['schemas']['EditHistoryEntry'];
 export type EditRendering = components['schemas']['EditRendering'];
 export type EditState = components['schemas']['EditState'];
+export type EditStep = components['schemas']['EditStep'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type Export = components['schemas']['Export'];
 export type ExportCreate = components['schemas']['ExportCreate'];
@@ -7001,6 +7066,56 @@ export interface operations {
             };
         };
     };
+    list_photo_edits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The asset */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every edit the photo ever had, by everyone in its library. To go back to one, save it again with `setPhotoEdit` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditHistory"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     asset_preview: {
         parameters: {
             query?: {
@@ -7897,7 +8012,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommandResult"];
                 };
             };
-            /** @description `invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_face_place`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
+            /** @description `invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
             400: {
                 headers: {
                     [name: string]: unknown;

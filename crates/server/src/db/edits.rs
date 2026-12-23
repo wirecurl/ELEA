@@ -2,12 +2,12 @@
 //! the asset then shows. What the asset itself says of its size and hashes stays that of its file: the finders of
 //! duplicates and faces and the search go by the photo as it was taken, and removing an edit brings back exactly that.
 //!
-//! Each edit remembers what it replaced under its command, until the command is pruned.
+//! Every change is an entry of the photo's history, which the undo works on, too.
 
 use axum::http::StatusCode;
 use elea_protocol::{
-    AdjustmentMode, Adjustments, AssetEdit, AssetResource, CropArea, EditRendering, EditState, PhotoEdit,
-    PhotosAdjustment, ResourceRole,
+    AdjustmentMode, Adjustments, AssetEdit, AssetResource, CropArea, EditAction, EditRendering, EditState, EditStep,
+    PhotoEdit, PhotosAdjustment, ResourceRole,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -18,6 +18,11 @@ use super::{next_seq, time, unsigned, uuid};
 use crate::error::Error;
 use crate::export::names;
 use crate::storage::Sha256;
+
+pub mod history;
+mod steps;
+
+use history::{Author, Change};
 
 /// The media type of every rendering.
 pub const MIME_TYPE: &str = "image/jpeg";
@@ -38,8 +43,8 @@ macro_rules! shows_edit {
 }
 pub(super) use shows_edit;
 
-/// Sets the edit of a photo and returns whether that changed it.
-pub fn set(conn: &Connection, command: Uuid, asset: Uuid, edit: PhotoEdit) -> Result<bool, Error> {
+/// Sets the edit of a photo, which went through `steps`, and returns whether that changed it.
+pub fn set(conn: &Connection, by: &Author, asset: Uuid, edit: PhotoEdit, steps: &[EditStep]) -> Result<bool, Error> {
     check_photos(conn, &[asset])?;
     let size: Option<(Option<u32>, Option<u32>)> = conn
         .query_row(
@@ -51,34 +56,34 @@ pub fn set(conn: &Connection, command: Uuid, asset: Uuid, edit: PhotoEdit) -> Re
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let valid = matches!(size, Some((Some(width), Some(height))) if edit.is_valid(width, height));
-    if !valid {
-        return Err(Error::bad_request("invalid_edit", "the edit does not fit the photo"));
+    for edit in steps.iter().map(|step| &step.edit).chain([&edit]) {
+        let valid = matches!(size, Some((Some(width), Some(height))) if edit.is_valid(width, height));
+        if !valid {
+            return Err(Error::bad_request("invalid_edit", "the edit does not fit the photo"));
+        }
+        check_look(&edit.adjustments)?;
     }
-    check_look(&edit.adjustments)?;
-    let seq = remember(conn, command, &[asset])?;
-    Ok(store(conn, asset, Some(edit), seq)?)
+    let action = if edit == PhotoEdit::none() { EditAction::Reset } else { EditAction::Edited };
+    Ok(change(conn, by, asset, Change { action, name: None, steps }, Some(edit), next_seq(conn)?)?)
 }
 
 /// Changes light and colour of photos and returns those it changed.
-pub fn adjust(conn: &Connection, command: Uuid, change: &PhotosAdjustment) -> Result<Vec<Uuid>, Error> {
-    let PhotosAdjustment { asset_ids, adjustments, strength, mode } = change;
+pub fn adjust(conn: &Connection, by: &Author, wanted: &PhotosAdjustment) -> Result<Vec<Uuid>, Error> {
+    let PhotosAdjustment { asset_ids, adjustments, strength, mode, name } = wanted;
     check_photos(conn, asset_ids)?;
     check_look(adjustments)?;
     let adjustments = adjustments.clone().at_strength(*strength);
-    let seq = remember(conn, command, asset_ids)?;
-    let mut changed = Vec::new();
-    for &asset in asset_ids {
-        let mut edit = settings(conn, asset)?.unwrap_or_else(PhotoEdit::none);
-        edit.adjustments = match mode {
+    let action = match mode {
+        AdjustmentMode::Replace => EditAction::Copied,
+        AdjustmentMode::Style => EditAction::Styled,
+    };
+    Ok(change_each(conn, by, asset_ids, Change { action, name: name.as_deref(), steps: &[] }, |edit| {
+        let adjustments = match mode {
             AdjustmentMode::Replace => adjustments.clone(),
             AdjustmentMode::Style => adjustments.clone().styled(&edit.adjustments),
         };
-        if store(conn, asset, Some(edit), seq)? {
-            changed.push(asset);
-        }
-    }
-    Ok(changed)
+        Some(PhotoEdit { adjustments, ..edit })
+    })?)
 }
 
 /// Refuses with `unknown_look` when the look cannot be drawn.
@@ -92,78 +97,83 @@ fn check_look(adjustments: &Adjustments) -> Result<(), Error> {
 }
 
 /// Turns photos as they are shown clockwise by quarters, on top of their edits, and returns those it changed.
-pub fn turn(conn: &Connection, command: Uuid, assets: &[Uuid], quarters: u8) -> Result<Vec<Uuid>, Error> {
+pub fn turn(conn: &Connection, by: &Author, assets: &[Uuid], quarters: u8) -> Result<Vec<Uuid>, Error> {
     check_photos(conn, assets)?;
-    let seq = remember(conn, command, assets)?;
-    let mut changed = Vec::new();
-    for &asset in assets {
-        let edit = settings(conn, asset)?.unwrap_or(PhotoEdit::none()).turned_by(quarters);
-        if store(conn, asset, Some(edit), seq)? {
-            changed.push(asset);
-        }
-    }
-    Ok(changed)
+    Ok(change_each(conn, by, assets, EditAction::Turned.into(), |edit| Some(edit.turned_by(quarters)))?)
 }
 
 /// Shows the photos as their files are again and returns those it changed.
-pub fn reset(conn: &Connection, command: Uuid, assets: &[Uuid]) -> rusqlite::Result<Vec<Uuid>> {
-    let seq = remember(conn, command, assets)?;
-    let mut changed = Vec::new();
-    for &asset in assets {
-        if store(conn, asset, None, seq)? {
-            changed.push(asset);
-        }
-    }
-    Ok(changed)
+pub fn reset(conn: &Connection, by: &Author, assets: &[Uuid]) -> rusqlite::Result<Vec<Uuid>> {
+    change_each(conn, by, assets, EditAction::Reset.into(), |_| None)
 }
 
-/// Undoes the edit `user` made with `command` and returns the photos it changed. A photo edited again since keeps
-/// that; undoing the later edit then leads back to before this one.
-pub fn undo(conn: &Connection, user: Uuid, command: Uuid) -> Result<Vec<Uuid>, Error> {
-    let mut statement = conn.prepare(
-        "SELECT r.asset_id, r.settings, \
-           (SELECT l.command_id FROM replaced_edits l \
-            WHERE l.asset_id = r.asset_id AND l.seq > r.seq ORDER BY l.seq LIMIT 1) \
-         FROM replaced_edits r JOIN commands c ON c.id = r.command_id WHERE r.command_id = ?1 AND c.user_id = ?2",
-    )?;
-    let replaced: Vec<(Uuid, Option<PhotoEdit>, Option<String>)> = statement
-        .query_map((command.to_string(), user.to_string()), |row| {
-            Ok((uuid(row, 0)?, optional_edit(row, 1)?, row.get(2)?))
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    if replaced.is_empty() {
+/// Undoes what the user did with `command` and returns the photos it changed. A photo edited again since keeps that;
+/// undoing the later edit then leads back to before this one.
+pub fn undo(conn: &Connection, by: &Author, command: Uuid) -> Result<Vec<Uuid>, Error> {
+    let undone = history::undo(conn, by.user, command)?;
+    if undone.is_empty() && !history::changed_nothing(conn, by.user, command)? {
         return Err(Error::not_found("photo_edit_not_found"));
     }
-    let assets: Vec<Uuid> = replaced.iter().map(|(asset, ..)| *asset).collect();
-    super::assets::check_editable(conn, user, &assets)?;
+    let assets: Vec<Uuid> = undone.iter().map(|(asset, _)| *asset).collect();
+    super::assets::check_editable(conn, by.user, &assets)?;
     let seq = next_seq(conn)?;
     let mut changed = Vec::new();
-    for (asset, settings, later) in replaced {
-        if let Some(later) = later {
-            conn.execute(
-                "UPDATE replaced_edits SET settings = ?1 WHERE command_id = ?2 AND asset_id = ?3",
-                (settings.as_ref().map(json).transpose()?, later, asset.to_string()),
-            )?;
-        } else if store(conn, asset, settings, seq)? {
+    for (asset, edit) in undone {
+        if change(conn, by, asset, EditAction::Undone.into(), edit, seq)? {
             changed.push(asset);
         }
     }
-    conn.execute("DELETE FROM replaced_edits WHERE command_id = ?1", [command.to_string()])?;
     Ok(changed)
 }
 
-/// Gives `copy` the edit of `asset`, to be drawn from its own files.
+/// Makes of each photo's edit what `make` says and returns the photos that changed.
+fn change_each(
+    conn: &Connection,
+    by: &Author,
+    assets: &[Uuid],
+    what: Change<'_>,
+    make: impl Fn(PhotoEdit) -> Option<PhotoEdit>,
+) -> rusqlite::Result<Vec<Uuid>> {
+    let seq = next_seq(conn)?;
+    let mut changed = Vec::new();
+    for &asset in assets {
+        let edit = make(settings(conn, asset)?.unwrap_or_else(PhotoEdit::none));
+        if change(conn, by, asset, what, edit, seq)? {
+            changed.push(asset);
+        }
+    }
+    Ok(changed)
+}
+
+/// Shows a photo by `edit` from now on and says so in its history, unless it does already.
+fn change(
+    conn: &Connection,
+    by: &Author,
+    asset: Uuid,
+    what: Change<'_>,
+    edit: Option<PhotoEdit>,
+    seq: i64,
+) -> rusqlite::Result<bool> {
+    let edit = edit.filter(|edit| *edit != PhotoEdit::none());
+    if edit != settings(conn, asset)? {
+        history::append(conn, by, asset, what, edit.as_ref())?;
+    }
+    store(conn, asset, edit.as_ref(), seq)
+}
+
+/// Gives `copy` the edit of `asset`, to be drawn from its own files, and its history.
 pub fn copy(conn: &Connection, asset: Uuid, copy: Uuid) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO edits (asset_id, settings, state) SELECT ?2, settings, 'pending' FROM edits WHERE asset_id = ?1",
         (asset.to_string(), copy.to_string()),
     )?;
-    Ok(())
+    history::copy(conn, asset, copy)
 }
 
 /// A photo that has no edit takes over that of the first of `others` that has one and the same shape: near duplicates
-/// show the same part of a scene, but one of another shape was cut differently. Returns whether it did.
-pub fn take_over(conn: &Connection, kept: Uuid, others: &[Uuid]) -> rusqlite::Result<bool> {
+/// show the same part of a scene, but one of another shape was cut differently. One that was never edited takes over the
+/// history, too. Returns whether it did.
+pub fn take_over(conn: &Connection, by: &Author, kept: Uuid, others: &[Uuid]) -> rusqlite::Result<bool> {
     /// How far the ratios of the sides may be apart: as much as rounding does to a small copy.
     const SAME_SHAPE: f64 = 0.01;
     if settings(conn, kept)?.is_some() {
@@ -183,8 +193,10 @@ pub fn take_over(conn: &Connection, kept: Uuid, others: &[Uuid]) -> rusqlite::Re
         if let Some(edit) = settings(conn, other)?
             && ratio(other)?.is_some_and(|other| (other / own - 1.0).abs() <= SAME_SHAPE)
         {
-            conn.execute("DELETE FROM replaced_edits WHERE asset_id = ?1", [kept.to_string()])?;
-            return store(conn, kept, Some(edit), next_seq(conn)?);
+            if history::is_empty(conn, kept)? {
+                history::copy(conn, other, kept)?;
+            }
+            return change(conn, by, kept, EditAction::TakenOver.into(), Some(edit), next_seq(conn)?);
         }
     }
     Ok(false)
@@ -210,30 +222,17 @@ pub(super) fn check_photos(conn: &Connection, assets: &[Uuid]) -> Result<(), Err
     })
 }
 
-/// Remembers what `command` replaces and returns the sequence number for its changes.
-fn remember(conn: &Connection, command: Uuid, assets: &[Uuid]) -> rusqlite::Result<i64> {
-    let seq = next_seq(conn)?;
-    let mut statement = conn.prepare(
-        "INSERT INTO replaced_edits (command_id, asset_id, seq, settings) \
-         VALUES (?1, ?2, ?3, (SELECT settings FROM edits WHERE asset_id = ?2))",
-    )?;
-    for asset in assets {
-        statement.execute((command.to_string(), asset.to_string(), seq))?;
-    }
-    Ok(seq)
-}
-
 /// Stores the edit and returns whether it is another one, or one to try again. The photo shows what it did until the
 /// edit is drawn; without one it shows its file at once.
-fn store(conn: &Connection, asset: Uuid, edit: Option<PhotoEdit>, seq: i64) -> rusqlite::Result<bool> {
+fn store(conn: &Connection, asset: Uuid, edit: Option<&PhotoEdit>, seq: i64) -> rusqlite::Result<bool> {
     let id = asset.to_string();
-    let changed = if let Some(edit) = edit.filter(|edit| *edit != PhotoEdit::none()) {
+    let changed = if let Some(edit) = edit {
         conn.execute(
             "INSERT INTO edits (asset_id, settings, state) VALUES (?1, ?2, 'pending') \
              ON CONFLICT (asset_id) DO UPDATE SET settings = excluded.settings, \
                state = iif(rendered_settings IS excluded.settings, 'ready', 'pending') \
              WHERE settings <> excluded.settings OR state = 'failed'",
-            (&id, json(&edit)?),
+            (&id, json(edit)?),
         )? > 0
     } else {
         let was_drawn = rendering(conn, asset)?.is_some();

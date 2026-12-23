@@ -1,7 +1,7 @@
 //! Going back to a snapshot: the library takes the state it had then, in one transaction on the running database.
 //!
 //! The snapshot decides about the library: which assets there are and in which library, their captions, favourites,
-//! corrections, edits, stacks, albums and people, the shared library with its members, and the trash. The present decides
+//! corrections, edits with their history, stacks, albums and people, the shared library with its members, and the trash. The present decides
 //! about everything that lets somebody in or belongs to the running server: accounts, passwords, sessions, devices,
 //! invitations, sign-in providers, settings, import sources, uploads in progress and jobs. So going back never lets
 //! anybody in who was locked out since.
@@ -213,6 +213,7 @@ pub(super) fn go(
     libraries(conn)?;
     assets(conn, now)?;
     let to_draw = edits(conn)?;
+    edit_history(conn)?;
     albums(conn)?;
     imports(conn)?;
     people(conn)?;
@@ -342,7 +343,8 @@ fn forget_replaced(conn: &Connection) -> rusqlite::Result<()> {
          DELETE FROM main.people_edit_places; DELETE FROM main.people_edit_former_people; \
          DELETE FROM main.dismissed_faces WHERE asset_id NOT IN (SELECT id FROM back_since); \
          DELETE FROM main.people_edit_rejections; DELETE FROM main.people_edit_apart; DELETE FROM main.people_edits; \
-         DELETE FROM main.replaced_corrections; DELETE FROM main.replaced_edits; \
+         DELETE FROM main.replaced_corrections; \
+         DELETE FROM main.edit_history WHERE asset_id NOT IN (SELECT id FROM back_since); \
          UPDATE main.assets SET stack_id = NULL WHERE stack_id IS NOT NULL; DELETE FROM main.stacks;",
     )
 }
@@ -443,6 +445,22 @@ fn edits(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
     Ok(changed)
 }
 
+/// The history of the photos the snapshot has. Its numbers go on after those of photos that arrived since: they only
+/// order the edits of one photo.
+fn edit_history(conn: &Connection) -> rusqlite::Result<()> {
+    let columns: Vec<String> = columns(conn, "edit_history")?.into_iter().filter(|column| column != "\"id\"").collect();
+    let columns = columns.join(", ");
+    conn.execute(
+        &format!(
+            "INSERT INTO main.edit_history (id, {columns}) \
+             SELECT id + (SELECT ifnull(max(id), 0) FROM main.edit_history), {columns} FROM snapshot.edit_history \
+             WHERE asset_id IN (SELECT id FROM main.assets)"
+        ),
+        [],
+    )?;
+    Ok(())
+}
+
 /// Keys of the present win: a phone that signed in again since knows its photos by them.
 fn albums(conn: &Connection) -> rusqlite::Result<()> {
     copy(
@@ -502,7 +520,7 @@ fn people(conn: &Connection) -> rusqlite::Result<()> {
     copy(conn, "people_alike", "1")
 }
 
-/// Stacks, duplicates, notices about the trash and how to undo corrections and edits.
+/// Stacks, duplicates, notices about the trash and how to undo corrections.
 fn said_about_photos(conn: &Connection) -> rusqlite::Result<()> {
     let asset = "s.asset_id IN (SELECT id FROM main.assets)";
     copy(conn, "stacks", "s.key_asset_id IN (SELECT id FROM main.assets)")?;
@@ -525,8 +543,7 @@ fn said_about_photos(conn: &Connection) -> rusqlite::Result<()> {
     copy(conn, "trash_notices", "1")?;
     copy(conn, "trash_notice_assets", "s.asset_id IS NULL OR s.asset_id IN (SELECT id FROM main.assets)")?;
     let undoable = format!("{asset} AND s.command_id IN (SELECT id FROM main.commands)");
-    copy(conn, "replaced_corrections", &undoable)?;
-    copy(conn, "replaced_edits", &undoable)
+    copy(conn, "replaced_corrections", &undoable)
 }
 
 /// Lets what is lost come back from where it once came: its records as deleted for good go, and the devices that sent

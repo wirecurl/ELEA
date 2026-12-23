@@ -2811,6 +2811,76 @@
         ]
       }
     },
+    "/api/assets/{id}/edits": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "list_photo_edits",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every edit the photo ever had, by everyone in its library. To go back to one, save it again with `setPhotoEdit`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditHistory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/assets/{id}/preview": {
       "get": {
         "tags": [
@@ -3907,7 +3977,7 @@
             }
           },
           "400": {
-            "description": "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_face_place`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
+            "description": "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -12437,7 +12507,7 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/PhotoEditUndo",
-                "description": "Undo one of the user's edits of photos while its command is kept, for 30 days. A photo edited again since keeps\nthe later edit."
+                "description": "Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then\nleads back to before both."
               },
               {
                 "type": "object",
@@ -12454,7 +12524,7 @@
                 }
               }
             ],
-            "description": "Undo one of the user's edits of photos while its command is kept, for 30 days. A photo edited again since keeps\nthe later edit."
+            "description": "Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then\nleads back to before both."
           }
         ],
         "description": "What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all\nof them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:\na deletion wins over an edit made at the same time."
@@ -13217,6 +13287,115 @@
           }
         }
       },
+      "EditAction": {
+        "type": "string",
+        "description": "What made an entry of a photo's history.",
+        "enum": [
+          "edited",
+          "turned",
+          "copied",
+          "styled",
+          "reset",
+          "undone",
+          "takenOver"
+        ]
+      },
+      "EditAuthor": {
+        "type": "object",
+        "description": "Who changed a photo.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "EditHistory": {
+        "type": "object",
+        "description": "Every edit a photo ever had, the oldest first. The first was made of the photo as its file is.",
+        "required": [
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EditHistoryEntry"
+            }
+          }
+        }
+      },
+      "EditHistoryEntry": {
+        "type": "object",
+        "description": "One change of a photo's edit. What it changed is the difference to the entry before.",
+        "required": [
+          "id",
+          "action",
+          "createdAt",
+          "steps",
+          "undone"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/EditAction"
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditAuthor",
+                "description": "Missing when nobody knows any more."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "edit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PhotoEdit",
+                "description": "What the photo showed from then on; missing when that was its file."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The preset that was applied, if one was."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EditStep"
+            },
+            "description": "What it went through in the editor before, the last of them `edit`. A few in between are left out when there\nwere many. Empty when there was only the one."
+          },
+          "undone": {
+            "type": "boolean",
+            "description": "Whether it was undone since. The undo has an entry of its own unless a later edit stayed."
+          }
+        }
+      },
       "EditRendering": {
         "type": "object",
         "description": "An edited photo in full size, a JPEG with the colour profile of the file it is made from and no other metadata.\n\nIt is fetched like the original of a resource under its id, which is new whenever the picture is. In a sync it is\nalso among the asset's `resources`, in the place of the file it is made from, so that clients that know nothing of\nedits show and save it; the asset's size and thumbhash are those of the edited photo, too.",
@@ -13257,6 +13436,25 @@
           "ready",
           "failed"
         ]
+      },
+      "EditStep": {
+        "type": "object",
+        "description": "A state the photo had in an editor before it was saved.",
+        "required": [
+          "edit"
+        ],
+        "properties": {
+          "edit": {
+            "$ref": "#/components/schemas/PhotoEdit"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The preset the step applied, if it did."
+          }
+        }
       },
       "ErrorBody": {
         "type": "object",
@@ -15688,6 +15886,13 @@
           },
           "edit": {
             "$ref": "#/components/schemas/PhotoEdit"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EditStep"
+            },
+            "description": "What the photo went through in the editor since the edit it had, at most 200 steps, the last of them `edit`."
           }
         },
         "additionalProperties": false
@@ -15751,6 +15956,13 @@
           },
           "mode": {
             "$ref": "#/components/schemas/AdjustmentMode"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The preset they come from, for the history of the photos."
           },
           "strength": {
             "type": "number",

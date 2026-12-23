@@ -17,7 +17,10 @@ pub use adjustments::{
     Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, Grading, Look, MAX_AMOUNT, MAX_CURVE_POINTS,
     MAX_EXPOSURE, MAX_LOOK_NAME, Tone,
 };
-pub use edit::{AssetEdit, CropArea, EditRendering, EditState, MAX_STRAIGHTEN, MIN_CROP, PhotoEdit, PixelArea};
+pub use edit::{
+    AssetEdit, CropArea, EditAction, EditAuthor, EditHistory, EditHistoryEntry, EditRendering, EditState, EditStep,
+    MAX_STRAIGHTEN, MIN_CROP, PhotoEdit, PixelArea,
+};
 
 /// The body of every error response. Clients map `error` to translated text; `message` is for logs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -2363,8 +2366,8 @@ pub enum Command {
     AdjustPhotos(Box<PhotosAdjustment>),
     /// Show photos as their files are again.
     ResetPhotoEdit(AssetSelection),
-    /// Undo one of the user's edits of photos while its command is kept, for 30 days. A photo edited again since keeps
-    /// the later edit.
+    /// Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then
+    /// leads back to before both.
     UndoPhotoEdit(PhotoEditUndo),
 }
 
@@ -2592,6 +2595,9 @@ pub struct PhotoEditChange {
     pub asset_id: Uuid,
     #[serde(with = "edit::StrictEdit")]
     pub edit: PhotoEdit,
+    /// What the photo went through in the editor since the edit it had, at most 200 steps, the last of them `edit`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "edit::strict_steps")]
+    pub steps: Vec<EditStep>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -2612,6 +2618,9 @@ pub struct PhotosAdjustment {
     /// How much of them, 0 to 100 percent.
     pub strength: f64,
     pub mode: AdjustmentMode,
+    /// The preset they come from, for the history of the photos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// What of a photo's own light and colour gives way to new ones.

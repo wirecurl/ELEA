@@ -36,8 +36,10 @@ const SUMMARY: &str = "export.json";
 const TEMP_PREFIX: &str = ".preparing-";
 /// The bytes a file takes in the list of checksums beside its path: the SHA-256, two spaces and the end of the line.
 const CHECKSUM_LINE: usize = 64 + 2 + 1;
-/// What the server writes down for a photo takes less than this.
+/// What the server writes down for a photo takes less than this, without its history.
 const NOTES_PER_ASSET: u64 = 4096;
+/// A state in the history of a photo takes less than this.
+const NOTES_PER_STATE: u64 = 2048;
 
 /// The exports being prepared, and those that could not be.
 #[derive(Debug, Clone, Default)]
@@ -218,17 +220,18 @@ fn stored(root: &Path) -> Result<Vec<(PathBuf, Ready)>, Error> {
 /// Starts preparing an export of `library` for `user`, who must be a member, in parts of about `part_bytes`. It takes
 /// the place of an earlier one of that library once it is ready.
 pub async fn prepare(state: &AppState, user: Uuid, library: Uuid, part_bytes: u64) -> Result<Export, Error> {
-    let photos = state
+    let (photos, states) = state
         .store()
         .read(move |conn| {
             if !db::libraries::is_member(conn, library, user)? {
                 return Err(Error::not_found("library_not_found"));
             }
             // A `usize` always fits in a `u64` on the platforms the server builds for.
-            Ok(super::assets(conn, library)?.len() as u64)
+            Ok((super::assets(conn, library)?.len() as u64, db::edits::history::states_in(conn, library)?))
         })
         .await?;
-    if !state.space().fits_derived(photos.saturating_mul(NOTES_PER_ASSET)).await {
+    let notes = photos.saturating_mul(NOTES_PER_ASSET).saturating_add(states.saturating_mul(NOTES_PER_STATE));
+    if !state.space().fits_derived(notes).await {
         return Err(Error::InsufficientStorage);
     }
     let export = Preparing { id: Uuid::now_v7(), started_at: OffsetDateTime::now_utc(), photos, error: None };

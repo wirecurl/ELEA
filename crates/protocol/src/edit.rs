@@ -1,6 +1,7 @@
 //! Edits of photos: what their numbers mean, so that every client draws the same picture as the server.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -112,6 +113,72 @@ pub struct EditRendering {
     pub size: u64,
 }
 
+/// A state the photo had in an editor before it was saved.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EditStep {
+    pub edit: PhotoEdit,
+    /// The preset the step applied, if it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// Every edit a photo ever had, the oldest first. The first was made of the photo as its file is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EditHistory {
+    pub entries: Vec<EditHistoryEntry>,
+}
+
+/// One change of a photo's edit. What it changed is the difference to the entry before.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EditHistoryEntry {
+    pub id: i64,
+    pub action: EditAction,
+    /// The preset that was applied, if one was.
+    pub name: Option<String>,
+    /// Missing when nobody knows any more.
+    pub author: Option<EditAuthor>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// What the photo showed from then on; missing when that was its file.
+    pub edit: Option<PhotoEdit>,
+    /// What it went through in the editor before, the last of them `edit`. A few in between are left out when there
+    /// were many. Empty when there was only the one.
+    pub steps: Vec<EditStep>,
+    /// Whether it was undone since. The undo has an entry of its own unless a later edit stayed.
+    pub undone: bool,
+}
+
+/// What made an entry of a photo's history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum EditAction {
+    /// It was saved in an editor.
+    Edited,
+    /// It was turned without one.
+    Turned,
+    /// It got the light and colour of another photo.
+    Copied,
+    /// It got a preset or a look, maybe among others.
+    Styled,
+    /// It was set back to its file.
+    Reset,
+    /// The edit before was undone.
+    Undone,
+    /// The edit came from a duplicate that was merged into the photo.
+    TakenOver,
+}
+
+/// Who changed a photo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EditAuthor {
+    pub id: Uuid,
+    pub name: String,
+}
+
 /// Refuses fields it does not know, which responses may have.
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "PhotoEdit", rename_all = "camelCase", deny_unknown_fields)]
@@ -123,6 +190,19 @@ pub(crate) struct StrictEdit {
     crop: CropArea,
     #[serde(default, skip_serializing_if = "Adjustments::is_neutral", deserialize_with = "strict::adjustments")]
     adjustments: Adjustments,
+}
+
+/// Steps that refuse fields they do not know, too.
+pub(crate) fn strict_steps<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<EditStep>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct StrictStep {
+        #[serde(with = "StrictEdit")]
+        edit: PhotoEdit,
+        name: Option<String>,
+    }
+    let steps = Vec::<StrictStep>::deserialize(deserializer)?;
+    Ok(steps.into_iter().map(|StrictStep { edit, name }| EditStep { edit, name }).collect())
 }
 
 #[derive(Serialize, Deserialize)]

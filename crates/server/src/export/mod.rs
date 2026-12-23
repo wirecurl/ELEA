@@ -14,7 +14,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use elea_protocol::{Camera, Coordinates, PhotoEdit, ResourceRole};
+use elea_protocol::{Camera, Coordinates, EditHistoryEntry, PhotoEdit, ResourceRole};
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::Offset;
@@ -214,6 +214,7 @@ struct Asset {
     location: Option<Coordinates>,
     /// The files are the originals; this is how the library shows them.
     edit: Option<PhotoEdit>,
+    history: Vec<EditHistoryEntry>,
     /// Whether a user corrected the capture time, or the location, which may mean that there is none.
     capture_corrected: bool,
     location_corrected: bool,
@@ -286,6 +287,7 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, assets: &[U
     let mut found = Vec::with_capacity(rows.len());
     for (mut asset, primary) in rows {
         asset.edit = db::edits::settings(conn, asset.id)?;
+        asset.history = db::edits::history::of_asset(conn, asset.id)?.entries;
         if let Some(owner) = album_owner {
             asset.albums = albums
                 .query_map((asset.id.to_string(), owner.to_string()), |row| row.get(0))?
@@ -333,6 +335,7 @@ fn asset(row: &Row<'_>) -> rusqlite::Result<Asset> {
         camera,
         location: db::assets::location_of(row, 13, in_file)?,
         edit: None,
+        history: Vec::new(),
         capture_corrected: row.get(17)?,
         location_corrected: row.get(16)?,
         albums: Vec::new(),
@@ -750,6 +753,8 @@ struct Sidecar<'a> {
     camera: Option<&'a Camera>,
     #[serde(skip_serializing_if = "Option::is_none")]
     edit: Option<&'a PhotoEdit>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    edit_history: &'a [EditHistoryEntry],
     /// Whether a user corrected what the file says about the time and the place.
     capture_corrected: bool,
     location_corrected: bool,
@@ -808,6 +813,7 @@ fn sidecar(asset: &Asset, files: &[String]) -> io::Result<String> {
         location: asset.location.as_ref(),
         camera: asset.camera.as_ref(),
         edit: asset.edit.as_ref(),
+        edit_history: &asset.history,
         capture_corrected: asset.capture_corrected,
         location_corrected: asset.location_corrected,
         people: &asset.people,

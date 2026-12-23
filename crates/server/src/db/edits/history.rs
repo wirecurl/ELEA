@@ -1,0 +1,183 @@
+//! What a photo's edits were, for good. Going back to an earlier one is a new edit; only an undo marks one, and even
+//! that stays.
+
+use elea_protocol::{EditAction, EditAuthor, EditHistory, EditHistoryEntry, EditStep, PhotoEdit};
+use rusqlite::types::Type;
+use rusqlite::{Connection, OptionalExtension};
+use uuid::Uuid;
+
+use super::{json, optional_edit, steps};
+use crate::db::{assets::optional_uuid, time, unsigned, uuid};
+
+/// The most steps kept of a photo. Beyond that earlier edits lose some of theirs, never what was saved.
+const MAX_STEPS: i64 = 1000;
+
+/// Who edits photos, when, and by which command.
+#[derive(Debug, Clone, Copy)]
+pub struct Author {
+    pub user: Uuid,
+    pub command: Uuid,
+    pub now: i64,
+}
+
+/// What an entry says besides the settings.
+#[derive(Debug, Clone, Copy)]
+pub struct Change<'a> {
+    pub action: EditAction,
+    pub name: Option<&'a str>,
+    /// The last one is what is saved; a single one says nothing more.
+    pub steps: &'a [EditStep],
+}
+
+impl From<EditAction> for Change<'_> {
+    fn from(action: EditAction) -> Self {
+        Self { action, name: None, steps: &[] }
+    }
+}
+
+/// Adds that the photo shows `edit` from now on.
+pub(super) fn append(
+    conn: &Connection,
+    by: &Author,
+    asset: Uuid,
+    change: Change<'_>,
+    edit: Option<&PhotoEdit>,
+) -> rusqlite::Result<()> {
+    let steps = (change.steps.len() > 1).then(|| steps::pack(change.steps)).transpose().map_err(to_sql)?;
+    conn.execute(
+        "INSERT INTO edit_history (asset_id, command_id, user_id, created_at, action, name, settings, steps) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        (
+            asset.to_string(),
+            by.command.to_string(),
+            by.user.to_string(),
+            by.now,
+            serde_json::to_value(change.action).map_err(to_sql)?.as_str(),
+            change.name.or(change.steps.last().and_then(|step| step.name.as_deref()).filter(|_| steps.is_none())),
+            edit.map(json).transpose()?,
+            &steps,
+        ),
+    )?;
+    if steps.is_some() { thin(conn, asset) } else { Ok(()) }
+}
+
+/// Takes every other step out of the earlier edit with the most of them, until there are few enough.
+fn thin(conn: &Connection, asset: Uuid) -> rusqlite::Result<()> {
+    loop {
+        let count: i64 = conn.query_row(
+            "SELECT ifnull(sum(json_array_length(steps)), 0) FROM edit_history WHERE asset_id = ?1",
+            [asset.to_string()],
+            |row| row.get(0),
+        )?;
+        if count <= MAX_STEPS {
+            return Ok(());
+        }
+        let (entry, packed): (i64, String) = conn.query_row(
+            "SELECT id, steps FROM edit_history WHERE asset_id = ?1 AND steps IS NOT NULL \
+             ORDER BY id = (SELECT max(id) FROM edit_history WHERE asset_id = ?1), json_array_length(steps) DESC, id LIMIT 1",
+            [asset.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let mut kept = steps::unpack(&packed).map_err(|error| from_sql(1, error))?;
+        steps::thin(&mut kept);
+        let packed = (kept.len() > 1).then(|| steps::pack(&kept)).transpose().map_err(to_sql)?;
+        conn.execute("UPDATE edit_history SET steps = ?1 WHERE id = ?2", (packed, entry))?;
+    }
+}
+
+/// Marks what `user` did to photos with `command` as undone and returns the photos with what they show without it: the
+/// last edit that is left, be it from before or since. None when there is nothing left to undo.
+pub(super) fn undo(conn: &Connection, user: Uuid, command: Uuid) -> rusqlite::Result<Vec<(Uuid, Option<PhotoEdit>)>> {
+    let assets: Vec<Uuid> = conn
+        .prepare(
+            "UPDATE edit_history SET undone = 1 \
+             WHERE command_id = ?1 AND user_id = ?2 AND NOT undone AND action <> 'undone' RETURNING asset_id",
+        )?
+        .query_map((command.to_string(), user.to_string()), |row| uuid(row, 0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut left = conn.prepare(
+        "SELECT settings FROM edit_history \
+         WHERE asset_id = ?1 AND NOT undone AND action <> 'undone' ORDER BY id DESC LIMIT 1",
+    )?;
+    assets
+        .into_iter()
+        .map(|asset| {
+            let edit = left.query_row([asset.to_string()], |row| optional_edit(row, 0)).optional()?;
+            Ok((asset, edit.flatten()))
+        })
+        .collect()
+}
+
+/// Whether `user` edited photos with `command` without changing any, as all of them were like that already.
+pub(super) fn changed_nothing(conn: &Connection, user: Uuid, command: Uuid) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM commands WHERE id = ?1 AND user_id = ?2 \
+             AND kind IN ('setPhotoEdit', 'adjustPhotos', 'turnPhotos', 'resetPhotoEdit')) \
+           AND NOT EXISTS (SELECT 1 FROM edit_history WHERE command_id = ?1)",
+        (command.to_string(), user.to_string()),
+        |row| row.get(0),
+    )
+}
+
+pub(super) fn is_empty(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT NOT EXISTS (SELECT 1 FROM edit_history WHERE asset_id = ?1)", [asset.to_string()], |row| {
+        row.get(0)
+    })
+}
+
+/// Gives `copy` the history of `asset`, without the commands: an undo is of the photo it was made for.
+pub(super) fn copy(conn: &Connection, asset: Uuid, copy: Uuid) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO edit_history (asset_id, user_id, created_at, action, name, settings, steps, undone) \
+         SELECT ?2, user_id, created_at, action, name, settings, steps, undone FROM edit_history WHERE asset_id = ?1 \
+         ORDER BY id",
+        (asset.to_string(), copy.to_string()),
+    )?;
+    Ok(())
+}
+
+/// How many states the histories of the photos in `library` hold, steps included.
+pub fn states_in(conn: &Connection, library: Uuid) -> rusqlite::Result<u64> {
+    conn.query_row(
+        "SELECT count(*) + ifnull(sum(json_array_length(h.steps)), 0) FROM edit_history h \
+         JOIN assets a ON a.id = h.asset_id WHERE a.library_id = ?1",
+        [library.to_string()],
+        |row| unsigned(0, row.get(0)?),
+    )
+}
+
+pub fn of_asset(conn: &Connection, asset: Uuid) -> rusqlite::Result<EditHistory> {
+    let mut statement = conn.prepare(
+        "SELECT h.id, h.action, h.name, u.id, u.name, h.created_at, h.settings, h.steps, h.undone \
+         FROM edit_history h LEFT JOIN users u ON u.id = h.user_id WHERE h.asset_id = ?1 ORDER BY h.id",
+    )?;
+    let entries = statement.query_map([asset.to_string()], |row| {
+        let author = match optional_uuid(row, 3)? {
+            Some(id) => Some(EditAuthor { id, name: row.get(4)? }),
+            None => None,
+        };
+        let steps = match row.get::<_, Option<String>>(7)? {
+            Some(steps) => steps::unpack(&steps).map_err(|error| from_sql(7, error))?,
+            None => Vec::new(),
+        };
+        Ok(EditHistoryEntry {
+            id: row.get(0)?,
+            action: serde_json::from_value(row.get::<_, String>(1)?.into()).map_err(|error| from_sql(1, error))?,
+            name: row.get(2)?,
+            author,
+            created_at: time(row, 5)?,
+            edit: optional_edit(row, 6)?,
+            steps,
+            undone: row.get(8)?,
+        })
+    })?;
+    Ok(EditHistory { entries: entries.collect::<rusqlite::Result<_>>()? })
+}
+
+fn to_sql(error: serde_json::Error) -> rusqlite::Error {
+    rusqlite::Error::ToSqlConversionFailure(error.into())
+}
+
+fn from_sql(index: usize, error: serde_json::Error) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(index, Type::Text, error.into())
+}

@@ -16,6 +16,7 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use super::edits::history::Author;
 use super::uuid;
 use crate::duplicates::{
     Candidate, Moment, Quality, Said, Shot, agreed_caption, agreed_capture, caption_choices, capture_choices, colours,
@@ -632,9 +633,10 @@ pub fn dismiss(conn: &Connection, user: Uuid, id: Uuid, now: i64) -> Result<(), 
     }
 }
 
-/// `user` merges an open group they are shown, as [`elea_protocol::Command::MergeDuplicates`] describes. Returns the
+/// The user merges an open group they are shown, as [`elea_protocol::Command::MergeDuplicates`] describes. Returns the
 /// kept asset when it took over an edit, which is to be drawn.
-pub fn merge(conn: &Connection, user: Uuid, merge: &DuplicateMerge, now: i64) -> Result<Option<Uuid>, Error> {
+pub fn merge(conn: &Connection, by: &Author, merge: &DuplicateMerge) -> Result<Option<Uuid>, Error> {
+    let &Author { user, now, .. } = by;
     let not_found = || Error::not_found("duplicate_group_not_found");
     let kind = conn
         .query_row(
@@ -713,7 +715,7 @@ pub fn merge(conn: &Connection, user: Uuid, merge: &DuplicateMerge, now: i64) ->
     for album in albums_to_join(conn, kept, &others)? {
         super::albums::add(conn, album, &[kept], now)?;
     }
-    let edited = super::edits::take_over(conn, kept, &others)?;
+    let edited = super::edits::take_over(conn, by, kept, &others)?;
     super::faces::take_over(conn, kept, &others, now)?;
     super::trash::trash(conn, user, &others, now)?;
     resolve(conn, user, merge.group_id, "merged", now)?;

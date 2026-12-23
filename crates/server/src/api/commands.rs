@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use crate::auth::Auth;
 use crate::db::corrections::{Field, Moment};
+use crate::db::edits::history::Author;
 use crate::db::people::Frame;
 use crate::error::Error;
 use crate::extract::Json;
@@ -31,6 +32,10 @@ const MAX_ASSETS: usize = 1000;
 const MAX_MERGED: usize = 100;
 /// The longest caption, in characters.
 const MAX_CAPTION: usize = 2000;
+/// The most steps in an editor one command brings.
+const MAX_STEPS: usize = 200;
+/// The largest command: the steps of an edit are what may be long.
+pub(super) const BODY_LIMIT: usize = 1024 * 1024;
 /// The shortest side of a frame around a face, as a part of the picture's.
 const MIN_FACE_SIDE: f64 = 0.005;
 /// How far a frame may reach out of the picture, as adding up fractions does.
@@ -47,7 +52,7 @@ const MAX_OFFSET: i32 = 14 * 60 * 60;
     request_body = CommandRequest,
     responses(
         (status = OK, description = "The command is applied, by this request or an earlier one with the same id", body = CommandResult),
-        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_face_place`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed", body = ErrorBody),
+        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
         (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed", body = ErrorBody),
@@ -222,7 +227,17 @@ fn normalize(command: Command) -> Result<Command, Error> {
                 return Err(Error::bad_request("invalid_edit", "a setting is out of range"));
             }
             change.asset_ids = asset_ids_of(change.asset_ids)?;
+            change.name = preset_name_of(change.name.as_deref())?;
             Command::AdjustPhotos(change)
+        }
+        Command::SetPhotoEdit(mut change) => {
+            if change.steps.len() > MAX_STEPS || change.steps.last().is_some_and(|step| step.edit != change.edit) {
+                return Err(Error::invalid_request("steps holds at most 200 steps, the last of them the edit"));
+            }
+            for step in &mut change.steps {
+                step.name = preset_name_of(step.name.as_deref())?;
+            }
+            Command::SetPhotoEdit(change)
         }
         Command::ResetPhotoEdit(AssetSelection { asset_ids }) => {
             Command::ResetPhotoEdit(AssetSelection { asset_ids: asset_ids_of(asset_ids)? })
@@ -269,13 +284,16 @@ fn normalize(command: Command) -> Result<Command, Error> {
         | Command::DismissFace(_)
         | Command::UndoPeopleEdit(_)
         | Command::UndoCorrection(_)
-        | Command::SetPhotoEdit(_)
         | Command::UndoPhotoEdit(_)) => unchecked,
     })
 }
 
 fn person_name_of(name: Option<&str>) -> Result<Option<String>, Error> {
     name.map(|name| validate::display_name(name, "invalid_person_name")).transpose()
+}
+
+fn preset_name_of(name: Option<&str>) -> Result<Option<String>, Error> {
+    name.map(|name| validate::display_name(name, "invalid_preset_name")).transpose()
 }
 
 fn faces_of(faces: FaceSelection) -> Result<FaceSelection, Error> {
@@ -350,6 +368,7 @@ fn caption_of(caption: Option<&str>) -> Result<Option<String>, Error> {
 /// Applies a normalized command for `user`, sent under `id`; returns whether it queued jobs.
 #[expect(clippy::too_many_lines, reason = "one arm per command")]
 fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i64) -> Result<bool, Error> {
+    let by = Author { user, command: id, now };
     match command {
         Command::SetFavourite(FavouriteChange { asset_ids, favourite }) => {
             db::assets::check_editable(tx, user, asset_ids)?;
@@ -418,7 +437,7 @@ fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i
             db::albums::remove(tx, user, *album_id, asset_ids, now)?;
         }
         Command::MergeDuplicates(merge) => {
-            let edited = db::duplicates::merge(tx, user, merge, now)?;
+            let edited = db::duplicates::merge(tx, &by, merge)?;
             draw_edits(tx, edited)?;
             // A location the kept asset took over gives it a place.
             return find_places(tx);
@@ -491,25 +510,25 @@ fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i
             }
         }
         Command::SetPhotoEdit(change) => {
-            let PhotoEditChange { asset_id, edit } = change.as_ref();
+            let PhotoEditChange { asset_id, edit, steps } = change.as_ref();
             db::assets::check_editable(tx, user, &[*asset_id])?;
-            let changed = db::edits::set(tx, id, *asset_id, edit.clone())?;
+            let changed = db::edits::set(tx, &by, *asset_id, edit.clone(), steps)?;
             return draw_edits(tx, changed.then_some(*asset_id));
         }
         Command::AdjustPhotos(change) => {
             db::assets::check_editable(tx, user, &change.asset_ids)?;
-            return draw_edits(tx, db::edits::adjust(tx, id, change)?);
+            return draw_edits(tx, db::edits::adjust(tx, &by, change)?);
         }
         Command::TurnPhotos(PhotoTurn { asset_ids, quarter_turns }) => {
             db::assets::check_editable(tx, user, asset_ids)?;
-            return draw_edits(tx, db::edits::turn(tx, id, asset_ids, *quarter_turns)?);
+            return draw_edits(tx, db::edits::turn(tx, &by, asset_ids, *quarter_turns)?);
         }
         Command::ResetPhotoEdit(AssetSelection { asset_ids }) => {
             db::assets::check_editable(tx, user, asset_ids)?;
-            return draw_edits(tx, db::edits::reset(tx, id, asset_ids)?);
+            return draw_edits(tx, db::edits::reset(tx, &by, asset_ids)?);
         }
         Command::UndoPhotoEdit(PhotoEditUndo { command_id }) => {
-            return draw_edits(tx, db::edits::undo(tx, user, *command_id)?);
+            return draw_edits(tx, db::edits::undo(tx, &by, *command_id)?);
         }
     }
     Ok(false)

@@ -543,6 +543,57 @@ async fn edits_are_as_they_were_and_drawn_anew() {
 }
 
 #[tokio::test]
+async fn the_history_of_a_photo_is_that_of_the_snapshot_and_a_newer_photo_keeps_its_own() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let picture = async |shade: u32| {
+        let file = fixtures::picture(dir.path(), &format!("{shade}.jpg"), shade);
+        let asset = app.upload(&anna, "photo", &file).await;
+        run_now(app.state(), Job::Derive(Derive { asset })).await.expect("derived");
+        asset
+    };
+    let turn = async |asset: Uuid| {
+        let id = Uuid::now_v7();
+        let body = json!({ "type": "turnPhotos", "assetIds": [asset], "quarterTurns": 1 });
+        assert_eq!(command_with(&app, &anna, id, &body).await.status, StatusCode::OK);
+        id
+    };
+    let history = async |asset: Uuid| {
+        let uri = format!("/api/assets/{asset}/edits");
+        let mut history = app.send(request(Method::GET, &uri).session(&anna).empty()).await.json();
+        // The numbers of entries only order them.
+        for entry in history["entries"].as_array_mut().expect("entries") {
+            entry["id"].take();
+        }
+        history
+    };
+    let (kept, gone) = (picture(0).await, picture(60).await);
+    turn(kept).await;
+    let undoable = turn(kept).await;
+    turn(gone).await;
+    let then = [history(kept).await, history(gone).await];
+    let before = snapshot(&app).await;
+    turn(kept).await;
+    let newer = picture(120).await;
+    for _ in 0..4 {
+        turn(newer).await;
+    }
+    let of_newer = history(newer).await;
+    for kind in ["trash", "deletePermanently"] {
+        run(&app, &anna, json!({ "type": kind, "assetIds": [gone] })).await;
+    }
+
+    go_back(&app, &anna, &before).await;
+
+    assert_eq!([history(kept).await, history(gone).await], then);
+    assert_eq!(history(newer).await, of_newer);
+    run(&app, &anna, json!({ "type": "undoPhotoEdit", "commandId": undoable })).await;
+    let entries = history(kept).await["entries"].as_array().map(Vec::len);
+    assert_eq!(entries, then[0]["entries"].as_array().map(|entries| entries.len() + 1), "undone, which is one more");
+}
+
+#[tokio::test]
 async fn an_album_link_does_not_show_again_what_was_cut_off_since() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", true).await;
@@ -1022,6 +1073,7 @@ async fn every_table_is_decided_about() {
         "duplicate_checks",
         "duplicate_groups",
         "duplicate_members",
+        "edit_history",
         "edits",
         "embeddings",
         "face_former_people",
@@ -1038,7 +1090,6 @@ async fn every_table_is_decided_about() {
         "people_alike",
         "people_apart",
         "replaced_corrections",
-        "replaced_edits",
         "resources",
         "stacks",
         "trash_notice_assets",

@@ -316,7 +316,7 @@ async fn numbers_that_make_no_sense_are_refused() {
         assert_eq!(error(&response), (StatusCode::BAD_REQUEST, "invalid_edit".to_owned()));
     }
     assert_eq!(app.query_i64("SELECT count(*) FROM edits", []).await, 0);
-    assert_eq!(app.query_i64("SELECT count(*) FROM replaced_edits", []).await, 0);
+    assert_eq!(app.query_i64("SELECT count(*) FROM edit_history", []).await, 0);
 }
 
 #[tokio::test]
@@ -664,6 +664,226 @@ async fn moves_keep_the_edit_and_copies_get_it_drawn_from_their_own_file() {
     assert_eq!(thumbnail(&app, &ben, copy).await, ((240, 320), TURNED));
     applied(&app, &ben, &json!({ "type": "resetPhotoEdit", "assetIds": [copy] })).await;
     assert_eq!(shown(&app, &anna, asset).await["edit"]["state"], "ready", "the two are edited apart");
+}
+
+/// The entries of a photo's history as action, author, turn of its quarters and whether it was undone.
+async fn history(app: &TestApp, session: &Session, asset: Uuid) -> Vec<Value> {
+    let response = get(app, session, &format!("/api/assets/{asset}/edits")).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    response.json()["entries"].as_array().expect("entries").clone()
+}
+
+fn brief(entries: &[Value]) -> Vec<Value> {
+    let brief = |entry: &Value| {
+        json!([entry["action"], entry["author"]["name"], entry["edit"]["quarterTurns"], entry["undone"]])
+    };
+    entries.iter().map(brief).collect()
+}
+
+#[tokio::test]
+async fn everything_done_to_a_photo_stays_in_its_history() {
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    let carla = app.sign_up("carla", false).await;
+    shared_with(&app, &anna, &[&ben]).await;
+    let asset = photo(&app, &anna, 0).await;
+    assert_eq!(history(&app, &anna, asset).await, [] as [Value; 0]);
+    applied(&app, &anna, &set(asset, &turned(1))).await;
+    applied(&app, &anna, &set(asset, &turned(1))).await;
+    move_to(&app, &anna, &[asset], "shared").await;
+    applied(&app, &ben, &json!({ "type": "turnPhotos", "assetIds": [asset], "quarterTurns": 1 })).await;
+    let mut warm = adjust(&[asset], &json!({ "temperature": 20.0 }), "style");
+    warm["name"] = json!("  Warm ");
+    let styled = applied(&app, &anna, &warm).await;
+    applied(&app, &ben, &adjust(&[asset], &json!({ "tint": 5.0 }), "replace")).await;
+    applied(&app, &ben, &json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
+    // Going back is a new edit.
+    let back = applied(&app, &anna, &set(asset, &turned(1))).await;
+    undo(&app, &anna, back).await;
+    app.sql("DELETE FROM commands", []).await;
+    assert_eq!(undo(&app, &anna, styled).await.status, StatusCode::OK, "however long ago");
+
+    let entries = history(&app, &ben, asset).await;
+
+    assert_eq!(
+        brief(&entries),
+        [
+            json!(["edited", "anna", 1, false]),
+            json!(["turned", "ben", 2, false]),
+            json!(["styled", "anna", 2, true]),
+            json!(["copied", "ben", 2, false]),
+            json!(["reset", "ben", null, false]),
+            json!(["edited", "anna", 1, true]),
+            json!(["undone", "anna", null, false]),
+        ],
+        "the same edit again is none, and the later edits of others stay"
+    );
+    assert_eq!((&entries[2]["name"], &entries[3]["name"]), (&json!("Warm"), &Value::Null));
+    assert_eq!(entries[2]["edit"]["adjustments"], json!({ "temperature": 20.0 }));
+    assert_eq!(entries[0]["steps"], json!([]));
+    assert!(entries[0]["createdAt"].as_str().is_some_and(|at| at.ends_with('Z')));
+    for (session, uri) in
+        [(&carla, format!("/api/assets/{asset}/edits")), (&anna, format!("/api/assets/{}/edits", Uuid::now_v7()))]
+    {
+        let response = get(&app, session, &uri).await;
+        assert_eq!(error(&response), (StatusCode::NOT_FOUND, "asset_not_found".to_owned()));
+    }
+    let nobody = app.send(request(Method::GET, &format!("/api/assets/{asset}/edits")).empty()).await;
+    assert_eq!(nobody.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn undoing_edits_one_after_the_other_leads_back_to_the_photo_as_taken() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    let mut edits = Vec::new();
+    for quarters in 1..=3 {
+        edits.push(applied(&app, &anna, &set(asset, &turned(quarters))).await);
+    }
+    let settings = async || shown(&app, &anna, asset).await["edit"]["settings"]["quarterTurns"].clone();
+    for (edit, before) in edits.iter().zip([json!(3), json!(3), json!(null)]) {
+        assert_eq!(undo(&app, &anna, *edit).await.status, StatusCode::OK);
+        assert_eq!(settings().await, before);
+        let again = undo(&app, &anna, *edit).await;
+        assert_eq!(error(&again), (StatusCode::NOT_FOUND, "photo_edit_not_found".to_owned()));
+    }
+    let same = applied(&app, &anna, &json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
+    assert_eq!(undo(&app, &anna, same).await.status, StatusCode::OK, "it changed nothing, and neither does its undo");
+    assert_eq!(history(&app, &anna, asset).await.len(), 4);
+}
+
+fn stepped(asset: Uuid, count: u32, first: f64) -> Value {
+    let steps: Vec<Value> = (0..count)
+        .map(|step| {
+            let mut edit = turned(0);
+            edit["adjustments"] = json!({ "contrast": first + f64::from(step) * 0.25 });
+            json!({ "edit": edit })
+        })
+        .collect();
+    let mut change = set(asset, &steps[steps.len() - 1]["edit"]);
+    change["steps"] = json!(steps);
+    change
+}
+
+#[tokio::test]
+async fn the_steps_in_the_editor_are_kept_with_the_edit() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    let mut change = stepped(asset, 3, 10.0);
+    change["steps"][1]["name"] = json!("Warm");
+    applied(&app, &anna, &change).await;
+    let mut single = stepped(asset, 1, 50.0);
+    single["steps"][0]["name"] = json!("Cold");
+    applied(&app, &anna, &single).await;
+
+    let entries = history(&app, &anna, asset).await;
+    let steps = entries[0]["steps"].as_array().expect("steps");
+    let contrast = |step: &Value| step["edit"]["adjustments"]["contrast"].clone();
+    assert_eq!(steps.iter().map(contrast).collect::<Vec<_>>(), [json!(10.0), json!(10.25), json!(10.5)]);
+    assert_eq!((&steps[1]["name"], steps[0].get("name")), (&json!("Warm"), None));
+    assert_eq!(
+        (&entries[1]["steps"], &entries[1]["name"]),
+        (&json!([]), &json!("Cold")),
+        "one step is the edit itself"
+    );
+
+    let refused = async |change: &Value| error(&command(&app, &anna, change).await);
+    let bad = |code: &str| (StatusCode::BAD_REQUEST, code.to_owned());
+    let mut other = stepped(asset, 2, 0.0);
+    other["edit"]["quarterTurns"] = json!(1);
+    assert_eq!(refused(&other).await, bad("invalid_request"), "the last step is what is saved");
+    assert_eq!(refused(&stepped(asset, 201, 0.0)).await, bad("invalid_request"));
+    let mut wrong = stepped(asset, 2, 0.0);
+    wrong["steps"][0]["edit"]["adjustments"]["contrast"] = json!(101);
+    assert_eq!(refused(&wrong).await, bad("invalid_edit"));
+    wrong["steps"][0]["edit"]["adjustments"] = json!({ "look": { "name": "none", "strength": 1 } });
+    assert_eq!(refused(&wrong).await, bad("unknown_look"));
+    wrong["steps"][0]["edit"]["adjustments"] = json!({ "clarity": 1 });
+    assert_eq!(refused(&wrong).await, bad("invalid_request"));
+    let mut named = stepped(asset, 2, 0.0);
+    named["steps"][0]["name"] = json!(" ");
+    assert_eq!(refused(&named).await, bad("invalid_preset_name"));
+    assert_eq!(history(&app, &anna, asset).await.len(), 2);
+}
+
+#[tokio::test]
+async fn too_many_steps_are_thinned_in_earlier_edits_and_nothing_saved_is_lost() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    for save in 0..7 {
+        applied(&app, &anna, &stepped(asset, 200, if save % 2 == 0 { 0.0 } else { -50.0 })).await;
+    }
+
+    let entries = history(&app, &anna, asset).await;
+
+    let counts: Vec<usize> = entries.iter().map(|entry| entry["steps"].as_array().map_or(0, Vec::len)).collect();
+    assert_eq!(counts, [100, 100, 100, 100, 200, 200, 200]);
+    for (index, entry) in entries.iter().enumerate() {
+        let contrast = if index % 2 == 0 { 49.75 } else { -0.25 };
+        assert_eq!(entry["edit"]["adjustments"]["contrast"], json!(contrast));
+        if let Some(last) = entry["steps"].as_array().and_then(|steps| steps.last()) {
+            assert_eq!(last["edit"], entry["edit"]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_history_goes_with_copies_and_merges_and_ends_with_the_photo() {
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    shared_with(&app, &anna, &[&ben]).await;
+    let asset = photo(&app, &anna, 0).await;
+    let first = applied(&app, &anna, &set(asset, &turned(1))).await;
+    applied(&app, &anna, &stepped(asset, 3, 1.0)).await;
+    move_to(&app, &anna, &[asset], "shared").await;
+    let whole = history(&app, &ben, asset).await;
+    leave(&app, &ben, "everything").await;
+    let copies = get(&app, &ben, "/api/sync").await.json()["assets"].clone();
+    let copy = copies[0]["id"].as_str().and_then(|id| id.parse::<Uuid>().ok()).expect("a copy");
+    let told = |entries: &[Value]| -> Vec<Value> {
+        let without_id = |entry: &Value| {
+            let mut entry = entry.clone();
+            entry["id"] = Value::Null;
+            entry
+        };
+        entries.iter().map(without_id).collect()
+    };
+    assert_eq!(told(&history(&app, &ben, copy).await), told(&whole));
+    undo(&app, &anna, first).await;
+    assert_eq!(told(&history(&app, &ben, copy).await), told(&whole), "an undo is of the photo it was made for");
+
+    let (kept, other) = (photo(&app, &anna, 1).await, photo(&app, &anna, 2).await);
+    applied(&app, &anna, &set(other, &turned(3))).await;
+    let merge = async |kept: Uuid, other: Uuid| {
+        let group = group(&app, "similar", &[kept, other]).await;
+        let merge =
+            json!({ "type": "mergeDuplicates", "groupId": group, "assetIds": [kept, other], "keepAssetId": kept });
+        applied(&app, &anna, &merge).await;
+    };
+    merge(kept, other).await;
+    let took = [json!(["edited", "anna", 3, false]), json!(["takenOver", "anna", 3, false])];
+    assert_eq!(brief(&history(&app, &anna, kept).await), took);
+    let (own, other) = (photo(&app, &anna, 3).await, photo(&app, &anna, 4).await);
+    applied(&app, &anna, &set(own, &turned(1))).await;
+    applied(&app, &anna, &json!({ "type": "resetPhotoEdit", "assetIds": [own] })).await;
+    applied(&app, &anna, &set(other, &turned(2))).await;
+    merge(own, other).await;
+    assert_eq!(
+        brief(&history(&app, &anna, own).await),
+        [
+            json!(["edited", "anna", 1, false]),
+            json!(["reset", "anna", null, false]),
+            json!(["takenOver", "anna", 2, false])
+        ]
+    );
+
+    applied(&app, &anna, &json!({ "type": "trash", "assetIds": [kept] })).await;
+    applied(&app, &anna, &json!({ "type": "deletePermanently", "assetIds": [kept] })).await;
+    let left = app.query_i64("SELECT count(*) FROM edit_history WHERE asset_id = ?1", [kept.to_string()]).await;
+    assert_eq!(left, 0);
 }
 
 fn adjust(assets: &[Uuid], adjustments: &Value, mode: &str) -> Value {

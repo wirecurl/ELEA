@@ -52,6 +52,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0026_backups"),
     migration!("0027_edits"),
     migration!("0028_drawn_faces"),
+    migration!("0029_edit_history"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
@@ -403,6 +404,83 @@ mod tests {
             })
             .expect("text");
         assert_eq!(seqs, "edited8,plain1");
+    }
+
+    #[test]
+    fn what_is_known_of_earlier_edits_becomes_their_history_and_can_be_undone_after_a_downgrade() {
+        let after =
+            MIGRATIONS.iter().position(|migration| migration.name.ends_with("_edit_history")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            r#"INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq)
+                 VALUES ('u', 'u', 'U', 'hash', 0, 0, 1), ('v', 'v', 'V', 'hash', 0, 0, 1);
+               INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1);
+               INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq)
+                 VALUES ('a', 'l', 'u', 'image', 0, 0, 1), ('b', 'l', 'u', 'image', 0, 0, 1),
+                   ('c', 'l', 'u', 'image', 0, 0, 1), ('d', 'l', 'u', 'image', 0, 0, 1);
+               INSERT INTO commands (id, user_id, kind, payload_sha256, result, applied_at)
+                 VALUES ('1', 'u', 'setPhotoEdit', 'h', '{}', 10), ('2', 'v', 'turnPhotos', 'h', '{}', 20),
+                   ('3', 'u', 'resetPhotoEdit', 'h', '{}', 15), ('4', 'u', 'setPhotoEdit', 'h', '{}', 40);
+               INSERT INTO edits (asset_id, settings, state) VALUES ('a', '{"t":4}', 'pending'), ('c', '{"t":9}', 'failed');
+               -- b had an edit before what is still known, and the last command left a as it was.
+               INSERT INTO replaced_edits (command_id, asset_id, seq, settings)
+                 VALUES ('1', 'a', 5, NULL), ('2', 'a', 6, '{"t":1}'), ('3', 'a', 7, '{"t":2}'), ('4', 'a', 8, NULL),
+                   ('2', 'b', 6, '{"t":7}'), ('3', 'b', 7, '{"t":8}');"#,
+        )
+        .expect("rows");
+        let replaced = |conn: &Connection| {
+            let rows = rows(conn, after - 1);
+            let (_, rows) = rows.into_iter().find(|(table, _)| table == "replaced_edits").expect("the table");
+            // The order is what counts.
+            rows.into_iter()
+                .map(|mut row| {
+                    row.remove(2);
+                    row
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = replaced(&conn);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+
+        let entries: Vec<String> = conn
+            .prepare(
+                "SELECT concat_ws(' ', asset_id, ifnull(command_id, '-'), ifnull(user_id, '-'), \
+                   iif(asset_id = 'c', '', created_at), action, settings) FROM edit_history ORDER BY id",
+            )
+            .expect("prepare")
+            .query_map([], |row| row.get(0))
+            .expect("query")
+            .collect::<Result<_, _>>()
+            .expect("entries");
+        assert_eq!(
+            entries,
+            [
+                r#"a 1 u 10 edited {"t":1}"#,
+                r#"a 2 v 20 turned {"t":2}"#,
+                "a 3 u 15 reset",
+                r#"a 4 u 40 edited {"t":4}"#,
+                r#"b - - 20 edited {"t":7}"#,
+                r#"b 2 v 20 turned {"t":8}"#,
+                "b 3 u 15 reset",
+                r#"c - -  edited {"t":9}"#,
+            ]
+        );
+        for sql in [
+            "INSERT INTO edit_history (asset_id, created_at, action) VALUES ('a', 0, 'guessed')",
+            "INSERT INTO edit_history (asset_id, created_at, action, steps) VALUES ('a', 0, 'edited', '{}')",
+        ] {
+            assert!(conn.execute(sql, []).is_err(), "{sql}");
+        }
+        conn.execute_batch(
+            r#"INSERT INTO edit_history (asset_id, command_id, user_id, created_at, action, settings, undone)
+                 VALUES ('d', '4', 'u', 50, 'edited', '{"t":5}', 1), ('d', NULL, 'u', 51, 'undone', NULL, 0),
+                   ('d', 'forgotten', 'u', 52, 'edited', '{"t":6}', 0);"#,
+        )
+        .expect("later edits");
+
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(replaced(&conn), before);
     }
 
     #[test]

@@ -6,7 +6,7 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
-use elea_protocol::{Asset, AssetMove, AssetResource, ErrorBody, LibraryKind};
+use elea_protocol::{Asset, AssetMove, AssetResource, EditHistory, ErrorBody, LibraryKind};
 use rusqlite::Connection;
 use serde::Deserialize;
 use tower::ServiceExt;
@@ -45,6 +45,37 @@ pub(super) async fn show(
 ) -> Result<axum::Json<Asset>, Error> {
     let asset = state.store().read(move |conn| Ok::<_, Error>(db::assets::detail(conn, auth.user, id)?)).await?;
     asset.map(axum::Json).ok_or_else(|| Error::not_found("asset_not_found"))
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "list_photo_edits",
+    path = "/api/assets/{id}/edits",
+    tag = "assets",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The asset")),
+    responses(
+        (status = OK, description = "Every edit the photo ever had, by everyone in its library. To go back to one, save it again with `setPhotoEdit`", body = EditHistory),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`", body = ErrorBody),
+    )
+)]
+pub(super) async fn edits(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+) -> Result<axum::Json<EditHistory>, Error> {
+    let history = state
+        .store()
+        .read(move |conn| {
+            if !db::assets::is_visible(conn, auth.user, id)? {
+                return Err(Error::not_found("asset_not_found"));
+            }
+            Ok(db::edits::history::of_asset(conn, id)?)
+        })
+        .await?;
+    Ok(axum::Json(history))
 }
 
 #[utoipa::path(

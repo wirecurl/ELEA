@@ -607,7 +607,8 @@ async fn an_edited_photo_goes_out_as_its_original_with_the_edit_in_the_sidecar()
     let house = household().await;
     let asset = house.photo(&house.anna, 1, "IMG_0001.JPG", None).await;
     house.export("personal:anna").await.expect("export");
-    assert_eq!(house.sidecar("undated/IMG_0001.JPG.json").get("edit"), None);
+    let unedited = house.sidecar("undated/IMG_0001.JPG.json");
+    assert_eq!((unedited.get("edit"), unedited.get("editHistory")), (None, None));
     let turn = json!({ "type": "turnPhotos", "assetIds": [asset], "quarterTurns": 1 });
     assert_eq!(command(&house.app, &house.anna, &turn).await.status, StatusCode::OK);
 
@@ -622,4 +623,16 @@ async fn an_edited_photo_goes_out_as_its_original_with_the_edit_in_the_sidecar()
             "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 },
         })
     );
+    let reset = json!({ "type": "resetPhotoEdit", "assetIds": [asset] });
+    assert_eq!(command(&house.app, &house.anna, &reset).await.status, StatusCode::OK);
+    house.export("personal:anna").await.expect("export");
+    let sidecar = house.sidecar("undated/IMG_0001.JPG.json");
+    assert_eq!(sidecar.get("edit"), None);
+    let history: Vec<Value> = sidecar["editHistory"]
+        .as_array()
+        .expect("a history")
+        .iter()
+        .map(|entry| json!([entry["action"], entry["author"]["name"], entry["edit"]["quarterTurns"]]))
+        .collect();
+    assert_eq!(history, [json!(["turned", "anna", 1]), json!(["reset", "anna", null])]);
 }

@@ -9,7 +9,7 @@ use elea_protocol::Paging;
 use elea_protocol::{TimelineScope, TimelineView};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
-use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouterExt};
 use utoipa_axum::routes;
 
 use crate::auth::SESSION_COOKIE;
@@ -175,6 +175,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::leave))
         .routes(routes!(assets::move_assets))
         .routes(routes!(assets::show))
+        .routes(routes!(assets::edits))
         .routes(routes!(assets::original))
         .routes(routes!(downloads::create))
         .routes(routes!(downloads::fetch))
@@ -200,7 +201,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(uploads::resumable::offset, uploads::resumable::append_to, uploads::resumable::cancel))
         .routes(routes!(uploads::check::check))
         .routes(routes!(uploads::confirm::confirm))
-        .routes(routes!(commands::apply))
+        .routes(routes!(commands::apply).layer(DefaultBodyLimit::max(commands::BODY_LIMIT)))
         .routes(routes!(trash::list))
         .routes(routes!(duplicates::list))
         .routes(routes!(duplicates::dismiss))
