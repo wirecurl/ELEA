@@ -445,7 +445,8 @@ yet", so a photo is there as soon as it is taken, offline too and with the backu
 - **One entry per picture:** a file whose SHA-256 the server has, in any resource of any asset the user can see,
   archive and trash included, is that asset. Every other one is an entry of its own. Only files as long as a resource
   of the server or as another file need to be read for that. One that may be on the server is left out until it has
-  been. Copies on the phone are one entry, and so is a photo with its RAW or video of the same name.
+  been. Copies on the phone are one entry, and so is a photo with its RAW or video of the same name. The photos of a
+  burst are entries of their own until the server has stacked them, since the app does not read burst ids.
 - **Nothing moves when it is backed up:** the capture time is read from the file by the rules of the server, and the
   asset takes over the key of the file, so selection, viewer and scroll position stay with the picture. A video with a
   position is placed in the time zone of the phone, since the app has no map of time zones.
@@ -625,8 +626,8 @@ Choices made when building stage 1, with the reason for each.
   day changes at midnight in an open tab. A memory opens on a page of its own, whose address names the day it is
   remembered on, so it stays the same after midnight.
   The Android and desktop apps compute them from their local store by the same rule and without the server, so they
-  are there offline as well. Neither groups stacks in its timeline yet, so a memory shows every asset of one, too. On
-  the phone, files it has not backed up yet belong to them by the date the timeline places them at.
+  are there offline as well. The desktop does not group stacks in its timeline yet, so a memory shows every asset of
+  one there, too. On the phone, files it has not backed up yet belong to them by the date the timeline places them at.
 - **Smart search model:** SigLIP 2 ViT-B/16 at 224 px (Apache-2.0), whose text tower reads German as well as
   English, so a query needs no translation. `scripts/siglip2-model.py` exports both towers from pinned weights to
   ONNX and quantises them to int8, except the MLP output projections, which int8 breaks (cosine 0.85 against f32);
@@ -793,6 +794,13 @@ Choices made when building stage 1, with the reason for each.
   is, and has no sound, since a finger on a photo must not stop the music. A clip inside a file of the phone is read in
   place. To share an original of the server it is first saved whole to a
   folder in the cache that is emptied after a day; a file of the phone is shared as it is.
+- **Android stacks:** the store works out while it reads which photo a stack shows as, by the rule of the server and
+  with the key photo picked on the phone, so stacks, month counts, places and memories are right offline. A move that
+  still waits takes photos out of their stack at once: each library has its own stack of a burst. A swipe in the viewer
+  goes from stack to stack, a strip above the actions through the photos of one. The photo on screen stays when the
+  stack gets another key photo; when it goes away, the next one of its stack takes its place.
+- **Android captions, RAW and trash:** a caption, the file a pair shows and a key photo wait in the queue and are laid
+  over the assets when they are read. How many days the trash keeps things comes with every page of the sync.
 - **Android albums:** changes to albums wait in the same queue as those to photos, sent in order, each under the id
   it was given on the phone. As the client gives an album its id, one made offline can be filled, renamed and deleted
   before the server knows it. The queue is laid over the albums when they are read, not written into them, so a
