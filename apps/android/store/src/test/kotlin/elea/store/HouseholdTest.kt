@@ -180,7 +180,7 @@ class HouseholdTest {
             on("GET /api/me/notices", notices(notice(7, listOf(2), deleted = 1), notice(8, listOf(3))))
             library.refresh()
             // Offline from here on.
-            answers.clear()
+            server.close()
             val (first, second) = library.household.told().entries
 
             library.change(Change.RESTORE, second.inTrash.toLongArray())
