@@ -16,15 +16,16 @@ import { GLASS, TOOLBAR_BUTTON } from './toolbar-button'
 import { useLivePhoto } from './use-live-photo'
 
 /**
- * A photo or video of an album link for a visitor: its neighbours a key away, a download when the link allows one,
- * and nothing about the asset beyond when it was taken.
+ * A photo or video somebody sees through an album link or a shared album alone: its neighbours a key away, a download
+ * when that is allowed, and nothing about the asset beyond when it was taken and who added it.
  */
-export function LinkViewer({
+export function SharedViewer({
   assetId,
   asset,
   previous,
   next,
   download,
+  addedBy,
   onShow,
   onClose,
 }: {
@@ -33,8 +34,10 @@ export function LinkViewer({
   asset: PublicAsset | undefined
   previous?: Neighbour
   next?: Neighbour
-  /** The address of the original, when the link allows downloads. */
+  /** The address of the original, when it may be downloaded. */
   download?: string
+  /** Who added it to the album; a visitor of a link is not told. */
+  addedBy?: string
   onShow: (id: string) => void
   onClose: () => void
 }) {
@@ -59,13 +62,20 @@ export function LinkViewer({
       onShow={onShow}
       onClose={onClose}
       badges={
-        (live || asset?.capturedLocal) && (
+        (live || asset?.capturedLocal || addedBy) && (
           <>
             {live && <LiveBadge live={live} />}
-            {asset?.capturedLocal && (
-              <p className={`${GLASS} flex h-10 min-w-0 items-center rounded-full px-4 text-sm`}>
-                <span className="truncate">{formatWallClock(asset.capturedLocal)}</span>
-              </p>
+            {(asset?.capturedLocal || addedBy) && (
+              <div
+                className={`${GLASS} flex min-h-10 min-w-0 flex-col justify-center rounded-3xl px-4 py-1 text-sm sm:flex-row sm:items-center sm:gap-3`}
+              >
+                {asset?.capturedLocal && <p className="truncate">{formatWallClock(asset.capturedLocal)}</p>}
+                {addedBy && (
+                  <p className="truncate max-sm:text-xs sm:text-muted-foreground">
+                    {m.album_added_by({ name: addedBy })}
+                  </p>
+                )}
+              </div>
             )}
           </>
         )

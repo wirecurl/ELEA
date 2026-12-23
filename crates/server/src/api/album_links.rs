@@ -25,6 +25,7 @@ use crate::{db, validate};
         (status = OK, description = "The album's links, newest first", body = [AlbumLink]),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`album_forbidden` for an album shared with the user", body = ErrorBody),
         (status = NOT_FOUND, description = "`album_not_found`", body = ErrorBody),
     )
 )]
@@ -36,7 +37,7 @@ pub(super) async fn list(
     let links = state
         .store()
         .read(move |conn| {
-            db::albums::check_owned(conn, auth.user, album)?;
+            db::album_access::check_owner(conn, auth.user, album)?;
             Ok::<_, Error>(db::album_links::list(conn, album)?)
         })
         .await?;
@@ -55,7 +56,7 @@ pub(super) async fn list(
         (status = CREATED, description = "The link with its token, shown only here", body = AlbumLinkCreated),
         (status = BAD_REQUEST, description = "`invalid_request`, `invalid_link_label`, `invalid_link_expiry` or `invalid_password`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`album_forbidden` for an album shared with the user, or `origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`album_not_found`", body = ErrorBody),
     )
 )]
@@ -76,7 +77,7 @@ pub(super) async fn create(
     let hash = token.hash();
     let link = state
         .change(move |tx| {
-            db::albums::check_owned(tx, auth.user, album)?;
+            db::album_access::check_owner(tx, auth.user, album)?;
             let new = NewLink {
                 album,
                 token: hash,
@@ -107,7 +108,7 @@ pub(super) async fn create(
         (status = OK, description = "The link as it is now", body = AlbumLink),
         (status = BAD_REQUEST, description = "`invalid_request`, `invalid_link_label`, `invalid_link_expiry` or `invalid_password`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`album_forbidden` for an album shared with the user, or `origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`album_not_found` or `link_not_found`", body = ErrorBody),
     )
 )]
@@ -130,7 +131,7 @@ pub(super) async fn update(
     };
     let link = state
         .change(move |tx| {
-            db::albums::check_owned(tx, auth.user, album)?;
+            db::album_access::check_owner(tx, auth.user, album)?;
             let current = db::album_links::get(tx, album, id)?.ok_or_else(link_not_found)?;
             let expires_at = match body.expires_at {
                 Change::Keep => Change::Keep,
@@ -163,7 +164,7 @@ pub(super) async fn update(
         (status = NO_CONTENT, description = "The link no longer works"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`album_forbidden` for an album shared with the user, or `origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`album_not_found` or `link_not_found`", body = ErrorBody),
     )
 )]
@@ -174,7 +175,7 @@ pub(super) async fn revoke(
 ) -> Result<StatusCode, Error> {
     state
         .change(move |tx| {
-            db::albums::check_owned(tx, auth.user, album)?;
+            db::album_access::check_owner(tx, auth.user, album)?;
             if db::album_links::delete(tx, auth.user, album, id)? { Ok(()) } else { Err(link_not_found()) }
         })
         .await?;

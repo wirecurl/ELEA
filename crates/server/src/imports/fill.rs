@@ -68,7 +68,7 @@ impl Bringing {
             }
         };
         if imported::take_into_album(conn, album, asset)? {
-            db::albums::add(conn, album, &[asset], now)?;
+            db::albums::add(conn, self.user, None, album, &[asset], now)?;
         }
         Ok(())
     }

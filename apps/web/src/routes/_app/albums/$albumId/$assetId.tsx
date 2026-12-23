@@ -1,52 +1,90 @@
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { createFileRoute, useLocation, useNavigate, useRouter } from '@tanstack/react-router'
-import { useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
+import { MediaUrlsContext } from '@/components/media-urls'
+import { SharedViewer } from '@/components/viewer/shared-viewer'
 import { ViewerFrame } from '@/components/viewer/viewer-frame'
-import { albumAssetsQuery } from '@/lib/api/endpoints'
+import { pictureOf } from '@/lib/albums'
+import { albumItemsQuery, albumMediaUrls, albumOriginalUrl, albumsQuery } from '@/lib/api/endpoints'
+import type { AlbumItem } from '@/lib/api/schema.gen'
 import { tileOf } from '@/lib/assets'
 
 export const Route = createFileRoute('/_app/albums/$albumId/$assetId')({
   component: AlbumViewer,
 })
 
-/** The viewer over an album, stepping through it in the album's order. */
+/**
+ * The viewer over an album, stepping through it in the album's order: with all that can be done to an asset of the
+ * user's libraries, and the reduced one for what they see through the album alone.
+ */
 function AlbumViewer() {
   const { albumId, assetId } = Route.useParams()
   const navigate = useNavigate()
   const router = useRouter()
   const fromGrid = useLocation({ select: (location) => location.state.fromTimeline === true })
-  const assets = useInfiniteQuery(albumAssetsQuery(albumId))
-  const list = assets.data?.pages.flatMap((page) => page.assets) ?? []
-  const index = list.findIndex((asset) => asset.id === assetId)
+  const album = useQuery(albumsQuery).data?.find((entry) => entry.id === albumId)
+  const pages = useInfiniteQuery(albumItemsQuery(albumId))
+  const urls = useMemo(() => albumMediaUrls(albumId), [albumId])
+  const list = pages.data?.pages.flatMap((page) => page.items) ?? []
+  const index = list.findIndex((item) => pictureOf(item).id === assetId)
   const current = list[index]
+  const asset = current?.asset
 
-  const atEnd = index >= 0 && index === list.length - 1
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = assets
+  // An asset that leaves the album keeps the viewer it is shown in, which then moves on by itself.
+  const [known, setKnown] = useState<{ assetId: string; source: AlbumItem['asset']['source'] }>()
+  if (asset && (known?.assetId !== assetId || known.source !== asset.source)) {
+    setKnown({ assetId, source: asset.source })
+  }
+  // Until an asset is listed, only an album without others in it tells that it is in the user's library.
+  const source = asset?.source ?? (known?.assetId === assetId ? known.source : undefined)
+  const inLibrary = source === undefined ? album?.memberCount === 0 : source === 'library'
+
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = pages
+  const wantsMore = index >= 0 ? index === list.length - 1 : source === undefined && album !== undefined && !inLibrary
   useEffect(() => {
-    if (atEnd && hasNextPage && !isFetchingNextPage) void fetchNextPage()
-  }, [atEnd, hasNextPage, isFetchingNextPage, fetchNextPage])
+    if (wantsMore && hasNextPage && !isFetchingNextPage) void fetchNextPage()
+  }, [wantsMore, hasNextPage, isFetchingNextPage, fetchNextPage])
 
+  const before = index > 0 ? list[index - 1] : undefined
+  const after = index >= 0 ? list[index + 1] : undefined
+  const viewer = {
+    assetId,
+    previous: before && pictureOf(before),
+    next: after && pictureOf(after),
+    onShow: (id: string) =>
+      void navigate({
+        to: '/albums/$albumId/$assetId',
+        params: { albumId, assetId: id },
+        state: { fromTimeline: fromGrid },
+        replace: true,
+        resetScroll: false,
+      }),
+    onClose: () => {
+      if (fromGrid) router.history.back()
+      else void navigate({ to: '/albums/$albumId', params: { albumId }, resetScroll: false })
+    },
+  }
+
+  if (!album && source === undefined) return null
+  if (inLibrary) {
+    return (
+      <ViewerFrame
+        {...viewer}
+        current={asset?.source === 'library' ? tileOf(asset) : undefined}
+        leaveAfter={['trashed']}
+      />
+    )
+  }
+  const shared = asset?.source === 'album' ? asset : undefined
   return (
-    <ViewerFrame
-      assetId={assetId}
-      current={current && tileOf(current)}
-      previous={index > 0 ? list[index - 1] : undefined}
-      next={index >= 0 ? list[index + 1] : undefined}
-      leaveAfter={['trashed']}
-      onShow={(id) =>
-        void navigate({
-          to: '/albums/$albumId/$assetId',
-          params: { albumId, assetId: id },
-          state: { fromTimeline: fromGrid },
-          replace: true,
-          resetScroll: false,
-        })
-      }
-      onClose={() => {
-        if (fromGrid) router.history.back()
-        else void navigate({ to: '/albums/$albumId', params: { albumId }, resetScroll: false })
-      }}
-    />
+    <MediaUrlsContext value={urls}>
+      <SharedViewer
+        {...viewer}
+        asset={shared?.picture}
+        download={shared?.canDownload ? albumOriginalUrl(albumId, assetId) : undefined}
+        addedBy={current?.addedBy.name}
+      />
+    </MediaUrlsContext>
   )
 }

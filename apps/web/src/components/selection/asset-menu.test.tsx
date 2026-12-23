@@ -1,9 +1,9 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { Album } from '@/lib/api/schema.gen'
 import { ASSETS_TYPE } from '@/lib/asset-drag'
 import { m } from '@/paraglide/messages'
+import { albumOf } from '@/test/albums'
 import { apiError, applied, commandOf, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { FakeEventSource } from '@/test/event-source'
@@ -21,13 +21,11 @@ afterEach(() => {
 })
 
 const june = [entry('a', '2024-06', 20), entry('b', '2024-06', 10), entry('c', '2024-06', 5)]
-const lake: Album = {
+const lake = albumOf({
   id: '01890a5d-ac96-774b-bcce-b302099a8100',
   name: 'Lake',
-  assetCount: 0,
-  coverAssetId: null,
   createdAt: '2026-02-01T00:00:00Z',
-}
+})
 
 function gridApi(overrides: Parameters<typeof mockApi>[0] = {}) {
   return mockApi({

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { PlusIcon, SquareLibraryIcon } from 'lucide-react'
+import { PlusIcon, SquareLibraryIcon, UsersIcon } from 'lucide-react'
 import { useState } from 'react'
 
 import { AlbumContextMenu } from '@/components/albums/album-context-menu'
@@ -13,7 +13,8 @@ import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { albumsQuery, thumbnailUrl } from '@/lib/api/endpoints'
+import { coverUrl, sharedLine } from '@/lib/albums'
+import { albumsQuery } from '@/lib/api/endpoints'
 import type { Album } from '@/lib/api/schema.gen'
 import { useCommand } from '@/lib/commands/use-command'
 import { uuidv7 } from '@/lib/uuid'
@@ -89,6 +90,8 @@ function Albums() {
 function AlbumCard({ album }: { album: Album }) {
   const actions = useAlbumActions(album)
   const drop = useAlbumDrop(album)
+  const cover = coverUrl(album)
+  const shared = sharedLine(album)
   return (
     <>
       <AlbumContextMenu album={album} actions={actions} render={<li className="group relative" {...drop.handlers} />}>
@@ -103,9 +106,9 @@ function AlbumCard({ album }: { album: Album }) {
               drop.over && 'ring-3 ring-primary ring-offset-2 ring-offset-background',
             )}
           >
-            {album.coverAssetId ? (
+            {cover !== undefined ? (
               <img
-                src={thumbnailUrl(album.coverAssetId, album.coverThumbhash)}
+                src={cover}
                 alt=""
                 loading="lazy"
                 decoding="async"
@@ -121,6 +124,12 @@ function AlbumCard({ album }: { album: Album }) {
             <span className="text-sm text-muted-foreground">
               {m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) })}
             </span>
+            {shared !== undefined && (
+              <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                <UsersIcon aria-hidden className="size-3.5 shrink-0" />
+                <span className="truncate">{shared}</span>
+              </span>
+            )}
           </span>
         </Link>
         <AlbumMenu

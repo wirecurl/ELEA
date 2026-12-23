@@ -695,6 +695,118 @@ async fn an_album_link_never_shows_more_than_it_does_now() {
     assert_eq!(app.query_text("SELECT group_concat(album_id) FROM album_links").await, links[0].to_string());
 }
 
+/// Shares `album` of `owner` with `member`, or takes them out of it without a `role`.
+async fn share(app: &TestApp, owner: &Session, album: Uuid, member: &Session, role: Option<&str>) {
+    let uri = format!("/api/albums/{album}/members/{}", member.id);
+    let response = match role {
+        Some(role) => app.send(request(Method::PUT, &uri).session(owner).json(&json!({ "role": role }))).await,
+        None => app.send(request(Method::DELETE, &uri).session(owner).empty()).await,
+    };
+    assert!(response.status.is_success(), "{:?}", response.body);
+}
+
+/// The assets the album shows the user, or `None` when they do not reach it.
+async fn album_of(app: &TestApp, user: &Session, album: Uuid) -> Option<BTreeSet<String>> {
+    let uri = format!("/api/albums/{album}/assets");
+    let page = app.send(request(Method::GET, &uri).session(user).empty()).await;
+    if page.status == StatusCode::NOT_FOUND {
+        return None;
+    }
+    let id = |item: &Value| {
+        let asset = &item["asset"];
+        let id = if asset["source"] == "library" { &asset["id"] } else { &asset["picture"]["id"] };
+        id.as_str().expect("an id").to_owned()
+    };
+    Some(page.json()["items"].as_array().expect("items").iter().map(id).collect())
+}
+
+fn texts(assets: &[Uuid]) -> BTreeSet<String> {
+    assets.iter().map(Uuid::to_string).collect()
+}
+
+#[tokio::test]
+async fn nobody_gets_back_into_an_album_or_sees_more_of_it_than_now() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let (ben, cleo) = (app.sign_up("ben", false).await, app.sign_up("cleo", false).await);
+    let mut camera = Camera::new();
+    let (kept, hidden) =
+        (app.upload(&anna, "photo", &camera.shoot()).await, app.upload(&anna, "photo", &camera.shoot()).await);
+    let mut albums = Vec::new();
+    for assets in [vec![kept], vec![kept, hidden], vec![kept]] {
+        let album = Uuid::now_v7();
+        run(&app, &anna, json!({ "type": "createAlbum", "albumId": album, "name": "Party" })).await;
+        run(&app, &anna, json!({ "type": "addToAlbum", "albumId": album, "assetIds": assets })).await;
+        share(&app, &anna, album, &ben, Some("viewer")).await;
+        share(&app, &anna, album, &cleo, Some("contributor")).await;
+        albums.push(album);
+    }
+    let (plain, taken_out, left) = (albums[0], albums[1], albums[2]);
+    let allow = async |allowed: bool| {
+        let uri = format!("/api/albums/{plain}/sharing");
+        app.send(request(Method::PUT, &uri).session(&anna).json(&json!({ "allowDownloads": allowed }))).await
+    };
+    assert_eq!(allow(true).await.status, StatusCode::OK);
+    let before = snapshot(&app).await;
+    assert_eq!(allow(false).await.status, StatusCode::OK);
+    run(&app, &anna, json!({ "type": "removeFromAlbum", "albumId": taken_out, "assetIds": [hidden] })).await;
+    share(&app, &anna, left, &ben, None).await;
+    let made_since = Uuid::now_v7();
+    run(&app, &anna, json!({ "type": "createAlbum", "albumId": made_since, "name": "New" })).await;
+    share(&app, &anna, made_since, &ben, Some("viewer")).await;
+
+    let restore = go_back(&app, &anna, &before).await;
+
+    assert_eq!(restore.changes.map(|changes| changes.shares_ended), Some(3), "both of one album and the new one");
+    assert_eq!(album_of(&app, &ben, plain).await, Some(texts(&[kept])));
+    assert_eq!(album_of(&app, &anna, taken_out).await, Some(texts(&[kept, hidden])), "the owner has the album back");
+    for member in [&ben, &cleo] {
+        assert_eq!(album_of(&app, member, taken_out).await, None);
+    }
+    assert_eq!(album_of(&app, &ben, left).await, None, "who was taken out stays out");
+    assert_eq!(album_of(&app, &cleo, left).await, Some(texts(&[kept])));
+    assert_eq!(app.query_i64("SELECT sum(allow_downloads) FROM albums", []).await, 0, "downloads stay off");
+}
+
+#[tokio::test]
+async fn what_members_added_to_an_album_is_as_it_is_now() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let ben = app.sign_up("ben", false).await;
+    let cleo = app.sign_up("cleo", false).await;
+    let mut camera = Camera::new();
+    let mut photos = Vec::new();
+    for _ in 0..5 {
+        photos.push(app.upload(&ben, "photo", &camera.shoot()).await);
+    }
+    let cleos = app.upload(&cleo, "photo", &camera.shoot()).await;
+    let (stays, taken_back, trashed, cropped, later) = (photos[0], photos[1], photos[2], photos[3], photos[4]);
+    let album = Uuid::now_v7();
+    run(&app, &anna, json!({ "type": "createAlbum", "albumId": album, "name": "Party" })).await;
+    share(&app, &anna, album, &ben, Some("contributor")).await;
+    share(&app, &anna, album, &cleo, Some("contributor")).await;
+    let assets = [stays, taken_back, trashed, cropped];
+    run(&app, &ben, json!({ "type": "addToAlbum", "albumId": album, "assetIds": assets })).await;
+    run(&app, &cleo, json!({ "type": "addToAlbum", "albumId": album, "assetIds": [cleos] })).await;
+    let before = snapshot(&app).await;
+    run(&app, &ben, json!({ "type": "removeFromAlbum", "albumId": album, "assetIds": [taken_back] })).await;
+    run(&app, &ben, json!({ "type": "trash", "assetIds": [trashed] })).await;
+    let edit = json!({
+        "mirrored": false, "quarterTurns": 0, "straighten": 0.0,
+        "crop": { "left": 0.0, "top": 0.0, "width": 0.5, "height": 1.0 },
+    });
+    run(&app, &ben, json!({ "type": "setPhotoEdit", "assetId": cropped, "edit": edit })).await;
+    run(&app, &ben, json!({ "type": "addToAlbum", "albumId": album, "assetIds": [later] })).await;
+    share(&app, &anna, album, &cleo, None).await;
+
+    let restore = go_back(&app, &anna, &before).await;
+
+    assert_eq!(restore.changes.map(|changes| changes.shares_ended), Some(0));
+    assert_eq!(album_of(&app, &anna, album).await, Some(texts(&[stays, later])));
+    assert_eq!(album_of(&app, &cleo, album).await, None);
+    assert!(sees(&app, &ben, trashed).await, "back in Ben's library alone");
+}
+
 #[tokio::test]
 async fn a_confirmation_an_admin_and_a_known_snapshot_are_required() {
     let app = TestApp::new();
@@ -1076,10 +1188,12 @@ async fn an_import_goes_on_with_the_albums_there_are() {
                 [anna, id.to_owned()],
             )
             .await;
-            for table in ["album_assets (added_at, seq, ", "imported_album_assets ("] {
-                let first = if table.starts_with("album") { "0, 1, " } else { "" };
-                let sql = format!("INSERT INTO {table}album_id, asset_id) VALUES ({first}?1, ?2)");
-                app.sql(sql.leak(), [id.to_owned(), asset.to_string()]).await;
+            for sql in [
+                "INSERT INTO album_assets (album_id, asset_id, added_at, added_by, downloads, seq) \
+                 SELECT id, ?2, 0, user_id, 1, 1 FROM albums WHERE id = ?1",
+                "INSERT INTO imported_album_assets (album_id, asset_id) VALUES (?1, ?2)",
+            ] {
+                app.sql(sql, [id.to_owned(), asset.to_string()]).await;
             }
         }
     };
@@ -1218,6 +1332,7 @@ async fn every_table_is_decided_about() {
     const FROM_THE_PRESENT: &[&str] = &[
         "album_link_grants",
         "album_links",
+        "album_members",
         "alerts",
         "alerts_seen",
         "blob_checks",
@@ -1264,6 +1379,7 @@ async fn every_table_is_decided_about() {
         "people_edit_rejections",
         "people_edits",
         "person_departures",
+        "replaced_album_entries",
         "stack_deletions",
     ];
     let app = TestApp::new();

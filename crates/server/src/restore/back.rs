@@ -6,6 +6,10 @@
 //! invitations, sign-in providers, settings, import sources, imports, uploads in progress and jobs. So going back never lets
 //! anybody in who was locked out since.
 //!
+//! An album is as its owner had it then, but the present decides whom it is shared with and what these members added:
+//! nobody gets back into an album, and no member's photo that they or somebody else took out. Sharing with a member ends
+//! where the album would show them a photo it does not show them now, as a link does.
+//!
 //! No original is deleted. Assets that arrived after the snapshot stay; those the snapshot lists whose files were
 //! deleted for good since are left out, and their owners' devices sign in again and send them if they still can.
 
@@ -49,6 +53,8 @@ pub(super) fn dropped_since(conn: &Connection) -> rusqlite::Result<Vec<(Sha256, 
 /// - `back_since`: assets the snapshot does not have, with the library they go to. `deleted` marks those that were
 ///   there before the snapshot was made and deleted by then, which only going back brought to the present.
 /// - `back_links`: album links that end.
+/// - `back_shares`: members whose share of an album ends.
+/// - `back_entries`: what members added to albums that would show again to others and is taken out.
 /// - `back_devices`: devices that sent files of `back_gone`.
 pub(super) fn plan(conn: &Connection, storage: &Storage, input: &Input) -> Result<SnapshotChanges, RestoreError> {
     check_related(conn)?;
@@ -58,6 +64,8 @@ pub(super) fn plan(conn: &Connection, storage: &Storage, input: &Input) -> Resul
          CREATE TEMP TABLE back_since (id TEXT PRIMARY KEY, library_id TEXT NOT NULL, holder TEXT NOT NULL, \
            deleted INTEGER NOT NULL) WITHOUT ROWID; \
          CREATE TEMP TABLE back_links (id TEXT PRIMARY KEY) WITHOUT ROWID; \
+         CREATE TEMP TABLE back_shares (album_id TEXT, user_id TEXT, PRIMARY KEY (album_id, user_id)) WITHOUT ROWID; \
+         CREATE TEMP TABLE back_entries (album_id TEXT, asset_id TEXT, PRIMARY KEY (album_id, asset_id)) WITHOUT ROWID; \
          CREATE TEMP TABLE back_devices (id TEXT PRIMARY KEY) WITHOUT ROWID;",
     )?;
     let mut lost = conn.prepare("INSERT INTO back_lost (sha256) VALUES (?1)")?;
@@ -121,12 +129,50 @@ pub(super) fn plan(conn: &Connection, storage: &Storage, input: &Input) -> Resul
              (SELECT s.settings FROM snapshot.edits s WHERE s.asset_id = e.asset_id))",
         [],
     )?;
+    shares(conn)?;
     conn.execute(
         "INSERT INTO back_devices SELECT DISTINCT k.scope FROM snapshot.asset_keys k JOIN main.devices d ON d.id = k.scope \
          WHERE k.kind = 'device_local' AND d.revoked_at IS NULL AND k.asset_id IN (SELECT id FROM back_gone)",
         [],
     )?;
     count(conn)
+}
+
+/// Finds the shares that end and what members added that goes. A photo counts as shown again when it is outside the
+/// trash and in a library of who added it afterwards but not now, and when its edit changes, which may have cut
+/// something off.
+fn shares(conn: &Connection) -> rusqlite::Result<()> {
+    let edit_changes = "EXISTS (SELECT 1 FROM main.edits d WHERE d.asset_id = e.asset_id AND d.settings IS NOT \
+         (SELECT s.settings FROM snapshot.edits s WHERE s.asset_id = e.asset_id))";
+    let shown_then = "a.trashed_at IS NULL AND a.id NOT IN (SELECT id FROM back_gone) \
+         AND EXISTS (SELECT 1 FROM snapshot.library_members m WHERE m.library_id = a.library_id AND m.user_id = e.added_by)";
+    let shown_now = "EXISTS (SELECT 1 FROM main.album_assets n JOIN main.assets b ON b.id = n.asset_id \
+           JOIN main.library_members m ON m.library_id = b.library_id AND m.user_id = n.added_by \
+           JOIN main.users u ON u.id = n.added_by \
+         WHERE n.album_id = e.album_id AND n.asset_id = e.asset_id AND b.trashed_at IS NULL AND u.disabled_at IS NULL)";
+    conn.execute(
+        &format!(
+            "INSERT INTO back_shares SELECT p.album_id, p.user_id FROM main.album_members p \
+               JOIN main.albums al ON al.id = p.album_id \
+             WHERE al.id NOT IN (SELECT id FROM snapshot.albums) OR EXISTS ( \
+               SELECT 1 FROM snapshot.album_assets e JOIN snapshot.assets a ON a.id = e.asset_id \
+               WHERE e.album_id = al.id AND e.added_by = al.user_id AND {shown_then} \
+                 AND (NOT {shown_now} OR {edit_changes}) \
+                 AND NOT EXISTS (SELECT 1 FROM snapshot.library_members o \
+                   WHERE o.library_id = a.library_id AND o.user_id = p.user_id))"
+        ),
+        [],
+    )?;
+    conn.execute(
+        &format!(
+            "INSERT INTO back_entries SELECT e.album_id, e.asset_id FROM main.album_assets e \
+               JOIN main.albums al ON al.id = e.album_id AND al.user_id <> e.added_by \
+               JOIN snapshot.assets a ON a.id = e.asset_id \
+             WHERE {shown_then} AND (NOT {shown_now} OR {edit_changes})"
+        ),
+        [],
+    )?;
+    Ok(())
 }
 
 /// Refuses a snapshot of another library, whose accounts are other people's.
@@ -166,6 +212,7 @@ fn count(conn: &Connection) -> Result<SnapshotChanges, RestoreError> {
         albums_back: one("SELECT count(*) FROM snapshot.albums WHERE id NOT IN (SELECT id FROM main.albums)")?,
         albums_undone: one("SELECT count(*) FROM main.albums WHERE id NOT IN (SELECT id FROM snapshot.albums)")?,
         links_ended: one("SELECT count(*) FROM back_links")?,
+        shares_ended: one("SELECT count(*) FROM back_shares")?,
         devices_signed_out: one("SELECT count(*) FROM back_devices")?,
         members_back: names(
             "SELECT coalesce(u.name, s.name) AS name FROM snapshot.library_members m \
@@ -248,7 +295,8 @@ pub(super) fn go(
     db::sync::start_over(conn, ahead)?;
     conn.execute_batch(
         "DROP TABLE temp.back_lost; DROP TABLE temp.back_gone; DROP TABLE temp.back_since; \
-         DROP TABLE temp.back_links; DROP TABLE temp.back_devices;",
+         DROP TABLE temp.back_links; DROP TABLE temp.back_shares; DROP TABLE temp.back_entries; \
+         DROP TABLE temp.back_devices;",
     )?;
     Ok(changes)
 }
@@ -343,7 +391,7 @@ fn forget_replaced(conn: &Connection) -> rusqlite::Result<()> {
          DELETE FROM main.people_edit_places; DELETE FROM main.people_edit_former_people; \
          DELETE FROM main.dismissed_faces WHERE asset_id NOT IN (SELECT id FROM back_since); \
          DELETE FROM main.people_edit_rejections; DELETE FROM main.people_edit_apart; DELETE FROM main.people_edits; \
-         DELETE FROM main.replaced_corrections; \
+         DELETE FROM main.replaced_corrections; DELETE FROM main.replaced_album_entries; \
          DELETE FROM main.edit_history WHERE asset_id NOT IN (SELECT id FROM back_since); DELETE FROM main.presets; \
          UPDATE main.assets SET stack_id = NULL WHERE stack_id IS NOT NULL; DELETE FROM main.stacks;",
     )
@@ -372,7 +420,10 @@ fn assets(conn: &Connection, now: i64) -> rusqlite::Result<()> {
            JOIN snapshot.assets s ON s.id = a.id WHERE a.display = s.display AND a.thumbhash IS NOT NULL; \
          CREATE TEMP TABLE back_dropped AS SELECT id FROM main.assets \
            WHERE id NOT IN (SELECT id FROM snapshot.assets) AND id NOT IN (SELECT id FROM back_since); \
-         DELETE FROM main.album_assets WHERE asset_id NOT IN (SELECT id FROM back_since); \
+         DELETE FROM main.album_assets AS e WHERE asset_id IN (SELECT id FROM back_dropped) \
+           OR (album_id, asset_id) IN (SELECT album_id, asset_id FROM back_entries) \
+           OR (asset_id NOT IN (SELECT id FROM back_since) \
+             AND added_by = (SELECT user_id FROM main.albums WHERE id = e.album_id)); \
          DELETE FROM main.asset_keys WHERE asset_id IN (SELECT id FROM back_dropped); \
          DELETE FROM main.immich_applied WHERE asset_id NOT IN (SELECT id FROM back_since); \
          DELETE FROM main.imported_fields WHERE asset_id NOT IN (SELECT id FROM back_since); \
@@ -482,22 +533,32 @@ fn albums(conn: &Connection) -> rusqlite::Result<()> {
     )?;
     conn.execute_batch(
         "DELETE FROM main.album_links WHERE id IN (SELECT id FROM back_links); \
+         DELETE FROM main.album_members WHERE (album_id, user_id) IN (SELECT album_id, user_id FROM back_shares); \
          DELETE FROM main.immich_album_assets; DELETE FROM main.immich_albums; \
          UPDATE main.import_albums SET album_id = NULL, created = 0 WHERE album_id IN (SELECT id FROM main.albums) \
            AND album_id NOT IN (SELECT id FROM snapshot.albums); \
          DELETE FROM main.album_assets WHERE album_id NOT IN (SELECT id FROM snapshot.albums); \
-         DELETE FROM main.albums WHERE id NOT IN (SELECT id FROM snapshot.albums);",
+         DELETE FROM main.albums WHERE id NOT IN (SELECT id FROM snapshot.albums); \
+         CREATE TEMP TABLE back_downloads AS SELECT id, allow_downloads FROM main.albums;",
     )?;
     copy_over(conn, "albums", "1")?;
-    copy(conn, "album_assets", "s.asset_id IN (SELECT id FROM main.assets)")?;
-    conn.execute(
-        "DELETE FROM main.album_assets WHERE asset_id IN (SELECT id FROM back_since) AND NOT EXISTS ( \
-           SELECT 1 FROM main.albums al JOIN main.assets a ON a.id = album_assets.asset_id \
-             JOIN main.library_members m ON m.library_id = a.library_id AND m.user_id = al.user_id \
-           WHERE al.id = album_assets.album_id)",
-        [],
+    copy(
+        conn,
+        "album_assets",
+        "s.asset_id IN (SELECT id FROM main.assets) \
+           AND s.added_by = (SELECT user_id FROM snapshot.albums WHERE id = s.album_id)",
     )?;
-    Ok(())
+    conn.execute_batch(
+        "UPDATE main.albums SET allow_downloads = \
+           coalesce((SELECT d.allow_downloads FROM back_downloads d WHERE d.id = albums.id), 0); \
+         DROP TABLE temp.back_downloads; \
+         DELETE FROM main.album_assets AS e WHERE asset_id IN (SELECT id FROM back_since) AND NOT EXISTS ( \
+           SELECT 1 FROM main.assets a JOIN main.library_members m ON m.library_id = a.library_id \
+           WHERE a.id = e.asset_id AND m.user_id = e.added_by); \
+         DELETE FROM main.album_assets AS e WHERE NOT EXISTS ( \
+             SELECT 1 FROM main.albums al WHERE al.id = e.album_id AND al.user_id = e.added_by) \
+           AND NOT EXISTS (SELECT 1 FROM main.album_members p WHERE p.album_id = e.album_id AND p.user_id = e.added_by);",
+    )
 }
 
 /// What the imports took from Immich and elsewhere. What came from Immich of assets that are lost is forgotten, so it is
@@ -601,7 +662,7 @@ fn since_albums(conn: &Connection, name: &str, now: i64) -> Result<(), RestoreEr
         let album = Uuid::now_v7();
         let assets: Vec<Uuid> = of_one.iter().map(|(_, asset)| *asset).collect();
         db::albums::create(conn, of_one[0].0, album, name, now).map_err(internal)?;
-        db::albums::add(conn, album, &assets, now)?;
+        db::albums::add(conn, of_one[0].0, None, album, &assets, now)?;
     }
     Ok(())
 }

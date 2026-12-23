@@ -545,8 +545,8 @@ export const PAGE_SIZE = 200
 const nextOffset = (last: { hasMore: boolean }, pages: readonly unknown[]) =>
   last.hasMore ? pages.length * PAGE_SIZE : undefined
 
-/** An album's assets by capture time, oldest first. */
-export const albumAssetsQuery = (id: string) =>
+/** What an album holds, by capture time, oldest first. */
+export const albumItemsQuery = (id: string) =>
   infiniteQueryOptions({
     queryKey: ['albums', id, 'assets'],
     queryFn: ({ pageParam, signal }) =>
@@ -558,6 +558,9 @@ export const albumAssetsQuery = (id: string) =>
     initialPageParam: 0,
     getNextPageParam: nextOffset,
   })
+
+const albumAssetPath = (album: string, id: string) =>
+  `/api/albums/${encodeURIComponent(album)}/assets/${encodeURIComponent(id)}`
 
 const linkAssetPath = (token: string, id: string) =>
   `/api/public/links/${encodeURIComponent(token)}/assets/${encodeURIComponent(id)}`
@@ -587,12 +590,20 @@ export const linkAssetsQuery = (token: string) =>
 export const unlockLink = (token: string, password: string) =>
   request('post', '/api/public/links/{token}/unlock', { params: { token }, body: { password } })
 
-/** Where the images and videos of a link's assets come from. */
-export const linkMediaUrls = (token: string) => ({
-  thumbnail: (id: string, version?: string | null) => versioned(`${linkAssetPath(token, id)}/thumbnail`, version),
-  preview: (id: string, version?: string | null) => versioned(`${linkAssetPath(token, id)}/preview`, version),
-  video: (id: string, codecs: readonly string[]) => `${linkAssetPath(token, id)}/video?codecs=${codecs.join(',')}`,
+const mediaUrls = (pathOf: (id: string) => string) => ({
+  thumbnail: (id: string, version?: string | null) => versioned(`${pathOf(id)}/thumbnail`, version),
+  preview: (id: string, version?: string | null) => versioned(`${pathOf(id)}/preview`, version),
+  video: (id: string, codecs: readonly string[]) => `${pathOf(id)}/video?codecs=${codecs.join(',')}`,
 })
+
+/** Where the images and videos come from that the user sees through an album alone. */
+export const albumMediaUrls = (album: string) => mediaUrls((id) => albumAssetPath(album, id))
+
+/** The original of an asset the user sees through an album alone, as a download. */
+export const albumOriginalUrl = (album: string, id: string) => `${albumAssetPath(album, id)}/original`
+
+/** Where the images and videos of a link's assets come from. */
+export const linkMediaUrls = (token: string) => mediaUrls((id) => linkAssetPath(token, id))
 
 /** The original of a link's asset, as a download; only when the link allows downloads. */
 export const linkOriginalUrl = (token: string, id: string) => `${linkAssetPath(token, id)}/original`

@@ -1,14 +1,11 @@
 //! Links that show an album to people without an account. A link shows what the album's owner sees in it now, so it
 //! follows every change of the album, and it stops working once it expires, is revoked or its owner is disabled.
 
-use base64ct::{Base64, Encoding};
 use elea_protocol::{AlbumLink, Change, PublicAlbum, PublicAsset};
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
-use super::albums::shown;
-use super::assets::{LIVE_PHOTO, asset_kind, capture, optional_unsigned};
-use super::edits::shown;
+use super::album_access::{picture, picture_columns};
 use super::{next_seq, time, uuid};
 use crate::auth::token::TokenHash;
 
@@ -220,6 +217,16 @@ pub fn is_granted(conn: &Connection, link: Uuid, tokens: &[TokenHash], now: i64)
     Ok(false)
 }
 
+/// The entries of the album `album` names that its owner `?1` sees in their own libraries and that are not in the trash,
+/// as `e` and `a`. What members of a shared album added of theirs is not the owner's to give away.
+fn shown(album: &str) -> String {
+    format!(
+        "album_assets e JOIN assets a ON a.id = e.asset_id \
+         JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
+         WHERE e.album_id = {album} AND a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL"
+    )
+}
+
 /// The album as the link shows it.
 pub fn album(conn: &Connection, link: &Live) -> rusqlite::Result<PublicAlbum> {
     conn.query_row(
@@ -229,39 +236,22 @@ pub fn album(conn: &Connection, link: &Live) -> rusqlite::Result<PublicAlbum> {
     )
 }
 
-/// Up to `limit` of the assets the link shows, a photo whose edit is not drawn yet without a thumbhash, after skipping `offset`, in the album's order, and whether more follow.
+/// Up to `limit` of the assets the link shows after skipping `offset`, in the album's order, and whether more follow.
 pub fn assets(conn: &Connection, link: &Live, offset: u32, limit: u16) -> rusqlite::Result<(Vec<PublicAsset>, bool)> {
     let mut statement = conn.prepare(&format!(
-        "SELECT a.id, a.kind, a.captured_local, a.captured_nanos, a.captured_offset, a.capture_source, {width}, \
-           {height}, a.duration_ms, \
-           iif(EXISTS (SELECT 1 FROM edits e WHERE e.asset_id = a.id AND e.state <> 'ready'), NULL, {thumbhash}), \
-           {LIVE_PHOTO} AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.asset_id = a.id) \
-         FROM {} \
+        "SELECT {} FROM {} \
          ORDER BY a.captured_local IS NULL, a.captured_local, a.captured_nanos, a.id LIMIT ?3 OFFSET ?4",
+        picture_columns(),
         shown("?2"),
-        width = shown!("width"),
-        height = shown!("height"),
-        thumbhash = shown!("thumbhash"),
     ))?;
     let mut assets = statement
-        .query_map((link.owner.to_string(), link.album.to_string(), i64::from(limit) + 1, offset), public_asset)?
+        .query_map((link.owner.to_string(), link.album.to_string(), i64::from(limit) + 1, offset), |row| {
+            picture(row, 0)
+        })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let has_more = assets.len() > usize::from(limit);
     assets.truncate(usize::from(limit));
     Ok((assets, has_more))
-}
-
-fn public_asset(row: &Row<'_>) -> rusqlite::Result<PublicAsset> {
-    Ok(PublicAsset {
-        id: uuid(row, 0)?,
-        kind: asset_kind(row, 1)?,
-        captured_local: capture(row, 2)?.map(|capture| capture.local),
-        width: row.get(6)?,
-        height: row.get(7)?,
-        duration_ms: optional_unsigned(row, 8)?,
-        thumbhash: row.get::<_, Option<Vec<u8>>>(9)?.map(|bytes| Base64::encode_string(&bytes)),
-        live_photo: row.get(10)?,
-    })
 }
 
 /// Whether the link shows the asset: it is in the album, outside the trash, and the owner sees it.

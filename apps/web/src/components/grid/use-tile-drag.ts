@@ -13,10 +13,13 @@ const PREVIEW = 80
 export function useTileDrag({
   assetOf,
   picked,
+  carries = () => true,
 }: {
   /** The asset whose tile holds `element`. */
   assetOf: (element: Element) => string | undefined
   picked: readonly string[]
+  /** Whether an asset may be dragged; the others of a selection stay behind. */
+  carries?: (id: string) => boolean
 }) {
   const pointer = useRef('')
   return {
@@ -27,11 +30,11 @@ export function useTileDrag({
       const tile = event.target instanceof Element ? event.target : undefined
       const id = tile && assetOf(tile)
       if (!tile || id === undefined) return
-      if (pointer.current === 'touch') {
+      if (pointer.current === 'touch' || !carries(id)) {
         event.preventDefault()
         return
       }
-      const ids = picked.includes(id) ? picked : [id]
+      const ids = picked.includes(id) ? picked.filter(carries) : [id]
       putAssets(event.dataTransfer, ids)
       event.dataTransfer.effectAllowed = 'copyLink'
       showPreview(event.dataTransfer, tile, ids.length)

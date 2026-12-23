@@ -104,6 +104,10 @@
   "error_invalid_album_name": "Enter a name of at most 100 characters.",
   "error_album_not_found": "This album no longer exists. Reload the page.",
   "error_album_exists": "The album could not be created. Try again.",
+  "error_album_forbidden": "This album belongs to somebody else, who decides what you can do in it.",
+  "error_album_entry_forbidden": "Only the album's owner and whoever added a photo can take it out.",
+  "error_album_member_not_found": "The album is no longer shared with this person.",
+  "error_album_change_not_found": "This change can no longer be undone.",
   "error_link_not_found": "This link doesn't work. It may have expired, or its owner revoked it.",
   "error_link_password_required": "Enter the password for this album.",
   "error_wrong_link_password": "The password is wrong.",
@@ -825,6 +829,16 @@
       }
     }
   ],
+  "restore_shares_ended": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} share of an album with somebody on this server ends.",
+        "category=*": "{shown} shares of albums with others on this server end."
+      }
+    }
+  ],
   "restore_devices": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],
@@ -1123,6 +1137,19 @@
   "album_actions": "Album actions",
   "album_back": "All albums",
   "album_share": "Share link",
+  "album_shared_by": "Shared by {name}",
+  "album_shared_with": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Shared with {shown} person",
+        "category=*": "Shared with {shown} people"
+      }
+    }
+  ],
+  "album_added_by": "Added by {name}",
+  "album_empty_shared": "Nobody has added anything to it yet.",
   "links_title": "Links to “{album}”",
   "links_description": "People with a link see this album without an account: its photos and videos and when they were taken, as the album changes. Nothing else from your library.",
   "links_empty": "No links yet.",

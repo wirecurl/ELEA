@@ -47,7 +47,13 @@ const alert = (id: string, about: AlertSubject, seenAt: string | null = null): A
   about,
 })
 
-const page = (notices: TrashNotice[], unseen: number): NoticePage => ({ notices, unseen, alerts: [], hasMore: false })
+const page = (notices: TrashNotice[], unseen: number): NoticePage => ({
+  notices,
+  unseen,
+  alerts: [],
+  albums: [],
+  hasMore: false,
+})
 
 /** The app at an empty trash, with the user in the shared library unless `libraries` says otherwise. */
 function noticesApi(

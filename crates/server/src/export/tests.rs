@@ -127,8 +127,9 @@ impl Household {
                 )?;
                 for asset in assets {
                     tx.execute(
-                        "INSERT INTO album_assets (album_id, asset_id, added_at, seq) VALUES (?1, ?2, 0, 0)",
-                        (album.to_string(), asset.to_string()),
+                        "INSERT INTO album_assets (album_id, asset_id, added_at, added_by, downloads, seq) \
+                           VALUES (?1, ?2, 0, ?3, 1, 0)",
+                        (album.to_string(), asset.to_string(), &user),
                     )?;
                 }
                 Ok::<_, Error>(())

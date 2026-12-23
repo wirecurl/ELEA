@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { formatMonth } from '@/lib/format'
 import { m } from '@/paraglide/messages'
+import { albumOf } from '@/test/albums'
 import { apiError, applied, commandOf, commandsIn, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { ben, bucket, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
@@ -318,10 +319,7 @@ describe('selection', () => {
 
   it('adds to an album, or to a new one under an id it made, whatever keys its name takes', async () => {
     const calls = gridApi({
-      'GET /api/albums': () =>
-        json(200, [
-          { id: 'summer', name: 'Summer', createdAt: '2026-01-01T00:00:00Z', assetCount: 3, coverAssetId: null },
-        ]),
+      'GET /api/albums': () => json(200, [albumOf({ id: 'summer', name: 'Summer', assetCount: 3 })]),
     })
     const { user } = renderApp('/')
     await ready()

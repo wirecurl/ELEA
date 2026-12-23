@@ -1,13 +1,34 @@
-use axum::extract::State;
-use elea_protocol::{Album, AssetPage, ErrorBody, Paging};
+use axum::extract::{Request, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use elea_protocol::{Album, AlbumItemPage, ErrorBody, Paging};
+use rusqlite::Connection;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 use uuid::Uuid;
 
-use super::Window;
+use super::{Window, album_links, album_members, shown};
 use crate::auth::Auth;
 use crate::db;
+use crate::derived::Rendition;
 use crate::error::Error;
 use crate::extract::{Path, Query};
 use crate::state::AppState;
+
+/// The routes of the albums, of sharing them with users and of their links.
+pub(super) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(list))
+        .routes(routes!(items))
+        .routes(routes!(thumbnail))
+        .routes(routes!(preview))
+        .routes(routes!(video))
+        .routes(routes!(original))
+        .routes(routes!(album_members::sharing, album_members::update_sharing))
+        .routes(routes!(album_members::put, album_members::remove))
+        .routes(routes!(album_links::list, album_links::create))
+        .routes(routes!(album_links::update, album_links::revoke))
+}
 
 #[utoipa::path(
     get,
@@ -16,11 +37,11 @@ use crate::state::AppState;
     tag = "albums",
     security(("session" = []), ("device" = [])),
     responses(
-        (status = OK, description = "The user's albums, newest first", body = [Album]),
+        (status = OK, description = "The user's albums and those shared with them, newest first", body = [Album]),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
     )
 )]
-pub(super) async fn list(State(state): State<AppState>, auth: Auth) -> Result<axum::Json<Vec<Album>>, Error> {
+async fn list(State(state): State<AppState>, auth: Auth) -> Result<axum::Json<Vec<Album>>, Error> {
     let albums = state.store().read(move |conn| Ok::<_, Error>(db::albums::list(conn, auth.user)?)).await?;
     Ok(axum::Json(albums))
 }
@@ -31,33 +52,148 @@ pub(super) async fn list(State(state): State<AppState>, auth: Auth) -> Result<ax
     path = "/api/albums/{id}/assets",
     tag = "albums",
     security(("session" = []), ("device" = [])),
-    params(("id" = Uuid, Path, description = "One of the user's albums"), Paging),
+    params(("id" = Uuid, Path, description = "An album of the user's or shared with them"), Paging),
     responses(
-        (status = OK, description = "The album's assets by capture time, oldest first, without those in the trash", body = AssetPage),
+        (status = OK, description = "What the album shows the user by capture time, oldest first, without assets in the trash", body = AlbumItemPage),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`album_not_found`", body = ErrorBody),
     )
 )]
-pub(super) async fn assets(
+async fn items(
     State(state): State<AppState>,
     auth: Auth,
     Path(id): Path<Uuid>,
     Query(paging): Query<Paging>,
-) -> Result<axum::Json<AssetPage>, Error> {
+) -> Result<axum::Json<AlbumItemPage>, Error> {
     let Window { offset, limit } = Window::of(paging)?;
-    let (assets, has_more) = state
+    let (items, has_more) = state
         .store()
         .read(move |conn| {
-            db::albums::check_owned(conn, auth.user, id)?;
-            Ok::<_, Error>(db::albums::assets(conn, auth.user, id, offset, limit)?)
+            db::album_access::role(conn, auth.user, id)?;
+            Ok::<_, Error>(db::albums::items(conn, auth.user, id, offset, limit)?)
         })
         .await?;
-    Ok(axum::Json(AssetPage { assets, has_more }))
+    Ok(axum::Json(AlbumItemPage { items, has_more }))
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "album_asset_thumbnail",
+    path = "/api/albums/{id}/assets/{assetId}/thumbnail",
+    tag = "albums",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "An album of the user's or shared with them"), ("assetId" = Uuid, Path, description = "An asset the album shows them")),
+    responses(
+        (status = OK, description = "A JPEG that fits 512 x 512 pixels, of an edited photo of the edited picture alone", content_type = "image/jpeg"),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`; `not_ready` while it is being made; `rendition_unavailable` when it cannot be made", body = ErrorBody),
+    )
+)]
+async fn thumbnail(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path((album, asset)): Path<(Uuid, Uuid)>,
+    request: Request,
+) -> Result<Response, Error> {
+    let visible = move |conn: &Connection| db::album_access::shows(conn, auth.user, album, asset);
+    shown::image(&state, asset, Rendition::Thumbnail, request, visible).await
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "album_asset_preview",
+    path = "/api/albums/{id}/assets/{assetId}/preview",
+    tag = "albums",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "An album of the user's or shared with them"), ("assetId" = Uuid, Path, description = "An asset the album shows them")),
+    responses(
+        (status = OK, description = "A JPEG that fits 2048 x 2048 pixels, of an edited photo of the edited picture alone", content_type = "image/jpeg"),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`; `not_ready` while it is being made; `rendition_unavailable` when it cannot be made", body = ErrorBody),
+    )
+)]
+async fn preview(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path((album, asset)): Path<(Uuid, Uuid)>,
+    request: Request,
+) -> Result<Response, Error> {
+    let visible = move |conn: &Connection| db::album_access::shows(conn, auth.user, album, asset);
+    shown::image(&state, asset, Rendition::Preview, request, visible).await
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "album_asset_video",
+    path = "/api/albums/{id}/assets/{assetId}/video",
+    tag = "albums",
+    security(("session" = []), ("device" = [])),
+    params(
+        ("id" = Uuid, Path, description = "An album of the user's or shared with them"),
+        ("assetId" = Uuid, Path, description = "An asset the album shows them"),
+        ("codecs" = String, Query, description = "The codecs the client decodes, as for `GET /api/assets/{id}/video`"),
+    ),
+    responses(
+        (status = OK, description = "The video, as for `GET /api/assets/{id}/video`", content_type = "video/mp4"),
+        (status = PARTIAL_CONTENT, description = "The requested range"),
+        (status = ACCEPTED, description = "The transcode is being made; ask again after `Retry-After` seconds"),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`, `video_not_found`, also for an edited photo, or `rendition_unavailable`", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the transcode, which is made once there is", body = ErrorBody),
+        (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
+    )
+)]
+async fn video(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path((album, asset)): Path<(Uuid, Uuid)>,
+    request: Request,
+) -> Result<Response, Error> {
+    shown::video(&state, asset, request, move |conn| db::album_access::shows(conn, auth.user, album, asset)).await
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "album_asset_original",
+    path = "/api/albums/{id}/assets/{assetId}/original",
+    tag = "albums",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "An album of the user's or shared with them"), ("assetId" = Uuid, Path, description = "An asset the album shows them")),
+    responses(
+        (status = OK, description = "The original of the file the asset shows, unchanged with all its metadata, or an edited photo in full size as a JPEG without them, as a download named after the asset", content_type = "application/octet-stream"),
+        (status = PARTIAL_CONTENT, description = "The requested range"),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`downloads_not_allowed` by the owner of the album, or by the member who added the asset while they were not", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`; `not_ready` or `rendition_unavailable` when an edit is not drawn", body = ErrorBody),
+        (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
+    )
+)]
+async fn original(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path((album, asset)): Path<(Uuid, Uuid)>,
+    request: Request,
+) -> Result<Response, Error> {
+    shown::original(&state, asset, request, move |conn| {
+        if !db::album_access::shows(conn, auth.user, album, asset)? {
+            return Err(Error::not_found("asset_not_found"));
+        }
+        if !db::album_access::is_downloadable(conn, album, asset)? {
+            return Err(Error::client(
+                StatusCode::FORBIDDEN,
+                "downloads_not_allowed",
+                "this album allows no downloads",
+            ));
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use axum::http::{Method, StatusCode};
     use serde_json::{Value, json};
     use uuid::Uuid;
@@ -67,21 +203,27 @@ mod tests {
     use crate::api::libraries::tests::shared_with;
     use crate::testing::{Session, TestApp, TestResponse, request};
 
-    async fn albums(app: &TestApp, session: &Session) -> Value {
+    pub(crate) async fn albums(app: &TestApp, session: &Session) -> Value {
         let response = app.send(request(Method::GET, "/api/albums").session(session).empty()).await;
         assert_eq!(response.status, StatusCode::OK);
         response.json()
     }
 
-    async fn album_assets(app: &TestApp, session: &Session, album: Uuid, query: &str) -> TestResponse {
+    pub(crate) async fn album_assets(app: &TestApp, session: &Session, album: Uuid, query: &str) -> TestResponse {
         app.send(request(Method::GET, &format!("/api/albums/{album}/assets{query}")).session(session).empty()).await
     }
 
-    fn ids(page: &Value) -> Vec<Value> {
-        page["assets"].as_array().expect("assets").iter().map(|asset| asset["id"].clone()).collect()
+    /// The id of the asset behind an item, seen through a library or the album.
+    pub(crate) fn id(item: &Value) -> Value {
+        let asset = &item["asset"];
+        if asset["source"] == "library" { asset["id"].clone() } else { asset["picture"]["id"].clone() }
     }
 
-    async fn create(app: &TestApp, session: &Session, name: &str) -> Uuid {
+    pub(crate) fn ids(page: &Value) -> Vec<Value> {
+        page["items"].as_array().expect("items").iter().map(id).collect()
+    }
+
+    pub(crate) async fn create(app: &TestApp, session: &Session, name: &str) -> Uuid {
         let album = Uuid::now_v7();
         let response = command(app, session, &json!({ "type": "createAlbum", "albumId": album, "name": name })).await;
         assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
@@ -121,7 +263,7 @@ mod tests {
         assert_eq!(listed[0]["coverThumbhash"], "AQI=");
         let page = album_assets(&app, &anna, album, "").await.json();
         assert_eq!(ids(&page), [json!(second), json!(first)], "by capture time");
-        assert_eq!(page["assets"][0]["resources"].as_array().map(Vec::len), Some(1));
+        assert_eq!(page["items"][0]["asset"]["resources"].as_array().map(Vec::len), Some(1));
 
         let remove = command(
             &app,
@@ -273,7 +415,7 @@ mod tests {
         let copy = &ids(&page)[0];
         assert_eq!(ids(&page).len(), 1, "only the copy of what Ben contributed");
         assert_ne!(*copy, json!(bens));
-        assert_eq!(page["assets"][0]["contributorId"], json!(ben.id));
+        assert_eq!(page["items"][0]["asset"]["contributorId"], json!(ben.id));
         assert_eq!(app.query_i64("SELECT count(*) FROM album_assets", []).await, 1);
     }
 }

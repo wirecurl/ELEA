@@ -22,7 +22,8 @@ export const me = {
  */
 export const shellApi = () => ({
   'GET /api/albums': () => json(200, []),
-  'GET /api/me/notices?offset=0&limit=20': () => json(200, { notices: [], unseen: 0, alerts: [], hasMore: false }),
+  'GET /api/me/notices?offset=0&limit=20': () =>
+    json(200, { notices: [], unseen: 0, alerts: [], albums: [], hasMore: false }),
   'GET /api/libraries/shared/invitations': () => json(200, []),
   'GET /api/memories': () => json(200, []),
   'GET /api/presets': () => json(200, []),

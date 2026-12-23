@@ -328,7 +328,10 @@ pub(crate) mod tests {
         assert_eq!(page["unseen"], 1);
 
         restore(&app, &anna, &[annas[1]]).await;
-        assert_eq!(notices(&app, &anna).await, json!({ "notices": [], "unseen": 0, "alerts": [], "hasMore": false }));
+        assert_eq!(
+            notices(&app, &anna).await,
+            json!({ "notices": [], "unseen": 0, "alerts": [], "albums": [], "hasMore": false })
+        );
         assert_eq!(app.query_i64("SELECT count(*) FROM trash_notices", []).await, 0);
 
         trash(&app, &ben, &[annas[0], annas[2]]).await;
@@ -449,7 +452,10 @@ pub(crate) mod tests {
 
         assert_eq!(leave(&app, &anna, "everything").await.status, StatusCode::NO_CONTENT);
 
-        assert_eq!(notices(&app, &anna).await, json!({ "notices": [], "unseen": 0, "alerts": [], "hasMore": false }));
+        assert_eq!(
+            notices(&app, &anna).await,
+            json!({ "notices": [], "unseen": 0, "alerts": [], "albums": [], "hasMore": false })
+        );
         assert!(app.latest(&anna).await > before);
         assert_eq!(app.query_i64("SELECT count(*) FROM trash_notices WHERE user_id = ?1", [anna.id.clone()]).await, 0);
         assert_eq!(notices(&app, &cleo).await["unseen"], 1);

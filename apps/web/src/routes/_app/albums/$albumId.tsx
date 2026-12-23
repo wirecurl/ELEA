@@ -1,6 +1,14 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, Outlet, useNavigate } from '@tanstack/react-router'
-import { ChevronLeftIcon, ImageMinusIcon, ImagesIcon, Link2Icon, SquareLibraryIcon } from 'lucide-react'
+import {
+  ChevronLeftIcon,
+  DownloadIcon,
+  ImageMinusIcon,
+  ImagesIcon,
+  Link2Icon,
+  MaximizeIcon,
+  SquareLibraryIcon,
+} from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -8,21 +16,24 @@ import { AlbumMenu } from '@/components/albums/album-menu'
 import { useAlbumActions } from '@/components/albums/use-album-actions'
 import { AssetGrid } from '@/components/grid/asset-grid'
 import { LoadError } from '@/components/load-error'
+import { MediaUrlsContext } from '@/components/media-urls'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { ActionButton } from '@/components/selection/action-button'
 import { AssetMenu } from '@/components/selection/asset-menu'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
+import { SelectionBar } from '@/components/selection/selection-bar'
 import { RevealContext, type RevealRequest } from '@/components/timeline/reveal'
 import { tileLink } from '@/components/timeline/tile-link'
 import { Button } from '@/components/ui/button'
-import { ContextMenuItem } from '@/components/ui/context-menu'
+import { ContextMenuContent, ContextMenuItem } from '@/components/ui/context-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { FileDropZone } from '@/components/upload/drop-zone'
+import { canAddTo, itemMediaUrls, pictureOf, sharedLine } from '@/lib/albums'
 import { isApiError } from '@/lib/api/client'
-import { albumAssetsQuery, albumsQuery } from '@/lib/api/endpoints'
-import type { Album, AssetSummary } from '@/lib/api/schema.gen'
-import { tileOf } from '@/lib/assets'
+import { albumItemsQuery, albumOriginalUrl, albumsQuery } from '@/lib/api/endpoints'
+import type { Album, AlbumItem, AssetSummary } from '@/lib/api/schema.gen'
+import { itemTileOf } from '@/lib/assets'
 import { useBatchedCommand } from '@/lib/commands/use-batched-command'
 import { formatCount } from '@/lib/format'
 import { m } from '@/paraglide/messages'
@@ -37,10 +48,12 @@ function AlbumPage() {
   const { albumId } = Route.useParams()
   const navigate = useNavigate()
   const albums = useQuery(albumsQuery)
-  const assets = useInfiniteQuery(albumAssetsQuery(albumId))
+  const pages = useInfiniteQuery(albumItemsQuery(albumId))
+  const items = useMemo(() => pages.data?.pages.flatMap((page) => page.items), [pages.data])
+  const urls = useMemo(() => itemMediaUrls(albumId, items ?? []), [albumId, items])
   const [reveal, setReveal] = useState<RevealRequest>()
   const album = albums.data?.find((entry) => entry.id === albumId)
-  const gone = (albums.isSuccess && !album) || isApiError(assets.error, 'album_not_found')
+  const gone = (albums.isSuccess && !album) || isApiError(pages.error, 'album_not_found')
 
   let content
   if (gone) {
@@ -51,23 +64,27 @@ function AlbumPage() {
         description={m.album_not_found_description()}
       />
     )
-  } else if (albums.isError || assets.isError) {
-    const failed = albums.isError ? albums : assets
+  } else if (albums.isError || pages.isError) {
+    const failed = albums.isError ? albums : pages
     content = <LoadError error={failed.error} onRetry={() => void failed.refetch()} />
-  } else if (!album || !assets.data) {
+  } else if (!album || !items) {
     content = <Skeleton role="status" aria-label={m.ui_loading()} className="h-48" />
-  } else if (assets.data.pages[0]?.assets.length === 0) {
+  } else if (items.length === 0) {
     content = (
-      <PagePlaceholder icon={ImagesIcon} title={m.album_empty_title()} description={m.album_empty_description()} />
+      <PagePlaceholder
+        icon={ImagesIcon}
+        title={m.album_empty_title()}
+        description={canAddTo(album) ? m.album_empty_description() : m.album_empty_shared()}
+      />
     )
   } else {
     content = (
       <AlbumGrid
         album={album}
-        summaries={assets.data.pages.flatMap((page) => page.assets)}
-        hasMore={assets.hasNextPage}
-        loadingMore={assets.isFetchingNextPage}
-        onMore={assets.fetchNextPage}
+        items={items}
+        hasMore={pages.hasNextPage}
+        loadingMore={pages.isFetchingNextPage}
+        onMore={pages.fetchNextPage}
         reveal={reveal}
       />
     )
@@ -95,9 +112,9 @@ function AlbumPage() {
           </Tooltip>
           {album && <AlbumHeading album={album} onDeleted={() => void navigate({ to: '/albums' })} />}
         </div>
-        {content}
+        <MediaUrlsContext value={urls}>{content}</MediaUrlsContext>
       </div>
-      {album && <FileDropZone album={album} />}
+      {album && <FileDropZone album={canAddTo(album) ? album : undefined} />}
       <Outlet />
     </RevealContext>
   )
@@ -110,7 +127,9 @@ function AlbumHeading({ album, onDeleted }: { album: Album; onDeleted: () => voi
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-headline">{album.name}</h2>
         <p className="text-sm text-muted-foreground">
-          {m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) })}
+          {[m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) }), sharedLine(album)]
+            .filter(Boolean)
+            .join(' · ')}
         </p>
       </div>
       <Button variant="outline" onClick={actions.share}>
@@ -125,14 +144,14 @@ function AlbumHeading({ album, onDeleted }: { album: Album; onDeleted: () => voi
 
 function AlbumGrid({
   album,
-  summaries,
+  items,
   hasMore,
   loadingMore,
   onMore,
   reveal,
 }: {
   album: Album
-  summaries: readonly AssetSummary[]
+  items: readonly AlbumItem[]
   hasMore: boolean
   loadingMore: boolean
   onMore: () => Promise<unknown>
@@ -140,12 +159,12 @@ function AlbumGrid({
 }) {
   const command = useBatchedCommand()
   const navigate = useNavigate()
-  const tiles = useMemo(() => summaries.map(tileOf), [summaries])
-  const byId = useMemo(() => new Map(summaries.map((asset) => [asset.id, asset])), [summaries])
-  const summariesOf = (ids: readonly string[]) =>
+  const tiles = useMemo(() => items.map(itemTileOf), [items])
+  const byId = useMemo(() => new Map(items.map((item) => [pictureOf(item).id, item])), [items])
+  const itemsOf = (ids: readonly string[]) =>
     ids.flatMap((id) => {
-      const asset = byId.get(id)
-      return asset ? [asset] : []
+      const item = byId.get(id)
+      return item ? [item] : []
     })
   const more = useCallback(() => {
     if (!loadingMore) void onMore()
@@ -160,6 +179,8 @@ function AlbumGrid({
     if (failed.length === 0) onRemoved()
   }
   const open = { albumId: album.id }
+  const removalBlock = (picked: readonly AlbumItem[]) =>
+    picked.every((item) => item.canRemove) ? undefined : m.error_album_entry_forbidden()
 
   return (
     <AssetGrid
@@ -168,19 +189,39 @@ function AlbumGrid({
       hasMore={hasMore}
       onMore={more}
       reveal={reveal}
-      selectionBar={(ids, clear) => (
-        <GridSelectionBar assets={summariesOf(ids)} onClear={clear}>
-          <ActionButton label={m.album_remove()} icon={ImageMinusIcon} onClick={() => void remove(ids, clear)} />
-        </GridSelectionBar>
-      )}
-      draggable
-      menu={(target, clear) => (
-        <AssetMenu
-          target={target}
-          assets={summariesOf(target.ids)}
-          onOpen={() => void navigate(tileLink(open, target.id))}
-          onClear={clear}
-        >
+      selectionBar={
+        items.some((item) => item.canRemove || item.asset.source === 'library')
+          ? (ids, clear) => {
+              const picked = itemsOf(ids)
+              const own = summariesOf(picked)
+              const removal = (
+                <ActionButton
+                  label={m.album_remove()}
+                  icon={ImageMinusIcon}
+                  blocked={removalBlock(picked)}
+                  onClick={() => void remove(ids, clear)}
+                />
+              )
+              // What is not in the user's library can only be taken out of the album.
+              return own.length < picked.length ? (
+                <SelectionBar count={picked.length} onClear={clear}>
+                  {removal}
+                </SelectionBar>
+              ) : (
+                <GridSelectionBar assets={own} onClear={clear}>
+                  {removal}
+                </GridSelectionBar>
+              )
+            }
+          : undefined
+      }
+      draggable={(id) => byId.get(id)?.asset.source === 'library'}
+      menu={(target, clear) => {
+        const picked = itemsOf(target.ids)
+        const own = summariesOf(picked)
+        const [only] = picked
+        const onOpen = () => void navigate(tileLink(open, target.id))
+        const removal = removalBlock(picked) === undefined && (
           <ContextMenuItem
             onClick={() =>
               void remove(target.ids, () => {
@@ -191,8 +232,34 @@ function AlbumGrid({
             <ImageMinusIcon />
             {m.album_remove()}
           </ContextMenuItem>
-        </AssetMenu>
-      )}
+        )
+        if (own.length === picked.length) {
+          return (
+            <AssetMenu target={target} assets={own} onOpen={onOpen} onClear={clear}>
+              {removal}
+            </AssetMenu>
+          )
+        }
+        return (
+          <ContextMenuContent className="w-64">
+            <ContextMenuItem onClick={onOpen}>
+              <MaximizeIcon />
+              {m.menu_open()}
+            </ContextMenuItem>
+            {removal}
+            {picked.length === 1 && only?.asset.source === 'album' && only.asset.canDownload && (
+              <ContextMenuItem render={<a href={albumOriginalUrl(album.id, target.id)} download />}>
+                <DownloadIcon />
+                {m.action_download()}
+              </ContextMenuItem>
+            )}
+          </ContextMenuContent>
+        )
+      }}
     />
   )
 }
+
+/** The assets among an album's entries that are in the user's library. */
+const summariesOf = (items: readonly AlbumItem[]): AssetSummary[] =>
+  items.flatMap(({ asset }) => (asset.source === 'library' ? [asset] : []))

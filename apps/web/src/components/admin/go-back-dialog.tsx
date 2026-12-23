@@ -134,6 +134,7 @@ function changeLines(changes: SnapshotChanges, album: string): string[] {
     ...line(changes.albumsBack, m.restore_albums_back),
     ...line(changes.albumsUndone, m.restore_albums_undone),
     ...line(changes.linksEnded, m.restore_links_ended),
+    ...line(changes.sharesEnded, m.restore_shares_ended),
     ...line(changes.devicesSignedOut, m.restore_devices),
   ]
   return lines.length > 0 ? lines : [m.restore_same()]

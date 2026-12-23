@@ -387,7 +387,7 @@ fn copy_album(
         };
         // The RAW and the JPEG of a pair are one asset; once it went in, the user may have taken it out.
         if !db::immich::album_took_asset(conn, source, immich_id, asset)? {
-            db::albums::add(conn, album, &[asset], now)?;
+            db::albums::add(conn, user, None, album, &[asset], now)?;
         }
         db::immich::record_album_asset(conn, source, immich_id, member)?;
     }

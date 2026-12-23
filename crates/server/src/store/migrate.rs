@@ -54,6 +54,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0028_drawn_faces"),
     migration!("0029_edit_history"),
     migration!("0030_imports"),
+    migration!("0031_shared_albums"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
@@ -242,6 +243,52 @@ mod tests {
         let kept =
             "SELECT (SELECT group_concat(id) FROM faces) || ' ' || (SELECT group_concat(asset_id) FROM face_scans)";
         assert_eq!(conn.query_row(kept, [], |row| row.get::<_, String>(0)).expect("rows"), "f b");
+    }
+
+    #[test]
+    fn album_entries_become_their_owners_and_stay_on_the_way_down() {
+        let after =
+            MIGRATIONS.iter().position(|migration| migration.name.ends_with("_shared_albums")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1), ('v', 'ben', 'Ben', 'x', 0, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+               VALUES ('a', 'l', 'u', 'image', 1, 0, 2), ('b', 'l', 'u', 'image', 1, 0, 2); \
+             INSERT INTO albums (id, user_id, name, created_at, seq) VALUES ('t', 'u', 'Trip', 0, 3); \
+             INSERT INTO album_links (id, album_id, token_hash, allow_downloads, created_at) \
+               VALUES ('k', 't', x'00', 0, 0); \
+             INSERT INTO album_assets (album_id, asset_id, added_at, seq) VALUES ('t', 'a', 7, 4);",
+        )
+        .expect("an album");
+        let before = rows(&conn, after - 1);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+        let entry = "SELECT concat_ws(' ', album_id, asset_id, added_at, added_by, downloads, seq) FROM album_assets";
+        assert_eq!(conn.query_row(entry, [], |row| row.get::<_, String>(0)).expect("the entry"), "t a 7 u 1 4");
+        assert_eq!(conn.query_row("SELECT allow_downloads FROM albums", [], |row| row.get(0)), Ok(0));
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(rows(&conn, after - 1), before);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up again");
+        let refused = [
+            "INSERT INTO album_members (album_id, user_id, role, added_at) VALUES ('t', 'v', 'owner', 0)",
+            "INSERT INTO album_members (album_id, user_id, role, added_at, notice_seen_at) VALUES ('t', 'v', 'viewer', 0, 1)",
+            "INSERT INTO album_assets (album_id, asset_id, added_at, added_by, downloads, seq) VALUES ('t', 'b', 0, 'x', 1, 5)",
+        ];
+        for sql in refused {
+            assert!(conn.execute(sql, []).is_err(), "{sql}");
+        }
+        conn.execute_batch(
+            "INSERT INTO album_members (album_id, user_id, role, added_at) VALUES ('t', 'v', 'contributor', 0); \
+             INSERT INTO album_assets (album_id, asset_id, added_at, added_by, downloads, seq) \
+               VALUES ('t', 'b', 8, 'v', 0, 5);",
+        )
+        .expect("a member");
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        let kept = "SELECT group_concat(asset_id) FROM album_assets";
+        assert_eq!(conn.query_row(kept, [], |row| row.get::<_, String>(0)).expect("entries"), "a,b");
     }
 
     #[test]

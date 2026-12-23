@@ -94,7 +94,7 @@ async fn work(app: &TestApp, session: &Session, import: &str) -> Value {
 }
 
 /// Uploads the files, has them looked through and returns the import with its preview.
-async fn scanned(app: &TestApp, session: &Session, files: Vec<(&str, Vec<u8>)>) -> Value {
+pub async fn scanned(app: &TestApp, session: &Session, files: Vec<(&str, Vec<u8>)>) -> Value {
     let import = import(app, session).await;
     for (name, bytes) in files {
         upload(app, session, &import, name, bytes).await;
@@ -454,10 +454,10 @@ fn clip() -> Vec<u8> {
     std::fs::read(fixtures::video(dir.path(), "clip.mp4")).expect("the video")
 }
 
-const ALL: &str = r#"{"albums":true,"archived":true,"others":true,"library":null}"#;
+pub const ALL: &str = r#"{"albums":true,"archived":true,"others":true,"library":null}"#;
 
 /// Starts the import whose preview is there and lets the server bring everything in.
-async fn brought(app: &TestApp, session: &Session, import: &str, options: &str) -> Value {
+pub async fn brought(app: &TestApp, session: &Session, import: &str, options: &str) -> Value {
     let options: Value = serde_json::from_str(options).expect("JSON");
     let started =
         app.send(request(Method::POST, &format!("/api/imports/{import}/start")).session(session).json(&options)).await;
@@ -470,7 +470,7 @@ fn id_of(import: &Value) -> &str {
 }
 
 /// The progress without what is zero.
-fn progress(import: &Value) -> Value {
+pub fn progress(import: &Value) -> Value {
     let Some(progress) = import["progress"].as_object() else { panic!("no progress: {import}") };
     progress.iter().filter(|(_, count)| **count != json!(0)).map(|(key, count)| (key.clone(), count.clone())).collect()
 }
@@ -951,7 +951,8 @@ async fn an_import_is_taken_back_but_for_what_was_there_before() {
     .await;
     let own = app.upload(&anna, "photo", &fixtures::picture(dir.path(), "own.jpg", 44)).await;
     app.sql(
-        "INSERT INTO album_assets (album_id, asset_id, added_at, seq) SELECT id, ?1, 1, 1 FROM albums WHERE name = 'Neu'",
+        "INSERT INTO album_assets (album_id, asset_id, added_at, added_by, downloads, seq) \
+         SELECT id, ?1, 1, user_id, 1, 1 FROM albums WHERE name = 'Neu'",
         [own.to_string()],
     )
     .await;

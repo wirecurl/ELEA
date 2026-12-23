@@ -388,6 +388,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/albums/{id}/assets/{assetId}/original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["album_asset_original"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/albums/{id}/assets/{assetId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["album_asset_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/albums/{id}/assets/{assetId}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["album_asset_thumbnail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/albums/{id}/assets/{assetId}/video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["album_asset_video"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/albums/{id}/links": {
         parameters: {
             query?: never;
@@ -418,6 +482,38 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["update_album_link"];
+        trace?: never;
+    };
+    "/api/albums/{id}/members/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["put_album_member"];
+        post?: never;
+        delete: operations["remove_album_member"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/albums/{id}/sharing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_album_sharing"];
+        put: operations["replace_album_sharing"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/assets/move": {
@@ -2176,7 +2272,10 @@ export interface components {
              */
             whites?: number;
         };
-        /** @description One of the user's albums. Assets in the trash and assets the user no longer sees are left out. */
+        /**
+         * @description An album of the user's or one shared with them. Assets in the trash and those the album does not show the user are
+         *     left out.
+         */
         Album: {
             /** Format: int32 */
             assetCount: number;
@@ -2185,18 +2284,46 @@ export interface components {
              * @description The asset added last, to show for the album.
              */
             coverAssetId?: string | null;
+            /**
+             * @description The user sees the cover in their own libraries. Else its thumbnail comes from
+             *     `/api/albums/{id}/assets/{assetId}/thumbnail` alone.
+             */
+            coverInLibrary: boolean;
             /** @description The thumbhash of the cover, which is new whenever its thumbnail is. */
             coverThumbhash?: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: int32
+             * @description How many users the owner shares it with.
+             */
+            memberCount: number;
             name: string;
+            owner: components["schemas"]["LibraryMember"];
+            /** @description What the user is in it. */
+            role: components["schemas"]["AlbumRole"];
         };
+        /** @description How a user sees an asset of an album. */
+        AlbumAsset: (components["schemas"]["AssetSummary"] & {
+            /** @enum {string} */
+            source: "library";
+        }) | (components["schemas"]["SharedAsset"] & {
+            /** @enum {string} */
+            source: "album";
+        });
         AlbumAssets: {
             /** Format: uuid */
             albumId: string;
             assetIds: string[];
+        };
+        AlbumChangeUndo: {
+            /**
+             * Format: uuid
+             * @description The command that added the assets or took them out.
+             */
+            commandId: string;
         };
         /** @description An asset in one of the user's albums. */
         AlbumEntry: {
@@ -2212,6 +2339,19 @@ export interface components {
             albumId: string;
             /** Format: uuid */
             assetId: string;
+        };
+        /** @description An asset in an album as it shows to one user. */
+        AlbumItem: {
+            addedBy: components["schemas"]["LibraryMember"];
+            asset: components["schemas"]["AlbumAsset"];
+            /** @description The user may take it out of the album. */
+            canRemove: boolean;
+        };
+        /** @description A part of what an album holds. */
+        AlbumItemPage: {
+            /** @description More follow after this page. */
+            hasMore: boolean;
+            items: components["schemas"]["AlbumItem"][];
         };
         /** @description A link that shows one of the user's albums to people without an account, as its owner sees it. */
         AlbumLink: {
@@ -2265,15 +2405,74 @@ export interface components {
             /** @description 10 to 1024 bytes. A new password, or none, asks visitors who entered the old one again. */
             password?: string | null;
         };
+        /** @description Somebody an album is shared with. */
+        AlbumMember: {
+            /** Format: date-time */
+            addedAt: string;
+            /**
+             * Format: int32
+             * @description How many assets they added that the album shows; these go with them.
+             */
+            assetCount: number;
+            role: components["schemas"]["AlbumMemberRole"];
+            user: components["schemas"]["LibraryMember"];
+        };
+        /**
+         * @description What the owner of an album lets somebody they share it with do.
+         * @enum {string}
+         */
+        AlbumMemberRole: "contributor" | "viewer";
+        /** @description The owner sharing their album with a user, or changing what that user may do. */
+        AlbumMemberUpdate: {
+            role: components["schemas"]["AlbumMemberRole"];
+        };
         AlbumName: {
             /** Format: uuid */
             albumId: string;
             /** @description 1 to 100 characters after trimming. */
             name: string;
         };
+        /** @description Somebody shares an album with the user. It goes when the user leaves the album. */
+        AlbumNotice: {
+            /** Format: uuid */
+            albumId: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The album's name now. */
+            name: string;
+            owner: components["schemas"]["LibraryMember"];
+            role: components["schemas"]["AlbumMemberRole"];
+            /**
+             * Format: date-time
+             * @description When the user marked it as seen.
+             */
+            seenAt?: string | null;
+        };
+        /**
+         * @description What a user is in an album.
+         * @enum {string}
+         */
+        AlbumRole: "owner" | "contributor" | "viewer";
         AlbumSelection: {
             /** Format: uuid */
             albumId: string;
+        };
+        /** @description Who an album is shared with, as everybody in it sees. */
+        AlbumSharing: {
+            /**
+             * @description Members may download the originals, with all their metadata such as the place: those of what the owner added, and
+             *     of what members added while this was on.
+             */
+            allowDownloads: boolean;
+            /** @description By name. */
+            members: components["schemas"]["AlbumMember"][];
+            owner: components["schemas"]["LibraryMember"];
+        };
+        /** @description The owner changing how their album is shared. */
+        AlbumSharingUpdate: {
+            allowDownloads: boolean;
         };
         /**
          * @description Something that needs attention and goes by itself once it is solved. When it gets worse, a new one that is not seen
@@ -2472,12 +2671,6 @@ export interface components {
             assetIds: string[];
             /** @description The user's personal library or the shared library. */
             target: components["schemas"]["LibraryKind"];
-        };
-        /** @description A part of a list of assets. */
-        AssetPage: {
-            assets: components["schemas"]["AssetSummary"][];
-            /** @description More follow after this page. */
-            hasMore: boolean;
         };
         /** @description One of the files behind an asset. */
         AssetResource: {
@@ -2754,6 +2947,9 @@ export interface components {
         }) | (components["schemas"]["AlbumAssets"] & {
             /** @enum {string} */
             type: "removeFromAlbum";
+        }) | (components["schemas"]["AlbumChangeUndo"] & {
+            /** @enum {string} */
+            type: "undoAlbumChange";
         }) | (components["schemas"]["DuplicateMerge"] & {
             /** @enum {string} */
             type: "mergeDuplicates";
@@ -3987,6 +4183,8 @@ export interface components {
         });
         /** @description The user's notices, newest first. */
         NoticePage: {
+            /** @description The albums somebody shared with the user lately, on every page, newest first. */
+            albums: components["schemas"]["AlbumNotice"][];
             /** @description Everything that needs the user's attention, on every page, newest first. */
             alerts: components["schemas"]["Alert"][];
             /** @description More follow after this page. */
@@ -4006,7 +4204,7 @@ export interface components {
             /** @description Other members put assets the user contributed to the shared library in the trash. */
             trashed: boolean;
         };
-        /** @description Notices and alerts the user has seen. */
+        /** @description Notices of any kind and alerts the user has seen. */
         NoticesSeen: {
             /** @description 1 to 500 of the user's notices and alerts. */
             noticeIds: string[];
@@ -4723,6 +4921,15 @@ export interface components {
              */
             trashDays?: number | null;
         };
+        /**
+         * @description An asset a user sees through a shared album alone. It comes from the routes below `/api/albums/{id}/assets`; the
+         *     others do not know it.
+         */
+        SharedAsset: {
+            /** @description The original may be downloaded, of an edited photo the edited picture. */
+            canDownload: boolean;
+            picture: components["schemas"]["PublicAsset"];
+        };
         /** @description A pending invitation into the shared library. Nobody joins without accepting. */
         SharedLibraryInvitation: {
             /** Format: date-time */
@@ -4856,6 +5063,11 @@ export interface components {
              * @description Photos that go to the trash, since they were in it then or deleted by then.
              */
             photosTrashed: number;
+            /**
+             * Format: int64
+             * @description Users an album is no longer shared with, since it goes or would show them more than it does now.
+             */
+            sharesEnded: number;
         };
         /** @description What a snapshot holds. */
         SnapshotContents: {
@@ -5335,15 +5547,26 @@ export interface components {
 export type AdjustmentMode = components['schemas']['AdjustmentMode'];
 export type Adjustments = components['schemas']['Adjustments'];
 export type Album = components['schemas']['Album'];
+export type AlbumAsset = components['schemas']['AlbumAsset'];
 export type AlbumAssets = components['schemas']['AlbumAssets'];
+export type AlbumChangeUndo = components['schemas']['AlbumChangeUndo'];
 export type AlbumEntry = components['schemas']['AlbumEntry'];
 export type AlbumEntryGone = components['schemas']['AlbumEntryGone'];
+export type AlbumItem = components['schemas']['AlbumItem'];
+export type AlbumItemPage = components['schemas']['AlbumItemPage'];
 export type AlbumLink = components['schemas']['AlbumLink'];
 export type AlbumLinkCreate = components['schemas']['AlbumLinkCreate'];
 export type AlbumLinkCreated = components['schemas']['AlbumLinkCreated'];
 export type AlbumLinkUpdate = components['schemas']['AlbumLinkUpdate'];
+export type AlbumMember = components['schemas']['AlbumMember'];
+export type AlbumMemberRole = components['schemas']['AlbumMemberRole'];
+export type AlbumMemberUpdate = components['schemas']['AlbumMemberUpdate'];
 export type AlbumName = components['schemas']['AlbumName'];
+export type AlbumNotice = components['schemas']['AlbumNotice'];
+export type AlbumRole = components['schemas']['AlbumRole'];
 export type AlbumSelection = components['schemas']['AlbumSelection'];
+export type AlbumSharing = components['schemas']['AlbumSharing'];
+export type AlbumSharingUpdate = components['schemas']['AlbumSharingUpdate'];
 export type Alert = components['schemas']['Alert'];
 export type AlertSubject = components['schemas']['AlertSubject'];
 export type AlikePeople = components['schemas']['AlikePeople'];
@@ -5360,7 +5583,6 @@ export type AssetKey = components['schemas']['AssetKey'];
 export type AssetKeyKind = components['schemas']['AssetKeyKind'];
 export type AssetKind = components['schemas']['AssetKind'];
 export type AssetMove = components['schemas']['AssetMove'];
-export type AssetPage = components['schemas']['AssetPage'];
 export type AssetResource = components['schemas']['AssetResource'];
 export type AssetSelection = components['schemas']['AssetSelection'];
 export type AssetSummary = components['schemas']['AssetSummary'];
@@ -5557,6 +5779,7 @@ export type ServerInfo = components['schemas']['ServerInfo'];
 export type SessionCreate = components['schemas']['SessionCreate'];
 export type Settings = components['schemas']['Settings'];
 export type SettingsUpdate = components['schemas']['SettingsUpdate'];
+export type SharedAsset = components['schemas']['SharedAsset'];
 export type SharedLibraryInvitation = components['schemas']['SharedLibraryInvitation'];
 export type SharedLibraryInvitationCreate = components['schemas']['SharedLibraryInvitationCreate'];
 export type SharedLibraryLeave = components['schemas']['SharedLibraryLeave'];
@@ -7391,7 +7614,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The user's albums, newest first */
+            /** @description The user's albums and those shared with them, newest first */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7421,20 +7644,20 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description One of the user's albums */
+                /** @description An album of the user's or shared with them */
                 id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The album's assets by capture time, oldest first, without those in the trash */
+            /** @description What the album shows the user by capture time, oldest first, without assets in the trash */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AssetPage"];
+                    "application/json": components["schemas"]["AlbumItemPage"];
                 };
             };
             /** @description `invalid_request` */
@@ -7457,6 +7680,243 @@ export interface operations {
             };
             /** @description `album_not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    album_asset_original: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An album of the user's or shared with them */
+                id: string;
+                /** @description An asset the album shows them */
+                assetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The original of the file the asset shows, unchanged with all its metadata, or an edited photo in full size as a JPEG without them, as a download named after the asset */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description The requested range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `downloads_not_allowed` by the owner of the album, or by the member who added the asset while they were not */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found`; `not_ready` or `rendition_unavailable` when an edit is not drawn */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The range lies outside the file */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    album_asset_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An album of the user's or shared with them */
+                id: string;
+                /** @description An asset the album shows them */
+                assetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A JPEG that fits 2048 x 2048 pixels, of an edited photo of the edited picture alone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found`; `not_ready` while it is being made; `rendition_unavailable` when it cannot be made */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    album_asset_thumbnail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An album of the user's or shared with them */
+                id: string;
+                /** @description An asset the album shows them */
+                assetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A JPEG that fits 512 x 512 pixels, of an edited photo of the edited picture alone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found`; `not_ready` while it is being made; `rendition_unavailable` when it cannot be made */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    album_asset_video: {
+        parameters: {
+            query: {
+                /** @description The codecs the client decodes, as for `GET /api/assets/{id}/video` */
+                codecs: string;
+            };
+            header?: never;
+            path: {
+                /** @description An album of the user's or shared with them */
+                id: string;
+                /** @description An asset the album shows them */
+                assetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The video, as for `GET /api/assets/{id}/video` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": unknown;
+                };
+            };
+            /** @description The transcode is being made; ask again after `Retry-After` seconds */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The requested range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found`, `video_not_found`, also for an edited photo, or `rendition_unavailable` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The range lies outside the file */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `insufficient_storage`: too little space is left on the server for the transcode, which is made once there is */
+            507: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7498,6 +7958,15 @@ export interface operations {
             };
             /** @description `unauthenticated` */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `album_forbidden` for an album shared with the user */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7559,7 +8028,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `origin_not_allowed` */
+            /** @description `album_forbidden` for an album shared with the user, or `origin_not_allowed` */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7618,7 +8087,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `origin_not_allowed` */
+            /** @description `album_forbidden` for an album shared with the user, or `origin_not_allowed` */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7683,7 +8152,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `origin_not_allowed` */
+            /** @description `album_forbidden` for an album shared with the user, or `origin_not_allowed` */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7693,6 +8162,243 @@ export interface operations {
                 };
             };
             /** @description `album_not_found` or `link_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_album_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description One of the user's albums */
+                id: string;
+                /** @description Whom to share it with, or who has it already */
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumMemberUpdate"];
+            };
+        };
+        responses: {
+            /** @description How the album is shared now. A new member finds it among their albums and gets a notice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumSharing"];
+                };
+            };
+            /** @description `invalid_request`, also for the owner themself */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `album_forbidden` for an album shared with the user, or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `album_not_found`, or `user_not_found` for unknown and disabled users */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove_album_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description One of the user's albums, or one shared with them */
+                id: string;
+                /** @description A member of it; a member other than the owner names only themself, to leave */
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user no longer reaches the album, and what they added is no longer in it */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `album_forbidden` for another member of an album shared with the user, or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `album_not_found` or `album_member_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_album_sharing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An album of the user's or shared with them */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who the album is shared with */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumSharing"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `album_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    replace_album_sharing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description One of the user's albums */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumSharingUpdate"];
+            };
+        };
+        responses: {
+            /** @description How the album is shared now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumSharing"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `album_forbidden` for an album shared with the user, or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `album_not_found` */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8775,7 +9481,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed; also `origin_not_allowed`. Nothing changed */
+            /** @description `delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed, `album_entry_forbidden` those others added to an album shared with the user; `album_forbidden` when the user's role in the album does not allow it; also `origin_not_allowed`. Nothing changed */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8784,7 +9490,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed */
+            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed */
             404: {
                 headers: {
                     [name: string]: unknown;

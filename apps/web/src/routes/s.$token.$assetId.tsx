@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { createFileRoute, useLocation, useNavigate, useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
-import { LinkViewer } from '@/components/viewer/link-viewer'
+import { SharedViewer } from '@/components/viewer/shared-viewer'
 import { linkAlbumQuery, linkAssetsQuery, linkOriginalUrl } from '@/lib/api/endpoints'
 
 export const Route = createFileRoute('/s/$token/$assetId')({
@@ -27,7 +27,7 @@ function LinkAssetViewer() {
   }, [atEnd, hasNextPage, isFetchingNextPage, fetchNextPage])
 
   return (
-    <LinkViewer
+    <SharedViewer
       assetId={assetId}
       asset={list[index]}
       previous={index > 0 ? list[index - 1] : undefined}

@@ -747,6 +747,8 @@ pub struct SnapshotChanges {
     pub albums_undone: u64,
     /// Album links that end, since their album goes or would show more than it does now.
     pub links_ended: u64,
+    /// Users an album is no longer shared with, since it goes or would show them more than it does now.
+    pub shares_ended: u64,
     /// Phones and computers that have to sign in again, so they send lost photos again.
     pub devices_signed_out: u64,
     /// The names of those who are in the shared library again and see its photos, though they left since.
@@ -2337,6 +2339,23 @@ pub struct TrashNotice {
     pub previews: Vec<AssetSummary>,
 }
 
+/// Somebody shares an album with the user. It goes when the user leaves the album.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumNotice {
+    pub id: Uuid,
+    pub album_id: Uuid,
+    /// The album's name now.
+    pub name: String,
+    pub owner: LibraryMember,
+    pub role: AlbumMemberRole,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// When the user marked it as seen.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub seen_at: Option<OffsetDateTime>,
+}
+
 /// The user's notices, newest first.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -2346,6 +2365,11 @@ pub struct NoticePage {
     pub unseen: u32,
     /// Everything that needs the user's attention, on every page, newest first.
     pub alerts: Vec<Alert>,
+    /// The albums somebody shared with the user lately, on every page, newest first.
+    // A server from before shared albums sends none, and a client may be newer than its server.
+    #[serde(default)]
+    #[schema(required)]
+    pub albums: Vec<AlbumNotice>,
     /// More follow after this page.
     pub has_more: bool,
 }
@@ -2400,7 +2424,7 @@ pub struct NoticeSettings {
     pub trashed: bool,
 }
 
-/// Notices and alerts the user has seen.
+/// Notices of any kind and alerts the user has seen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NoticesSeen {
@@ -2575,10 +2599,16 @@ pub enum Command {
     RenameAlbum(AlbumName),
     /// Delete one of the user's albums; its assets stay where they are.
     DeleteAlbum(AlbumSelection),
-    /// Add assets the user sees to one of their albums; those in it already stay as they are.
+    /// Add assets the user sees in their own libraries to an album of theirs or one they contribute to; those in it
+    /// already stay as they are.
     AddToAlbum(AlbumAssets),
-    /// Take assets out of one of the user's albums; those not in it are ignored.
+    /// Take assets out of an album: any out of one of the user's, those they added out of one shared with them. Assets
+    /// the album does not show the user are ignored.
     RemoveFromAlbum(AlbumAssets),
+    /// Undo a command of the user's that added assets to an album or took them out. What was taken out is back as added
+    /// by who had added it; an asset changed in the album since stays as it is. A command can be undone once, for 30
+    /// days.
+    UndoAlbumChange(AlbumChangeUndo),
     /// Keep one asset of a suggested group and move the others to the trash. The kept asset takes over what the others
     /// add: favourite, album memberships, a location and a caption or capture time it lacks. Restoring the others
     /// undoes the trashing, not the takeover.
@@ -2958,7 +2988,35 @@ pub struct AlbumAssets {
     pub asset_ids: Vec<Uuid>,
 }
 
-/// One of the user's albums. Assets in the trash and assets the user no longer sees are left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AlbumChangeUndo {
+    /// The command that added the assets or took them out.
+    pub command_id: Uuid,
+}
+
+/// What a user is in an album.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AlbumRole {
+    /// Made it: names and deletes it, shares it, and takes any asset out.
+    Owner,
+    /// Adds assets and takes out those they added.
+    Contributor,
+    /// Looks at it, and takes out what they added while they were a contributor.
+    Viewer,
+}
+
+/// What the owner of an album lets somebody they share it with do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AlbumMemberRole {
+    Contributor,
+    Viewer,
+}
+
+/// An album of the user's or one shared with them. Assets in the trash and those the album does not show the user are
+/// left out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Album {
@@ -2971,6 +3029,91 @@ pub struct Album {
     pub cover_asset_id: Option<Uuid>,
     /// The thumbhash of the cover, which is new whenever its thumbnail is.
     pub cover_thumbhash: Option<String>,
+    /// The user sees the cover in their own libraries. Else its thumbnail comes from
+    /// `/api/albums/{id}/assets/{assetId}/thumbnail` alone.
+    pub cover_in_library: bool,
+    pub owner: LibraryMember,
+    /// What the user is in it.
+    pub role: AlbumRole,
+    /// How many users the owner shares it with.
+    pub member_count: u32,
+}
+
+/// An asset in an album as it shows to one user.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumItem {
+    pub asset: AlbumAsset,
+    pub added_by: LibraryMember,
+    /// The user may take it out of the album.
+    pub can_remove: bool,
+}
+
+/// How a user sees an asset of an album.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "source", rename_all = "camelCase")]
+pub enum AlbumAsset {
+    /// In one of their own libraries as well.
+    Library(Box<AssetSummary>),
+    /// Through the album alone.
+    Album(SharedAsset),
+}
+
+/// An asset a user sees through a shared album alone. It comes from the routes below `/api/albums/{id}/assets`; the
+/// others do not know it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedAsset {
+    pub picture: PublicAsset,
+    /// The original may be downloaded, of an edited photo the edited picture.
+    pub can_download: bool,
+}
+
+/// A part of what an album holds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumItemPage {
+    pub items: Vec<AlbumItem>,
+    /// More follow after this page.
+    pub has_more: bool,
+}
+
+/// Who an album is shared with, as everybody in it sees.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumSharing {
+    pub owner: LibraryMember,
+    /// By name.
+    pub members: Vec<AlbumMember>,
+    /// Members may download the originals, with all their metadata such as the place: those of what the owner added, and
+    /// of what members added while this was on.
+    pub allow_downloads: bool,
+}
+
+/// Somebody an album is shared with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumMember {
+    pub user: LibraryMember,
+    pub role: AlbumMemberRole,
+    #[serde(with = "time::serde::rfc3339")]
+    pub added_at: OffsetDateTime,
+    /// How many assets they added that the album shows; these go with them.
+    pub asset_count: u32,
+}
+
+/// The owner sharing their album with a user, or changing what that user may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AlbumMemberUpdate {
+    pub role: AlbumMemberRole,
+}
+
+/// The owner changing how their album is shared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AlbumSharingUpdate {
+    pub allow_downloads: bool,
 }
 
 /// A part of a list of assets.

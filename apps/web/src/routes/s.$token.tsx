@@ -19,7 +19,7 @@ import { isApiError } from '@/lib/api/client'
 import { linkAlbumQuery, linkAssetsQuery, linkMediaUrls, unlockLink } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { PublicAlbum, PublicAsset } from '@/lib/api/schema.gen'
-import { linkTileOf } from '@/lib/assets'
+import { publicTileOf } from '@/lib/assets'
 import { formatCount } from '@/lib/format'
 import { PRODUCT_NAME } from '@/lib/product'
 import { m } from '@/paraglide/messages'
@@ -117,7 +117,7 @@ function LinkGrid({
   onMore: () => Promise<unknown>
   reveal?: RevealRequest
 }) {
-  const tiles = useMemo(() => assets.map(linkTileOf), [assets])
+  const tiles = useMemo(() => assets.map(publicTileOf), [assets])
   const more = useCallback(() => {
     if (!loadingMore) void onMore()
   }, [loadingMore, onMore])

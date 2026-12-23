@@ -2,9 +2,10 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { dateOfDay, expiryOf, localDay } from '@/lib/album-links'
-import type { Album, AlbumLink } from '@/lib/api/schema.gen'
+import type { AlbumLink } from '@/lib/api/schema.gen'
 import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
+import { albumOf } from '@/test/albums'
 import { type ApiCall, apiError, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { personal, withLayoutWidth } from '@/test/timeline'
@@ -20,13 +21,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const album: Album = {
+const album = albumOf({
   id: '01890a5d-ac96-774b-bcce-b302099a8100',
   name: 'Summer',
-  assetCount: 0,
-  coverAssetId: null,
   createdAt: '2026-01-01T00:00:00Z',
-}
+})
 const grandma: AlbumLink = {
   id: '01890a5d-ac96-774b-bcce-b302099a8300',
   label: 'Grandma',
@@ -52,7 +51,7 @@ function linksApi(links: () => AlbumLink[], overrides: Record<string, Parameters
     'GET /api/libraries': () => json(200, [personal]),
     ...shellApi(),
     'GET /api/albums': () => json(200, [album]),
-    [`GET /api/albums/${album.id}/assets?offset=0&limit=200`]: () => json(200, { assets: [], hasMore: false }),
+    [`GET /api/albums/${album.id}/assets?offset=0&limit=200`]: () => json(200, { items: [], hasMore: false }),
     [`GET ${LINKS}`]: () => json(200, links()),
     ...overrides,
   })

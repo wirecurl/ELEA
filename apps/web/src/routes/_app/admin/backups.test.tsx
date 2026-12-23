@@ -198,6 +198,7 @@ const unchanged: SnapshotChanges = {
   albumsBack: 0,
   albumsUndone: 0,
   linksEnded: 0,
+  sharesEnded: 0,
   devicesSignedOut: 0,
   membersBack: [],
   membersOut: [],

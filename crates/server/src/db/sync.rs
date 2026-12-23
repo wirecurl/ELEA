@@ -422,11 +422,13 @@ pub struct Latest {
 }
 
 /// What changed last for `user`. It moves when a sync of the user would return something new or the invitations,
-/// duplicate suggestions, contribution rules, album links, notices or suggestions about people they see changed, which
-/// are not synced, and never for changes the user cannot see.
+/// duplicate suggestions, contribution rules, album links, notices, shared albums or suggestions about people they see
+/// changed, which are not synced. An asset of a shared album counts with every change, also of what the album does not
+/// tell; other changes the user cannot see never do.
 pub fn latest(conn: &Connection, user: Uuid) -> rusqlite::Result<Latest> {
     // One snapshot, so a change committed between the queries cannot be half counted.
     let tx = conn.unchecked_transaction()?;
+    let user_id = user;
     let user = user.to_string();
     let (mut library, mut people) = (0, 0);
     for (kind, inner) in SOURCES {
@@ -456,7 +458,7 @@ pub fn latest(conn: &Connection, user: Uuid) -> rusqlite::Result<Latest> {
         )
         .optional()?;
     let (unsynced, suggested) = unsynced.unwrap_or_default();
-    (library, people) = (library.max(unsynced), people.max(suggested));
+    (library, people) = (library.max(unsynced).max(super::album_members::latest(&tx, user_id)?), people.max(suggested));
     // A row older than the membership counts at the membership's number, which its library row covers already.
     let mut memberships = tx.prepare("SELECT library_id FROM library_members WHERE user_id = ?1")?;
     let libraries: Vec<String> = memberships.query_map([&user], |row| row.get(0))?.collect::<Result<_, _>>()?;
@@ -494,7 +496,8 @@ pub fn start_over(conn: &Connection, ahead: i64) -> rusqlite::Result<()> {
         conn.query_row("UPDATE sequence SET value = max(value, ?1) + 1 RETURNING value", [ahead], |row| row.get(0))?;
     conn.execute("UPDATE sync_horizon SET seq = ?1", [seq])?;
     conn.execute(
-        "UPDATE users SET invitations_seq = ?1, rules_seq = ?1, album_links_seq = ?1, notices_seq = ?1",
+        "UPDATE users SET invitations_seq = ?1, rules_seq = ?1, album_links_seq = ?1, notices_seq = ?1, \
+           shared_albums_seq = ?1",
         [seq],
     )?;
     conn.execute("UPDATE libraries SET invitations_seq = ?1, duplicates_seq = ?1, people_seq = ?1", [seq])?;

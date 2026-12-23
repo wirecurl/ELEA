@@ -130,6 +130,7 @@ function affected(command: Command): QueryKey[] {
     case 'deleteAlbum':
     case 'addToAlbum':
     case 'removeFromAlbum':
+    case 'undoAlbumChange':
       return [['albums']]
     case 'renamePerson':
     case 'setPersonHidden':

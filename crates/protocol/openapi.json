@@ -2317,7 +2317,7 @@
         "operationId": "list_albums",
         "responses": {
           "200": {
-            "description": "The user's albums, newest first",
+            "description": "The user's albums and those shared with them, newest first",
             "content": {
               "application/json": {
                 "schema": {
@@ -2360,7 +2360,7 @@
           {
             "name": "id",
             "in": "path",
-            "description": "One of the user's albums",
+            "description": "An album of the user's or shared with them",
             "required": true,
             "schema": {
               "type": "string",
@@ -2392,11 +2392,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The album's assets by capture time, oldest first, without those in the trash",
+            "description": "What the album shows the user by capture time, oldest first, without assets in the trash",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AssetPage"
+                  "$ref": "#/components/schemas/AlbumItemPage"
                 }
               }
             }
@@ -2423,6 +2423,324 @@
           },
           "404": {
             "description": "`album_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/albums/{id}/assets/{assetId}/original": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "album_asset_original",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "An album of the user's or shared with them",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assetId",
+            "in": "path",
+            "description": "An asset the album shows them",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The original of the file the asset shows, unchanged with all its metadata, or an edited photo in full size as a JPEG without them, as a download named after the asset",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "206": {
+            "description": "The requested range"
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`downloads_not_allowed` by the owner of the album, or by the member who added the asset while they were not",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`; `not_ready` or `rendition_unavailable` when an edit is not drawn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range lies outside the file"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/albums/{id}/assets/{assetId}/preview": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "album_asset_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "An album of the user's or shared with them",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assetId",
+            "in": "path",
+            "description": "An asset the album shows them",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A JPEG that fits 2048 x 2048 pixels, of an edited photo of the edited picture alone",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`; `not_ready` while it is being made; `rendition_unavailable` when it cannot be made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/albums/{id}/assets/{assetId}/thumbnail": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "album_asset_thumbnail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "An album of the user's or shared with them",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assetId",
+            "in": "path",
+            "description": "An asset the album shows them",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A JPEG that fits 512 x 512 pixels, of an edited photo of the edited picture alone",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`; `not_ready` while it is being made; `rendition_unavailable` when it cannot be made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/albums/{id}/assets/{assetId}/video": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "album_asset_video",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "An album of the user's or shared with them",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assetId",
+            "in": "path",
+            "description": "An asset the album shows them",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "codecs",
+            "in": "query",
+            "description": "The codecs the client decodes, as for `GET /api/assets/{id}/video`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The video, as for `GET /api/assets/{id}/video`",
+            "content": {
+              "video/mp4": {}
+            }
+          },
+          "202": {
+            "description": "The transcode is being made; ask again after `Retry-After` seconds"
+          },
+          "206": {
+            "description": "The requested range"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`, `video_not_found`, also for an edited photo, or `rendition_unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range lies outside the file"
+          },
+          "507": {
+            "description": "`insufficient_storage`: too little space is left on the server for the transcode, which is made once there is",
             "content": {
               "application/json": {
                 "schema": {
@@ -2486,6 +2804,16 @@
           },
           "401": {
             "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`album_forbidden` for an album shared with the user",
             "content": {
               "application/json": {
                 "schema": {
@@ -2573,7 +2901,7 @@
             }
           },
           "403": {
-            "description": "`origin_not_allowed`",
+            "description": "`album_forbidden` for an album shared with the user, or `origin_not_allowed`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2656,7 +2984,7 @@
             }
           },
           "403": {
-            "description": "`origin_not_allowed`",
+            "description": "`album_forbidden` for an album shared with the user, or `origin_not_allowed`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2754,7 +3082,7 @@
             }
           },
           "403": {
-            "description": "`origin_not_allowed`",
+            "description": "`album_forbidden` for an album shared with the user, or `origin_not_allowed`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2765,6 +3093,345 @@
           },
           "404": {
             "description": "`album_not_found` or `link_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/albums/{id}/members/{userId}": {
+      "put": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "put_album_member",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "One of the user's albums",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "description": "Whom to share it with, or who has it already",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumMemberUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "How the album is shared now. A new member finds it among their albums and gets a notice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumSharing"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, also for the owner themself",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`album_forbidden` for an album shared with the user, or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`album_not_found`, or `user_not_found` for unknown and disabled users",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "remove_album_member",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "One of the user's albums, or one shared with them",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "description": "A member of it; a member other than the owner names only themself, to leave",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The user no longer reaches the album, and what they added is no longer in it"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`album_forbidden` for another member of an album shared with the user, or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`album_not_found` or `album_member_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/albums/{id}/sharing": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "show_album_sharing",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "An album of the user's or shared with them",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Who the album is shared with",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumSharing"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`album_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "replace_album_sharing",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "One of the user's albums",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumSharingUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "How the album is shared now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumSharing"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`album_forbidden` for an album shared with the user, or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`album_not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -4111,7 +4778,7 @@
             }
           },
           "403": {
-            "description": "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed; also `origin_not_allowed`. Nothing changed",
+            "description": "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed, `album_entry_forbidden` those others added to an album shared with the user; `album_forbidden` when the user's role in the album does not allow it; also `origin_not_allowed`. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -4121,7 +4788,7 @@
             }
           },
           "404": {
-            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed",
+            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -12379,12 +13046,16 @@
       },
       "Album": {
         "type": "object",
-        "description": "One of the user's albums. Assets in the trash and assets the user no longer sees are left out.",
+        "description": "An album of the user's or one shared with them. Assets in the trash and those the album does not show the user are\nleft out.",
         "required": [
           "id",
           "name",
           "createdAt",
-          "assetCount"
+          "assetCount",
+          "coverInLibrary",
+          "owner",
+          "role",
+          "memberCount"
         ],
         "properties": {
           "assetCount": {
@@ -12399,6 +13070,10 @@
             ],
             "format": "uuid",
             "description": "The asset added last, to show for the album."
+          },
+          "coverInLibrary": {
+            "type": "boolean",
+            "description": "The user sees the cover in their own libraries. Else its thumbnail comes from\n`/api/albums/{id}/assets/{assetId}/thumbnail` alone."
           },
           "coverThumbhash": {
             "type": [
@@ -12415,10 +13090,74 @@
             "type": "string",
             "format": "uuid"
           },
+          "memberCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many users the owner shares it with.",
+            "minimum": 0
+          },
           "name": {
             "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/LibraryMember"
+          },
+          "role": {
+            "$ref": "#/components/schemas/AlbumRole",
+            "description": "What the user is in it."
           }
         }
+      },
+      "AlbumAsset": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetSummary",
+                "description": "In one of their own libraries as well."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "source"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "library"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "In one of their own libraries as well."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SharedAsset",
+                "description": "Through the album alone."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "source"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "album"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Through the album alone."
+          }
+        ],
+        "description": "How a user sees an asset of an album."
       },
       "AlbumAssets": {
         "type": "object",
@@ -12437,6 +13176,20 @@
               "type": "string",
               "format": "uuid"
             }
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlbumChangeUndo": {
+        "type": "object",
+        "required": [
+          "commandId"
+        ],
+        "properties": {
+          "commandId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The command that added the assets or took them out."
           }
         },
         "additionalProperties": false
@@ -12478,6 +13231,47 @@
           "assetId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "AlbumItem": {
+        "type": "object",
+        "description": "An asset in an album as it shows to one user.",
+        "required": [
+          "asset",
+          "addedBy",
+          "canRemove"
+        ],
+        "properties": {
+          "addedBy": {
+            "$ref": "#/components/schemas/LibraryMember"
+          },
+          "asset": {
+            "$ref": "#/components/schemas/AlbumAsset"
+          },
+          "canRemove": {
+            "type": "boolean",
+            "description": "The user may take it out of the album."
+          }
+        }
+      },
+      "AlbumItemPage": {
+        "type": "object",
+        "description": "A part of what an album holds.",
+        "required": [
+          "items",
+          "hasMore"
+        ],
+        "properties": {
+          "hasMore": {
+            "type": "boolean",
+            "description": "More follow after this page."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlbumItem"
+            }
           }
         }
       },
@@ -12615,6 +13409,55 @@
         },
         "additionalProperties": false
       },
+      "AlbumMember": {
+        "type": "object",
+        "description": "Somebody an album is shared with.",
+        "required": [
+          "user",
+          "role",
+          "addedAt",
+          "assetCount"
+        ],
+        "properties": {
+          "addedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "assetCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many assets they added that the album shows; these go with them.",
+            "minimum": 0
+          },
+          "role": {
+            "$ref": "#/components/schemas/AlbumMemberRole"
+          },
+          "user": {
+            "$ref": "#/components/schemas/LibraryMember"
+          }
+        }
+      },
+      "AlbumMemberRole": {
+        "type": "string",
+        "description": "What the owner of an album lets somebody they share it with do.",
+        "enum": [
+          "contributor",
+          "viewer"
+        ]
+      },
+      "AlbumMemberUpdate": {
+        "type": "object",
+        "description": "The owner sharing their album with a user, or changing what that user may do.",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/AlbumMemberRole"
+          }
+        },
+        "additionalProperties": false
+      },
       "AlbumName": {
         "type": "object",
         "required": [
@@ -12633,6 +13476,59 @@
         },
         "additionalProperties": false
       },
+      "AlbumNotice": {
+        "type": "object",
+        "description": "Somebody shares an album with the user. It goes when the user leaves the album.",
+        "required": [
+          "id",
+          "albumId",
+          "name",
+          "owner",
+          "role",
+          "createdAt"
+        ],
+        "properties": {
+          "albumId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "The album's name now."
+          },
+          "owner": {
+            "$ref": "#/components/schemas/LibraryMember"
+          },
+          "role": {
+            "$ref": "#/components/schemas/AlbumMemberRole"
+          },
+          "seenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the user marked it as seen."
+          }
+        }
+      },
+      "AlbumRole": {
+        "type": "string",
+        "description": "What a user is in an album.",
+        "enum": [
+          "owner",
+          "contributor",
+          "viewer"
+        ]
+      },
       "AlbumSelection": {
         "type": "object",
         "required": [
@@ -12642,6 +13538,44 @@
           "albumId": {
             "type": "string",
             "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlbumSharing": {
+        "type": "object",
+        "description": "Who an album is shared with, as everybody in it sees.",
+        "required": [
+          "owner",
+          "members",
+          "allowDownloads"
+        ],
+        "properties": {
+          "allowDownloads": {
+            "type": "boolean",
+            "description": "Members may download the originals, with all their metadata such as the place: those of what the owner added, and\nof what members added while this was on."
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlbumMember"
+            },
+            "description": "By name."
+          },
+          "owner": {
+            "$ref": "#/components/schemas/LibraryMember"
+          }
+        }
+      },
+      "AlbumSharingUpdate": {
+        "type": "object",
+        "description": "The owner changing how their album is shared.",
+        "required": [
+          "allowDownloads"
+        ],
+        "properties": {
+          "allowDownloads": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -13261,26 +14195,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "AssetPage": {
-        "type": "object",
-        "description": "A part of a list of assets.",
-        "required": [
-          "assets",
-          "hasMore"
-        ],
-        "properties": {
-          "assets": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AssetSummary"
-            }
-          },
-          "hasMore": {
-            "type": "boolean",
-            "description": "More follow after this page."
-          }
-        }
       },
       "AssetResource": {
         "type": "object",
@@ -14094,7 +15008,7 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/AlbumAssets",
-                "description": "Add assets the user sees to one of their albums; those in it already stay as they are."
+                "description": "Add assets the user sees in their own libraries to an album of theirs or one they contribute to; those in it\nalready stay as they are."
               },
               {
                 "type": "object",
@@ -14111,13 +15025,13 @@
                 }
               }
             ],
-            "description": "Add assets the user sees to one of their albums; those in it already stay as they are."
+            "description": "Add assets the user sees in their own libraries to an album of theirs or one they contribute to; those in it\nalready stay as they are."
           },
           {
             "allOf": [
               {
                 "$ref": "#/components/schemas/AlbumAssets",
-                "description": "Take assets out of one of the user's albums; those not in it are ignored."
+                "description": "Take assets out of an album: any out of one of the user's, those they added out of one shared with them. Assets\nthe album does not show the user are ignored."
               },
               {
                 "type": "object",
@@ -14134,7 +15048,30 @@
                 }
               }
             ],
-            "description": "Take assets out of one of the user's albums; those not in it are ignored."
+            "description": "Take assets out of an album: any out of one of the user's, those they added out of one shared with them. Assets\nthe album does not show the user are ignored."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AlbumChangeUndo",
+                "description": "Undo a command of the user's that added assets to an album or took them out. What was taken out is back as added\nby who had added it; an asset changed in the album since stays as it is. A command can be undone once, for 30\ndays."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "undoAlbumChange"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Undo a command of the user's that added assets to an album or took them out. What was taken out is back as added\nby who had added it; an asset changed in the album since stays as it is. A command can be undone once, for 30\ndays."
           },
           {
             "allOf": [
@@ -17607,9 +18544,17 @@
           "notices",
           "unseen",
           "alerts",
+          "albums",
           "hasMore"
         ],
         "properties": {
+          "albums": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlbumNotice"
+            },
+            "description": "The albums somebody shared with the user lately, on every page, newest first."
+          },
           "alerts": {
             "type": "array",
             "items": {
@@ -17651,7 +18596,7 @@
       },
       "NoticesSeen": {
         "type": "object",
-        "description": "Notices and alerts the user has seen.",
+        "description": "Notices of any kind and alerts the user has seen.",
         "required": [
           "noticeIds"
         ],
@@ -19544,6 +20489,23 @@
         },
         "additionalProperties": false
       },
+      "SharedAsset": {
+        "type": "object",
+        "description": "An asset a user sees through a shared album alone. It comes from the routes below `/api/albums/{id}/assets`; the\nothers do not know it.",
+        "required": [
+          "picture",
+          "canDownload"
+        ],
+        "properties": {
+          "canDownload": {
+            "type": "boolean",
+            "description": "The original may be downloaded, of an edited photo the edited picture."
+          },
+          "picture": {
+            "$ref": "#/components/schemas/PublicAsset"
+          }
+        }
+      },
       "SharedLibraryInvitation": {
         "type": "object",
         "description": "A pending invitation into the shared library. Nobody joins without accepting.",
@@ -19772,6 +20734,7 @@
           "albumsBack",
           "albumsUndone",
           "linksEnded",
+          "sharesEnded",
           "devicesSignedOut",
           "membersBack",
           "membersOut"
@@ -19843,6 +20806,12 @@
             "type": "integer",
             "format": "int64",
             "description": "Photos that go to the trash, since they were in it then or deleted by then.",
+            "minimum": 0
+          },
+          "sharesEnded": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Users an album is no longer shared with, since it goes or would show them more than it does now.",
             "minimum": 0
           }
         }

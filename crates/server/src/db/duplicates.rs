@@ -507,7 +507,7 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
            a.created_at, p.mime_type, p.metadata, b.size, \
            EXISTS (SELECT 1 FROM resources r WHERE r.asset_id = a.id AND r.camera_raw = 1 AND r.metadata IS NOT NULL), \
            (SELECT count(*) FROM album_assets e JOIN albums al ON al.id = e.album_id \
-             WHERE e.asset_id = a.id AND al.user_id = ?1), \
+             WHERE e.asset_id = a.id AND ?1 IN (al.user_id, e.added_by)), \
            u.id, u.name, p.original_filename, a.stack_id, \
            {live_photo}, \
            s.id, s.mime_type, s.width, s.height, {place}, a.latitude, a.longitude, a.altitude, \
@@ -712,9 +712,7 @@ pub fn merge(conn: &Connection, by: &Author, merge: &DuplicateMerge) -> Result<O
             (location.latitude, location.longitude, location.altitude, super::next_seq(conn)?, kept.to_string()),
         )?;
     }
-    for album in albums_to_join(conn, kept, &others)? {
-        super::albums::add(conn, album, &[kept], now)?;
-    }
+    super::albums::follow(conn, kept, &others)?;
     let edited = super::edits::take_over(conn, by, kept, &others)?;
     super::faces::take_over(conn, kept, &others, now)?;
     super::trash::trash(conn, user, &others, now)?;
@@ -745,22 +743,6 @@ fn take_capture(conn: &Connection, kept: Uuid, from: Uuid) -> rusqlite::Result<(
         (kept.to_string(), from.to_string(), super::next_seq(conn)?),
     )?;
     Ok(())
-}
-
-/// The albums holding one of `others` whose owner sees `kept`.
-fn albums_to_join(conn: &Connection, kept: Uuid, others: &[Uuid]) -> rusqlite::Result<BTreeSet<Uuid>> {
-    let mut statement = conn.prepare(
-        "SELECT e.album_id FROM album_assets e JOIN albums al ON al.id = e.album_id \
-         JOIN assets k ON k.id = ?1 JOIN library_members m ON m.library_id = k.library_id AND m.user_id = al.user_id \
-         WHERE e.asset_id = ?2",
-    )?;
-    let mut albums = BTreeSet::new();
-    for other in others {
-        for album in statement.query_map((kept.to_string(), other.to_string()), |row| uuid(row, 0))? {
-            albums.insert(album?);
-        }
-    }
-    Ok(albums)
 }
 
 fn resolve(conn: &Connection, user: Uuid, group: Uuid, status: &str, now: i64) -> rusqlite::Result<()> {

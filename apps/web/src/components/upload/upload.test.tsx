@@ -1,10 +1,10 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { Album } from '@/lib/api/schema.gen'
 import { formatBytes } from '@/lib/format'
 import { uploads } from '@/lib/upload'
 import { m } from '@/paraglide/messages'
+import { albumOf } from '@/test/albums'
 import { applied, commandOf, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { personal, withLayoutWidth } from '@/test/timeline'
@@ -70,13 +70,11 @@ function photosApi(handlers: Parameters<typeof mockApi>[0] = {}) {
   })
 }
 
-const lake: Album = {
+const lake = albumOf({
   id: '01890a5d-ac96-774b-bcce-b302099a8100',
   name: 'Lake',
-  assetCount: 0,
-  coverAssetId: null,
   createdAt: '2026-02-01T00:00:00Z',
-}
+})
 
 const photo = (name: string) => new File([new Uint8Array(8)], name, { type: 'image/jpeg' })
 
@@ -355,7 +353,7 @@ describe('uploading from the Photos page', () => {
   it('says on an album page that dropped files go into the album', async () => {
     photosApi({
       'GET /api/albums': () => json(200, [lake]),
-      [`GET /api/albums/${lake.id}/assets?offset=0&limit=200`]: () => json(200, { assets: [], hasMore: false }),
+      [`GET /api/albums/${lake.id}/assets?offset=0&limit=200`]: () => json(200, { items: [], hasMore: false }),
     })
     renderApp(`/albums/${lake.id}`)
     await screen.findByRole('heading', { level: 2, name: lake.name })

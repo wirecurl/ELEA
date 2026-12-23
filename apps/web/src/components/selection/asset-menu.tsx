@@ -36,6 +36,7 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
 } from '@/components/ui/context-menu'
+import { canAddTo } from '@/lib/albums'
 import { albumsQuery } from '@/lib/api/endpoints'
 import { formatCount } from '@/lib/format'
 import { LIBRARY_KINDS } from '@/lib/permissions'
@@ -89,8 +90,8 @@ export function AssetMenu({
     },
   })
   const download = useDownload(target.ids)
-  const albums = useQuery(albumsQuery)
-  const listed = albums.data?.slice(0, LISTED_ALBUMS) ?? []
+  const albums = useQuery(albumsQuery).data?.filter(canAddTo)
+  const listed = albums?.slice(0, LISTED_ALBUMS) ?? []
   const { count, move } = actions
 
   return (
@@ -127,7 +128,7 @@ export function AssetMenu({
               </ContextMenuItem>
             ))}
             {listed.length > 0 && <ContextMenuSeparator />}
-            {(albums.data === undefined || albums.data.length > LISTED_ALBUMS) && (
+            {(albums === undefined || albums.length > LISTED_ALBUMS) && (
               <ContextMenuItem onClick={() => actions.askAlbum()}>
                 <ListIcon />
                 {m.menu_album_other()}

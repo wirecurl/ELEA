@@ -14,7 +14,7 @@ import { useGridKeys } from './use-grid-keys'
  * A list of assets, such as an album or the trash, in justified rows without months. It asks for more once its end
  * comes into view while `hasMore`. Picked assets get the bar `selectionBar` makes for their ids, in grid order;
  * without it nothing can be picked. `menu` makes the context menu of a tile, given a way to clear the selection.
- * `draggable` lets tiles be dragged onto albums.
+ * `draggable` lets tiles be dragged onto albums, all of them or those it says.
  */
 export function AssetGrid<A extends GridAsset>({
   assets,
@@ -36,7 +36,7 @@ export function AssetGrid<A extends GridAsset>({
   note?: (asset: A) => string | undefined
   selectionBar?: (ids: readonly string[], clear: () => void) => ReactNode
   menu?: (target: MenuTarget, clear: () => void) => ReactNode
-  draggable?: boolean
+  draggable?: boolean | ((id: string) => boolean)
   reveal?: RevealRequest
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -81,7 +81,7 @@ export function AssetGrid<A extends GridAsset>({
     const tile = element.closest<HTMLElement>('[data-tile]')
     return tile && containerRef.current?.contains(tile) ? tile.dataset.tile : undefined
   }
-  const drag = useTileDrag({ assetOf, picked })
+  const drag = useTileDrag({ assetOf, picked, carries: typeof draggable === 'function' ? draggable : undefined })
 
   const content = (
     <div

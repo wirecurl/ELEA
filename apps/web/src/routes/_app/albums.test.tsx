@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Album } from '@/lib/api/schema.gen'
 import { ASSETS_TYPE } from '@/lib/asset-drag'
 import { m } from '@/paraglide/messages'
+import { albumOf, ownItem } from '@/test/albums'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { detail, entry, personal, summary, withLayoutWidth } from '@/test/timeline'
@@ -23,20 +24,20 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const summer: Album = {
+const summer = albumOf({
   id: '01890a5d-ac96-774b-bcce-b302099a8100',
   name: 'Summer',
   assetCount: 3,
   coverAssetId: 'c',
   createdAt: '2026-01-01T00:00:00Z',
-}
-const empty: Album = {
+})
+const empty = albumOf({
   ...summer,
   id: '01890a5d-ac96-774b-bcce-b302099a8101',
   name: 'Empty',
   assetCount: 0,
   coverAssetId: null,
-}
+})
 const entries = [entry('a', '2024-05', 1), entry('b', '2024-05', 2), entry('c', '2024-06', 3)]
 
 function albumsApi(overrides: Record<string, Parameters<typeof mockApi>[0][string]> = {}) {
@@ -46,8 +47,8 @@ function albumsApi(overrides: Record<string, Parameters<typeof mockApi>[0][strin
     ...shellApi(),
     'GET /api/albums': () => json(200, [summer, empty]),
     [`GET /api/albums/${summer.id}/assets?offset=0&limit=200`]: () =>
-      json(200, { assets: entries.map((asset) => summary(asset)), hasMore: false }),
-    [`GET /api/albums/${empty.id}/assets?offset=0&limit=200`]: () => json(200, { assets: [], hasMore: false }),
+      json(200, { items: entries.map((asset) => ownItem(summary(asset))), hasMore: false }),
+    [`GET /api/albums/${empty.id}/assets?offset=0&limit=200`]: () => json(200, { items: [], hasMore: false }),
     'POST /api/commands': applied,
     ...overrides,
   })
@@ -73,7 +74,7 @@ describe('albums', () => {
     const lake: Album = { ...empty, id: NEW_ID, name: 'Lake' }
     const calls = albumsApi({
       'GET /api/albums': () => json(200, commandsIn(calls).length > 0 ? [summer, lake] : [summer]),
-      [`GET /api/albums/${NEW_ID}/assets?offset=0&limit=200`]: () => json(200, { assets: [], hasMore: false }),
+      [`GET /api/albums/${NEW_ID}/assets?offset=0&limit=200`]: () => json(200, { items: [], hasMore: false }),
     })
     const { router, user } = renderApp('/albums')
 

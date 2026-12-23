@@ -34,7 +34,7 @@ pub async fn run(state: &AppState, import: Uuid, user: Uuid) -> Result<(), Stop>
                 db::import_entries::take_back(tx, import, &assets)?;
                 if created.is_empty() {
                     for album in db::imported::own_albums(tx, import)? {
-                        db::albums::delete(tx, user, album, now)?;
+                        db::albums::delete(tx, album, now)?;
                     }
                     db::imports::finish(tx, import, Over::Undone, now)?;
                 }

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useMatchRoute, useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { ChevronRightIcon, RotateCwIcon, SquareLibraryIcon } from 'lucide-react'
+import { ChevronRightIcon, RotateCwIcon, SquareLibraryIcon, UsersIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { AlbumContextMenu } from '@/components/albums/album-context-menu'
@@ -19,7 +19,8 @@ import {
   SidebarMenuSkeleton,
   useSidebar,
 } from '@/components/ui/sidebar'
-import { albumsQuery, thumbnailUrl } from '@/lib/api/endpoints'
+import { coverUrl, sharedLine } from '@/lib/albums'
+import { albumsQuery } from '@/lib/api/endpoints'
 import type { Album } from '@/lib/api/schema.gen'
 import { loadAlbumsShown, saveAlbumsShown } from '@/lib/sidebar-albums'
 import { m } from '@/paraglide/messages'
@@ -111,6 +112,8 @@ function AlbumItem({ album, onNavigate }: { album: Album; onNavigate: () => void
     if (open) void navigate({ to: '/albums' })
   })
   const drop = useAlbumDrop(album)
+  const cover = coverUrl(album)
+  const shared = sharedLine(album)
   const link = useRef<HTMLAnchorElement>(null)
   useEffect(() => {
     if (open) link.current?.scrollIntoView({ block: 'nearest' })
@@ -123,9 +126,9 @@ function AlbumItem({ album, onNavigate }: { album: Album; onNavigate: () => void
           className={cn('px-2', drop.over && 'bg-sidebar-accent ring-2 ring-sidebar-ring')}
           render={<Link ref={link} to="/albums/$albumId" params={{ albumId: album.id }} onClick={onNavigate} />}
         >
-          {album.coverAssetId ? (
+          {cover !== undefined ? (
             <img
-              src={thumbnailUrl(album.coverAssetId, album.coverThumbhash)}
+              src={cover}
               alt=""
               loading="lazy"
               decoding="async"
@@ -137,7 +140,10 @@ function AlbumItem({ album, onNavigate }: { album: Album; onNavigate: () => void
               <SquareLibraryIcon aria-hidden />
             </span>
           )}
-          <span>{album.name}</span>
+          <span className="truncate">{album.name}</span>
+          {shared !== undefined && (
+            <UsersIcon role="img" aria-label={shared} className="ms-auto text-sidebar-foreground/70" />
+          )}
         </SidebarMenuButton>
       </AlbumContextMenu>
       {actions.dialogs}

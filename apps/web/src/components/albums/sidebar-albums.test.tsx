@@ -1,8 +1,8 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { Album } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
+import { albumOf } from '@/test/albums'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { FakeEventSource } from '@/test/event-source'
@@ -15,20 +15,18 @@ afterEach(() => {
   document.cookie = 'sidebar_state=; path=/; max-age=0'
 })
 
-const summer: Album = {
+const summer = albumOf({
   id: '01890a5d-ac96-774b-bcce-b302099a8100',
   name: 'Summer at the lake with the whole family and the neighbours',
   assetCount: 3,
   coverAssetId: 'c',
   createdAt: '2026-02-01T00:00:00Z',
-}
-const empty: Album = {
+})
+const empty = albumOf({
   id: '01890a5d-ac96-774b-bcce-b302099a8101',
   name: 'Empty',
-  assetCount: 0,
-  coverAssetId: null,
   createdAt: '2026-01-01T00:00:00Z',
-}
+})
 
 type Handlers = Parameters<typeof mockApi>[0]
 
@@ -40,8 +38,8 @@ function signedIn(albums: Handlers[string] = () => json(200, [summer, empty]), h
     ...shellApi(),
     'GET /api/albums': albums,
     'GET /api/trash?offset=0&limit=200': () => json(200, { assets: [], hasMore: false }),
-    [`GET /api/albums/${summer.id}/assets?offset=0&limit=200`]: () => json(200, { assets: [], hasMore: false }),
-    [`GET /api/albums/${empty.id}/assets?offset=0&limit=200`]: () => json(200, { assets: [], hasMore: false }),
+    [`GET /api/albums/${summer.id}/assets?offset=0&limit=200`]: () => json(200, { items: [], hasMore: false }),
+    [`GET /api/albums/${empty.id}/assets?offset=0&limit=200`]: () => json(200, { items: [], hasMore: false }),
     ...handlers,
   })
 }

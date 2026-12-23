@@ -188,7 +188,8 @@ pub fn list(conn: &Connection, user: Uuid, offset: u32, limit: u16) -> rusqlite:
         }
     }
     let alerts = super::alerts::list(&tx, user)?;
-    Ok(NoticePage { notices, unseen, alerts, has_more })
+    let albums = super::album_members::notices(&tx, user)?;
+    Ok(NoticePage { notices, unseen, alerts, albums, has_more })
 }
 
 /// Whether `notice` is one of `user`'s.
@@ -200,7 +201,7 @@ pub fn is_own(conn: &Connection, user: Uuid, notice: Uuid) -> rusqlite::Result<b
     )
 }
 
-/// Marks `ids`, notices and alerts, as seen by `user`; `notice_not_found` when one is not theirs, and then nothing
+/// Marks `ids`, notices of any kind and alerts, as seen by `user`; `notice_not_found` when one is not theirs, and then nothing
 /// changes.
 pub fn mark_seen(conn: &Connection, user: Uuid, ids: &[Uuid], now: i64) -> Result<(), Error> {
     let mut statement = conn.prepare("UPDATE trash_notices SET seen_at = ?1 WHERE id = ?2 AND seen_at IS NULL")?;
@@ -210,6 +211,8 @@ pub fn mark_seen(conn: &Connection, user: Uuid, ids: &[Uuid], now: i64) -> Resul
             changed |= statement.execute((now, id.to_string()))? > 0;
         } else if super::alerts::is_own(conn, user, id)? {
             changed |= super::alerts::mark_seen(conn, user, id, now)?;
+        } else if super::album_members::is_notice(conn, user, id)? {
+            changed |= super::album_members::mark_seen(conn, id, now)?;
         } else {
             return Err(Error::not_found("notice_not_found"));
         }
@@ -255,5 +258,7 @@ pub fn set_settings(conn: &Connection, user: Uuid, settings: NoticeSettings, now
 /// Forgets notices seen longer than the trash period ago. A notice not seen stays.
 pub fn prune(conn: &Connection, now: i64) -> rusqlite::Result<()> {
     let days = super::settings::get(conn)?.trash_days;
-    delete_where(conn, "seen_at < ?1", &[&(now - i64::from(days) * DAY)])
+    let before = now - i64::from(days) * DAY;
+    super::album_members::prune_notices(conn, before)?;
+    delete_where(conn, "seen_at < ?1", &[&before])
 }

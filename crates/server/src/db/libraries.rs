@@ -105,8 +105,8 @@ pub fn touch(conn: &Connection, library: Uuid) -> rusqlite::Result<()> {
 
 /// `user` leaves the shared library, which keeps other members, with copies in their personal library of its visible
 /// assets that are not in the trash: all of them, or those they contributed, and of the people they show. Their own
-/// keys and album entries follow the copies; the rest of their keys and album entries on the library's assets, their contribution rules and their
-/// notices about the library are removed. Returns the copies.
+/// keys and what they added to albums follow the copies; the rest of both, their contribution rules and their notices
+/// about the library are removed. Returns the copies.
 pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now: i64) -> rusqlite::Result<Vec<Uuid>> {
     let personal = personal(conn, user)?;
     let mut statement = conn.prepare(
@@ -127,11 +127,6 @@ pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now:
             &format!("UPDATE asset_keys SET asset_id = ?3 WHERE asset_id = ?1 AND {}", super::keys::OWN),
             (original.to_string(), user.to_string(), copy.to_string()),
         )?;
-        conn.execute(
-            "UPDATE album_assets SET asset_id = ?3, seq = ?4 \
-             WHERE asset_id = ?1 AND album_id IN (SELECT id FROM albums WHERE user_id = ?2)",
-            (original.to_string(), user.to_string(), copy.to_string(), next_seq(conn)?),
-        )?;
         copies.push(copy);
         pairs.push((original, copy));
         bursts.extend(burst);
@@ -147,11 +142,7 @@ pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now:
         ),
         (library.to_string(), user.to_string()),
     )?;
-    conn.execute(
-        "DELETE FROM album_assets WHERE album_id IN (SELECT id FROM albums WHERE user_id = ?2) \
-         AND asset_id IN (SELECT id FROM assets WHERE library_id = ?1)",
-        (library.to_string(), user.to_string()),
-    )?;
+    super::albums::leave_library(conn, library, user, &pairs, now)?;
     conn.execute("DELETE FROM contribution_rules WHERE user_id = ?1", [user.to_string()])?;
     super::notices::forget_member(conn, library, user)?;
     remove_member(conn, library, user, now)?;

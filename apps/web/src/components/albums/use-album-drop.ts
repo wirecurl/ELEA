@@ -1,23 +1,24 @@
 import { type DragEvent, useRef, useState } from 'react'
 
 import { addDropped } from '@/components/upload/add-folder-files'
+import { canAddTo } from '@/lib/albums'
 import type { Album } from '@/lib/api/schema.gen'
 import { carriesAssets, takeAssets } from '@/lib/asset-drag'
 import { carriesFiles } from '@/lib/upload/dropped'
 
 import { useAddToAlbum } from './use-add-to-album'
 
-const accepts = (transfer: DataTransfer | null) => carriesAssets(transfer) || carriesFiles(transfer)
-
 /**
  * Makes an element a place to drop on an album: dragged tiles are added to it, files are uploaded into it. `over`
- * says that a drag it takes is over the element.
+ * says that a drag it takes is over the element. An album the user only looks at takes nothing.
  */
 export function useAlbumDrop(album: Album) {
   const { add } = useAddToAlbum()
   const [over, setOver] = useState(false)
   // Enter and leave fire for every child the pointer crosses.
   const depth = useRef(0)
+  const accepts = (transfer: DataTransfer | null) =>
+    canAddTo(album) && (carriesAssets(transfer) || carriesFiles(transfer))
 
   return {
     over,

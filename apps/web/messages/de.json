@@ -104,6 +104,10 @@
   "error_invalid_album_name": "Gib einen Namen mit höchstens 100 Zeichen ein.",
   "error_album_not_found": "Dieses Album gibt es nicht mehr. Lade die Seite neu.",
   "error_album_exists": "Das Album ließ sich nicht anlegen. Versuche es noch einmal.",
+  "error_album_forbidden": "Dieses Album gehört jemand anderem, der bestimmt, was du darin tun kannst.",
+  "error_album_entry_forbidden": "Herausnehmen kann ein Foto nur, wer es hinzugefügt hat oder wem das Album gehört.",
+  "error_album_member_not_found": "Das Album ist nicht mehr mit dieser Person geteilt.",
+  "error_album_change_not_found": "Diese Änderung lässt sich nicht mehr rückgängig machen.",
   "error_link_not_found": "Dieser Link funktioniert nicht. Vielleicht ist er abgelaufen oder wurde widerrufen.",
   "error_link_password_required": "Gib das Passwort für dieses Album ein.",
   "error_wrong_link_password": "Das Passwort ist falsch.",
@@ -825,6 +829,16 @@
       }
     }
   ],
+  "restore_shares_ended": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Freigabe eines Albums an jemanden auf diesem Server endet.",
+        "category=*": "{shown} Freigaben von Alben an andere auf diesem Server enden."
+      }
+    }
+  ],
   "restore_devices": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],
@@ -1123,6 +1137,19 @@
   "album_actions": "Albumaktionen",
   "album_back": "Alle Alben",
   "album_share": "Link teilen",
+  "album_shared_by": "Geteilt von {name}",
+  "album_shared_with": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Mit {shown} Person geteilt",
+        "category=*": "Mit {shown} Personen geteilt"
+      }
+    }
+  ],
+  "album_added_by": "Hinzugefügt von {name}",
+  "album_empty_shared": "Noch hat niemand etwas hinzugefügt.",
   "links_title": "Links zu „{album}“",
   "links_description": "Wer einen Link hat, sieht dieses Album ohne Konto: seine Fotos und Videos und wann sie aufgenommen wurden, auch wenn sich das Album ändert. Sonst nichts aus deiner Mediathek.",
   "links_empty": "Noch keine Links.",

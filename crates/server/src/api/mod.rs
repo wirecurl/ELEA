@@ -20,6 +20,7 @@ pub(crate) use events::Streams;
 
 mod admin;
 mod album_links;
+mod album_members;
 mod albums;
 mod app_sign_in;
 mod assets;
@@ -131,7 +132,6 @@ fn import_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(imports::files::offset, imports::files::append_to, imports::files::delete))
 }
 
-#[expect(clippy::too_many_lines, reason = "a line for each route")]
 fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(server::health))
@@ -227,10 +227,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(trash::list))
         .routes(routes!(duplicates::list))
         .routes(routes!(duplicates::dismiss))
-        .routes(routes!(albums::list))
-        .routes(routes!(albums::assets))
-        .routes(routes!(album_links::list, album_links::create))
-        .routes(routes!(album_links::update, album_links::revoke))
+        .merge(albums::routes())
         .routes(routes!(sync::page))
         .routes(routes!(events::stream))
         .merge(presets::routes())

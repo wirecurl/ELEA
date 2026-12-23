@@ -300,11 +300,12 @@ impl Setup {
         self.text("SELECT album_id FROM immich_albums WHERE immich_id = ?1", immich_id).await.parse().expect("an album")
     }
 
-    async fn change<F>(&self, f: F)
+    async fn change<F, E>(&self, f: F)
     where
-        F: FnOnce(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
+        F: FnOnce(&rusqlite::Transaction<'_>) -> Result<(), E> + Send + 'static,
+        E: Into<crate::error::Error>,
     {
-        self.app.store().write(move |tx| Ok::<_, crate::error::Error>(f(tx)?)).await.expect("change");
+        self.app.store().write(move |tx| f(tx).map_err(Into::into)).await.expect("change");
     }
 
     /// How often the original of an Immich asset was downloaded.
@@ -692,7 +693,9 @@ async fn an_album_keeps_what_the_user_changed_in_elea() {
     setup
         .change(move |tx| {
             crate::db::albums::rename(tx, trip, "Holiday")?;
-            crate::db::albums::remove(tx, user, trip, &[asset], 0)
+            let command = Uuid::now_v7();
+            crate::db::commands::record(tx, command, user, "removeFromAlbum", "", "", 0)?;
+            crate::db::albums::remove(tx, user, command, trip, &[asset], 0)
         })
         .await;
 
@@ -725,8 +728,8 @@ async fn an_album_deleted_in_elea_is_not_made_again() {
     serve(&setup.immich, OWNER, std::slice::from_ref(&a), 1000).await;
     serve_albums(&setup.immich, std::slice::from_ref(&trip)).await;
     setup.run().await;
-    let (album, user) = (setup.album(&trip.id).await, setup.anna.parse().expect("id"));
-    setup.change(move |tx| crate::db::albums::delete(tx, user, album, 0)).await;
+    let album = setup.album(&trip.id).await;
+    setup.change(move |tx| crate::db::albums::delete(tx, album, 0)).await;
 
     setup.run().await;
 

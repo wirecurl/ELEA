@@ -1,6 +1,6 @@
-//! What of an asset comes to somebody it is shown to through an album link rather than through a library of theirs. Of
-//! an edited photo that is the edited picture and nothing else: what was cut away may have been cut away on purpose.
-//! Every function takes the check that the asset shows to the one who asks.
+//! What of an asset comes to somebody it is shown to through an album, by a link or as a member, rather than through a
+//! library of theirs. Of an edited photo that is the edited picture and nothing else: what was cut away may have been
+//! cut away on purpose. Every function takes the check that the asset shows to the one who asks.
 
 use axum::extract::Request;
 use axum::http::{HeaderValue, header};

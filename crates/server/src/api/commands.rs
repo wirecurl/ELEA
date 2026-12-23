@@ -5,11 +5,12 @@ use std::collections::HashSet;
 use axum::extract::State;
 use axum::http::StatusCode;
 use elea_protocol::{
-    AlbumAssets, AlbumName, AlbumSelection, ArchiveChange, AssetDisplay, AssetSelection, CaptionChange,
-    CaptureOffsetChange, CaptureTimeChange, CaptureTimeShift, Command, CommandRequest, CommandResult, CorrectionUndo,
-    CropArea, DisplayChange, DuplicateMerge, ErrorBody, FaceAddition, FaceDismissal, FaceIds, FaceMove, FacePlace,
-    FaceSelection, FacesOfPerson, FavouriteChange, LocationChange, PeopleEdit, PeopleMerge, PeoplePair, PersonCover,
-    PersonCreate, PersonHiding, PersonName, PersonPhotos, PhotoEditChange, PhotoEditUndo, PhotoTurn, StackKeyChange,
+    AlbumAssets, AlbumChangeUndo, AlbumName, AlbumSelection, ArchiveChange, AssetDisplay, AssetSelection,
+    CaptionChange, CaptureOffsetChange, CaptureTimeChange, CaptureTimeShift, Command, CommandRequest, CommandResult,
+    CorrectionUndo, CropArea, DisplayChange, DuplicateMerge, ErrorBody, FaceAddition, FaceDismissal, FaceIds, FaceMove,
+    FacePlace, FaceSelection, FacesOfPerson, FavouriteChange, LocationChange, PeopleEdit, PeopleMerge, PeoplePair,
+    PersonCover, PersonCreate, PersonHiding, PersonName, PersonPhotos, PhotoEditChange, PhotoEditUndo, PhotoTurn,
+    StackKeyChange,
 };
 use rusqlite::Transaction;
 use time::OffsetDateTime;
@@ -54,8 +55,8 @@ const MAX_OFFSET: i32 = 14 * 60 * 60;
         (status = OK, description = "The command is applied, by this request or an earlier one with the same id", body = CommandResult),
         (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
-        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed", body = ErrorBody),
+        (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed, `album_entry_forbidden` those others added to an album shared with the user; `album_forbidden` when the user's role in the album does not allow it; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
+        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed", body = ErrorBody),
         (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed", body = ErrorBody),
     )
 )]
@@ -110,6 +111,7 @@ fn kind(command: &Command) -> &'static str {
         Command::DeleteAlbum(_) => "deleteAlbum",
         Command::AddToAlbum(_) => "addToAlbum",
         Command::RemoveFromAlbum(_) => "removeFromAlbum",
+        Command::UndoAlbumChange(_) => "undoAlbumChange",
         Command::MergeDuplicates(_) => "mergeDuplicates",
         Command::SetStackKey(_) => "setStackKey",
         Command::RenamePerson(_) => "renamePerson",
@@ -277,7 +279,8 @@ fn normalize(command: Command) -> Result<Command, Error> {
         Command::MoveFace(FaceMove { face_id, place, geometry_id }) => {
             Command::MoveFace(FaceMove { face_id, place: place_of(place)?, geometry_id })
         }
-        unchecked @ (Command::SetStackKey(_)
+        unchecked @ (Command::UndoAlbumChange(_)
+        | Command::SetStackKey(_)
         | Command::SetPersonHidden(_)
         | Command::SetPersonCover(_)
         | Command::KeepPeopleApart(_)
@@ -420,22 +423,22 @@ fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i
         }
         Command::CreateAlbum(AlbumName { album_id, name }) => db::albums::create(tx, user, *album_id, name, now)?,
         Command::RenameAlbum(AlbumName { album_id, name }) => {
-            db::albums::check_owned(tx, user, *album_id)?;
+            db::album_access::check_owner(tx, user, *album_id)?;
             db::albums::rename(tx, *album_id, name)?;
         }
         Command::DeleteAlbum(AlbumSelection { album_id }) => {
-            db::albums::check_owned(tx, user, *album_id)?;
-            db::albums::delete(tx, user, *album_id, now)?;
+            db::album_access::check_owner(tx, user, *album_id)?;
+            db::albums::delete(tx, *album_id, now)?;
         }
         Command::AddToAlbum(AlbumAssets { album_id, asset_ids }) => {
-            db::albums::check_owned(tx, user, *album_id)?;
+            db::album_access::check_contributor(tx, user, *album_id)?;
             db::assets::check_editable(tx, user, asset_ids)?;
-            db::albums::add(tx, *album_id, asset_ids, now)?;
+            db::albums::add(tx, user, Some(id), *album_id, asset_ids, now)?;
         }
         Command::RemoveFromAlbum(AlbumAssets { album_id, asset_ids }) => {
-            db::albums::check_owned(tx, user, *album_id)?;
-            db::albums::remove(tx, user, *album_id, asset_ids, now)?;
+            db::albums::remove(tx, user, id, *album_id, asset_ids, now)?;
         }
+        Command::UndoAlbumChange(AlbumChangeUndo { command_id }) => db::albums::undo(tx, user, *command_id, now)?,
         Command::MergeDuplicates(merge) => {
             let edited = db::duplicates::merge(tx, &by, merge)?;
             draw_edits(tx, edited)?;

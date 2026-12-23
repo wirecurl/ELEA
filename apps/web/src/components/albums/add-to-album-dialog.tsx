@@ -25,6 +25,7 @@ import {
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { canAddTo } from '@/lib/albums'
 import { albumsQuery } from '@/lib/api/endpoints'
 import { nameError } from '@/lib/names'
 import { useCommand } from '@/lib/commands/use-command'
@@ -39,7 +40,7 @@ interface AlbumOption {
   label: string
 }
 
-/** Adds assets to one of the user's albums, or to a new one, which `create` starts with. */
+/** Adds assets to an album the user may add to, or to a new one, which `create` starts with. */
 export function AddToAlbumDialog({
   open,
   create = false,
@@ -98,7 +99,9 @@ function AlbumForm({
   const [creating, setCreating] = useState(create)
   const [name, setName] = useState('')
   const [error, setError] = useState<string>()
-  const options: AlbumOption[] = (albums.data ?? []).map((album) => ({ value: album.id, label: album.name }))
+  const options: AlbumOption[] = (albums.data ?? [])
+    .filter(canAddTo)
+    .map((album) => ({ value: album.id, label: album.name }))
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
