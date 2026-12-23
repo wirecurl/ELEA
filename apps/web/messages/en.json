@@ -2088,6 +2088,88 @@
   "preset_note_hdr": "HDR",
   "preset_note_parametric_curve": "the parametric curve",
   "preset_note_other": "other settings ({detail})",
+  "presets_title": "Presets and looks",
+  "presets_description": "Light and colour to lay over photos. Only you see your presets; a photo keeps what they did to it, even when you change or delete them.",
+  "presets_import": "Import…",
+  "presets_importing": "Importing {done} of {total}",
+  "presets_empty": "No presets yet. Import those of Lightroom (.xmp, .lrtemplate, .dng), LUTs (.cube) or a ZIP of them, or save the light and colour of a photo in the editor.",
+  "presets_ungrouped": "Without a group",
+  "presets_group_menu": "More for the group “{name}”",
+  "presets_group_rename": "Rename…",
+  "presets_group_delete": "Delete with its presets…",
+  "presets_menu": "More for the preset “{name}”",
+  "presets_edit": "Name and group…",
+  "presets_edit_title": "Name and group",
+  "presets_group_rename_title": "Rename the group",
+  "presets_delete": "Delete…",
+  "presets_delete_title": "Delete the preset “{name}”?",
+  "presets_delete_group_title": "Delete the group “{name}”?",
+  "presets_delete_text": "It cannot be brought back. Photos you used it on stay as they are.",
+  "presets_delete_confirm": "Delete",
+  "presets_deleted": "Deleted.",
+  "presets_result_title": "Import finished",
+  "presets_result_none": "None of the files gave a new preset.",
+  "presets_count": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} preset",
+        "category=*": "{shown} presets"
+      }
+    }
+  ],
+  "presets_result_new": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} new preset",
+        "category=*": "{shown} new presets"
+      }
+    }
+  ],
+  "presets_result_existing": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} you had already",
+        "category=*": "{shown} you had already"
+      }
+    }
+  ],
+  "presets_result_ignored": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} other file in the archives left out",
+        "category=*": "{shown} other files in the archives left out"
+      }
+    }
+  ],
+  "presets_delete_group_text": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} preset goes with it and cannot be brought back. Photos you used it on stay as they are.",
+        "category=*": "{shown} presets go with it and cannot be brought back. Photos you used them on stay as they are."
+      }
+    }
+  ],
+  "presets_result_failed": "Could not be imported",
+  "presets_result_notes": "Not entirely as in the file",
+  "preset_failure_not_a_preset": "This is no preset of Lightroom and no LUT.",
+  "preset_failure_damaged": "The file is damaged or incomplete.",
+  "preset_failure_too_large": "The file is too large.",
+  "preset_failure_profile": "This is a profile for the programs of its maker, not a preset.",
+  "preset_failure_nothing_usable": "It sets nothing that Elea can draw.",
+  "preset_failure_only": "It sets only what Elea cannot draw: {notes}.",
+  "preset_failure_archive": "Elea does not open this archive. Unpack it and import its files.",
+  "preset_failure_encrypted": "It is protected with a password. Unpack it first.",
+  "preset_failure_full": "There is no room for more presets or LUTs. Delete some first.",
   "edit_turned": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

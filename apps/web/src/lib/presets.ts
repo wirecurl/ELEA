@@ -134,12 +134,13 @@ const NOTES: Record<PresetNoteKind, (detail: string | undefined) => string> = {
 /** Drawn, but only close to what the program the file is from would draw. */
 const CLOSE: ReadonlySet<PresetNoteKind> = new Set(['parametricCurve'])
 
+/** What notes are about, as a list. */
+export const noteNames = (notes: readonly PresetNote[]): string =>
+  formatList(notes.map(({ kind, detail }) => NOTES[kind](detail ?? undefined)))
+
 /** What a preset does not do as its file says, in whole sentences. */
 export function notesOf(notes: readonly PresetNote[]): string[] {
-  const named = (close: boolean) =>
-    formatList(
-      notes.filter(({ kind }) => CLOSE.has(kind) === close).map(({ kind, detail }) => NOTES[kind](detail ?? undefined)),
-    )
+  const named = (close: boolean) => noteNames(notes.filter(({ kind }) => CLOSE.has(kind) === close))
   const [left, close] = [named(false), named(true)]
   return [...(left ? [m.preset_left_out({ notes: left })] : []), ...(close ? [m.preset_close({ notes: close })] : [])]
 }

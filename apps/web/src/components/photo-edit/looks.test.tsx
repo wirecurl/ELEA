@@ -119,7 +119,7 @@ describe('looks in the editor', () => {
   })
 
   it('offers the built-in looks when the presets cannot be loaded', async () => {
-    api(null, { 'GET /api/presets': () => apiError(500, 'internal_error') })
+    api(null, { 'GET /api/presets': () => apiError(500, 'internal') })
     const { user } = renderApp('/photos/a')
     const editor = await openLooks(user)
 

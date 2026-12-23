@@ -56,7 +56,6 @@ export function api(
     'GET /api/timeline?scope=all&month=2024-06': () => json(200, [photo, film]),
     'GET /api/assets/a': () => json(200, detail(photo, { edit, ...extra })),
     'GET /api/assets/v': () => json(200, detail(film)),
-    'GET /api/presets': () => json(200, []),
     'GET /api/assets/a/edits': () => json(200, { entries: [] }),
     'POST /api/commands': applied,
     ...overrides,

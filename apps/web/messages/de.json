@@ -2097,6 +2097,88 @@
   "preset_note_hdr": "HDR",
   "preset_note_parametric_curve": "die parametrische Kurve",
   "preset_note_other": "weitere Einstellungen ({detail})",
+  "presets_title": "Presets und Looks",
+  "presets_description": "Licht und Farbe, die du über Fotos legst. Deine Presets siehst nur du; ein Foto behält, was sie bewirkt haben, auch wenn du sie änderst oder löschst.",
+  "presets_import": "Importieren …",
+  "presets_importing": "Importiere {done} von {total}",
+  "presets_empty": "Noch keine Presets. Importiere solche aus Lightroom (.xmp, .lrtemplate, .dng), LUTs (.cube) oder ein ZIP davon, oder speichere im Editor Licht und Farbe eines Fotos.",
+  "presets_ungrouped": "Ohne Gruppe",
+  "presets_group_menu": "Mehr zur Gruppe „{name}“",
+  "presets_group_rename": "Umbenennen …",
+  "presets_group_delete": "Mit ihren Presets löschen …",
+  "presets_menu": "Mehr zum Preset „{name}“",
+  "presets_edit": "Name und Gruppe …",
+  "presets_edit_title": "Name und Gruppe",
+  "presets_group_rename_title": "Gruppe umbenennen",
+  "presets_delete": "Löschen …",
+  "presets_delete_title": "Preset „{name}“ löschen?",
+  "presets_delete_group_title": "Gruppe „{name}“ löschen?",
+  "presets_delete_text": "Das lässt sich nicht rückgängig machen. Fotos, auf die du es angewendet hast, bleiben, wie sie sind.",
+  "presets_delete_confirm": "Löschen",
+  "presets_deleted": "Gelöscht.",
+  "presets_result_title": "Import abgeschlossen",
+  "presets_result_none": "Keine der Dateien enthielt ein neues Preset.",
+  "presets_count": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Preset",
+        "category=*": "{shown} Presets"
+      }
+    }
+  ],
+  "presets_result_new": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} neues Preset",
+        "category=*": "{shown} neue Presets"
+      }
+    }
+  ],
+  "presets_result_existing": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} hattest du schon",
+        "category=*": "{shown} hattest du schon"
+      }
+    }
+  ],
+  "presets_result_ignored": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} andere Datei in den Archiven ausgelassen",
+        "category=*": "{shown} andere Dateien in den Archiven ausgelassen"
+      }
+    }
+  ],
+  "presets_delete_group_text": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Preset geht mit und lässt sich nicht zurückholen. Fotos, auf die du es angewendet hast, bleiben, wie sie sind.",
+        "category=*": "{shown} Presets gehen mit und lassen sich nicht zurückholen. Fotos, auf die du sie angewendet hast, bleiben, wie sie sind."
+      }
+    }
+  ],
+  "presets_result_failed": "Nicht importiert",
+  "presets_result_notes": "Nicht ganz wie in der Datei",
+  "preset_failure_not_a_preset": "Das ist kein Preset aus Lightroom und kein LUT.",
+  "preset_failure_damaged": "Die Datei ist beschädigt oder unvollständig.",
+  "preset_failure_too_large": "Die Datei ist zu groß.",
+  "preset_failure_profile": "Das ist ein Profil für die Programme seines Herstellers, kein Preset.",
+  "preset_failure_nothing_usable": "Es stellt nichts ein, was Elea zeichnen kann.",
+  "preset_failure_only": "Es stellt nur ein, was Elea nicht zeichnen kann: {notes}.",
+  "preset_failure_archive": "Dieses Archiv öffnet Elea nicht. Entpacke es und importiere die Dateien.",
+  "preset_failure_encrypted": "Es ist mit einem Passwort geschützt. Entpacke es zuerst.",
+  "preset_failure_full": "Für weitere Presets oder LUTs ist kein Platz. Lösche zuerst welche.",
   "edit_turned": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

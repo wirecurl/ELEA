@@ -9,6 +9,7 @@ import { OidcSection } from '@/components/account/oidc-section'
 import { PasskeySection } from '@/components/account/passkey-section'
 import { PasswordSection } from '@/components/account/password-section'
 import { SectionPage } from '@/components/section'
+import { PresetsSection } from '@/components/presets/presets-section'
 import { SharedLibrarySection } from '@/components/shared-library/shared-library-section'
 import { meQuery } from '@/lib/api/endpoints'
 import { errorCode } from '@/lib/error-code'
@@ -28,6 +29,7 @@ function Account() {
   return (
     <SectionPage>
       <SharedLibrarySection />
+      <PresetsSection />
       <NoticeSettingsSection />
       <PasswordSection username={me.username} />
       <PasskeySection username={me.username} />

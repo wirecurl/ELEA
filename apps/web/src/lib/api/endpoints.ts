@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 
-import { request } from './client'
+import { request, sendFile } from './client'
 import type {
   AlbumLinkCreate,
   AlbumLinkUpdate,
@@ -27,6 +27,8 @@ import type {
   PasskeySignIn,
   PasswordChange,
   PresetCreate,
+  PresetMove,
+  PresetRename,
   SessionCreate,
   SettingsUpdate,
   SmartSearchUpdate,
@@ -673,6 +675,16 @@ export const presetsQuery = queryOptions({
 })
 
 export const createPreset = (body: PresetCreate) => request('post', '/api/presets', { body })
+
+/** Reads presets out of a file; names that it has in several languages are taken in `language`. */
+export const importPresets = (file: File, language: string) => sendFile('/api/presets/import', { language }, file)
+
+export const renamePreset = (id: string, body: PresetRename) =>
+  request('patch', '/api/presets/{id}', { params: { id }, body })
+
+export const movePresets = (body: PresetMove) => request('post', '/api/presets/move', { body })
+
+export const deletePresets = (presetIds: string[]) => request('post', '/api/presets/delete', { body: { presetIds } })
 
 /** Every edit a photo ever had. Under the asset, so what changes its edit refreshes it. */
 export const editHistoryQuery = (assetId: string) =>

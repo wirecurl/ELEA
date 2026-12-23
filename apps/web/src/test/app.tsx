@@ -18,13 +18,14 @@ export const me = {
 /**
  * Answers the requests the signed-in shell makes besides `/api/me` and `/api/libraries`, which tests set themselves:
  * no notices, no invitation into the shared library for who is not in it and no albums in the sidebar.
- * The timeline of the library, where the app starts, has no memories.
+ * The timeline of the library, where the app starts, has no memories, and the user no presets.
  */
 export const shellApi = () => ({
   'GET /api/albums': () => json(200, []),
   'GET /api/me/notices?offset=0&limit=20': () => json(200, { notices: [], unseen: 0, alerts: [], hasMore: false }),
   'GET /api/libraries/shared/invitations': () => json(200, []),
   'GET /api/memories': () => json(200, []),
+  'GET /api/presets': () => json(200, []),
 })
 
 /** Renders the whole app at `path`, with `fetch` mocked by the caller. */

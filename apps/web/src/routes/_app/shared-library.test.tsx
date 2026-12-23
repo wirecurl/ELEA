@@ -48,6 +48,7 @@ function changing(before: unknown, after: unknown) {
 
 /** What the account page asks for besides the shared library, for a user who has set nothing up. */
 const accountPage = {
+  'GET /api/presets': () => json(200, []),
   'GET /api/server': () => json(200, { version: '0.1.0', needsSetup: false, passkeys: false }),
   'GET /api/devices': () => json(200, []),
   'GET /api/me/deleted-files': () => json(200, { count: 0 }),

@@ -142,7 +142,7 @@ describe('the history of a photo', () => {
 
   it('says when it cannot be loaded, and still shows the steps', async () => {
     wideWindow(true)
-    api(null, { 'GET /api/assets/a/edits': () => apiError(500, 'internal_error') })
+    api(null, { 'GET /api/assets/a/edits': () => apiError(500, 'internal') })
     const { user } = renderApp('/photos/a')
     const editor = await openEditor(user)
     await user.keyboard('hr')

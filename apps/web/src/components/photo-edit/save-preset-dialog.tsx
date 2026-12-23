@@ -24,7 +24,7 @@ import { chosenGroup, groupChoice, groupError, groupsOf } from '@/lib/presets'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
 
-import { GroupField } from './group-field'
+import { GroupField } from '@/components/presets/group-field'
 
 /** What is right for one photo only: how it was exposed and the light it was taken in. */
 const withoutExposure = (adjustments: Adjustments) =>

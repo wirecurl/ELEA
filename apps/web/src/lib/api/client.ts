@@ -96,7 +96,30 @@ export async function request(method: Method, path: string, options: UntypedOpti
     value === undefined ? [] : [[name, String(value)]],
   )
   const url = query.length > 0 ? `${filled}?${new URLSearchParams(query).toString()}` : filled
-  const response = await send(method, url, options)
+  const headers: Record<string, string> = options.body === undefined ? {} : { 'Content-Type': 'application/json' }
+  const body = options.body === undefined ? undefined : JSON.stringify(options.body)
+  return send(method, url, headers, body, options.signal)
+}
+
+/** Sends a file as it is, with its name beside it. */
+export async function sendFile<P extends Path>(
+  path: P,
+  query: Record<string, string>,
+  file: File,
+): Promise<ResponseBody<Operation<P, MethodOf<P> & 'post'>>> {
+  const headers = { 'Content-Type': 'application/octet-stream', 'Elea-Filename': encodeURIComponent(file.name) }
+  return send('post', `${path}?${new URLSearchParams(query).toString()}`, headers, file)
+}
+
+/** The answer is `any`, which the callers give the type of the operation. */
+async function send(
+  method: Method,
+  url: string,
+  headers: Record<string, string>,
+  body: BodyInit | undefined,
+  signal?: AbortSignal,
+) {
+  const response = await answer(method, url, headers, body, signal)
   if (response.status === 204) return undefined
   try {
     return await response.json()
@@ -105,16 +128,19 @@ export async function request(method: Method, path: string, options: UntypedOpti
   }
 }
 
-async function send(method: Method, url: string, { body, signal }: UntypedOptions): Promise<Response> {
-  const headers = new Headers({ Accept: 'application/json' })
-  if (body !== undefined) headers.set('Content-Type', 'application/json')
-
+async function answer(
+  method: Method,
+  url: string,
+  headers: Record<string, string>,
+  body: BodyInit | undefined,
+  signal: AbortSignal | undefined,
+): Promise<Response> {
   let response: Response
   try {
     response = await fetch(url, {
       method: method.toUpperCase(),
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { Accept: 'application/json', ...headers },
+      body,
       credentials: 'same-origin',
       signal,
     })
