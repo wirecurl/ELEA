@@ -12,15 +12,14 @@ public data class Album(
     val cover: Cover?,
 )
 
-/** The photo that stands for an album or a place. */
+/** The photo that stands for an album, a place or a memory. */
 public class Cover(
     public val key: Long,
     /** The bytes of its placeholder; null until the server has made its thumbnail. */
     public val thumbhash: ByteArray?,
+    /** Changes whenever the server renders it anew, or the file on the phone is edited. */
+    public val version: Int = versionOf(thumbhash ?: ByteArray(0)),
 ) {
-    /** Changes whenever the server renders it anew. */
-    public val version: Int = versionOf(thumbhash ?: ByteArray(0))
-
     override fun equals(other: Any?): Boolean = other is Cover && other.key == key && other.version == version
 
     override fun hashCode(): Int = 31 * key.hashCode() + version

@@ -40,6 +40,7 @@ import okio.BufferedSource
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
@@ -123,6 +124,19 @@ public class Library private constructor(
 
     /** The places of what the library shows of [scope], and again whenever they may have changed. */
     public fun places(scope: Scope): Flow<List<PlaceSummary>> = following { readPlaces(it, scope) }
+
+    /** The memories of [day] in what the library shows of [scope], the latest year first, and again when they changed. */
+    public fun memories(
+        day: LocalDate,
+        scope: Scope,
+    ): Flow<List<Memory>> = following { readMemories(it, day, scope) }.distinctUntilChanged()
+
+    /** What belongs to the memory of [day] in [year], and again whenever that may have changed. */
+    public fun memory(
+        day: LocalDate,
+        year: Int,
+        scope: Scope,
+    ): Flow<Timeline> = following { readMemory(it, day, year, scope) }
 
     /** The user's albums, the newest first, and again whenever something about them changed. */
     public fun albums(): Flow<List<Album>> = following(::readAlbums).distinctUntilChanged()

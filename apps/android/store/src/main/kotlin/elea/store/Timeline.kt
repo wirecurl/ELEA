@@ -224,7 +224,7 @@ internal fun readTimeline(
     connection.prepare(sql).use { asset ->
         asset.bind(sharedLibrary(connection), album?.id, place, among?.let(::jsonOf))
         if (withPhone) {
-            connection.prepare(PHONE_TIMELINE).use { rows.addByTime(asset, it) }
+            connection.prepare(phoneTimeline()).use { rows.addByTime(asset, it) }
         } else {
             while (asset.step()) rows.add(asset)
         }

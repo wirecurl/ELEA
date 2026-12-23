@@ -4,6 +4,7 @@ import elea.core.ApiClient
 import elea.core.ApiException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.time.LocalDate
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -128,6 +130,28 @@ class LibraryTest {
             assertEquals(SyncStatus(complete = true), library.status.value)
             library.refresh()
             assertEquals(listOf(null, "1", "2", "3"), asked)
+        }
+
+    @Test
+    fun `memories follow what arrives and what goes into the trash`() =
+        test { library ->
+            sync = { answer(page(assets = listOf(asset(1, taken = "2024-05-01T12:00:00")), cursor = "1")) }
+            // Holds the change up, so that no answer to it changes the store again.
+            media = { refusal(503, "unavailable") }
+            val counts = Channel<List<Int>>(Channel.UNLIMITED)
+            val memories = library.memories(LocalDate.of(2026, 5, 1), Scope.ALL)
+            coroutineScope {
+                val following = launch { memories.collect { counts.send(it.map(Memory::count)) } }
+                assertEquals(emptyList<Int>(), counts.receive())
+
+                library.refresh()
+                assertEquals(listOf(1), counts.receive())
+
+                val opened = library.memory(LocalDate.of(2026, 5, 1), 2024, Scope.ALL).first()
+                library.change(Change.TRASH, longArrayOf(opened.key(0)))
+                assertEquals(emptyList<Int>(), counts.receive())
+                following.cancel()
+            }
         }
 
     @Test

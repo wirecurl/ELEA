@@ -87,17 +87,18 @@ private const val SAME_SIZE = "EXISTS (SELECT 1 FROM resources r WHERE r.size = 
 /**
  * The files that are entries of their own, with [TIMELINE_COLUMNS]. A RAW or clip belongs to the photo it was taken
  * with, as on the server. Of a file that is there twice one is shown. One that may be the server's waits until its
- * content is read, which takes a moment, rather than be shown twice for that long.
+ * content is read, which takes a moment, rather than be shown twice for that long. With a [condition] only those of
+ * them that meet it. SQLite would rather look for the volume, which nearly all files have in common.
  */
-internal const val PHONE_TIMELINE =
+internal fun phoneTimeline(condition: String = "TRUE"): String =
     """
     SELECT f.key, f.taken_at, f.width, f.height, f.is_video * ${Timeline.VIDEO} + ${Timeline.PHONE}
             + (f.clip_offset IS NOT NULL OR f.companion = 0 AND f.is_video = 0 AND EXISTS (
                 SELECT 1 FROM phone_files c WHERE c.stem = f.stem AND c.folder = f.folder AND c.volume = f.volume
                     AND c.companion = 1 AND c.is_video = 1)) * ${Timeline.LIVE},
         ifnull(f.duration_ms, -1), CAST(f.modified || ' ' || f.size AS BLOB), -1
-    FROM phone_files f
-    WHERE f.asset_key IS NULL AND $MOUNTED
+    FROM phone_files f INDEXED BY phone_files_by_time
+    WHERE $condition AND f.asset_key IS NULL AND $MOUNTED
         AND NOT (f.hashed_at IS NULL AND $SAME_SIZE)
         AND NOT (f.companion = 1 AND EXISTS (
             SELECT 1 FROM phone_files p WHERE p.stem = f.stem AND p.folder = f.folder AND p.volume = f.volume
