@@ -5,6 +5,8 @@ import {
   ContextMenuGroup,
   ContextMenuItem,
   ContextMenuLabel,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
   ContextMenuSeparator,
   ContextMenuShortcut,
   ContextMenuSub,
@@ -15,6 +17,8 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuSub,
@@ -29,6 +33,8 @@ const PARTS = {
     Group: ContextMenuGroup,
     Item: ContextMenuItem,
     Label: ContextMenuLabel,
+    RadioGroup: ContextMenuRadioGroup,
+    RadioItem: ContextMenuRadioItem,
     Separator: ContextMenuSeparator,
     Shortcut: ContextMenuShortcut,
     Sub: ContextMenuSub,
@@ -39,6 +45,8 @@ const PARTS = {
     Group: DropdownMenuGroup,
     Item: DropdownMenuItem,
     Label: DropdownMenuLabel,
+    RadioGroup: DropdownMenuRadioGroup,
+    RadioItem: DropdownMenuRadioItem,
     Separator: DropdownMenuSeparator,
     Shortcut: DropdownMenuShortcut,
     Sub: DropdownMenuSub,
@@ -61,15 +69,31 @@ export function MenuEntries({ kind, groups }: { kind: Kind; groups: EntryGroups 
       <Group key={entriesOf(group)[0]?.key}>
         {index > 0 && <Separator />}
         {'title' in group && <Label>{group.title}</Label>}
-        {entriesOf(group).map((entry) => (
-          <MenuItem key={entry.key} kind={kind} entry={entry} />
-        ))}
+        <Choices kind={kind} entries={entriesOf(group)}>
+          {entriesOf(group).map((entry) => (
+            <MenuItem key={entry.key} kind={kind} entry={entry} />
+          ))}
+        </Choices>
       </Group>
     ))
 }
 
+/** Around the items of `entries`, tells which one is chosen when they are there to choose from. */
+function Choices({ kind, entries, children }: { kind: Kind; entries: readonly MenuEntry[]; children: ReactNode }) {
+  const { RadioGroup } = PARTS[kind]
+  if (!entries.some((entry) => 'choose' in entry)) return children
+  const chosen = entries.find((entry) => 'choose' in entry && entry.chosen)
+  return <RadioGroup value={chosen?.key ?? null}>{children}</RadioGroup>
+}
+
 function MenuItem({ kind, entry }: { kind: Kind; entry: MenuEntry }): ReactNode {
-  const { Item, Shortcut, Sub, SubContent, SubTrigger } = PARTS[kind]
+  const { Item, RadioItem, Shortcut, Sub, SubContent, SubTrigger } = PARTS[kind]
+  if ('choose' in entry)
+    return (
+      <RadioItem value={entry.key} closeOnClick onClick={entry.choose}>
+        {entry.label}
+      </RadioItem>
+    )
   const Icon = entry.icon
   if ('groups' in entry)
     return (

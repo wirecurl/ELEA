@@ -38,7 +38,15 @@ export interface SubmenuEntry extends Entry {
   groups: EntryGroups
 }
 
-export type MenuEntry = ActionEntry | LinkEntry | DownloadEntry | SubmenuEntry
+/** One of several to choose from, which fill their group; one of them is in effect. */
+export interface ChoiceEntry {
+  key: string
+  label: string
+  chosen: boolean
+  choose: () => void
+}
+
+export type MenuEntry = ActionEntry | LinkEntry | DownloadEntry | SubmenuEntry | ChoiceEntry
 
 /** Entries in groups, which a line sets apart; those without entries are left out. */
 export type EntryGroups = readonly EntryGroup[]

@@ -14,10 +14,12 @@ import { thumbhashUrl } from '@/lib/thumbhash'
 import { m } from '@/paraglide/messages'
 
 import { LiveBadge, Media } from './media'
+import { PictureNote } from './picture-note'
 import { Stage } from './stage'
 import { type Neighbour, ViewerSurface } from './surface'
 import { GLASS, TOOLBAR_BUTTON, ToolbarButton } from './toolbar-button'
 import { useLivePhoto } from './use-live-photo'
+import { usePlayer } from './use-player'
 
 /**
  * A photo or video somebody sees through an album link or a shared album alone: its neighbours a key away, a download
@@ -51,6 +53,7 @@ export function SharedViewer({
   const urls = useMediaUrls()
   const live = useLivePhoto(assetId, asset?.livePhoto ?? false)
 
+  const { ref: video, player } = usePlayer()
   const slideshow = useSlideshow(place, onShow)
   const play = () => {
     live?.stop()
@@ -70,6 +73,8 @@ export function SharedViewer({
       mediaControls={asset?.kind === 'video'}
       tileId={assetId}
       ground={ground}
+      note={<PictureNote>{player?.note}</PictureNote>}
+      player={player}
       previous={previous}
       next={next}
       onShow={onShow}
@@ -80,9 +85,10 @@ export function SharedViewer({
         return true
       }}
       badges={
-        (live || asset?.capturedLocal || addedBy) && (
+        (live || player || asset?.capturedLocal || addedBy) && (
           <>
             {live && <LiveBadge live={live} />}
+            {player?.button}
             {(asset?.capturedLocal || addedBy) && (
               <div
                 className={`${GLASS} flex min-h-10 min-w-0 flex-col justify-center rounded-3xl px-4 py-1 text-sm sm:flex-row sm:items-center sm:gap-3`}
@@ -130,6 +136,7 @@ export function SharedViewer({
         version={asset?.thumbhash}
         kind={asset?.kind}
         live={live}
+        player={video}
         still={<Stage assetId={assetId} version={asset?.thumbhash} />}
       />
     </ViewerSurface>

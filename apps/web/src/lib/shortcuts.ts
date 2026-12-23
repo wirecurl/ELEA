@@ -35,8 +35,11 @@ function isPressed(event: Key, shortcut: string): boolean {
 /** Whether a key press is the browser's, to copy the text that is selected or to paste over it. */
 export const isForText = (event: Key) => isCommand(event) && getSelection()?.isCollapsed === false
 
-/** Whether a key press asks for the shortcuts; which modifiers a question mark takes is up to the keyboard. */
-export const asksForShortcuts = (event: Key) => event.key === HELP_KEY && !isCommand(event)
+/** Whether a key press writes `character`; which modifiers that takes is up to the keyboard. */
+export const writes = (event: Key, character: string) => event.key === character && !isCommand(event)
+
+/** Whether a key press asks for the shortcuts. */
+export const asksForShortcuts = (event: Key) => writes(event, HELP_KEY)
 
 const NAMES: Partial<Record<string, () => string>> = {
   ArrowLeft: () => '←',

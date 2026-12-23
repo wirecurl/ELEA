@@ -28,6 +28,7 @@ import { m } from '@/paraglide/messages'
 
 import { InfoPanel } from './info-panel'
 import { LiveBadge, Media } from './media'
+import { PictureNote } from './picture-note'
 import { downloadOf, zoomOriginal } from './resource'
 import { SIDE_BY_SIDE_KEY, SideBySide } from './side-by-side'
 import { StagePictures } from './stage'
@@ -38,6 +39,7 @@ import { useDisplaySwitch } from './use-display-switch'
 import { useFaceTools } from './use-face-tools'
 import { useLivePhoto } from './use-live-photo'
 import { useOriginal } from './use-original'
+import { usePlayer } from './use-player'
 import { type StackOf, useStack } from './use-stack'
 import { useSteadyPicture } from './use-steady-picture'
 import { INFO_KEY, viewerShortcuts } from './viewer-shortcuts'
@@ -122,6 +124,7 @@ export function ViewerFrame({
   })
 
   const display = useDisplaySwitch(asset.data)
+  const { ref: video, player } = usePlayer()
 
   // The neighbours while the asset was in the grid: an archived asset leaves it before the change is confirmed.
   const placed = useRef({ previous, next })
@@ -152,6 +155,7 @@ export function ViewerFrame({
     onDone: (change) => leaveAfter.includes(change) && leave(),
     people: faces.people,
     look: [
+      ...(player ? [player.entry] : []),
       ...(original.exists
         ? [
             {
@@ -226,7 +230,8 @@ export function ViewerFrame({
       mediaControls={(asset.data?.kind ?? listed?.kind) === 'video'}
       original={asset.data && !drawn ? zoomOriginal(asset.data) : undefined}
       comparison={original.comparison}
-      note={original.note}
+      note={player ? <PictureNote>{player.note}</PictureNote> : original.note}
+      player={player}
       tileId={gridId}
       ground={ground}
       previous={previous}
@@ -235,10 +240,11 @@ export function ViewerFrame({
       onClose={onClose}
       onKey={onKey}
       badges={
-        (live || raw || edited) && (
+        (live || raw || edited || player) && (
           <>
             {edited && <EditBadge state={drawn ? 'ready' : asset.data?.edit?.state} button={original.peek.button} />}
             {live && <LiveBadge live={live} />}
+            {player?.button}
             {raw && (
               <Badge className={`${GLASS} h-10 rounded-full px-3 font-semibold text-foreground`}>{m.tile_raw()}</Badge>
             )}
@@ -328,6 +334,7 @@ export function ViewerFrame({
           version={version}
           kind={asset.data?.kind ?? listed?.kind}
           live={live}
+          player={video}
           still={
             <>
               <div className={cn('size-full', original.shown && 'invisible')}>

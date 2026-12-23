@@ -797,6 +797,9 @@ the personal or the shared library and, if they like, to which albums, also a ne
 - **Light and colour** are copied with C and pasted with V, or with Ctrl or Cmd as text is, which keeps its keys while
   some is selected. The editor copies what it shows and pastes as one step. What was copied stays in the storage of the
   browser, for all tabs, until the user signs out. Turn and crop belong to one photo and are never copied.
+- **A video** has its speed on a button, from half to double, which goes with the video and is not kept. Shift and the
+  arrows, or a double tap at its left or right, jump 10 seconds; J and L are not free, as letters act on every photo.
+  Space plays and pauses, `<` and `>` change the speed. The rest is left to the controls of the browser.
 - **The info** goes from what people look for to what they rarely need: caption, people, when, where, then camera and
   size in two lines, the edit, the library and the files, folded up when there are many. No fact is told twice.
 

@@ -1,5 +1,5 @@
 import { CircleDotDashedIcon } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, type Ref, useState } from 'react'
 
 import { useMediaUrls } from '@/components/media-urls'
 import { Button } from '@/components/ui/button'
@@ -21,6 +21,7 @@ export function Media({
   version,
   kind,
   live,
+  player,
   still,
 }: {
   assetId: string
@@ -28,16 +29,28 @@ export function Media({
   version?: string | null
   kind: AssetKind | undefined
   live?: LivePhoto
+  /** Gets the video once it can play. */
+  player?: Ref<HTMLVideoElement>
   still: ReactNode
 }) {
-  if (kind === 'video') return <VideoStage assetId={assetId} version={version} still={still} />
+  if (kind === 'video') return <VideoStage assetId={assetId} version={version} player={player} still={still} />
   if (live) return <LiveStage live={live} still={still} />
   return still
 }
 
 const NOTICE = 'flex items-center gap-2 rounded-full bg-scrim px-4 py-2 text-sm text-scrim-foreground backdrop-blur-sm'
 
-function VideoStage({ assetId, version, still }: { assetId: string; version?: string | null; still: ReactNode }) {
+function VideoStage({
+  assetId,
+  version,
+  player,
+  still,
+}: {
+  assetId: string
+  version?: string | null
+  player: Ref<HTMLVideoElement> | undefined
+  still: ReactNode
+}) {
   const urls = useMediaUrls()
   const url = urls.video(assetId, browserCodecs())
   const { state, retry } = useVideo(url)
@@ -45,6 +58,7 @@ function VideoStage({ assetId, version, still }: { assetId: string; version?: st
     return (
       <div className="relative size-full">
         <video
+          ref={player}
           src={url}
           poster={urls.preview(assetId, version)}
           controls

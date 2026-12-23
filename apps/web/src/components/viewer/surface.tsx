@@ -34,6 +34,8 @@ import { Ground } from './ground'
 import { offsetOf, type Rect, SLIDE_GAP, slideStart, viewerMotion } from './motion'
 import { GLASS, ToolbarButton } from './toolbar-button'
 import type { FullSize } from './resource'
+import { jumpAt } from './player'
+import type { Player } from './use-player'
 import { useSwipe } from './use-swipe'
 import { useTileMotion } from './use-tile-motion'
 import { useZoom } from './use-zoom'
@@ -45,8 +47,8 @@ export const CONTROL =
 /** On touch screens a swipe steps; the buttons stay for screen readers and show while focused. */
 const SWIPED = 'pointer-coarse:not-focus-within:sr-only'
 
-/** The keys the stack's strip and the names on the photo take for themselves. */
-const STRIP_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Enter', ' '])
+/** The keys a focused video, the stack's strip and the names on the photo take for themselves. */
+const TAKEN_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Enter', ' '])
 
 /** The original of an edited photo, which shows in its place while asked for. */
 export interface Comparison {
@@ -71,6 +73,7 @@ export function ViewerSurface({
   aspect,
   zoomable = false,
   mediaControls = false,
+  player,
   original,
   comparison,
   tileId,
@@ -100,6 +103,8 @@ export function ViewerSurface({
   zoomable?: boolean
   /** The asset has controls of its own at its foot, as a video does, which stay clear of the viewer's there. */
   mediaControls?: boolean
+  /** The video, once it can play, which has keys and a double tap of its own. */
+  player?: Pick<Player, 'onKey' | 'onDoubleTap'>
   /** The photo at its full size, in a format the browser shows, which replaces the preview once zoomed past it. */
   original?: FullSize
   /** The other picture of the photo; the caller renders it among `children`. */
@@ -246,7 +251,7 @@ export function ViewerSurface({
       )
   }, [assetId])
 
-  // A tap waits to see whether a second makes it a double tap, which zooms.
+  // A tap waits to see whether a second makes it a double tap, which zooms a photo and jumps in a video at its sides.
   const firstTap = useRef<Sample>(undefined)
   const tapTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(tapTimer.current), [])
@@ -254,10 +259,15 @@ export function ViewerSurface({
     clearTimeout(tapTimer.current)
     const first = firstTap.current
     firstTap.current = undefined
-    if (!zoomFrame) {
+    const jump = player && stage.current ? jumpAt(tap.x, stage.current.getBoundingClientRect()) : undefined
+    if (!zoomFrame && !jump) {
       controls.report('tap')
     } else if (first && isDoubleTap(first, tap)) {
-      zoom.toggle({ clientX: tap.x, clientY: tap.y })
+      if (player && jump) {
+        player.onDoubleTap(jump)
+        // Each further tap jumps on.
+        firstTap.current = tap
+      } else zoom.toggle({ clientX: tap.x, clientY: tap.y })
     } else {
       firstTap.current = tap
       tapTimer.current = setTimeout(() => {
@@ -296,10 +306,12 @@ export function ViewerSurface({
       if (zoom.onKey(event)) event.preventDefault()
       return
     }
-    // A focused video takes the arrow keys and space for itself.
-    if (event.target instanceof HTMLMediaElement) return
     // Keys in an open menu or a field belong to it, and the stack's strip moves between its assets.
     if (event.target instanceof Element && event.target.closest('[role="menu"], input, textarea')) return
+    if (player?.onKey(event)) {
+      event.preventDefault()
+      return
+    }
     if (menu && !event.defaultPrevented && isMenuKey(event)) {
       event.preventDefault()
       if (photo.current) openContextMenu(photo.current)
@@ -307,8 +319,8 @@ export function ViewerSurface({
     }
     if (
       event.target instanceof Element &&
-      event.target.closest('[data-stack-strip], [data-face-tags]') &&
-      STRIP_KEYS.has(event.key)
+      event.target.closest('video, [data-stack-strip], [data-face-tags]') &&
+      TAKEN_KEYS.has(event.key)
     )
       return
     if (event.key === 'ArrowLeft') step('previous')
@@ -333,6 +345,12 @@ export function ViewerSurface({
           // On the popup itself, the arrow keys and Escape work at once; a focused button would show its tooltip first.
           initialFocus={popup}
           finalFocus={false}
+          onKeyDownCapture={(event) => {
+            // The controls of a focused video would jump as well, whatever becomes of the key later.
+            if (event.altKey || !(event.target instanceof HTMLMediaElement) || !player?.onKey(event)) return
+            event.preventDefault()
+            event.stopPropagation()
+          }}
           onKeyDown={onKeyDown}
           {...focusReturn}
           onPointerMove={(event) => event.pointerType !== 'touch' && controls.report('move')}
@@ -444,7 +462,7 @@ export function ViewerSurface({
               {badges && (
                 <div
                   data-viewer-control
-                  className={`${CONTROL} flex min-w-0 items-center gap-2 justify-self-start [grid-area:badges]`}
+                  className={`${CONTROL} flex max-w-full min-w-0 items-center gap-2 justify-self-start [grid-area:badges]`}
                 >
                   {badges}
                 </div>

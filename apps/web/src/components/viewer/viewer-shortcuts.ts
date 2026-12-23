@@ -5,6 +5,7 @@ import { HELP_KEY } from '@/lib/shortcuts'
 import { SLIDESHOW_KEY } from '@/lib/slideshow'
 import { m } from '@/paraglide/messages'
 
+import { playerShortcuts } from './player'
 import { SIDE_BY_SIDE_KEY } from './side-by-side'
 import { FACE_KEYS } from './use-face-tools'
 
@@ -28,5 +29,6 @@ export const viewerShortcuts = (): ShortcutSection[] => [
       { keys: ['Escape'], label: m.ui_close() },
     ],
   },
+  playerShortcuts(),
   assetShortcuts(),
 ]

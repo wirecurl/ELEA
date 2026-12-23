@@ -110,6 +110,104 @@ describe('a video in the viewer', () => {
     expect(top()).toBeCloseTo((728 - 1000 / 1.5) / 2)
   })
 
+  /** The video of `v`, once it can play, at 30 of 60 seconds. */
+  async function playable() {
+    mediaApi({ [video('v')]: () => new Response('x', { status: 206 }) })
+    const app = renderApp('/photos/v')
+    const button = await screen.findByRole('button', { name: m.video_speed_now({ speed: '1×' }) })
+    const player = document.querySelector('video')
+    if (!player) throw new Error('no video')
+    player.currentTime = 30
+    return { ...app, button, player }
+  }
+  const note = () => screen.getAllByRole('status').map((status) => status.textContent)
+
+  it('jumps back and forth with Shift and the arrows, also while the video has the focus', async () => {
+    const { router, user, player } = await playable()
+
+    await user.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}')
+    expect(player.currentTime).toBe(50)
+    expect(note()).toContain(m.video_forward({ seconds: 10 }))
+    player.focus()
+    const own = vi.fn()
+    player.addEventListener('keydown', own)
+    await user.keyboard('{Shift>}{ArrowLeft}{/Shift}')
+    expect(own, 'the controls of the browser').not.toHaveBeenCalledWith(expect.objectContaining({ key: 'ArrowLeft' }))
+    expect(player.currentTime).toBe(40)
+    expect(router.state.location.pathname).toBe('/photos/v')
+    await waitFor(() => expect(note()).not.toContain(m.video_back({ seconds: 10 })), { timeout: 2000 })
+  })
+
+  it('plays and pauses with Space, unless a button has the focus', async () => {
+    const { user, button, player } = await playable()
+    await user.keyboard(' ')
+    expect(player.play).toHaveBeenCalledTimes(1)
+    vi.spyOn(player, 'paused', 'get').mockReturnValue(false)
+    await user.keyboard(' ')
+    expect(player.pause).toHaveBeenCalledTimes(1)
+
+    button.focus()
+    await user.keyboard(' ')
+    expect(await screen.findByRole('menu')).toBeTruthy()
+    expect(player.pause).toHaveBeenCalledTimes(1)
+  })
+
+  it('changes its speed by keys and menus, says it, and forgets it with the next video', async () => {
+    const { router, user, button, player } = await playable()
+    await user.keyboard('>')
+    expect(player.playbackRate).toBe(1.25)
+    // The browser says so on its own.
+    fireEvent(player, new Event('ratechange'))
+    expect(button.getAttribute('aria-label')).toBe(m.video_speed_now({ speed: '1.25×' }))
+    await user.keyboard('><<')
+    fireEvent(player, new Event('ratechange'))
+    expect(player.playbackRate).toBe(1)
+
+    await user.click(button)
+    expect(
+      (await screen.findByRole('menuitemradio', { name: '1×' })).getAttribute('aria-checked'),
+      'the speed it has',
+    ).toBe('true')
+    await user.click(screen.getByRole('menuitemradio', { name: '0.5×' }))
+    expect(player.playbackRate).toBe(0.5)
+    expect(player.defaultPlaybackRate).toBe(0.5)
+
+    await user.click(screen.getByRole('button', { name: m.menu_more() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.video_playback() }))
+    expect(await screen.findByRole('menuitem', { name: m.video_back({ seconds: 10 }) })).toBeTruthy()
+    await user.keyboard('{Escape}{Escape}')
+
+    await act(() => router.navigate({ to: '/photos/$assetId', params: { assetId: 'l' } }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /×$/ })).toBeNull())
+    await act(() => router.navigate({ to: '/photos/$assetId', params: { assetId: 'v' } }))
+    expect(await screen.findByRole('button', { name: m.video_speed_now({ speed: '1×' }) })).toBeTruthy()
+  })
+
+  it('jumps on a double tap at its sides, once even where the browser does it as well', async () => {
+    withWindowLayout()
+    const { player } = await playable()
+    const stage = document.querySelector('[data-viewer-stage]')
+    if (!stage) throw new Error('no stage')
+    vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue(DOMRect.fromRect({ width: 900, height: 800 }))
+    const tap = (x: number) => {
+      const at = { pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: x, clientY: 300 }
+      fireEvent.pointerDown(stage, at)
+      fireEvent.pointerUp(stage, at)
+    }
+
+    tap(800)
+    tap(800)
+    player.currentTime += 10
+    await waitFor(() => expect(note()).toContain(m.video_forward({ seconds: 10 })))
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(player.currentTime).toBe(40)
+
+    tap(450)
+    tap(450)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(player.currentTime, 'the middle only shows and hides the controls').toBe(40)
+  })
+
   it('leaves the arrow keys to a focused video, and moves on with them otherwise', async () => {
     mediaApi({ [video('v')]: () => new Response('x', { status: 206 }) })
     const { router, user } = renderApp('/photos/v')
@@ -125,6 +223,12 @@ describe('a video in the viewer', () => {
     player.focus()
     await user.keyboard('{ArrowRight}')
     expect(router.state.location.pathname).toBe('/photos/v')
+    await user.keyboard('?')
+    expect(
+      await screen.findByRole('dialog', { name: m.shortcuts_title() }),
+      'its other keys are the viewer’s',
+    ).toBeTruthy()
+    await user.keyboard('{Escape}')
 
     screen.getByRole('dialog').focus()
     await user.keyboard('{ArrowRight}')
