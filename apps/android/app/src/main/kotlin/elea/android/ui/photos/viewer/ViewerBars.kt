@@ -69,6 +69,7 @@ import elea.android.ui.photos.formatDuration
 import elea.android.ui.photos.pickedOf
 import elea.store.Asset
 import elea.store.Change
+import elea.store.EditState
 import elea.store.Timeline
 import elea.store.TimelineView
 import kotlinx.coroutines.launch
@@ -106,7 +107,9 @@ internal fun BoxScope.ViewerBars(
     val asset = (subject as? Subject.OnServer)?.asset
     val file = (subject as? Subject.OnPhone)?.file
     val isPhoto = asset != null && !timeline.isVideo(index)
-    val canFrame = isPhoto && photos.view != TimelineView.TRASH
+    val canChange = isPhoto && photos.view != TimelineView.TRASH
+    // The server knows faces by the picture it has, which is another one.
+    val canFrame = canChange && !asset.isRedrawn
     val scope = rememberCoroutineScope()
     var informs by rememberSaveable { mutableStateOf(false) }
     var trashes by remember(key) { mutableStateOf(false) }
@@ -142,6 +145,9 @@ internal fun BoxScope.ViewerBars(
             }
             val fails = live != null && playback?.phase == Playback.Phase.FAILED
             Pill(if (fails) stringResource(R.string.viewer_live_failed) else null, fails = true)
+            val edit = asset?.edit?.takeUnless { asset.isRedrawn }
+            Pill(stringResource(R.string.viewer_edit_pending).takeIf { edit?.state == EditState.PENDING })
+            Pill(stringResource(R.string.viewer_edit_failed).takeIf { edit?.state == EditState.FAILED }, fails = true)
             Pill(file?.let { unsavedText(LocalBackup.current, it.media) }, isLocal = true)
         }
     }
@@ -179,8 +185,8 @@ internal fun BoxScope.ViewerBars(
                         picked,
                         isMember,
                         ofPerson = photos.person != null,
-                        // The information has them.
-                        corrects = false,
+                        alone = true,
+                        isEdited = asset?.edit != null,
                     )
                 ActionButtons(offers, MOST_BUTTONS) { action ->
                     if (action == Action.TRASH) trashes = true else onAction(action)
@@ -210,10 +216,11 @@ internal fun BoxScope.ViewerBars(
                         informs = false
                         state.point(face)
                     },
-                    frame = { face ->
-                        informs = false
-                        state.frame(face)
-                    },
+                    frame =
+                        { face: Long? ->
+                            informs = false
+                            state.frame(face)
+                        }.takeIf { canFrame },
                 )
             InfoSheet(
                 it,
@@ -222,7 +229,8 @@ internal fun BoxScope.ViewerBars(
                 messages,
                 edits,
                 corrections.takeIf { canCorrect },
-                onPhoto.takeIf { canFrame },
+                onPhoto.takeIf { canChange },
+                onResetEdit = { onAction(Action.RESET_EDIT) }.takeIf { canChange },
             ) { informs = false }
         }
     }
@@ -248,6 +256,7 @@ private fun Title(
             listOfNotNull(
                 labels.time(takenAt),
                 stringResource(R.string.tile_raw).takeIf { asset?.shown?.isRaw == true },
+                stringResource(R.string.viewer_edited).takeIf { asset?.edit != null },
                 asset?.place?.city,
             ).joinToString(" · "),
             color = MaterialTheme.colorScheme.onSurfaceVariant,

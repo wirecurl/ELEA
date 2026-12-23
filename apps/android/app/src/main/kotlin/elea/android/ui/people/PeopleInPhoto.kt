@@ -60,13 +60,13 @@ internal class SortedFaces(
 internal class OnPhoto(
     /** Shows where the face with a key is. */
     val point: (Long) -> Unit,
-    /** Has the user frame somebody to add or, with its key, a face anew. */
-    val frame: (Long?) -> Unit,
+    /** Has the user frame somebody to add or, with its key, a face anew; null while that cannot be done. */
+    val frame: ((Long?) -> Unit)?,
 )
 
 /**
  * The people an [asset] shows, for opening, naming, correcting, and answering the guesses of the server among what it
- * [knows][known] of them. Frames cannot be drawn without [onPhoto].
+ * [knows][known] of them. Nothing is shown or framed on the photo without [onPhoto].
  */
 @Composable
 internal fun PeopleInPhoto(
@@ -81,7 +81,8 @@ internal fun PeopleInPhoto(
     val sorted = SortedFaces(photoFaces(faces, known, edits.denied))
     val shown = if (showsAll) sorted.unknown else sorted.unknown.take(UNKNOWN_SHOWN)
     val rows = sorted.known + shown + sorted.away
-    if (rows.isEmpty() && onPhoto == null) return
+    val frame = onPhoto?.frame
+    if (rows.isEmpty() && frame == null) return
     Column {
         Text(
             stringResource(R.string.people),
@@ -94,8 +95,8 @@ internal fun PeopleInPhoto(
         if (more > 0) {
             TextButton({ showsAll = true }) { Text(rememberLabels().count(R.plurals.faces_more, more)) }
         }
-        if (onPhoto != null) {
-            TextButton({ onPhoto.frame(null) }, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
+        if (frame != null) {
+            TextButton({ frame(null) }, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
                 EleaIcon(R.drawable.lucide_user_plus, null, Modifier.padding(end = 8.dp), 20.dp)
                 Text(stringResource(R.string.face_add))
             }

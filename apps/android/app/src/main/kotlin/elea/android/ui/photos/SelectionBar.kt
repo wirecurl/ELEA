@@ -63,6 +63,7 @@ internal data class Picked(
     /** One of the shared ones is someone else's, who alone can take it out of the shared library. */
     val anyForeign: Boolean,
     val onlyOnPhone: Int,
+    val videos: Int = 0,
 )
 
 /** Sums up the photos of [timeline], or of a [range] of it, that [has] tells of; null without any. */
@@ -78,6 +79,7 @@ internal inline fun pickedOf(
     var shared = 0
     var foreign = false
     var onlyOnPhone = 0
+    var videos = 0
     for (index in range) {
         if (!has(index)) continue
         count += 1
@@ -89,6 +91,7 @@ internal inline fun pickedOf(
             foreign = foreign || timeline.isForeign(index)
         }
         if (timeline.isOnlyOnPhone(index)) onlyOnPhone += 1
+        if (timeline.isVideo(index)) videos += 1
     }
     if (count == 0) return null
     return Picked(
@@ -100,6 +103,7 @@ internal inline fun pickedOf(
         allShared = shared == count,
         anyForeign = foreign,
         onlyOnPhone = onlyOnPhone,
+        videos = videos,
     )
 }
 
@@ -118,6 +122,9 @@ internal enum class Action(
     REMOVE_FROM_ALBUM(R.drawable.lucide_image_minus, R.string.album_remove),
     NOT_THIS_PERSON(R.drawable.lucide_user_x, R.string.person_not_them),
     SOMEBODY_ELSE(R.drawable.lucide_user_pen, R.string.person_somebody_else, onlyInMenu = true),
+    TURN_LEFT(R.drawable.lucide_rotate_ccw_square, R.string.action_turn_left, onlyInMenu = true),
+    TURN_RIGHT(R.drawable.lucide_rotate_cw_square, R.string.action_turn_right, onlyInMenu = true),
+    RESET_EDIT(R.drawable.lucide_undo_2, R.string.action_reset_edit, onlyInMenu = true),
     CORRECT_TIME(R.drawable.lucide_calendar_clock, R.string.action_correct_time, onlyInMenu = true),
     CORRECT_LOCATION(R.drawable.lucide_map_pin, R.string.action_correct_location, onlyInMenu = true),
     ARCHIVE(R.drawable.lucide_archive, R.string.action_archive, Change.ARCHIVE),
@@ -153,7 +160,8 @@ internal data class Offer(
 /**
  * What can be done with [picked] photos in [view], in the order of the bar; [isMember] of the shared library, and
  * [ofPerson] when all of them are there for showing one. The server does not know what is only on the phone, so with any
- * of that among them there is only what works without it. With [corrects], when and where they were taken can be changed.
+ * of that among them there is only what works without it. When the photo is open [alone], its information has what
+ * corrects it, and one that [isEdited] can go back to its original.
  */
 internal fun actionsFor(
     view: TimelineView,
@@ -161,15 +169,21 @@ internal fun actionsFor(
     isMember: Boolean,
     deletesFromPhone: Boolean = PhoneDeletion.isPossible,
     ofPerson: Boolean = false,
-    corrects: Boolean = true,
+    alone: Boolean = false,
+    isEdited: Boolean = false,
 ): List<Offer> {
     if (view == TimelineView.TRASH) return listOf(Offer(Action.RESTORE))
+    // Videos among photos are left as they are.
+    val onlyVideos = picked.videos == picked.count
+    val canTurn = !onlyVideos || !alone
     if (picked.onlyOnPhone > 0) {
         return listOfNotNull(
             Offer(Action.SEND),
             Offer(Action.DELETE_FROM_PHONE).takeIf { deletesFromPhone && picked.onlyOnPhone == picked.count },
-            Offer(Action.CORRECT_TIME, R.string.correct_not_backed_up).takeIf { corrects },
-            Offer(Action.CORRECT_LOCATION, R.string.correct_not_backed_up).takeIf { corrects },
+            Offer(Action.TURN_LEFT, R.string.edit_not_backed_up).takeIf { canTurn },
+            Offer(Action.TURN_RIGHT, R.string.edit_not_backed_up).takeIf { canTurn },
+            Offer(Action.CORRECT_TIME, R.string.correct_not_backed_up).takeIf { !alone },
+            Offer(Action.CORRECT_LOCATION, R.string.correct_not_backed_up).takeIf { !alone },
             Offer(Action.SHARE, R.string.move_not_backed_up).takeIf { isMember && !picked.allShared },
         )
     }
@@ -183,8 +197,11 @@ internal fun actionsFor(
         Offer(if (picked.allArchived) Action.UNARCHIVE else Action.ARCHIVE),
         Offer(Action.TRASH),
         Offer(Action.SOMEBODY_ELSE).takeIf { ofPerson },
-        Offer(Action.CORRECT_TIME).takeIf { corrects },
-        Offer(Action.CORRECT_LOCATION).takeIf { corrects },
+        Offer(Action.TURN_LEFT, R.string.edit_only_photos.takeIf { onlyVideos }).takeIf { canTurn },
+        Offer(Action.TURN_RIGHT, R.string.edit_only_photos.takeIf { onlyVideos }).takeIf { canTurn },
+        Offer(Action.RESET_EDIT).takeIf { isEdited },
+        Offer(Action.CORRECT_TIME).takeIf { !alone },
+        Offer(Action.CORRECT_LOCATION).takeIf { !alone },
         Offer(Action.SHARE).takeIf { isMember && !picked.allShared },
         Offer(Action.UNSHARE, R.string.move_not_contributor.takeIf { picked.anyForeign })
             .takeIf { isMember && picked.anyShared },

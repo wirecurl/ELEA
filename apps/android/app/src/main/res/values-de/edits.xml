@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_turn_left">Nach links drehen</string>
+    <string name="action_turn_right">Nach rechts drehen</string>
+    <string name="action_reset_edit">Zurück zum Original</string>
+    <string name="edit_not_backed_up">Nur was gesichert ist, lässt sich bearbeiten.</string>
+    <string name="edit_only_photos">Nur Fotos lassen sich drehen.</string>
+    <string name="edit_saved">Bearbeitung gespeichert. Das Original bleibt, wie es ist.</string>
+    <string name="edit_reset_done">Es gilt wieder das Original.</string>
+    <string name="viewer_edited">Bearbeitet</string>
+    <string name="viewer_edit_pending">Bearbeitung wird berechnet</string>
+    <string name="viewer_edit_failed">Bearbeitung fehlgeschlagen</string>
+    <string name="info_edit">Bearbeitung</string>
+    <string name="info_edit_ready">Das Foto erscheint bearbeitet. Das Original bleibt, wie es ist.</string>
+    <string name="info_edit_redrawn">Dieses Gerät hat die Bearbeitung selbst berechnet. Sie wartet auf den Server, der sie für alle berechnet.</string>
+    <string name="info_edit_pending">Der Server berechnet die Bearbeitung. Bis dahin erscheint das Foto wie zuvor.</string>
+    <string name="info_edit_failed">Der Server konnte die Bearbeitung nicht berechnen, darum erscheint das Foto wie zuvor. Speichere sie erneut, um es noch einmal zu versuchen.</string>
+    <string name="refused_edit">Nicht geändert: Dieser Zuschnitt passt nicht zum Foto.</string>
+    <string name="refused_edit_video">Nicht geändert: Nur Fotos lassen sich bearbeiten, keine Videos.</string>
+    <string name="refused_edit_undo">Diese Bearbeitung lässt sich nicht mehr rückgängig machen.</string>
+    <string name="refused_edit_unknown">Nicht geändert: Dieses Foto wurde mit einer neueren Version bearbeitet, deren Einstellungen verloren gingen.</string>
+    <string name="share_failed_not_drawn">Dein Server muss die Bearbeitung eines der Fotos noch berechnen. Die Datei zeigt das Foto bis dahin wie zuvor.</string>
+    <plurals name="edit_turned">
+        <item quantity="one">%1$s Foto gedreht.</item>
+        <item quantity="other">%1$s Fotos gedreht.</item>
+    </plurals>
+</resources>

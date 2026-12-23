@@ -82,6 +82,8 @@ import elea.android.ui.people.PeopleOutcomes
 import elea.android.ui.people.PersonQuestions
 import elea.android.ui.people.correct
 import elea.android.ui.people.rememberPeopleEdits
+import elea.android.ui.photos.edit.EditOutcomes
+import elea.android.ui.photos.edit.rememberPhotoEdits
 import elea.android.ui.photos.viewer.Viewer
 import elea.android.ui.photos.viewer.ViewerState
 import elea.android.ui.theme.Motion
@@ -421,6 +423,7 @@ internal fun PhotosPage(
     val sharing = rememberSharing(library)
     val deletion = rememberPhoneDeletion(library)
     val corrections = rememberCorrectionEdits(library)
+    val photoEdits = rememberPhotoEdits(library)
 
     // The timeline that outlasted a rotation is there in the first frame.
     if (grid.timeline == null) photos.timeline?.let { grid.place(it) }
@@ -485,6 +488,18 @@ internal fun PhotosPage(
                     corrections.ask(CorrectionQuestion.Location(keys))
                 }
 
+                action == Action.TURN_LEFT -> {
+                    photoEdits.turn(-1, keys)
+                }
+
+                action == Action.TURN_RIGHT -> {
+                    photoEdits.turn(1, keys)
+                }
+
+                action == Action.RESET_EDIT -> {
+                    photoEdits.reset(keys)
+                }
+
                 action == Action.DELETE_FROM_PHONE -> {
                     deletion.asked = keys
                 }
@@ -541,6 +556,7 @@ internal fun PhotosPage(
         PersonQuestions(library, edits, onInstead = state.selection::clear, onFramed = state.viewer::endFraming)
         PeopleOutcomes(edits, messages)
         CorrectionQuestions(library, corrections, labels)
+        EditOutcomes(photoEdits, messages, labels)
         CorrectionOutcomes(corrections, messages, labels, onDone = state.selection::clear)
         val bars = with(LocalDensity.current) { if (state.views) state.viewer.barsHeight.toDp() else 0.dp }
         Messages(
@@ -671,8 +687,8 @@ internal fun Refreshing(
     ) { content() }
 }
 
-/** What may not come to pass after all, so that the photos stay picked. */
-private val CanBeCalledOff =
+/** After which the photos stay picked: what may not come to pass, and turning, which is done until it is right. */
+private val KeepsPicked =
     setOf(
         Action.ADD_TO_ALBUM,
         Action.SEND,
@@ -680,6 +696,8 @@ private val CanBeCalledOff =
         Action.SOMEBODY_ELSE,
         Action.CORRECT_TIME,
         Action.CORRECT_LOCATION,
+        Action.TURN_LEFT,
+        Action.TURN_RIGHT,
     )
 
 /** The bar for picked photos, and the question before they go to the trash. */
@@ -698,7 +716,7 @@ private fun BoxScope.Selected(
     var trashing by remember { mutableStateOf(false) }
     val act = { action: Action ->
         timeline?.let { onAction(action, keys.toLongArray(), it) }
-        if (action !in CanBeCalledOff) selection.clear()
+        if (action !in KeepsPicked) selection.clear()
     }
 
     BackHandler(enabled = picked != null) { selection.clear() }

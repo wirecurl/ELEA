@@ -71,7 +71,7 @@ internal class Sharing(
     private val directory: File,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    enum class Problem { TOO_MANY, OFFLINE, SERVER, STORAGE, GONE }
+    enum class Problem { TOO_MANY, OFFLINE, SERVER, STORAGE, GONE, NOT_DRAWN }
 
     sealed interface State {
         /** The originals come from the server: the one numbered [item] of [items], and how much of all is there. */
@@ -136,6 +136,8 @@ internal class Sharing(
             return State.Failed(Problem.OFFLINE)
         } catch (_: ApiException) {
             return State.Failed(Problem.SERVER)
+        } catch (_: NotDrawn) {
+            return State.Failed(Problem.NOT_DRAWN)
         } catch (_: NoRoom) {
             return State.Failed(Problem.STORAGE)
         } finally {
@@ -155,6 +157,8 @@ internal class Sharing(
                     ?: return emptyList()
             }
         val assets = sources.filterIsInstance<Source.Server>().map { it.asset }
+        // The server's file still shows what an edit is to take away.
+        if (assets.any { it.isRedrawn }) throw NotDrawn()
         val fetching = State.Fetching(assets.size, assets.sumOf { it.shown.size })
         if (assets.isNotEmpty()) state = fetching
         var before = 0L
@@ -179,6 +183,8 @@ internal class Sharing(
             .filter { it.lastModified() < old }
             .forEach { it.deleteRecursively() }
     }
+
+    private class NotDrawn : Exception()
 
     private sealed interface Source {
         class Phone(

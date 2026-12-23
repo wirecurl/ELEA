@@ -133,6 +133,7 @@ internal fun Viewer(
 
     val key = shown.key
     val subject = rememberSubject(library, key)
+    val asset = (subject as? Subject.OnServer)?.asset
     var plays by retain(key) { mutableStateOf(false) }
     val live = if (shown.timeline.isLive(shown.index)) retain(key) { LivePhoto() } else null
     val playback =
@@ -212,7 +213,12 @@ internal fun Viewer(
                                 edits,
                                 labels,
                                 place,
-                                onMove = if (photos.view == TimelineView.TRASH) null else state::frame,
+                                onMove =
+                                    if (photos.view == TimelineView.TRASH || asset?.isRedrawn == true) {
+                                        null
+                                    } else {
+                                        state::frame
+                                    },
                             )
                         }
                     }
@@ -243,7 +249,6 @@ internal fun Viewer(
                 )
             }
         }
-        val asset = (subject as? Subject.OnServer)?.asset
         state.framing?.let { if (asset != null) Framer(state, it, asset, library, edits, labels) }
     }
 }

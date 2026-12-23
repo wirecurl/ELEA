@@ -52,6 +52,7 @@ import elea.store.Asset
 import elea.store.Camera
 import elea.store.CaptureSource
 import elea.store.Coordinates
+import elea.store.EditState
 import elea.store.Library
 import elea.store.Metadata
 import elea.store.PhoneFile
@@ -60,7 +61,7 @@ import elea.store.Role
 
 /**
  * What is known of the photo or video shown. With [corrections] the user can change when and where it was taken, and with
- * [onPhoto] whose faces are where.
+ * [onPhoto] whose faces are where. [onResetEdit] takes back how the photo was edited.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,6 +73,7 @@ internal fun InfoSheet(
     edits: PeopleEdits,
     corrections: CorrectionEdits?,
     onPhoto: OnPhoto?,
+    onResetEdit: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
@@ -86,8 +88,21 @@ internal fun InfoSheet(
                     style = MaterialTheme.typography.titleLarge,
                 )
                 when (subject) {
-                    is Subject.OnServer -> AssetInfo(subject.asset, library, labels, edits, corrections, onPhoto)
-                    is Subject.OnPhone -> FileInfo(subject.file, labels)
+                    is Subject.OnServer -> {
+                        AssetInfo(
+                            subject.asset,
+                            library,
+                            labels,
+                            edits,
+                            corrections,
+                            onPhoto,
+                            onResetEdit,
+                        )
+                    }
+
+                    is Subject.OnPhone -> {
+                        FileInfo(subject.file, labels)
+                    }
                 }
             }
             // The sheet covers those of the page, and with them that a caption was refused. Its own foot may be out of view.
@@ -105,6 +120,7 @@ private fun AssetInfo(
     edits: PeopleEdits,
     corrections: CorrectionEdits?,
     onPhoto: OnPhoto?,
+    onResetEdit: (() -> Unit)?,
 ) {
     val metadata by rememberMetadata(
         library,
@@ -122,6 +138,7 @@ private fun AssetInfo(
     metadata?.camera?.let { CameraEntry(it) }
     Dimensions(asset.width, asset.height)
     Location(asset, metadata, labels, corrections)
+    EditEntry(asset, onResetEdit)
     LibraryEntry(asset)
     Entry(R.string.info_files) { asset.resources.forEach { File(it, labels) } }
 }
@@ -290,6 +307,34 @@ private fun ResetButton(
     onClick: () -> Unit,
 ) = TextButton(onClick, enabled = !corrections.busy, contentPadding = PaddingValues(horizontal = 0.dp)) {
     Text(stringResource(R.string.correct_reset))
+}
+
+/** How it comes that the photo looks other than its file, or does not yet. */
+@Composable
+private fun EditEntry(
+    asset: Asset,
+    onReset: (() -> Unit)?,
+) {
+    val edit = asset.edit ?: return
+    Column {
+        Entry(R.string.info_edit) {
+            Text(
+                stringResource(
+                    when {
+                        asset.isRedrawn -> R.string.info_edit_redrawn
+                        edit.state == EditState.PENDING -> R.string.info_edit_pending
+                        edit.state == EditState.FAILED -> R.string.info_edit_failed
+                        else -> R.string.info_edit_ready
+                    },
+                ),
+            )
+        }
+        if (onReset != null) {
+            TextButton(onReset, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                Text(stringResource(R.string.action_reset_edit))
+            }
+        }
+    }
 }
 
 @Composable

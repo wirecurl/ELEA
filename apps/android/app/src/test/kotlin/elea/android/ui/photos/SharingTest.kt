@@ -197,6 +197,25 @@ class SharingTest {
         }
 
     @Test
+    fun `a photo whose edit the server has yet to draw is not shared as it was before`() =
+        test { sharing ->
+            var saved = 0
+            save = { _, _, _ ->
+                saved += 1
+                true
+            }
+            server[1] = asset(1, "a.jpg")
+            server[2] = asset(2, "b.jpg").copy(isRedrawn = true)
+            sharing.start(listOf(1, 2))
+            assertEquals(Sharing.Problem.NOT_DRAWN, sharing.reach<Sharing.State.Failed>().problem)
+            assertEquals(0, saved)
+
+            server[2] = asset(2, "b.jpg")
+            sharing.retry()
+            assertEquals(2, sharing.reach<Sharing.State.Ready>().files.size)
+        }
+
+    @Test
     fun `shares all or nothing`() =
         test { sharing ->
             phone[-1] = file("a.jpg")

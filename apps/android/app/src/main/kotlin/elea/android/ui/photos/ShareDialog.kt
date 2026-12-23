@@ -134,6 +134,7 @@ private fun Failed(
             Sharing.Problem.SERVER -> stringResource(R.string.share_failed_server)
             Sharing.Problem.STORAGE -> stringResource(R.string.share_failed_storage)
             Sharing.Problem.GONE -> stringResource(R.string.share_failed_gone)
+            Sharing.Problem.NOT_DRAWN -> stringResource(R.string.share_failed_not_drawn)
         }
     val mayHelp = problem != Sharing.Problem.TOO_MANY && problem != Sharing.Problem.GONE
     AlertDialog(

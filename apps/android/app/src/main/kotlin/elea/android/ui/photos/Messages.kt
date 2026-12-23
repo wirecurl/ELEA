@@ -80,6 +80,10 @@ private fun RefusedChange.text(
             "no_capture_time" -> R.string.refused_no_capture_time
             "invalid_capture_time" -> R.string.refused_capture_time
             "correction_not_found" -> R.string.refused_correction_undo
+            "invalid_edit" -> R.string.refused_edit
+            "not_a_photo" -> R.string.refused_edit_video
+            "photo_edit_not_found" -> R.string.refused_edit_undo
+            "unknown_edit" -> R.string.refused_edit_unknown
             "edit_not_found" -> R.string.refused_undo
             "shared_library_not_found", "not_a_member" -> R.string.refused_no_shared_library
             else -> R.string.refused_other
