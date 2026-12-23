@@ -4,7 +4,7 @@
 use elea_immich::{AssetChanges, Client, Visibility};
 use elea_protocol::{
     AlbumAssets, ArchiveChange, AssetMove, AssetSelection, CaptionChange, Command, CommandRequest, FavouriteChange,
-    LibraryKind,
+    LibraryKind, StackKeyChange,
 };
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{CachedStatement, OptionalExtension, ToSql, Transaction, params};
@@ -53,6 +53,10 @@ pub(crate) enum Change {
         ids: Vec<String>,
         shared: bool,
     },
+    /// Shows the stack of the asset as the asset, for everyone who sees the library.
+    KeyPhoto {
+        id: String,
+    },
 }
 
 /// What a change asks an Elea server for.
@@ -66,7 +70,7 @@ pub(crate) enum Request {
 /// What applying a change replaced in the store, so it can be undone.
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Undo {
-    /// Assets or album members the change actually changed; the others were already as asked.
+    /// Assets, album members or the stack the change actually changed; the others were already as asked.
     changed: Vec<String>,
     /// Assets the change removed, as they were.
     removed: Vec<StoredAsset>,
@@ -131,7 +135,7 @@ impl Change {
             | Self::AddToAlbum { ids, .. }
             | Self::RemoveFromAlbum { ids, .. }
             | Self::Move { ids, .. } => ids.is_empty(),
-            Self::Describe { .. } => false,
+            Self::Describe { .. } | Self::KeyPhoto { .. } => false,
         }
     }
 
@@ -154,7 +158,7 @@ impl Change {
                 parts(ids, &|ids| Self::RemoveFromAlbum { album: album.clone(), ids })
             }
             Self::Move { ids, shared } => parts(ids, &|ids| Self::Move { ids, shared }),
-            describe @ Self::Describe { .. } => vec![describe],
+            single @ (Self::Describe { .. } | Self::KeyPhoto { .. }) => vec![single],
         }
     }
 
@@ -187,6 +191,7 @@ impl Change {
                 let target = if *shared { LibraryKind::Shared } else { LibraryKind::Personal };
                 return Some(Request::Move(AssetMove { asset_ids: assets(ids)?, target }));
             }
+            Self::KeyPhoto { id } => Command::SetStackKey(StackKeyChange { asset_id: Uuid::parse_str(id).ok()? }),
         };
         Some(Request::Command(CommandRequest { id, command }))
     }
@@ -214,8 +219,8 @@ impl Change {
                 let changes = AssetChanges { description: Some(description.clone()), ..AssetChanges::default() };
                 client.update_assets(std::slice::from_ref(id), &changes).await
             }
-            // Immich has one library per user.
-            Self::Move { .. } => return Err(Error::Unsupported),
+            // Immich has one library per user, and its stacks are not synced.
+            Self::Move { .. } | Self::KeyPhoto { .. } => return Err(Error::Unsupported),
         };
         Ok(sent?)
     }
@@ -276,6 +281,13 @@ impl Change {
                     let sql = "UPDATE assets SET library_id = ?2 WHERE id = ?1 AND library_id != ?2";
                     undo.changed = changed(transaction, sql, ids, |run, id| run.execute([id, &library]))?;
                 }
+            }
+            Self::KeyPhoto { id } => {
+                let sql = "UPDATE stacks SET key_asset_id = ?1
+                    WHERE id = (SELECT stack_id FROM assets WHERE id = ?1) AND key_asset_id != ?1 RETURNING id";
+                undo.changed.extend(
+                    transaction.prepare_cached(sql)?.query_row([id], |row| row.get::<_, String>(0)).optional()?,
+                );
             }
         }
         Ok(undo)
@@ -354,6 +366,10 @@ impl Change {
             Self::Describe { .. } => {}
             Self::Move { ids, .. } => {
                 let sql = "UPDATE assets SET library_id = server_library_id WHERE id = ?1";
+                changed(transaction, sql, ids, |run, id| run.execute([id]))?;
+            }
+            Self::KeyPhoto { .. } => {
+                let sql = "UPDATE stacks SET key_asset_id = server_key_asset_id WHERE id = ?1";
                 changed(transaction, sql, ids, |run, id| run.execute([id]))?;
             }
         }

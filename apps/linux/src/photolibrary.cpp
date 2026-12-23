@@ -134,6 +134,8 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::Tls;
     case ErrorKind::AssetTrashed:
         return PhotoLibrary::Problem::AssetTrashed;
+    case ErrorKind::NotStacked:
+        return PhotoLibrary::Problem::NotStacked;
     case ErrorKind::NotContributor:
         return PhotoLibrary::Problem::NotContributor;
     case ErrorKind::Unmovable:
@@ -580,6 +582,11 @@ void PhotoLibrary::setDescription(qint64 key, const QString &description)
     report(m_bridge->set_description(key, toRust(description.toUtf8())));
 }
 
+void PhotoLibrary::setKeyPhoto(qint64 key)
+{
+    report(m_bridge->set_key_photo(key));
+}
+
 void PhotoLibrary::moveToLibrary(const QList<qint64> &keys, bool shared)
 {
     const auto result = m_bridge->move_to_library(toRust(toKeys(keys)), shared);
@@ -810,6 +817,8 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("The server’s certificate isn’t trusted, or the server doesn’t use HTTPS at this address.");
     case Problem::AssetTrashed:
         return tr("Someone moved the photo to the trash in the meantime.");
+    case Problem::NotStacked:
+        return tr("This photo is no longer part of a stack.");
     case Problem::NotContributor:
         return tr("Only who added a photo to the shared library can delete it permanently.");
     case Problem::Unmovable:

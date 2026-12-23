@@ -672,6 +672,15 @@ impl Library {
         self.enqueue(Change::Describe { id, description: description.to_owned() })
     }
 
+    /// Shows the stack of an asset as this one, for everyone who sees the library.
+    pub fn set_key_photo(&self, key: i64) -> Result<()> {
+        if self.session().is_some_and(|session| session.file.kind != ServerKind::Elea) {
+            return Err(Error::Unsupported);
+        }
+        let id = self.asset_id(key)?;
+        self.enqueue(Change::KeyPhoto { id })
+    }
+
     /// Moves assets into the shared library, or back into the user's personal one: all of them or, when one cannot be
     /// moved, none. Those there already stay as they are.
     pub fn move_to_library(&self, keys: &[i64], shared: bool) -> Result<Moved> {

@@ -679,6 +679,10 @@
         <translation>Jemand hat das Foto inzwischen in den Papierkorb gelegt.</translation>
     </message>
     <message>
+        <source>This photo is no longer part of a stack.</source>
+        <translation>Dieses Foto gehört zu keinem Stapel mehr.</translation>
+    </message>
+    <message>
         <source>Only who added a photo to the shared library can delete it permanently.</source>
         <translation>Nur wer ein Foto in die geteilte Mediathek gebracht hat, kann es endgültig löschen.</translation>
     </message>

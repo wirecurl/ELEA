@@ -682,14 +682,54 @@ fn opened(library: &Library) -> (Vec<i64>, Option<usize>) {
 }
 
 #[test]
-fn a_burst_shows_once_with_all_its_photos() {
-    let server = TestServer::start();
+fn a_key_photo_picked_offline_shows_for_everyone_in_the_library() {
+    let mut server = TestServer::start();
     let anna = server.admin().clone();
+    let bob = server.add_user("bob");
+    server.share(&anna, &[&bob]);
     let burst: Vec<Uuid> = (1..=3).map(|seed| server.upload_burst(&anna, seed, "burst-1")).collect();
-    let (library, _events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    server.move_to(&anna, &burst, LibraryKind::Shared);
+    let (theirs, their_events, _their_directory, _their_secrets) = signed_in(&server, &anna, 1);
+    let (library, events, directory, secrets) = signed_in(&server, &bob, 1);
     let (photos, key) = opened(&library);
     let ids: Vec<String> = photos.iter().map(|&photo| library.asset_id(photo).expect("id")).collect();
     assert_eq!((ids, key), (burst.iter().map(Uuid::to_string).collect(), Some(0)));
+
+    server.stop();
+    library.set_key_photo(photos[2]).expect("pick");
+    assert_eq!(opened(&library), (photos.clone(), Some(2)), "shown at once");
+    drop((library, events));
+    let (library, events) = open(&paths(&directory), &secrets);
+    assert_eq!(opened(&library), (photos.clone(), Some(2)), "kept over a restart");
+    server.restart();
+    library.refresh();
+    wait_until(&events, || queue(&library).pending == 0);
+
+    theirs.refresh();
+    wait_until(&their_events, || opened(&theirs).1 == Some(2));
+    settle(&events);
+    assert_eq!(opened(&library), (photos, Some(2)));
+}
+
+#[test]
+fn a_key_photo_of_a_stack_that_is_gone_is_refused() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let burst: Vec<Uuid> = (1..=2).map(|seed| server.upload_burst(&anna, seed, "burst-1")).collect();
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
+    server.stop();
+    library.set_key_photo(opened(&library).0[1]).expect("pick");
+    drop((library, events));
+    server.restart();
+    trash_for_good(&server, &anna, burst[0]);
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    assert!(matches!(failed, Event::ChangeFailed(ErrorKind::NotStacked, _)), "{failed:?}");
+    library.refresh();
+    wait_until(&events, || shown(&library, &Scope::Library) == set(&burst[1..]));
+    assert_eq!(opened(&library), (vec![], None), "alone it is no stack");
+    assert_eq!(queue(&library).pending, 0);
 }
 
 /// The average of the red channel.

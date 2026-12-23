@@ -30,6 +30,7 @@ pub(crate) mod code {
     pub const TOO_MANY_ATTEMPTS: &str = "too_many_attempts";
     pub const RESYNC_REQUIRED: &str = "resync_required";
     pub const ASSET_TRASHED: &str = "asset_trashed";
+    pub const ASSET_NOT_STACKED: &str = "asset_not_stacked";
     pub const DELETE_FORBIDDEN: &str = "delete_forbidden";
     pub const MOVE_FORBIDDEN: &str = "move_forbidden";
     pub const NOT_A_MEMBER: &str = "not_a_member";

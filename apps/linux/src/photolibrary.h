@@ -98,6 +98,7 @@ public:
         TooManyAttempts,
         Tls,
         AssetTrashed,
+        NotStacked,
         NotContributor,
         Unmovable,
         NotMember,
@@ -198,6 +199,8 @@ public:
     Q_INVOKABLE void addToAlbum(const QString &albumId, const QList<qint64> &keys);
     Q_INVOKABLE void removeFromAlbum(const QString &albumId, const QList<qint64> &keys);
     Q_INVOKABLE void setDescription(qint64 key, const QString &description);
+    // Shows the stack of the asset as this one, for everyone who sees the library.
+    Q_INVOKABLE void setKeyPhoto(qint64 key);
     // Into the shared library, or back into the user's personal one: all of them, which moved() reports, or none.
     Q_INVOKABLE void moveToLibrary(const QList<qint64> &keys, bool shared);
     // {personal, shared, others}: whether some of the assets are in either library, and whether someone else added

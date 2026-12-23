@@ -242,6 +242,7 @@ mod ffi {
         TooManyAttempts,
         Tls,
         AssetTrashed,
+        NotStacked,
         NotContributor,
         Unmovable,
         NotMember,
@@ -445,6 +446,8 @@ mod ffi {
         fn add_to_album(self: &Library, album_id: &str, keys: &[i64]) -> Outcome;
         fn remove_from_album(self: &Library, album_id: &str, keys: &[i64]) -> Outcome;
         fn set_description(self: &Library, key: i64, description: &str) -> Outcome;
+        /// Shows the stack of the asset as this one, for everyone who sees the library.
+        fn set_key_photo(self: &Library, key: i64) -> Outcome;
         /// Into the shared library, or back into the personal one; all of them or none.
         fn move_to_library(self: &Library, keys: &[i64], shared: bool) -> MoveResult;
         /// Empty when the city is unknown.
@@ -816,6 +819,10 @@ impl Library {
         outcome(self.0.set_description(key, description))
     }
 
+    fn set_key_photo(&self, key: i64) -> ffi::Outcome {
+        outcome(self.0.set_key_photo(key))
+    }
+
     fn move_to_library(&self, keys: &[i64], shared: bool) -> ffi::MoveResult {
         match self.0.move_to_library(keys, shared) {
             Ok(moved) => ffi::MoveResult {
@@ -1013,6 +1020,7 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::TooManyAttempts => ffi::ErrorKind::TooManyAttempts,
         elea_library::ErrorKind::Tls => ffi::ErrorKind::Tls,
         elea_library::ErrorKind::AssetTrashed => ffi::ErrorKind::AssetTrashed,
+        elea_library::ErrorKind::NotStacked => ffi::ErrorKind::NotStacked,
         elea_library::ErrorKind::NotContributor => ffi::ErrorKind::NotContributor,
         elea_library::ErrorKind::Unmovable => ffi::ErrorKind::Unmovable,
         elea_library::ErrorKind::NotMember => ffi::ErrorKind::NotMember,

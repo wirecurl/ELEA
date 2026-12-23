@@ -372,6 +372,10 @@ mod tests {
             self.home.store.enqueue(&[change]).expect("change");
         }
 
+        fn pick(&self, key: i64) {
+            self.change(Change::KeyPhoto { id: self.ids(&[key]).remove(0) });
+        }
+
         /// The server refuses the next change.
         fn refuse(&self) {
             let (id, _) = self.home.store.next_change().expect("next").expect("queued");
@@ -557,6 +561,57 @@ mod tests {
         burst.home.move_to(false, &[key]).expect("only this one");
         assert_eq!(burst.shown_in(&Scope::Library, LibraryFilter::Shared), [(first, 2)]);
         assert_eq!(burst.opened(&Scope::Library, first).0, [first, last]);
+    }
+
+    #[test]
+    fn another_key_photo_shows_at_once_and_goes_when_refused() {
+        let burst = mine();
+        let [first, key, last] = burst.photos;
+        burst.pick(last);
+        assert_eq!(burst.shown(), [(last, 3)]);
+        assert_eq!(burst.opened(&Scope::Library, last), (vec![first, key, last], Some(2)));
+        let queued = burst.home.store.next_change().expect("next").expect("queued").1;
+        assert_eq!(queued, Change::KeyPhoto { id: burst.ids(&[last]).remove(0) });
+
+        burst.pick(first);
+        burst.refuse();
+        assert_eq!(burst.shown(), [(first, 3)], "the later pick still counts");
+        burst.refuse();
+        assert_eq!(burst.shown(), [(key, 3)]);
+    }
+
+    #[test]
+    fn a_key_photo_for_an_asset_in_no_stack_changes_nothing() {
+        let burst = mine();
+        let (_, other) = burst.home.add(false, burst.home.anna);
+        burst.pick(other);
+        assert!(burst.shown().contains(&(burst.photos[1], 3)));
+        burst.refuse();
+        assert!(burst.shown().contains(&(burst.photos[1], 3)));
+    }
+
+    #[test]
+    fn a_queued_key_photo_stays_on_top_until_the_server_has_it() {
+        let burst = mine();
+        let [first, key, last] = burst.photos;
+        let from_the_server = |key: i64| json!({ "stacks": [burst.home.stack(burst.id, false, burst.home.id(key))] });
+        burst.pick(last);
+        burst.home.sync(&from_the_server(key));
+        assert_eq!(burst.shown(), [(last, 3)]);
+
+        // A sync that began before the server had it does not take it back.
+        let epoch = burst.home.store.begin_refresh();
+        burst.home.send();
+        burst.home.sync_since(epoch, &from_the_server(key));
+        assert_eq!(burst.shown(), [(last, 3)]);
+
+        // Someone else picked another since: the server's word counts, also when a page before the last brought it.
+        let epoch = burst.home.store.begin_refresh();
+        let mut page = from_the_server(first);
+        page["hasMore"] = json!(true);
+        burst.home.sync_since(epoch, &page);
+        burst.home.sync_since(epoch, &json!({}));
+        assert_eq!(burst.shown(), [(first, 3)]);
     }
 
     #[test]

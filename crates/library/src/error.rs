@@ -61,6 +61,8 @@ pub enum ErrorKind {
     Tls,
     /// Someone moved the asset to the trash, which wins over edits.
     AssetTrashed,
+    /// The asset is in no stack any more, so none can show as it.
+    NotStacked,
     /// Only who added an asset to the shared library may delete it for good.
     NotContributor,
     /// Some assets cannot move to the other library: they are in the trash, gone, or someone else added them.
@@ -104,6 +106,7 @@ impl Error {
                 Some(code::INVALID_CREDENTIALS) => ErrorKind::InvalidCredentials,
                 Some(code::TOO_MANY_ATTEMPTS) => ErrorKind::TooManyAttempts,
                 Some(code::ASSET_TRASHED) => ErrorKind::AssetTrashed,
+                Some(code::ASSET_NOT_STACKED) => ErrorKind::NotStacked,
                 Some(code::DELETE_FORBIDDEN) => ErrorKind::NotContributor,
                 Some(code::MOVE_FORBIDDEN) => ErrorKind::Unmovable,
                 Some(code::NOT_A_MEMBER | code::SHARED_LIBRARY_NOT_FOUND) => ErrorKind::NotMember,
@@ -184,6 +187,7 @@ mod tests {
         assert_eq!(api(401, code::INVALID_CREDENTIALS).kind(), ErrorKind::InvalidCredentials);
         assert_eq!(api(429, code::TOO_MANY_ATTEMPTS).kind(), ErrorKind::TooManyAttempts);
         assert_eq!(api(409, code::ASSET_TRASHED).kind(), ErrorKind::AssetTrashed);
+        assert_eq!(api(409, code::ASSET_NOT_STACKED).kind(), ErrorKind::NotStacked);
         assert_eq!(api(403, code::DELETE_FORBIDDEN).kind(), ErrorKind::NotContributor);
         assert_eq!(api(403, code::MOVE_FORBIDDEN).kind(), ErrorKind::Unmovable);
         assert_eq!(api(403, code::NOT_A_MEMBER).kind(), ErrorKind::NotMember);

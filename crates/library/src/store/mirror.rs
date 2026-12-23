@@ -127,6 +127,11 @@ impl Store {
             }
             transaction.execute("DELETE FROM departed", [])?;
             settle_moves(&transaction, epoch)?;
+            // Someone else may have picked another since the server had the user's; those still queued follow below.
+            transaction.execute(
+                "UPDATE stacks SET key_asset_id = server_key_asset_id WHERE key_asset_id != server_key_asset_id",
+                [],
+            )?;
             transaction.execute("DELETE FROM changes WHERE sent_epoch <= ?1", [epoch])?;
         }
         replay(&transaction)?;

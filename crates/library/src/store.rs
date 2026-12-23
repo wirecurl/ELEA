@@ -1618,6 +1618,12 @@ mod tests {
         store.complete(favourite).expect("complete");
         store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");
         assert_eq!(timeline(&store, &Scope::Library)[0].stack, 3, "the deleted photo is back in its stack");
+
+        // A refused key photo goes back to the one the earlier version knew.
+        store.enqueue(&[Change::KeyPhoto { id: "first".to_owned() }]).expect("key photo");
+        assert_eq!(ids(&store, &Scope::Library), ["first"]);
+        store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");
+        assert_eq!(ids(&store, &Scope::Library), ["second"]);
     }
 
     /// Everything a change can touch, to compare before and after.
