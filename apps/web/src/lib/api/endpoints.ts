@@ -7,6 +7,7 @@ import type {
   AssetMove,
   BackupRestoreRequest,
   DownloadRequest,
+  ExportCreate,
   ContributionRules,
   FaceRecognitionUpdate,
   ImmichSourceCreate,
@@ -295,6 +296,23 @@ export const invitationsQuery = queryOptions({
 export const createInvitation = (body: InvitationCreate) => request('post', '/api/admin/invitations', { body })
 
 export const withdrawInvitation = (id: string) => request('delete', '/api/admin/invitations/{id}', { params: { id } })
+
+/** The exports the user prepared. Asked again while one is being prepared, or a part may be on its way. */
+export const exportsQuery = queryOptions({
+  queryKey: ['exports'],
+  queryFn: ({ signal }) => request('get', '/api/exports', { signal }),
+  refetchInterval: ({ state: { data } }) => {
+    if (data?.some(({ state }) => state === 'preparing')) return 2_000
+    return data?.some(({ parts }) => parts.some(({ downloaded }) => !downloaded)) ? 10_000 : false
+  },
+})
+
+export const createExport = (body: ExportCreate) => request('post', '/api/exports', { body })
+
+export const deleteExport = (id: string) => request('delete', '/api/exports/{id}', { params: { id } })
+
+/** The ZIP archive of a part, for the browser to download. */
+export const exportPartUrl = (id: string, number: number) => `/api/exports/${id}/parts/${number}`
 
 export const librariesQuery = queryOptions({
   queryKey: ['libraries'],
