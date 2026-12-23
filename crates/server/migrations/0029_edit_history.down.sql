@@ -16,3 +16,4 @@ DROP TABLE presets;
 DROP TABLE edit_history_luts;
 DROP TABLE luts;
 DROP TABLE edit_history;
+ALTER TABLE edits DROP COLUMN geometry_id;

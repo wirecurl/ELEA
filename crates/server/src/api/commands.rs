@@ -268,14 +268,14 @@ fn normalize(command: Command) -> Result<Command, Error> {
         Command::KeepPeopleApart(PeoplePair { person_id, other_id }) if person_id == other_id => {
             return Err(Error::invalid_request("personId and otherId are the same person"));
         }
-        Command::AddFace(FaceAddition { face_id, asset_id, place, rendering_id }) => {
+        Command::AddFace(FaceAddition { face_id, asset_id, place, geometry_id }) => {
             if face_id.get_version_num() != 7 {
                 return Err(Error::invalid_request("a face id is a UUIDv7"));
             }
-            Command::AddFace(FaceAddition { face_id, asset_id, place: place_of(place)?, rendering_id })
+            Command::AddFace(FaceAddition { face_id, asset_id, place: place_of(place)?, geometry_id })
         }
-        Command::MoveFace(FaceMove { face_id, place, rendering_id }) => {
-            Command::MoveFace(FaceMove { face_id, place: place_of(place)?, rendering_id })
+        Command::MoveFace(FaceMove { face_id, place, geometry_id }) => {
+            Command::MoveFace(FaceMove { face_id, place: place_of(place)?, geometry_id })
         }
         unchecked @ (Command::SetStackKey(_)
         | Command::SetPersonHidden(_)
@@ -578,11 +578,11 @@ fn execute_people(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command,
         Command::KeepPeopleApart(PeoplePair { person_id, other_id }) => {
             db::people::keep_apart(tx, user, id, *person_id, *other_id, now)?;
         }
-        Command::AddFace(FaceAddition { face_id, asset_id, place, rendering_id }) => {
-            db::people::add(tx, user, id, *face_id, *asset_id, frame_of(*place, *rendering_id), now)?;
+        Command::AddFace(FaceAddition { face_id, asset_id, place, geometry_id }) => {
+            db::people::add(tx, user, id, *face_id, *asset_id, frame_of(*place, *geometry_id), now)?;
         }
-        Command::MoveFace(FaceMove { face_id, place, rendering_id }) => {
-            db::people::move_to(tx, user, id, *face_id, frame_of(*place, *rendering_id), now)?;
+        Command::MoveFace(FaceMove { face_id, place, geometry_id }) => {
+            db::people::move_to(tx, user, id, *face_id, frame_of(*place, *geometry_id), now)?;
         }
         Command::DismissFace(FaceDismissal { face_id }) => db::people::dismiss(tx, user, id, *face_id, now)?,
         Command::UndoPeopleEdit(PeopleEdit { command_id }) => db::people::undo(tx, user, *command_id, now)?,
@@ -591,8 +591,8 @@ fn execute_people(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command,
     Ok(())
 }
 
-fn frame_of(FacePlace { left, top, width, height }: FacePlace, rendering: Option<Uuid>) -> Frame {
-    Frame { place: CropArea { left, top, width, height }, rendering }
+fn frame_of(FacePlace { left, top, width, height }: FacePlace, geometry: Option<Uuid>) -> Frame {
+    Frame { place: CropArea { left, top, width, height }, geometry }
 }
 
 #[cfg(test)]

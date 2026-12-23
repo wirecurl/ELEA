@@ -14,18 +14,18 @@ use crate::faces::{Area, same_place};
 /// The most frames users draw in one photo.
 const MAX_DRAWN: u32 = 100;
 
-/// Where a client put a frame, in the picture `rendering` of a photo or, without one, in the photo as its file is.
+/// Where a client put a frame, in the photo turned and cropped as `geometry` names or, without one, as its file is.
 #[derive(Debug, Clone, Copy)]
 pub struct Frame {
     pub place: CropArea,
-    pub rendering: Option<Uuid>,
+    pub geometry: Option<Uuid>,
 }
 
 impl Frame {
     /// The part of the file of `asset` the frame is around; `before` is the part it was around until now.
     fn in_file(self, conn: &Connection, asset: Uuid, before: Option<Area>) -> Result<Area, Error> {
         let shown = edits::rendering(conn, asset)?;
-        if shown.as_ref().map(|shown| shown.id) != self.rendering {
+        if shown.as_ref().and_then(|shown| shown.geometry) != self.geometry {
             return Err(Error::conflict("picture_changed", "the photo shows another picture than the place is in"));
         }
         let before = before.map(|Area { left, top, width, height }| CropArea { left, top, width, height });

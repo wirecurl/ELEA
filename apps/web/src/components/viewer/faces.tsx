@@ -87,7 +87,7 @@ function FaceRow({
   const { name, suggestion, pending, assign, reject } = actions
   const [asking, setAsking] = useState(false)
   // What it is cut out by: its place, and which way round the picture is.
-  const cutOut = [asset.edit?.rendering?.id, face.left, face.top, face.width, face.height].join()
+  const cutOut = [asset.edit?.rendering?.geometryId, face.left, face.top, face.width, face.height].join()
   return (
     <li
       className="flex items-center gap-3"

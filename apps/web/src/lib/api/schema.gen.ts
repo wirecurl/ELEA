@@ -2954,6 +2954,12 @@ export interface components {
          *     edits show and save it; the asset's size and thumbhash are those of the edited photo, too.
          */
         EditRendering: {
+            /**
+             * Format: uuid
+             * @description Names the turn and crop of the picture and stays when only light and colour change; missing when it shows the
+             *     file from edge to edge as it is.
+             */
+            geometryId?: string | null;
             /** Format: int32 */
             height: number;
             /** Format: uuid */
@@ -3073,13 +3079,13 @@ export interface components {
             assetId: string;
             /** Format: uuid */
             faceId: string;
-            place: components["schemas"]["FacePlace"];
             /**
              * Format: uuid
-             * @description Which picture of the photo the place is in: the id of the `rendering` of its edit, missing for the photo as its
-             *     file is. The command is refused when the photo shows another one by now.
+             * @description Which picture of the photo the place is in: the `geometryId` of the `rendering` of its edit, missing when there
+             *     is none. The command is refused when the photo is turned or cropped otherwise by now.
              */
-            renderingId?: string | null;
+            geometryId?: string | null;
+            place: components["schemas"]["FacePlace"];
         };
         FaceDismissal: {
             /** Format: uuid */
@@ -3092,13 +3098,13 @@ export interface components {
         FaceMove: {
             /** Format: uuid */
             faceId: string;
-            place: components["schemas"]["FacePlace"];
             /**
              * Format: uuid
-             * @description Which picture of the photo the place is in: the id of the `rendering` of its edit, missing for the photo as its
-             *     file is. The command is refused when the photo shows another one by now.
+             * @description Which picture of the photo the place is in: the `geometryId` of the `rendering` of its edit, missing when there
+             *     is none. The command is refused when the photo is turned or cropped otherwise by now.
              */
-            renderingId?: string | null;
+            geometryId?: string | null;
+            place: components["schemas"]["FacePlace"];
         };
         /** @description A person a face shows. */
         FacePerson: {

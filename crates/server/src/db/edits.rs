@@ -13,7 +13,7 @@ use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
-use super::assets::{DisplaySource, SHOWN_FIRST, display_source, sha256};
+use super::assets::{DisplaySource, SHOWN_FIRST, display_source, optional_uuid, sha256};
 use super::{next_seq, time, unsigned, uuid};
 use crate::error::Error;
 use crate::export::names;
@@ -234,9 +234,9 @@ fn store(conn: &Connection, asset: Uuid, edit: Option<&PhotoEdit>, seq: i64) -> 
             (&id, json(edit)?),
         )? > 0
     } else {
-        let was_drawn = rendering(conn, asset)?.is_some();
+        let was_turned = rendering(conn, asset)?.is_some_and(|shown| shown.geometry.is_some());
         let removed = conn.execute("DELETE FROM edits WHERE asset_id = ?1", [&id])? > 0;
-        if was_drawn {
+        if was_turned {
             faces_moved(conn, asset, seq)?;
         }
         removed
@@ -261,6 +261,8 @@ pub fn settings(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Photo
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rendering {
     pub id: Uuid,
+    /// See [`Order::geometry`].
+    pub geometry: Option<Uuid>,
     pub settings: PhotoEdit,
     /// The file it was drawn from.
     pub source: Sha256,
@@ -320,7 +322,7 @@ impl Rendering {
 pub fn rendering(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Rendering>> {
     conn.prepare(
         "SELECT rendering_id, rendered_settings, source_sha256, source_width, source_height, sha256, size, width, \
-           height, thumbhash FROM edits WHERE asset_id = ?1 AND rendering_id IS NOT NULL",
+           height, thumbhash, geometry_id FROM edits WHERE asset_id = ?1 AND rendering_id IS NOT NULL",
     )?
     .query_row([asset.to_string()], |row| {
         Ok(Rendering {
@@ -334,6 +336,7 @@ pub fn rendering(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Rend
             width: row.get(7)?,
             height: row.get(8)?,
             thumbhash: row.get(9)?,
+            geometry: optional_uuid(row, 10)?,
         })
     })
     .optional()
@@ -345,6 +348,19 @@ pub struct Order {
     pub settings: PhotoEdit,
     pub source: DisplaySource,
     pub last: Option<Rendering>,
+}
+
+impl Order {
+    /// What names the turn and crop of the picture `id` to be drawn: nothing when it has none, and what it was before
+    /// when that shows the same parts of the same file.
+    pub fn geometry(&self, id: Uuid) -> Option<Uuid> {
+        if self.settings.has_geometry_of(&PhotoEdit::none()) {
+            return None;
+        }
+        let same =
+            |last: &&Rendering| last.source == self.source.sha256 && last.settings.has_geometry_of(&self.settings);
+        self.last.as_ref().filter(same).map_or(Some(id), |last| last.geometry)
+    }
 }
 
 /// `None` when the photo has no edit or is not there yet.
@@ -372,7 +388,7 @@ pub fn record(
     conn.execute(
         "UPDATE edits SET state = 'ready', rendering_id = ?2, rendered_settings = settings, rendered_at = ?3, \
            source_sha256 = ?4, source_width = ?5, source_height = ?6, sha256 = ?7, size = ?8, width = ?9, \
-           height = ?10, thumbhash = ?11 WHERE asset_id = ?1",
+           height = ?10, thumbhash = ?11, geometry_id = ?12 WHERE asset_id = ?1",
         (
             asset.to_string(),
             rendering.id.to_string(),
@@ -385,11 +401,14 @@ pub fn record(
             rendering.width,
             rendering.height,
             &rendering.thumbhash,
+            rendering.geometry.map(|id| id.to_string()),
         ),
     )?;
     let seq = next_seq(conn)?;
     conn.execute("UPDATE assets SET seq = ?1 WHERE id = ?2", (seq, asset.to_string()))?;
-    faces_moved(conn, asset, seq)?;
+    if drawn_for.last.as_ref().and_then(|last| last.geometry) != rendering.geometry {
+        faces_moved(conn, asset, seq)?;
+    }
     Ok(true)
 }
 
@@ -413,24 +432,30 @@ pub fn is_drawn(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
 
 /// The edit as clients see it.
 pub fn of_asset(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<AssetEdit>> {
-    conn.prepare("SELECT settings, state, rendering_id, width, height, size FROM edits WHERE asset_id = ?1")?
-        .query_row([asset.to_string()], |row| {
-            let state: String = row.get(1)?;
-            let state = match state.as_str() {
-                "pending" => EditState::Pending,
-                "ready" => EditState::Ready,
-                "failed" => EditState::Failed,
-                _ => return Err(super::unknown(1, &state)),
-            };
-            let rendering = match super::assets::optional_uuid(row, 2)? {
-                Some(id) => {
-                    Some(EditRendering { id, width: row.get(3)?, height: row.get(4)?, size: unsigned(5, row.get(5)?)? })
-                }
-                None => None,
-            };
-            Ok(AssetEdit { settings: edit(row, 0)?, state, rendering })
-        })
-        .optional()
+    conn.prepare(
+        "SELECT settings, state, rendering_id, width, height, size, geometry_id FROM edits WHERE asset_id = ?1",
+    )?
+    .query_row([asset.to_string()], |row| {
+        let state: String = row.get(1)?;
+        let state = match state.as_str() {
+            "pending" => EditState::Pending,
+            "ready" => EditState::Ready,
+            "failed" => EditState::Failed,
+            _ => return Err(super::unknown(1, &state)),
+        };
+        let rendering = match optional_uuid(row, 2)? {
+            Some(id) => Some(EditRendering {
+                id,
+                geometry_id: optional_uuid(row, 6)?,
+                width: row.get(3)?,
+                height: row.get(4)?,
+                size: unsigned(5, row.get(5)?)?,
+            }),
+            None => None,
+        };
+        Ok(AssetEdit { settings: edit(row, 0)?, state, rendering })
+    })
+    .optional()
 }
 
 /// The full-size picture as if it were a file of the asset, in the place of the one it is drawn from: apps from before

@@ -13904,6 +13904,14 @@
           "size"
         ],
         "properties": {
+          "geometryId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Names the turn and crop of the picture and stays when only light and colour change; missing when it shows the\nfile from edge to edge as it is."
+          },
           "height": {
             "type": "integer",
             "format": "int32",
@@ -14178,16 +14186,16 @@
             "type": "string",
             "format": "uuid"
           },
-          "place": {
-            "$ref": "#/components/schemas/FacePlace"
-          },
-          "renderingId": {
+          "geometryId": {
             "type": [
               "string",
               "null"
             ],
             "format": "uuid",
-            "description": "Which picture of the photo the place is in: the id of the `rendering` of its edit, missing for the photo as its\nfile is. The command is refused when the photo shows another one by now."
+            "description": "Which picture of the photo the place is in: the `geometryId` of the `rendering` of its edit, missing when there\nis none. The command is refused when the photo is turned or cropped otherwise by now."
+          },
+          "place": {
+            "$ref": "#/components/schemas/FacePlace"
           }
         },
         "additionalProperties": false
@@ -14233,16 +14241,16 @@
             "type": "string",
             "format": "uuid"
           },
-          "place": {
-            "$ref": "#/components/schemas/FacePlace"
-          },
-          "renderingId": {
+          "geometryId": {
             "type": [
               "string",
               "null"
             ],
             "format": "uuid",
-            "description": "Which picture of the photo the place is in: the id of the `rendering` of its edit, missing for the photo as its\nfile is. The command is refused when the photo shows another one by now."
+            "description": "Which picture of the photo the place is in: the `geometryId` of the `rendering` of its edit, missing when there\nis none. The command is refused when the photo is turned or cropped otherwise by now."
+          },
+          "place": {
+            "$ref": "#/components/schemas/FacePlace"
           }
         },
         "additionalProperties": false

@@ -67,6 +67,7 @@ async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<
     let sha256 = tokio::task::spawn_blocking(move || Storage::hash_file(&full)).await??;
     Ok(Rendering {
         id,
+        geometry: order.geometry(id),
         settings: settings.clone(),
         source: source.sha256,
         source_width: drawn.source_width,

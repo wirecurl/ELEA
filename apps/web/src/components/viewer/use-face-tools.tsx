@@ -30,8 +30,8 @@ export function useFaceTools(
   const current = begun && editable?.id === begun.assetId ? { asset: editable, moving: begun.moving } : undefined
   const moving = current?.asset.faces.find((face) => face.id === current.moving)
   let tool: ((shown: ShownPhoto) => ReactNode) | undefined
-  // Another picture under it, such as somebody else's edit, starts it anew.
-  const picture = asset?.edit?.rendering?.id
+  // Another turn or crop, such as somebody else's edit, starts it anew. As a key, `null` is not the same as none.
+  const picture = asset?.edit?.rendering?.geometryId ?? undefined
   if (current && moving)
     tool = (shown) => <MoveFrame key={picture} asset={current.asset} face={moving} shown={shown} onDone={end} />
   else if (current && current.moving === undefined)

@@ -1,3 +1,7 @@
+-- Names how the picture is turned and cropped, for as long as that stays; missing when it is as its file.
+ALTER TABLE edits ADD COLUMN geometry_id TEXT;
+UPDATE edits SET geometry_id = rendering_id;
+
 -- Every edit a photo ever had, in the order of `id`; what it shows now is in `edits`. Without `settings` it showed its
 -- file. `steps` holds the states in the editor before, each but the first as a JSON merge patch of the one before.
 -- `command_id` finds the edits to undo and outlives the command.

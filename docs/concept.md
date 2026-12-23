@@ -649,9 +649,10 @@ same they need:
 - **Adding:** `addFace` with an id the app makes, then `createPerson` or `assignFaces` with that id, so it can wait
   offline like other changes. `place_taken` means that somebody marked that person meanwhile: the app takes its frame
   back, with what it said about it, and says so.
-- **The picture meant:** both `addFace` and `moveFace` carry the id of the rendering the app showed as `renderingId`,
-  none for the photo as its file is. `picture_changed` means that the photo was edited since, also while the app was
-  offline: the place is wrong now, so the app takes the frame back and lets the user place it anew.
+- **The picture meant:** both `addFace` and `moveFace` carry the `geometryId` of the rendering the app showed, none when
+  it has none or for the photo as its file is. It names turn and crop and stays when only light and colour change.
+  `picture_changed` means that the photo was turned or cropped since, also while the app was offline: the place is
+  wrong now, so the app takes the frame back and lets the user place it anew.
 - **Moving and removing:** `moveFace` and `dismissFace`. Whether a user drew a frame is in the details of an asset
   (`drawn`), not in the sync; an app that offers moving offline needs it there first. A cut-out changes with its frame,
   so an app that keeps cut-outs has to fetch it again once the place changes.

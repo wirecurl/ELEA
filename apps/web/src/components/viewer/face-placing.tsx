@@ -11,7 +11,7 @@ import { FaceEditor } from './face-editor'
 import type { ShownPhoto } from './face-tags'
 
 /** The picture the asset shows, which the places in it are in. */
-const pictureOf = (asset: Asset) => asset.edit?.rendering?.id
+const pictureOf = (asset: Asset) => asset.edit?.rendering?.geometryId
 
 /** Puts a frame around somebody and then asks who it is. */
 export function AddPerson({ asset, shown, onDone }: { asset: Asset; shown: ShownPhoto; onDone: () => void }) {
@@ -24,7 +24,7 @@ export function AddPerson({ asset, shown, onDone }: { asset: Asset; shown: Shown
 
   const name = async (command: Command) => {
     if (!place) return false
-    const frame: Command = { type: 'addFace', assetId: asset.id, faceId, place, renderingId: pictureOf(asset) }
+    const frame: Command = { type: 'addFace', assetId: asset.id, faceId, place, geometryId: pictureOf(asset) }
     const done = await edit.run(added ? [command] : [frame, command], m.face_added())
     if (done) onDone()
     return done
@@ -76,7 +76,7 @@ export function MoveFrame({
     return { left, top, width, height }
   })
   const save = async (place: FacePlace) => {
-    const move: Command = { type: 'moveFace', faceId: face.id, place, renderingId: pictureOf(asset) }
+    const move: Command = { type: 'moveFace', faceId: face.id, place, geometryId: pictureOf(asset) }
     if (place === start || (await edit.run([move], m.face_frame_moved()))) onDone()
   }
   return (

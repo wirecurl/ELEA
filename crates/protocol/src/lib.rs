@@ -2445,10 +2445,10 @@ pub struct FaceAddition {
     pub face_id: Uuid,
     pub asset_id: Uuid,
     pub place: FacePlace,
-    /// Which picture of the photo the place is in: the id of the `rendering` of its edit, missing for the photo as its
-    /// file is. The command is refused when the photo shows another one by now.
+    /// Which picture of the photo the place is in: the `geometryId` of the `rendering` of its edit, missing when there
+    /// is none. The command is refused when the photo is turned or cropped otherwise by now.
     #[serde(default)]
-    pub rendering_id: Option<Uuid>,
+    pub geometry_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -2456,10 +2456,10 @@ pub struct FaceAddition {
 pub struct FaceMove {
     pub face_id: Uuid,
     pub place: FacePlace,
-    /// Which picture of the photo the place is in: the id of the `rendering` of its edit, missing for the photo as its
-    /// file is. The command is refused when the photo shows another one by now.
+    /// Which picture of the photo the place is in: the `geometryId` of the `rendering` of its edit, missing when there
+    /// is none. The command is refused when the photo is turned or cropped otherwise by now.
     #[serde(default)]
-    pub rendering_id: Option<Uuid>,
+    pub geometry_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

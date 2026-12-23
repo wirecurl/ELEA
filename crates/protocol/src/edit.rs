@@ -107,6 +107,9 @@ pub enum EditState {
 #[serde(rename_all = "camelCase")]
 pub struct EditRendering {
     pub id: Uuid,
+    /// Names the turn and crop of the picture and stays when only light and colour change; missing when it shows the
+    /// file from edge to edge as it is.
+    pub geometry_id: Option<Uuid>,
     pub width: u32,
     pub height: u32,
     /// In bytes.
@@ -229,6 +232,13 @@ impl PhotoEdit {
             crop: CropArea::WHOLE,
             adjustments: Adjustments::default(),
         }
+    }
+
+    /// Whether both turn and crop alike, whatever they do to light and colour.
+    #[must_use]
+    pub fn has_geometry_of(&self, other: &Self) -> bool {
+        (self.mirrored, self.quarter_turns, self.straighten, self.crop)
+            == (other.mirrored, other.quarter_turns, other.straighten, other.crop)
     }
 
     /// Whether the numbers are in their ranges and the crop fits a photo of `width` x `height` pixels as displayed.

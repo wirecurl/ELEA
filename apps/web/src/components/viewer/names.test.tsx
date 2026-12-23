@@ -27,10 +27,10 @@ afterEach(() => {
 
 const [anna, ben] = [person(1, 'Anna'), person(2, 'Ben')]
 const refTo = ({ id, name, hidden }: typeof anna) => ({ id, name, hidden })
-const edited = (id: string): AssetEdit => ({
+const edited = (id: string, geometryId: string | null = id): AssetEdit => ({
   settings: { ...UNEDITED, mirrored: true },
   state: 'ready',
-  rendering: { id, width: 3000, height: 2000, size: 1_234_000 },
+  rendering: { id, geometryId, width: 3000, height: 2000, size: 1_234_000 },
 })
 const place = (left: number, top: number, width = 0.1, height = 0.15) => ({ left, top, width, height })
 
@@ -422,7 +422,7 @@ describe('adding a person', () => {
     const dialog = await screen.findByRole('dialog', { name: m.person_name_title() })
     await user.type(within(dialog).getByRole('combobox'), 'Carla{Enter}')
     await waitFor(() => expect(sent(calls)).toHaveLength(2))
-    expect(sent(calls)[0]).toMatchObject({ type: 'addFace', renderingId: 'a-1' })
+    expect(sent(calls)[0]).toMatchObject({ type: 'addFace', geometryId: 'a-1' })
   })
 
   it('takes back what one finger drew once a second one zooms', async () => {
@@ -513,6 +513,30 @@ describe('a frame somebody drew', () => {
     expect(sent(calls)).toEqual([])
   })
 
+  it.each([
+    ['of a cropped photo', edited('a-1'), edited('a-2', 'a-1')],
+    ['of a photo without an edit', undefined, edited('a-1', null)],
+    ['back to those of the file', edited('a-1', null), undefined],
+  ])('stays where it is put while only light and colour change %s', async (_, from, to) => {
+    const drawn = [face(1, { ...place(0.4, 0.4), person: refTo(anna), drawn: true })]
+    const { calls, user, show } = await open(drawn, { edit: from }, () => {
+      show(drawn, { edit: to })
+      return apiError(409, 'place_taken')
+    })
+    await user.keyboard('n')
+    await user.click(tags().getByRole('button', { name: 'Anna' }))
+    await user.click(await screen.findByRole('menuitem', { name: m.face_frame_move() }))
+    const area = await editor()
+    await waitFor(() => expect(document.activeElement).toBe(area))
+    const reads = () => calls.filter(({ method, path }) => method === 'GET' && path === '/api/assets/a').length
+    const before = reads()
+    await user.keyboard('{ArrowRight}{Enter}')
+    await waitFor(() => expect(reads()).toBeGreaterThan(before))
+    expect(await screen.findByText(m.error_place_taken())).toBeTruthy()
+    expect(await editor()).toBe(area)
+    expect(area.querySelector<HTMLElement>('[data-face-frame]')?.style.left).not.toBe('400px')
+  })
+
   it('is not moved on a photo that looks different by now, and starts anew on the new picture', async () => {
     const [before, after] = [place(0.4, 0.4), place(0.5, 0.4)]
     const drawn = { person: refTo(anna), drawn: true }
@@ -527,7 +551,7 @@ describe('a frame somebody drew', () => {
     await waitFor(() => expect(document.activeElement).toBe(area))
     await user.keyboard('{ArrowRight}{Enter}')
     expect(await screen.findByText(m.error_picture_changed())).toBeTruthy()
-    expect(sent(calls)).toEqual([expect.objectContaining({ type: 'moveFace', renderingId: 'a-1' })])
+    expect(sent(calls)).toEqual([expect.objectContaining({ type: 'moveFace', geometryId: 'a-1' })])
     await waitFor(async () =>
       expect((await editor()).querySelector<HTMLElement>('[data-face-frame]')?.style.left).toBe('500px'),
     )

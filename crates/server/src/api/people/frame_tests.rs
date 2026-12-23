@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use axum::http::{Method, StatusCode, header};
-use elea_protocol::{CropArea, PhotoEdit};
+use elea_protocol::{Adjustments, CropArea, PhotoEdit};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -660,20 +660,20 @@ async fn square(app: &TestApp, session: &Session, dir: &Path) -> Uuid {
     asset
 }
 
-/// Shows the photo with `edit` and returns the id of its picture.
+/// Shows the photo with `edit` and returns what names its turn and crop.
 async fn edited(app: &TestApp, session: &Session, asset: Uuid, edit: &PhotoEdit) -> Uuid {
     run(app, session, &json!({ "type": "setPhotoEdit", "assetId": asset, "edit": edit })).await;
     run_now(app.state(), Job::DrawEdit(DrawEdit { asset })).await.expect("drawn");
-    id_in(&shown(app, session, asset).await["edit"]["rendering"]["id"])
+    id_in(&shown(app, session, asset).await["edit"]["rendering"]["geometryId"])
 }
 
 fn id_in(value: &Value) -> Uuid {
     value.as_str().and_then(|id| id.parse().ok()).expect("an id")
 }
 
-/// `command` with a place in the picture `rendering`.
-fn on(rendering: Uuid, mut command: Value) -> Value {
-    command["renderingId"] = json!(rendering);
+/// `command` with a place in the photo as `geometry` names it.
+fn on(geometry: Uuid, mut command: Value) -> Value {
+    command["geometryId"] = json!(geometry);
     command
 }
 
@@ -731,9 +731,9 @@ async fn a_place_in_another_picture_than_the_photo_shows_is_refused() {
     let asset = square(&app, &anna, dir.path()).await;
     move_to(&app, &anna, &[asset], "shared").await;
     let (face, _) = add(&app, &anna, asset, EMPTY).await;
-    let refused = async |rendering: Option<Uuid>| {
+    let refused = async |geometry: Option<Uuid>| {
         for mut body in [adding(Uuid::now_v7(), asset, [0.1; 4]), moving(face, [0.1; 4])] {
-            body["renderingId"] = json!(rendering);
+            body["geometryId"] = json!(geometry);
             let changed = (StatusCode::CONFLICT, "picture_changed".to_owned());
             assert_eq!(refusal(&app, &anna, &body).await, changed, "{body}");
         }
@@ -756,6 +756,44 @@ async fn a_place_in_another_picture_than_the_photo_shows_is_refused() {
     assert_eq!(faces_in(&app, &anna, asset).await, [face]);
     let file = sides(turned.part_at(area(at), PLAIN.0, PLAIN.1));
     assert_near(place_of(&app, &anna, asset, face).await, file, "nothing of it changed anything");
+}
+
+#[tokio::test]
+async fn a_place_stays_right_while_only_light_and_colour_change() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("directory");
+    let asset = square(&app, &anna, dir.path()).await;
+    let (face, _) = add(&app, &anna, asset, EMPTY).await;
+    let brighter = |exposure: f64| Adjustments { exposure, ..Adjustments::default() };
+    let shows = async |edit: PhotoEdit| {
+        run(&app, &anna, &json!({ "type": "setPhotoEdit", "assetId": asset, "edit": edit })).await;
+        run_now(app.state(), Job::DrawEdit(DrawEdit { asset })).await.expect("drawn");
+        let mut rendering = shown(&app, &anna, asset).await["edit"]["rendering"].take();
+        (rendering["id"].take(), rendering["geometryId"].take())
+    };
+    let seq = async || app.query_i64("SELECT seq FROM faces", []).await;
+    let at = [0.2, 0.1, 0.3, 0.1];
+
+    let before = seq().await;
+    let (_, none) = shows(PhotoEdit { adjustments: brighter(1.0), ..PhotoEdit::none() }).await;
+    assert_eq!((none, seq().await), (Value::Null, before), "the file with other colours");
+    run(&app, &anna, &moving(face, at)).await;
+    assert_near(place_of(&app, &anna, asset, face).await, at, "in the file");
+
+    let turned = PhotoEdit { quarter_turns: 1, ..PhotoEdit::none() };
+    let (first, geometry) = shows(turned.clone()).await;
+    let before = seq().await;
+    let (second, same) = shows(PhotoEdit { adjustments: brighter(0.5), ..turned.clone() }).await;
+    assert_ne!(first, second);
+    assert_eq!((&same, seq().await), (&geometry, before));
+    run(&app, &anna, &on(id_in(&geometry), moving(face, at))).await;
+    assert_near(place_of(&app, &anna, asset, face).await, at, "in the turned photo");
+
+    let (_, other) = shows(PhotoEdit { adjustments: brighter(0.5), ..turned.turned_by(1) }).await;
+    assert_ne!(other, geometry);
+    let refused = refusal(&app, &anna, &on(id_in(&geometry), moving(face, at))).await;
+    assert_eq!(refused, (StatusCode::CONFLICT, "picture_changed".to_owned()));
 }
 
 #[tokio::test]
