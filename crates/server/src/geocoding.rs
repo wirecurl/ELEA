@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::{LazyLock, OnceLock};
 
-use icu_normalizer::DecomposingNormalizerBorrowed;
+use crate::folding::folded;
 
 const MAGIC: &[u8] = b"ELEAPLC2";
 const COLUMNS: usize = 360;
@@ -274,39 +274,6 @@ impl Gazetteer {
             longitude: f64::from(column) - 180.0 + f64::from(word(6)) / 65535.0,
         }
     }
-}
-
-/// A name as it is compared: without case, accents and apostrophes, and with one space for whatever separates words.
-fn folded(name: &str) -> String {
-    let mut folded = String::with_capacity(name.len());
-    let mut separated = false;
-    for char in DecomposingNormalizerBorrowed::new_nfkd().normalize_iter(name.chars()).flat_map(char::to_lowercase) {
-        match char {
-            '\'' | '’' | '‘' | '`' | '´' | '\u{2b0}'..='\u{36f}' => continue,
-            _ if !char.is_alphanumeric() => {
-                separated = !folded.is_empty();
-                continue;
-            }
-            _ => {}
-        }
-        if separated {
-            folded.push(' ');
-            separated = false;
-        }
-        match char {
-            'ß' => folded.push_str("ss"),
-            'æ' => folded.push_str("ae"),
-            'œ' => folded.push_str("oe"),
-            'þ' => folded.push_str("th"),
-            'ø' => folded.push('o'),
-            'ł' => folded.push('l'),
-            'đ' | 'ð' => folded.push('d'),
-            'ħ' => folded.push('h'),
-            'ı' => folded.push('i'),
-            _ => folded.push(char),
-        }
-    }
-    folded
 }
 
 fn row(latitude: f64) -> usize {
