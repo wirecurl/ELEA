@@ -65,6 +65,8 @@ import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.photoSizeOf
 import elea.store.Asset
+import elea.store.AssetEdit
+import elea.store.EditState
 import elea.store.Library
 import elea.store.Resource
 import kotlin.coroutines.cancellation.CancellationException
@@ -110,9 +112,8 @@ internal fun PhotoEditor(
                     rememberSaveable(asset.key, saver = EditorState.Saver) {
                         EditorState(PhotoDraft.of(edit?.settings ?: PhotoEdit.NONE, photo.size))
                     }
-                val isAdjusted = edit?.isAdjusted == true
-                Editor(state, photo.image, labels, isAdjusted, edits.isSaving, onBack = { back = it }, onClose) {
-                    edits.save(asset.key, state.draft.edit, isAdjusted)
+                Editor(state, photo.image, labels, edit, edits.isSaving, onBack = { back = it }, onClose) {
+                    edits.save(asset.key, state.draft.edit, edit?.isAdjusted == true)
                 }
             }
 
@@ -191,13 +192,15 @@ private fun Editor(
     state: EditorState,
     photo: Bitmap,
     labels: Labels,
-    isAdjusted: Boolean,
+    edit: AssetEdit?,
     isSaving: Boolean,
     onBack: (Float) -> Unit,
     onClose: () -> Unit,
     onSave: () -> Unit,
 ) {
     var asks by rememberSaveable { mutableStateOf(false) }
+    // Saved again, an edit the server could not draw is tried once more.
+    val canSave = !isSaving && (state.isChanged || edit?.state == EditState.FAILED)
     val leave = { if (state.isChanged) asks = true else onClose() }
     // What asks first does not go along with the finger.
     FollowBack({ if (!state.isChanged) onBack(it) }) { if (!isSaving) leave() }
@@ -207,8 +210,8 @@ private fun Editor(
             Row {
                 CropStage(state, photo, labels, Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.width(SidePanel.coerceAtMost(width / 2)).fillMaxHeight()) {
-                    Bar(state, isSaving, leave, onSave)
-                    if (isAdjusted) LightNote()
+                    Bar(state, canSave, isSaving, leave, onSave)
+                    if (edit?.isAdjusted == true) LightNote()
                     Box(Modifier.weight(1f), Alignment.Center) {
                         CropControls(
                             state,
@@ -220,8 +223,8 @@ private fun Editor(
             }
         } else {
             Column {
-                Bar(state, isSaving, leave, onSave)
-                if (isAdjusted) LightNote()
+                Bar(state, canSave, isSaving, leave, onSave)
+                if (edit?.isAdjusted == true) LightNote()
                 CropStage(state, photo, labels, Modifier.weight(1f).fillMaxWidth())
                 CropControls(
                     state,
@@ -249,6 +252,7 @@ private fun Editor(
 @Composable
 private fun Bar(
     state: EditorState,
+    canSave: Boolean,
     isSaving: Boolean,
     onLeave: () -> Unit,
     onSave: () -> Unit,
@@ -274,7 +278,7 @@ private fun Bar(
                 EleaIcon(R.drawable.lucide_rotate_ccw, stringResource(R.string.edit_reset))
             }
         }
-        Button(onSave, Modifier.padding(end = 8.dp), enabled = state.isChanged && !isSaving) {
+        Button(onSave, Modifier.padding(end = 8.dp), enabled = canSave) {
             if (isSaving) {
                 CircularProgressIndicator(Modifier.size(18.dp), LocalContentColor.current, 2.dp)
             } else {
