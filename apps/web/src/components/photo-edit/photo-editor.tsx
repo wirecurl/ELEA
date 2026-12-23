@@ -1,70 +1,68 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
-import { NumberField as NumberFieldPrimitive } from '@base-ui/react/number-field'
 import { useQuery } from '@tanstack/react-query'
-import { cn } from 'cn'
-import {
-  CaretsToAxisDashedVerticalIcon,
-  RectangleHorizontalIcon,
-  RectangleVerticalIcon,
-  RotateCcwSquareIcon,
-  RotateCwSquareIcon,
-  SquareSplitHorizontalIcon,
-  Undo2Icon,
-} from 'lucide-react'
-import { type KeyboardEvent, type RefObject, useId, useRef, useState } from 'react'
+import { Redo2Icon, RotateCcwIcon, SquareSplitHorizontalIcon, Undo2Icon, XIcon } from 'lucide-react'
+import { type KeyboardEvent, type RefObject, useMemo, useRef, useState } from 'react'
 
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { LoadError } from '@/components/load-error'
 import { ActionButton } from '@/components/selection/action-button'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Slider } from '@/components/ui/slider'
 import { Spinner } from '@/components/ui/spinner'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { shownResource } from '@/components/viewer/resource'
-import { useSize } from '@/hooks/use-size'
-import { assetQuery, uneditedPreviewUrl } from '@/lib/api/endpoints'
+import { isNeutral } from '@/lib/adjustments'
+import { assetQuery } from '@/lib/api/endpoints'
+import type { Adjustments } from '@/lib/api/schema.gen'
+import { smallPicture } from '@/lib/color/painter'
+import {
+  begin,
+  canRedo,
+  canUndo,
+  type Change,
+  changed,
+  current,
+  redone,
+  saved,
+  type Session,
+  settled,
+  undone,
+} from '@/lib/edit-steps'
 import {
   type Draft,
   draftOf,
-  hasOrientation,
-  MAX_STRAIGHTEN,
   mirror,
-  photoMatrix,
   photoSize,
   pixelsOf,
-  type Ratio,
   sameEdit,
   settingsOf,
   type Size,
-  STRAIGHTEN_STEP,
-  straightenTo,
   turn,
   turnedSize,
   UNEDITED,
-  withRatio,
-  withUpright,
 } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
-import { getLocale } from '@/paraglide/runtime'
 
-import { CropFrame } from './crop-frame'
+import { ColourControls } from './colour-controls'
+import { CropControls } from './crop-controls'
+import { EditorCanvas } from './editor-canvas'
+import { Histogram } from './histogram'
+import { LightControls } from './light-controls'
 import { useHold } from './use-hold'
+import { useLut } from './use-lut'
 import { usePhotoEdits } from './use-photo-edits'
 
-/** Around the photo, so the handles at its edges can be taken. */
-const MARGIN = 28
+/** How many pixels of the photo the histogram counts. */
+const COUNTED_PIXELS = 20_000
 
-const RATIOS: { value: Ratio; label: () => string }[] = [
-  { value: 'free', label: m.edit_ratio_free },
-  { value: 'original', label: m.edit_ratio_original },
-  { value: 'square', label: m.edit_ratio_square },
-  { value: '4:3', label: () => '4:3' },
-  { value: '3:2', label: () => '3:2' },
-  { value: '16:9', label: () => '16:9' },
-]
+const PARTS = [
+  { value: 'crop', label: m.edit_crop },
+  { value: 'light', label: m.edit_light },
+  { value: 'colour', label: m.edit_colour },
+] as const
+type Part = (typeof PARTS)[number]['value']
 
-/** Turns, mirrors, straightens and crops a photo on the whole screen. The file stays as it is. */
+/** Crops a photo and changes its light and colour on the whole screen. The file stays as it is. */
 export function PhotoEditor({
   assetId,
   open,
@@ -75,57 +73,118 @@ export function PhotoEditor({
   onOpenChange: (open: boolean) => void
 }) {
   const editor = useRef<HTMLDivElement>(null)
+  // Whether closing would lose something, and whether that is being asked about.
+  const [unsaved, setUnsaved] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const close = () => {
+    setUnsaved(false)
+    setAsking(false)
+    onOpenChange(false)
+  }
+  const ask = () => (unsaved ? setAsking(true) : close())
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+    <DialogPrimitive.Root open={open} onOpenChange={(next) => (next ? onOpenChange(true) : ask())}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Popup
           // On the editor itself its shortcuts work at once; a focused button would show its tooltip first.
           initialFocus={editor}
           className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-background text-foreground outline-none data-open:animate-in data-open:fade-in-0"
         >
-          <Editor ref={editor} assetId={assetId} onClose={() => onOpenChange(false)} />
+          <Editor ref={editor} assetId={assetId} onUnsaved={setUnsaved} onCancel={ask} onSaved={close} />
+          <ConfirmDialog
+            open={asking}
+            onOpenChange={setAsking}
+            pending={false}
+            onConfirm={close}
+            confirmation={{
+              title: m.edit_discard_title(),
+              description: m.edit_discard_text(),
+              confirm: m.edit_discard(),
+              destructive: true,
+            }}
+          />
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   )
 }
 
+/** The preview of the photo's file, once it is loaded. */
+interface Preview extends Size {
+  image: HTMLImageElement
+}
+
 function Editor({
   assetId,
-  onClose,
+  onUnsaved,
+  onCancel,
+  onSaved,
   ref,
 }: {
   assetId: string
-  onClose: () => void
+  onUnsaved: (unsaved: boolean) => void
+  onCancel: () => void
+  onSaved: () => void
   ref: RefObject<HTMLDivElement | null>
 }) {
   const asset = useQuery(assetQuery(assetId))
-  const [preview, setPreview] = useState<Size | 'failed'>()
-  const [changed, setChanged] = useState<Draft>()
+  const [preview, setPreview] = useState<Preview | 'failed'>()
+  const [session, setSession] = useState<Session>()
+  const [part, setPart] = useState<Part>('crop')
   const [comparing, setComparing] = useState(false)
   const edits = usePhotoEdits()
 
   const ready = asset.data && preview && preview !== 'failed' ? { asset: asset.data, preview } : undefined
   const size = ready && photoSize(shownResource(ready.asset), ready.preview)
-  const saved = asset.data?.edit?.settings ?? UNEDITED
-  const draft = changed ?? (size && draftOf(saved, size))
+  const before = asset.data?.edit?.settings ?? UNEDITED
+  const now = session ?? (size && begin(draftOf(before, size)))
+  const draft = now && current(now).draft
   const settings = draft && size && settingsOf(draft, size)
   const cut = settings && size && pixelsOf(settings.crop, turnedSize(size, settings.quarterTurns))
-  const change = (make: (draft: Draft, size: Size) => Draft) => {
-    if (draft && size && !edits.pending) setChanged(make(draft, size))
+  const adjustments = settings?.adjustments ?? NEUTRAL
+  const lut = useLut(adjustments)
+  const image = ready?.preview.image
+  const picture = useMemo(() => image && smallPicture(image, COUNTED_PIXELS), [image])
+  const disabled = !draft
+
+  const update = (next: Session) => {
+    if (!size || edits.pending) return
+    setSession(next)
+    onUnsaved(!sameEdit(settingsOf(current(next).draft, size), before))
   }
+  const change = (make: (draft: Draft, size: Size) => Draft | Change, subject?: string) => {
+    if (!now || !draft || !size) return
+    const made = make(draft, size)
+    const next: Change = 'draft' in made ? made : { draft: made }
+    if (sameEdit(settingsOf(next.draft, size), settingsOf(draft, size)) && !next.preset) {
+      // The ratio and the like are no part of the photo yet.
+      if (next.draft !== draft)
+        setSession({ ...now, steps: now.steps.with(now.at, { ...current(now), draft: next.draft }) })
+      return
+    }
+    update(changed(now, { subject, ...next }, Date.now()))
+  }
+  const settle = () => setSession((held) => held && settled(held, Date.now()))
+  const adjust = (next: Adjustments, subject: string) => change((held) => ({ ...held, adjustments: next }), subject)
+  const undo = () => now && update(undone(now))
+  const redo = () => now && update(redone(now))
 
   const save = async () => {
-    if (!settings || edits.pending) return
+    if (!now || !size || !settings || edits.pending) return
     // Saved again, an edit that could not be drawn is tried once more.
-    const same = sameEdit(settings, saved) && asset.data?.edit?.state !== 'failed'
-    if (same || (await edits.set(assetId, settings))) onClose()
+    const same = sameEdit(settings, before) && asset.data?.edit?.state !== 'failed'
+    const { edit, steps } = saved(now, size)
+    if (same || (await edits.set(assetId, edit, steps))) onSaved()
   }
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return
     if (event.target instanceof HTMLInputElement && event.target.type !== 'range') return
-    if (event.key === 'r') change((current) => turn(current, 1))
-    else if (event.key === 'R') change((current) => turn(current, 3))
+    const command = event.ctrlKey || event.metaKey
+    if (event.altKey) return
+    if (command && event.key.toLowerCase() === 'z') (event.shiftKey ? redo : undo)()
+    else if (command && event.key === 'y') redo()
+    else if (command) return
+    else if (event.key === 'r') change((held) => turn(held, 1))
+    else if (event.key === 'R') change((held) => turn(held, 3))
     else if (event.key === 'm') change(mirror)
     else return
     event.preventDefault()
@@ -133,18 +192,38 @@ function Editor({
 
   return (
     <div ref={ref} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none" onKeyDown={onKeyDown}>
-      <header className="flex shrink-0 items-center gap-1 border-b px-2 py-2 pt-[max(--spacing(2),env(safe-area-inset-top))] sm:gap-2 sm:px-3">
-        <Button variant="ghost" onClick={onClose}>
-          {m.ui_cancel()}
+      <header className="flex shrink-0 items-center gap-0.5 border-b px-2 py-2 pt-[max(--spacing(2),env(safe-area-inset-top))] sm:gap-2 sm:px-3">
+        <Button variant="ghost" onClick={onCancel} aria-label={m.ui_cancel()} className="max-sm:size-9 max-sm:px-0">
+          <XIcon className="sm:hidden" />
+          <span className="max-sm:hidden">{m.ui_cancel()}</span>
         </Button>
         <DialogPrimitive.Title className="min-w-0 flex-1 truncate text-center font-medium max-sm:sr-only">
           {m.edit_title()}
         </DialogPrimitive.Title>
         <span className="flex-1 sm:hidden" />
-        <Compare comparing={comparing} onCompare={setComparing} disabled={!ready} />
+        <ActionButton
+          label={m.edit_undo()}
+          shortcut="Control+Z"
+          icon={Undo2Icon}
+          inactive={!now || !canUndo(now)}
+          onClick={undo}
+        />
+        <ActionButton
+          label={m.edit_redo()}
+          shortcut="Control+Shift+Z"
+          icon={Redo2Icon}
+          inactive={!now || !canRedo(now)}
+          onClick={redo}
+        />
+        <Compare
+          label={part === 'crop' ? m.edit_compare() : m.edit_compare_colour()}
+          comparing={comparing}
+          onCompare={setComparing}
+          disabled={!ready}
+        />
         <ActionButton
           label={m.edit_reset()}
-          icon={Undo2Icon}
+          icon={RotateCcwIcon}
           onClick={() => change((_, whole) => draftOf(UNEDITED, whole))}
         />
         <Button onClick={() => void save()} disabled={!settings || edits.pending}>
@@ -161,29 +240,71 @@ function Editor({
           )}
         </div>
       ) : (
-        <Canvas
-          assetId={assetId}
-          draft={draft}
-          size={size}
-          comparing={comparing}
-          onPreview={setPreview}
-          onChange={(next) => change(() => next)}
-        />
+        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <EditorCanvas
+              assetId={assetId}
+              draft={draft}
+              size={size}
+              cropping={part === 'crop'}
+              comparing={comparing}
+              image={image}
+              lut={lut === 'failed' || isNeutral(adjustments) ? undefined : lut}
+              onLoad={(loaded) =>
+                setPreview({ width: loaded.naturalWidth, height: loaded.naturalHeight, image: loaded })
+              }
+              onError={() => setPreview('failed')}
+              onChange={(next) => change(() => next, 'crop')}
+              onSettle={settle}
+            />
+            <p role="status" className="min-h-5 shrink-0 text-center text-xs text-muted-foreground tabular-nums">
+              {lut === 'failed'
+                ? m.edit_look_missing()
+                : cut && m.info_pixels({ width: cut.width, height: cut.height })}
+            </p>
+          </div>
+          <Tabs
+            value={part}
+            onValueChange={(next) => setPart(PARTS.find(({ value }) => value === next)?.value ?? 'crop')}
+            className="min-h-0 shrink-0 gap-0 border-t max-lg:max-h-[46svh] lg:w-88 lg:border-t-0 lg:border-l"
+          >
+            <TabsList aria-label={m.edit_parts()} variant="line" className="w-full shrink-0 border-b px-2">
+              {PARTS.map(({ value, label }) => (
+                <TabsTrigger key={value} value={value}>
+                  {label()}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            <TabsContent value="crop" className={PANEL}>
+              <CropControls draft={draft} size={size} onChange={change} onSettle={settle} />
+            </TabsContent>
+            <TabsContent value="light" className={PANEL}>
+              {picture && <Histogram picture={picture} lut={lut === 'failed' ? undefined : lut} />}
+              <LightControls adjustments={adjustments} disabled={disabled} onAdjust={adjust} onSettle={settle} />
+            </TabsContent>
+            <TabsContent value="colour" className={PANEL}>
+              {picture && <Histogram picture={picture} lut={lut === 'failed' ? undefined : lut} />}
+              <ColourControls adjustments={adjustments} disabled={disabled} onAdjust={adjust} onSettle={settle} />
+            </TabsContent>
+          </Tabs>
+        </div>
       )}
-      <p role="status" className="h-5 shrink-0 text-center text-xs text-muted-foreground tabular-nums">
-        {cut && m.info_pixels({ width: cut.width, height: cut.height })}
-      </p>
-      <Controls draft={draft} size={size} onChange={change} />
     </div>
   )
 }
 
+const NEUTRAL: Adjustments = {}
+const PANEL =
+  'flex min-h-0 flex-col gap-3 overflow-y-auto p-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))] lg:p-4'
+
 /** Shows the photo without its edit for as long as it is held. */
 function Compare({
+  label,
   comparing,
   onCompare,
   disabled,
 }: {
+  label: string
   comparing: boolean
   onCompare: (comparing: boolean) => void
   disabled: boolean
@@ -193,191 +314,12 @@ function Compare({
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            aria-label={m.edit_compare()}
-            disabled={disabled}
-            className="touch-none"
-            {...hold}
-          />
+          <Button variant="ghost" size="icon" aria-label={label} disabled={disabled} className="touch-none" {...hold} />
         }
       >
         <SquareSplitHorizontalIcon />
       </TooltipTrigger>
-      <TooltipContent>{m.edit_compare()}</TooltipContent>
+      <TooltipContent>{label}</TooltipContent>
     </Tooltip>
-  )
-}
-
-/** The photo as the draft has it, with its crop to draw over it. */
-function Canvas({
-  assetId,
-  draft,
-  size,
-  comparing,
-  onPreview,
-  onChange,
-}: {
-  assetId: string
-  draft: Draft | undefined
-  size: Size | undefined
-  comparing: boolean
-  onPreview: (preview: Size | 'failed') => void
-  onChange: (draft: Draft) => void
-}) {
-  const pane = useRef<HTMLDivElement>(null)
-  const box = useSize(pane) ?? { width: 0, height: 0 }
-  const shown = comparing ? UNEDITED : draft
-  const frame = shown && size && turnedSize(size, shown.quarterTurns)
-  const scale = frame
-    ? Math.max(0, Math.min((box.width - 2 * MARGIN) / frame.width, (box.height - 2 * MARGIN) / frame.height))
-    : 0
-  return (
-    <div ref={pane} className="relative min-h-0 flex-1 overflow-hidden bg-viewer select-none">
-      <div
-        className="absolute top-1/2 left-1/2 -translate-1/2"
-        style={frame && { width: frame.width * scale, height: frame.height * scale }}
-      >
-        <img
-          src={uneditedPreviewUrl(assetId)}
-          alt=""
-          draggable={false}
-          onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => onPreview({ width, height })}
-          onError={() => onPreview('failed')}
-          className={cn('absolute top-0 left-0 max-w-none origin-top-left', !frame && 'invisible')}
-          style={
-            shown &&
-            size && {
-              width: size.width * scale,
-              height: size.height * scale,
-              transform: `matrix(${photoMatrix(shown, size, scale).join()})`,
-            }
-          }
-        />
-        {draft && size && scale > 0 && !comparing && (
-          <CropFrame draft={draft} size={size} scale={scale} onChange={onChange} />
-        )}
-      </div>
-      {!frame && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <Spinner className="size-6 text-muted-foreground" />
-        </div>
-      )}
-    </div>
-  )
-}
-
-function Controls({
-  draft,
-  size,
-  onChange,
-}: {
-  draft: Draft | undefined
-  size: Size | undefined
-  onChange: (make: (draft: Draft, size: Size) => Draft) => void
-}) {
-  const straighten = useId()
-  const degrees = draft?.straighten ?? 0
-  const setDegrees = (value: number) => onChange((current, whole) => straightenTo(current, whole, value))
-  const ratios = RATIOS.map(({ value, label }) => ({
-    value,
-    label: label(),
-    // The photo may be too small to be cut to it.
-    disabled: !draft || !size || (value !== draft.ratio && withRatio(draft, size, value) === draft),
-  }))
-  const upright = draft?.upright ? 'upright' : 'across'
-
-  return (
-    <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-6 gap-y-2 border-t px-3 pt-2 pb-[max(--spacing(2),env(safe-area-inset-bottom))]">
-      <div className="flex items-center gap-1" role="group" aria-label={m.edit_turn()}>
-        <ActionButton
-          label={m.action_turn_left()}
-          shortcut="Shift+R"
-          icon={RotateCcwSquareIcon}
-          onClick={() => onChange((current) => turn(current, 3))}
-        />
-        <ActionButton
-          label={m.action_turn_right()}
-          shortcut="R"
-          icon={RotateCwSquareIcon}
-          onClick={() => onChange((current) => turn(current, 1))}
-        />
-        <ActionButton
-          label={m.edit_mirror()}
-          shortcut="M"
-          icon={CaretsToAxisDashedVerticalIcon}
-          onClick={() => onChange(mirror)}
-        />
-      </div>
-      <div className="flex max-w-md min-w-72 flex-1 items-center gap-3">
-        <span id={straighten} className="text-sm">
-          {m.edit_straighten()}
-        </span>
-        <Slider
-          aria-labelledby={straighten}
-          value={[degrees]}
-          min={-MAX_STRAIGHTEN}
-          max={MAX_STRAIGHTEN}
-          step={STRAIGHTEN_STEP}
-          largeStep={1}
-          disabled={!draft}
-          onValueChange={(value) => setDegrees([value].flat()[0] ?? 0)}
-          // Filled from its left end, zero would look like half of something.
-          className="flex-1 **:data-[slot=slider-range]:bg-transparent"
-        />
-        <NumberFieldPrimitive.Root
-          value={degrees}
-          min={-MAX_STRAIGHTEN}
-          max={MAX_STRAIGHTEN}
-          step={STRAIGHTEN_STEP}
-          largeStep={1}
-          locale={getLocale()}
-          format={{ style: 'unit', unit: 'degree', unitDisplay: 'narrow', maximumFractionDigits: 1 }}
-          disabled={!draft}
-          onValueChange={(value) => value !== null && setDegrees(value)}
-        >
-          <NumberFieldPrimitive.Input
-            render={<Input className="w-19 text-right tabular-nums" />}
-            aria-labelledby={straighten}
-          />
-        </NumberFieldPrimitive.Root>
-      </div>
-      <div className="flex max-w-full flex-wrap items-center justify-center gap-2">
-        <ToggleGroup
-          aria-label={m.edit_ratio()}
-          value={draft ? [draft.ratio] : []}
-          onValueChange={([picked]) => {
-            const ratio = RATIOS.find(({ value }) => value === picked)?.value
-            if (ratio) onChange((current, whole) => withRatio(current, whole, ratio))
-          }}
-          spacing={0}
-          className="max-w-full overflow-x-auto p-0.5"
-        >
-          {ratios.map(({ value, label, disabled }) => (
-            <ToggleGroupItem key={value} value={value} disabled={disabled} className="max-sm:px-2.5">
-              {label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <ToggleGroup
-          aria-label={m.edit_orientation()}
-          value={draft && hasOrientation(draft) ? [upright] : []}
-          onValueChange={([picked]) => {
-            if (picked !== undefined) onChange((current, whole) => withUpright(current, whole, picked === 'upright'))
-          }}
-          disabled={!draft || !hasOrientation(draft)}
-          spacing={0}
-          className="shrink-0"
-        >
-          <ToggleGroupItem value="across" aria-label={m.edit_across()}>
-            <RectangleHorizontalIcon />
-          </ToggleGroupItem>
-          <ToggleGroupItem value="upright" aria-label={m.edit_upright()}>
-            <RectangleVerticalIcon />
-          </ToggleGroupItem>
-        </ToggleGroup>
-      </div>
-    </div>
   )
 }

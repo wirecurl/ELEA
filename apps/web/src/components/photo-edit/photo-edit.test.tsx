@@ -226,17 +226,28 @@ describe('the photo editor', () => {
 
     await save(user, editor)
 
-    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'setPhotoEdit', assetId: 'a', edit: turned }]))
+    await waitFor(() =>
+      expect(commandsIn(calls)).toEqual([
+        { type: 'setPhotoEdit', assetId: 'a', edit: turned, steps: [{ edit: turned }] },
+      ]),
+    )
   })
 
-  it('puts everything back with reset, and changes nothing when it is cancelled', async () => {
+  it('puts everything back with reset, and asks before changes are lost', async () => {
     const calls = api(edited())
     const { user } = renderApp('/photos/a')
     const editor = await openEditor(user)
 
     await user.click(within(editor).getByRole('button', { name: m.edit_reset() }))
     expect(pixels(editor)).toBe(m.info_pixels({ width: 3000, height: 2000 }))
-    await user.click(within(editor).getByRole('button', { name: m.ui_cancel() }))
+    const cancel = () => user.click(within(editor).getByRole('button', { name: m.ui_cancel() }))
+    await cancel()
+    const question = await screen.findByRole('alertdialog', { name: m.edit_discard_title() })
+    await user.click(within(question).getByRole('button', { name: m.ui_cancel() }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(pixels(editor)).toBe(m.info_pixels({ width: 3000, height: 2000 }))
+    await cancel()
+    await user.click(await screen.findByRole('button', { name: m.edit_discard() }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: m.edit_title() })).toBeNull())
     expect(commandsIn(calls)).toEqual([])
 
@@ -244,8 +255,125 @@ describe('the photo editor', () => {
     expect(pixels(again)).toBe(m.info_pixels({ width: 2000, height: 3000 }))
     await user.click(within(again).getByRole('button', { name: m.edit_reset() }))
     await save(user, again)
-    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'setPhotoEdit', assetId: 'a', edit: UNEDITED }]))
+    await waitFor(() =>
+      expect(commandsIn(calls)).toEqual([
+        { type: 'setPhotoEdit', assetId: 'a', edit: UNEDITED, steps: [{ edit: UNEDITED }] },
+      ]),
+    )
     expect(await screen.findByText(m.edit_reset_done())).toBeTruthy()
+  })
+
+  it('changes light and colour with sliders and numbers, step by step', async () => {
+    const calls = api()
+    const { user } = renderApp('/photos/a')
+    const editor = await openEditor(user)
+    const { findByRole, getByRole } = within(editor)
+    await user.click(getByRole('tab', { name: m.edit_light() }))
+    // Several presses in a row are one step.
+    ;(await findByRole('slider', { name: m.edit_contrast() })).focus()
+    await user.keyboard('{ArrowRight}{ArrowRight}{Shift>}{ArrowRight}{/Shift}')
+    const exposure = getByRole('textbox', { name: m.edit_exposure() })
+    await user.clear(exposure)
+    await user.type(exposure, '0.35{Enter}')
+    expect(getByRole('slider', { name: m.edit_exposure() }).getAttribute('aria-valuenow')).toBe('0.35')
+
+    await user.click(getByRole('tab', { name: m.edit_colour() }))
+    await user.click(await findByRole('button', { name: m.edit_ranges() }))
+    await user.click(await findByRole('button', { name: m.edit_range_blue() }))
+    getByRole('slider', { name: m.edit_luminance() }).focus()
+    await user.keyboard('{Shift>}{ArrowLeft}{/Shift}')
+    await user.click(getByRole('tab', { name: m.edit_light() }))
+    // Back to neutral, which is not saved.
+    ;(await findByRole('slider', { name: m.edit_contrast() })).focus()
+    await user.keyboard('{Delete}')
+    await save(user, editor)
+
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
+    const [command] = commandsIn(calls)
+    if (command?.type !== 'setPhotoEdit') throw new Error('not an edit')
+    const blue = { ranges: { blue: { luminance: -10 } } }
+    expect(command.steps?.map(({ edit }) => edit.adjustments)).toEqual([
+      { contrast: 12 },
+      { contrast: 12, exposure: 0.35 },
+      { contrast: 12, exposure: 0.35, ...blue },
+      { exposure: 0.35, ...blue },
+    ])
+    expect(command.edit).toEqual({ ...UNEDITED, adjustments: { exposure: 0.35, ...blue } })
+  })
+
+  it('goes back and forth between the steps', async () => {
+    const calls = api()
+    const { user } = renderApp('/photos/a')
+    const editor = await openEditor(user)
+    const undo = within(editor).getByRole('button', { name: m.edit_undo() })
+    const redo = within(editor).getByRole('button', { name: m.edit_redo() })
+    expect([undo.getAttribute('aria-disabled'), redo.getAttribute('aria-disabled')]).toEqual(['true', 'true'])
+
+    await user.keyboard('rrr{Control>}zz{/Control}')
+    expect(pixels(editor)).toBe(m.info_pixels({ width: 2000, height: 3000 }))
+    await user.click(redo)
+    expect(pixels(editor)).toBe(m.info_pixels({ width: 3000, height: 2000 }))
+    await user.click(undo)
+    await user.keyboard('m')
+    expect(redo.getAttribute('aria-disabled')).toBe('true')
+    await save(user, editor)
+
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
+    const [command] = commandsIn(calls)
+    if (command?.type !== 'setPhotoEdit') throw new Error('not an edit')
+    const turns = command.steps?.map(({ edit }) => [edit.quarterTurns, edit.mirrored])
+    // What was undone stays among the steps, and so does the way back.
+    expect(turns).toEqual([
+      [1, false],
+      [2, false],
+      [3, false],
+      [1, false],
+      [3, true],
+    ])
+  })
+
+  it('bends the tone curve by keyboard', async () => {
+    const calls = api()
+    const { user } = renderApp('/photos/a')
+    const editor = await openEditor(user)
+    const { findByRole, getByRole } = within(editor)
+    await user.click(getByRole('tab', { name: m.edit_light() }))
+    await user.click(await findByRole('button', { name: m.edit_curve() }))
+    await user.click(await findByRole('button', { name: m.edit_curve_red() }))
+    await user.click(getByRole('button', { name: m.edit_curve_add() }))
+    act(() => getByRole('slider', { name: m.edit_curve_point({ number: 2 }) }).focus())
+    await user.keyboard('{Shift>}{ArrowUp}{/Shift}{ArrowLeft}')
+    act(() => getByRole('slider', { name: m.edit_curve_point({ number: 1 }) }).focus())
+    // The first point is one of the ends and stays, but may rise.
+    await user.keyboard('{Delete}{ArrowUp}')
+    await save(user, editor)
+
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
+    expect(commandsIn(calls)[0]).toMatchObject({
+      edit: {
+        adjustments: {
+          curves: {
+            red: [
+              { x: 0, y: 1 },
+              { x: 127, y: 138 },
+              { x: 255, y: 255 },
+            ],
+          },
+        },
+      },
+    })
+  })
+
+  it('says when the look of a photo cannot be drawn', async () => {
+    const look = { name: 'Bought', lut: '0'.repeat(64), strength: 100 }
+    api(edited({ settings: { ...UNEDITED, adjustments: { look } } }))
+    const { user } = renderApp('/photos/a')
+    await viewer()
+    await user.keyboard('e')
+    const editor = await findEditor()
+    fireEvent.load(editor.querySelector('img') ?? editor)
+
+    expect(await within(editor).findByText(m.edit_look_missing())).toBeTruthy()
   })
 
   it('stays open with the changes when saving fails', async () => {

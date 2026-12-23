@@ -1,0 +1,41 @@
+import type { Amount, CurveName } from '@/lib/adjustments'
+import type { RangeName, ToneName } from '@/lib/color/color'
+import { m } from '@/paraglide/messages'
+
+export const AMOUNT_NAMES: Record<Amount, () => string> = {
+  exposure: m.edit_exposure,
+  contrast: m.edit_contrast,
+  highlights: m.edit_highlights,
+  shadows: m.edit_shadows,
+  whites: m.edit_whites,
+  blacks: m.edit_blacks,
+  temperature: m.edit_temperature,
+  tint: m.edit_tint,
+  vibrance: m.edit_vibrance,
+  saturation: m.edit_saturation,
+}
+
+export const CURVE_NAMES: Record<CurveName, () => string> = {
+  master: m.edit_curve_master,
+  red: m.edit_curve_red,
+  green: m.edit_curve_green,
+  blue: m.edit_curve_blue,
+}
+
+export const RANGE_NAMES: Record<RangeName, () => string> = {
+  red: m.edit_range_red,
+  orange: m.edit_range_orange,
+  yellow: m.edit_range_yellow,
+  green: m.edit_range_green,
+  aqua: m.edit_range_aqua,
+  blue: m.edit_range_blue,
+  purple: m.edit_range_purple,
+  magenta: m.edit_range_magenta,
+}
+
+export const TONE_NAMES: Record<ToneName, () => string> = {
+  shadows: m.edit_tone_shadows,
+  midtones: m.edit_tone_midtones,
+  highlights: m.edit_tone_highlights,
+  global: m.edit_tone_global,
+}

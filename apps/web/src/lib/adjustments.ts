@@ -23,7 +23,8 @@ export const STRAIGHT: readonly CurvePoint[] = [
   { x: CURVE_END, y: CURVE_END },
 ]
 
-const isStraight = (points: readonly CurvePoint[]) => points.every(({ x, y }) => x === y)
+/** More points on the straight line do nothing either, but somebody put them there to drag them next. */
+const isStraight = (points: readonly CurvePoint[]) => points.length === 2 && points.every(({ x, y }) => x === y)
 
 /** An object without its fields that are missing, or nothing when none is left. */
 function withoutGaps<T extends object>(fields: T): T | undefined {
@@ -125,5 +126,22 @@ export function styled(settings: Adjustments, strength: number, current: Adjustm
   return tidy({ ...style, exposure, temperature, tint })
 }
 
-/** The settings with another built-in or imported look, or none. */
+/** The settings with another look, or none. */
 export const withLook = (settings: Adjustments, look: Look | undefined): Adjustments => tidy({ ...settings, look })
+
+export const withAmount = (settings: Adjustments, name: Amount, value: number): Adjustments =>
+  tidy({ ...settings, [name]: value })
+
+export const withCurve = (settings: Adjustments, name: CurveName, points: CurvePoint[]): Adjustments =>
+  tidy({ ...settings, curves: { ...settings.curves, [name]: points } })
+
+export const withRange = (settings: Adjustments, name: RangeName, change: ColorRange): Adjustments =>
+  tidy({ ...settings, ranges: { ...settings.ranges, [name]: { ...settings.ranges?.[name], ...change } } })
+
+export const withTone = (settings: Adjustments, name: ToneName, change: Tone): Adjustments =>
+  tidy({ ...settings, grading: { ...settings.grading, [name]: { ...settings.grading?.[name], ...change } } })
+
+export const withGrading = (
+  settings: Adjustments,
+  change: Pick<NonNullable<Adjustments['grading']>, 'balance' | 'blending'>,
+): Adjustments => tidy({ ...settings, grading: { ...settings.grading, ...change } })

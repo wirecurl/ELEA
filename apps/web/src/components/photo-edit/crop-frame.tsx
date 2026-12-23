@@ -85,11 +85,14 @@ export function CropFrame({
   size,
   scale,
   onChange,
+  onSettle,
 }: {
   draft: Draft
   size: Size
   scale: number
   onChange: (draft: Draft) => void
+  /** Follows the last change of a drag, and every other change. */
+  onSettle: () => void
 }) {
   const drag = useRef<{ pointer: number; x: number; y: number; draft: Draft }>(undefined)
   const frame = turnedSize(size, draft.quarterTurns)
@@ -112,6 +115,7 @@ export function CropFrame({
     },
     onLostPointerCapture: () => {
       drag.current = undefined
+      onSettle()
     },
   })
   const keys = (grip?: Grip) => (event: KeyboardEvent) => {
@@ -121,6 +125,7 @@ export function CropFrame({
     event.stopPropagation()
     const step = event.shiftKey ? LONG_STEP : STEP
     change(draft, grip, arrow[0] * step * frame.width, arrow[1] * step * frame.height)
+    onSettle()
   }
 
   const [left, top] = [crop.left / frame.width, crop.top / frame.height]

@@ -36,6 +36,9 @@
   --color-glass: var(--glass);
   --color-glass-border: var(--glass-border);
   --color-viewer: var(--viewer);
+  --color-channel-red: var(--channel-red);
+  --color-channel-green: var(--channel-green);
+  --color-channel-blue: var(--channel-blue);
   --color-viewer-veil: var(--viewer-veil);
   --color-viewer-vignette: var(--viewer-vignette);
   --color-card: var(--card);
@@ -101,6 +104,10 @@
   --glass-border: oklch(0 0 0 / 8%);
   /* The viewer's ground: a glow of the photo's colours, washed light here and deep in dark. */
   --viewer: oklch(0.95 0 0);
+  /* The channels of a photo in its histogram and tone curves. */
+  --channel-red: oklch(0.63 0.21 27);
+  --channel-green: oklch(0.62 0.17 145);
+  --channel-blue: oklch(0.58 0.18 257);
   --viewer-glow: blur(56px) saturate(1.5) brightness(1.15);
   --viewer-glow-opacity: 0.75;
   --viewer-veil: oklch(0.99 0 0 / 30%);
@@ -142,6 +149,9 @@
   --glass: oklch(0.24 0 0 / 62%);
   --glass-border: oklch(1 0 0 / 10%);
   --viewer: oklch(0.08 0 0);
+  --channel-red: oklch(0.68 0.19 25);
+  --channel-green: oklch(0.74 0.17 146);
+  --channel-blue: oklch(0.68 0.15 255);
   --viewer-glow: blur(56px) saturate(1.6) brightness(0.6);
   --viewer-glow-opacity: 1;
   --viewer-veil: oklch(0.08 0 0 / 10%);

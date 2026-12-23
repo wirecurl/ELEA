@@ -7,7 +7,6 @@ describe('settings', () => {
   it('leave out what is neutral', () => {
     const straight = [
       { x: 0, y: 0 },
-      { x: 100, y: 100 },
       { x: 255, y: 255 },
     ]
     const neutral = {
@@ -20,6 +19,8 @@ describe('settings', () => {
     expect(tidy(neutral)).toEqual({})
     expect(isNeutral(neutral)).toBe(true)
     expect(isNeutral(undefined)).toBe(true)
+    const dragged = { curves: { red: [straight[0], { x: 100, y: 100 }, straight[1]] } }
+    expect(tidy(dragged)).toEqual(dragged)
     expect(tidy({ ...neutral, grading: { shadows: { hue: 40 }, blending: 0 } })).toEqual({
       grading: { shadows: { hue: 40 }, blending: 0 },
     })

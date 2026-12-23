@@ -1,11 +1,24 @@
+import { develop } from '@/lib/color/develop'
+import { sample } from '@/lib/color/lut'
+import type { LutAnswer, LutRequest } from '@/lib/color/luts'
 import { thumbhashBlobUrl } from '@/lib/thumbhash'
 
-/** Stands in for the thumbhash worker, answering on the next task as a worker would. */
+type Request = { id: number; hashes: string[] } | LutRequest
+
+/** Stands in for the workers, answering on the next task as they would. */
 export class InlineWorker extends EventTarget {
-  postMessage({ id, hashes }: { id: number; hashes: string[] }) {
+  postMessage(request: Request) {
     setTimeout(() => {
-      const urls = hashes.map(thumbhashBlobUrl)
-      this.dispatchEvent(new MessageEvent('message', { data: { id, urls } }))
+      const data = 'hashes' in request ? thumbhashes(request) : lut(request)
+      this.dispatchEvent(new MessageEvent('message', { data }))
     })
   }
+}
+
+const thumbhashes = ({ id, hashes }: { id: number; hashes: string[] }) => ({ id, urls: hashes.map(thumbhashBlobUrl) })
+
+/** Imported looks have no table here. */
+function lut({ id, adjustments }: LutRequest): LutAnswer {
+  const pixel = develop(adjustments)
+  return { id, lut: pixel && sample(pixel, 2) }
 }

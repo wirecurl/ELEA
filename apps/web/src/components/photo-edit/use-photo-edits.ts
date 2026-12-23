@@ -1,5 +1,5 @@
 import { useUndoable } from '@/components/corrections/use-correction'
-import type { PhotoEdit } from '@/lib/api/schema.gen'
+import type { EditStep, PhotoEdit } from '@/lib/api/schema.gen'
 import { formatCount } from '@/lib/format'
 import { sameEdit, UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
@@ -9,10 +9,11 @@ export function usePhotoEdits() {
   const { pending, correct } = useUndoable((commandId) => ({ type: 'undoPhotoEdit', commandId }))
   return {
     pending,
-    set: (assetId: string, edit: PhotoEdit) =>
+    /** Saves an edit with the steps that led to it. */
+    set: (assetId: string, edit: PhotoEdit, steps: EditStep[]) =>
       correct(
         [assetId],
-        () => ({ type: 'setPhotoEdit', assetId, edit }),
+        () => ({ type: 'setPhotoEdit', assetId, edit, steps }),
         sameEdit(edit, UNEDITED) ? m.edit_reset_done() : m.edit_saved(),
       ),
     /** Turns photos clockwise by quarters. */
