@@ -11,7 +11,7 @@
     "format": "prettier --write .",
     "preview": "vite preview",
     "i18n": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --strategy localStorage preferredLanguage baseLocale",
-    "api-types": "openapi-typescript ../../crates/protocol/openapi.json --output src/lib/api/schema.gen.ts --root-types --root-types-no-schema-prefix",
+    "api-types": "openapi-typescript ../../crates/protocol/openapi.json --output src/lib/api/schema.gen.ts --root-types --root-types-no-schema-prefix --default-non-nullable false",
     "test": "pnpm i18n && vitest run"
   },
   "dependencies": {

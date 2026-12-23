@@ -1,7 +1,9 @@
-import type { AssetResource, CropArea, PhotoEdit } from '@/lib/api/schema.gen'
+import type { Adjustments, AssetResource, CropArea, PhotoEdit } from '@/lib/api/schema.gen'
+
+import { isNeutral, sameAdjustments, tidy } from './adjustments'
 
 /*
- * The geometry of the photo editor. What the numbers of an edit mean is defined in the protocol crate (`edit.rs`); the
+ * An edit while it is made, and its geometry. What the numbers of an edit mean is defined in the protocol crate (`edit.rs`); the
  * server draws the same picture from them.
  */
 
@@ -44,6 +46,8 @@ export interface Draft {
   ratio: Ratio
   /** Whether the crop is taller than wide, for the ratios with a longer side. */
   upright: boolean
+  /** Light and colour. */
+  adjustments: Adjustments
 }
 
 /** The side or corner of a crop that is dragged: -1 for its left or top, 1 for its right or bottom, 0 for neither. */
@@ -165,6 +169,7 @@ export const settingsOf = (draft: Draft, size: Size): PhotoEdit => ({
   quarterTurns: draft.quarterTurns,
   straighten: draft.straighten,
   crop: toFractions(cropOf(draft, size), turnedSize(size, draft.quarterTurns)),
+  ...(!isNeutral(draft.adjustments) && { adjustments: tidy(draft.adjustments) }),
 })
 
 export function draftOf(edit: PhotoEdit, size: Size): Draft {
@@ -176,6 +181,7 @@ export function draftOf(edit: PhotoEdit, size: Size): Draft {
     area: edit.crop,
     ratio: 'free',
     upright: height > width,
+    adjustments: edit.adjustments ?? {},
   }
 }
 
@@ -192,7 +198,9 @@ export function sameEdit(a: PhotoEdit, b: PhotoEdit): boolean {
   ]
   const others = numbers(b)
   return (
-    a.mirrored === b.mirrored && numbers(a).every((number, index) => Math.abs(number - (others[index] ?? 0)) < NEAR)
+    a.mirrored === b.mirrored &&
+    numbers(a).every((number, index) => Math.abs(number - (others[index] ?? 0)) < NEAR) &&
+    sameAdjustments(a.adjustments, b.adjustments)
   )
 }
 

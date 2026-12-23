@@ -1,0 +1,129 @@
+import type { Adjustments, ColorRange, CurvePoint, Look, Tone } from '@/lib/api/schema.gen'
+import { DEFAULT_BLENDING, RANGES, type RangeName, TONES, type ToneName } from '@/lib/color/color'
+import { CURVE_END } from '@/lib/color/curve'
+
+/*
+ * Light and colour settings as they are stored: what is neutral is left out. What the numbers mean is defined in the
+ * protocol crate (`adjustments.rs`).
+ */
+
+/** The sliders that are a number of their own, exposure in stops and the others from -100 to 100. */
+export const LIGHT = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'] as const
+export const COLOUR = ['temperature', 'tint', 'vibrance', 'saturation'] as const
+export type Amount = (typeof LIGHT)[number] | (typeof COLOUR)[number]
+export const MAX_EXPOSURE = 5
+export const MAX_AMOUNT = 100
+
+export const CURVES = ['master', 'red', 'green', 'blue'] as const
+export type CurveName = (typeof CURVES)[number]
+export const MAX_CURVE_POINTS = 32
+
+export const STRAIGHT: readonly CurvePoint[] = [
+  { x: 0, y: 0 },
+  { x: CURVE_END, y: CURVE_END },
+]
+
+const isStraight = (points: readonly CurvePoint[]) => points.every(({ x, y }) => x === y)
+
+/** An object without its fields that are missing, or nothing when none is left. */
+function withoutGaps<T extends object>(fields: T): T | undefined {
+  const entries = Object.entries(fields).filter(([, value]) => value !== undefined)
+  return entries.length > 0 ? (Object.fromEntries(entries) as T) : undefined
+}
+
+const orNothing = (value: number | undefined, neutral = 0) => (value === neutral ? undefined : value)
+
+const tidyRange = ({ hue, saturation, luminance }: ColorRange) =>
+  withoutGaps({ hue: orNothing(hue), saturation: orNothing(saturation), luminance: orNothing(luminance) })
+
+/** The hue of a tone without a colour is kept: the slider beside it still stands there. */
+const tidyTone = ({ hue, saturation, luminance }: Tone) => tidyRange({ hue, saturation, luminance })
+
+/** The settings without anything that is neutral, their fields always in the same order. */
+export function tidy(settings: Adjustments): Adjustments {
+  const { curves, ranges, grading, look } = settings
+  const curve = (name: CurveName) => {
+    const points = curves?.[name]
+    return points && points.length > 0 && !isStraight(points) ? points : undefined
+  }
+  const range = (name: RangeName) => ranges?.[name] && tidyRange(ranges[name])
+  const tone = (name: ToneName) => grading?.[name] && tidyTone(grading[name])
+  return (
+    withoutGaps<Adjustments>({
+      ...Object.fromEntries([...LIGHT, ...COLOUR].map((name) => [name, orNothing(settings[name])])),
+      curves: withoutGaps(Object.fromEntries(CURVES.map((name) => [name, curve(name)]))),
+      ranges: withoutGaps(Object.fromEntries(RANGES.map((name) => [name, range(name)]))),
+      grading: withoutGaps({
+        ...Object.fromEntries(TONES.map((name) => [name, tone(name)])),
+        balance: orNothing(grading?.balance),
+        blending: orNothing(grading?.blending, DEFAULT_BLENDING),
+      }),
+      look,
+    }) ?? {}
+  )
+}
+
+export const isNeutral = (settings: Adjustments | undefined): boolean =>
+  settings === undefined || Object.keys(tidy(settings)).length === 0
+
+export const sameAdjustments = (a: Adjustments = {}, b: Adjustments = {}): boolean =>
+  JSON.stringify(tidy(a)) === JSON.stringify(tidy(b))
+
+/** The same at `strength` percent: every amount is that part of itself. */
+export function atStrength(settings: Adjustments, strength: number): Adjustments {
+  if (strength === 0) return {}
+  const part = strength / 100
+  const times = (value: number | undefined) => value && value * part
+  const { curves, ranges, grading, look } = settings
+  const scaledRange = ({ hue, saturation, luminance }: ColorRange): ColorRange => ({
+    hue: times(hue),
+    saturation: times(saturation),
+    luminance: times(luminance),
+  })
+  const scaledTone = (tone: Tone): Tone => ({ ...scaledRange(tone), hue: tone.hue })
+  const scaledCurve = (points: readonly CurvePoint[]) => points.map(({ x, y }) => ({ x, y: x + (y - x) * part }))
+  return tidy({
+    ...Object.fromEntries([...LIGHT, ...COLOUR].map((name) => [name, times(settings[name])])),
+    curves: curves && mapped(CURVES, curves, scaledCurve),
+    ranges: ranges && mapped(RANGES, ranges, scaledRange),
+    grading: grading && {
+      ...mapped(TONES, grading, scaledTone),
+      balance: grading.balance,
+      blending: grading.blending,
+    },
+    look: look && { ...look, strength: look.strength * part },
+  })
+}
+
+/** What `change` makes of the fields that are there. */
+function mapped<Name extends string, T>(
+  names: readonly Name[],
+  fields: Partial<Record<Name, T>>,
+  change: (value: T) => T,
+): Partial<Record<Name, T>> {
+  const result: Partial<Record<Name, T>> = {}
+  for (const name of names) {
+    const value = fields[name]
+    if (value !== undefined) result[name] = change(value)
+  }
+  return result
+}
+
+/** Whether settings are nothing but a look. */
+export const isOnlyLook = ({ look, ...rest }: Adjustments): boolean => look !== undefined && isNeutral(rest)
+
+/**
+ * Settings at `strength` percent as a style for a photo that has `current`. They replace its light and colour, except
+ * that exposure and white balance, which are right for that one photo, stay where the style has none of its own. A
+ * style that is nothing but a look replaces only the look.
+ */
+export function styled(settings: Adjustments, strength: number, current: Adjustments): Adjustments {
+  const style = atStrength(settings, strength)
+  if (isOnlyLook(settings)) return tidy({ ...current, look: style.look })
+  const { exposure = current.exposure } = style
+  const { temperature, tint } = style.temperature || style.tint ? style : current
+  return tidy({ ...style, exposure, temperature, tint })
+}
+
+/** The settings with another built-in or imported look, or none. */
+export const withLook = (settings: Adjustments, look: Look | undefined): Adjustments => tidy({ ...settings, look })

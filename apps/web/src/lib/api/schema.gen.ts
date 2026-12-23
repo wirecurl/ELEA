@@ -1910,63 +1910,63 @@ export interface components {
              * Format: double
              * @default 0
              */
-            blacks: number;
+            blacks?: number;
             /**
              * Format: double
              * @default 0
              */
-            contrast: number;
+            contrast?: number;
             /** @default {} */
-            curves: components["schemas"]["Curves"];
+            curves?: components["schemas"]["Curves"];
             /**
              * Format: double
              * @description In stops, -5 to 5.
              * @default 0
              */
-            exposure: number;
+            exposure?: number;
             /** @default {} */
-            grading: components["schemas"]["Grading"];
+            grading?: components["schemas"]["Grading"];
             /**
              * Format: double
              * @default 0
              */
-            highlights: number;
+            highlights?: number;
             /** @default null */
-            look: components["schemas"]["Look"];
+            look?: components["schemas"]["Look"];
             /** @default {} */
-            ranges: components["schemas"]["ColorRanges"];
+            ranges?: components["schemas"]["ColorRanges"];
             /**
              * Format: double
              * @default 0
              */
-            saturation: number;
+            saturation?: number;
             /**
              * Format: double
              * @default 0
              */
-            shadows: number;
+            shadows?: number;
             /**
              * Format: double
              * @description From blue to yellow.
              * @default 0
              */
-            temperature: number;
+            temperature?: number;
             /**
              * Format: double
              * @description From green to magenta.
              * @default 0
              */
-            tint: number;
+            tint?: number;
             /**
              * Format: double
              * @default 0
              */
-            vibrance: number;
+            vibrance?: number;
             /**
              * Format: double
              * @default 0
              */
-            whites: number;
+            whites?: number;
         };
         /** @description One of the user's albums. Assets in the trash and assets the user no longer sees are left out. */
         Album: {
@@ -2474,36 +2474,36 @@ export interface components {
              * @description Towards the hue before or after it.
              * @default 0
              */
-            hue: number;
+            hue?: number;
             /**
              * Format: double
              * @default 0
              */
-            luminance: number;
+            luminance?: number;
             /**
              * Format: double
              * @default 0
              */
-            saturation: number;
+            saturation?: number;
         };
         /** @description Changes to the colours around eight hues. */
         ColorRanges: {
             /** @default {} */
-            aqua: components["schemas"]["ColorRange"];
+            aqua?: components["schemas"]["ColorRange"];
             /** @default {} */
-            blue: components["schemas"]["ColorRange"];
+            blue?: components["schemas"]["ColorRange"];
             /** @default {} */
-            green: components["schemas"]["ColorRange"];
+            green?: components["schemas"]["ColorRange"];
             /** @default {} */
-            magenta: components["schemas"]["ColorRange"];
+            magenta?: components["schemas"]["ColorRange"];
             /** @default {} */
-            orange: components["schemas"]["ColorRange"];
+            orange?: components["schemas"]["ColorRange"];
             /** @default {} */
-            purple: components["schemas"]["ColorRange"];
+            purple?: components["schemas"]["ColorRange"];
             /** @default {} */
-            red: components["schemas"]["ColorRange"];
+            red?: components["schemas"]["ColorRange"];
             /** @default {} */
-            yellow: components["schemas"]["ColorRange"];
+            yellow?: components["schemas"]["ColorRange"];
         };
         /**
          * @description What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all
@@ -2703,13 +2703,13 @@ export interface components {
         /** @description Tone curves: one for all three channels, and one for each that follows it. One without points changes nothing. */
         Curves: {
             /** @default [] */
-            blue: components["schemas"]["CurvePoint"][];
+            blue?: components["schemas"]["CurvePoint"][];
             /** @default [] */
-            green: components["schemas"]["CurvePoint"][];
+            green?: components["schemas"]["CurvePoint"][];
             /** @default [] */
-            master: components["schemas"]["CurvePoint"][];
+            master?: components["schemas"]["CurvePoint"][];
             /** @default [] */
-            red: components["schemas"]["CurvePoint"][];
+            red?: components["schemas"]["CurvePoint"][];
         };
         /** @description The files the user deleted for good, which their devices do not back up again. */
         DeletedFiles: {
@@ -3202,21 +3202,21 @@ export interface components {
              * @description Above 0 more tones count as light, below 0 more as dark.
              * @default 0
              */
-            balance: number;
+            balance?: number;
             /**
              * Format: double
              * @description How far the tones run into each other, 0 to 100; 50 when it is left out.
              * @default 50
              */
-            blending: number;
+            blending?: number;
             /** @default {} */
-            global: components["schemas"]["Tone"];
+            global?: components["schemas"]["Tone"];
             /** @default {} */
-            highlights: components["schemas"]["Tone"];
+            highlights?: components["schemas"]["Tone"];
             /** @default {} */
-            midtones: components["schemas"]["Tone"];
+            midtones?: components["schemas"]["Tone"];
             /** @default {} */
-            shadows: components["schemas"]["Tone"];
+            shadows?: components["schemas"]["Tone"];
         };
         /** @description The answer of the health check. */
         Health: {
@@ -4696,18 +4696,18 @@ export interface components {
              * @description On the colour wheel, 0 to 360 degrees: 0 is red, 120 green, 240 blue.
              * @default 0
              */
-            hue: number;
+            hue?: number;
             /**
              * Format: double
              * @default 0
              */
-            luminance: number;
+            luminance?: number;
             /**
              * Format: double
              * @description 0 to 100.
              * @default 0
              */
-            saturation: number;
+            saturation?: number;
         };
         /**
          * @description Other members put assets the user contributed to the shared library in the trash.

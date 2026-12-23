@@ -72,15 +72,14 @@ pub fn adjust(conn: &Connection, by: &Author, wanted: &PhotosAdjustment) -> Resu
     let PhotosAdjustment { asset_ids, adjustments, strength, mode, name } = wanted;
     check_photos(conn, asset_ids)?;
     check_look(conn, by.user, adjustments)?;
-    let adjustments = adjustments.clone().at_strength(*strength);
     let action = match mode {
         AdjustmentMode::Replace => EditAction::Copied,
         AdjustmentMode::Style => EditAction::Styled,
     };
     Ok(change_each(conn, by, asset_ids, Change { action, name: name.as_deref(), steps: &[] }, |edit| {
         let adjustments = match mode {
-            AdjustmentMode::Replace => adjustments.clone(),
-            AdjustmentMode::Style => adjustments.clone().styled(&edit.adjustments),
+            AdjustmentMode::Replace => adjustments.clone().at_strength(*strength),
+            AdjustmentMode::Style => adjustments.clone().styled(*strength, &edit.adjustments),
         };
         Some(PhotoEdit { adjustments, ..edit })
     })?)

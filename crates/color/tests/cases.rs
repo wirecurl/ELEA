@@ -104,21 +104,23 @@ fn settings() -> Vec<(String, Value, Option<String>)> {
 fn cases() -> Vec<Case> {
     let spaces = [("srgb", Space::Srgb), ("displayP3", Space::DisplayP3)];
     let mut cases = Vec::new();
-    for (index, (name, value, cube)) in settings().into_iter().enumerate() {
+    for (name, value, cube) in settings() {
         let adjustments: Adjustments = serde_json::from_value(value.clone()).expect("adjustments");
         assert!(adjustments.is_valid(), "{name}");
         let imported = cube.as_ref().map(|text| Arc::new(Cube::parse(text.as_bytes()).expect("a table").0));
         let develop = Develop::new(&adjustments, imported).expect("a known look");
-        let (space_name, space) = spaces[index % 2];
-        let (function, lut) = (develop.in_space(space), Lut::new(&develop, space, 2));
-        cases.push(Case {
-            name,
-            space: space_name.to_owned(),
-            adjustments: value,
-            cube,
-            colors: COLORS.iter().map(|color| [*color, function(*color).map(rounded)]).collect(),
-            shape: [0.0, 0.03, 0.3, 0.77, 1.0].iter().map(|channel| [*channel, rounded(lut.shape(*channel))]).collect(),
-        });
+        for (space_name, space) in spaces {
+            let (function, lut) = (develop.in_space(space), Lut::new(&develop, space, 2));
+            let shape = |channel: &f64| [*channel, rounded(lut.shape(*channel))];
+            cases.push(Case {
+                name: name.clone(),
+                space: space_name.to_owned(),
+                adjustments: value.clone(),
+                cube: cube.clone(),
+                colors: COLORS.iter().map(|color| [*color, function(*color).map(rounded)]).collect(),
+                shape: [0.0, 0.03, 0.3, 0.77, 1.0].iter().map(shape).collect(),
+            });
+        }
     }
     cases
 }

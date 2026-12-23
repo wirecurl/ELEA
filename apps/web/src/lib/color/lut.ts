@@ -1,0 +1,107 @@
+import type { Develop } from './develop'
+
+/** The steps the table's sides are measured in. */
+export const SHAPER = 256
+
+/** The steps per side a photo is drawn with, as on the server, and those while a slider moves and for small pictures. */
+export const LUT_SIZE = 65
+export const FAST_LUT_SIZE = 33
+export const SMALL_LUT_SIZE = 17
+
+/**
+ * What the settings make of the encoded colours of sRGB, sampled in a cube.
+ *
+ * Its steps are not equal: along each side they lie closer where the settings change grey the most. The shaper leads from
+ * a channel to its place along a side.
+ */
+export interface Lut {
+  size: number
+  /** `SHAPER + 1` places, 0 to 1. */
+  shaper: Float32Array<ArrayBuffer>
+  /** Red, green and blue of each step in turn; red runs fastest. */
+  values: Float32Array<ArrayBuffer>
+}
+
+export function sample(develop: Develop, size: number): Lut {
+  const shaper = shaperOf(develop)
+  const steps = Array.from({ length: size }, (_, step) => channelAt(shaper, step / (size - 1)))
+  const values = new Float32Array(3 * size ** 3)
+  let index = 0
+  for (const blue of steps) {
+    for (const green of steps) {
+      for (const red of steps) {
+        const color = develop([red, green, blue])
+        values[index] = color[0]
+        values[index + 1] = color[1]
+        values[index + 2] = color[2]
+        index += 3
+      }
+    }
+  }
+  return { size, shaper: Float32Array.from(shaper), values }
+}
+
+/** Half of a side goes by the channel itself, the other half by how much grey changes along it. */
+function shaperOf(develop: Develop): number[] {
+  const changes = [0]
+  let before = develop([0, 0, 0])
+  let change = 0
+  for (let step = 1; step <= SHAPER; step += 1) {
+    const grey = step / SHAPER
+    const after = develop([grey, grey, grey])
+    change += Math.abs(after[0] - before[0]) + Math.abs(after[1] - before[1]) + Math.abs(after[2] - before[2])
+    changes.push(change)
+    before = after
+  }
+  return changes.map((soFar, step) => (change > 0 ? (step / SHAPER + soFar / change) / 2 : step / SHAPER))
+}
+
+/** The channel that the shaper leads to `place`. */
+function channelAt(shaper: readonly number[], place: number): number {
+  const above = shaper.findIndex((value) => value > place)
+  const index = (above === -1 ? SHAPER : Math.max(above, 1)) - 1
+  const [low, high] = [shaper[index], shaper[index + 1]]
+  return Math.min(Math.max((index + (place - low) / (high - low)) / SHAPER, 0), 1)
+}
+
+/** Where a channel, 0 to 1, lies along a side, 0 to 1. */
+export function shape({ shaper }: Lut, channel: number): number {
+  const place = Math.min(Math.max(channel, 0), 1) * SHAPER
+  const index = Math.min(Math.floor(place), SHAPER - 1)
+  return shaper[index] + (shaper[index + 1] - shaper[index]) * (place - index)
+}
+
+/** Changes pixels of 8 bits per channel, red, green, blue and alpha in turn, as the server does. */
+export function drawThrough(lut: Lut, pixels: Uint8ClampedArray): void {
+  const { size, values } = lut
+  const places = Float32Array.from({ length: 256 }, (_, level) => shape(lut, level / 255) * (size - 1))
+  const [onGreen, onBlue] = [3 * size, 3 * size * size]
+  for (let index = 0; index < pixels.length; index += 4) {
+    const [r, g, b] = [places[pixels[index]], places[pixels[index + 1]], places[pixels[index + 2]]]
+    const [cellRed, cellGreen, cellBlue] = [
+      Math.min(r | 0, size - 2),
+      Math.min(g | 0, size - 2),
+      Math.min(b | 0, size - 2),
+    ]
+    const [red, green, blue] = [r - cellRed, g - cellGreen, b - cellBlue]
+    const start = 3 * cellRed + onGreen * cellGreen + onBlue * cellBlue
+    // The two corners between the first and the last one, and the parts in falling order.
+    let [one, two, most, middle, least] = [0, 0, 0, 0, 0]
+    if (red >= green) {
+      if (green >= blue) [one, two, most, middle, least] = [3, 3 + onGreen, red, green, blue]
+      else if (red >= blue) [one, two, most, middle, least] = [3, 3 + onBlue, red, blue, green]
+      else [one, two, most, middle, least] = [onBlue, 3 + onBlue, blue, red, green]
+    } else if (red >= blue) [one, two, most, middle, least] = [onGreen, 3 + onGreen, green, red, blue]
+    else if (green >= blue) [one, two, most, middle, least] = [onGreen, onGreen + onBlue, green, blue, red]
+    else [one, two, most, middle, least] = [onBlue, onGreen + onBlue, blue, green, red]
+    for (let channel = 0; channel < 3; channel += 1) {
+      const at = start + channel
+      pixels[index + channel] =
+        255 *
+        (values[at] * (1 - most) +
+          values[at + one] * (most - middle) +
+          values[at + two] * (middle - least) +
+          values[at + 3 + onGreen + onBlue] * least)
+    }
+  }
+}

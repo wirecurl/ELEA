@@ -1,0 +1,136 @@
+import type { Adjustments } from '@/lib/api/schema.gen'
+
+import { color } from './color'
+import { type Cube, through } from './cube'
+import { light, spline } from './curve'
+import { BUILT_IN_LOOKS } from './looks'
+import {
+  apply,
+  decode,
+  drawnIn,
+  encode,
+  inverse,
+  luminance,
+  type Matrix,
+  notNegative,
+  product,
+  reach,
+  type Rgb,
+  SRGB_TO_WORKING,
+  WORKING_TO_CONES,
+} from './space'
+
+/** The change of temperature at the end of its slider, in reciprocal megakelvins. */
+const TEMPERATURE = 130
+/** What tint takes from green at the end of its slider, as a natural logarithm. */
+const TINT = 0.25
+/** The second radiation constant, in micrometres and megakelvins. */
+const RADIATION = 0.014388
+/** Where the cones of the Bradford transform see the most, in micrometres. */
+const CONES: Rgb = [0.57, 0.54, 0.445]
+/** A colour further out of sRGB than this is drawn through an imported look as if it were this close. */
+const LEAST_REACH = 0.5
+
+const WORKING_TO_SRGB = inverse(SRGB_TO_WORKING)
+
+export type Develop = (color: Rgb) => Rgb
+
+/**
+ * The settings as a function from encoded colours of sRGB to encoded colours of it. `imported` is the table of their look
+ * when that is an imported one. `undefined` when the look is unknown or its table missing.
+ */
+export function develop(adjustments: Adjustments, imported?: Cube): Develop | undefined {
+  const settings = stage(adjustments)
+  let looked: Develop | undefined
+  if (adjustments.look) {
+    const builtIn = adjustments.look.lut === undefined ? BUILT_IN_LOOKS.get(adjustments.look.name) : undefined
+    if (builtIn) looked = stage(builtIn)
+    else if (adjustments.look.lut !== undefined && imported) looked = (working) => throughTable(imported, working)
+    else return undefined
+  }
+  const strength = (adjustments.look?.strength ?? 0) / 100
+  const mix = (before: number, after: number) => {
+    const start = encode(before)
+    return decode(start + (encode(after) - start) * strength)
+  }
+  return ([red, green, blue]) => {
+    let working = settings(apply(SRGB_TO_WORKING, [decode(red), decode(green), decode(blue)]))
+    if (looked) {
+      const [r, g, b] = looked(working)
+      working = [mix(working[0], r), mix(working[1], g), mix(working[2], b)]
+    }
+    const result = apply(WORKING_TO_SRGB, working)
+    const [r, g, b] = drawnIn(result, ...reach(result))
+    return [encode(r), encode(g), encode(b)]
+  }
+}
+
+/** Settings without their look, in linear light of the working space. */
+function stage(adjustments: Adjustments): Develop {
+  const gain = gainOf(adjustments)
+  const bend = light(adjustments, gain ? Math.max(...apply(gain, [1, 1, 1])) : 1)
+  const { red, green, blue } = adjustments.curves ?? {}
+  const channels = [spline(red), spline(green), spline(blue)] as const
+  const hasChannels = channels.some(Boolean)
+  const colors = color(adjustments)
+  const along = (channel: 0 | 1 | 2, value: number) => {
+    const curve = channels[channel]
+    return curve ? decode(curve(encode(value))) : value
+  }
+  return (given) => {
+    let working = notNegative(given)
+    if (gain) working = notNegative(apply(gain, working))
+    if (bend) working = keepingHue(working, bend)
+    if (hasChannels) working = [along(0, working[0]), along(1, working[1]), along(2, working[2])]
+    return colors ? notNegative(colors(working)) : working
+  }
+}
+
+/** What exposure and white balance multiply light by, or `undefined` when they are neutral. */
+function gainOf({ exposure = 0, temperature = 0, tint = 0 }: Adjustments): Matrix | undefined {
+  if (exposure === 0 && temperature === 0 && tint === 0) return undefined
+  const warmth = (temperature / 100) * TEMPERATURE * RADIATION
+  const green = (tint / 100) * TINT
+  const scaled = (row: 0 | 1 | 2, change: number): Rgb => {
+    const [a, b, c] = WORKING_TO_CONES[row]
+    const cone = Math.exp(change)
+    return [a * cone, b * cone, c * cone]
+  }
+  const balance = product(inverse(WORKING_TO_CONES), [
+    scaled(0, -warmth / CONES[0]),
+    scaled(1, -warmth / CONES[1] - green),
+    scaled(2, -warmth / CONES[2]),
+  ])
+  // White stays as bright as it was.
+  const factor = 2 ** exposure / luminance(apply(balance, [1, 1, 1]))
+  const row = ([a, b, c]: Rgb): Rgb => [a * factor, b * factor, c * factor]
+  return [row(balance[0]), row(balance[1]), row(balance[2])]
+}
+
+/** Bends the largest and the smallest channel, and keeps the middle one at its place between them. */
+function keepingHue([red, green, blue]: Rgb, bend: (value: number) => number): Rgb {
+  const [high, low] = [Math.max(red, green, blue), Math.min(red, green, blue)]
+  const bentHigh = bend(high)
+  if (high <= low) return [bentHigh, bentHigh, bentHigh]
+  const bentLow = bend(low)
+  const scale = (bentHigh - bentLow) / (high - low)
+  return [bentLow + (red - low) * scale, bentLow + (green - low) * scale, bentLow + (blue - low) * scale]
+}
+
+/**
+ * The table holds sRGB only. A colour outside goes through it from as close as it gets on the way to its grey, and the
+ * same way back out.
+ */
+function throughTable(cube: Cube, working: Rgb): Rgb {
+  const outside = apply(WORKING_TO_SRGB, working)
+  const [part, grey] = reach(outside)
+  const [red, green, blue] = drawnIn(outside, part, grey)
+  const [r, g, b] = through(cube, [encode(red), encode(green), encode(blue)])
+  const result = apply(SRGB_TO_WORKING, [decodeShown(r), decodeShown(g), decodeShown(b)])
+  const brightness = luminance(result)
+  const far = Math.max(part, LEAST_REACH)
+  const back = (channel: number) => brightness + (channel - brightness) / far
+  return notNegative([back(result[0]), back(result[1]), back(result[2])])
+}
+
+const decodeShown = (encoded: number) => decode(Math.min(Math.max(encoded, 0), 1))

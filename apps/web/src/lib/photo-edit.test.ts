@@ -307,3 +307,20 @@ describe('the size an edit starts from', () => {
     expect(photoSize({ width: 5000, height: 5000 }, preview)).toBe(preview)
   })
 })
+
+describe('light and colour', () => {
+  const adjustments = { exposure: 0.5, look: { name: 'deep', strength: 80 } }
+
+  it('stay as they are when the photo is turned, mirrored, straightened and cropped', () => {
+    const draft = straightenTo(mirror(turn(start(LANDSCAPE, { adjustments }), 1)), PORTRAIT, 3)
+    expect(settingsOf(moved(draft, LANDSCAPE, 5, 5), LANDSCAPE).adjustments).toEqual(adjustments)
+  })
+
+  it('are part of what makes two edits the same, and left out when they are neutral', () => {
+    const edit = { ...UNEDITED, adjustments }
+    expect([sameEdit(edit, UNEDITED), sameEdit(edit, { ...edit })]).toEqual([false, true])
+    const neutral = settingsOf(start(LANDSCAPE, { adjustments: { contrast: 0 } }), LANDSCAPE)
+    expect('adjustments' in neutral).toBe(false)
+    expect(sameEdit(neutral, UNEDITED)).toBe(true)
+  })
+})
