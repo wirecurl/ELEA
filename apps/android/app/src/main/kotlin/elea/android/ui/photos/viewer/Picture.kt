@@ -7,21 +7,17 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import elea.android.ui.photos.PhoneImages
+import elea.android.ui.photos.WHOLE
 import elea.android.ui.photos.decode
 import elea.android.ui.photos.decodeWithin
+import elea.android.ui.photos.previewOf
 import elea.core.ApiException
 import elea.store.Library
 import elea.store.Rendition
 import kotlinx.coroutines.flow.first
 
-/** A decode without a limit: the server has limited the size already. */
-private const val WHOLE = Int.MAX_VALUE
-
 /** Android draws no bitmap beyond 100 MB. A photo of 24 megapixels still fits whole. */
 private const val MOST_BYTES = 100_000_000
-
-/** Enough for a preview that fills the screen of a phone. */
-private const val PREVIEW_BYTES = 16_000_000
 
 /** An image of an asset, or why there is none yet. */
 internal data class Picture(
@@ -30,10 +26,7 @@ internal data class Picture(
     val isMissing: Boolean = false,
 )
 
-/**
- * The preview of an asset, with the thumbnail in its place as long as only that is there. The phone's own file comes
- * before what only the server has.
- */
+/** The preview of an asset, with the thumbnail in its place as long as only that is there. */
 @Composable
 internal fun rememberPreview(
     library: Library,
@@ -49,9 +42,7 @@ internal fun rememberPreview(
         }
         val preview =
             try {
-                library.image(key, Rendition.PREVIEW, fetch = false)?.let { decode(it, WHOLE) }
-                    ?: PhoneImages(context, library.phone).picture(key, PREVIEW_BYTES)
-                    ?: library.image(key, Rendition.PREVIEW)?.let { decode(it, WHOLE) }
+                previewOf(library, PhoneImages(context, library.phone), key)
             } catch (_: ApiException) {
                 null
             }

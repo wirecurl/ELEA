@@ -21,6 +21,12 @@ internal val decoding = Dispatchers.Default.limitedParallelism(4)
 /** Smaller images are drawn faster, and in greater numbers than the graphics chip likes to have open. */
 internal const val HARDWARE_FROM = 128
 
+/** A decode without a limit: the server has limited the size already. */
+internal const val WHOLE = Int.MAX_VALUE
+
+/** Enough for a preview that fills the screen of a phone. */
+private const val PREVIEW_BYTES = 16_000_000
+
 /** Thumbnails of the library's assets, as bitmaps, up to [most] bytes of them or what suits the phone. */
 internal fun thumbnails(
     context: Context,
@@ -62,6 +68,20 @@ private class ThumbnailSource(
             null
         }
 }
+
+/**
+ * The preview of an asset, for which the [phone]'s own file comes before what only the server has; null when there is
+ * none. Fails with an [ApiException] when the server had to be asked and did not answer.
+ */
+internal suspend fun previewOf(
+    library: Library,
+    phone: PhoneImages,
+    key: Long,
+    fetch: Boolean = true,
+): Bitmap? =
+    library.image(key, Rendition.PREVIEW, fetch = false)?.let { decode(it, WHOLE) }
+        ?: phone.picture(key, PREVIEW_BYTES)
+        ?: if (fetch) library.image(key, Rendition.PREVIEW)?.let { decode(it, WHOLE) } else null
 
 /** Reads an image at least [pixels] wide and high, or in full if it is smaller; null if it cannot be read. */
 internal suspend fun decode(
