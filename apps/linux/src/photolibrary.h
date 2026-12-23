@@ -110,6 +110,7 @@ public:
         InvalidCredentials,
         TooManyAttempts,
         Tls,
+        AnotherServer,
         AssetTrashed,
         NotStacked,
         NotContributor,

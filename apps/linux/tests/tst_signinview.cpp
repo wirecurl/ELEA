@@ -201,6 +201,18 @@ private slots:
         QVERIFY(m_opened.isEmpty());
     }
 
+    void saysThatAnotherServerIsAtTheAddress()
+    {
+        // Answers a sign-in with a password in a way no server of ours does.
+        StartServer server;
+        QVERIFY(server.listen());
+        m_library->signInElea(server.url(), u"ada"_s, u"a long enough password"_s);
+        QTRY_VERIFY(!m_library->signingIn());
+        QCOMPARE(m_view->property("problem").toString(),
+                 PhotoLibrary::describe(PhotoLibrary::Problem::AnotherServer));
+        QVERIFY(!m_library->signedIn());
+    }
+
 private:
     // The visible button, or else the hidden one, that says `text`.
     QQuickItem *button(const QString &text) const

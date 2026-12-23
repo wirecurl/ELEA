@@ -70,6 +70,9 @@ pub enum Error {
     Api { status: u16, code: String, message: String },
     #[error("unexpected response from the server: {0}")]
     Malformed(String),
+    /// Found when signing in, such as for an address without its port.
+    #[error("another kind of server is at this address: {0}")]
+    AnotherServer(Box<Error>),
 }
 
 impl Error {
@@ -79,7 +82,7 @@ impl Error {
         match self {
             Self::Network(_) => true,
             Self::Api { status, .. } => *status >= 500 || *status == 429,
-            Self::SignedOut | Self::Malformed(_) => false,
+            Self::SignedOut | Self::Malformed(_) | Self::AnotherServer(_) => false,
         }
     }
 
@@ -133,14 +136,14 @@ impl Client {
             platform: DevicePlatform::Linux,
         };
         let response = http(base)?.post(url(base, "auth/device")).json(&body).send().await.map_err(Error::Network)?;
-        json(check(response).await?).await
+        first_answer(response).await
     }
 
     /// Starts a sign-in through the browser; the answer names the page to open there.
     pub async fn start_app_sign_in(base: &Url, body: &AppSignInStart) -> Result<AppSignInStarted> {
         let response =
             http(base)?.post(url(base, "auth/app-sign-ins")).json(body).send().await.map_err(Error::Network)?;
-        json(check(response).await?).await
+        first_answer(response).await
     }
 
     /// Trades the code the browser brought, and the verifier its challenge came from, for a device token.
@@ -388,6 +391,24 @@ async fn check(response: Response) -> Result<Response> {
     Err(Error::Api { status: status.as_u16(), code, message })
 }
 
+/// The answer to a sign-in, the first request to an address, where any server may be.
+async fn first_answer<T: DeserializeOwned>(response: Response) -> Result<T> {
+    let answer = match check(response).await {
+        Ok(response) => json(response).await,
+        Err(error) => Err(error),
+    };
+    answer.map_err(|error| match &error {
+        Error::Malformed(_) => Error::AnotherServer(Box::new(error)),
+        // Every address a sign-in uses is there on an Elea server, and its errors have a code.
+        Error::Api { status, code, .. }
+            if !error.is_transient() && (matches!(status, 404 | 405) || code.is_empty()) =>
+        {
+            Error::AnotherServer(Box::new(error))
+        }
+        _ => error,
+    })
+}
+
 async fn json<T: DeserializeOwned>(response: Response) -> Result<T> {
     let path = response.url().path().to_owned();
     let bytes = response.bytes().await.map_err(Error::Network)?;
@@ -397,6 +418,7 @@ async fn json<T: DeserializeOwned>(response: Response) -> Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ErrorKind;
 
     #[test]
     fn paths_go_below_the_api_of_the_server_address() {
@@ -404,6 +426,40 @@ mod tests {
         assert_eq!(url(&base, "sync").as_str(), "https://photos.example/elea/api/sync");
         let root = elea_immich::parse_server_address("http://localhost:8470").expect("address");
         assert_eq!(url(&root, "assets/x/video").as_str(), "http://localhost:8470/api/assets/x/video");
+    }
+
+    #[tokio::test]
+    async fn signing_in_tells_another_server_from_a_refusal() {
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::any};
+        let page = || ResponseTemplate::new(200).set_body_string("<html>Router</html>");
+        let coded = |status, code: &str| {
+            ResponseTemplate::new(status).set_body_json(serde_json::json!({ "error": code, "message": "x" }))
+        };
+        for (answer, kind) in [
+            (page(), ErrorKind::AnotherServer),
+            (ResponseTemplate::new(404), ErrorKind::AnotherServer),
+            (ResponseTemplate::new(403).set_body_string("Forbidden"), ErrorKind::AnotherServer),
+            // Immich.
+            (coded(404, "Not Found"), ErrorKind::AnotherServer),
+            (coded(401, code::INVALID_CREDENTIALS), ErrorKind::InvalidCredentials),
+            // The proxy before a server that is being restarted.
+            (ResponseTemplate::new(502).set_body_string("Bad Gateway"), ErrorKind::Offline),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(any()).respond_with(answer).mount(&server).await;
+            let base = elea_immich::parse_server_address(&server.uri()).expect("address");
+            let start = AppSignInStart {
+                redirect_uri: "http://127.0.0.1:1".into(),
+                state: "state".into(),
+                code_challenge: "challenge".into(),
+                device_name: "test".into(),
+                platform: DevicePlatform::Linux,
+            };
+            let password = Client::create_device(&base, "anna", "x", "test").await.expect_err("no sign-in");
+            let browser = Client::start_app_sign_in(&base, &start).await.expect_err("no sign-in");
+            assert_eq!(crate::Error::from(password).kind(), kind);
+            assert_eq!(crate::Error::from(browser).kind(), kind);
+        }
     }
 
     #[test]

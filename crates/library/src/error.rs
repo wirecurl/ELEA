@@ -63,6 +63,8 @@ pub enum ErrorKind {
     TooManyAttempts,
     /// The server's certificate is not trusted, or the connection is no TLS.
     Tls,
+    /// What answers at the address is not an Elea server.
+    AnotherServer,
     /// Someone moved the asset to the trash, which wins over edits.
     AssetTrashed,
     /// The asset is in no stack any more, so none can show as it.
@@ -116,6 +118,7 @@ impl Error {
             Self::Server(elea_immich::Error::InvalidAddress(_)) => ErrorKind::InvalidAddress,
             Self::Server(elea_immich::Error::Unauthorized | elea_immich::Error::Forbidden) => ErrorKind::Unauthorized,
             Self::Elea(Elea::SignedOut) => ErrorKind::SignedOut,
+            Self::Elea(Elea::AnotherServer(_)) => ErrorKind::AnotherServer,
             Self::Server(elea_immich::Error::UnsupportedVersion { .. }) => ErrorKind::UnsupportedServer,
             Self::Server(elea_immich::Error::ReadOnly) => ErrorKind::ReadOnly,
             Self::Elea(error) => match error.code() {

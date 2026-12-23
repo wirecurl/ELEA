@@ -1272,6 +1272,10 @@
         <translation>Dem Zertifikat des Servers wird nicht vertraut, oder der Server verwendet unter dieser Adresse kein HTTPS.</translation>
     </message>
     <message>
+        <source>There is no %1 server at this address. Check it, and the port if it has one.</source>
+        <translation>Unter dieser Adresse gibt es keinen %1-Server. Prüfe sie und, falls sie einen hat, den Port.</translation>
+    </message>
+    <message>
         <source>Someone moved the photo to the trash in the meantime.</source>
         <translation>Jemand hat das Foto inzwischen in den Papierkorb gelegt.</translation>
     </message>
