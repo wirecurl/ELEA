@@ -211,6 +211,28 @@ impl PhotoEdit {
         }
     }
 
+    /// The part of a photo of `width` x `height` pixels that is at `place` in the edited one: the way back from
+    /// [`Self::place_of`]. It may lie outside the photo, partly or whole.
+    #[must_use]
+    pub fn part_at(&self, place: CropArea, width: u32, height: u32) -> CropArea {
+        let (turned_width, turned_height) = self.turned(width, height);
+        let (turned_width, turned_height) = (f64::from(turned_width.max(1)), f64::from(turned_height.max(1)));
+        let (mut part_width, mut part_height) = (place.width * self.crop.width, place.height * self.crop.height);
+        let centre_x = self.crop.left + place.left * self.crop.width + part_width / 2.0;
+        let centre_y = self.crop.top + place.top * self.crop.height + part_height / 2.0;
+        let (x, y) = self.source_of(centre_x * turned_width, centre_y * turned_height, (turned_width, turned_height));
+        let mut left = x / turned_width - part_width / 2.0;
+        let mut top = y / turned_height - part_height / 2.0;
+        for _ in 0..self.quarter_turns % 4 {
+            (left, top) = (top, 1.0 - left - part_width);
+            (part_width, part_height) = (part_height, part_width);
+        }
+        if self.mirrored {
+            left = 1.0 - left - part_width;
+        }
+        CropArea { left, top, width: part_width, height: part_height }
+    }
+
     /// The point of the turned picture of `width` x `height` pixels that the point `x`, `y` shows once it is
     /// straightened.
     #[must_use]
@@ -351,6 +373,35 @@ mod tests {
         assert_near(placed, CropArea { left: 0.45 + shift, top: 0.45 - shift, width: 0.1, height: 0.1 });
         let (x, y) = edit.source_of(500.0 + 1000.0 * shift, 500.0 - 1000.0 * shift, (1000.0, 1000.0));
         assert!((x - 500.0).abs() < 1e-9 && (y - 250.0).abs() < 1e-9, "the two are the inverse of each other");
+    }
+
+    #[test]
+    fn a_part_of_the_edited_photo_is_found_in_the_photo_and_the_other_way_round() {
+        let parts = [
+            CropArea { left: 0.1, top: 0.2, width: 0.2, height: 0.4 },
+            CropArea { left: 0.9, top: 0.0, width: 0.1, height: 0.05 },
+            CropArea { left: -0.3, top: 0.8, width: 0.5, height: 0.6 },
+            CropArea::WHOLE,
+        ];
+        for mirrored in [false, true] {
+            for quarter_turns in 0..4 {
+                for (straighten, crop) in [
+                    (0.0, CropArea::WHOLE),
+                    (0.0, CropArea { left: 0.5, top: 0.1, width: 0.25, height: 0.7 }),
+                    (-3.0, CropArea { left: 0.1, top: 0.1, width: 0.8, height: 0.8 }),
+                    (45.0, CropArea { left: 0.4, top: 0.4, width: 0.2, height: 0.1 }),
+                ] {
+                    let edit = PhotoEdit { mirrored, quarter_turns, straighten, crop };
+                    for part in parts {
+                        for (width, height) in [(400, 300), (300, 400), (4000, 500)] {
+                            let place = edit.place_of(part, width, height);
+                            assert_near(edit.part_at(place, width, height), part);
+                            assert_near(edit.place_of(edit.part_at(part, width, height), width, height), part);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
