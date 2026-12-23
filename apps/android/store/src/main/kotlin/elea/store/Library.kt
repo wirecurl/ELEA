@@ -4,6 +4,7 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteException
 import elea.core.ApiClient
 import elea.core.ApiException
+import elea.media.BUFFER
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,6 +38,8 @@ import okhttp3.HttpUrl
 import okhttp3.Request
 import okio.BufferedSource
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
@@ -70,6 +73,11 @@ public data class SyncStatus(
     val waiting: Int = 0,
 )
 
+/** The phone cannot keep a file, most likely because it is full. */
+public class NoRoom(
+    cause: IOException,
+) : Exception(cause)
+
 /**
  * What a signed-in user sees of the server, kept on the phone. The interface reads only from here; [follow] keeps it
  * up to date.
@@ -79,6 +87,8 @@ public class Library private constructor(
     private val database: Database,
     private val media: MediaCache,
     private val api: ApiClient,
+    /** Where files lie that are handed to other apps. They are gone when the user is. */
+    public val shared: File,
 ) : AutoCloseable {
     private val mirror = Mirror(database)
     private val changes = Changes(database)
@@ -97,6 +107,9 @@ public class Library private constructor(
     /** Changes that were undone, each told once, to whoever listens then. */
     public val refused: Flow<RefusedChange> = refusals.receiveAsFlow()
 
+    /** What is on this phone, whether the server has it or not. */
+    public val phone: Phone = Phone(database, revision, { revision.update { it + 1 } })
+
     init {
         scope.launch { send() }
     }
@@ -107,9 +120,6 @@ public class Library private constructor(
         scope: Scope = Scope.ALL,
         place: Long? = null,
     ): Flow<Timeline> = following { readTimeline(it, view, scope, place) }
-
-    /** What is on this phone, whether the server has it or not. */
-    public val phone: Phone = Phone(database, revision, { revision.update { it + 1 } })
 
     /** The places of what the library shows of [scope], and again whenever they may have changed. */
     public fun places(scope: Scope): Flow<List<PlaceSummary>> = following { readPlaces(it, scope) }
@@ -207,7 +217,7 @@ public class Library private constructor(
         }
 
     /** What [ask] gets for something the user opened; null when the server says there is no such thing. */
-    private suspend fun <T : Any> unlessMissing(ask: suspend () -> T): T? =
+    private suspend fun <T : Any> unlessMissing(ask: suspend () -> T?): T? =
         try {
             answered(ask)
         } catch (e: ApiException.Refused) {
@@ -221,6 +231,83 @@ public class Library private constructor(
         } catch (e: ApiException.Refused) {
             if (e.code == "unauthenticated") report(e)
             throw e
+        }
+
+    /**
+     * Writes the file that [asset] shows to [target], from the server unless the phone has it already, and tells
+     * [onBytes] how much is there. False when the server does not have it any more. Fails with an [ApiException] when
+     * the server does not give all of it, and with [NoRoom] when the phone cannot keep it; then nothing is left of it.
+     */
+    public suspend fun save(
+        asset: Asset,
+        target: File,
+        onBytes: (Long) -> Unit,
+    ): Boolean =
+        withContext(Dispatchers.IO) {
+            var whole = false
+            try {
+                whole =
+                    saveKept(asset, target, onBytes) || unlessMissing { saveFetched(asset, target, onBytes) } != null
+                whole
+            } finally {
+                if (!whole) target.delete()
+            }
+        }
+
+    private suspend fun saveKept(
+        asset: Asset,
+        target: File,
+        onBytes: (Long) -> Unit,
+    ): Boolean {
+        val kept =
+            try {
+                image(asset.key, Rendition.ORIGINAL, fetch = false)?.inputStream()
+            } catch (_: IOException) {
+                // The cache let go of it just now.
+                null
+            } ?: return false
+        kept.use { copy(it, target, onBytes) }
+        return true
+    }
+
+    private suspend fun saveFetched(
+        asset: Asset,
+        target: File,
+        onBytes: (Long) -> Unit,
+    ): Unit? {
+        val id = idOf(asset.key) ?: return null
+        val address = api.url("api/assets/$id/resources/${asset.shown.id}/original")
+        return api.exchange(Request.Builder().url(address).build()) { response ->
+            copy(response.body.byteStream(), target, onBytes)
+            // What a hotel's sign-in page answers is not the file.
+            if (target.length() != asset.shown.size) throw ApiException.Unexpected(response.code)
+        }
+    }
+
+    private fun copy(
+        from: InputStream,
+        target: File,
+        onBytes: (Long) -> Unit,
+    ) {
+        val buffer = ByteArray(BUFFER)
+        var written = 0L
+        written { target.outputStream() }.use { to ->
+            while (true) {
+                val read = from.read(buffer)
+                if (read < 0) break
+                written { to.write(buffer, 0, read) }
+                written += read
+                onBytes(written)
+            }
+        }
+    }
+
+    /** Tells what goes wrong with the phone's storage from what goes wrong with the connection. */
+    private fun <T> written(write: () -> T): T =
+        try {
+            write()
+        } catch (e: IOException) {
+            throw NoRoom(e)
         }
 
     /** The links to an album, the newest first. The phone keeps none, so all about them needs the server. */
@@ -588,7 +675,8 @@ public class Library private constructor(
             withContext(Dispatchers.IO) {
                 val name = directoryOf(userId)
                 val database = openDatabase(directories(files).resolve(name))
-                Library(userId, database, MediaCache(directories(cache).resolve(name)), api)
+                val media = MediaCache(directories(cache).resolve(name))
+                Library(userId, database, media, api, shares(cache).resolve(name))
             }
 
         private fun openDatabase(directory: File): Database {
@@ -616,14 +704,16 @@ public class Library private constructor(
         ) {
             withContext(Dispatchers.IO) {
                 val kept = userId?.let(::directoryOf)
-                listOf(files, cache)
-                    .flatMap { directories(it).listFiles().orEmpty().asList() }
+                listOf(directories(files), directories(cache), shares(cache))
+                    .flatMap { it.listFiles().orEmpty().asList() }
                     .filter { it.name != kept }
                     .forEach(File::deleteRecursively)
             }
         }
 
         private fun directories(root: File) = root.resolve("libraries")
+
+        private fun shares(cache: File) = cache.resolve("shared")
 
         /** The id comes from the server and names a directory, so it must be one. */
         private fun directoryOf(userId: String) = UUID.fromString(userId).toString()

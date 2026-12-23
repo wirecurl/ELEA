@@ -26,6 +26,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.seconds
@@ -343,12 +344,16 @@ class LibraryTest {
             assertEquals(0, library.count())
             assertFalse(library.status.value.complete)
             library.refresh()
+            File(library.shared, "1").mkdirs()
         }
         assertEquals("the other one starts without a cursor", listOf(null, null), asked)
 
         runBlocking { Library.deleteAllBut(folder.root, cache, ME) }
         test(ME) { assertEquals(1, it.count()) }
-        test(other) { assertEquals(0, it.count()) }
+        test(other) { library ->
+            assertEquals(0, library.count())
+            assertFalse("what was handed to other apps is gone too", library.shared.exists())
+        }
     }
 
     @Test
@@ -376,6 +381,41 @@ class LibraryTest {
             repeat(2) { assertEquals("original", library.image(key, Rendition.ORIGINAL)?.readText()) }
 
             assertEquals(listOf("/api/assets/${id(7)}/resources/${id(2)}/original"), paths)
+        }
+
+    @Test
+    fun `an original is saved whole or not at all`() =
+        test { library ->
+            val asset =
+                checkNotNull(library.asset(library.with(asset(1, resources = listOf(resource(1, size = 5))))).first())
+            val target = File(folder.newFolder(), "IMG_1.HEIC")
+            val told = CopyOnWriteArrayList<Long>()
+            media = { answer("bytes") }
+            assertTrue(library.save(asset, target) { told += it })
+            assertEquals("bytes", target.readText())
+            assertEquals(5L, told.last())
+
+            media = { answer("<html>Sign in to the Wi-Fi</html>") }
+            assertThrows(ApiException.Unexpected::class.java) { runBlocking { library.save(asset, target) {} } }
+            assertFalse(target.exists())
+            media = { refusal(404, "asset_not_found") }
+            assertFalse(library.save(asset, target) {})
+            assertFalse(target.exists())
+            media = { answer("bytes") }
+            val nowhere = File(folder.root, "missing/IMG_1.HEIC")
+            assertThrows(NoRoom::class.java) { runBlocking { library.save(asset, nowhere) {} } }
+        }
+
+    @Test
+    fun `an original the phone has already is saved without the server`() =
+        test { library ->
+            val asset = checkNotNull(library.asset(library.with(asset(1))).first())
+            media = { image("original") }
+            library.image(asset.key, Rendition.ORIGINAL)
+            media = { refusal(500, "internal") }
+            val target = File(folder.newFolder(), "IMG_1.HEIC")
+            assertTrue(library.save(asset, target) {})
+            assertEquals("original", target.readText())
         }
 
     @Test
