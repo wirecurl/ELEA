@@ -64,8 +64,11 @@ LibraryPage {
     // Albums, people and searches show what they hold, whichever library it is in.
     readonly property bool libraryFiltered: [Assets.Library, Assets.Favorites, Assets.Videos, Assets.RecentlyAdded,
                                              Assets.Place, Assets.Memory, Assets.Archive, Assets.Trash].includes(root.scope)
-    // A reload is when favourites change, so reading the count ties this to it.
+    // A reload is when these change, so reading the count ties them to it.
     readonly property bool viewedFavorite: viewer.shown.count > 0 && viewer.shown.isFavorite(viewer.shownIndex)
+    readonly property string viewedDate: viewer.shown.count > 0 ? viewer.shown.longDateText(viewer.shownIndex) : ""
+    readonly property string viewedTime: viewer.shown.count > 0 ? viewer.shown.timeText(viewer.shownIndex) : ""
+    readonly property string viewedPlace: viewer.shown.count > 0 ? viewer.shown.place(viewer.shownIndex) : ""
 
     signal back()
 
@@ -686,13 +689,13 @@ LibraryPage {
             Column {
                 anchors.verticalCenter: parent.verticalCenter
                 Label {
-                    text: viewer.shown.longDateText(viewer.shownIndex)
+                    text: root.viewedDate
                     color: Theme.text
                     font.pixelSize: 15
                     font.weight: Font.Bold
                 }
                 Label {
-                    text: [viewer.shown.timeText(viewer.shownIndex), viewer.shown.place(viewer.shownIndex)].filter(part => part !== "").join("  ·  ")
+                    text: [root.viewedTime, root.viewedPlace].filter(part => part !== "").join("  ·  ")
                     color: Qt.rgba(1, 1, 1, 0.7)
                     font.pixelSize: 12
                 }

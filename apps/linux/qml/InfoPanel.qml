@@ -19,7 +19,10 @@ Frost {
         return root.allFaces || unknown < 0 ? info.faces : info.faces.slice(0, unknown + 3)
     }
     readonly property bool hasPhoto: index >= 0 && index < assets.count
-    readonly property string storedPlace: hasPhoto ? assets.place(index) : ""
+    // A reload is when these change, so reading the count ties them to it.
+    readonly property string date: assets.count > 0 ? assets.longDateText(index) : ""
+    readonly property string time: assets.count > 0 ? assets.timeText(index) : ""
+    readonly property string storedPlace: assets.count > 0 ? assets.place(index) : ""
     // The height that shows everything without scrolling.
     readonly property real contentHeight: content.implicitHeight + 2 * scroll.anchors.margins
 
@@ -131,7 +134,7 @@ Frost {
 
                     Label {
                         Layout.fillWidth: true
-                        text: root.hasPhoto ? root.assets.longDateText(root.index) : ""
+                        text: root.date
                         color: Theme.text
                         wrapMode: Text.Wrap
                         font.pixelSize: 17
@@ -149,7 +152,7 @@ Frost {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: root.hasPhoto ? root.assets.timeText(root.index) : ""
+                    text: root.time
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
