@@ -6,11 +6,11 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
+use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::Mutex;
 
 use crate::error::{Error, Tool};
-use crate::process::{spawn_error, stderr_tail};
+use crate::process::{command, spawn_error, stderr_tail};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 const OUTPUT_LIMIT: usize = 64 * 1024 * 1024;
@@ -22,6 +22,8 @@ const READ_OPTIONS: &[&str] = &["-json", "-n", "-G1", "-a", "--System:all", "-ap
 #[derive(Debug)]
 pub(crate) struct ExifTool {
     program: PathBuf,
+    /// Whether it reads files of strangers. Then each file gets a process of its own.
+    confined: bool,
     state: Mutex<State>,
 }
 
@@ -37,8 +39,8 @@ pub(crate) struct Response {
 }
 
 impl ExifTool {
-    pub fn new(program: PathBuf) -> Self {
-        Self { program, state: Mutex::new(State::default()) }
+    pub fn new(program: PathBuf, confined: bool) -> Self {
+        Self { program, confined, state: Mutex::new(State::default()) }
     }
 
     /// Reads the metadata of one file as exiftool's JSON object for it.
@@ -82,13 +84,13 @@ impl ExifTool {
         let running = state.process.take().and_then(|mut process| process.is_running().then_some(process));
         let mut process = match running {
             Some(process) => process,
-            None => Process::spawn(&self.program)?,
+            None => Process::spawn(&self.program, self.confined)?,
         };
         // A process that timed out or failed mid-command is dropped, which kills it.
         let response = tokio::time::timeout(TIMEOUT, process.command(sequence, args))
             .await
             .map_err(|_| Error::Timeout { tool: Tool::ExifTool, timeout: TIMEOUT })??;
-        state.process = Some(process);
+        state.process = (!self.confined).then_some(process);
         Ok(response)
     }
 }
@@ -131,8 +133,8 @@ struct Process {
 }
 
 impl Process {
-    fn spawn(program: &Path) -> Result<Self, Error> {
-        let mut child = Command::new(program)
+    fn spawn(program: &Path, confined: bool) -> Result<Self, Error> {
+        let mut child = command(program, confined)
             .args(["-stay_open", "True", "-@", "-"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -237,7 +239,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_dead_process_is_restarted() {
-        let exiftool = ExifTool::new("exiftool".into());
+        let exiftool = ExifTool::new("exiftool".into(), false);
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
         let first = exiftool.read(&file).await.expect("exiftool reads the manifest");
         if let Some(process) = exiftool.state.lock().await.process.as_mut() {
@@ -258,7 +260,7 @@ mod tests {
             .status()
             .expect("ffmpeg runs");
         assert!(status.success());
-        let exiftool = ExifTool::new("exiftool".into());
+        let exiftool = ExifTool::new("exiftool".into(), false);
         exiftool.write_orientation(&jpeg, 6).await.expect("the orientation is written");
         let object = exiftool.read(&jpeg).await.expect("readable");
         assert_eq!(object.get("IFD0:Orientation").and_then(Value::as_u64), Some(6));

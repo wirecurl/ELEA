@@ -68,6 +68,9 @@ impl Media {
         if !metadata.parsed.camera_raw {
             return self.render_from(&source, out).await;
         }
+        if self.confined {
+            return Err(Error::Unsupported { mime_type: metadata.parsed.mime_type.clone() });
+        }
         let work = work_dir_beside(out.preview)?;
         let input = self.raw_input(&source, metadata, work.path()).await?;
         self.render_from(&input, out).await
@@ -134,7 +137,7 @@ impl Media {
         let timeout = probe.duration.map_or(Duration::from_secs(3600), |duration| {
             Duration::from_secs(60).saturating_add(duration.saturating_mul(10))
         });
-        run(Tool::Ffmpeg, &self.tools.ffmpeg, &args, &[], timeout).await?;
+        run(Tool::Ffmpeg, &self.tools.ffmpeg, self.confined, &args, &[], timeout).await?;
         persist(output, destination).await
     }
 
@@ -177,7 +180,7 @@ impl Media {
 
     pub(crate) async fn vips(&self, args: &[OsString], timeout: Duration) -> Result<Vec<u8>, Error> {
         let threads = self.limits.threads_per_job.to_string();
-        run(Tool::Vips, &self.tools.vips, args, &[("VIPS_CONCURRENCY", threads)], timeout).await
+        run(Tool::Vips, &self.tools.vips, self.confined, args, &[("VIPS_CONCURRENCY", threads)], timeout).await
     }
 
     /// The file to render a RAW from: its embedded JPEG with the RAW's orientation, or the decoded
@@ -185,7 +188,7 @@ impl Media {
     pub(crate) async fn raw_input(&self, source: &Path, metadata: &Metadata, work: &Path) -> Result<PathBuf, Error> {
         if let Some(tag) = embedded_jpeg(&metadata.raw) {
             let args = vec![OsString::from("-b"), format!("-{tag}").into(), source.into()];
-            let jpeg = run(Tool::ExifTool, &self.tools.exiftool, &args, &[], EXTRACT_TIMEOUT).await?;
+            let jpeg = run(Tool::ExifTool, &self.tools.exiftool, self.confined, &args, &[], EXTRACT_TIMEOUT).await?;
             if jpeg.starts_with(&[0xff, 0xd8]) {
                 let path = work.join("embedded.jpg");
                 tokio::fs::write(&path, &jpeg).await?;
@@ -219,7 +222,9 @@ impl Media {
     }
 
     async fn poster(&self, source: &Path, probe: &Probe, poster: &Path, seek: f64) -> Result<(), Error> {
-        let mut args = strings(&["-nostdin", "-hide_banner", "-loglevel", "error", "-ss"]);
+        let mut args = strings(&["-nostdin", "-hide_banner", "-loglevel", "error"]);
+        args.extend(strings(self.video_input()));
+        args.push("-ss".into());
         args.push(format!("{seek:.3}").into());
         args.push("-i".into());
         args.push(ffmpeg_file(source));
@@ -228,9 +233,12 @@ impl Media {
             args.push("-vf".into());
             args.push(tone_map(hdr, true).into());
         }
+        if self.confined {
+            args.extend(strings(&["-threads", "1"]));
+        }
         args.extend(strings(&["-q:v", "2", "-update", "1", "-y", "-f", "image2"]));
         args.push(ffmpeg_file(poster));
-        run(Tool::Ffmpeg, &self.tools.ffmpeg, &args, &[], POSTER_TIMEOUT).await.map(drop)
+        run(Tool::Ffmpeg, &self.tools.ffmpeg, self.confined, &args, &[], POSTER_TIMEOUT).await.map(drop)
     }
 }
 

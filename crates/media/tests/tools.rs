@@ -228,6 +228,62 @@ async fn heic_and_avif_render() {
 }
 
 #[tokio::test]
+async fn files_of_strangers_are_read_and_rendered_like_others() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let strangers = media().for_strangers();
+    let source = picture(dir.path(), "source.png", 640, 480);
+    let mut photos = vec![source.clone()];
+    for name in ["image.jpg", "image.webp", "image.heic", "image.avif"] {
+        let path = dir.path().join(name);
+        tool("vips", [OsStr::new("copy"), source.as_os_str(), path.as_os_str()]);
+        photos.push(path);
+    }
+    for photo in photos {
+        let metadata = strangers.read(&photo).await.expect("readable");
+        let out = Out::new();
+        strangers.render_image(&photo, &metadata, out.renditions()).await.expect("renders");
+        assert_eq!(size(&media(), &out.preview).await, (Some(640), Some(480)), "{}", photo.display());
+        assert_eq!(out.leftovers(), Vec::<PathBuf>::new());
+    }
+    for (name, codec) in [("h264.mp4", "libx264"), ("hevc.mov", "libx265"), ("old.3gp", "mpeg4")] {
+        let clip = video(dir.path(), name, &["-c:v", codec, "-pix_fmt", "yuv420p", "-c:a", "aac"]);
+        let probe = strangers.probe(&clip, None).await.expect("probes");
+        assert_eq!((probe.width, probe.height), (320, 240), "{name}");
+        let out = Out::new();
+        strangers.render_video(&clip, &probe, out.renditions()).await.expect("a poster");
+        assert_eq!(size(&media(), &out.thumbnail).await, (Some(320), Some(240)), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn files_of_strangers_reach_no_other_decoder_and_no_other_file() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let strangers = media().for_strangers();
+    let matroska = video(dir.path(), "clip.mkv", &["-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+    let rare = video(dir.path(), "rare.mov", &["-c:v", "prores", "-c:a", "aac"]);
+    let secret = video(dir.path(), "secret.mp4", &["-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+    let playlist = dir.path().join("playlist.mp4");
+    let entry = format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\n{}\n#EXT-X-ENDLIST\n", secret.display());
+    std::fs::write(&playlist, entry).expect("written");
+
+    for refused in [&matroska, &rare, &playlist] {
+        let probed = strangers.probe(refused, None).await;
+        assert!(probed.is_err(), "{}: {probed:?}", refused.display());
+    }
+
+    let drawing = dir.path().join("drawing.svg");
+    std::fs::write(&drawing, r#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"/>"#).expect("written");
+    let metadata = media().read(&picture(dir.path(), "any.jpg", 64, 64)).await.expect("readable");
+    let out = Out::new();
+    let rendered = strangers.render_image(&drawing, &metadata, out.renditions()).await;
+    assert!(matches!(rendered, Err(Error::Failed { tool: Tool::Vips, .. })), "{rendered:?}");
+    let mut raw = metadata;
+    raw.parsed.camera_raw = true;
+    let rendered = strangers.render_image(&drawing, &raw, out.renditions()).await;
+    assert!(matches!(rendered, Err(Error::Unsupported { .. })), "{rendered:?}");
+}
+
+#[tokio::test]
 async fn hostile_file_names_stay_file_names() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     // vips would read `[shrink=8]` as load options, every tool a leading `-` as an option.

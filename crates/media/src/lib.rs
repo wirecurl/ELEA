@@ -63,13 +63,24 @@ pub struct Media {
     tools: Tools,
     limits: Limits,
     exiftool: ExifTool,
+    /// Whether the files come from strangers.
+    confined: bool,
 }
 
 impl Media {
     #[must_use]
     pub fn new(tools: Tools, limits: Limits) -> Self {
-        let exiftool = ExifTool::new(tools.exiftool.clone());
-        Self { tools, limits, exiftool }
+        let exiftool = ExifTool::new(tools.exiftool.clone(), false);
+        Self { tools, limits, exiftool, confined: false }
+    }
+
+    /// The same tools for files of strangers: with less memory, without RAW decoders and formats that were
+    /// not tested against hostile files, and with processes of their own, so none holds up the others. The tools still
+    /// run as the user of the server.
+    #[must_use]
+    pub fn for_strangers(&self) -> Self {
+        let exiftool = ExifTool::new(self.tools.exiftool.clone(), true);
+        Self { tools: self.tools.clone(), limits: self.limits, exiftool, confined: true }
     }
 
     #[must_use]
@@ -87,7 +98,7 @@ impl Media {
             (Tool::Ffprobe, &self.tools.ffprobe, "-version"),
         ];
         for (tool, program, version) in tools {
-            process::run(tool, program, &[OsString::from(version)], &[], CHECK_TIMEOUT).await?;
+            process::run(tool, program, self.confined, &[OsString::from(version)], &[], CHECK_TIMEOUT).await?;
         }
         Ok(())
     }
@@ -106,10 +117,16 @@ impl Media {
         let path = files::regular_file(path).await?;
         let args: Vec<OsString> = ["-v", "error", "-print_format", "json", "-show_format", "-show_streams"]
             .into_iter()
+            .chain(self.video_input().iter().copied())
             .map(OsString::from)
             .chain([files::ffmpeg_input(&path, clip)])
             .collect();
-        let json = process::run(Tool::Ffprobe, &self.tools.ffprobe, &args, &[], PROBE_TIMEOUT).await?;
+        let json = process::run(Tool::Ffprobe, &self.tools.ffprobe, self.confined, &args, &[], PROBE_TIMEOUT).await?;
         video::parse_probe(&json)
+    }
+
+    /// The options before a video ffmpeg and ffprobe open.
+    pub(crate) fn video_input(&self) -> &'static [&'static str] {
+        if self.confined { video::STRANGERS_INPUT } else { &[] }
     }
 }

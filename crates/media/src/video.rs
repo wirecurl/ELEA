@@ -6,6 +6,18 @@ use serde::Deserialize;
 
 use crate::error::{Error, Tool};
 
+/// Reads nothing but the one file, as MP4 or its relatives and with the codecs phones and cameras record in.
+pub(crate) const STRANGERS_INPUT: &[&str] = &[
+    "-protocol_whitelist",
+    "file",
+    "-f",
+    "mov",
+    "-codec_whitelist",
+    "h264,hevc,av1,libdav1d,vp9,mpeg4,h263,mjpeg,aac,mp3,mp3float,amrnb,amrwb,alac,opus,pcm_s16le,pcm_s16be",
+    "-threads",
+    "1",
+];
+
 /// What ffprobe reports about a video.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Probe {
