@@ -7,7 +7,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use super::{Window, album_links, album_members, shown};
+use super::{Window, album_links, album_members, album_rules, shown};
 use crate::auth::Auth;
 use crate::db;
 use crate::derived::Rendition;
@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::extract::{Path, Query};
 use crate::state::AppState;
 
-/// The routes of the albums, of sharing them with users and of their links.
+/// The routes of the albums, of the criteria of smart ones, of sharing them with users and of their links.
 pub(super) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list))
@@ -26,6 +26,9 @@ pub(super) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(original))
         .routes(routes!(album_members::sharing, album_members::update_sharing))
         .routes(routes!(album_members::put, album_members::remove))
+        .routes(routes!(album_rules::criteria))
+        .routes(routes!(album_rules::preview))
+        .routes(routes!(album_rules::cameras))
         .routes(routes!(album_links::list, album_links::create))
         .routes(routes!(album_links::update, album_links::revoke))
 }
@@ -42,7 +45,9 @@ pub(super) fn routes() -> OpenApiRouter<AppState> {
     )
 )]
 async fn list(State(state): State<AppState>, auth: Auth) -> Result<axum::Json<Vec<Album>>, Error> {
-    let albums = state.store().read(move |conn| Ok::<_, Error>(db::albums::list(conn, auth.user)?)).await?;
+    let store = state.store().clone();
+    let albums =
+        store.read(move |conn| Ok::<_, Error>(db::albums::list(conn, auth.user, state.album_counts())?)).await?;
     Ok(axum::Json(albums))
 }
 

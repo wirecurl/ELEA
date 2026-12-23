@@ -126,6 +126,8 @@ function affected(command: Command): QueryKey[] {
     case 'undoCorrection':
       return [['timeline'], ['albums'], ['duplicates'], ['assets']]
     case 'createAlbum':
+    case 'createSmartAlbum':
+    case 'setAlbumRule':
     case 'renameAlbum':
     case 'deleteAlbum':
     case 'addToAlbum':
@@ -144,7 +146,7 @@ function affected(command: Command): QueryKey[] {
     case 'moveFace':
     case 'dismissFace':
     case 'undoPeopleEdit':
-      return [['people'], ['timeline'], ['assets']]
+      return [['people'], ['timeline'], ['assets'], ['albums']]
   }
 }
 

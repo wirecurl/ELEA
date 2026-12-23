@@ -581,6 +581,42 @@ async fn a_member_finds_the_albums_shared_with_them_beside_their_photos_and_no_o
 }
 
 #[tokio::test]
+async fn smart_albums_are_named_beside_what_they_show() {
+    let house = household().await;
+    let june = house.photo(&house.anna, 0, "A.JPG", Some("2024:06:01 12:00:00")).await;
+    house.photo(&house.anna, 1, "B.JPG", Some("2023:06:01 12:00:00")).await;
+    house.album(&house.anna, "Trip", &[june]).await;
+    let create = json!({ "type": "createSmartAlbum", "albumId": Uuid::now_v7(), "name": "In 2024",
+        "rule": { "version": 1, "scope": "all", "time": { "type": "year", "year": 2024 } } });
+    assert_eq!(command(&house.app, &house.anna, &create).await.status, StatusCode::OK);
+
+    house.export("personal:anna").await.expect("export");
+    assert_eq!(house.sidecar("2024/06/A.JPG.json")["albums"], json!(["In 2024", "Trip"]));
+    assert_eq!(house.sidecar("2023/06/B.JPG.json")["albums"], json!([]));
+}
+
+#[tokio::test]
+async fn a_smart_album_shared_with_a_member_names_only_what_it_shows() {
+    let house = household().await;
+    house.photo(&house.bob, 0, "A.JPG", Some("2024:06:01 12:00:00")).await;
+    let album = Uuid::now_v7();
+    let create = json!({ "type": "createSmartAlbum", "albumId": album, "name": "In 2024",
+        "rule": { "version": 1, "scope": "all", "time": { "type": "year", "year": 2024 } } });
+    assert_eq!(command(&house.app, &house.anna, &create).await.status, StatusCode::OK);
+    house
+        .app
+        .sql(
+            "INSERT INTO album_members (album_id, user_id, role, added_at) VALUES (?1, ?2, 'viewer', 0)",
+            [album.to_string(), house.bob.id.clone()],
+        )
+        .await;
+
+    house.export("personal:bob").await.expect("export");
+
+    assert_eq!(house.sidecar("2024/06/A.JPG.json")["albums"], json!([]), "Anna's album shows none of his");
+}
+
+#[tokio::test]
 async fn refuses_unknown_libraries_and_targets_it_cannot_trust() {
     let house = household().await;
     house.photo(&house.anna, 1, "IMG_0001.JPG", Some("2024:06:10 08:00:00")).await;

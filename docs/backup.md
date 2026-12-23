@@ -56,6 +56,8 @@ keeps running; stopped in the middle, it has either the old state or the new one
 - **Album links** made since end, and so do those that would show more than they do now.
 - **Shared albums** are shared with whom they are shared with now, and hold what those people have added by now. Nobody
   gets back into an album; where one would show somebody a photo they do not see in it today, sharing it with them ends.
+- **Smart albums** have the criteria they had. What they show depends on everything that goes back, so sharing them and
+  their links end; share them again afterwards.
 - **Apps** read the library anew, and what waited in them is sent as before.
 
 ## Backing up with rsync

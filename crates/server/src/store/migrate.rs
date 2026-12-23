@@ -55,6 +55,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0029_edit_history"),
     migration!("0030_imports"),
     migration!("0031_shared_albums"),
+    migration!("0032_smart_albums"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
@@ -289,6 +290,43 @@ mod tests {
         migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
         let kept = "SELECT group_concat(asset_id) FROM album_assets";
         assert_eq!(conn.query_row(kept, [], |row| row.get::<_, String>(0)).expect("entries"), "a,b");
+    }
+
+    #[test]
+    fn smart_albums_go_with_their_criteria_on_the_way_down() {
+        let after =
+            MIGRATIONS.iter().position(|migration| migration.name.ends_with("_smart_albums")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1), ('v', 'ben', 'Ben', 'x', 0, 0, 1); \
+             INSERT INTO albums (id, user_id, name, created_at, seq) VALUES ('t', 'u', 'Trip', 0, 3); \
+             INSERT INTO album_members (album_id, user_id, role, added_at) VALUES ('t', 'v', 'viewer', 0); \
+             INSERT INTO album_links (id, album_id, token_hash, allow_downloads, created_at) \
+               VALUES ('k', 't', x'00', 0, 0);",
+        )
+        .expect("an album");
+        let before = rows(&conn, after - 1);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+        for sql in [
+            "UPDATE albums SET rule = 'people'",
+            "INSERT INTO person_successors (person_id, successor_id) VALUES ('p', 'p')",
+        ] {
+            assert!(conn.execute(sql, []).is_err(), "{sql}");
+        }
+        conn.execute_batch(
+            "INSERT INTO albums (id, user_id, name, created_at, seq, rule) VALUES ('s', 'u', 'Smart', 0, 4, '{}'); \
+             INSERT INTO album_members (album_id, user_id, role, added_at) VALUES ('s', 'v', 'viewer', 0); \
+             INSERT INTO album_links (id, album_id, token_hash, allow_downloads, created_at) \
+               VALUES ('l', 's', x'01', 0, 0); \
+             INSERT INTO album_link_grants (link_id, token_hash, expires_at) VALUES ('l', x'02', 9); \
+             INSERT INTO person_successors (person_id, successor_id) VALUES ('p', 'q');",
+        )
+        .expect("a smart album");
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(rows(&conn, after - 1), before);
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up again");
     }
 
     #[test]

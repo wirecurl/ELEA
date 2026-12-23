@@ -2738,5 +2738,11 @@
   "import_folder_unset": "Der Server hat keinen Importordner. Wer ihn betreibt, kann mit ELEA_IMPORT_DIR einen angeben.",
   "import_folder_open": "Alle dürfen daraus importieren",
   "import_folder_open_description": "Alle sehen dann die Namen aller Ordner darin und können jedes Foto daraus in ihre eigene Mediathek übernehmen. Admins können das immer.",
-  "links_shared": "Was andere zu diesem geteilten Album hinzugefügt haben, ist über einen Link nicht zu sehen, außer es liegt auch in deiner Mediathek."
+  "links_shared": "Was andere zu diesem geteilten Album hinzugefügt haben, ist über einen Link nicht zu sehen, außer es liegt auch in deiner Mediathek.",
+  "error_smart_album": "Ein intelligentes Album füllt sich selbst; von Hand lässt sich nichts hinzufügen oder entfernen.",
+  "error_not_a_smart_album": "Dieses Album hat keine Kriterien.",
+  "error_invalid_album_rule": "Diese Kriterien passen nicht zusammen. Prüfe sie und versuch es noch einmal.",
+  "error_criteria_gone": "Eine Person, einen Ort oder ein Album unter den Kriterien gibt es nicht mehr. Entferne es und versuch es noch einmal.",
+  "error_future_photos_not_accepted": "Andere sehen dieses Album, auch was später passt. Bestätige das zuerst.",
+  "error_album_not_shareable": "Ein Album, das Personen oder Orte ausschließt, lässt sich nicht teilen."
 }

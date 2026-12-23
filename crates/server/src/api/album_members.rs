@@ -89,6 +89,7 @@ pub(super) async fn update_sharing(
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`album_forbidden` for an album shared with the user, or `origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`album_not_found`, or `user_not_found` for unknown and disabled users", body = ErrorBody),
+        (status = CONFLICT, description = "`smart_album` for a contributor of an album that fills itself, `future_photos_not_accepted` for a new member of one without `acceptsFuturePhotos`, `album_not_shareable` when its criteria leave something out", body = ErrorBody),
     )
 )]
 pub(super) async fn put(
@@ -101,7 +102,7 @@ pub(super) async fn put(
     let sharing = state
         .change(move |tx| {
             db::album_access::check_owner(tx, auth.user, album)?;
-            db::album_members::set(tx, album, user, body.role, now)?;
+            db::album_members::set(tx, album, user, body, now)?;
             Ok::<_, Error>(db::album_members::sharing(tx, auth.user, album)?)
         })
         .await?;

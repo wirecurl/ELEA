@@ -2350,6 +2350,74 @@
         ]
       }
     },
+    "/api/albums/preview": {
+      "post": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "preview_smart_album",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What a smart album of the user's with this rule would show now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` or `invalid_album_rule`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/albums/{id}/assets": {
       "get": {
         "tags": [
@@ -2760,6 +2828,86 @@
         ]
       }
     },
+    "/api/albums/{id}/criteria": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "get_album_criteria",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "One of the user's smart albums",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The criteria as they stand now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumCriteria"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`album_forbidden` for an album shared with the user, whom its criteria are not told",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`album_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_a_smart_album`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/albums/{id}/links": {
       "get": {
         "tags": [
@@ -2912,6 +3060,16 @@
           },
           "404": {
             "description": "`album_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`future_photos_not_accepted` for a smart album without `acceptsFuturePhotos`, `album_not_shareable` when its criteria leave something out",
             "content": {
               "application/json": {
                 "schema": {
@@ -3193,6 +3351,16 @@
           },
           "404": {
             "description": "`album_not_found`, or `user_not_found` for unknown and disabled users",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`smart_album` for a contributor of an album that fills itself, `future_photos_not_accepted` for a new member of one without `acceptsFuturePhotos`, `album_not_shareable` when its criteria leave something out",
             "content": {
               "application/json": {
                 "schema": {
@@ -4730,6 +4898,67 @@
         }
       }
     },
+    "/api/cameras": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "list_cameras",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineScope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cameras of the assets in the libraries of the scope, outside the archive and the trash, the one with the most first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CameraSummary"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/commands": {
       "post": {
         "tags": [
@@ -4758,7 +4987,7 @@
             }
           },
           "400": {
-            "description": "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
+            "description": "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -4788,7 +5017,7 @@
             }
           },
           "404": {
-            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed",
+            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -4798,7 +5027,7 @@
             }
           },
           "409": {
-            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed",
+            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -13055,7 +13284,9 @@
           "coverInLibrary",
           "owner",
           "role",
-          "memberCount"
+          "memberCount",
+          "smart",
+          "criteriaGone"
         ],
         "properties": {
           "assetCount": {
@@ -13069,7 +13300,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The asset added last, to show for the album."
+            "description": "The asset added last, of a smart album the one taken last, to show for the album."
           },
           "coverInLibrary": {
             "type": "boolean",
@@ -13085,6 +13316,10 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "criteriaGone": {
+            "type": "boolean",
+            "description": "The user's own smart album names something in its criteria that is gone."
           },
           "id": {
             "type": "string",
@@ -13105,6 +13340,10 @@
           "role": {
             "$ref": "#/components/schemas/AlbumRole",
             "description": "What the user is in it."
+          },
+          "smart": {
+            "type": "boolean",
+            "description": "It fills itself by criteria: nobody adds assets to it or takes them out."
           }
         }
       },
@@ -13193,6 +13432,22 @@
           }
         },
         "additionalProperties": false
+      },
+      "AlbumCriteria": {
+        "type": "object",
+        "description": "The criteria of a smart album as they stand now: a person who was merged into another is the other one.",
+        "required": [
+          "rule",
+          "gone"
+        ],
+        "properties": {
+          "gone": {
+            "$ref": "#/components/schemas/RuleGone"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/AlbumRule"
+          }
+        }
       },
       "AlbumEntry": {
         "type": "object",
@@ -13322,6 +13577,10 @@
         "type": "object",
         "description": "The owner of an album creating a link to it.",
         "properties": {
+          "acceptsFuturePhotos": {
+            "type": "boolean",
+            "description": "Needed for a smart album: the user was told that it hands out whatever matches its criteria later, without\nanybody looking."
+          },
           "allowDownloads": {
             "type": "boolean"
           },
@@ -13452,6 +13711,10 @@
           "role"
         ],
         "properties": {
+          "acceptsFuturePhotos": {
+            "type": "boolean",
+            "description": "Needed to share a smart album with somebody new: the user was told that it hands out whatever matches its\ncriteria later, without anybody looking."
+          },
           "role": {
             "$ref": "#/components/schemas/AlbumMemberRole"
           }
@@ -13520,6 +13783,44 @@
           }
         }
       },
+      "AlbumPreview": {
+        "type": "object",
+        "required": [
+          "assetCount",
+          "assets",
+          "gone"
+        ],
+        "properties": {
+          "assetCount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineAsset"
+            },
+            "description": "The newest of them, at most 12."
+          },
+          "gone": {
+            "$ref": "#/components/schemas/RuleGone"
+          }
+        }
+      },
+      "AlbumPreviewRequest": {
+        "type": "object",
+        "description": "What a smart album with this rule would show the user now.",
+        "required": [
+          "rule"
+        ],
+        "properties": {
+          "rule": {
+            "$ref": "#/components/schemas/AlbumRule"
+          }
+        },
+        "additionalProperties": false
+      },
       "AlbumRole": {
         "type": "string",
         "description": "What a user is in an album.",
@@ -13528,6 +13829,134 @@
           "contributor",
           "viewer"
         ]
+      },
+      "AlbumRule": {
+        "type": "object",
+        "description": "The criteria of a smart album, which fills itself. An asset is in it while the owner's library view shows it, so\nneither from the archive nor from the trash, and all criteria hold. At least one is set. Lists hold at most 10.",
+        "required": [
+          "version",
+          "scope"
+        ],
+        "properties": {
+          "albums": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The assets are in one of these albums, which are not smart albums themselves."
+          },
+          "cameras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleCamera"
+            },
+            "description": "The assets were taken with one of these cameras."
+          },
+          "contributors": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "One of these users added the assets to the library."
+          },
+          "favourites": {
+            "type": "boolean",
+            "description": "Only favourites."
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetKind",
+                "description": "Only photos or only videos."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "People the assets show. Somebody of the same name in the owner's other library is the same person."
+          },
+          "peopleMatch": {
+            "$ref": "#/components/schemas/PeopleMatch",
+            "description": "Whether an asset shows all of `people` or any of them."
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "The assets were taken at one of these places."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/TimelineScope",
+            "description": "A criterion as well when it is not `all`."
+          },
+          "time": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuleTime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version of this format, 1.",
+            "minimum": 0
+          },
+          "withoutPeople": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "People the assets do not show, as far as their faces are known."
+          },
+          "withoutPlaces": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "The assets were taken at none of these places. Those without a place count as elsewhere."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlbumRuleChange": {
+        "type": "object",
+        "required": [
+          "albumId",
+          "rule"
+        ],
+        "properties": {
+          "acceptsFuturePhotos": {
+            "type": "boolean",
+            "description": "Needed when others see the album, by a link too: the user was told that they see whatever the new criteria\nmatch, now and later."
+          },
+          "albumId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/AlbumRule"
+          }
+        },
+        "additionalProperties": false
       },
       "AlbumSelection": {
         "type": "object",
@@ -14551,6 +14980,24 @@
           }
         }
       },
+      "CameraSummary": {
+        "type": "object",
+        "description": "A camera that took assets the user sees.",
+        "required": [
+          "camera",
+          "assetCount"
+        ],
+        "properties": {
+          "assetCount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "camera": {
+            "$ref": "#/components/schemas/RuleCamera"
+          }
+        }
+      },
       "CaptionChange": {
         "type": "object",
         "required": [
@@ -14959,6 +15406,52 @@
               }
             ],
             "description": "Create an album of the user's under an id the client made (a UUIDv7)."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SmartAlbum",
+                "description": "Create a smart album of the user's under an id the client made (a UUIDv7)."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "createSmartAlbum"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Create a smart album of the user's under an id the client made (a UUIDv7)."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AlbumRuleChange",
+                "description": "Change the criteria of one of the user's smart albums."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setAlbumRule"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Change the criteria of one of the user's smart albums."
           },
           {
             "allOf": [
@@ -19421,6 +19914,13 @@
           }
         }
       },
+      "PeopleMatch": {
+        "type": "string",
+        "enum": [
+          "all",
+          "any"
+        ]
+      },
       "PeopleMerge": {
         "type": "object",
         "required": [
@@ -20337,6 +20837,182 @@
           "failed"
         ]
       },
+      "RuleCamera": {
+        "type": "object",
+        "description": "A camera as its files name it.",
+        "required": [
+          "model"
+        ],
+        "properties": {
+          "make": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RuleDates": {
+        "type": "object",
+        "description": "The first and the last day; one of them may be missing.",
+        "properties": {
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RuleGone": {
+        "type": "object",
+        "description": "What a rule names that is gone, or that the owner does not see any more. It matches nothing: an album does not show\nmore because of it, and none of it at all when somebody to leave out is gone.",
+        "required": [
+          "people",
+          "places",
+          "albums"
+        ],
+        "properties": {
+          "albums": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "Places where no asset was taken any more."
+          }
+        }
+      },
+      "RuleSpan": {
+        "type": "object",
+        "description": "The time since the day so many days or months before today, where the server is. When that month is too short for the\nday, since its last one.",
+        "required": [
+          "count",
+          "unit"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 to 1000.",
+            "minimum": 0
+          },
+          "unit": {
+            "$ref": "#/components/schemas/SpanUnit"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RuleTime": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RuleYear"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "year"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RuleDates"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "dates"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RuleSpan"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "last"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "description": "When the assets of a smart album were taken, by local capture date."
+      },
+      "RuleYear": {
+        "type": "object",
+        "required": [
+          "year"
+        ],
+        "properties": {
+          "year": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1800 to 9998."
+          }
+        },
+        "additionalProperties": false
+      },
       "SearchQuery": {
         "type": "object",
         "description": "A search of the assets a user sees by what they show. The filters narrow it like the timeline's.",
@@ -20669,6 +21345,27 @@
           }
         }
       },
+      "SmartAlbum": {
+        "type": "object",
+        "required": [
+          "albumId",
+          "name",
+          "rule"
+        ],
+        "properties": {
+          "albumId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/AlbumRule"
+          }
+        },
+        "additionalProperties": false
+      },
       "SmartSearch": {
         "type": "object",
         "description": "Smart search as admins see it.",
@@ -20890,6 +21587,13 @@
           "low",
           "derivedWaits",
           "full"
+        ]
+      },
+      "SpanUnit": {
+        "type": "string",
+        "enum": [
+          "days",
+          "months"
         ]
       },
       "Stack": {

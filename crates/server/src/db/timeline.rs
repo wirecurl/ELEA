@@ -86,7 +86,7 @@ impl Filter {
     }
 }
 
-fn json(ids: &[Uuid]) -> rusqlite::Result<String> {
+pub(super) fn json(ids: &[Uuid]) -> rusqlite::Result<String> {
     serde_json::to_string(ids).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
 }
 
@@ -98,19 +98,29 @@ pub(super) const PLACED: &str = "coalesce(a.captured_local, a.created_at)";
 const SHOWING: &str = "SELECT f.asset_id FROM json_each(:people) j JOIN faces f ON f.person_id = j.value \
     GROUP BY f.asset_id HAVING count(DISTINCT f.person_id) = json_array_length(:people)";
 
-/// Whether `filter` takes asset `x` in, apart from the trash and its library. Takes `:place` and `:people`.
-fn in_view(x: &str, filter: &Filter) -> String {
-    let archived = u8::from(filter.archived);
-    let favourite = if filter.favourites { format!(" AND {x}.favourite = 1") } else { String::new() };
-    format!(
-        "{x}.archived = {archived}{favourite} AND (:place IS NULL OR {x}.place_id = :place) \
-         AND (:people IS NULL OR {x}.id IN ({SHOWING}))"
-    )
+/// What a list takes in of the assets a user sees, which decides how it shows stacks and copies.
+pub(super) trait View {
+    /// The condition on asset `x`, apart from the trash and its library. `x` may come with a leading `+`, see
+    /// [`eligible`].
+    fn takes_in(&self, x: &str) -> String;
 }
 
-/// Whether the timeline would show asset `x` if it were not in a stack. Takes `:personal`, `:shared`, `:place` and
-/// `:people`.
-fn eligible(x: &str, filter: &Filter) -> String {
+impl View for Filter {
+    /// Takes `:place` and `:people`.
+    fn takes_in(&self, x: &str) -> String {
+        let archived = u8::from(self.archived);
+        let favourite = if self.favourites { format!(" AND {x}.favourite = 1") } else { String::new() };
+        format!(
+            "{x}.archived = {archived}{favourite} AND (:place IS NULL OR {x}.place_id = :place) \
+             AND (:people IS NULL OR {x}.id IN ({SHOWING}))"
+        )
+    }
+}
+
+/// Whether `view` would show asset `x` if it were not in a stack. Takes `:personal`, `:shared` and what the view does.
+/// Give an asset that is looked up from another one as `+x`: a column behind a plus chooses no index, or SQLite would
+/// go through all that the view takes in for each asset instead.
+fn eligible(x: &str, view: &impl View) -> String {
     // CROSS JOIN keeps SQLite to this order: file, its other uses, their assets. Left to choose, it goes through the
     // whole shared library for every personal asset.
     format!(
@@ -121,8 +131,8 @@ fn eligible(x: &str, filter: &Filter) -> String {
            CROSS JOIN assets s ON s.id = r.asset_id \
            WHERE p.id = {x}.primary_resource_id AND s.library_id IS :shared AND s.primary_resource_id IS NOT NULL \
              AND s.trashed_at IS NULL AND {s_view}))",
-        x_view = in_view(x, filter),
-        s_view = in_view("s", filter),
+        x_view = view.takes_in(x),
+        s_view = view.takes_in("+s"),
     )
 }
 
@@ -132,15 +142,15 @@ fn stack_order(x: &str) -> String {
     format!("{x}.captured_local IS NULL, coalesce({x}.captured_local, 0), coalesce({x}.captured_nanos, 0), {x}.id")
 }
 
-/// Whether the timeline shows asset `a`: it is eligible, and no other eligible asset of its stack comes first.
-pub(super) fn shown(filter: &Filter) -> String {
+/// Whether `view` shows asset `a`: it is eligible, and no other eligible asset of its stack comes first.
+pub(super) fn shown(view: &impl View) -> String {
     format!(
         "{a} AND (a.stack_id IS NULL OR NOT EXISTS (\
            SELECT 1 FROM assets o JOIN stacks k ON k.id = o.stack_id \
            WHERE o.stack_id = a.stack_id AND o.id <> a.id AND {o} \
              AND (o.id = k.key_asset_id OR (a.id <> k.key_asset_id AND ({o_order}) < ({a_order})))))",
-        a = eligible("a", filter),
-        o = eligible("o", filter),
+        a = eligible("a", view),
+        o = eligible("+o", view),
         o_order = stack_order("o"),
         a_order = stack_order("a"),
     )
@@ -399,8 +409,8 @@ pub fn matching(
         .collect()
 }
 
-/// The columns [`timeline_asset`] reads, for asset `a` with `filter`.
-pub(super) fn columns(filter: &Filter) -> String {
+/// The columns [`timeline_asset`] reads, for asset `a` in `view`.
+pub(super) fn columns(view: &impl View) -> String {
     format!(
         "a.id, a.library_id, a.contributor_id, a.kind, {width}, {height}, {thumbhash}, a.captured_local, \
          a.captured_nanos, a.captured_offset, a.capture_source, a.duration_ms, a.favourite, \
@@ -408,7 +418,7 @@ pub(super) fn columns(filter: &Filter) -> String {
            AND r.role IN ('photo', 'alternate_photo')), \
          a.stack_id, CASE WHEN a.stack_id IS NOT NULL THEN \
            (SELECT count(*) FROM assets o WHERE o.stack_id = a.stack_id AND {o}) END, {live_photo}",
-        o = eligible("o", filter),
+        o = eligible("+o", view),
         width = edits::shown!("width"),
         height = edits::shown!("height"),
         thumbhash = edits::shown!("thumbhash"),

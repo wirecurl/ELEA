@@ -769,6 +769,51 @@ async fn nobody_gets_back_into_an_album_or_sees_more_of_it_than_now() {
 }
 
 #[tokio::test]
+async fn a_smart_album_has_its_former_criteria_and_is_shared_with_nobody() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let ben = app.sign_up("ben", false).await;
+    let photo = app.upload(&anna, "photo", &Camera::new().shoot()).await;
+    let (mia, twin) = (Uuid::now_v7(), Uuid::now_v7());
+    for person in [mia, twin] {
+        app.sql(
+            "INSERT INTO people (id, library_id, name, created_at, seq) SELECT ?1, library_id, ?1, 0, 1 FROM assets",
+            [person.to_string()],
+        )
+        .await;
+        app.sql(
+            "INSERT INTO faces (id, asset_id, library_id, \"left\", top, width, height, pixels, score, clarity, model, \
+               person_id, by_hand, created_at, seq) \
+             SELECT ?1, id, library_id, 0.1, 0.1, 0.5, 0.5, 90, 1, 20, 'm', ?1, 1, 0, 1 FROM assets",
+            [person.to_string()],
+        )
+        .await;
+    }
+    let album = Uuid::now_v7();
+    let rule = |favourites: bool| json!({ "version": 1, "scope": "all", "people": [twin], "favourites": favourites });
+    run(&app, &anna, json!({ "type": "createSmartAlbum", "albumId": album, "name": "Mia", "rule": rule(false) })).await;
+    let before = snapshot(&app).await;
+    let told = json!({ "role": "viewer", "acceptsFuturePhotos": true });
+    let member = request(Method::PUT, &format!("/api/albums/{album}/members/{}", ben.id));
+    assert_eq!(app.send(member.session(&anna).json(&told)).await.status, StatusCode::OK);
+    let link = request(Method::POST, &format!("/api/albums/{album}/links"));
+    let link = app.send(link.session(&anna).json(&json!({ "acceptsFuturePhotos": true }))).await;
+    assert_eq!(link.status, StatusCode::CREATED, "{:?}", link.body);
+    let narrower = json!({ "type": "setAlbumRule", "albumId": album, "rule": rule(true), "acceptsFuturePhotos": true });
+    run(&app, &anna, narrower).await;
+    run(&app, &anna, json!({ "type": "mergePeople", "personId": mia, "otherIds": [twin] })).await;
+    assert_eq!(album_of(&app, &ben, album).await, Some(texts(&[])));
+
+    let restore = go_back(&app, &anna, &before).await;
+
+    let ended = restore.changes.map(|changes| (changes.shares_ended, changes.links_ended));
+    assert_eq!(ended, Some((1, 1)), "the photo would show to Ben, who does not see it now");
+    assert_eq!(album_of(&app, &anna, album).await, Some(texts(&[photo])));
+    assert_eq!(album_of(&app, &ben, album).await, None);
+    assert_eq!(app.query_i64("SELECT count(*) FROM person_successors", []).await, 0, "Twin is somebody again");
+}
+
+#[tokio::test]
 async fn what_members_added_to_an_album_is_as_it_is_now() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", true).await;
@@ -1321,6 +1366,7 @@ async fn every_table_is_decided_about() {
         "people",
         "people_alike",
         "people_apart",
+        "person_successors",
         "presets",
         "replaced_corrections",
         "resources",

@@ -2611,6 +2611,10 @@ pub enum Command {
     DeletePermanently(AssetSelection),
     /// Create an album of the user's under an id the client made (a UUIDv7).
     CreateAlbum(AlbumName),
+    /// Create a smart album of the user's under an id the client made (a UUIDv7).
+    CreateSmartAlbum(Box<SmartAlbum>),
+    /// Change the criteria of one of the user's smart albums.
+    SetAlbumRule(Box<AlbumRuleChange>),
     RenameAlbum(AlbumName),
     /// Delete one of the user's albums; its assets stay where they are.
     DeleteAlbum(AlbumSelection),
@@ -2974,6 +2978,25 @@ pub struct AlbumName {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SmartAlbum {
+    pub album_id: Uuid,
+    pub name: String,
+    pub rule: AlbumRule,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AlbumRuleChange {
+    pub album_id: Uuid,
+    pub rule: AlbumRule,
+    /// Needed when others see the album, by a link too: the user was told that they see whatever the new criteria
+    /// match, now and later.
+    #[serde(default)]
+    pub accepts_future_photos: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AlbumSelection {
     pub album_id: Uuid,
 }
@@ -3040,7 +3063,7 @@ pub struct Album {
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     pub asset_count: u32,
-    /// The asset added last, to show for the album.
+    /// The asset added last, of a smart album the one taken last, to show for the album.
     pub cover_asset_id: Option<Uuid>,
     /// The thumbhash of the cover, which is new whenever its thumbnail is.
     pub cover_thumbhash: Option<String>,
@@ -3052,6 +3075,160 @@ pub struct Album {
     pub role: AlbumRole,
     /// How many users the owner shares it with.
     pub member_count: u32,
+    /// It fills itself by criteria: nobody adds assets to it or takes them out.
+    pub smart: bool,
+    /// The user's own smart album names something in its criteria that is gone.
+    pub criteria_gone: bool,
+}
+
+/// The version of [`AlbumRule`] this server writes and takes. A client that meets a higher one shows the album without
+/// its criteria.
+pub const ALBUM_RULE_VERSION: u32 = 1;
+
+/// The criteria of a smart album, which fills itself. An asset is in it while the owner's library view shows it, so
+/// neither from the archive nor from the trash, and all criteria hold. At least one is set. Lists hold at most 10.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AlbumRule {
+    /// The version of this format, 1.
+    pub version: u32,
+    /// A criterion as well when it is not `all`.
+    pub scope: TimelineScope,
+    /// People the assets show. Somebody of the same name in the owner's other library is the same person.
+    #[serde(default)]
+    pub people: Vec<Uuid>,
+    /// Whether an asset shows all of `people` or any of them.
+    #[serde(default)]
+    pub people_match: PeopleMatch,
+    /// People the assets do not show, as far as their faces are known.
+    #[serde(default)]
+    pub without_people: Vec<Uuid>,
+    #[serde(default)]
+    pub time: Option<RuleTime>,
+    /// The assets were taken at one of these places.
+    #[serde(default)]
+    pub places: Vec<u32>,
+    /// The assets were taken at none of these places. Those without a place count as elsewhere.
+    #[serde(default)]
+    pub without_places: Vec<u32>,
+    /// Only photos or only videos.
+    #[serde(default)]
+    pub kind: Option<AssetKind>,
+    /// Only favourites.
+    #[serde(default)]
+    pub favourites: bool,
+    /// The assets were taken with one of these cameras.
+    #[serde(default)]
+    pub cameras: Vec<RuleCamera>,
+    /// One of these users added the assets to the library.
+    #[serde(default)]
+    pub contributors: Vec<Uuid>,
+    /// The assets are in one of these albums, which are not smart albums themselves.
+    #[serde(default)]
+    pub albums: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PeopleMatch {
+    #[default]
+    All,
+    Any,
+}
+
+/// When the assets of a smart album were taken, by local capture date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum RuleTime {
+    Year(RuleYear),
+    Dates(RuleDates),
+    Last(RuleSpan),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RuleYear {
+    /// 1800 to 9998.
+    pub year: i32,
+}
+
+/// The first and the last day; one of them may be missing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RuleDates {
+    #[serde(default)]
+    pub from: Option<Date>,
+    #[serde(default)]
+    pub to: Option<Date>,
+}
+
+/// The time since the day so many days or months before today, where the server is. When that month is too short for the
+/// day, since its last one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RuleSpan {
+    /// 1 to 1000.
+    pub count: u32,
+    pub unit: SpanUnit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum SpanUnit {
+    Days,
+    Months,
+}
+
+/// A camera as its files name it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RuleCamera {
+    #[serde(default)]
+    pub make: Option<String>,
+    pub model: String,
+}
+
+/// A camera that took assets the user sees.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraSummary {
+    pub camera: RuleCamera,
+    pub asset_count: u32,
+}
+
+/// What a rule names that is gone, or that the owner does not see any more. It matches nothing: an album does not show
+/// more because of it, and none of it at all when somebody to leave out is gone.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleGone {
+    pub people: Vec<Uuid>,
+    /// Places where no asset was taken any more.
+    pub places: Vec<u32>,
+    pub albums: Vec<Uuid>,
+}
+
+/// The criteria of a smart album as they stand now: a person who was merged into another is the other one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumCriteria {
+    pub rule: AlbumRule,
+    pub gone: RuleGone,
+}
+
+/// What a smart album with this rule would show the user now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AlbumPreviewRequest {
+    pub rule: AlbumRule,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumPreview {
+    pub asset_count: u32,
+    /// The newest of them, at most 12.
+    pub assets: Vec<TimelineAsset>,
+    pub gone: RuleGone,
 }
 
 /// An asset in an album as it shows to one user.
@@ -3122,6 +3299,10 @@ pub struct AlbumMember {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AlbumMemberUpdate {
     pub role: AlbumMemberRole,
+    /// Needed to share a smart album with somebody new: the user was told that it hands out whatever matches its
+    /// criteria later, without anybody looking.
+    #[serde(default)]
+    pub accepts_future_photos: bool,
 }
 
 /// The owner changing how their album is shared.
@@ -3337,6 +3518,10 @@ pub struct AlbumLinkCreate {
     pub password: Option<String>,
     #[serde(default)]
     pub allow_downloads: bool,
+    /// Needed for a smart album: the user was told that it hands out whatever matches its criteria later, without
+    /// anybody looking.
+    #[serde(default)]
+    pub accepts_future_photos: bool,
 }
 
 impl fmt::Debug for AlbumLinkCreate {
@@ -3345,6 +3530,7 @@ impl fmt::Debug for AlbumLinkCreate {
             .field("label", &self.label)
             .field("expires_at", &self.expires_at)
             .field("allow_downloads", &self.allow_downloads)
+            .field("accepts_future_photos", &self.accepts_future_photos)
             .finish_non_exhaustive()
     }
 }
@@ -3658,6 +3844,7 @@ mod tests {
             expires_at: None,
             password: Some("secret-value".to_owned()),
             allow_downloads: false,
+            accepts_future_photos: false,
         };
         let update = AlbumLinkUpdate { password: Change::Set("secret-value".to_owned()), ..AlbumLinkUpdate::default() };
         let unlock = LinkUnlock { password: "secret-value".to_owned() };

@@ -103,6 +103,15 @@ describe('invalidateAfter', () => {
     ]).toEqual([true, true, true, true])
   })
 
+  it('refetches the albums when people change, whom a smart one may look for', async () => {
+    const queryClient = seeded()
+    queryClient.setQueryData(['albums'], [])
+
+    await invalidateAfter(queryClient, { type: 'renamePerson', personId: 'p', name: 'Emma' })
+
+    expect(stale(queryClient, ['albums'])).toBe(true)
+  })
+
   it('refetches the duplicates and the trash after a merge', async () => {
     const queryClient = seeded()
     queryClient.setQueryData(['duplicates'], [])

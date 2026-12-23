@@ -2,10 +2,12 @@
 //! follows every change of the album, and it stops working once it expires, is revoked or its owner is disabled.
 
 use elea_protocol::{AlbumLink, Change, PublicAlbum, PublicAsset};
+use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
-use super::album_access::{picture, picture_columns};
+use super::album_access::{Source, picture, picture_columns, selection, source};
+use super::albums::BY_CAPTURE;
 use super::{next_seq, time, uuid};
 use crate::auth::token::TokenHash;
 
@@ -217,48 +219,44 @@ pub fn is_granted(conn: &Connection, link: Uuid, tokens: &[TokenHash], now: i64)
     Ok(false)
 }
 
-/// The entries of the album `album` names that its owner `?1` sees in their own libraries and that are not in the trash,
-/// as `e` and `a`. What members of a shared album added of theirs is not the owner's to give away.
-fn shown(album: &str) -> String {
-    format!(
-        "album_assets e JOIN assets a ON a.id = e.asset_id \
+/// What the link shows: what is in the album, outside the trash and in a library of the owner's. What members of a shared
+/// album added of theirs is not the owner's to give away.
+fn shown(conn: &Connection, link: &Live) -> rusqlite::Result<Source> {
+    if selection(conn, link.album)?.is_some() {
+        return source(conn, link.owner, link.album);
+    }
+    let from = "album_assets e JOIN assets a ON a.id = e.asset_id \
          JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
-         WHERE e.album_id = {album} AND a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL"
-    )
+         WHERE e.album_id = ?2 AND a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL";
+    let params = vec![("?1", Value::Text(link.owner.to_string())), ("?2", Value::Text(link.album.to_string()))];
+    Ok(Source { from: from.to_owned(), params })
 }
 
 /// The album as the link shows it.
 pub fn album(conn: &Connection, link: &Live) -> rusqlite::Result<PublicAlbum> {
-    conn.query_row(
-        &format!("SELECT al.name, (SELECT count(*) FROM {}) FROM albums al WHERE al.id = ?2", shown("?2")),
-        (link.owner.to_string(), link.album.to_string()),
-        |row| Ok(PublicAlbum { title: row.get(0)?, asset_count: row.get(1)?, allow_downloads: link.allow_downloads }),
-    )
+    let Source { from, params } = shown(conn, link)?;
+    let asset_count = conn.query_row(&format!("SELECT count(*) FROM {from}"), &*params, |row| row.get(0))?;
+    let title = conn.query_row("SELECT name FROM albums WHERE id = ?1", [link.album.to_string()], |row| row.get(0))?;
+    Ok(PublicAlbum { title, asset_count, allow_downloads: link.allow_downloads })
 }
 
 /// Up to `limit` of the assets the link shows after skipping `offset`, in the album's order, and whether more follow.
 pub fn assets(conn: &Connection, link: &Live, offset: u32, limit: u16) -> rusqlite::Result<(Vec<PublicAsset>, bool)> {
+    let Source { from, mut params } = shown(conn, link)?;
+    params.extend([(":limit", Value::Integer(i64::from(limit) + 1)), (":offset", Value::Integer(i64::from(offset)))]);
     let mut statement = conn.prepare(&format!(
-        "SELECT {} FROM {} \
-         ORDER BY a.captured_local IS NULL, a.captured_local, a.captured_nanos, a.id LIMIT ?3 OFFSET ?4",
+        "SELECT {} FROM {from} ORDER BY {BY_CAPTURE} LIMIT :limit OFFSET :offset",
         picture_columns(),
-        shown("?2"),
     ))?;
-    let mut assets = statement
-        .query_map((link.owner.to_string(), link.album.to_string(), i64::from(limit) + 1, offset), |row| {
-            picture(row, 0)
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut assets = statement.query_map(&*params, |row| picture(row, 0))?.collect::<rusqlite::Result<Vec<_>>>()?;
     let has_more = assets.len() > usize::from(limit);
     assets.truncate(usize::from(limit));
     Ok((assets, has_more))
 }
 
-/// Whether the link shows the asset: it is in the album, outside the trash, and the owner sees it.
+/// Whether the link shows the asset.
 pub fn shows(conn: &Connection, link: &Live, asset: Uuid) -> rusqlite::Result<bool> {
-    conn.query_row(
-        &format!("SELECT EXISTS (SELECT 1 FROM {} AND a.id = ?3)", shown("?2")),
-        (link.owner.to_string(), link.album.to_string(), asset.to_string()),
-        |row| row.get(0),
-    )
+    let Source { from, mut params } = shown(conn, link)?;
+    params.push((":asset", Value::Text(asset.to_string())));
+    conn.query_row(&format!("SELECT EXISTS (SELECT 1 FROM {from} AND a.id = :asset)"), &*params, |row| row.get(0))
 }

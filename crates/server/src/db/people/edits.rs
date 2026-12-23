@@ -410,6 +410,11 @@ impl<'a> Edit<'a> {
         )?;
         // Nobody needs the name twice; without it the empty person goes.
         self.conn.execute("UPDATE people SET name = NULL WHERE id = ?1", [other.to_string()])?;
+        self.conn.execute(
+            "INSERT INTO person_successors (person_id, successor_id) VALUES (?1, ?2) \
+             ON CONFLICT DO UPDATE SET successor_id = excluded.successor_id",
+            (other.to_string(), person.to_string()),
+        )?;
         self.touched.insert(other);
         Ok(())
     }
@@ -443,6 +448,7 @@ pub fn undo(conn: &Connection, user: Uuid, edit: Uuid, now: i64) -> Result<(), E
          WHERE edit_id = ?1 AND created_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM people WHERE id = person_id)",
         (&id, &library, seq),
     )?;
+    conn.execute("DELETE FROM person_successors WHERE person_id IN (SELECT id FROM people)", [])?;
     conn.execute(
         "UPDATE people SET name = e.name, seq = ?2 FROM people_edit_people e \
          WHERE e.edit_id = ?1 AND e.person_id = people.id AND people.name IS e.new_name AND e.name IS NOT e.new_name",

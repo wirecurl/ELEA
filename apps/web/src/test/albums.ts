@@ -13,6 +13,8 @@ export const albumOf = (fields: Pick<Album, 'id' | 'name'> & Partial<Album>): Al
   owner: anna,
   role: 'owner',
   memberCount: 0,
+  smart: false,
+  criteriaGone: false,
   ...fields,
 })
 

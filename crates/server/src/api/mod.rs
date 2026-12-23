@@ -21,6 +21,7 @@ pub(crate) use events::Streams;
 mod admin;
 mod album_links;
 mod album_members;
+mod album_rules;
 mod albums;
 mod app_sign_in;
 mod assets;

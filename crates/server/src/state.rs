@@ -14,6 +14,7 @@ use crate::auth::password::Passwords;
 use crate::auth::throttle::Throttle;
 use crate::config::Config;
 use crate::db;
+use crate::db::album_rules::Counts;
 use crate::derived::{Derived, Probes};
 use crate::downloads::Downloads;
 use crate::error::Error;
@@ -62,6 +63,7 @@ struct Inner {
     downloads: Downloads,
     exports: Exports,
     tiles: Tiles,
+    album_counts: Counts,
     probes: Probes,
     imports: Turn,
     jobs_queued: Notify,
@@ -115,6 +117,7 @@ impl AppState {
                 downloads: Downloads::default(),
                 exports: Exports::default(),
                 tiles,
+                album_counts: Counts::default(),
                 probes: Probes::default(),
                 imports: Turn::default(),
                 jobs_queued: Notify::new(),
@@ -243,6 +246,11 @@ impl AppState {
 
     pub(crate) fn downloads(&self) -> &Downloads {
         &self.inner.downloads
+    }
+
+    /// What the smart albums show as last counted.
+    pub(crate) fn album_counts(&self) -> &Counts {
+        &self.inner.album_counts
     }
 
     /// The map's tiles, cached in the derived directory.

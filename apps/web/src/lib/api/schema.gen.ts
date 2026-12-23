@@ -372,6 +372,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/albums/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["preview_smart_album"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/albums/{id}/assets": {
         parameters: {
             query?: never;
@@ -444,6 +460,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["album_asset_video"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/albums/{id}/criteria": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_album_criteria"];
         put?: never;
         post?: never;
         delete?: never;
@@ -799,6 +831,22 @@ export interface paths {
         put?: never;
         post: operations["create_session"];
         delete: operations["delete_session"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cameras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_cameras"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2281,7 +2329,7 @@ export interface components {
             assetCount: number;
             /**
              * Format: uuid
-             * @description The asset added last, to show for the album.
+             * @description The asset added last, of a smart album the one taken last, to show for the album.
              */
             coverAssetId?: string | null;
             /**
@@ -2293,6 +2341,8 @@ export interface components {
             coverThumbhash?: string | null;
             /** Format: date-time */
             createdAt: string;
+            /** @description The user's own smart album names something in its criteria that is gone. */
+            criteriaGone: boolean;
             /** Format: uuid */
             id: string;
             /**
@@ -2304,6 +2354,8 @@ export interface components {
             owner: components["schemas"]["LibraryMember"];
             /** @description What the user is in it. */
             role: components["schemas"]["AlbumRole"];
+            /** @description It fills itself by criteria: nobody adds assets to it or takes them out. */
+            smart: boolean;
         };
         /** @description How a user sees an asset of an album. */
         AlbumAsset: (components["schemas"]["AssetSummary"] & {
@@ -2324,6 +2376,11 @@ export interface components {
              * @description The command that added the assets or took them out.
              */
             commandId: string;
+        };
+        /** @description The criteria of a smart album as they stand now: a person who was merged into another is the other one. */
+        AlbumCriteria: {
+            gone: components["schemas"]["RuleGone"];
+            rule: components["schemas"]["AlbumRule"];
         };
         /** @description An asset in one of the user's albums. */
         AlbumEntry: {
@@ -2373,6 +2430,11 @@ export interface components {
         };
         /** @description The owner of an album creating a link to it. */
         AlbumLinkCreate: {
+            /**
+             * @description Needed for a smart album: the user was told that it hands out whatever matches its criteria later, without
+             *     anybody looking.
+             */
+            acceptsFuturePhotos?: boolean;
             allowDownloads?: boolean;
             /**
              * Format: date-time
@@ -2424,6 +2486,11 @@ export interface components {
         AlbumMemberRole: "contributor" | "viewer";
         /** @description The owner sharing their album with a user, or changing what that user may do. */
         AlbumMemberUpdate: {
+            /**
+             * @description Needed to share a smart album with somebody new: the user was told that it hands out whatever matches its
+             *     criteria later, without anybody looking.
+             */
+            acceptsFuturePhotos?: boolean;
             role: components["schemas"]["AlbumMemberRole"];
         };
         AlbumName: {
@@ -2450,11 +2517,65 @@ export interface components {
              */
             seenAt?: string | null;
         };
+        AlbumPreview: {
+            /** Format: int32 */
+            assetCount: number;
+            /** @description The newest of them, at most 12. */
+            assets: components["schemas"]["TimelineAsset"][];
+            gone: components["schemas"]["RuleGone"];
+        };
+        /** @description What a smart album with this rule would show the user now. */
+        AlbumPreviewRequest: {
+            rule: components["schemas"]["AlbumRule"];
+        };
         /**
          * @description What a user is in an album.
          * @enum {string}
          */
         AlbumRole: "owner" | "contributor" | "viewer";
+        /**
+         * @description The criteria of a smart album, which fills itself. An asset is in it while the owner's library view shows it, so
+         *     neither from the archive nor from the trash, and all criteria hold. At least one is set. Lists hold at most 10.
+         */
+        AlbumRule: {
+            /** @description The assets are in one of these albums, which are not smart albums themselves. */
+            albums?: string[];
+            /** @description The assets were taken with one of these cameras. */
+            cameras?: components["schemas"]["RuleCamera"][];
+            /** @description One of these users added the assets to the library. */
+            contributors?: string[];
+            /** @description Only favourites. */
+            favourites?: boolean;
+            kind?: components["schemas"]["AssetKind"] | null;
+            /** @description People the assets show. Somebody of the same name in the owner's other library is the same person. */
+            people?: string[];
+            /** @description Whether an asset shows all of `people` or any of them. */
+            peopleMatch?: components["schemas"]["PeopleMatch"];
+            /** @description The assets were taken at one of these places. */
+            places?: number[];
+            /** @description A criterion as well when it is not `all`. */
+            scope: components["schemas"]["TimelineScope"];
+            time?: components["schemas"]["RuleTime"] | null;
+            /**
+             * Format: int32
+             * @description The version of this format, 1.
+             */
+            version: number;
+            /** @description People the assets do not show, as far as their faces are known. */
+            withoutPeople?: string[];
+            /** @description The assets were taken at none of these places. Those without a place count as elsewhere. */
+            withoutPlaces?: number[];
+        };
+        AlbumRuleChange: {
+            /**
+             * @description Needed when others see the album, by a link too: the user was told that they see whatever the new criteria
+             *     match, now and later.
+             */
+            acceptsFuturePhotos?: boolean;
+            /** Format: uuid */
+            albumId: string;
+            rule: components["schemas"]["AlbumRule"];
+        };
         AlbumSelection: {
             /** Format: uuid */
             albumId: string;
@@ -2798,6 +2919,12 @@ export interface components {
             make?: string | null;
             model?: string | null;
         };
+        /** @description A camera that took assets the user sees. */
+        CameraSummary: {
+            /** Format: int32 */
+            assetCount: number;
+            camera: components["schemas"]["RuleCamera"];
+        };
         CaptionChange: {
             /** Format: uuid */
             assetId: string;
@@ -2935,6 +3062,12 @@ export interface components {
         }) | (components["schemas"]["AlbumName"] & {
             /** @enum {string} */
             type: "createAlbum";
+        }) | (components["schemas"]["SmartAlbum"] & {
+            /** @enum {string} */
+            type: "createSmartAlbum";
+        }) | (components["schemas"]["AlbumRuleChange"] & {
+            /** @enum {string} */
+            type: "setAlbumRule";
         }) | (components["schemas"]["AlbumName"] & {
             /** @enum {string} */
             type: "renameAlbum";
@@ -4520,6 +4653,8 @@ export interface components {
              */
             suggestionCount: number;
         };
+        /** @enum {string} */
+        PeopleMatch: "all" | "any";
         PeopleMerge: {
             /** @description 1 to 100 other people of the same library. */
             otherIds: string[];
@@ -4863,6 +4998,58 @@ export interface components {
          * @enum {string}
          */
         RestoreState: "idle" | "reading" | "checking" | "saving" | "switching" | "done" | "failed";
+        /** @description A camera as its files name it. */
+        RuleCamera: {
+            make?: string | null;
+            model: string;
+        };
+        /** @description The first and the last day; one of them may be missing. */
+        RuleDates: {
+            /** Format: date */
+            from?: string | null;
+            /** Format: date */
+            to?: string | null;
+        };
+        /**
+         * @description What a rule names that is gone, or that the owner does not see any more. It matches nothing: an album does not show
+         *     more because of it, and none of it at all when somebody to leave out is gone.
+         */
+        RuleGone: {
+            albums: string[];
+            people: string[];
+            /** @description Places where no asset was taken any more. */
+            places: number[];
+        };
+        /**
+         * @description The time since the day so many days or months before today, where the server is. When that month is too short for the
+         *     day, since its last one.
+         */
+        RuleSpan: {
+            /**
+             * Format: int32
+             * @description 1 to 1000.
+             */
+            count: number;
+            unit: components["schemas"]["SpanUnit"];
+        };
+        /** @description When the assets of a smart album were taken, by local capture date. */
+        RuleTime: (components["schemas"]["RuleYear"] & {
+            /** @enum {string} */
+            type: "year";
+        }) | (components["schemas"]["RuleDates"] & {
+            /** @enum {string} */
+            type: "dates";
+        }) | (components["schemas"]["RuleSpan"] & {
+            /** @enum {string} */
+            type: "last";
+        });
+        RuleYear: {
+            /**
+             * Format: int32
+             * @description 1800 to 9998.
+             */
+            year: number;
+        };
         /** @description A search of the assets a user sees by what they show. The filters narrow it like the timeline's. */
         SearchQuery: {
             /** @description The archive instead of the library. */
@@ -4994,6 +5181,12 @@ export interface components {
             /** @description The account has a password. */
             password: boolean;
         };
+        SmartAlbum: {
+            /** Format: uuid */
+            albumId: string;
+            name: string;
+            rule: components["schemas"]["AlbumRule"];
+        };
         /** @description Smart search as admins see it. */
         SmartSearch: {
             enabled: boolean;
@@ -5107,6 +5300,8 @@ export interface components {
          * @enum {string}
          */
         SpaceLevel: "enough" | "low" | "derivedWaits" | "full";
+        /** @enum {string} */
+        SpanUnit: "days" | "months";
         /** @description Separate exposures shown as one by their key asset. */
         Stack: {
             /** Format: uuid */
@@ -5571,6 +5766,7 @@ export type Album = components['schemas']['Album'];
 export type AlbumAsset = components['schemas']['AlbumAsset'];
 export type AlbumAssets = components['schemas']['AlbumAssets'];
 export type AlbumChangeUndo = components['schemas']['AlbumChangeUndo'];
+export type AlbumCriteria = components['schemas']['AlbumCriteria'];
 export type AlbumEntry = components['schemas']['AlbumEntry'];
 export type AlbumEntryGone = components['schemas']['AlbumEntryGone'];
 export type AlbumItem = components['schemas']['AlbumItem'];
@@ -5584,7 +5780,11 @@ export type AlbumMemberRole = components['schemas']['AlbumMemberRole'];
 export type AlbumMemberUpdate = components['schemas']['AlbumMemberUpdate'];
 export type AlbumName = components['schemas']['AlbumName'];
 export type AlbumNotice = components['schemas']['AlbumNotice'];
+export type AlbumPreview = components['schemas']['AlbumPreview'];
+export type AlbumPreviewRequest = components['schemas']['AlbumPreviewRequest'];
 export type AlbumRole = components['schemas']['AlbumRole'];
+export type AlbumRule = components['schemas']['AlbumRule'];
+export type AlbumRuleChange = components['schemas']['AlbumRuleChange'];
 export type AlbumSelection = components['schemas']['AlbumSelection'];
 export type AlbumSharing = components['schemas']['AlbumSharing'];
 export type AlbumSharingUpdate = components['schemas']['AlbumSharingUpdate'];
@@ -5612,6 +5812,7 @@ export type BackupReport = components['schemas']['BackupReport'];
 export type BackupReported = components['schemas']['BackupReported'];
 export type BackupRestoreRequest = components['schemas']['BackupRestoreRequest'];
 export type Camera = components['schemas']['Camera'];
+export type CameraSummary = components['schemas']['CameraSummary'];
 export type CaptionChange = components['schemas']['CaptionChange'];
 export type Capture = components['schemas']['Capture'];
 export type CaptureCorrection = components['schemas']['CaptureCorrection'];
@@ -5761,6 +5962,7 @@ export type PasswordChange = components['schemas']['PasswordChange'];
 export type PasswordConfirmation = components['schemas']['PasswordConfirmation'];
 export type PeopleEdit = components['schemas']['PeopleEdit'];
 export type PeopleList = components['schemas']['PeopleList'];
+export type PeopleMatch = components['schemas']['PeopleMatch'];
 export type PeopleMerge = components['schemas']['PeopleMerge'];
 export type PeoplePair = components['schemas']['PeoplePair'];
 export type PeopleSuggestions = components['schemas']['PeopleSuggestions'];
@@ -5795,6 +5997,12 @@ export type ResourceRole = components['schemas']['ResourceRole'];
 export type Restore = components['schemas']['Restore'];
 export type RestoreRequest = components['schemas']['RestoreRequest'];
 export type RestoreState = components['schemas']['RestoreState'];
+export type RuleCamera = components['schemas']['RuleCamera'];
+export type RuleDates = components['schemas']['RuleDates'];
+export type RuleGone = components['schemas']['RuleGone'];
+export type RuleSpan = components['schemas']['RuleSpan'];
+export type RuleTime = components['schemas']['RuleTime'];
+export type RuleYear = components['schemas']['RuleYear'];
 export type SearchQuery = components['schemas']['SearchQuery'];
 export type SearchResults = components['schemas']['SearchResults'];
 export type ServerInfo = components['schemas']['ServerInfo'];
@@ -5808,12 +6016,14 @@ export type SharedLibraryLeave = components['schemas']['SharedLibraryLeave'];
 export type SharedLibraryName = components['schemas']['SharedLibraryName'];
 export type ShownFile = components['schemas']['ShownFile'];
 export type SignInMethods = components['schemas']['SignInMethods'];
+export type SmartAlbum = components['schemas']['SmartAlbum'];
 export type SmartSearch = components['schemas']['SmartSearch'];
 export type SmartSearchUpdate = components['schemas']['SmartSearchUpdate'];
 export type Snapshot = components['schemas']['Snapshot'];
 export type SnapshotChanges = components['schemas']['SnapshotChanges'];
 export type SnapshotContents = components['schemas']['SnapshotContents'];
 export type SpaceLevel = components['schemas']['SpaceLevel'];
+export type SpanUnit = components['schemas']['SpanUnit'];
 export type Stack = components['schemas']['Stack'];
 export type StackAssets = components['schemas']['StackAssets'];
 export type StackKeyChange = components['schemas']['StackKeyChange'];
@@ -7656,6 +7866,57 @@ export interface operations {
             };
         };
     };
+    preview_smart_album: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description What a smart album of the user's with this rule would show now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumPreview"];
+                };
+            };
+            /** @description `invalid_request` or `invalid_album_rule` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_album_assets: {
         parameters: {
             query?: {
@@ -7948,6 +8209,65 @@ export interface operations {
             };
         };
     };
+    get_album_criteria: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description One of the user's smart albums */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The criteria as they stand now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumCriteria"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `album_forbidden` for an album shared with the user, whom its criteria are not told */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `album_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_a_smart_album` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_album_links: {
         parameters: {
             query?: never;
@@ -8061,6 +8381,15 @@ export interface operations {
             };
             /** @description `album_not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `future_photos_not_accepted` for a smart album without `acceptsFuturePhotos`, `album_not_shareable` when its criteria leave something out */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8250,6 +8579,15 @@ export interface operations {
             };
             /** @description `album_not_found`, or `user_not_found` for unknown and disabled users */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `smart_album` for a contributor of an album that fills itself, `future_photos_not_accepted` for a new member of one without `acceptsFuturePhotos`, `album_not_shareable` when its criteria leave something out */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9463,6 +9801,46 @@ export interface operations {
             };
         };
     };
+    list_cameras: {
+        parameters: {
+            query: {
+                scope: components["schemas"]["TimelineScope"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cameras of the assets in the libraries of the scope, outside the archive and the trash, the one with the most first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraSummary"][];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     apply_command: {
         parameters: {
             query?: never;
@@ -9485,7 +9863,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommandResult"];
                 };
             };
-            /** @description `invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
+            /** @description `invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -9512,7 +9890,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed */
+            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9521,7 +9899,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;

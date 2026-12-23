@@ -107,8 +107,13 @@ pub(super) fn move_library(conn: &Connection, from: Uuid, to: Uuid) -> rusqlite:
 }
 
 /// Copies the faces of each original of `pairs` to its copy in `library`, with the people they show: every person of
-/// the originals gets a counterpart there.
-pub(super) fn copy_into(conn: &Connection, pairs: &[(Uuid, Uuid)], library: Uuid, now: i64) -> rusqlite::Result<()> {
+/// the originals gets a counterpart there. Returns the counterparts by whom they are of.
+pub(super) fn copy_into(
+    conn: &Connection,
+    pairs: &[(Uuid, Uuid)],
+    library: Uuid,
+    now: i64,
+) -> rusqlite::Result<BTreeMap<Uuid, Uuid>> {
     let seq = next_seq(conn)?;
     let mut statement = conn.prepare("SELECT id, person_id FROM faces WHERE asset_id = ?1 ORDER BY id")?;
     let mut people = BTreeMap::new();
@@ -143,7 +148,8 @@ pub(super) fn copy_into(conn: &Connection, pairs: &[(Uuid, Uuid)], library: Uuid
         )?;
     }
     copy_decisions(conn, &people, &faces)?;
-    settle(conn, people.into_values(), now)
+    settle(conn, people.values().copied(), now)?;
+    Ok(people)
 }
 
 fn copy_person(conn: &Connection, person: Uuid, library: Uuid, seq: i64, now: i64) -> rusqlite::Result<Uuid> {

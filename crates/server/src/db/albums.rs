@@ -2,16 +2,20 @@
 //! somebody no longer sees or that is in the trash is left out of lists; its entry stays, so one that becomes visible
 //! again is back in its albums. Who sees what is up to [`super::album_access`].
 
+use std::collections::{BTreeSet, HashMap};
+
 use axum::http::StatusCode;
 use base64ct::{Base64, Encoding};
-use elea_protocol::{Album, AlbumAsset, AlbumItem, AlbumRole, LibraryMember, SharedAsset};
+use elea_protocol::{Album, AlbumAsset, AlbumItem, AlbumRole, LibraryMember, RuleGone, SharedAsset};
+use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
 use super::album_access::{
-    self, ALBUMS, BELONGS, DOWNLOADABLE, IN_LIBRARY, PICTURE_COLUMNS, album_role, edited_thumbhash, picture,
-    picture_columns, shown,
+    self, ALBUMS, BELONGS, DOWNLOADABLE, IN_LIBRARY, PICTURE_COLUMNS, Source, album_role, edited_thumbhash, picture,
+    picture_columns, selection, shown, source,
 };
+use super::album_rules::Counts;
 use super::assets::{SUMMARY, SUMMARY_COLUMNS};
 use super::edits;
 use super::{next_seq, time, uuid};
@@ -48,13 +52,18 @@ pub fn rename(conn: &Connection, album: Uuid, name: &str) -> rusqlite::Result<()
     Ok(())
 }
 
-/// Deletes the album with its entries and records the deletion for sync. An album copied from Immich stays deleted.
+/// Deletes the album with its entries and records the deletion for sync, which knows no smart albums. An album copied
+/// from Immich stays deleted.
 pub fn delete(conn: &Connection, album: Uuid, now: i64) -> rusqlite::Result<()> {
     let (owner, seq) = (owner(conn, album)?, next_seq(conn)?);
     super::album_members::touch(conn, album, seq)?;
+    let smart = super::album_rules::rule(conn, album)?.is_some();
     conn.execute("DELETE FROM album_assets WHERE album_id = ?1", [album.to_string()])?;
     conn.execute("UPDATE immich_albums SET album_id = NULL WHERE album_id = ?1", [album.to_string()])?;
     conn.execute("DELETE FROM albums WHERE id = ?1", [album.to_string()])?;
+    if smart {
+        return Ok(());
+    }
     conn.execute(
         "INSERT INTO album_deletions (album_id, user_id, seq, created_at) VALUES (?1, ?2, ?3, ?4)",
         (album.to_string(), owner.to_string(), seq, now),
@@ -244,7 +253,7 @@ pub(super) fn leave_library(
     copies: &[(Uuid, Uuid)],
     now: i64,
 ) -> rusqlite::Result<()> {
-    let copies: std::collections::HashMap<Uuid, Uuid> = copies.iter().copied().collect();
+    let copies: HashMap<Uuid, Uuid> = copies.iter().copied().collect();
     let mut statement = conn.prepare(
         "SELECT e.album_id, e.asset_id, e.added_at, e.downloads FROM album_assets e JOIN assets a ON a.id = e.asset_id \
          WHERE e.added_by = ?1 AND a.library_id = ?2 ORDER BY e.album_id, e.asset_id",
@@ -314,13 +323,14 @@ pub fn undo(conn: &Connection, user: Uuid, command: Uuid, now: i64) -> Result<()
 }
 
 /// The user's albums and those shared with them, newest first.
-pub fn list(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<Album>> {
+pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<Vec<Album>> {
     // One snapshot, so the counts agree with the covers.
     let tx = conn.unchecked_transaction()?;
-    let user = user.to_string();
+    let id = user.to_string();
     let mut statement = tx.prepare(&format!(
         "SELECT al.id, al.name, al.created_at, o.id, o.name, iif(p.role IS NULL, 'owner', p.role), \
-           (SELECT count(*) FROM album_members c WHERE c.album_id = al.id), (SELECT count(*) FROM {shown}) \
+           (SELECT count(*) FROM album_members c WHERE c.album_id = al.id), (SELECT count(*) FROM {shown}), \
+           al.rule IS NOT NULL \
          FROM albums al JOIN users o ON o.id = al.user_id \
          LEFT JOIN album_members p ON p.album_id = al.id AND p.user_id = ?1 \
          WHERE al.id IN ({ALBUMS}) AND (al.user_id = ?1 OR o.disabled_at IS NULL) \
@@ -328,7 +338,7 @@ pub fn list(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<Album>> {
         shown = shown("al.id"),
     ))?;
     let mut albums = statement
-        .query_map([&user], |row| {
+        .query_map([&id], |row| {
             Ok(Album {
                 id: uuid(row, 0)?,
                 name: row.get(1)?,
@@ -340,23 +350,27 @@ pub fn list(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<Album>> {
                 owner: LibraryMember { id: uuid(row, 3)?, name: row.get(4)? },
                 role: album_role(row, 5)?,
                 member_count: row.get(6)?,
+                smart: row.get(8)?,
+                criteria_gone: false,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut added_last =
+        tx.prepare(&format!("SELECT a.id FROM {} ORDER BY e.added_at DESC, e.asset_id DESC LIMIT 1", shown("?2")))?;
     let mut cover = tx.prepare(&format!(
-        "SELECT a.id, {IN_LIBRARY}, iif({IN_LIBRARY}, {own}, {shared}) \
-         FROM {} ORDER BY e.added_at DESC, e.asset_id DESC LIMIT 1",
-        shown("?2"),
+        "SELECT {IN_LIBRARY}, iif({IN_LIBRARY}, {own}, {shared}) FROM assets a WHERE a.id = ?2",
         own = edits::shown!("thumbhash"),
         shared = edited_thumbhash!(),
     ))?;
     for album in &mut albums {
-        let found = cover
-            .query_row((&user, album.id.to_string()), |row| {
-                Ok((uuid(row, 0)?, row.get(1)?, row.get::<_, Option<Vec<u8>>>(2)?))
-            })
-            .optional()?;
-        if let Some((asset, in_library, thumbhash)) = found {
+        let asset = if album.smart {
+            fill(&tx, album, counts)?
+        } else {
+            added_last.query_row((&id, album.id.to_string()), |row| uuid(row, 0)).optional()?
+        };
+        if let Some(asset) = asset {
+            let (in_library, thumbhash) = cover
+                .query_row((&id, asset.to_string()), |row| Ok((row.get(0)?, row.get::<_, Option<Vec<u8>>>(1)?)))?;
             album.cover_asset_id = Some(asset);
             album.cover_in_library = in_library;
             album.cover_thumbhash = thumbhash.map(|bytes| Base64::encode_string(&bytes));
@@ -365,17 +379,52 @@ pub fn list(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<Album>> {
     Ok(albums)
 }
 
-/// The names of the user's albums and those shared with them that hold an asset of a library of theirs.
-pub fn names_holding(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Vec<String>> {
-    let mut statement = conn.prepare(&format!(
-        "SELECT s.name FROM album_assets e JOIN albums s ON s.id = e.album_id \
-         WHERE e.asset_id = ?2 AND {BELONGS} ORDER BY s.name, s.id"
+/// Counts what a smart album shows and says whether its criteria name something gone, which is the owner's to know.
+/// Returns the asset to show for it.
+fn fill(conn: &Connection, album: &mut Album, counts: &Counts) -> rusqlite::Result<Option<Uuid>> {
+    let Some(selection) = selection(conn, album.id)? else {
+        return Ok(None);
+    };
+    let (count, newest) = counts.summary(conn, album.id, &selection)?;
+    album.asset_count = count;
+    album.criteria_gone = album.role == AlbumRole::Owner && selection.gone != RuleGone::default();
+    Ok(newest)
+}
+
+/// The names of the user's albums and those shared with them that hold each of `assets`, which are in libraries of
+/// theirs.
+pub fn names_holding(
+    conn: &Connection,
+    user: Uuid,
+    assets: &[Uuid],
+) -> rusqlite::Result<HashMap<Uuid, BTreeSet<String>>> {
+    let assets = super::timeline::json(assets)?;
+    let mut names: HashMap<Uuid, BTreeSet<String>> = HashMap::new();
+    let mut by_hand = conn.prepare(&format!(
+        "SELECT e.asset_id, s.name FROM json_each(?2) j JOIN album_assets e ON e.asset_id = j.value \
+         JOIN albums s ON s.id = e.album_id WHERE {BELONGS}"
     ))?;
-    statement.query_map((user.to_string(), asset.to_string()), |row| row.get(0))?.collect()
+    for entry in by_hand.query_map((user.to_string(), &assets), |row| Ok((uuid(row, 0)?, row.get(1)?)))? {
+        let (asset, name) = entry?;
+        names.entry(asset).or_default().insert(name);
+    }
+    let mut smart =
+        conn.prepare(&format!("SELECT id, name FROM albums WHERE rule IS NOT NULL AND id IN ({ALBUMS})"))?;
+    for album in smart.query_map([user.to_string()], |row| Ok((uuid(row, 0)?, row.get::<_, String>(1)?)))? {
+        let (album, name) = album?;
+        let Source { from, mut params } = source(conn, user, album)?;
+        params.push((":assets", Value::Text(assets.clone())));
+        let mut shown =
+            conn.prepare(&format!("SELECT a.id FROM {from} AND a.id IN (SELECT value FROM json_each(:assets))"))?;
+        for asset in shown.query_map(&*params, |row| uuid(row, 0))? {
+            names.entry(asset?).or_default().insert(name.clone());
+        }
+    }
+    Ok(names)
 }
 
 /// The order of the assets `a` in an album.
-const BY_CAPTURE: &str = "a.captured_local IS NULL, a.captured_local, a.captured_nanos, a.id";
+pub(super) const BY_CAPTURE: &str = "a.captured_local IS NULL, a.captured_local, a.captured_nanos, a.id";
 
 /// Up to `limit` of what the album shows `user` after skipping `offset`, by capture time, and whether more follow.
 pub fn items(
@@ -386,18 +435,21 @@ pub fn items(
     limit: u16,
 ) -> rusqlite::Result<(Vec<AlbumItem>, bool)> {
     const REST: usize = SUMMARY_COLUMNS + PICTURE_COLUMNS;
-    // The page is picked by id first: sorting whole rows would work out every column of the album.
+    let Source { from, mut params } = source(conn, user, album)?;
+    params.extend([(":limit", Value::Integer(i64::from(limit) + 1)), (":offset", Value::Integer(i64::from(offset)))]);
+    // The page is picked by id first: sorting whole rows would work out every column of the album. The owner of a smart
+    // album counts as who added what it holds, and nobody takes that out.
     let mut statement = conn.prepare(&format!(
-        "SELECT {SUMMARY}, {picture}, {IN_LIBRARY}, {DOWNLOADABLE}, e.added_by, \
-           (SELECT u.name FROM users u WHERE u.id = e.added_by), s.user_id = ?1 OR e.added_by = ?1 \
-         FROM (SELECT a.id FROM {shown} ORDER BY {BY_CAPTURE} LIMIT ?3 OFFSET ?4) page \
+        "SELECT {SUMMARY}, {picture}, {IN_LIBRARY}, {DOWNLOADABLE}, u.id, u.name, \
+           s.rule IS NULL AND (s.user_id = ?1 OR e.added_by = ?1) \
+         FROM (SELECT a.id FROM {from} ORDER BY {BY_CAPTURE} LIMIT :limit OFFSET :offset) page \
          JOIN assets a ON a.id = page.id JOIN albums s ON s.id = ?2 \
-         JOIN album_assets e ON e.album_id = s.id AND e.asset_id = a.id ORDER BY {BY_CAPTURE}",
+         LEFT JOIN album_assets e ON e.album_id = s.id AND e.asset_id = a.id \
+         JOIN users u ON u.id = ifnull(e.added_by, s.user_id) ORDER BY {BY_CAPTURE}",
         picture = picture_columns(),
-        shown = shown("?2")
     ))?;
     let mut items = statement
-        .query_map((user.to_string(), album.to_string(), i64::from(limit) + 1, offset), |row| {
+        .query_map(&*params, |row| {
             let asset = if row.get(REST)? {
                 AlbumAsset::Library(Box::new(super::assets::summary(row)?))
             } else {

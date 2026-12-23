@@ -1,13 +1,13 @@
 //! The users an album is shared with, and the notices that tell them so. What a member added goes with them when they
 //! leave or are taken out.
 
-use elea_protocol::{AlbumMember, AlbumMemberRole, AlbumNotice, AlbumSharing, LibraryMember};
+use elea_protocol::{AlbumMember, AlbumMemberRole, AlbumMemberUpdate, AlbumNotice, AlbumSharing, LibraryMember};
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use super::album_access::{ALBUMS, shown};
 use super::assets::optional_time;
-use super::{albums, next_seq, time, unknown, uuid};
+use super::{album_rules, albums, next_seq, time, unknown, uuid};
 use crate::error::Error;
 
 fn stored(role: AlbumMemberRole) -> &'static str {
@@ -92,14 +92,17 @@ pub fn set_downloads(conn: &Connection, album: Uuid, allowed: bool) -> rusqlite:
 
 /// The owner of the album shares it with `user`, who is told, or changes the role `user` has in it. Refuses with
 /// `user_not_found` when there is no such user or they are disabled.
-pub fn set(conn: &Connection, album: Uuid, user: Uuid, role: AlbumMemberRole, now: i64) -> Result<(), Error> {
+pub fn set(conn: &Connection, album: Uuid, user: Uuid, member: AlbumMemberUpdate, now: i64) -> Result<(), Error> {
+    if member.role == AlbumMemberRole::Contributor {
+        album_rules::check_by_hand(conn, album)?;
+    }
     let ids = (album.to_string(), user.to_string());
     let current: Option<String> = conn
         .query_row("SELECT role FROM album_members WHERE album_id = ?1 AND user_id = ?2", (&ids.0, &ids.1), |row| {
             row.get(0)
         })
         .optional()?;
-    let role = stored(role);
+    let role = stored(member.role);
     match current {
         Some(current) if current == role => return Ok(()),
         Some(_) => {
@@ -120,6 +123,7 @@ pub fn set(conn: &Connection, album: Uuid, user: Uuid, role: AlbumMemberRole, no
             if !enabled {
                 return Err(Error::not_found("user_not_found"));
             }
+            album_rules::check_handing_out(conn, album, member.accepts_future_photos)?;
             conn.execute(
                 "INSERT INTO album_members (album_id, user_id, role, added_at, notice_id) VALUES (?1, ?2, ?3, ?4, ?5)",
                 (&ids.0, &ids.1, role, now, Uuid::now_v7().to_string()),

@@ -8,7 +8,8 @@
 //!
 //! An album is as its owner had it then, but the present decides whom it is shared with and what these members added:
 //! nobody gets back into an album, and no member's photo that they or somebody else took out. Sharing with a member ends
-//! where the album would show them a photo it does not show them now, as a link does.
+//! where the album would show them a photo it does not show them now, as a link does. What a smart album shows depends on
+//! everything that goes back, so sharing one and its links end in any case.
 //!
 //! No original is deleted. Assets that arrived after the snapshot stay; those the snapshot lists whose files were
 //! deleted for good since are left out, and their owners' devices sign in again and send them if they still can.
@@ -116,7 +117,7 @@ pub(super) fn plan(conn: &Connection, storage: &Storage, input: &Input) -> Resul
     )?;
     conn.execute(
         "INSERT INTO back_links SELECT l.id FROM main.album_links l JOIN main.albums al ON al.id = l.album_id \
-         WHERE al.id NOT IN (SELECT id FROM snapshot.albums) OR EXISTS ( \
+         WHERE al.id NOT IN (SELECT id FROM snapshot.albums) OR al.rule IS NOT NULL OR EXISTS ( \
            SELECT 1 FROM snapshot.album_assets e JOIN snapshot.assets a ON a.id = e.asset_id \
              JOIN snapshot.library_members m ON m.library_id = a.library_id AND m.user_id = al.user_id \
            WHERE e.album_id = al.id AND a.trashed_at IS NULL AND a.id NOT IN (SELECT id FROM back_gone) \
@@ -154,7 +155,7 @@ fn shares(conn: &Connection) -> rusqlite::Result<()> {
         &format!(
             "INSERT INTO back_shares SELECT p.album_id, p.user_id FROM main.album_members p \
                JOIN main.albums al ON al.id = p.album_id \
-             WHERE al.id NOT IN (SELECT id FROM snapshot.albums) OR EXISTS ( \
+             WHERE al.id NOT IN (SELECT id FROM snapshot.albums) OR al.rule IS NOT NULL OR EXISTS ( \
                SELECT 1 FROM snapshot.album_assets e JOIN snapshot.assets a ON a.id = e.asset_id \
                WHERE e.album_id = al.id AND e.added_by = al.user_id AND {shown_then} \
                  AND (NOT {shown_now} OR {edit_changes}) \
@@ -386,7 +387,7 @@ fn forget_replaced(conn: &Connection) -> rusqlite::Result<()> {
          DELETE FROM main.duplicate_members; DELETE FROM main.duplicate_groups; DELETE FROM main.duplicate_checks; \
          DELETE FROM main.people_alike; DELETE FROM main.people_apart; \
          DELETE FROM main.face_rejections; DELETE FROM main.face_former_people; DELETE FROM main.face_scans; \
-         DELETE FROM main.faces; DELETE FROM main.people; \
+         DELETE FROM main.faces; DELETE FROM main.people; DELETE FROM main.person_successors; \
          DELETE FROM main.people_edit_faces; DELETE FROM main.people_edit_people; \
          DELETE FROM main.people_edit_places; DELETE FROM main.people_edit_former_people; \
          DELETE FROM main.dismissed_faces WHERE asset_id NOT IN (SELECT id FROM back_since); \
@@ -586,6 +587,7 @@ fn people(conn: &Connection) -> rusqlite::Result<()> {
     let asset = "s.asset_id IN (SELECT id FROM main.assets)";
     let face = "s.face_id IN (SELECT id FROM main.faces)";
     copy(conn, "people", "1")?;
+    copy(conn, "person_successors", "1")?;
     copy(conn, "faces", asset)?;
     copy(conn, "dismissed_faces", asset)?;
     conn.execute_batch(

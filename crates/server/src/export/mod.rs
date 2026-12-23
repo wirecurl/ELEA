@@ -324,14 +324,16 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, assets: &[U
         "SELECT DISTINCT p.name FROM faces f JOIN people p ON p.id = f.person_id \
          WHERE f.asset_id = ?1 AND p.name IS NOT NULL ORDER BY p.name",
     )?;
+    let mut albums = match album_owner {
+        Some(owner) => db::albums::names_holding(conn, owner, assets)?,
+        None => HashMap::new(),
+    };
     let mut found = Vec::with_capacity(rows.len());
     for (mut asset, primary) in rows {
         asset.edit = edit(conn, asset.id)?;
         asset.history = db::edits::history::of_asset(conn, asset.id)?.entries;
         asset.tables = db::luts::of_asset(conn, asset.id)?;
-        if let Some(owner) = album_owner {
-            asset.albums = db::albums::names_holding(conn, owner, asset.id)?;
-        }
+        asset.albums = albums.remove(&asset.id).unwrap_or_default().into_iter().collect();
         asset.people = people.query_map([asset.id.to_string()], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
         asset.resources = resources
             .query_map((asset.id.to_string(), primary), |row| {

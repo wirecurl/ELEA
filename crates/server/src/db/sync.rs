@@ -269,7 +269,10 @@ const SOURCES: &[(u8, &str)] = &[
         "SELECT max(s.seq, m.seq) AS eseq, s.id AS key, s.id, s.library_id, s.kind, s.key_asset_id FROM stacks s \
          JOIN library_members m ON m.library_id = s.library_id AND m.user_id = ?1",
     ),
-    (kind::ALBUM, "SELECT seq AS eseq, id AS key, id, name, created_at FROM albums WHERE user_id = ?1"),
+    (
+        kind::ALBUM,
+        "SELECT seq AS eseq, id AS key, id, name, created_at FROM albums WHERE user_id = ?1 AND rule IS NULL",
+    ),
     (
         kind::ALBUM_ASSET,
         "SELECT max(e.seq, a.seq, m.seq) AS eseq, e.album_id || e.asset_id AS key, e.album_id, e.asset_id, e.added_at \
@@ -424,14 +427,58 @@ pub struct Latest {
 /// What changed last for `user`. It moves when a sync of the user would return something new or the invitations,
 /// duplicate suggestions, contribution rules, album links, notices, shared albums or suggestions about people they see
 /// changed, which are not synced. An asset of a shared album counts with every change, also of what the album does not
-/// tell; other changes the user cannot see never do.
+/// tell, and for a shared smart album whatever changed about its owner's photos, any of which may come into it or go.
+/// Other changes the user cannot see never do.
 pub fn latest(conn: &Connection, user: Uuid) -> rusqlite::Result<Latest> {
     // One snapshot, so a change committed between the queries cannot be half counted.
     let tx = conn.unchecked_transaction()?;
-    let user_id = user;
+    let mut latest = changed(&tx, user, |_| true)?;
+    let (unsynced, suggested): (i64, i64) = tx
+        .query_row(
+            "SELECT max(u.invitations_seq, u.rules_seq, u.album_links_seq, u.notices_seq, coalesce(l.library, 0)), \
+               coalesce(l.people, 0) FROM users u, \
+               (SELECT max(max(l.invitations_seq, l.duplicates_seq)) AS library, max(l.people_seq) AS people \
+                FROM libraries l JOIN library_members m ON m.library_id = l.id AND m.user_id = ?1) AS l \
+             WHERE u.id = ?1",
+            [user.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or_default();
+    latest.with(unsynced.max(super::album_members::latest(&tx, user)?), suggested);
+    for (owner, rule) in super::album_rules::shared_with(&tx, user)? {
+        let by_people = !rule.people.is_empty();
+        let seen = changed(&tx, owner, |kind| {
+            matches!(
+                kind,
+                kind::LIBRARY_GONE | kind::ASSET_GONE | kind::STACK_GONE | kind::LIBRARY | kind::STACK | kind::ASSET
+            ) || by_people && is_about_people(kind)
+        })?;
+        latest.with(seen.library.max(super::album_rules::latest_entry(&tx, &rule)?), seen.anything);
+    }
+    Ok(latest)
+}
+
+impl Latest {
+    fn with(&mut self, library: i64, people: i64) {
+        self.library = self.library.max(library);
+        self.anything = self.anything.max(self.library).max(people);
+    }
+}
+
+fn is_about_people(kind: u8) -> bool {
+    matches!(kind, kind::PERSON_GONE | kind::FACE_GONE | kind::PERSON | kind::FACE)
+}
+
+/// When something of `kinds` changed last for `user`.
+fn changed(tx: &Connection, user: Uuid, kinds: impl Fn(u8) -> bool) -> rusqlite::Result<Latest> {
     let user = user.to_string();
-    let (mut library, mut people) = (0, 0);
-    for (kind, inner) in SOURCES {
+    let mut latest = Latest::default();
+    let mut count = |kind: u8, seq: Option<i64>| {
+        let seq = seq.unwrap_or(0);
+        if is_about_people(kind) { latest.with(0, seq) } else { latest.with(seq, 0) }
+    };
+    for (kind, inner) in SOURCES.iter().filter(|(kind, _)| kinds(*kind)) {
         let mut statement = tx.prepare(&format!("SELECT max(eseq) FROM ({inner})"))?;
         // Users are seen by everyone, so that query takes no user.
         let seq: Option<i64> = if statement.parameter_count() == 0 {
@@ -439,40 +486,20 @@ pub fn latest(conn: &Connection, user: Uuid) -> rusqlite::Result<Latest> {
         } else {
             statement.query_row([&user], |row| row.get(0))?
         };
-        let latest = if matches!(*kind, kind::PERSON_GONE | kind::FACE_GONE | kind::PERSON) {
-            &mut people
-        } else {
-            &mut library
-        };
-        *latest = seq.unwrap_or(0).max(*latest);
+        count(*kind, seq);
     }
-    let unsynced: Option<(i64, i64)> = tx
-        .query_row(
-            "SELECT max(u.invitations_seq, u.rules_seq, u.album_links_seq, u.notices_seq, coalesce(l.library, 0)), \
-               coalesce(l.people, 0) FROM users u, \
-               (SELECT max(max(l.invitations_seq, l.duplicates_seq)) AS library, max(l.people_seq) AS people \
-                FROM libraries l JOIN library_members m ON m.library_id = l.id AND m.user_id = ?1) AS l \
-             WHERE u.id = ?1",
-            [&user],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    let (unsynced, suggested) = unsynced.unwrap_or_default();
-    (library, people) = (library.max(unsynced).max(super::album_members::latest(&tx, user_id)?), people.max(suggested));
     // A row older than the membership counts at the membership's number, which its library row covers already.
     let mut memberships = tx.prepare("SELECT library_id FROM library_members WHERE user_id = ?1")?;
     let libraries: Vec<String> = memberships.query_map([&user], |row| row.get(0))?.collect::<Result<_, _>>()?;
-    let newest = |rows: &Rows| -> rusqlite::Result<i64> {
-        let Rows { table, shown, .. } = rows;
+    for Rows { kind, table, shown, .. } in [ASSETS, FACES].iter().filter(|rows| kinds(rows.kind)) {
         let mut newest = tx.prepare(&format!(
             "SELECT a.seq FROM {table} a WHERE a.library_id = ?1 AND {shown} ORDER BY a.seq DESC LIMIT 1"
         ))?;
-        libraries.iter().try_fold(0, |latest, library| {
-            Ok(newest.query_row([library], |row| row.get(0)).optional()?.unwrap_or(0).max(latest))
-        })
-    };
-    (library, people) = (library.max(newest(&ASSETS)?), people.max(newest(&FACES)?));
-    Ok(Latest { anything: library.max(people), library })
+        for library in &libraries {
+            count(*kind, newest.query_row([library], |row| row.get(0)).optional()?);
+        }
+    }
+    Ok(latest)
 }
 
 /// The tables of tombstones.

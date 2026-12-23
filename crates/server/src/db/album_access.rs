@@ -4,16 +4,21 @@
 //!
 //! An entry shows while whoever added it still belongs to the album, is enabled and sees the asset in one of their own
 //! libraries, and to a user who sees the asset in theirs in any case. Assets in the trash never show.
+//!
+//! A smart album has no entries: it shows everybody what its criteria match with the eyes of its owner, who alone
+//! vouches for it.
 
 use axum::http::StatusCode;
 use base64ct::{Base64, Encoding};
 use elea_protocol::{AlbumRole, PublicAsset};
+use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
+use super::album_rules::{self, Params, Selection};
 use super::assets::{LIVE_PHOTO, asset_kind, capture, optional_unsigned};
 use super::edits::shown;
-use super::{unknown, uuid};
+use super::{albums, unknown, uuid};
 use crate::error::Error;
 
 /// Whether user `?1` sees asset `a` in one of their own libraries.
@@ -31,14 +36,40 @@ const VOUCHED: &str = "(e.added_by, a.library_id) IN (SELECT v.id, m.library_id 
 pub(super) const BELONGS: &str = "(s.user_id = ?1 OR EXISTS (SELECT 1 FROM album_members p JOIN users o ON o.id = s.user_id \
      WHERE p.album_id = s.id AND p.user_id = ?1 AND o.disabled_at IS NULL))";
 
-/// What user `?1` is shown of the album `album` names: the entries as `e`, their assets as `a` and the album as `s`.
-/// Nothing for a user the album is not shared with.
+/// What user `?1` is shown of the album `album` names that is filled by hand: the entries as `e`, their assets as `a` and
+/// the album as `s`. Nothing for a user the album is not shared with, and of a smart album.
 pub(super) fn shown(album: &str) -> String {
     format!(
         "album_assets e JOIN albums s ON s.id = e.album_id JOIN assets a ON a.id = e.asset_id \
          WHERE e.album_id = {album} AND a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL \
            AND {BELONGS} AND ({IN_LIBRARY} OR ({VOUCHED}))"
     )
+}
+
+/// Assets as `a`, the source of a statement up to its condition, with the parameters it takes.
+pub(super) struct Source {
+    pub from: String,
+    pub params: Params,
+}
+
+/// What `user` is shown of the album. The statement may take more parameters, by names that come after `from`: SQLite
+/// would give one before it the number of `?1`.
+pub(super) fn source(conn: &Connection, user: Uuid, album: Uuid) -> rusqlite::Result<Source> {
+    let mut params = vec![("?1", Value::Text(user.to_string())), ("?2", Value::Text(album.to_string()))];
+    let Some(selection) = selection(conn, album)? else {
+        return Ok(Source { from: shown("?2"), params });
+    };
+    params.extend(selection.params());
+    let from = format!("albums s CROSS JOIN assets a WHERE s.id = ?2 AND {BELONGS} AND {}", selection.shown());
+    Ok(Source { from, params })
+}
+
+/// What the criteria of a smart album match; `None` when the album is filled by hand.
+pub(super) fn selection(conn: &Connection, album: Uuid) -> rusqlite::Result<Option<Selection>> {
+    let Some(rule) = album_rules::rule(conn, album)? else {
+        return Ok(None);
+    };
+    Selection::of(conn, albums::owner(conn, album)?, rule).map(Some)
 }
 
 /// The albums user `?1` owns or is a member of, by id, also those whose owner is disabled.
@@ -93,22 +124,20 @@ pub fn check_contributor(conn: &Connection, user: Uuid, album: Uuid) -> Result<(
 
 /// Whether `user` is shown the asset in the album.
 pub fn shows(conn: &Connection, user: Uuid, album: Uuid, asset: Uuid) -> rusqlite::Result<bool> {
-    conn.query_row(
-        &format!("SELECT EXISTS (SELECT 1 FROM {} AND e.asset_id = ?3)", shown("?2")),
-        (user.to_string(), album.to_string(), asset.to_string()),
-        |row| row.get(0),
-    )
+    let Source { from, mut params } = source(conn, user, album)?;
+    params.push((":asset", Value::Text(asset.to_string())));
+    conn.query_row(&format!("SELECT EXISTS (SELECT 1 FROM {from} AND a.id = :asset)"), &*params, |row| row.get(0))
 }
 
-/// Whether the originals behind entry `e` of album `s` may be downloaded by those it shows to.
-pub(super) const DOWNLOADABLE: &str = "(s.allow_downloads AND e.downloads)";
+/// Whether the originals behind entry `e` of album `s`, or any of a smart album, may be downloaded by those it shows to.
+pub(super) const DOWNLOADABLE: &str = "(s.allow_downloads AND (s.rule IS NOT NULL OR ifnull(e.downloads, 0)))";
 
 /// Whether an asset the album shows may be downloaded from it.
 pub fn is_downloadable(conn: &Connection, album: Uuid, asset: Uuid) -> rusqlite::Result<bool> {
     conn.query_row(
         &format!(
-            "SELECT EXISTS (SELECT 1 FROM album_assets e JOIN albums s ON s.id = e.album_id \
-             WHERE e.album_id = ?1 AND e.asset_id = ?2 AND {DOWNLOADABLE})"
+            "SELECT EXISTS (SELECT 1 FROM albums s LEFT JOIN album_assets e ON e.album_id = s.id AND e.asset_id = ?2 \
+             WHERE s.id = ?1 AND {DOWNLOADABLE})"
         ),
         (album.to_string(), asset.to_string()),
         |row| row.get(0),

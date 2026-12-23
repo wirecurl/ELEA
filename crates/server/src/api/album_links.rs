@@ -58,6 +58,7 @@ pub(super) async fn list(
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`album_forbidden` for an album shared with the user, or `origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`album_not_found`", body = ErrorBody),
+        (status = CONFLICT, description = "`future_photos_not_accepted` for a smart album without `acceptsFuturePhotos`, `album_not_shareable` when its criteria leave something out", body = ErrorBody),
     )
 )]
 pub(super) async fn create(
@@ -78,6 +79,7 @@ pub(super) async fn create(
     let link = state
         .change(move |tx| {
             db::album_access::check_owner(tx, auth.user, album)?;
+            db::album_rules::check_handing_out(tx, album, body.accepts_future_photos)?;
             let new = NewLink {
                 album,
                 token: hash,

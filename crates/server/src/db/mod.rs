@@ -9,6 +9,7 @@ use uuid::Uuid;
 pub mod album_access;
 pub mod album_links;
 pub mod album_members;
+pub mod album_rules;
 pub mod albums;
 pub mod alerts;
 pub mod assets;

@@ -2723,5 +2723,11 @@
   "import_folder_unset": "The server has no import folder. Whoever runs it can name one with ELEA_IMPORT_DIR.",
   "import_folder_open": "Everyone may import from it",
   "import_folder_open_description": "Everyone then sees the names of all folders in it and can bring any photo in it into their own library. Admins always can.",
-  "links_shared": "What others added to this shared album doesn't show through a link, unless it is in your library too."
+  "links_shared": "What others added to this shared album doesn't show through a link, unless it is in your library too.",
+  "error_smart_album": "A smart album fills itself; nothing can be added to it or taken out by hand.",
+  "error_not_a_smart_album": "This album has no criteria.",
+  "error_invalid_album_rule": "These criteria don't work together. Check them and try again.",
+  "error_criteria_gone": "A person, place or album among the criteria no longer exists. Take it out and try again.",
+  "error_future_photos_not_accepted": "Others see this album, also what matches later. Confirm that first.",
+  "error_album_not_shareable": "An album that leaves people or places out can't be shared."
 }

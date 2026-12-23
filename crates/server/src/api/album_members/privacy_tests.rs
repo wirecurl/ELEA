@@ -128,8 +128,8 @@ async fn secret(app: &TestApp, session: &Session, dir: &Path, colour: &str) -> U
     )
     .await;
     app.sql(
-        "UPDATE resources SET original_filename = 'Secret.jpg', metadata = '{\"EXIF:Model\": \"Nikon\"}' \
-         WHERE asset_id = ?1",
+        "UPDATE resources SET original_filename = 'Secret.jpg', metadata = '{\"EXIF:Model\": \"Nikon\"}', \
+           camera_model = 'Nikon' WHERE asset_id = ?1",
         [id.clone()],
     )
     .await;
@@ -209,6 +209,7 @@ fn route(house: &House, path: &str) -> Route {
         "/api/people" => lists(&["/api/people?scope=all"]),
         "/api/people/suggestions" => lists(&["/api/people/suggestions?scope=all"]),
         "/api/places" => lists(&["/api/places?scope=all"]),
+        "/api/cameras" => lists(&["/api/cameras?scope=all"]),
         "/api/duplicates"
         | "/api/exports"
         | "/api/imports"
@@ -225,6 +226,7 @@ fn route(house: &House, path: &str) -> Route {
         | "/api/albums/{id}/assets/{assetId}/preview"
         | "/api/albums/{id}/assets/{assetId}/thumbnail"
         | "/api/albums/{id}/assets/{assetId}/video"
+        | "/api/albums/{id}/criteria"
         | "/api/albums/{id}/links"
         | "/api/albums/{id}/sharing" => Route::Album,
         "/api/devices"
@@ -291,6 +293,7 @@ async fn no_route_beside_the_albums_tells_a_member_of_its_photos() {
         ("/api/timeline?scope=all&month=2001-09".to_owned(), &*inside),
         (format!("/api/assets/{inside}/edits"), "Secret look"),
         (format!("/api/luts/{LUT}"), "\0"),
+        ("/api/cameras?scope=all".to_owned(), "Nikon"),
     ] {
         let annas = house.app.send(request(Method::GET, &uri).session(&house.anna).empty()).await;
         assert!(String::from_utf8_lossy(&annas.body).contains(told), "{uri} does tell Anna: {:?}", annas.body);
@@ -315,6 +318,23 @@ async fn no_request_beside_the_albums_reaches_its_photos() {
         narrowed.as_object_mut().expect("an object").extend(filter.as_object().expect("an object").clone());
         let found = house.ben(Method::POST, "/api/search", Some(&narrowed)).await;
         assert!(found.status == StatusCode::NOT_FOUND || found.json()["total"] == 0, "{narrowed}: {:?}", found.body);
+    }
+    for criterion in [
+        json!({ "favourites": true }),
+        json!({ "places": [1] }),
+        json!({ "people": [PERSON] }),
+        json!({ "albums": [house.album] }),
+        json!({ "cameras": [{ "model": "Nikon" }] }),
+        json!({ "contributors": [house.anna.id] }),
+    ] {
+        let mut rule = json!({ "version": 1, "scope": "all" });
+        rule.as_object_mut().expect("an object").extend(criterion.as_object().expect("an object").clone());
+        let body = json!({ "rule": rule });
+        let found = house.ben(Method::POST, "/api/albums/preview", Some(&body)).await;
+        assert_eq!((found.status, &found.json()["assetCount"]), (StatusCode::OK, &json!(0)), "{criterion}");
+        assert_eq!(found.json()["assets"], json!([]), "{criterion}");
+        let annas = request(Method::POST, "/api/albums/preview").session(&house.anna).json(&body);
+        assert_eq!(house.app.send(annas).await.json()["assetCount"], 1, "it does tell Anna: {criterion}");
     }
     for id in [house.inside, house.outside] {
         for (uri, body) in [
@@ -406,11 +426,13 @@ fn about(house: &House, kind: &str, asset: Uuid, person: Uuid, others: (Uuid, Uu
         "adjustPhotos" => json!({ "assetIds": [asset], "adjustments": { "temperature": 20.0 }, "strength": 100.0,
             "mode": "replace" }),
         "turnPhotos" => json!({ "assetIds": [asset], "quarterTurns": 1 }),
+        "createSmartAlbum" => json!({ "albumId": Uuid::now_v7(), "name": "Mine",
+            "rule": { "version": 1, "scope": "all", "people": [person] } }),
         // Adding what Ben only sees through the album would pass it on.
         "addToAlbum" => json!({ "albumId": house.album, "assetIds": [asset] }),
         // These name the user's own albums or commands; the album's rules are tested on their own.
-        "createAlbum" | "renameAlbum" | "deleteAlbum" | "removeFromAlbum" | "undoAlbumChange" | "undoPeopleEdit"
-        | "undoCorrection" | "undoPhotoEdit" => return None,
+        "createAlbum" | "renameAlbum" | "deleteAlbum" | "removeFromAlbum" | "setAlbumRule" | "undoAlbumChange"
+        | "undoPeopleEdit" | "undoCorrection" | "undoPhotoEdit" => return None,
         _ => panic!("decide what the command {kind} is to a member of a shared album"),
     };
     command["type"] = json!(kind);
@@ -574,4 +596,46 @@ async fn a_member_gets_the_edited_picture_alone() {
     let own = app.send(request(Method::GET, &format!("/api/assets/{asset}/edits")).session(&anna).empty()).await;
     assert_eq!(own.json()["entries"].as_array().map(Vec::len), Some(1));
     assert_eq!(bens(format!("/api/assets/{asset}/edits")).await.error(), "asset_not_found");
+}
+
+#[tokio::test]
+async fn a_smart_album_gives_what_matches_and_nothing_of_why() {
+    let house = House::new("viewer").await;
+    let album = Uuid::now_v7();
+    // The two photos are a stack, for which the library shows one.
+    let create = json!({ "type": "createSmartAlbum", "albumId": album, "name": "Ours", "rule": {
+        "version": 1, "scope": "all", "people": [PERSON], "places": [1], "cameras": [{ "model": "Nikon" }] } });
+    assert_eq!(command(&house.app, &house.anna, &create).await.status, StatusCode::OK);
+    let uri = format!("/api/albums/{album}/members/{}", house.ben.id);
+    let body = json!({ "role": "viewer", "acceptsFuturePhotos": true });
+    let shared = house.app.send(request(Method::PUT, &uri).session(&house.anna).json(&body)).await;
+    assert_eq!(shared.status, StatusCode::OK, "{:?}", shared.body);
+    let own = |asset: Uuid, media: &str| format!("/api/albums/{album}/assets/{asset}/{media}");
+
+    let page = album_assets(&house.app, &house.ben, album, "").await;
+    assert_eq!(ids(&page.json()), [json!(house.inside)]);
+    let told = ["", "/sharing", "/criteria"].map(|tail| match tail {
+        "" => "/api/albums".to_owned(),
+        tail => format!("/api/albums/{album}{tail}"),
+    });
+    let mut text = String::from_utf8_lossy(&page.body).into_owned();
+    for uri in told {
+        text += &String::from_utf8_lossy(&house.ben(Method::GET, &uri, None).await.body);
+    }
+    for private in PRIVATE {
+        assert!(!text.contains(private), "{private} shows: {text}");
+    }
+    for media in ["thumbnail", "preview"] {
+        assert_eq!(house.ben(Method::GET, &own(house.inside, media), None).await.status, StatusCode::OK, "{media}");
+    }
+    let original = house.ben(Method::GET, &own(house.inside, "original"), None).await;
+    assert_eq!((original.status, original.error()), (StatusCode::FORBIDDEN, "downloads_not_allowed".to_owned()));
+    for media in ["thumbnail", "preview", "video?codecs=h264", "original"] {
+        let response = house.ben(Method::GET, &own(house.outside, media), None).await;
+        assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "asset_not_found".to_owned()));
+    }
+
+    let archive = json!({ "type": "setArchived", "assetIds": [house.inside, house.outside], "archived": true });
+    assert_eq!(command(&house.app, &house.anna, &archive).await.status, StatusCode::OK);
+    assert_eq!(house.ben(Method::GET, &own(house.inside, "preview"), None).await.error(), "asset_not_found");
 }
