@@ -16,7 +16,12 @@ struct Ml {
 
 impl Ml {
     fn start() -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_elea-ml"))
+        Self::start_with(|command| command.env("ORT_DISABLE_TELEMETRY", "1"))
+    }
+
+    fn start_with(environment: impl FnOnce(&mut Command) -> &mut Command) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_elea-ml"));
+        let mut child = environment(&mut command)
             .args(["--threads", "1"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -147,6 +152,18 @@ fn a_damaged_model_or_photo_fails_the_call_and_not_the_process() {
         [Failure::ModelDamaged, Failure::ModelDamaged, Failure::ImageUnreadable, Failure::ImageUnreadable]
     );
     assert_eq!(embedding(ml.call(text("green"))).len(), 8, "still answers");
+}
+
+#[test]
+fn does_not_load_a_runtime_that_would_report_to_microsoft() {
+    for telemetry in [None, Some(""), Some("0")] {
+        let mut ml = Ml::start_with(|command| match telemetry {
+            Some(value) => command.env("ORT_DISABLE_TELEMETRY", value),
+            None => command.env_remove("ORT_DISABLE_TELEMETRY"),
+        });
+
+        assert_eq!(failure(&ml.call(text("red"))), Failure::Runtime, "{telemetry:?}");
+    }
 }
 
 #[test]

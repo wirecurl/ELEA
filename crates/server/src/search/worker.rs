@@ -183,6 +183,7 @@ impl Worker {
         let mut child = Command::new(&self.shared.program)
             .arg("--threads")
             .arg(self.shared.threads.to_string())
+            .env("ORT_DISABLE_TELEMETRY", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

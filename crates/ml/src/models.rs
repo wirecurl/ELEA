@@ -143,6 +143,10 @@ fn unload_if_idle<T>(slot: &Mutex<Option<Loaded<T>>>, idle: Duration) {
 }
 
 fn load_runtime() -> Result<Environment, String> {
+    // Microsoft's builds report to Microsoft unless this is set before they are loaded.
+    if std::env::var_os("ORT_DISABLE_TELEMETRY").is_none_or(|value| value != "1") {
+        return Err("ORT_DISABLE_TELEMETRY is not 1, so ONNX Runtime would report to Microsoft".to_owned());
+    }
     let path = std::env::var_os("ORT_DYLIB_PATH").filter(|path| !path.is_empty()).unwrap_or_else(|| RUNTIME.into());
     ort::init_from(&path)
         .map_err(|error| format!("cannot load ONNX Runtime from {}: {error}", Path::new(&path).display()))?

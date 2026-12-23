@@ -25,6 +25,9 @@ import sys
 import urllib.request
 from pathlib import Path
 
+# ONNX Runtime reports to Microsoft unless this is set before it is imported.
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
+
 REPOSITORY = "timm/ViT-B-16-SigLIP2"
 REVISION = "eee10eff6dd8cabae2d7f379d4e8cfcd352030aa"
 SOURCES = {

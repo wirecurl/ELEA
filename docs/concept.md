@@ -641,6 +641,8 @@ Choices made when building stage 1, with the reason for each.
   new one after a pause that doubles from 0.5 s up to 5 minutes, and the admin page shows the last crash. The image
   tower is loaded while indexing and unloaded after a minute without work, the text tower on the first search and
   after five minutes; the process ends after ten. It takes about 350 MB while indexing, 1 GB with both towers.
+  Microsoft's builds of ONNX Runtime send usage data to Microsoft unless `ORT_DISABLE_TELEMETRY` is 1: the server
+  sets it, and `elea-ml` refuses to load the runtime without it.
 - **Search index:** a job embeds the 512 px thumbnails of assets without an embedding of the current model, the
   newest first, 32 a run. The embeddings are stored as f16 in a table of their own, one row per asset; a row of
   another model counts as missing, so a new model indexes everything again. The server keeps an int8 copy with a
