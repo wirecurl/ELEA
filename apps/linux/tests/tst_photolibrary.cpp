@@ -59,6 +59,16 @@ private slots:
                  (QVariantMap{{u"personal"_s, false}, {u"shared"_s, false}, {u"others"_s, false}}));
     }
 
+    void namesWherePicturesAre()
+    {
+        QTemporaryDir directory;
+        const PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        QCOMPARE(library.imageSource(7, u"large"_s), u"image://asset/7/large/0"_s);
+        QCOMPARE(library.imageSource(-1, u"large"_s), QString());
+        QCOMPARE(library.faceSource(u"a-face"_s), u"image://asset/face/a-face/0"_s);
+        QCOMPARE(library.faceSource({}), QString());
+    }
+
     void choosesWhichLibrariesTimelinesShow()
     {
         QTemporaryDir directory;

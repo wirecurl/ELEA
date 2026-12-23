@@ -737,6 +737,8 @@ mod ffi {
         fn place(self: &Library, key: i64) -> Result<String>;
         /// Empty when the asset has no thumbhash.
         fn placeholder(self: &Library, key: i64) -> Result<Image>;
+        /// Changes when the images of the asset do; 0 when it is not there.
+        fn version(self: &Library, key: i64) -> Result<u32>;
         fn image(self: &Library, key: i64, size: ImageSize) -> Result<Rendition>;
     }
 }
@@ -1299,6 +1301,10 @@ impl Library {
 
     fn placeholder(&self, key: i64) -> elea_library::Result<ffi::Image> {
         Ok(self.0.placeholder(key)?.map_or_else(empty_image, image))
+    }
+
+    fn version(&self, key: i64) -> elea_library::Result<u32> {
+        self.0.version(key)
     }
 
     fn image(&self, key: i64, size: ffi::ImageSize) -> elea_library::Result<ffi::Rendition> {

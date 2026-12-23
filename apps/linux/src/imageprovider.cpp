@@ -67,15 +67,14 @@ QQuickImageResponse *AssetImageProvider::requestImageResponse(const QString &id,
     };
     const QStringList parts = id.split(u'/');
     const auto &bridge = m_library.bridge();
-    if (parts.size() == 2 && parts[0] == u"face"_s) {
-        return serve([&bridge, person = parts[1].toUtf8()] {
-            return bridge.face({person.constData(), size_t(person.size())});
+    if (parts.size() == 3 && parts[0] == u"face"_s) {
+        return serve([&bridge, face = parts[1].toUtf8()] {
+            return bridge.face({face.constData(), size_t(face.size())});
         });
     }
-    // The version only makes the address change with the picture.
     if (parts.size() == 2 && parts[0] == u"picture"_s)
         return serve([&bridge] { return bridge.picture(); });
-    bool valid = parts.size() == 2;
+    bool valid = parts.size() == 3;
     const qint64 key = valid ? parts[0].toLongLong(&valid) : 0;
     static const QHash<QString, elea::bridge::ImageSize> kSizes{{u"small"_s, elea::bridge::ImageSize::Small},
                                                                   {u"regular"_s, elea::bridge::ImageSize::Regular},

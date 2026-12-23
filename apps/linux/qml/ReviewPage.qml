@@ -162,7 +162,7 @@ LibraryPage {
                                 required property var modelData
                                 width: 140
                                 round: true
-                                source: person.modelData.cover !== "" ? "image://asset/face/" + person.modelData.cover : ""
+                                source: Library.faceSource(person.modelData.cover)
                                 caption: actions.nameOf(person.modelData)
                                 detail: qsTr("%Ln photo(s)", "", person.modelData.count)
                                 onClicked: root.opened(Assets.Person, person.modelData.id, caption)

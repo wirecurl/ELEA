@@ -5,10 +5,10 @@
 
 class PhotoLibrary;
 
-// Serves "image://asset/<key>/<size>", size being small, regular, large or full, and
-// "image://asset/face/<person id>" and "image://asset/picture/<version>", the signed-in user's
-// profile picture, for the parts of the interface that show single images
-// through Image items.
+// Serves "image://asset/<key>/<size>/<version>", size being small, regular, large or full,
+// "image://asset/face/<id>/<version>" and "image://asset/picture/<version>", the signed-in user's
+// profile picture, for the parts of the interface that show single images through Image items. The
+// version only makes the address change with the picture.
 class AssetImageProvider : public QQuickAsyncImageProvider
 {
 public:

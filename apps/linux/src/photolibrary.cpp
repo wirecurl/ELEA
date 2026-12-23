@@ -309,6 +309,32 @@ const elea::bridge::Library &PhotoLibrary::bridge() const
     return *m_bridge;
 }
 
+QString PhotoLibrary::imageSource(qint64 key, const QString &size) const
+{
+    if (key < 0)
+        return {};
+    quint32 version = 0;
+    try {
+        version = m_bridge->version(key);
+    } catch (const rust::Error &) {
+        // The store is unreadable; so is the picture, which says so.
+    }
+    return u"image://asset/%1/%2/%3"_s.arg(QString::number(key), size, QString::number(version));
+}
+
+QString PhotoLibrary::faceSource(const QString &id) const
+{
+    if (id.isEmpty())
+        return {};
+    quint32 version = 0;
+    try {
+        version = m_bridge->face_version(toRust(id.toUtf8()));
+    } catch (const rust::Error &) {
+        // As in imageSource().
+    }
+    return u"image://asset/face/%1/%2"_s.arg(id, QString::number(version));
+}
+
 QUrl PhotoLibrary::videoUrl(qint64 key) const
 {
     try {
@@ -492,8 +518,11 @@ void PhotoLibrary::readPeople()
     m_readers.start([this] {
         QVariantList people;
         try {
-            for (const auto &person : m_bridge->people())
-                people.append(toVariant(person));
+            for (const auto &person : m_bridge->people()) {
+                QVariantMap entry = toVariant(person);
+                entry.insert(u"coverVersion"_s, m_bridge->face_version(person.cover));
+                people.append(entry);
+            }
         } catch (const rust::Error &) {
             // As in albums().
         }

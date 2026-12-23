@@ -68,7 +68,7 @@ GridView {
             RoundedImage {
                 anchors.fill: parent
                 radius: Theme.pictureRadius
-                source: "image://asset/" + root.assets.assetKey(root.assets.coverIndex(card.first, root.span)) + "/large"
+                source: Library.imageSource(root.assets.assetKey(root.assets.coverIndex(card.first, root.span)), "large")
                 sourceSize: Qt.size(768, 768)
             }
 

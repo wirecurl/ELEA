@@ -917,6 +917,11 @@ impl Library {
         Ok(self.inner.store.thumbhash(key)?.as_deref().and_then(media::placeholder))
     }
 
+    /// Changes when the images of an asset do, so those of another version are stale; 0 when it is not there.
+    pub fn version(&self, key: i64) -> Result<u32> {
+        Ok(self.inner.store.rendition(key)?.map_or(0, |(_, version)| version))
+    }
+
     /// The image of an asset in the given size, from the cache or the server. Blocks; call it
     /// from a worker thread.
     pub fn image(&self, key: i64, size: ImageSize) -> Result<Rendition> {

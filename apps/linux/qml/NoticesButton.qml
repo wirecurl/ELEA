@@ -226,7 +226,7 @@ IconButton {
                                     width: 44
                                     height: 44
                                     radius: 8
-                                    source: "image://asset/" + modelData + "/regular"
+                                    source: Library.imageSource(modelData, "regular")
                                     sourceSize: Qt.size(88, 88)
                                 }
                             }

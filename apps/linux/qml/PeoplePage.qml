@@ -69,7 +69,7 @@ CollectionPage {
         required property var modelData
         width: GridView.view.cellWidth
         round: true
-        source: person.modelData.cover !== "" ? "image://asset/face/" + person.modelData.cover : ""
+        source: Library.faceSource(person.modelData.cover)
         caption: person.modelData.name !== "" ? person.modelData.name : qsTr("Unnamed")
         // Somebody may be in either library, on their own.
         readonly property bool marked: person.modelData.shared && Library.libraryFilter === Library.LibraryFilter.All

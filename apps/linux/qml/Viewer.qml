@@ -23,7 +23,11 @@ Item {
     readonly property bool zoomed: zoom > 1.01
     property real zoom: 1
     readonly property real maxZoom: 6
-    readonly property real aspect: shownIndex >= 0 ? shown.aspectRatio(shownIndex) : 1.5
+    // A reload is when the count changes, so reading it ties the shape and the pictures to one: the photo may have been
+    // turned or cropped elsewhere.
+    readonly property real aspect: shown.count > 0 && shownIndex >= 0 ? shown.aspectRatio(shownIndex) : 1.5
+    // The aspect once the photo took its place; in a reload the other one changes before the photo is placed again.
+    property real shape: 1.5
     readonly property bool video: shown.isVideo(shownIndex)
     readonly property bool live: shown.isLivePhoto(shownIndex) && !video
     // The motion of a Live Photo is fetched only once it is asked for.
@@ -52,6 +56,10 @@ Item {
         return Qt.rect(p.x, p.y, r.width, r.height)
     }
 
+    function sourceOf(size: string): string {
+        return key !== "" && shown.count > 0 ? Library.imageSource(Number(key), size) : ""
+    }
+
     // Shows a photo in place of its tile: the tile's own, or another of the stack it stands for.
     function place(tile, photo) {
         if (key !== String(photo))
@@ -63,6 +71,7 @@ Item {
         timeline.hiddenIndex = tile
         timeline.selectedIndex = tile
         key = String(photo)
+        shape = aspect
     }
 
     // The tile a photo is behind: its own, or that of its stack; -1 when it is not shown any more.
@@ -125,6 +134,7 @@ Item {
         member = i
         rememberSuccessors()
         key = String(stack.assetKey(i))
+        shape = aspect
         resetZoom()
         openAnimation.stop()
         snap()
@@ -201,12 +211,13 @@ Item {
             if (!root.visible)
                 return
             const before = root.key
+            const shape = root.shape
             for (const photo of [Number(before), ...root.successors]) {
                 const tile = root.tileOf(photo)
                 if (tile < 0)
                     continue
                 root.place(tile, photo)
-                if (root.key !== before) {
+                if (root.key !== before || root.shape !== shape) {
                     root.resetZoom()
                     root.snap()
                 }
@@ -230,7 +241,7 @@ Item {
         Image {
             id: ambientSource
             visible: false
-            source: root.key !== "" ? "image://asset/" + root.key + "/small" : ""
+            source: root.sourceOf("small")
             sourceSize: Qt.size(24, 24)
             smooth: true
         }
@@ -272,13 +283,13 @@ Item {
 
             Image {
                 anchors.fill: parent
-                source: root.key !== "" ? "image://asset/" + root.key + "/regular" : ""
+                source: root.sourceOf("regular")
                 fillMode: Image.PreserveAspectCrop
             }
 
             Image {
                 anchors.fill: parent
-                source: root.visible && root.key !== "" ? "image://asset/" + root.key + "/full" : ""
+                source: root.visible ? root.sourceOf("full") : ""
                 asynchronous: true
                 fillMode: Image.PreserveAspectCrop
                 opacity: status === Image.Ready ? 1 : 0

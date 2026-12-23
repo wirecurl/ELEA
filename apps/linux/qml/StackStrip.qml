@@ -71,7 +71,8 @@ Frost {
                         anchors.fill: parent
                         radius: 10
                         placeholder: root.stack.averageColor(photo.index)
-                        source: "image://asset/" + photo.modelData + "/small"
+                        // A reload is when the count changes, so reading it ties the picture to one.
+                        source: root.stack.count > 0 ? Library.imageSource(photo.modelData, "small") : ""
                         sourceSize: Qt.size(96, 96)
                         opacity: photo.shown || photo.hovered ? 1 : 0.6
                         Behavior on opacity { NumberAnimation { duration: Theme.fast } }

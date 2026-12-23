@@ -58,7 +58,7 @@ CollectionPage {
         id: place
         required property var modelData
         width: GridView.view.cellWidth
-        source: "image://asset/" + place.modelData.cover + "/large"
+        source: Library.imageSource(place.modelData.cover, "large")
         caption: place.modelData.city
         detail: [place.modelData.country, qsTr("%Ln item(s)", "", place.modelData.count)].filter(part => part !== "").join("  ·  ")
         onClicked: root.opened(Assets.Place, place.modelData.city, place.modelData.city)

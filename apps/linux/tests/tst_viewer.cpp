@@ -214,6 +214,19 @@ private slots:
         QVERIFY(!m_viewer->isVisible());
     }
 
+    void takesTheShapeOfAPhotoTurnedElsewhere()
+    {
+        m_view->show({single(5), single(20)});
+        open(1);
+        QVERIFY(m_viewer->setProperty("zoom", 3));
+        m_view->show({single(5), single(20)});
+        QCOMPARE(m_viewer->property("zoom").toReal(), 3.0);
+        m_view->show({single(5), {{photo(20, 0, 0.5F)}, -1}});
+        QCOMPARE(shown(), 20);
+        QCOMPARE(m_viewer->property("aspect").toReal(), 0.5);
+        QCOMPARE(m_viewer->property("zoom").toReal(), 1.0);
+    }
+
     void keepsThePhotoWhenTheStackShowsAsAnother()
     {
         m_view->show({single(5), burst(), single(20)});

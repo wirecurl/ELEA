@@ -937,6 +937,8 @@ fn shows_a_new_rendition_once_the_server_made_it() {
     // The files come before their hash: a version from in between changes without a new rendition.
     wait_until(&events, || version() != rendition_version(None));
     let made = version();
+    assert_eq!(library.version(key).expect("version"), made);
+    assert_eq!(library.version(-1).expect("version"), 0);
     for size in [ImageSize::Regular, ImageSize::Full] {
         assert!(red(&library.image(key, size).expect("cached").image) < 64);
     }

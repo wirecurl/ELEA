@@ -102,7 +102,7 @@ Item {
                         anchors.margins: 3
                         radius: frame.radius - 3
                         placeholder: "#d4d4d8"
-                        source: "image://asset/" + pin.modelData.cover + "/small"
+                        source: Library.imageSource(pin.modelData.cover, "small")
                         sourceSize: Qt.size(160, 160)
                     }
 

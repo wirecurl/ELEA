@@ -153,6 +153,8 @@ The store holds assets with their metadata, albums and their assets, people, mem
 - A cached image belongs to a version of the asset's rendition, taken from its thumbhash, which the server computes
   from every thumbnail it makes. When another file is shown (a RAW instead of its JPEG, a new edit), the version
   changes: the image is fetched again, and the timeline shows the old one until the new one is there.
+- The address of a picture carries its version, that of a face the picture and the place it is cut from, so covers,
+  faces and the open photo change with an edit from another client, too.
 - Requests are prioritised by visibility; requests for cells that left the viewport are dropped.
 - Originals are downloaded on demand for export; on Elea the asset's primary resource.
 - Video plays through Qt Multimedia, which cannot send the key or token: a server on the loopback interface adds it

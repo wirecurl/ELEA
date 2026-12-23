@@ -45,7 +45,7 @@ CollectionPage {
         id: album
         required property var modelData
         width: GridView.view.cellWidth
-        source: album.modelData.cover >= 0 ? "image://asset/" + album.modelData.cover + "/large" : ""
+        source: Library.imageSource(album.modelData.cover, "large")
         caption: album.modelData.name
         detail: {
             const parts = [qsTr("%Ln item(s)", "", album.modelData.count)]

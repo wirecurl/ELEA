@@ -26,7 +26,7 @@ rust::Slice<const std::int64_t> toRust(const std::vector<std::int64_t> &keys);
 QString toQString(const rust::String &text);
 // Copies the pixels; a null image when the bridge returned none.
 QImage toQImage(const elea::bridge::Image &image);
-// As PhotoLibrary::people lists them.
+// As PhotoLibrary::people lists them, but for the version of the cover.
 QVariantMap toVariant(const elea::bridge::PersonSummary &person);
 
 // The signed-in account and its local library. The only owner of the Rust library; everything
@@ -69,9 +69,9 @@ class PhotoLibrary : public QObject
     // [{id, name, count, cover, start, end, shared}], the most recent first; cover is -1
     // without one, start and end are dates or undefined.
     Q_PROPERTY(QVariantList albums READ albums NOTIFY changed)
-    // [{id, name, favorite, hidden, shared, count, cover}]; name is empty for people nobody named yet, count 0 on
-    // Immich, and cover the face shown as "image://asset/face/<cover>", empty without one. Counting takes long in a
-    // large library, so the list follows a change a moment later.
+    // [{id, name, favorite, hidden, shared, count, cover, coverVersion}]; name is empty for people nobody named yet,
+    // count 0 on Immich, cover the face to pass to faceSource(), empty without one, and coverVersion changes with its
+    // picture. Counting takes long in a large library, so the list follows a change a moment later.
     Q_PROPERTY(QVariantList people READ people NOTIFY peopleChanged)
     // [{city, country, count, cover}], the most photographed first.
     Q_PROPERTY(QVariantList places READ places NOTIFY changed)
@@ -206,6 +206,11 @@ public:
     // signOutFailed.
     Q_INVOKABLE void signOut();
     Q_INVOKABLE void refresh();
+    // Where an Image shows an asset from, in size small, regular, large or full; empty for the key -1. It changes with
+    // the picture, as when the photo is edited, but only once it is asked for again.
+    Q_INVOKABLE QString imageSource(qint64 key, const QString &size) const;
+    // The same for the picture of a face, or of a person on Immich; empty for none.
+    Q_INVOKABLE QString faceSource(const QString &id) const;
     // Where a media player streams the video of an asset from; empty when it cannot.
     Q_INVOKABLE QUrl videoUrl(qint64 key) const;
     // Empty unless the asset is a Live Photo.

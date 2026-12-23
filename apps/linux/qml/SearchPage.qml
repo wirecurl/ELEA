@@ -87,7 +87,7 @@ LibraryPage {
                     required property var modelData
                     width: 128
                     round: true
-                    source: "image://asset/face/" + modelData.id
+                    source: Library.faceSource(modelData.cover)
                     caption: modelData.name
                     onClicked: root.opened(Assets.Person, modelData.id, modelData.name)
                 }
@@ -100,7 +100,7 @@ LibraryPage {
                 Card {
                     required property var modelData
                     width: 184
-                    source: "image://asset/" + modelData.cover + "/large"
+                    source: Library.imageSource(modelData.cover, "large")
                     caption: modelData.city
                     detail: [modelData.country, qsTr("%Ln item(s)", "", modelData.count)].filter(part => part !== "").join("  ·  ")
                     onClicked: root.opened(Assets.Place, modelData.city, modelData.city)
@@ -114,7 +114,7 @@ LibraryPage {
                 Card {
                     required property var modelData
                     width: 184
-                    source: modelData.cover >= 0 ? "image://asset/" + modelData.cover + "/large" : ""
+                    source: Library.imageSource(modelData.cover, "large")
                     caption: modelData.name
                     detail: qsTr("%Ln item(s)", "", modelData.count)
                     onClicked: root.opened(Assets.Album, modelData.id, modelData.name)
