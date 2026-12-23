@@ -10,7 +10,9 @@ package elea.store
  * resync brought from those it left out. An album entry may arrive before its asset, so it refers to it by id only. Of
  * the fields a user changes, among them the library, assets keep what the server said (`server_…`) and what is shown:
  * that with the queued changes on top. Albums and their entries are only what the server said; whoever reads them puts
- * the changes on top. `time_read` says whether what only the file of a photo or video says was read.
+ * the changes on top. `raw` says whether an asset has a file that shows as RAW, `trash_days` for how long the server
+ * keeps what is in the trash, null before it has told. `time_read` says whether what only the file of a photo or video
+ * says was read.
  */
 internal val MIGRATIONS =
     listOf(
@@ -199,5 +201,11 @@ internal val MIGRATIONS =
         ALTER TABLE phone_files ADD COLUMN clip_length INTEGER;
         UPDATE phone_files SET time_read = 0 WHERE is_video = 0;
         UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1 WHERE cursor IS NOT NULL
+        """,
+        """
+        ALTER TABLE assets ADD COLUMN raw INTEGER NOT NULL DEFAULT 0;
+        UPDATE assets SET raw = 1
+            WHERE key IN (SELECT asset_key FROM resources WHERE camera_raw = 1 AND role IN ('photo', 'alternatePhoto'));
+        ALTER TABLE sync_state ADD COLUMN trash_days INTEGER
         """,
     )

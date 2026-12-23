@@ -31,19 +31,22 @@ internal class Mirror(
         sync: Long,
     ): Boolean =
         database.write { connection ->
-            val generation = connection.query("SELECT generation FROM sync_state") { it.getLong(0) }.single()
+            val (generation, trashDays) =
+                connection
+                    .query("SELECT generation, trash_days FROM sync_state") { it.getLong(0) to it.intOrNull(1) }
+                    .single()
             // An asset that moved left one library and is in the other: it is still the same one here.
             val arrived = page.assets.mapTo(HashSet()) { it.id }
             page.tombstones.filterNot { it.kind == "asset" && it.id in arrived }.forEach { bury(connection, it) }
             Rows(connection, generation).use { it.put(page) }
-            connection.run("UPDATE sync_state SET cursor = ?", page.cursor)
+            connection.run("UPDATE sync_state SET cursor = ?, trash_days = ?", page.cursor, page.trashDays)
             val removed = !page.hasMore && finish(connection)
             if (removed || page.tombstones.isNotEmpty()) findAssets(connection)
             val settled = !page.hasMore && forgetSent(connection, sync)
             if (removed || page.libraries.isNotEmpty() || page.tombstones.any { it.kind == "library" }) {
                 applyMoves(connection)
             }
-            page.hasRows || removed || settled
+            page.hasRows || removed || settled || page.trashDays != trashDays
         }
 
     private fun bury(
@@ -100,6 +103,7 @@ internal class Mirror(
 }
 
 private val PAIRED_VIDEOS = setOf(Role.PAIRED_VIDEO.text, Role.FULL_SIZE_PAIRED_VIDEO.text)
+private val PHOTOS = setOf(Role.PHOTO.text, Role.ALTERNATE_PHOTO.text)
 
 /** Writes the rows of a page, each replacing what the store has under its id. */
 private class Rows(
@@ -112,8 +116,8 @@ private class Rows(
             INSERT INTO assets (key, id, library_id, contributor_id, is_video, taken_at, offset_seconds, capture_source,
                 created_at, width, height, duration_ms, caption, display, thumbhash, stack_id, primary_resource_id,
                 place_id, city, region, country_code, latitude, longitude, server_library_id, server_favourite,
-                server_archived, server_trashed, trashed_at, trashed_by, live, generation)
-            VALUES (?1, ?2, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?3, ?, ?, ?, ?, ?, ?, ?)
+                server_archived, server_trashed, trashed_at, trashed_by, live, raw, generation)
+            VALUES (?1, ?2, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?3, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET library_id = excluded.library_id, contributor_id = excluded.contributor_id,
                 is_video = excluded.is_video, taken_at = excluded.taken_at, offset_seconds = excluded.offset_seconds,
                 capture_source = excluded.capture_source, created_at = excluded.created_at, width = excluded.width,
@@ -125,7 +129,8 @@ private class Rows(
                 server_library_id = excluded.server_library_id,
                 server_favourite = excluded.server_favourite, server_archived = excluded.server_archived,
                 server_trashed = excluded.server_trashed, trashed_at = excluded.trashed_at,
-                trashed_by = excluded.trashed_by, live = excluded.live, generation = excluded.generation
+                trashed_by = excluded.trashed_by, live = excluded.live, raw = excluded.raw,
+                generation = excluded.generation
             RETURNING key
             """,
         )
@@ -249,6 +254,7 @@ private class Rows(
             row.trashedAt,
             row.trashedBy,
             row.livePhoto ?: (row.kind == "image" && row.resources.any { it.role in PAIRED_VIDEOS }),
+            row.resources.any { it.cameraRaw && it.role in PHOTOS },
             generation,
         )
         val key = asset.getLong(0)

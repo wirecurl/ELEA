@@ -10,6 +10,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.time.Instant
 import java.time.YearMonth
 import java.util.Base64
 
@@ -214,6 +215,72 @@ class TimelineTest {
             }
         assertEquals(listOf(1 to listOf("Köln")), taken("Köln"))
         assertEquals(emptyList<Any>(), taken("Aachen"))
+    }
+
+    /** What the trash says of each of its photos: the days from [now] on, and who else put it there. */
+    private fun expiries(now: String) =
+        timeline(TimelineView.TRASH).let { trash ->
+            (0 until trash.size).map(trash::expiry).map { expiry ->
+                checkNotNull(expiry).at?.let { (it - Instant.parse(now).toEpochMilli()) / DAY } to expiry.by
+            }
+        }
+
+    @Test
+    fun `the trash tells until when it keeps each photo and who put it there`() {
+        val trashed = "2024-06-02T00:00:00Z"
+
+        fun sync(days: Int) =
+            Mirror(database).apply(
+                parsed(
+                    page(
+                        libraries = listOf(library(), library(SHARED, "shared")),
+                        users = listOf(user(), user(BEN, "Ben")),
+                        assets =
+                            listOf(
+                                asset(1, library = SHARED, trashedAt = trashed, trashedBy = BEN),
+                                asset(2, trashedAt = trashed, trashedBy = ME),
+                                asset(3, trashedAt = trashed, trashedBy = id(77)),
+                            ),
+                        trashDays = days,
+                    ),
+                ),
+                sync = 1,
+            )
+        sync(days = 30)
+        assertEquals(listOf(30L to null, 30L to null, 30L to "Ben"), expiries(trashed))
+        assertNull("elsewhere it is not asked for", timeline().run { if (size == 0) null else expiry(0) })
+
+        sync(days = 7)
+        assertEquals(listOf(7L, 7L, 7L), expiries(trashed).map { it.first })
+    }
+
+    @Test
+    fun `what was put in the trash here has all its days, also what someone else put there before`() {
+        val before = System.currentTimeMillis()
+        Mirror(database).apply(
+            parsed(
+                page(
+                    libraries = listOf(library(), library(SHARED, "shared")),
+                    users = listOf(user(), user(BEN, "Ben")),
+                    assets =
+                        listOf(
+                            asset(1),
+                            asset(2, library = SHARED, trashedAt = "2024-06-02T00:00:00Z", trashedBy = BEN),
+                        ),
+                ),
+            ),
+            sync = 1,
+        )
+        val changes = Changes(database)
+        val trash = timeline(TimelineView.TRASH)
+        changes.enqueue(Change.RESTORE, longArrayOf(trash.key(0)))
+        changes.enqueue(Change.TRASH, longArrayOf(trash.key(0), timeline(TimelineView.LIBRARY).key(1)))
+
+        val kept = timeline(TimelineView.TRASH)
+        for (expiry in (0..1).map { checkNotNull(kept.expiry(it)) }) {
+            assertNull(expiry.by)
+            assertTrue(checkNotNull(expiry.at) in before + 30 * DAY..System.currentTimeMillis() + 30 * DAY)
+        }
     }
 
     @Test

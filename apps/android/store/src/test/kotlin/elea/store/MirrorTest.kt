@@ -74,6 +74,24 @@ class MirrorTest {
     }
 
     @Test
+    fun `knows which photos have a RAW`() {
+        val raw = resource(9, "alternatePhoto", raw = true)
+        val base = resource(12, "adjustmentBasePhoto", raw = true)
+        apply(
+            page(
+                assets =
+                    listOf(
+                        asset(1, resources = listOf(resource(8), raw)),
+                        asset(2, resources = listOf(resource(10, raw = true))),
+                        asset(3, resources = listOf(resource(11), base)),
+                    ),
+            ),
+        )
+        val timeline = database.scan { readTimeline(it, TimelineView.LIBRARY) }
+        assertEquals(listOf(false, true, true), (0..2).map(timeline::isRaw))
+    }
+
+    @Test
     fun `is complete after the last page, not before`() {
         assertNull(mirror.cursor())
         apply(page(cursor = "1", hasMore = true))

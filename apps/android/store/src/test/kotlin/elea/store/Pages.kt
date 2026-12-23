@@ -24,9 +24,10 @@ internal fun page(
     tombstones: List<String> = emptyList(),
     cursor: String = "end",
     hasMore: Boolean = false,
+    trashDays: Int = 30,
 ) = """
     {"users":$users,"libraries":$libraries,"stacks":$stacks,"assets":$assets,"albums":$albums,
-     "albumAssets":$albumAssets,"tombstones":$tombstones,"cursor":"$cursor","hasMore":$hasMore,"trashDays":30}
+     "albumAssets":$albumAssets,"tombstones":$tombstones,"cursor":"$cursor","hasMore":$hasMore,"trashDays":$trashDays}
     """
 
 internal fun user(
@@ -58,11 +59,13 @@ internal fun asset(
     display: String = "processed",
     contributor: String = ME,
     live: Boolean? = null,
+    trashedBy: String? = null,
     resources: List<String> = listOf(resource(number + 0x1000, sha256 = sha256)),
 ) = """
     {"id":"${id(number)}","libraryId":"$library","contributorId":"$contributor","kind":"$kind","cameraPhoto":true,
      "favourite":$favourite,"archived":$archived,"display":"$display","primaryResourceId":"${id(number + 0x1000)}",
-     "createdAt":"$createdAt","trashedAt":${quoted(trashedAt)},"thumbhash":${quoted(thumbhash)},
+     "createdAt":"$createdAt","trashedAt":${quoted(trashedAt)},"trashedBy":${quoted(trashedBy)},
+     "thumbhash":${quoted(thumbhash)},
      "width":${size?.first},"height":${size?.second},"durationMs":$durationMs,${live?.let { """"livePhoto":$it,""" }.orEmpty()}
      "stackId":${quoted(stack?.let(::id))},
      "capture":${taken?.let { """{"local":"$it","offsetSeconds":7200,"source":"offset"}""" }},

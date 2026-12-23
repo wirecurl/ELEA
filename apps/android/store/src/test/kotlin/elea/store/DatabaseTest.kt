@@ -11,6 +11,7 @@ import elea.media.FileHash
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -205,6 +206,46 @@ class DatabaseTest {
             assertTrue("and shows what it has meanwhile", mirror.isComplete())
             mirror.apply(parsed(page(assets = listOf(asset(2, live = true)))), sync = 1)
             assertEquals(listOf(-1L, 2L), live())
+        }
+    }
+
+    @Test
+    fun `a store from before RAW files were marked keeps what waits, and needs no other sync for them`() {
+        val raw = "INSERT INTO resources (id, asset_key, role, sha256, size, camera_raw) VALUES (?, ?, ?, ?, 10, 1)"
+        Database(file, MIGRATIONS.take(6)).use { old ->
+            old.write { store ->
+                (1..4).forEach { store.insertAsset(it, PERSONAL) }
+                store.run(raw, "r1", 1, "alternatePhoto", "%064x".format(1).hexToByteArray())
+                store.run(raw, "r2", 2, "adjustmentBasePhoto", "%064x".format(2).hexToByteArray())
+                store.execSQL("UPDATE assets SET trashed_at = 5 WHERE key <= 3")
+                store.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1, generation = 4")
+                store
+                    .execSQL("INSERT INTO changes (command_id, field, value, made_at) VALUES ('c1', 'favourite', 1, 9)")
+                store.execSQL("INSERT INTO changes (command_id, field, value, made_at) VALUES ('c2', 'trashed', 1, 9)")
+                store.run("INSERT INTO change_assets VALUES (?, 1)", id(1))
+                store.run("INSERT INTO change_assets VALUES (?, 2)", id(3))
+                store.execSQL("UPDATE assets SET favourite = key = 1, trashed = key = 3")
+            }
+        }
+
+        Database(file).use { database ->
+            val timeline = database.scan { readTimeline(it, TimelineView.LIBRARY) }
+            assertEquals(listOf(4L, 2L, 1L), (0..2).map(timeline::key))
+            assertEquals(listOf(false, false, true), (0..2).map(timeline::isRaw))
+            assertEquals(listOf(false, false, true), (0..2).map(timeline::isFavourite))
+
+            val mirror = Mirror(database)
+            assertEquals("goes on from where it was", "end", mirror.cursor())
+            val trash = { checkNotNull(database.scan { readTimeline(it, TimelineView.TRASH) }.expiry(0)) }
+            assertNull("the server has not told yet", trash().at)
+            assertTrue("which is news", mirror.apply(parsed(page(trashDays = 1)), sync = 1))
+            assertEquals(9 + DAY, trash().at)
+            assertFalse(mirror.apply(parsed(page(trashDays = 1)), sync = 1))
+
+            val changes = Changes(database)
+            val waiting = List(2) { checkNotNull(changes.next()).also { changes.sent(it.id) } }
+            assertEquals(listOf("c1", "c2"), waiting.map { it.commandId })
+            assertEquals(listOf(listOf(id(1)), listOf(id(3))), waiting.map { it.assetIds })
         }
     }
 

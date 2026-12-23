@@ -18,7 +18,7 @@ public data class Memory(
 )
 
 private const val COVER = 3
-private const val DAY = 24 * 60 * 60 * 1000L
+internal const val DAY: Long = 24 * 60 * 60 * 1000L
 
 /** The memories of [day] in what the library shows of [scope], the latest year first. */
 internal fun readMemories(

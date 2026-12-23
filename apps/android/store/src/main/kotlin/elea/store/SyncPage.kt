@@ -27,6 +27,8 @@ internal class SyncPage(
     val tombstones: List<Tombstone>,
     val cursor: String,
     val hasMore: Boolean,
+    /** For how many days the server keeps what is in the trash. */
+    val trashDays: Int,
 ) {
     val hasRows: Boolean
         get() = listOf(users, libraries, stacks, assets, albums, albumAssets, tombstones).any { it.isNotEmpty() }

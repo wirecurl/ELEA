@@ -47,6 +47,14 @@ public data class Month(
     val morePlaces: Int,
 )
 
+/** Until when something is in the trash. */
+public data class Expiry(
+    /** When it is deleted for good; null before the server has told how long it keeps things. */
+    val at: Long?,
+    /** Who else put it there; null if that was the user. */
+    val by: String?,
+)
+
 /** Which of the libraries the user sees. */
 public enum class Scope(
     /** As the server calls it. */
@@ -66,7 +74,7 @@ public class Timeline(
     private val keys: LongArray,
     private val takenAt: LongArray,
     private val ratios: FloatArray,
-    /** [VIDEO], [FAVOURITE], [SHARED], [ARCHIVED], [FOREIGN], [PHONE] and [LIVE], added up. */
+    /** [VIDEO], [FAVOURITE], [SHARED], [ARCHIVED], [FOREIGN], [PHONE], [LIVE] and [RAW], added up. */
     private val flags: ByteArray,
     /** Milliseconds; less than none where unknown. */
     private val durations: IntArray,
@@ -77,6 +85,8 @@ public class Timeline(
     public val oldestFirst: Boolean = false,
     /** The place of each among the results of a search. */
     private val ranks: IntArray? = null,
+    /** Of what is in the trash. */
+    private val expiries: List<Expiry>? = null,
 ) {
     public val size: Int get() = keys.size
 
@@ -118,6 +128,12 @@ public class Timeline(
     /** Whether it is a photo with motion. */
     public fun isLive(index: Int): Boolean = flags[index].toInt() and LIVE != 0
 
+    /** Whether one of its files is a camera's RAW. */
+    public fun isRaw(index: Int): Boolean = flags[index].toInt() and RAW != 0
+
+    /** Null unless it is in the trash. */
+    public fun expiry(index: Int): Expiry? = expiries?.get(index)
+
     /** How long a video plays, when the server knows. */
     public fun durationMs(index: Int): Int? = durations[index].takeIf { it >= 0 }
 
@@ -142,6 +158,7 @@ public class Timeline(
         public const val FOREIGN: Int = 16
         public const val PHONE: Int = 32
         public const val LIVE: Int = 64
+        public const val RAW: Int = 128
     }
 }
 
@@ -196,8 +213,18 @@ internal const val TIMELINE_COLUMNS =
     a.key, a.taken_at, a.width, a.height,
     a.is_video * ${Timeline.VIDEO} + a.favourite * ${Timeline.FAVOURITE}
         + (a.library_id IS ?1) * ${Timeline.SHARED} + a.archived * ${Timeline.ARCHIVED}
-        + (a.contributor_id IS NOT ($OWNER)) * ${Timeline.FOREIGN} + a.live * ${Timeline.LIVE},
+        + (a.contributor_id IS NOT ($OWNER)) * ${Timeline.FOREIGN} + a.live * ${Timeline.LIVE}
+        + a.raw * ${Timeline.RAW},
     ifnull(a.duration_ms, -1), a.thumbhash, ifnull(a.place_id, -1)
+    """
+
+/** What tells the [Expiry] of an asset `a`: when it was trashed, on this phone too, and by whom else. */
+private const val TRASHED_COLUMNS =
+    """
+    a.trashed_at,
+    (SELECT max(c.made_at) FROM change_assets i JOIN changes c ON c.id = i.change_id
+     WHERE i.asset_id = a.id AND c.field = 'trashed'),
+    (SELECT u.name FROM users u WHERE u.id = a.trashed_by AND a.trashed_by IS NOT ($OWNER))
     """
 
 /**
@@ -213,9 +240,10 @@ internal fun readTimeline(
 ): Timeline {
     val album = view as? TimelineView.Album
     val order = if (album == null) "DESC" else "ASC"
+    val isTrash = view == TimelineView.TRASH
     val sql =
         """
-        SELECT $TIMELINE_COLUMNS FROM assets a
+        SELECT $TIMELINE_COLUMNS ${if (isTrash) ", $TRASHED_COLUMNS" else ""} FROM assets a
         WHERE (?3 IS NULL OR a.place_id = ?3) AND (?4 IS NULL OR a.id IN (SELECT value FROM json_each(?4)))
             AND ${shownIn(view, scope)}
         ORDER BY a.taken_at $order, a.id $order
@@ -233,19 +261,44 @@ internal fun readTimeline(
             ) { it.getLong(0).toInt() }
             .single()
     val rows = TimelineRows(capacity)
+    val expiries = if (isTrash) ArrayList<Expiry>() else null
+    val kept = if (isTrash) trashDays(connection)?.times(DAY) else null
     connection.prepare(sql).use { asset ->
         asset.bind(sharedLibrary(connection), album?.id, place, among?.let(::jsonOf))
         if (withPhone) {
             connection.prepare(phoneTimeline()).use { rows.addByTime(asset, it) }
         } else {
-            while (asset.step()) rows.add(asset)
+            while (asset.step()) {
+                rows.add(asset)
+                expiries?.add(expiryOf(asset, kept))
+            }
         }
     }
     val cities = HashMap<Long, String>()
     connection.query("SELECT DISTINCT place_id, city FROM assets WHERE place_id IS NOT NULL") {
         cities[it.getLong(0)] = it.getText(1)
     }
-    return rows.timeline(cities, oldestFirst = album != null)
+    return rows.timeline(cities, oldestFirst = album != null, expiries)
+}
+
+/** For how many days the server keeps what is in the trash; null before it has told. */
+private fun trashDays(connection: SQLiteConnection): Long? =
+    connection.query("SELECT trash_days FROM sync_state") { it.longOrNull(0) }.single()
+
+/** Reads the [TRASHED_COLUMNS] of a [row], of which the trash is [kept] for so many milliseconds. */
+private fun expiryOf(
+    row: SQLiteStatement,
+    kept: Long?,
+): Expiry {
+    val told = row.longOrNull(8)
+    val queued = row.longOrNull(9)
+    // Put there on this phone, perhaps after someone else did and it was restored.
+    val isQueued = queued != null && (told == null || queued > told)
+    val since = if (isQueued) queued else told
+    return Expiry(
+        at = if (since != null && kept != null) since + kept else null,
+        by = if (isQueued) null else row.textOrNull(10),
+    )
 }
 
 /** Gathers the rows of a timeline, in order of time, and the months they fall into. */
@@ -341,9 +394,11 @@ internal class TimelineRows(
     fun timeline(
         cities: Map<Long, String>,
         oldestFirst: Boolean,
+        expiries: List<Expiry>? = null,
     ) = packed(
         months.mapIndexed { index, month -> finished(month, months.getOrNull(index + 1)?.first ?: size, cities) },
         oldestFirst = oldestFirst,
+        expiries = expiries,
     )
 
     fun ranked(ranks: IntArray) = packed(emptyList(), ranks = ranks)
@@ -352,6 +407,7 @@ internal class TimelineRows(
         months: List<Month>,
         oldestFirst: Boolean = false,
         ranks: IntArray? = null,
+        expiries: List<Expiry>? = null,
     ) = Timeline(
         keys.copyOf(size),
         takenAt.copyOf(size),
@@ -363,6 +419,7 @@ internal class TimelineRows(
         months,
         oldestFirst,
         ranks,
+        expiries,
     )
 
     private fun finished(

@@ -95,7 +95,10 @@ internal fun phoneTimeline(condition: String = "TRUE"): String =
     SELECT f.key, f.taken_at, f.width, f.height, f.is_video * ${Timeline.VIDEO} + ${Timeline.PHONE}
             + (f.clip_offset IS NOT NULL OR f.companion = 0 AND f.is_video = 0 AND EXISTS (
                 SELECT 1 FROM phone_files c WHERE c.stem = f.stem AND c.folder = f.folder AND c.volume = f.volume
-                    AND c.companion = 1 AND c.is_video = 1)) * ${Timeline.LIVE},
+                    AND c.companion = 1 AND c.is_video = 1)) * ${Timeline.LIVE}
+            + (f.is_video = 0 AND (f.companion = 1 OR EXISTS (
+                SELECT 1 FROM phone_files c WHERE c.stem = f.stem AND c.folder = f.folder AND c.volume = f.volume
+                    AND c.companion = 1 AND c.is_video = 0))) * ${Timeline.RAW},
         ifnull(f.duration_ms, -1), CAST(f.modified || ' ' || f.size AS BLOB), -1
     FROM phone_files f INDEXED BY phone_files_by_time
     WHERE $condition AND f.asset_key IS NULL AND $MOUNTED
