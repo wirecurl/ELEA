@@ -255,6 +255,7 @@ impl Client {
             favourites: false,
             archived: false,
             place: None,
+            people: Vec::new(),
             from: None,
             to: None,
             offset: None,

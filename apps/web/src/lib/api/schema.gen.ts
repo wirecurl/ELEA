@@ -3078,6 +3078,8 @@ export interface components {
              * @description How many results to skip; none when left out.
              */
             offset?: number | null;
+            /** @description Only the assets that show every one of these people; at most 10. */
+            people?: string[];
             /**
              * Format: int32
              * @description Only the assets taken at the place with this id.
@@ -9595,6 +9597,8 @@ export interface operations {
                 view?: components["schemas"]["TimelineView"];
                 /** @description Only the assets taken at the place with this id. */
                 place?: number;
+                /** @description Only the assets that show the person with this id. */
+                person?: string;
                 /** @description `YYYY-MM`. */
                 month: string;
             };
@@ -9641,6 +9645,8 @@ export interface operations {
                 view?: components["schemas"]["TimelineView"];
                 /** @description Only the assets taken at the place with this id. */
                 place?: number;
+                /** @description Only the assets that show the person with this id. */
+                person?: string;
             };
             header?: never;
             path?: never;
@@ -9685,6 +9691,8 @@ export interface operations {
                 view?: components["schemas"]["TimelineView"];
                 /** @description Only the assets taken at the place with this id. */
                 place?: number;
+                /** @description Only the assets that show the person with this id. */
+                person?: string;
             };
             header?: never;
             path: {

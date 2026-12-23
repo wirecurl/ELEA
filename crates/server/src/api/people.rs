@@ -192,11 +192,15 @@ pub(crate) mod tests {
     use uuid::Uuid;
 
     use crate::api::commands::tests::{command_with, shown};
+    use crate::api::timeline::tests::{MAY, add, ids_in, stack};
     use crate::api::{command, move_to, shared_with};
     use crate::error::Error;
     use crate::jobs::faces::tests::{people_of, photo, recognised};
+    use crate::jobs::search::tests::indexed;
     use crate::jobs::{Job, run_now};
     use crate::testing::{Session, TestApp, TestResponse, request};
+
+    const NONE: [Uuid; 0] = [];
 
     pub(crate) async fn get(app: &TestApp, session: &Session, uri: &str) -> TestResponse {
         app.send(request(Method::GET, uri).session(session).empty()).await
@@ -373,6 +377,84 @@ pub(crate) mod tests {
         );
     }
 
+    /// A person without a name whose face is in `assets`.
+    async fn shows(app: &TestApp, assets: &[Uuid]) -> Uuid {
+        let person = Uuid::now_v7();
+        for asset in assets {
+            app.sql(
+                "INSERT INTO people (id, library_id, created_at, seq) SELECT ?1, library_id, 0, 1 FROM assets \
+                 WHERE id = ?2 ON CONFLICT DO NOTHING",
+                [person.to_string(), asset.to_string()],
+            )
+            .await;
+            app.sql(
+                "INSERT INTO faces (id, asset_id, library_id, \"left\", top, width, height, pixels, score, clarity, \
+                   model, person_id, created_at, seq) \
+                 SELECT ?1, id, library_id, 0, 0, 1, 1, 1, 1, 1, 'm', ?2, 0, 1 FROM assets WHERE id = ?3",
+                [Uuid::now_v7().to_string(), person.to_string(), asset.to_string()],
+            )
+            .await;
+        }
+        person
+    }
+
+    #[tokio::test]
+    async fn the_timeline_shows_the_photos_of_a_person() {
+        let app = TestApp::new();
+        let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+        let mut assets = Vec::new();
+        for blob in 1..=4 {
+            assets.push(add(&app, &anna, "personal", blob, Some(MAY + i64::from(blob))).await);
+        }
+        stack(&app, &assets[..2], assets[0]).await;
+        let id = app.query_text("SELECT id FROM stacks").await;
+        let person = shows(&app, &[assets[1], assets[2]]).await;
+        command(&app, &anna, &json!({ "type": "setArchived", "assetIds": [assets[2]], "archived": true })).await;
+        let month = format!("/api/timeline?scope=all&month=2024-05&person={person}");
+
+        assert_eq!(ids_in(&app, &anna, &month).await, [assets[1]], "the stack shows as the photo with the person");
+        assert_eq!(ids_in(&app, &anna, &format!("{month}&view=archive")).await, [assets[2]]);
+        assert_eq!(ids_in(&app, &ben, &month).await, NONE);
+        let buckets = get(&app, &anna, &format!("/api/timeline/buckets?scope=all&person={person}")).await.json();
+        assert_eq!((buckets.as_array().map(Vec::len), &buckets[0]["count"]), (Some(1), &json!(1)));
+        let stacked = get(&app, &anna, &format!("/api/timeline/stacks/{id}?scope=all&person={person}")).await.json();
+        assert_eq!(stacked["assets"].as_array().map(Vec::len), Some(1));
+        assert_eq!(get(&app, &anna, "/api/timeline/buckets?scope=all&person=anna").await.error(), "invalid_request");
+    }
+
+    #[tokio::test]
+    async fn a_search_finds_the_photos_that_show_everyone_asked_for() {
+        let app = TestApp::new();
+        app.install_models();
+        let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+        let dir = tempfile::tempdir().expect("directory");
+        let mut assets = Vec::new();
+        for colour in ["red", "darkred", "crimson"] {
+            assets.push(indexed(&app, &anna, dir.path(), colour).await);
+        }
+        let own = indexed(&app, &ben, dir.path(), "red").await;
+        let (one, other) = (shows(&app, &assets[..2]).await, shows(&app, &assets[1..]).await);
+        let search = async |session: &Session, people: &[Uuid]| {
+            let body = json!({ "text": "red", "scope": "all", "people": people });
+            let response = app.send(request(Method::POST, "/api/search").session(session).json(&body)).await;
+            assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+            let mut found: Vec<Uuid> =
+                response.json()["assets"].as_array().expect("assets").iter().map(id_of).collect();
+            found.sort();
+            found
+        };
+
+        assert_eq!(search(&anna, &[]).await, assets);
+        assert_eq!(search(&anna, &[one]).await, assets[..2]);
+        assert_eq!(search(&anna, &[one, other, one]).await, [assets[1]]);
+        assert_eq!(search(&anna, &[one, Uuid::now_v7()]).await, NONE);
+        assert_eq!(search(&ben, &[]).await, [own]);
+        assert_eq!(search(&ben, &[one]).await, NONE);
+        let many = json!({ "text": "red", "scope": "all", "people": vec![one; 11] });
+        let response = app.send(request(Method::POST, "/api/search").session(&anna).json(&many)).await;
+        assert_eq!((response.status, response.error()), (StatusCode::BAD_REQUEST, "invalid_request".to_owned()));
+    }
+
     #[tokio::test]
     async fn malformed_commands_about_people_are_refused() {
         let app = TestApp::new();
@@ -490,8 +572,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().expect("directory");
         let red = photos(&app, &anna, dir.path(), &["red", "lime"], 6).await;
         let person = first(&app, red[0]).await.expect("a person");
-        let stacked = crate::api::timeline::tests::stack(&app, &red[..2], red[0]).await;
-        assert!(!stacked.is_nil());
+        stack(&app, &red[..2], red[0]).await;
         let before = decisions(&app).await;
         let split = Uuid::now_v7();
 

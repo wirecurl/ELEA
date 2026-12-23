@@ -68,7 +68,7 @@ fn earliest_year(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Op
 }
 
 fn filter() -> Filter {
-    Filter::view(TimelineView::Library, None)
+    Filter::view(TimelineView::Library, None, None)
 }
 
 /// The statement [`taken`] runs, once for each year.
@@ -80,8 +80,8 @@ fn sql() -> String {
     format!(
         "SELECT {columns} FROM assets a WHERE {PLACED} >= :from AND {PLACED} < :to AND a.captured_local IS NOT NULL \
          AND {shown} ORDER BY {MONTH_ORDER} LIMIT :limit OFFSET :offset",
-        columns = columns(filter()),
-        shown = shown(filter()),
+        columns = columns(&filter()),
+        shown = shown(&filter()),
     )
 }
 
@@ -97,6 +97,7 @@ fn taken(
     let Some((from, to)) = span(date, year) else {
         return Ok(Vec::new());
     };
+    let filter = filter();
     // SQLite takes a negative limit for none.
     let (offset, limit) = window.map_or((0, -1), |(offset, limit)| (offset, i64::from(limit) + 1));
     statement
@@ -104,7 +105,8 @@ fn taken(
             named_params! {
                 ":personal": libraries.personal(),
                 ":shared": libraries.shared(),
-                ":place": filter().place,
+                ":place": filter.place,
+                ":people": filter.people()?,
                 ":from": from,
                 ":to": to,
                 ":limit": limit,

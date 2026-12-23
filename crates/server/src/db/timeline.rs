@@ -1,11 +1,11 @@
 //! The timeline: the assets a user sees, by month of their local capture date.
 //!
 //! It leaves out what is in the trash or still missing its primary resource, and shows the library outside the
-//! archive, its favourites outside the archive, or the archive, of all places or one. A stack shows as its key asset,
+//! archive, its favourites outside the archive, or the archive, of all places or one, and of everyone or some people. A stack shows as its key asset,
 //! or as its earliest asset the timeline would show when the key is left out. In the view of both libraries a
 //! personal asset is left out when its primary file is in an asset the shared library shows.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use base64ct::{Base64, Encoding};
 use elea_media::MediaKind;
@@ -59,39 +59,58 @@ impl Libraries {
 }
 
 /// What a timeline shows of the assets in its libraries.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Filter {
     /// The archive instead of the library.
     pub archived: bool,
     pub favourites: bool,
     /// Only the assets taken at this place.
     pub place: Option<u32>,
+    /// Only the assets that show every one of these people.
+    pub people: Vec<Uuid>,
 }
 
 impl Filter {
-    pub fn view(view: TimelineView, place: Option<u32>) -> Self {
+    pub fn view(view: TimelineView, place: Option<u32>, person: Option<Uuid>) -> Self {
         let (archived, favourites) = match view {
             TimelineView::Library => (false, false),
             TimelineView::Favourites => (false, true),
             TimelineView::Archive => (true, false),
         };
-        Self { archived, favourites, place }
+        Self { archived, favourites, place, people: person.into_iter().collect() }
     }
+
+    /// The value of `:people`: a JSON list, or NULL for everyone.
+    pub(super) fn people(&self) -> rusqlite::Result<Option<String>> {
+        if self.people.is_empty() { Ok(None) } else { json(&self.people).map(Some) }
+    }
+}
+
+fn json(ids: &[Uuid]) -> rusqlite::Result<String> {
+    serde_json::to_string(ids).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
 }
 
 /// When an asset is placed in the timeline: its local capture time, else when it arrived. The index
 /// `assets_timeline` is on this expression.
 pub(super) const PLACED: &str = "coalesce(a.captured_local, a.created_at)";
 
-/// Whether `filter` takes asset `x` in, apart from the trash and its library. Takes `:place`.
-fn in_view(x: &str, filter: Filter) -> String {
+/// The assets that show all of `:people`.
+const SHOWING: &str = "SELECT f.asset_id FROM json_each(:people) j JOIN faces f ON f.person_id = j.value \
+    GROUP BY f.asset_id HAVING count(DISTINCT f.person_id) = json_array_length(:people)";
+
+/// Whether `filter` takes asset `x` in, apart from the trash and its library. Takes `:place` and `:people`.
+fn in_view(x: &str, filter: &Filter) -> String {
     let archived = u8::from(filter.archived);
     let favourite = if filter.favourites { format!(" AND {x}.favourite = 1") } else { String::new() };
-    format!("{x}.archived = {archived}{favourite} AND (:place IS NULL OR {x}.place_id = :place)")
+    format!(
+        "{x}.archived = {archived}{favourite} AND (:place IS NULL OR {x}.place_id = :place) \
+         AND (:people IS NULL OR {x}.id IN ({SHOWING}))"
+    )
 }
 
-/// Whether the timeline would show asset `x` if it were not in a stack. Takes `:personal`, `:shared` and `:place`.
-fn eligible(x: &str, filter: Filter) -> String {
+/// Whether the timeline would show asset `x` if it were not in a stack. Takes `:personal`, `:shared`, `:place` and
+/// `:people`.
+fn eligible(x: &str, filter: &Filter) -> String {
     // CROSS JOIN keeps SQLite to this order: file, its other uses, their assets. Left to choose, it goes through the
     // whole shared library for every personal asset.
     format!(
@@ -114,7 +133,7 @@ fn stack_order(x: &str) -> String {
 }
 
 /// Whether the timeline shows asset `a`: it is eligible, and no other eligible asset of its stack comes first.
-pub(super) fn shown(filter: Filter) -> String {
+pub(super) fn shown(filter: &Filter) -> String {
     format!(
         "{a} AND (a.stack_id IS NULL OR NOT EXISTS (\
            SELECT 1 FROM assets o JOIN stacks k ON k.id = o.stack_id \
@@ -128,16 +147,19 @@ pub(super) fn shown(filter: Filter) -> String {
 }
 
 /// The months with assets, newest first.
-pub fn buckets(conn: &Connection, libraries: Libraries, filter: Filter) -> rusqlite::Result<Vec<TimelineBucket>> {
+pub fn buckets(conn: &Connection, libraries: Libraries, filter: &Filter) -> rusqlite::Result<Vec<TimelineBucket>> {
     let sql = format!(
         "SELECT strftime('%Y-%m', {PLACED}, 'unixepoch'), a.width, a.height, pl.city FROM assets a \
          LEFT JOIN places pl ON pl.id = a.place_id WHERE {shown} ORDER BY {MONTH_ORDER}",
         shown = shown(filter),
     );
     let mut statement = conn.prepare(&sql)?;
-    let mut rows = statement.query(
-        named_params! { ":personal": libraries.personal(), ":shared": libraries.shared(), ":place": filter.place },
-    )?;
+    let mut rows = statement.query(named_params! {
+        ":personal": libraries.personal(),
+        ":shared": libraries.shared(),
+        ":place": filter.place,
+        ":people": filter.people()?,
+    })?;
     let mut buckets = Vec::new();
     let mut month: Option<MonthBucket> = None;
     while let Some(row) = rows.next()? {
@@ -215,17 +237,23 @@ fn aspect_code(aspect_ratio: f64) -> char {
 
 /// The places of the assets the library view shows, the one with the most first, each with the newest of them.
 pub fn places(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Vec<PlaceSummary>> {
+    let everywhere = Filter::view(TimelineView::Library, None, None);
     let sql = format!(
         "SELECT p.id, p.city, p.region, p.country, p.latitude, p.longitude, s.count, s.cover FROM ( \
            SELECT a.place_id AS place, count(*) AS count, a.id AS cover, max({PLACED}) FROM assets a \
            WHERE a.place_id IS NOT NULL AND {shown} GROUP BY a.place_id) AS s \
          JOIN places p ON p.id = s.place ORDER BY s.count DESC, p.city, p.id",
-        shown = shown(Filter::view(TimelineView::Library, None)),
+        shown = shown(&everywhere),
     );
     let mut statement = conn.prepare(&sql)?;
     statement
         .query_map(
-            named_params! { ":personal": libraries.personal(), ":shared": libraries.shared(), ":place": None::<u32> },
+            named_params! {
+                ":personal": libraries.personal(),
+                ":shared": libraries.shared(),
+                ":place": everywhere.place,
+                ":people": everywhere.people()?,
+            },
             |row| {
                 Ok(PlaceSummary {
                     place: Place {
@@ -248,7 +276,7 @@ pub fn places(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Vec<P
 pub fn month(
     conn: &Connection,
     libraries: Libraries,
-    filter: Filter,
+    filter: &Filter,
     year: i32,
     month: Month,
 ) -> rusqlite::Result<Vec<TimelineAsset>> {
@@ -271,6 +299,7 @@ pub fn month(
                 ":personal": libraries.personal(),
                 ":shared": libraries.shared(),
                 ":place": filter.place,
+                ":people": filter.people()?,
                 ":from": from,
                 ":to": to,
             },
@@ -283,7 +312,7 @@ pub fn month(
 pub fn stack(
     conn: &Connection,
     libraries: Libraries,
-    filter: Filter,
+    filter: &Filter,
     stack: Uuid,
 ) -> rusqlite::Result<Option<StackAssets>> {
     let key = conn
@@ -305,6 +334,7 @@ pub fn stack(
                 ":personal": libraries.personal(),
                 ":shared": libraries.shared(),
                 ":place": filter.place,
+                ":people": filter.people()?,
                 ":stack": stack.to_string(),
             },
             timeline_asset,
@@ -313,17 +343,26 @@ pub fn stack(
     Ok((!assets.is_empty()).then_some(StackAssets { id: stack, key_asset_id: key, assets }))
 }
 
+/// The assets in any library that show all the people of `filter`; `None` when it asks for nobody.
+pub fn showing(conn: &Connection, filter: &Filter) -> rusqlite::Result<Option<HashSet<Uuid>>> {
+    let Some(people) = filter.people()? else {
+        return Ok(None);
+    };
+    let mut statement = conn.prepare(SHOWING)?;
+    statement.query_map(named_params! { ":people": people }, |row| uuid(row, 0))?.collect::<Result<_, _>>().map(Some)
+}
+
 /// Which of `assets` the timeline would take in with `filter` if they were not in a stack, of `kind` and placed from
 /// and before the given times, in no particular order.
 pub fn matching(
     conn: &Connection,
     libraries: Libraries,
-    filter: Filter,
+    filter: &Filter,
     kind: Option<MediaKind>,
     placed: (Option<i64>, Option<i64>),
     assets: &[Uuid],
 ) -> rusqlite::Result<Vec<TimelineAsset>> {
-    let ids = serde_json::to_string(assets).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
+    let ids = json(assets)?;
     let sql = format!(
         "SELECT {columns} FROM assets a JOIN json_each(:ids) j ON j.value = a.id WHERE {eligible} \
          AND (:kind IS NULL OR a.kind = :kind) AND (:from IS NULL OR {PLACED} >= :from) \
@@ -338,6 +377,7 @@ pub fn matching(
                 ":personal": libraries.personal(),
                 ":shared": libraries.shared(),
                 ":place": filter.place,
+                ":people": filter.people()?,
                 ":ids": ids,
                 ":kind": kind.map(|kind| match kind {
                     MediaKind::Image => "image",
@@ -352,7 +392,7 @@ pub fn matching(
 }
 
 /// The columns [`timeline_asset`] reads, for asset `a` with `filter`.
-pub(super) fn columns(filter: Filter) -> String {
+pub(super) fn columns(filter: &Filter) -> String {
     format!(
         "a.id, a.library_id, a.contributor_id, a.kind, a.width, a.height, a.thumbhash, a.captured_local, \
          a.captured_nanos, a.captured_offset, a.capture_source, a.duration_ms, a.favourite, \
@@ -399,9 +439,9 @@ mod tests {
 
     #[tokio::test]
     async fn looks_for_a_file_in_the_shared_library_by_its_hash_not_through_the_whole_library() {
-        let filter = Filter::view(TimelineView::Library, None);
+        let filter = Filter::view(TimelineView::Library, None, None);
 
-        let plan = TestApp::new().query_plan(format!("SELECT a.id FROM assets a WHERE {}", shown(filter))).await;
+        let plan = TestApp::new().query_plan(format!("SELECT a.id FROM assets a WHERE {}", shown(&filter))).await;
 
         let of = |table: &str| plan.iter().filter(|step| step.starts_with(table)).collect::<Vec<_>>();
         assert_eq!(of("SEARCH r "), ["SEARCH r USING INDEX resources_blob (blob_sha256=?)"; 2], "{plan:#?}");

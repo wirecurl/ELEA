@@ -7769,6 +7769,16 @@
             }
           },
           {
+            "name": "person",
+            "in": "query",
+            "description": "Only the assets that show the person with this id.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "month",
             "in": "query",
             "description": "`YYYY-MM`.",
@@ -7856,6 +7866,16 @@
               "type": "integer",
               "format": "int32",
               "minimum": 0
+            }
+          },
+          {
+            "name": "person",
+            "in": "query",
+            "description": "Only the assets that show the person with this id.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -7947,6 +7967,16 @@
               "type": "integer",
               "format": "int32",
               "minimum": 0
+            }
+          },
+          {
+            "name": "person",
+            "in": "query",
+            "description": "Only the assets that show the person with this id.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -13159,6 +13189,14 @@
             "format": "int32",
             "description": "How many results to skip; none when left out.",
             "minimum": 0
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Only the assets that show every one of these people; at most 10."
           },
           "place": {
             "type": [

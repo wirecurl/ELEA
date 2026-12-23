@@ -1463,6 +1463,9 @@ pub struct SearchQuery {
     /// Only the assets taken at the place with this id.
     #[serde(default)]
     pub place: Option<u32>,
+    /// Only the assets that show every one of these people; at most 10.
+    #[serde(default)]
+    pub people: Vec<Uuid>,
     /// The first day, by local capture date.
     #[serde(default)]
     pub from: Option<Date>,

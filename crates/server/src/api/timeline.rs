@@ -24,11 +24,14 @@ pub(super) struct BucketsQuery {
     /// Only the assets taken at the place with this id.
     #[serde(default)]
     place: Option<u32>,
+    /// Only the assets that show the person with this id.
+    #[serde(default)]
+    person: Option<Uuid>,
 }
 
 impl BucketsQuery {
     fn filter(&self) -> Filter {
-        Filter::view(self.view, self.place)
+        Filter::view(self.view, self.place, self.person)
     }
 }
 
@@ -44,6 +47,9 @@ pub(super) struct MonthQuery {
     /// Only the assets taken at the place with this id.
     #[serde(default)]
     place: Option<u32>,
+    /// Only the assets that show the person with this id.
+    #[serde(default)]
+    person: Option<Uuid>,
     /// `YYYY-MM`.
     month: String,
 }
@@ -70,7 +76,7 @@ pub(super) async fn buckets(
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            Ok::<_, Error>(db::timeline::buckets(conn, libraries, query.filter())?)
+            Ok::<_, Error>(db::timeline::buckets(conn, libraries, &query.filter())?)
         })
         .await?;
     Ok(axum::Json(buckets))
@@ -99,8 +105,8 @@ pub(super) async fn month(
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            let filter = Filter::view(query.view, query.place);
-            Ok::<_, Error>(db::timeline::month(conn, libraries, filter, year, month)?)
+            let filter = Filter::view(query.view, query.place, query.person);
+            Ok::<_, Error>(db::timeline::month(conn, libraries, &filter, year, month)?)
         })
         .await?;
     Ok(axum::Json(assets))
@@ -130,7 +136,7 @@ pub(super) async fn stack(
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            Ok::<_, Error>(db::timeline::stack(conn, libraries, query.filter(), id)?)
+            Ok::<_, Error>(db::timeline::stack(conn, libraries, &query.filter(), id)?)
         })
         .await?;
     stack.map(axum::Json).ok_or_else(|| Error::not_found("stack_not_found"))

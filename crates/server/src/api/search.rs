@@ -23,6 +23,8 @@ use crate::state::AppState;
 const MAX_TEXT: usize = 300;
 /// How many of the closest assets are scored exactly; no search returns more.
 const CANDIDATES: usize = 1000;
+/// The most people a search asks for at once.
+const MAX_PEOPLE: usize = 10;
 
 #[utoipa::path(
     post,
@@ -51,6 +53,10 @@ pub(super) async fn search(
     if text.is_empty() || text.chars().count() > MAX_TEXT {
         return Err(Error::bad_request("invalid_search_text", "the search text has 1 to 300 characters"));
     }
+    if query.people.len() > MAX_PEOPLE {
+        return Err(Error::invalid_request("people holds at most 10 ids"));
+    }
+    let people: HashSet<Uuid> = query.people.iter().copied().collect();
     let window = Window::of(Paging { offset: query.offset, limit: query.limit })?;
     if query.from.zip(query.to).is_some_and(|(from, to)| from > to) {
         return Err(Error::bad_request("invalid_date_range", "the first day comes after the last"));
@@ -83,7 +89,12 @@ pub(super) async fn search(
         AssetKind::Image => MediaKind::Image,
         AssetKind::Video => MediaKind::Video,
     });
-    let filter = Filter { archived: query.archived, favourites: query.favourites, place: query.place };
+    let filter = Filter {
+        archived: query.archived,
+        favourites: query.favourites,
+        place: query.place,
+        people: people.into_iter().collect(),
+    };
     let query_vector = Arc::clone(&vector);
     let (assets, vectors) = state
         .store()
@@ -96,10 +107,11 @@ pub(super) async fn search(
                 archived: filter.archived,
                 place: filter.place,
                 placed,
+                assets: db::timeline::showing(conn, &filter)?,
             };
             let ids: Vec<Uuid> =
                 index.scan(&query_vector, &scope, CANDIDATES).into_iter().map(|(asset, _)| asset).collect();
-            let assets = db::timeline::matching(conn, libraries, filter, kind, placed, &ids)?;
+            let assets = db::timeline::matching(conn, libraries, &filter, kind, placed, &ids)?;
             Ok::<_, Error>((assets, db::embeddings::vectors(conn, set.id, &ids)?))
         })
         .await?;

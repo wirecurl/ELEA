@@ -1,7 +1,7 @@
 //! The embeddings of every asset in memory, quantised to int8, for a brute-force scan of the libraries a user may
 //! see. The scan only preselects; the best candidates are scored again from the f16 values in the database.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{PoisonError, RwLock};
 
 use elea_media::MediaKind;
@@ -56,6 +56,8 @@ pub struct Scope {
     pub place: Option<u32>,
     /// From and before, as the timeline places assets.
     pub placed: (Option<i64>, Option<i64>),
+    /// Only these, unless left out.
+    pub assets: Option<HashSet<Uuid>>,
 }
 
 impl Index {
@@ -171,6 +173,7 @@ impl Scope {
             && self.place.is_none_or(|place| entry.place == Some(place))
             && self.placed.0.is_none_or(|from| entry.placed >= from)
             && self.placed.1.is_none_or(|before| entry.placed < before)
+            && self.assets.as_ref().is_none_or(|assets| assets.contains(&entry.asset))
     }
 }
 
@@ -206,6 +209,7 @@ mod tests {
             archived: false,
             place: None,
             placed: (None, None),
+            assets: None,
         }
     }
 
@@ -259,6 +263,10 @@ mod tests {
         let index = index(&[(Uuid::from_u128(10), Facets { archived: true, favourite: true, ..facets() }, unit(0))]);
         let scope = Scope { archived: true, favourites: true, placed: (Some(1_000), Some(1_001)), ..scope() };
         assert_eq!(index.scan(&unit(0), &scope, 5).len(), 1);
+        let scope = Scope { assets: Some([Uuid::from_u128(10)].into()), ..scope };
+        assert_eq!(index.scan(&unit(0), &scope, 5).len(), 1);
+        let scope = Scope { assets: Some([Uuid::from_u128(99)].into()), ..scope };
+        assert_eq!(index.scan(&unit(0), &scope, 5).len(), 0);
     }
 
     #[test]
