@@ -397,7 +397,7 @@ describe('comparison', () => {
     const rendered = await openDuplicates([similar])
     const dialog = await open(rendered)
 
-    for (const name of [m.duplicates_zoom_out(), m.duplicates_previous_group(), m.duplicates_next_group()]) {
+    for (const name of [m.zoom_out(), m.duplicates_previous_group(), m.duplicates_next_group()]) {
       const button = within(dialog).getByRole('button', { name })
       expect(button.hasAttribute('disabled')).toBe(true)
       expect(button.className).not.toMatch(/disabled:opacity-0/)

@@ -9,10 +9,8 @@ import {
 } from 'react'
 
 import { Spinner } from '@/components/ui/spinner'
-import { originalUrl, uneditedPreviewUrl, uneditedThumbnailUrl } from '@/lib/api/endpoints'
-import type { DuplicateAsset } from '@/lib/api/schema.gen'
+import type { Size } from '@/lib/photo-edit'
 import {
-  DECODED,
   FIT,
   type Frame,
   type View,
@@ -28,19 +26,31 @@ import { m } from '@/paraglide/messages'
 
 type Load = 'idle' | 'loading' | 'loaded' | 'failed'
 
+/** What a pane shows of a photo. */
+export interface PanePicture {
+  /** Stands in until the preview has loaded. */
+  thumbnail?: string
+  preview: string
+  thumbhash?: string | null
+  /** The size of the photo itself, 0 while it is unknown. */
+  pixels: Size
+  /** The photo at its full size, when the browser decodes it. */
+  full?: string
+}
+
 /**
- * One photo of the comparison, zoomed and panned by the view it shares with the other pane: the wheel or a pinch
+ * One photo of a comparison, zoomed and panned by the view it shares with the other pane: the wheel or a pinch
  * zooms at the pointer, dragging pans, a double click goes to actual pixels and back. The preview shows first; once
- * the view shows more pixels than it has, the original takes over when the browser decodes it.
+ * the view shows more pixels than it has, the photo at full size takes over when the browser decodes it.
  */
 export function ZoomPane({
-  asset,
+  picture,
   view,
   setView,
   onFrame,
   label,
 }: {
-  asset: DuplicateAsset
+  picture: PanePicture
   view: View
   setView: Dispatch<SetStateAction<View>>
   /** Tells the pane's size, which the zoom keys need. */
@@ -51,13 +61,10 @@ export function ZoomPane({
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [thumbnail, setThumbnail] = useState<Load>('loading')
   const [preview, setPreview] = useState<Load>('loading')
-  const [original, setOriginal] = useState<Load>('idle')
+  const [full, setFull] = useState<Load>('idle')
   const pointers = useRef(new Map<number, { x: number; y: number }>())
 
-  const pixels = {
-    width: asset.shown.width ?? asset.width ?? 0,
-    height: asset.shown.height ?? asset.height ?? 0,
-  }
+  const { pixels } = picture
   const frame: Frame = { ...size, aspect: pixels.width > 0 && pixels.height > 0 ? pixels.width / pixels.height : 1 }
   const frameRef = useRef(frame)
   useLayoutEffect(() => {
@@ -96,10 +103,9 @@ export function ZoomPane({
     return () => element.removeEventListener('wheel', onWheel)
   }, [setView])
 
-  const decodable = Boolean(asset.shown.mimeType && DECODED.has(asset.shown.mimeType))
   const detailed = needsOriginal(view, frame, pixels, devicePixelRatio)
-  // Once asked for, the original stays, so zooming back out and in again does not load it twice.
-  if (detailed && decodable && original === 'idle') setOriginal('loading')
+  // Once asked for, it stays, so zooming back out and in again does not load it twice.
+  if (detailed && picture.full && full === 'idle') setFull('loading')
 
   const at = (event: { clientX: number; clientY: number }) => {
     const rect = pane.current?.getBoundingClientRect()
@@ -137,9 +143,9 @@ export function ZoomPane({
   }
 
   const box = placement(view, frame)
-  const sourceWidth = original === 'loaded' ? pixels.width : previewWidth(pixels.width, pixels.height)
+  const sourceWidth = full === 'loaded' ? pixels.width : previewWidth(pixels.width, pixels.height)
   const blocky = sourceWidth > 0 && (box.width * devicePixelRatio) / sourceWidth >= 3
-  const placeholder = asset.thumbhash ? thumbhashUrl(asset.thumbhash) : undefined
+  const placeholder = picture.thumbhash ? thumbhashUrl(picture.thumbhash) : undefined
   const image = 'absolute inset-0 size-full'
 
   return (
@@ -165,9 +171,9 @@ export function ZoomPane({
           imageRendering: blocky ? 'pixelated' : undefined,
         }}
       >
-        {thumbnail !== 'failed' && preview !== 'loaded' && (
+        {picture.thumbnail && thumbnail !== 'failed' && preview !== 'loaded' && (
           <img
-            src={uneditedThumbnailUrl(asset.id)}
+            src={picture.thumbnail}
             alt=""
             draggable={false}
             onLoad={() => setThumbnail('loaded')}
@@ -175,9 +181,9 @@ export function ZoomPane({
             className={image}
           />
         )}
-        {preview !== 'failed' && original !== 'loaded' && (
+        {preview !== 'failed' && full !== 'loaded' && (
           <img
-            src={uneditedPreviewUrl(asset.id)}
+            src={picture.preview}
             alt=""
             draggable={false}
             onLoad={() => setPreview('loaded')}
@@ -185,20 +191,20 @@ export function ZoomPane({
             className={image}
           />
         )}
-        {original !== 'idle' && original !== 'failed' && (
+        {full !== 'idle' && full !== 'failed' && (
           <img
-            src={originalUrl(asset.id, asset.shown.resourceId)}
+            src={picture.full}
             alt=""
             draggable={false}
             decoding="async"
-            // A large original paints blank until decoded; the preview stays under it until then.
+            // A large photo paints blank until decoded; the preview stays under it until then.
             onLoad={(event) => {
               void event.currentTarget.decode().then(
-                () => setOriginal('loaded'),
-                () => setOriginal('loaded'),
+                () => setFull('loaded'),
+                () => setFull('loaded'),
               )
             }}
-            onError={() => setOriginal('failed')}
+            onError={() => setFull('failed')}
             className={image}
           />
         )}
@@ -208,26 +214,24 @@ export function ZoomPane({
           <Spinner className="size-6 text-muted-foreground" />
         </div>
       )}
-      {preview === 'failed' && thumbnail === 'failed' && (
+      {preview === 'failed' && (thumbnail === 'failed' || !picture.thumbnail) && (
         <p className="absolute inset-0 flex items-center justify-center text-muted-foreground">
           {m.viewer_preview_unavailable()}
         </p>
       )}
-      <Resolution
-        state={detailed ? (decodable ? original : 'unsupported') : original === 'loaded' ? 'loaded' : 'idle'}
-      />
+      <Resolution state={detailed ? (picture.full ? full : 'unsupported') : full === 'loaded' ? 'loaded' : 'idle'} />
     </div>
   )
 }
 
-/** Says whether the pane shows the original's pixels, while it loads, or why it stays with the preview. */
+/** Says whether the pane shows all pixels of the photo, while it loads, or why it stays with the preview. */
 function Resolution({ state }: { state: Load | 'unsupported' }) {
   if (state === 'idle') return null
   const text = {
-    loading: m.duplicates_original_loading(),
-    loaded: m.duplicates_original_shown(),
-    failed: m.duplicates_original_failed(),
-    unsupported: m.duplicates_original_unsupported(),
+    loading: m.zoom_full_loading(),
+    loaded: m.zoom_full_shown(),
+    failed: m.zoom_full_failed(),
+    unsupported: m.zoom_full_unsupported(),
   }[state]
   return (
     <p

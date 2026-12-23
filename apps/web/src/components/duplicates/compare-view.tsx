@@ -6,9 +6,7 @@ import {
   ChevronRightIcon,
   ColumnsIcon,
   KeyboardIcon,
-  MinusIcon,
   PanelBottomIcon,
-  PlusIcon,
   SquareIcon,
   XIcon,
 } from 'lucide-react'
@@ -28,16 +26,18 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { ZoomControls } from '@/components/zoom/zoom-controls'
+import { type PanePicture, ZoomPane } from '@/components/zoom/zoom-pane'
 import { useFocusReturn } from '@/hooks/use-focus-return'
 import { useIsMobile } from '@/hooks/use-media-query'
 import type { ShortcutSection } from '@/hooks/use-shortcuts'
-import { librariesQuery, uneditedThumbnailUrl } from '@/lib/api/endpoints'
+import { librariesQuery, originalUrl, uneditedPreviewUrl, uneditedThumbnailUrl } from '@/lib/api/endpoints'
 import type { DuplicateAsset, DuplicateGroup } from '@/lib/api/schema.gen'
 import { facts, formatName } from '@/lib/duplicates/facts'
 import { isMenuKey, openContextMenu } from '@/lib/context-menu'
 import { type Action, actionOf, stepCompared } from '@/lib/duplicates/keys'
 import { HELP_KEY } from '@/lib/shortcuts'
-import { FIT, type Frame, STEP, type View, actualScale, zoomBy } from '@/lib/zoom'
+import { DECODED, FIT, type Frame, STEP, type View, actualScale, zoomBy } from '@/lib/zoom'
 import { formatWallClock } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
@@ -45,7 +45,6 @@ import { decisionEntries } from './decision-entries'
 import { FactTable } from './fact-table'
 import { groupTitle, keepReasonText } from './group-text'
 import { type Choice, useDecision } from './use-decision'
-import { ZoomPane } from './zoom-pane'
 
 type Mode = 'side' | 'flip'
 
@@ -281,31 +280,7 @@ export function CompareView({
                 </ToggleGroupItem>
               </ToggleGroup>
             )}
-            {zoomable && (
-              <div className="flex items-center max-sm:hidden" role="group" aria-label={m.duplicates_zoom()}>
-                <ToolbarButton
-                  label={m.duplicates_zoom_out()}
-                  shortcut="-"
-                  disabled={view.scale <= 1}
-                  onClick={() => zoom(1 / STEP)}
-                >
-                  <MinusIcon />
-                </ToolbarButton>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label={m.duplicates_zoom_reset()}
-                  aria-keyshortcuts="0"
-                  onClick={() => setView(FIT)}
-                  className="min-w-16 tabular-nums"
-                >
-                  {view.scale <= 1 ? m.duplicates_zoom_fit() : `${Math.round((view.scale / actual) * 100)} %`}
-                </Button>
-                <ToolbarButton label={m.duplicates_zoom_in()} shortcut="+" onClick={() => zoom(STEP)}>
-                  <PlusIcon />
-                </ToolbarButton>
-              </div>
-            )}
+            {zoomable && <ZoomControls scale={view.scale} actual={actual} onZoom={zoom} onReset={() => setView(FIT)} />}
             <ToolbarButton label={m.duplicates_facts_toggle()} shortcut="I" pressed={factsShown} onClick={toggleFacts}>
               <PanelBottomIcon />
             </ToolbarButton>
@@ -399,7 +374,7 @@ export function CompareView({
                       {zoomable ? (
                         <ZoomPane
                           key={asset.id}
-                          asset={asset}
+                          picture={panePicture(asset)}
                           view={view}
                           setView={setView}
                           onFrame={column === 0 ? onFrame : undefined}
@@ -503,6 +478,15 @@ export function CompareView({
   )
 }
 
+/** Its picture without the edit made of it, whose detail is what duplicates are compared by. */
+const panePicture = ({ id, shown, width, height, thumbhash }: DuplicateAsset): PanePicture => ({
+  thumbnail: uneditedThumbnailUrl(id),
+  preview: uneditedPreviewUrl(id),
+  thumbhash,
+  pixels: { width: shown.width ?? width ?? 0, height: shown.height ?? height ?? 0 },
+  full: shown.mimeType && DECODED.has(shown.mimeType) ? originalUrl(id, shown.resourceId) : undefined,
+})
+
 const paneLabel = (asset: DuplicateAsset, number: number, kept: boolean, suggested: boolean) =>
   [
     m.duplicates_asset_number({ number }),
@@ -598,7 +582,7 @@ const shortcuts = (): ShortcutSection => ({
     { keys: ['1–9'], label: m.duplicates_key_keep() },
     { keys: ['Space'], label: m.duplicates_key_flip() },
     { keys: ['F'], label: m.duplicates_key_mode() },
-    { keys: ['+', '-', '0'], label: m.duplicates_key_zoom() },
+    { keys: ['+', '-', '0'], label: m.zoom_keys() },
     { keys: ['I'], label: m.duplicates_key_facts() },
     { keys: ['M'], label: m.duplicates_merge() },
     { keys: ['D'], label: m.duplicates_dismiss() },

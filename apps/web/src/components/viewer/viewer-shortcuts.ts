@@ -15,7 +15,7 @@ export const viewerShortcuts = (): ShortcutSection[] => [
     items: [
       { keys: ['ArrowLeft', 'ArrowRight'], label: m.shortcuts_step() },
       { keys: [PEEK_KEY], label: m.shortcuts_original() },
-      { keys: ['+', '-', '0'], label: m.duplicates_key_zoom() },
+      { keys: ['+', '-', '0'], label: m.zoom_keys() },
       { keys: [INFO_KEY], label: m.viewer_info() },
       { keys: [FACE_KEYS.names], label: m.viewer_names() },
       { keys: [FACE_KEYS.add], label: m.face_add() },
