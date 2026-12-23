@@ -183,19 +183,23 @@ pub(super) async fn rendition(
     rendition: Rendition,
     picture: Picture,
     request: Request,
-    visible: impl FnOnce(&Connection) -> rusqlite::Result<bool> + Send + 'static,
+    visible: impl Fn(&Connection) -> rusqlite::Result<bool> + Clone + Send + 'static,
 ) -> Result<Response, Error> {
     let derived = state.derived().clone();
-    let (path, job) = state
-        .store()
-        .read(move |conn| {
-            if !visible(conn)? {
-                return Err(Error::not_found("asset_not_found"));
-            }
-            Ok(edited(conn, &derived, asset, Some(rendition), picture)?
-                .unwrap_or_else(|| (Some(derived.path(asset, rendition)), Job::Derive(Derive { asset }))))
-        })
-        .await?;
+    let find = move |conn: &Connection| {
+        if !visible(conn)? {
+            return Err(Error::not_found("asset_not_found"));
+        }
+        Ok(edited(conn, &derived, asset, Some(rendition), picture)?
+            .unwrap_or_else(|| (Some(derived.path(asset, rendition)), Job::Derive(Derive { asset }))))
+    };
+    let (mut path, mut job) = state.store().read(find.clone()).await?;
+    // The picture before is removed as soon as the next one is shown.
+    if let Some(missing) = &path
+        && !tokio::fs::try_exists(missing).await.map_err(Error::internal)?
+    {
+        (path, job) = state.store().read(find).await?;
+    }
     if let Some(path) = path
         && let Some(response) = serve_derived(&path, request).await
     {
@@ -427,10 +431,15 @@ pub(super) async fn move_assets(
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use axum::http::{Method, StatusCode, header};
+    use rusqlite::Connection;
     use serde_json::{Value, json};
     use uuid::Uuid;
 
+    use super::{Picture, rendition};
     use crate::api::libraries::tests::{create_shared, libraries, shared_with};
     use crate::derived::Rendition;
     use crate::jobs::{self, Derive, Job, Priority};
@@ -491,6 +500,28 @@ pub(crate) mod tests {
             )
             .await;
         assert_eq!(again.status, StatusCode::NOT_MODIFIED);
+    }
+
+    #[tokio::test]
+    async fn a_picture_replaced_while_it_is_asked_for_is_looked_up_again() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let id = asset(&app, &anna).await;
+        let path = app.state().derived().path(id, Rendition::Preview);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+        let looked = Arc::new(AtomicUsize::new(0));
+        let visible = move |_: &Connection| {
+            if looked.fetch_add(1, Ordering::SeqCst) == 1 {
+                std::fs::write(&path, b"the next one").expect("preview");
+            }
+            Ok(true)
+        };
+
+        let asked = get(&format!("/api/assets/{id}/preview"), &anna);
+        let response = rendition(app.state(), id, Rendition::Preview, Picture::Shown, asked, visible).await;
+
+        assert_eq!(response.expect("found").status(), StatusCode::OK);
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs", []).await, 0);
     }
 
     #[tokio::test]

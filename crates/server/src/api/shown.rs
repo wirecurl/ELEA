@@ -20,7 +20,7 @@ pub(super) async fn image(
     asset: Uuid,
     size: Rendition,
     request: Request,
-    visible: impl FnOnce(&Connection) -> rusqlite::Result<bool> + Send + 'static,
+    visible: impl Fn(&Connection) -> rusqlite::Result<bool> + Clone + Send + 'static,
 ) -> Result<Response, Error> {
     rendition(state, asset, size, Picture::EditedOnly, request, visible).await
 }
