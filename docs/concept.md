@@ -441,8 +441,9 @@ Every run therefore asks for its continuation first, and a new process asks for 
 **What counts as backed up.** A file is hashed, checked against the server and sent with its last bytes held back
 until the bytes read match the hash, so one that changes meanwhile never arrives whole. Without access to the location
 Android hands out files without their position; nothing goes up then until the user accepts that, and those files are
-sent again once access is given. Nothing on the phone is changed, and deleting a photo there deletes nothing on the
-server.
+sent again once access is given. The backup changes nothing on the phone, and deleting a photo there deletes nothing
+on the server. What the user has removed from the phone to [free up space](#freeing-up-space) is to the backup a file
+that is gone; if it comes back, its hash keeps it from being sent again.
 
 **Local ids.** The id the server knows an item by is a random one from the app's own record. Android's ids start over
 when the media store is rebuilt and could then name another photo. The record follows an item through edits, renames
@@ -475,6 +476,33 @@ yet", so a photo is there as soon as it is taken, offline too and with the backu
   that access is given.
 - **Motion** plays from the phone as well, offline too: the clip inside a motion photo, which the app finds by the
   rules of the server, or the video next to the photo.
+
+### Freeing up space
+
+The one place where the app removes files from the phone because the server has them. It starts only from the page of
+the backup, never by itself, and nothing but Android's own question to the user deletes anything.
+
+- **What is offered:** photos and videos whose every file the server has, older than what the user keeps (7, 30 or 90
+  days, 30 to begin with, or nothing) and, unless switched off, not a favourite of the phone's gallery. The user looks
+  through them and leaves out what should stay. Nothing is offered without access to all photos and their locations,
+  since the app could then neither see what belongs together nor read the files as they are. Files in Android's trash,
+  not yet complete or on a card that is not in are not offered either.
+- **What belongs together** goes together or stays: files of one folder with the same name but for the ending, so RAW,
+  JPEG and the clip of a Live Photo. A motion photo is one file.
+- **What counts as safe:** the local copy of the library only suggests. Before the question every file is read and
+  hashed once more and must be what it was, and right before the question the server confirms each hash
+  (`POST /api/uploads/confirm`, see [uploads](uploads.md#before-removing-a-file)): it is an original of a photo the user
+  sees, outside the trash, and in the storage in full length. The media store must also list the files as they were
+  read, with nothing new next to them. Whatever fails one of these stays, and the user is told how many and why.
+  Without the server nothing can be removed.
+- **What is left to chance:** Android's question takes no conditions. An app that changes a file while the question is
+  on the screen changes one that is then deleted. The confirmation does not hash the original on the server again; the
+  regular check of the storage does.
+- **Afterwards** the app looks which files are really gone and says so, with the space they took. What was asked is
+  written down before the question shows, so this also holds after the app was ended. More than 2,000 files are asked
+  about in several questions; refusing one ends it.
+- **In the timeline** nothing moves: the entry is the asset of the server before and after, and only loses its file.
+- **Android 10** forgets a file without deleting it when an app asks for its removal, so there it is not offered.
 
 ## Implementation
 

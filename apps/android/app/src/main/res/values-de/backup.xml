@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="backup_title">Sicherung</string>
-    <string name="backup_intro_text">Fotos und Videos landen von selbst in voller Qualität auf deinem Server. Auf dem Telefon wird nichts verändert oder gelöscht, und was du hier löschst, bleibt auf dem Server.</string>
+    <string name="backup_intro_text">Fotos und Videos landen von selbst in voller Qualität auf deinem Server. Die Sicherung verändert und löscht nichts auf dem Telefon, und was du hier löschst, bleibt auf dem Server.</string>
     <string name="backup_set_up">Sicherung einrichten</string>
     <string name="backup_switch">Dieses Telefon sichern</string>
     <string name="backup_allow">Erlauben</string>

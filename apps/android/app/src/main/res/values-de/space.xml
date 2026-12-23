@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="space_title">Speicherplatz freigeben</string>
+    <string name="space_text">Diese Fotos und Videos hat auch dein Server. Sie verschwinden von diesem Telefon, auch für andere Apps, und bleiben in deiner Mediathek: Beim Öffnen werden sie vom Server geladen. Tippe an, was auf dem Telefon bleiben soll.</string>
+    <string name="space_none">Gerade ist nichts auf diesem Telefon, das sicher auf deinem Server liegt und nach diesen Einstellungen gehen darf.</string>
+    <string name="space_keep_new">Neues behalten</string>
+    <plurals name="space_keep_days">
+        <item quantity="one">Aufgenommen am letzten Tag</item>
+        <item quantity="other">Aufgenommen in den letzten %1$d Tagen</item>
+    </plurals>
+    <string name="space_keep_nothing">Nichts behalten</string>
+    <string name="space_keep_favourites">Favoriten behalten</string>
+    <string name="space_keep_favourites_text">Was du in der Galerie des Telefons markiert hast</string>
+    <string name="space_nothing_picked">Alles bleibt auf dem Telefon</string>
+    <string name="space_free_up">%1$s freigeben</string>
+    <string name="space_access_title">Zugriff auf alle Fotos und Orte</string>
+    <string name="space_access_text">Nur wenn die App jedes Foto und Video samt Ort sehen darf, kann sie erkennen, ob dein Server genau dasselbe hat und was zusammengehört.</string>
+    <string name="space_checking">Wird geprüft</string>
+    <string name="space_checking_text">Jede Datei wird noch einmal gelesen und dein Server gefragt, ob er genau diese hat. Noch wird nichts entfernt.</string>
+    <string name="space_checking_progress">%1$s von %2$s</string>
+    <string name="space_checked">Nicht alles kann gehen</string>
+    <plurals name="space_stays_changed">
+        <item quantity="one">%1$s Foto oder Video bleibt, weil es sich gerade geändert hat oder etwas dazukam.</item>
+        <item quantity="other">%1$s Fotos und Videos bleiben, weil sie sich gerade geändert haben oder etwas dazukam.</item>
+    </plurals>
+    <plurals name="space_stays_unreadable">
+        <item quantity="one">%1$s Foto oder Video bleibt, weil es sich nicht lesen ließ.</item>
+        <item quantity="other">%1$s Fotos und Videos bleiben, weil sie sich nicht lesen ließen.</item>
+    </plurals>
+    <plurals name="space_stays_not_safe">
+        <item quantity="one">%1$s Foto oder Video bleibt, weil dein Server nicht bestätigt, dass es dort sicher ist.</item>
+        <item quantity="other">%1$s Fotos und Videos bleiben, weil dein Server nicht bestätigt, dass sie dort sicher sind.</item>
+    </plurals>
+    <string name="space_checked_ready">%1$s: Das kann gehen.</string>
+    <string name="space_checked_none">Deshalb kann nichts entfernt werden.</string>
+    <string name="space_asking">Android fragt, ob die App diese Dateien löschen darf. Ohne deine Zustimmung wird nichts entfernt.</string>
+    <plurals name="space_files">
+        <item quantity="one">%2$s in %1$s Datei</item>
+        <item quantity="other">%2$s in %1$s Dateien</item>
+    </plurals>
+    <string name="space_done">Speicherplatz freigegeben</string>
+    <string name="space_done_nothing">Nichts wurde entfernt</string>
+    <string name="space_done_removed">%1$s von diesem Telefon entfernt, das macht %2$s frei.</string>
+    <string name="space_done_in_library">In deiner Mediathek siehst du sie weiterhin.</string>
+    <string name="space_done_rest_stays">Der Rest ist noch auf dem Telefon.</string>
+    <string name="space_done_all_stay">Alle Fotos und Videos sind noch auf dem Telefon.</string>
+    <string name="space_offline">Dein Server ist nicht erreichbar. Nur er kann sagen, was dort sicher ist, deshalb wird ohne ihn nichts entfernt.</string>
+    <string name="space_server">Dein Server antwortet nicht, wie er sollte, deshalb wird nichts weiter entfernt.</string>
+    <string name="space_old_server">Dein Server kann noch nicht bestätigen, was dort sicher ist. Aktualisiere ihn zuerst.</string>
+    <string name="space_close">Fertig</string>
+    <string name="space_available">%1$s, die auch dein Server hat</string>
+    <string name="space_available_none">Gerade gibt es nichts zu entfernen</string>
+    <string name="space_needs_access">Braucht Zugriff auf alle Fotos und Orte</string>
+    <string name="space_hint_text">%1$s hat auch dein Server, hier belegen sie %2$s. Sieh sie durch und entscheide, was gehen darf.</string>
+    <string name="space_hint_open">Durchsehen</string>
+    <string name="space_android_10">Mit Android 10 nicht möglich: Dort kann eine App Fotos nicht mit deiner Zustimmung entfernen</string>
+</resources>

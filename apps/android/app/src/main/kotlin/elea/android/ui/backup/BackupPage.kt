@@ -40,6 +40,7 @@ import elea.android.session.rememberLocalNetworkAccess
 import elea.android.ui.BackupFailedRoute
 import elea.android.ui.BackupFoldersRoute
 import elea.android.ui.BackupSetupRoute
+import elea.android.ui.FreeSpaceRoute
 import elea.android.ui.Nav
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.GroupRow
@@ -48,23 +49,26 @@ import elea.android.ui.components.Readable
 import elea.android.ui.components.RowGroup
 import elea.android.ui.components.SwitchRow
 import elea.android.ui.components.pageScroll
+import elea.android.ui.space.SpaceCard
 import elea.backup.Backup
 import elea.backup.BackupSettings
 import elea.backup.BackupStatus
 import elea.backup.Waiting
 import elea.core.SessionState
+import elea.store.Library
 import kotlinx.coroutines.launch
 
 /** How the backup of this phone is doing and what it may do, or the way to set it up. */
 @Composable
 fun BackupPage(
     backup: Backup,
+    library: Library,
     account: SessionState.SignedIn,
     nav: Nav,
 ) {
     val settings by backup.settings.collectAsStateWithLifecycle()
     if (settings.on) {
-        Overview(backup, settings, account, nav)
+        Overview(backup, library, settings, account, nav)
     } else {
         StepPage(
             stringResource(R.string.backup_title),
@@ -80,6 +84,7 @@ fun BackupPage(
 @Composable
 private fun Overview(
     backup: Backup,
+    library: Library,
     settings: BackupSettings,
     account: SessionState.SignedIn,
     nav: Nav,
@@ -115,6 +120,7 @@ private fun Overview(
                     }
                 }
             }
+            item { SpaceCard(library) { nav.open(FreeSpaceRoute) } }
             item {
                 RowGroup {
                     SwitchRow(stringResource(R.string.backup_switch), settings.on) { on ->

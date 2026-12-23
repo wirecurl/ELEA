@@ -96,6 +96,9 @@ data object BackupFoldersRoute : Route
 data object BackupFailedRoute : Route
 
 @Serializable
+data object FreeSpaceRoute : Route
+
+@Serializable
 data object LicencesRoute : Route
 
 @Serializable

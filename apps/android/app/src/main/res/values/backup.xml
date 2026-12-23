@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="backup_title">Backup</string>
-    <string name="backup_intro_text">Photos and videos go to your server by themselves, in full quality. Nothing on the phone is changed or deleted, and what you delete here stays on the server.</string>
+    <string name="backup_intro_text">Photos and videos go to your server by themselves, in full quality. The backup changes and deletes nothing on the phone, and what you delete here stays on the server.</string>
     <string name="backup_set_up">Set up backup</string>
     <string name="backup_switch">Back up this phone</string>
     <string name="backup_allow">Allow</string>

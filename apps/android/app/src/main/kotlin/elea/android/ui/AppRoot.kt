@@ -68,6 +68,8 @@ import elea.android.ui.settings.LicencePage
 import elea.android.ui.settings.LicencesPage
 import elea.android.ui.settings.SettingsPage
 import elea.android.ui.signin.SignInFlow
+import elea.android.ui.space.FreeSpacePage
+import elea.android.ui.space.canFreeSpace
 import elea.android.ui.theme.Motion
 import elea.core.SessionState
 import elea.media.MediaStoreIndex
@@ -75,6 +77,7 @@ import elea.media.mediaChanges
 import elea.store.Library
 import elea.store.TimelineView
 import elea.store.networks
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 
 /** Shows the library to who is signed in and the sign-in to everyone else. */
@@ -173,6 +176,14 @@ private fun SignedInApp(
         }
     }
 
+    // Behind a question of Android's the app is in front only for a moment, while a rotation builds it anew.
+    LaunchedEffect(library, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(QUESTION_GONE)
+            library.space.returned(MediaStoreIndex(app))
+        }
+    }
+
     // Here, so that they stay in memory while another tab is open.
     val photos = rememberPhotos(library, TimelineView.LIBRARY, remembers = true)
     val albums = rememberAlbums(library)
@@ -213,10 +224,11 @@ private fun SignedInApp(
                 composable<NoticesRoute> { NoticesPage(library, nav) }
                 composable<NoticeTrashRoute> { NoticeTrashPage(library, it.toRoute<NoticeTrashRoute>().notice, nav) }
                 composable<SettingsRoute> { SettingsPage(app, account, nav) }
-                composable<BackupRoute> { BackupPage(app.backup, account, nav) }
+                composable<BackupRoute> { BackupPage(app.backup, library, account, nav) }
                 composable<BackupSetupRoute> { BackupSetup(app.backup, nav) }
                 composable<BackupFoldersRoute> { BackupFoldersPage(app.backup, nav) }
                 composable<BackupFailedRoute> { BackupFailedPage(app.backup, nav) }
+                if (canFreeSpace) composable<FreeSpaceRoute> { FreeSpacePage(library, nav) }
                 composable<LicencesRoute> { LicencesPage(nav) }
                 composable<LicenceRoute> { LicencePage(it.toRoute<LicenceRoute>().licence, nav) }
             }
@@ -237,3 +249,6 @@ private fun SignedInApp(
         )
     }
 }
+
+/** How long the app has to be in front until a question of Android's is over, in milliseconds. */
+private const val QUESTION_GONE = 500L

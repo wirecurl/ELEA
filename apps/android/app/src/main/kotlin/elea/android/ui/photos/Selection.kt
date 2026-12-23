@@ -87,6 +87,10 @@ internal class Selection(
         sweep = null
     }
 
+    fun replace(keys: Set<Long>) {
+        picked = keys
+    }
+
     fun clear() {
         picked = emptySet()
         sweep = null
