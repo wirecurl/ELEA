@@ -10,8 +10,13 @@ use time::{Date, OffsetDateTime, PrimitiveDateTime};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+mod adjustments;
 mod edit;
 
+pub use adjustments::{
+    Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, Grading, Look, MAX_AMOUNT, MAX_CURVE_POINTS,
+    MAX_EXPOSURE, MAX_LOOK_NAME, Tone,
+};
 pub use edit::{AssetEdit, CropArea, EditRendering, EditState, MAX_STRAIGHTEN, MIN_CROP, PhotoEdit, PixelArea};
 
 /// The body of every error response. Clients map `error` to translated text; `message` is for logs.

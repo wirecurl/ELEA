@@ -1038,6 +1038,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "elea-color"
+version = "0.1.0"
+dependencies = [
+ "elea-protocol",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "elea-immich"
 version = "0.1.0"
 dependencies = [

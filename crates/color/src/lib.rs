@@ -1,0 +1,31 @@
+//! What the light and colour settings of a photo do to a pixel, the same on every client.
+//!
+//! A pixel goes through these steps. Its numbers are linear light with the primaries of `ProPhoto` RGB and the white
+//! of D65, which hold every colour of sRGB and Display P3; `encoded` means through the curve of sRGB.
+//!
+//! 1. Exposure and white balance multiply light. What rises above white is rolled off instead of cut.
+//! 2. Whites, blacks, highlights, shadows, contrast and the master curve bend one curve over encoded values. The
+//!    largest and the smallest channel follow it and the middle one keeps its place between them, so hues stay.
+//! 3. The curves of the channels bend each encoded channel on its own.
+//! 4. Colour ranges, vibrance, saturation and grading work in Oklab, where equal steps look equal and grey is 0.
+//! 5. A look is drawn over the result: a built-in one is a set of these settings, an imported one a table over encoded
+//!    sRGB. Its strength mixes it with the picture before it.
+//! 6. Colours the photo's own space cannot show move towards the grey of the same brightness until it can.
+//!
+//! [`Develop`] is that function. Nobody runs it for each pixel: [`Lut`] samples it once and every client only looks
+//! pixels up. `cases.json` beside this crate's manifest holds settings with what they make of single colours, to test
+//! another implementation against.
+
+mod color;
+mod cube;
+mod curve;
+mod develop;
+mod looks;
+mod lut;
+mod space;
+
+pub use cube::{Cube, CubeError, MAX_CUBE_SIZE, MAX_CUBE_TEXT};
+pub use develop::{Develop, UnknownLook};
+pub use looks::built_in_looks;
+pub use lut::Lut;
+pub use space::Space;

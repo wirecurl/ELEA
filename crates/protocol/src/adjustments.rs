@@ -1,0 +1,457 @@
+//! Light and colour of a photo. What the numbers do to a pixel is defined in the crate `elea-color`.
+
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+/// The furthest the exposure is changed either way, in stops.
+pub const MAX_EXPOSURE: f64 = 5.0;
+/// The ends of every slider that has no unit.
+pub const MAX_AMOUNT: f64 = 100.0;
+/// The ends of a tone curve's axes.
+pub const CURVE_END: f64 = 255.0;
+/// The most points of a tone curve.
+pub const MAX_CURVE_POINTS: usize = 32;
+/// The most characters of the name of a look.
+pub const MAX_LOOK_NAME: usize = 100;
+const DEFAULT_BLENDING: f64 = 50.0;
+
+/// Light and colour of a photo, applied to each pixel on its own. Everything is neutral at 0 and left out then, and
+/// all amounts go from -100 to 100 unless they say otherwise.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Adjustments {
+    /// In stops, -5 to 5.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub exposure: f64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub contrast: f64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub highlights: f64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub shadows: f64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub whites: f64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub blacks: f64,
+    /// From blue to yellow.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub temperature: f64,
+    /// From green to magenta.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub tint: f64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub vibrance: f64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub saturation: f64,
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub curves: Curves,
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub ranges: ColorRanges,
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub grading: Grading,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub look: Option<Look>,
+}
+
+/// Tone curves: one for all three channels, and one for each that follows it. One without points changes nothing.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Curves {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schema(max_items = 32)]
+    pub master: Vec<CurvePoint>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schema(max_items = 32)]
+    pub red: Vec<CurvePoint>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schema(max_items = 32)]
+    pub green: Vec<CurvePoint>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schema(max_items = 32)]
+    pub blue: Vec<CurvePoint>,
+}
+
+/// A point a tone curve goes through, both 0 to 255. The points of a curve are at least two and their `x` rises by 1
+/// or more from each to the next.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CurvePoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// Changes to the colours around eight hues.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ColorRanges {
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub red: ColorRange,
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub orange: ColorRange,
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub yellow: ColorRange,
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub green: ColorRange,
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub aqua: ColorRange,
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub blue: ColorRange,
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub purple: ColorRange,
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub magenta: ColorRange,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ColorRange {
+    /// Towards the hue before or after it.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub hue: f64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub saturation: f64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub luminance: f64,
+}
+
+/// Colour laid over the dark, middle and light tones and over all of them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Grading {
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub shadows: Tone,
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub midtones: Tone,
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub highlights: Tone,
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub global: Tone,
+    /// Above 0 more tones count as light, below 0 more as dark.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub balance: f64,
+    /// How far the tones run into each other, 0 to 100; 50 when it is left out.
+    #[serde(skip_serializing_if = "is_default_blending")]
+    pub blending: f64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Tone {
+    /// On the colour wheel, 0 to 360 degrees: 0 is red, 120 green, 240 blue.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub hue: f64,
+    /// 0 to 100.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub saturation: f64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub luminance: f64,
+}
+
+/// A look over the photo as the other settings leave it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Look {
+    /// The key of a built-in look, or the title of an imported one.
+    #[schema(min_length = 1, max_length = 100)]
+    pub name: String,
+    /// The SHA-256 of an imported look's table. A look without one is built in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, pattern = "^[0-9a-f]{64}$")]
+    pub lut: Option<String>,
+    /// 0 to 100.
+    pub strength: f64,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes a reference")]
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes a reference")]
+fn is_default_blending(value: &f64) -> bool {
+    *value == DEFAULT_BLENDING
+}
+
+fn is_neutral<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+/// Comparisons with NaN are false, so none gets past these.
+fn is_amount(value: f64) -> bool {
+    (-MAX_AMOUNT..=MAX_AMOUNT).contains(&value)
+}
+
+fn is_part(value: f64) -> bool {
+    (0.0..=MAX_AMOUNT).contains(&value)
+}
+
+impl Default for Grading {
+    fn default() -> Self {
+        let tone = Tone::default();
+        Self { shadows: tone, midtones: tone, highlights: tone, global: tone, balance: 0.0, blending: DEFAULT_BLENDING }
+    }
+}
+
+impl CurvePoint {
+    #[must_use]
+    pub const fn new(x: f64, y: f64) -> Self {
+        Self { x, y }
+    }
+}
+
+impl Curves {
+    fn all(&self) -> [&Vec<CurvePoint>; 4] {
+        [&self.master, &self.red, &self.green, &self.blue]
+    }
+
+    fn all_mut(&mut self) -> [&mut Vec<CurvePoint>; 4] {
+        [&mut self.master, &mut self.red, &mut self.green, &mut self.blue]
+    }
+}
+
+impl ColorRanges {
+    /// In the order of their hues, from red.
+    #[must_use]
+    pub fn all(&self) -> [&ColorRange; 8] {
+        [&self.red, &self.orange, &self.yellow, &self.green, &self.aqua, &self.blue, &self.purple, &self.magenta]
+    }
+
+    pub fn all_mut(&mut self) -> [&mut ColorRange; 8] {
+        [
+            &mut self.red,
+            &mut self.orange,
+            &mut self.yellow,
+            &mut self.green,
+            &mut self.aqua,
+            &mut self.blue,
+            &mut self.purple,
+            &mut self.magenta,
+        ]
+    }
+}
+
+impl Grading {
+    /// Dark, middle, light and all tones.
+    #[must_use]
+    pub fn all(&self) -> [&Tone; 4] {
+        [&self.shadows, &self.midtones, &self.highlights, &self.global]
+    }
+
+    fn all_mut(&mut self) -> [&mut Tone; 4] {
+        [&mut self.shadows, &mut self.midtones, &mut self.highlights, &mut self.global]
+    }
+}
+
+impl Look {
+    fn is_valid(&self) -> bool {
+        let named = !self.name.trim().is_empty() && self.name.chars().count() <= MAX_LOOK_NAME;
+        let hash = |hash: &str| hash.len() == 64 && hash.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+        named && is_part(self.strength) && self.lut.as_deref().is_none_or(hash)
+    }
+}
+
+impl Adjustments {
+    /// The sliders with ends at -100 and 100.
+    fn amounts_mut(&mut self) -> [&mut f64; 9] {
+        [
+            &mut self.contrast,
+            &mut self.highlights,
+            &mut self.shadows,
+            &mut self.whites,
+            &mut self.blacks,
+            &mut self.temperature,
+            &mut self.tint,
+            &mut self.vibrance,
+            &mut self.saturation,
+        ]
+    }
+
+    #[must_use]
+    pub fn is_neutral(&self) -> bool {
+        is_neutral(self)
+    }
+
+    /// Whether all numbers are in their ranges. That a look exists is not checked.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        let amounts = [
+            self.contrast,
+            self.highlights,
+            self.shadows,
+            self.whites,
+            self.blacks,
+            self.temperature,
+            self.tint,
+            self.vibrance,
+            self.saturation,
+            self.grading.balance,
+        ];
+        let on_axis = |value: f64| (0.0..=CURVE_END).contains(&value);
+        let curve = |points: &Vec<CurvePoint>| {
+            points.is_empty()
+                || ((2..=MAX_CURVE_POINTS).contains(&points.len())
+                    && points.iter().all(|point| on_axis(point.x) && on_axis(point.y))
+                    && points.windows(2).all(|pair| pair[1].x - pair[0].x >= 1.0))
+        };
+        let range = |range: &ColorRange| [range.hue, range.saturation, range.luminance].into_iter().all(is_amount);
+        let tone =
+            |tone: &Tone| (0.0..=360.0).contains(&tone.hue) && is_part(tone.saturation) && is_amount(tone.luminance);
+        (-MAX_EXPOSURE..=MAX_EXPOSURE).contains(&self.exposure)
+            && amounts.into_iter().all(is_amount)
+            && self.curves.all().into_iter().all(curve)
+            && self.ranges.all().into_iter().all(range)
+            && self.grading.all().into_iter().all(tone)
+            && is_part(self.grading.blending)
+            && self.look.as_ref().is_none_or(Look::is_valid)
+    }
+
+    /// The same at `strength` percent: every amount is that part of itself.
+    #[must_use]
+    pub fn at_strength(mut self, strength: f64) -> Self {
+        let part = (strength / 100.0).clamp(0.0, 1.0);
+        if part == 0.0 {
+            return Self::default();
+        }
+        self.exposure *= part;
+        self.amounts_mut().into_iter().for_each(|amount| *amount *= part);
+        for point in self.curves.all_mut().into_iter().flatten() {
+            point.y = point.x + (point.y - point.x) * part;
+        }
+        for range in self.ranges.all_mut() {
+            *range = ColorRange {
+                hue: range.hue * part,
+                saturation: range.saturation * part,
+                luminance: range.luminance * part,
+            };
+        }
+        for tone in self.grading.all_mut() {
+            tone.saturation *= part;
+            tone.luminance *= part;
+        }
+        if let Some(look) = &mut self.look {
+            look.strength *= part;
+        }
+        self
+    }
+
+    /// These settings as a style for a photo that has `current`. They replace its light and colour, except that
+    /// exposure and white balance, which are right for that one photo, stay where the style has none of its own. A
+    /// style that is nothing but a look replaces only the look.
+    #[must_use]
+    pub fn styled(self, current: &Self) -> Self {
+        if self.look.is_some() && (Self { look: None, ..self.clone() }).is_neutral() {
+            return Self { look: self.look, ..current.clone() };
+        }
+        let exposure = if self.exposure == 0.0 { current.exposure } else { self.exposure };
+        let (temperature, tint) = if self.temperature == 0.0 && self.tint == 0.0 {
+            (current.temperature, current.tint)
+        } else {
+            (self.temperature, self.tint)
+        };
+        Self { exposure, temperature, tint, ..self }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// Every setting away from neutral.
+    fn everything() -> serde_json::Value {
+        let range = json!({"hue": 10.0, "saturation": -20.0, "luminance": 30.0});
+        let tone = json!({"hue": 210.0, "saturation": 20.0, "luminance": -5.0});
+        let curve = json!([{"x": 0.0, "y": 10.0}, {"x": 255.0, "y": 240.0}]);
+        json!({
+            "exposure": 0.5, "contrast": 1.0, "highlights": 2.0, "shadows": 3.0, "whites": 4.0, "blacks": 5.0,
+            "temperature": 6.0, "tint": 7.0, "vibrance": 8.0, "saturation": 9.0,
+            "curves": {"master": curve, "red": curve, "green": curve, "blue": curve},
+            "ranges": {
+                "red": range, "orange": range, "yellow": range, "green": range, "aqua": range, "blue": range,
+                "purple": range, "magenta": range,
+            },
+            "grading": {
+                "shadows": tone, "midtones": tone, "highlights": tone, "global": tone, "balance": 10.0,
+                "blending": 70.0,
+            },
+            "look": {"name": "A film", "lut": "0".repeat(64), "strength": 80.0},
+        })
+    }
+
+    fn adjustments(value: serde_json::Value) -> Adjustments {
+        serde_json::from_value(value).expect("adjustments")
+    }
+
+    #[test]
+    fn everything_survives_and_what_is_neutral_is_left_out() {
+        let all = adjustments(everything());
+        assert!(all.is_valid());
+        assert_eq!(serde_json::to_value(&all).expect("JSON"), everything());
+        assert_eq!(serde_json::to_string(&Adjustments::default()).expect("JSON"), "{}");
+        let zeros = json!({"exposure": 0.0, "contrast": -0.0, "curves": {"red": []}, "grading": {"blending": 50}});
+        assert!(adjustments(zeros).is_neutral());
+    }
+
+    #[test]
+    fn numbers_outside_their_ranges_are_invalid() {
+        for (path, bad) in [
+            ("/exposure", json!(5.01)),
+            ("/contrast", json!(-100.5)),
+            ("/saturation", json!(101)),
+            ("/ranges/green/hue", json!(-101)),
+            ("/grading/shadows/hue", json!(361)),
+            ("/grading/shadows/saturation", json!(-1)),
+            ("/grading/blending", json!(101)),
+            ("/grading/balance", json!(-101)),
+            ("/curves/master", json!([{"x": 0, "y": 0}])),
+            ("/curves/master", json!([{"x": 0, "y": 0}, {"x": 0.5, "y": 1}])),
+            ("/curves/master", json!([{"x": 9, "y": 0}, {"x": 5, "y": 1}])),
+            ("/curves/blue", json!([{"x": 0, "y": 0}, {"x": 255, "y": 256}])),
+            ("/curves/blue", json!((0..33).map(|x| json!({"x": x, "y": x})).collect::<Vec<_>>())),
+            ("/look/strength", json!(100.1)),
+            ("/look/name", json!(" ")),
+            ("/look/name", json!("x".repeat(101))),
+            ("/look/lut", json!("A".repeat(64))),
+            ("/look/lut", json!("ab")),
+        ] {
+            let mut value = everything();
+            *value.pointer_mut(path).expect("there") = bad.clone();
+            assert!(!adjustments(value).is_valid(), "{path} {bad}");
+        }
+        let not_a_number = Adjustments { tint: f64::NAN, ..Adjustments::default() };
+        assert!(!not_a_number.is_valid());
+    }
+
+    #[test]
+    fn a_strength_is_a_part_of_every_amount() {
+        let all = adjustments(everything());
+        assert_eq!(all.clone().at_strength(100.0), all);
+        assert_eq!(all.clone().at_strength(0.0), Adjustments::default());
+        let half = all.at_strength(50.0);
+        assert!(half.is_valid());
+        assert_eq!((half.exposure, half.contrast, half.ranges.red.luminance), (0.25, 0.5, 15.0));
+        assert_eq!(
+            (half.grading.shadows.hue, half.grading.shadows.saturation, half.grading.blending),
+            (210.0, 10.0, 70.0)
+        );
+        assert_eq!(half.curves.red, [CurvePoint::new(0.0, 5.0), CurvePoint::new(255.0, 247.5)]);
+        assert_eq!(half.look.map(|look| look.strength), Some(40.0));
+    }
+
+    #[test]
+    fn a_style_keeps_what_is_right_for_the_photo() {
+        let current = adjustments(json!({"exposure": 1.0, "temperature": 10.0, "contrast": 20.0, "vibrance": 5.0}));
+        let style = adjustments(json!({"contrast": -10.0, "saturation": 15.0}));
+        assert_eq!(
+            style.styled(&current),
+            adjustments(json!({"exposure": 1.0, "temperature": 10.0, "contrast": -10.0, "saturation": 15.0}))
+        );
+        // Temperature and tint are one white balance.
+        let own = adjustments(json!({"exposure": -0.5, "tint": 5.0}));
+        assert_eq!(own.clone().styled(&current), own);
+        let look = adjustments(json!({"look": {"name": "ember", "strength": 60.0}}));
+        assert_eq!(look.clone().styled(&current), Adjustments { look: look.look, ..current });
+    }
+}
