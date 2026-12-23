@@ -672,6 +672,26 @@ fn queued_changes_survive_a_restart() {
 }
 
 #[test]
+fn an_account_whose_key_was_lost_leaves_nothing_to_the_next() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let (first, next) = runtime.block_on(async { (server().await, server().await) });
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = signed_in(&first, &directory, false);
+    Away::mount(&runtime, &first);
+    let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
+    library.set_favorite(&[key], true).expect("favorite");
+    wait_for_queue(&library, &events, |queue| queue.held_up.is_some());
+    drop(library);
+
+    let (library, events) = open(&paths(&directory), &MemorySecrets::default());
+    assert!(library.account().is_none());
+    library.sign_in(&next.uri(), "the-key", false).expect("the next account");
+    assert_eq!(library.queue().expect("queue").pending, 0, "the change was not meant for this server");
+    wait_for(&events, |event| *event == Event::RefreshFinished);
+    assert_eq!(library.timeline(&Scope::Favorites).expect("favorites").len(), 0);
+}
+
+#[test]
 fn a_read_only_account_changes_nothing() {
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let server = runtime.block_on(async {

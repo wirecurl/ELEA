@@ -330,14 +330,17 @@ impl Library {
 
     /// Makes `session` the account of the library, with `secret` kept for it.
     fn adopt(&self, mut session: Session, secret: &str) -> Result<Account> {
-        if let Some(previous) = self.session() {
-            if previous.file.secret_name() == session.file.secret_name() {
-                session.stay = previous.stay;
+        // Also of an account whose secret was gone when the library opened, so that nobody seemed signed in.
+        if let Some(previous) = AccountFile::load(&account_path(&self.inner.paths))? {
+            if previous.secret_name() == session.file.secret_name() {
+                if let Some(current) = self.session() {
+                    session.stay = current.stay;
+                }
             } else {
                 self.end_session();
                 self.inner.store.clear()?;
                 self.inner.media.clear()?;
-                self.inner.secrets.delete(&previous.file.secret_name())?;
+                self.inner.secrets.delete(&previous.secret_name())?;
             }
         }
         let file = &session.file;
