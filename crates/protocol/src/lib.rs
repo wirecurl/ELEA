@@ -2263,6 +2263,9 @@ pub enum Tombstone {
     Face(Gone),
     /// All faces of the library with this id. Those that are still there come again.
     LibraryFaces(Gone),
+    /// Read by a client from before the kind; the server never sends it. It names nothing that client holds.
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

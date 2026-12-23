@@ -182,8 +182,8 @@ fn bury(transaction: &Transaction<'_>, tombstone: &Tombstone) -> rusqlite::Resul
                 [album_collection(&gone.album_id.to_string()), gone.asset_id.to_string()],
             )?;
         }
-        // The library holds no people yet.
-        Tombstone::Person(_) | Tombstone::Face(_) | Tombstone::LibraryFaces(_) => {}
+        // The library holds no people yet, and nothing of a kind it does not know.
+        Tombstone::Person(_) | Tombstone::Face(_) | Tombstone::LibraryFaces(_) | Tombstone::Unknown => {}
     }
     Ok(())
 }
@@ -449,6 +449,38 @@ pub(super) mod tests {
             self.store.complete(id).expect("complete");
             id
         }
+    }
+
+    #[test]
+    fn what_a_newer_server_adds_to_a_page_is_skipped_and_the_rest_applies() {
+        let home = Household::new();
+        let ((gone, gone_key), (_, kept)) = (home.add(false, home.anna), home.add(false, home.anna));
+        let (person, face, new) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+
+        home.sync(&json!({
+            "tombstones": [
+                { "kind": "person", "id": person }, { "kind": "face", "id": face },
+                { "kind": "libraryFaces", "id": home.personal },
+                { "kind": "somethingNewer", "id": kept, "albumId": 7 }, { "kind": "somethingWithoutId" },
+                { "kind": "asset", "id": gone },
+            ],
+            "people": [{ "id": person, "libraryId": home.personal, "name": "Cleo", "hidden": false, "coverFaceId": face }],
+            "faces": [{
+                "id": face, "assetId": new, "personId": person, "left": 0.1, "top": 0.2, "width": 0.3, "height": 0.4,
+            }],
+            "somethingNewer": [{ "id": person }],
+            "assets": [home.asset(new, false, home.anna)],
+            "cursor": "42",
+        }));
+
+        assert_eq!(home.shown(false), [kept, home.key(new)]);
+        assert_ne!(gone_key, kept);
+        assert_eq!(home.store.sync_state().expect("state").cursor.as_deref(), Some("42"), "the next sync goes on");
+    }
+
+    #[test]
+    fn a_known_tombstone_that_names_nothing_is_an_error() {
+        assert!(serde_json::from_value::<Tombstone>(json!({ "kind": "asset" })).is_err());
     }
 
     #[test]
