@@ -401,11 +401,18 @@ export const assetQuery = (id: string) =>
 
 const assetPath = (id: string) => `/api/assets/${encodeURIComponent(id)}`
 
+/**
+ * The address of a picture that may change, as with an edit. An image keeps what it shows for as long as its address
+ * is the same, so the version, the asset's thumbhash, is new with every picture; the server does not read it.
+ */
+const versioned = (path: string, version: string | null | undefined) =>
+  version ? `${path}?v=${encodeURIComponent(version)}` : path
+
 /** A JPEG that fits 512 px; answers 404 while it is being made. */
-export const thumbnailUrl = (id: string) => `${assetPath(id)}/thumbnail`
+export const thumbnailUrl = (id: string, version?: string | null) => versioned(`${assetPath(id)}/thumbnail`, version)
 
 /** A JPEG that fits 2048 px; answers 404 while it is being made. */
-export const previewUrl = (id: string) => `${assetPath(id)}/preview`
+export const previewUrl = (id: string, version?: string | null) => versioned(`${assetPath(id)}/preview`, version)
 
 export const originalUrl = (id: string, resourceId: string) =>
   `${assetPath(id)}/resources/${encodeURIComponent(resourceId)}/original`
@@ -516,8 +523,8 @@ export const unlockLink = (token: string, password: string) =>
 
 /** Where the images and videos of a link's assets come from. */
 export const linkMediaUrls = (token: string) => ({
-  thumbnail: (id: string) => `${linkAssetPath(token, id)}/thumbnail`,
-  preview: (id: string) => `${linkAssetPath(token, id)}/preview`,
+  thumbnail: (id: string, version?: string | null) => versioned(`${linkAssetPath(token, id)}/thumbnail`, version),
+  preview: (id: string, version?: string | null) => versioned(`${linkAssetPath(token, id)}/preview`, version),
   video: (id: string, codecs: readonly string[]) => `${linkAssetPath(token, id)}/video?codecs=${codecs.join(',')}`,
 })
 

@@ -20,7 +20,7 @@ export function useStack(stack: StackOf | undefined, assetId: string) {
   return {
     data: query.data,
     current: assets[index],
-    previous: index > 0 ? assets[index - 1]?.id : undefined,
-    next: index >= 0 ? assets[index + 1]?.id : undefined,
+    previous: index > 0 ? assets[index - 1] : undefined,
+    next: index >= 0 ? assets[index + 1] : undefined,
   }
 }

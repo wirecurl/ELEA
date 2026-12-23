@@ -190,7 +190,7 @@ function Thumbnail({ asset }: { asset: AssetSummary }) {
     >
       {loaded && (
         <img
-          src={thumbnailUrl(asset.id)}
+          src={thumbnailUrl(asset.id, asset.thumbhash)}
           alt={asset.kind === 'video' ? m.tile_video() : m.tile_photo()}
           decoding="async"
           draggable={false}

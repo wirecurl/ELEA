@@ -125,7 +125,7 @@ function AlbumItem({ album, onNavigate }: { album: Album; onNavigate: () => void
         >
           {album.coverAssetId ? (
             <img
-              src={thumbnailUrl(album.coverAssetId)}
+              src={thumbnailUrl(album.coverAssetId, album.coverThumbhash)}
               alt=""
               loading="lazy"
               decoding="async"

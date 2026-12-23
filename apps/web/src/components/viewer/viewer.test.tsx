@@ -6,6 +6,7 @@ import { formatCoordinates, formatPlace, formatWallClock } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
+import { FakeEventSource } from '@/test/event-source'
 import { withWindowLayout } from '@/test/layout'
 import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 import { withMotionTokens } from '@/test/tokens'
@@ -87,6 +88,36 @@ describe('viewer', () => {
     await waitFor(() =>
       expect(sources('[data-viewer-stage] > div > img')).toEqual(['/api/assets/a/preview', '/api/assets/c/preview']),
     )
+  })
+
+  it('asks for a picture again when it has changed, and for no other', async () => {
+    const [first = entry('a', '2024-06'), second = entry('b', '2024-06')] = june
+    let thumbhash = 'AAAA'
+    viewerApi({
+      'GET /api/timeline?scope=all&month=2024-06': () =>
+        json(200, [
+          { ...first, thumbhash: 'CCCC' },
+          { ...second, thumbhash },
+        ]),
+    })
+    renderApp('/photos/b')
+    const viewer = await dialog()
+    const previews = () =>
+      [...viewer.querySelectorAll('img[src*="/preview"]')].map((image) => image.getAttribute('src'))
+    await waitFor(() =>
+      expect(previews()).toEqual([
+        '/api/assets/a/preview?v=CCCC',
+        '/api/assets/b/preview?v=AAAA',
+        '/api/assets/c/preview',
+      ]),
+    )
+
+    act(() => FakeEventSource.opened[0]?.change(1))
+    thumbhash = 'BB+B'
+    act(() => FakeEventSource.opened[0]?.change(2))
+
+    await waitFor(() => expect(previews()).toContain('/api/assets/b/preview?v=BB%2BB'))
+    expect(previews()).toContain('/api/assets/a/preview?v=CCCC')
   })
 
   it('decodes the neighbours ahead, so they slide in without a blank frame', async () => {

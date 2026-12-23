@@ -31,8 +31,8 @@ function AlbumViewer() {
     <ViewerFrame
       assetId={assetId}
       current={current && tileOf(current)}
-      previous={index > 0 ? list[index - 1]?.id : undefined}
-      next={index >= 0 ? list[index + 1]?.id : undefined}
+      previous={index > 0 ? list[index - 1] : undefined}
+      next={index >= 0 ? list[index + 1] : undefined}
       leaveAfter={['trashed']}
       onShow={(id) =>
         void navigate({

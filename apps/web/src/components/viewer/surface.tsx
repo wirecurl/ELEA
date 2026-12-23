@@ -15,6 +15,7 @@ import {
 
 import { useMediaUrls } from '@/components/media-urls'
 import { RevealContext } from '@/components/timeline/reveal'
+import type { TimelineAsset } from '@/lib/api/schema.gen'
 import { FIT, needsOriginal, placement, zoomTransform } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
 
@@ -36,6 +37,9 @@ const SWIPED = 'pointer-coarse:not-focus-within:sr-only'
 
 /** The keys the stack's strip takes for itself. */
 const STRIP_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Enter', ' '])
+
+/** An asset beside the one shown, to step to. */
+export type Neighbour = Pick<TimelineAsset, 'id' | 'thumbhash'>
 
 /**
  * A photo or video from edge to edge over a glow of its colours, with its controls floating over it, and its
@@ -77,9 +81,9 @@ export function ViewerSurface({
   tileId: string
   /** The image whose colours make the ground. */
   ground: string
-  /** The ids of the assets before and after it; absent at the ends and while they load. */
-  previous?: string
-  next?: string
+  /** The assets before and after it; absent at the ends and while they load. */
+  previous?: Neighbour
+  next?: Neighbour
   onShow: (id: string) => void
   onClose: () => void
   /** Keys of the viewer around the surface; says whether it took the key. */
@@ -152,7 +156,7 @@ export function ViewerSurface({
     if (!target) return
     if (track.current && stage.current && width)
       slide.current = slideStart(towards, offsetOf(track.current, stage.current), width)
-    onShow(target)
+    onShow(target.id)
   }
   useLayoutEffect(() => {
     const from = slide.current
@@ -273,7 +277,7 @@ export function ViewerSurface({
               onDoubleClick={zoom.onDoubleClick}
             >
               <div ref={track} className="absolute inset-0">
-                {previous && <Neighbour assetId={previous} offset={-1} />}
+                {previous && <Beside asset={previous} offset={-1} />}
                 <div
                   ref={frame}
                   className="absolute inset-0 origin-top-left data-[morphing]:overflow-hidden"
@@ -299,7 +303,7 @@ export function ViewerSurface({
                     </div>
                   </div>
                 </div>
-                {next && <Neighbour assetId={next} offset={1} />}
+                {next && <Beside asset={next} offset={1} />}
               </div>
             </div>
             {/* From md up the info floats over the photo at its side; the controls keep clear of its width and insets. */}
@@ -440,11 +444,11 @@ function usePanel(layer: RefObject<HTMLElement | null>, open: boolean) {
 }
 
 /** A neighbour beside the photo, out of sight until the photo slides. */
-function Neighbour({ assetId, offset }: { assetId: string; offset: -1 | 1 }) {
+function Beside({ asset, offset }: { asset: Neighbour; offset: -1 | 1 }) {
   const urls = useMediaUrls()
   return (
     <img
-      src={urls.preview(assetId)}
+      src={urls.preview(asset.id, asset.thumbhash)}
       alt=""
       draggable={false}
       // Out of sight, it is not painted, so it would only be decoded once it slides in.

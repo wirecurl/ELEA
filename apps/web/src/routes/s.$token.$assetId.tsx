@@ -30,8 +30,8 @@ function LinkAssetViewer() {
     <LinkViewer
       assetId={assetId}
       asset={list[index]}
-      previous={index > 0 ? list[index - 1]?.id : undefined}
-      next={index >= 0 ? list[index + 1]?.id : undefined}
+      previous={index > 0 ? list[index - 1] : undefined}
+      next={index >= 0 ? list[index + 1] : undefined}
       download={album.data?.allowDownloads ? linkOriginalUrl(token, assetId) : undefined}
       onShow={(id) =>
         void navigate({

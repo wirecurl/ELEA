@@ -68,7 +68,7 @@ function MemoryCard({ date, memory, scope }: { date: string; memory: Memory; sco
           )}
           style={{ backgroundImage: asset.thumbhash ? `url(${thumbhashUrl(asset.thumbhash)})` : undefined }}
         >
-          <Thumbnail key={asset.thumbhash ? 'made' : 'pending'} id={asset.id} lazy />
+          <Thumbnail key={asset.thumbhash} id={asset.id} version={asset.thumbhash} lazy />
         </span>
       ))}
       <span className="absolute inset-x-0 bottom-0 flex flex-col bg-linear-to-t from-scrim to-transparent px-3 pt-8 pb-2 text-scrim-foreground">

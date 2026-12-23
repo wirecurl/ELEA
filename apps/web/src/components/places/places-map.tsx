@@ -155,7 +155,7 @@ function PlacePin({
         }
       >
         <img
-          src={thumbnailUrl(lead.coverAssetId)}
+          src={thumbnailUrl(lead.coverAssetId, lead.coverThumbhash)}
           alt=""
           decoding="async"
           draggable={false}

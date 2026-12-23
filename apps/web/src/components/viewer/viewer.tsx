@@ -57,8 +57,8 @@ export function Viewer({ of, assetId }: { of: TimelineOf; assetId: string }) {
       gridId={gridId}
       current={around.current?.id === assetId ? around.current : undefined}
       stack={stackId === undefined ? undefined : { timeline: of, id: stackId }}
-      previous={around.previous?.id}
-      next={around.next?.id}
+      previous={around.previous}
+      next={around.next}
       leaveAfter={of.scope === 'all' ? ['trashed', 'archived'] : ['trashed', 'archived', 'moved']}
       onShow={(id) => {
         void navigate({

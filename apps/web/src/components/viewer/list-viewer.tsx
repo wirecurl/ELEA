@@ -50,8 +50,8 @@ export function ListViewer({
       gridId={listed?.id}
       current={listed?.id === assetId ? listed : undefined}
       stack={listed?.stack && listed.stack.size > 1 ? { timeline, id: listed.stack.id } : undefined}
-      previous={index > 0 ? assets[index - 1]?.id : undefined}
-      next={index >= 0 ? assets[index + 1]?.id : undefined}
+      previous={index > 0 ? assets[index - 1] : undefined}
+      next={index >= 0 ? assets[index + 1] : undefined}
       leaveAfter={timeline.scope === 'all' ? ['trashed', 'archived'] : ['trashed', 'archived', 'moved']}
       onShow={(id) => onShow(id, { fromTimeline })}
       onClose={() => {

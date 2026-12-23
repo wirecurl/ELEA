@@ -153,7 +153,7 @@ function Places() {
 }
 
 function PlaceCard({ summary, scope }: { summary: PlaceSummary; scope: TimelineScope }) {
-  const { place, assetCount, coverAssetId } = summary
+  const { place, assetCount, coverAssetId, coverThumbhash } = summary
   return (
     <li>
       <Link
@@ -164,7 +164,7 @@ function PlaceCard({ summary, scope }: { summary: PlaceSummary; scope: TimelineS
       >
         <span className="flex aspect-square overflow-hidden rounded-2xl bg-muted">
           <img
-            src={thumbnailUrl(coverAssetId)}
+            src={thumbnailUrl(coverAssetId, coverThumbhash)}
             alt=""
             loading="lazy"
             decoding="async"

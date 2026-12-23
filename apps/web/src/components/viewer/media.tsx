@@ -18,23 +18,26 @@ import type { LivePhoto } from './use-live-photo'
  */
 export function Media({
   assetId,
+  version,
   kind,
   live,
   still,
 }: {
   assetId: string
+  /** The asset's thumbhash. */
+  version?: string | null
   kind: AssetKind | undefined
   live?: LivePhoto
   still: ReactNode
 }) {
-  if (kind === 'video') return <VideoStage assetId={assetId} still={still} />
+  if (kind === 'video') return <VideoStage assetId={assetId} version={version} still={still} />
   if (live) return <LiveStage live={live} still={still} />
   return still
 }
 
 const NOTICE = 'flex items-center gap-2 rounded-full bg-scrim px-4 py-2 text-sm text-scrim-foreground backdrop-blur-sm'
 
-function VideoStage({ assetId, still }: { assetId: string; still: ReactNode }) {
+function VideoStage({ assetId, version, still }: { assetId: string; version?: string | null; still: ReactNode }) {
   const urls = useMediaUrls()
   const url = urls.video(assetId, browserCodecs())
   const { state, retry } = useVideo(url)
@@ -43,7 +46,7 @@ function VideoStage({ assetId, still }: { assetId: string; still: ReactNode }) {
       <div className="relative size-full">
         <video
           src={url}
-          poster={urls.preview(assetId)}
+          poster={urls.preview(assetId, version)}
           controls
           playsInline
           preload="metadata"

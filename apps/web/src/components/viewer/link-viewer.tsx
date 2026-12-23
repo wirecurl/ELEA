@@ -11,7 +11,7 @@ import { m } from '@/paraglide/messages'
 
 import { LiveBadge, Media } from './media'
 import { Stage } from './stage'
-import { ViewerSurface } from './surface'
+import { type Neighbour, ViewerSurface } from './surface'
 import { GLASS, TOOLBAR_BUTTON } from './toolbar-button'
 import { useLivePhoto } from './use-live-photo'
 
@@ -31,8 +31,8 @@ export function LinkViewer({
   assetId: string
   /** Absent while the album loads, and once the asset has left it. */
   asset: PublicAsset | undefined
-  previous?: string
-  next?: string
+  previous?: Neighbour
+  next?: Neighbour
   /** The address of the original, when the link allows downloads. */
   download?: string
   onShow: (id: string) => void
@@ -91,7 +91,14 @@ export function LinkViewer({
         )
       }
     >
-      <Media key={assetId} assetId={assetId} kind={asset?.kind} live={live} still={<Stage assetId={assetId} />} />
+      <Media
+        key={assetId}
+        assetId={assetId}
+        version={asset?.thumbhash}
+        kind={asset?.kind}
+        live={live}
+        still={<Stage assetId={assetId} version={asset?.thumbhash} />}
+      />
     </ViewerSurface>
   )
 }

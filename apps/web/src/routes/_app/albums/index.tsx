@@ -105,7 +105,7 @@ function AlbumCard({ album }: { album: Album }) {
           >
             {album.coverAssetId ? (
               <img
-                src={thumbnailUrl(album.coverAssetId)}
+                src={thumbnailUrl(album.coverAssetId, album.coverThumbhash)}
                 alt=""
                 loading="lazy"
                 decoding="async"

@@ -24,7 +24,7 @@ import { LiveBadge, Media } from './media'
 import { resourceName, zoomOriginal } from './resource'
 import { Stage } from './stage'
 import { StackStrip } from './stack-strip'
-import { ViewerSurface } from './surface'
+import { type Neighbour, ViewerSurface } from './surface'
 import { GLASS, ToolbarButton } from './toolbar-button'
 import { useLivePhoto } from './use-live-photo'
 import { type StackOf, useStack } from './use-stack'
@@ -57,9 +57,9 @@ export function ViewerFrame({
   current?: TimelineAsset
   /** The stack it is in, as the grid's view shows it, to step through its assets. */
   stack?: StackOf
-  /** The ids of the assets before and after it; absent at the ends and while they load. */
-  previous?: string
-  next?: string
+  /** The assets before and after it; absent at the ends and while they load. */
+  previous?: Neighbour
+  next?: Neighbour
   /** Changes that take the asset out of the grid; after them the viewer moves on to a neighbour. */
   leaveAfter: readonly AssetChange[]
   onShow: (id: string) => void
@@ -79,7 +79,7 @@ export function ViewerFrame({
   })
   const leave = () => {
     const target = stacked.next ?? stacked.previous ?? placed.current.next ?? placed.current.previous
-    if (target) onShow(target)
+    if (target) onShow(target.id)
     else onClose()
   }
   const actions = useRef<AssetActionsHandle>(null)
@@ -183,9 +183,10 @@ export function ViewerFrame({
         <Media
           key={assetId}
           assetId={assetId}
+          version={listed?.thumbhash}
           kind={asset.data?.kind ?? listed?.kind}
           live={live}
-          still={<Stage assetId={assetId} />}
+          still={<Stage assetId={assetId} version={listed?.thumbhash} />}
         />
       )}
     </ViewerSurface>

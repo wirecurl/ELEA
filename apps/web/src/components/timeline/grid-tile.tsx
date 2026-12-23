@@ -90,8 +90,8 @@ export const GridBlock = memo(function GridBlock({
         )}
         style={pickable ? background(asset, placeholders) : { ...position, ...background(asset, placeholders) }}
       >
-        {/* A new asset's thumbhash arrives with its thumbnail, which is then asked for afresh. */}
-        <Thumbnail key={asset.thumbhash ? 'made' : 'pending'} id={asset.id} />
+        {/* A new thumbhash, of a new or an edited asset, arrives with its thumbnail, which is then asked for afresh. */}
+        <Thumbnail key={asset.thumbhash} id={asset.id} version={asset.thumbhash} />
         {cell >= MARKED_FROM && <TileMarks asset={asset} shared={shared} />}
         {selected && (
           <span

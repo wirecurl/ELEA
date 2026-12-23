@@ -52,7 +52,7 @@ export function StackStrip({
               style={{ backgroundImage: asset.thumbhash ? `url(${thumbhashUrl(asset.thumbhash)})` : undefined }}
             >
               <img
-                src={urls.thumbnail(asset.id)}
+                src={urls.thumbnail(asset.id, asset.thumbhash)}
                 alt=""
                 loading="lazy"
                 draggable={false}

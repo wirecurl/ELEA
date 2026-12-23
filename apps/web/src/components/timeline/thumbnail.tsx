@@ -3,7 +3,10 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useMediaUrls } from '@/components/media-urls'
 import { scrollsFast, subscribeScroll } from '@/lib/window-scroll'
 
-/** Thumbnails seen in this page's life; they come from the browser's cache, so they show even while flying past. */
+/**
+ * The addresses of thumbnails seen in this page's life; they come from the browser's cache, so they show even while
+ * flying past.
+ */
 const shown = new Set<string>()
 /** A thumbnail that is still being made is asked for again after these delays. */
 const RETRY_DELAYS_MS = [2_000, 6_000, 18_000]
@@ -19,10 +22,21 @@ function dropWhenRemoved(image: HTMLImageElement | null) {
 const unsubscribed = () => () => undefined
 const settled = () => false
 
-/** An asset's thumbnail, asked for once the page no longer scrolls past fast; `lazy` also waits until it comes near. */
-export function Thumbnail({ id, lazy = false }: { id: string; lazy?: boolean }) {
-  const { thumbnail } = useMediaUrls()
-  const [requested, setRequested] = useState(() => shown.has(id) || !scrollsFast())
+/**
+ * An asset's thumbnail; `version` is its thumbhash. It is asked for once the page no longer scrolls past fast; `lazy`
+ * also waits until it comes near.
+ */
+export function Thumbnail({
+  id,
+  version,
+  lazy = false,
+}: {
+  id: string
+  version: string | null | undefined
+  lazy?: boolean
+}) {
+  const url = useMediaUrls().thumbnail(id, version)
+  const [requested, setRequested] = useState(() => shown.has(url) || !scrollsFast())
   // Only a tile that waits follows the scrolling; a dense grid holds a thousand that do not.
   const fast = useSyncExternalStore(requested ? unsubscribed : subscribeScroll, requested ? settled : scrollsFast)
   const [attempt, setAttempt] = useState(0)
@@ -47,11 +61,11 @@ export function Thumbnail({ id, lazy = false }: { id: string; lazy?: boolean }) 
       ref={dropWhenRemoved}
       // Before `src`, which the browser asks for as soon as it is set.
       loading={lazy ? 'lazy' : undefined}
-      src={attempt === 0 ? thumbnail(id) : `${thumbnail(id)}?attempt=${attempt}`}
+      src={attempt === 0 ? url : `${url}${version ? '&' : '?'}attempt=${attempt}`}
       alt=""
       decoding="async"
       draggable={false}
-      onLoad={() => shown.add(id)}
+      onLoad={() => shown.add(url)}
       onError={() => setFailed(true)}
       className="size-full object-cover"
     />
