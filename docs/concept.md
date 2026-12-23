@@ -73,7 +73,9 @@ from it.
   trashed an asset and the days left.
 - Albums belong to a user and can hold any asset the user can see. They show only what the user
   still sees and what is not in the trash; a leaver's albums follow the assets to the kept copies.
-  Albums shared with individual users come later.
+- **Shared albums:** the owner shares an album with single users of the server, each to look at it or to add to it as
+  well, changes that and ends it; a member leaves whenever they like. A notice tells them of it. See
+  [Shared albums](#shared-albums).
 - **Album links** show an album to people without an account. Only the album's owner makes them,
   as many as they like, each with a label only the owner sees, an optional expiry and password, and
   downloads off unless allowed. A link shows the album's title and what the owner sees in it now,
@@ -85,6 +87,39 @@ from it.
 
 These rules follow Apple's Shared Library where its behaviour is documented. Where it is not, the
 choice above is ours.
+
+### Shared albums
+
+A shared album is a second way to a photo, beside the library it is in. It leads to what is in the album, for as long
+as it is in it and the user belongs to it, and to nothing else: search, timeline, places, people, memories, duplicates,
+exports and sync know the libraries alone.
+
+- **Whose photos:** whoever may add to an album adds what they see in their own libraries, so also what others brought
+  into the shared one, as every member of that may use it. What somebody sees through an album alone they cannot add
+  elsewhere: only who has a photo passes it on.
+- **An entry stands on whoever added it.** It shows the others the photo while that user belongs to the album, their
+  account is enabled and the photo is in a library of theirs. When it moves out of their sight, goes to the trash or
+  their account is disabled, the album hides it, and shows it again when that is over. Nobody has to think of the
+  albums a photo is in before moving it. Whoever has the photo in a library of their own sees it in the album in any
+  case.
+- **What a member sees** of a photo they do not have is what a link shows: the picture, the capture time and who added
+  it. Not the place, as it often is somebody's home; not camera, caption, file name or favourite; and no people, whose
+  names are written for the members of a library. Of an edited photo they get the edited picture alone, neither the
+  history with who edited it nor the tables of its looks: what somebody tried and took back is theirs.
+- **Downloads** of originals are off until the owner allows them, since an original carries its place. Switched on, it
+  covers what the owner added and what others add from then on: somebody who added a photo while nobody could download
+  it did not agree to more.
+- **Changing:** a member changes nothing about photos that are not in their libraries: no caption, favourite, archive or
+  trash, no turning, cropping, light or colour. They take out what they added, the owner takes out anything. Only the
+  owner renames and deletes the album and makes links.
+- **Leaving:** what a member added leaves the album with them, whether they go or are taken out, and the photos stay in
+  their library. The owner's dialog says how many before it asks. Somebody who leaves the shared library keeps what they
+  added from it as far as they keep copies.
+- **A disabled owner** shares nothing: the album is out of the members' reach until the account is enabled.
+- **Links** to a shared album show only what the owner sees in their own libraries. A member agreed to the people in
+  the album, not to everybody with a link; the link dialog says so.
+- **Undo:** adding to an album and taking out of it can be undone for 30 days, once, by whoever did it. What others
+  changed since stays.
 
 ## Assets and resources
 
@@ -276,24 +311,29 @@ Clients keep a full local store and read only from it; the server is the source 
   Tombstones are kept for 90 days; a cursor that needs pruned ones, or is ahead of the server, gets
   `410 resync_required` and the client syncs from the start.
 - A server may be newer than its clients: they skip fields and kinds of tombstones they do not know.
-- Changes from clients are **commands** (`POST /api/commands`) under a client-generated UUIDv7:
-  favourite, archive, caption, which file of a RAW pair to show, the key photo of a stack, trash,
-  restore, delete for good, correct, reset and undo a correction of capture times and locations, set,
-  turn, adjust, reset and undo the edit of photos, and create, rename, delete, fill and empty an album. A command over
-  several assets applies to all or none. Applied commands are kept for 30 days: the same id with the same content
-  answers with the first result, with other content `409 command_conflict`. A refused command changed nothing and may
-  be sent again. This fits the persistent change queue the desktop client already has.
+- Changes from clients are **commands** (`POST /api/commands`) under a client-generated UUIDv7: favourite, archive,
+  caption, which file of a RAW pair to show, the key photo of a stack, trash, restore, delete for good, correct, reset
+  and undo a correction of capture times and locations, set, turn, adjust, reset and undo the edit of photos, create,
+  rename, delete, fill and empty an album, and undo filling and emptying it. A command over several assets applies to
+  all or none. Applied commands are kept for 30 days: the same id with the same content answers with the first result,
+  with other content `409 command_conflict`. A refused command changed nothing and may be sent again. This fits the
+  persistent change queue the desktop client already has.
 - **Conflicts:** fields are last-writer-wins in the order commands arrive. A delete wins over an
   edit: an asset in the trash refuses edits with `409 asset_trashed` until it is restored, while
   taking it out of an album, restoring and deleting it for good still work.
-- A server-sent event stream (`GET /api/events`) sends the highest sequence number at which
-  something the user sees changed, on connecting and whenever it moves; clients then pull. That
-  includes invitations into the shared library, to the invitee and the members, suggested
-  duplicates, to those who see them, and a user's contribution rules, album links and notices, to
-  that user: they are not mirrored, so clients fetch them again. Changes the user cannot see send nothing, so no one
-  learns when others are active. A user has at most 8
-  streams open. A stream ends when its session or device is signed out or its user disabled, else
-  after 15 minutes, and the client reconnects.
+- **Shared albums** are not mirrored. Sync delivers a user's own albums with the entries whose assets are in their
+  libraries, so an app that does not know shared albums shows its user no album of somebody else and none of the photos
+  others added to theirs. To offer them, an app reads `GET /api/albums` and `GET /api/albums/{id}/assets` online, as the
+  web app does: each album says whose it is and what the user may do, each entry whether its asset is in the user's
+  libraries. Pictures of the others come from below `/api/albums/{id}/assets`. To show them offline, sync needs kinds of
+  rows and tombstones of its own for them.
+- A server-sent event stream (`GET /api/events`) sends the highest sequence number at which something the user sees
+  changed, on connecting and whenever it moves; clients then pull. That includes invitations into the shared library, to
+  the invitee and the members, suggested duplicates, to those who see them, shared albums, to their owner and members,
+  and a user's contribution rules, album links and notices, to that user: they are not mirrored, so clients fetch them
+  again. Changes the user cannot see send nothing, so no one learns when others are active. A user has at most 8 streams
+  open. A stream ends when its session or device is signed out or its user disabled, else after 15 minutes, and the
+  client reconnects.
 
 ## Media processing
 
@@ -860,31 +900,33 @@ Choices made when building stage 1, with the reason for each.
   what the library holds and who is in the shared one, the present who may sign in and how the server is set up, so
   nobody who was locked out gets back in; a test fails for any table nobody decided about. The comparison names those
   who become members again or stop being ones. Edits come with their history, and presets come as they were, both with
-  the tables of their looks. Assets that are only in the present stay in the library of their
-  contributor or the shared one and go into an album per contributor; those that were already deleted when the
-  snapshot was made go to the trash. Assets none of whose files is left are left out, and the devices that sent them
-  are revoked, so that they ask again. Every sync cursor from before is answered with `410 resync_required`: clients
-  read everything anew and never trust what they knew to be stored.
-- **Export:** `elea-server export --library <personal:username|shared> [--link] <target>` reads the database a page
-  at a time beside a running server. Folders are `YYYY/MM` by local capture time, `undated` without one. Each file
-  keeps its original name, made safe for every common file system (no path, control or reserved characters, no
-  leading dot, no device names, at most 200 bytes); a second file of an asset with the same name gets its role after
-  the stem, and an asset whose names are taken gets ` (n)` on all of them, so its files stay together. The sidecar
-  `<file>.json` holds capture time with offset and source, caption, favourite, archive state, location, camera,
-  contributor, the settings of an edit with its history, whether time and place were corrected, the names of the
-  people in the photo, without where their faces are and without embeddings, and each file's role and SHA-256; the
-  tables of imported looks the edits use are in `looks/<sha256>.cube`; the export of a personal library also names
-  the owner's albums that hold the asset; albums are private, so the shared library's export names none. The
-  full-size picture of an edit, light and colour included, is copied beside the original as `<stem>.edited.jpg` and
-  named in the sidecar with its SHA-256; the sidecar says `pending` or `failed` instead when it is not drawn. The
-  copy gets capture time with offset, position and camera as the library shows them, corrected ones included, and
-  nothing else of the original; the server's own picture has none of it, since album links hand it out. Where they
-  cannot be written the picture goes out without, and the sidecar says `metadataFailed`. A rerun replaces it when the
-  edit or one of these changed and removes it with the edit, unless somebody changed the file. A manifest in the
-  target makes reruns copy only what is new and move what changed month; the export never overwrites or deletes a
-  file it did not write, and leaves the files of assets that left the library or went to the trash. `--link`
-  hard-links instead of copying when the target is on the same file system and makes the originals read-only, since a
-  linked file is the original.
+  the tables of their looks. Albums come from the snapshot, but whom they are shared with and what those people added
+  is as it is now, and a share ends where the album of then would show its member a photo they do not see in it today.
+  Assets that are only in the present stay in the library of their contributor or the shared one and go into an album
+  per contributor; those that were already deleted when the snapshot was made go to the trash. Assets none of whose
+  files is left are left out, and the devices that sent them are revoked, so that they ask again. Every sync cursor
+  from before is answered with `410 resync_required`: clients read everything anew and never trust what they knew to
+  be stored.
+- **Export:** `elea-server export --library <personal:username|shared> [--link] <target>` reads the database a page at
+  a time beside a running server. Folders are `YYYY/MM` by local capture time, `undated` without one. Each file keeps
+  its original name, made safe for every common file system (no path, control or reserved characters, no leading dot,
+  no device names, at most 200 bytes); a second file of an asset with the same name gets its role after the stem, and
+  an asset whose names are taken gets ` (n)` on all of them, so its files stay together. The sidecar `<file>.json`
+  holds capture time with offset and source, caption, favourite, archive state, location, camera, contributor, the
+  settings of an edit with its history, whether time and place were corrected, the names of the people in the photo,
+  without where their faces are and without embeddings, and each file's role and SHA-256; the tables of imported looks
+  the edits use are in `looks/<sha256>.cube`; the export of a personal library also names the albums that hold the
+  asset, the owner's and those shared with them; the shared library belongs to several people, who do not know each
+  other's albums, so its export names none. The full-size picture of an edit, light and colour included, is copied
+  beside the original as `<stem>.edited.jpg` and named in the sidecar with its SHA-256; the sidecar says `pending` or
+  `failed` instead when it is not drawn. The copy gets capture time with offset, position and camera as the library
+  shows them, corrected ones included, and nothing else of the original; the server's own picture has none of it,
+  since album links hand it out. Where they cannot be written the picture goes out without, and the sidecar says
+  `metadataFailed`. A rerun replaces it when the edit or one of these changed and removes it with the edit, unless
+  somebody changed the file. A manifest in the target makes reruns copy only what is new and move what changed month;
+  the export never overwrites or deletes a file it did not write, and leaves the files of assets that left the library
+  or went to the trash. `--link` hard-links instead of copying when the target is on the same file system and makes
+  the originals read-only, since a linked file is the original.
 - **Export in parts:** `POST /api/exports` prepares one library of the user in parts of 100 MB to 100 GB. Preparing
   writes down below `exports/` in the derived directory which files and sidecars each part holds; the parts are never
   stored, as that would take the space of the library a second time. Each is a stored ZIP put together from the
@@ -943,11 +985,16 @@ Choices made when building stage 1, with the reason for each.
   horizon to the highest number it deleted.
 - **Sync** reads each page from one snapshot. Per library, assets older than the user's membership
   come in id order at the membership's number, newer ones from the `(library, seq, id)` index.
-- **Event streams** wake on every committed change and on every sign-out, then read the user's highest
-  sequence number with the same queries sync uses, at most twice a second, and check that the stream's
-  session or device is still live. A change to an invitation stores its sequence number on the invitee
-  and on the library, a change to a group of suggested duplicates on its library, new contribution rules
-  and changed album links on their user; a library's number counts for its members.
+- **Event streams** wake on every committed change and on every sign-out, then read the user's highest sequence number
+  with the same queries sync uses, at most twice a second, and check that the stream's session or device is still live.
+  A change to an invitation stores its sequence number on the invitee and on the library, a change to a group of
+  suggested duplicates on its library, new contribution rules and changed album links on their user, a change to a
+  shared album on its owner and members; a library's number counts for its members, and an asset in a shared album for
+  everybody in it. That tells a member that something about such a photo changed, not what.
+- **Shared albums:** `db/album_access.rs` alone decides who sees what in an album; every other query filters by
+  library. A test walks all routes and commands of the OpenAPI document as a member and compares each answer about a
+  photo of the album with the answer about one that does not exist; it fails for a route nobody decided about. The
+  person who added an entry is a column of it, so leaving, disabling and moving need no bookkeeping.
 - **Purging** an asset, from the trash when its time is up or deleted for good, deletes its rows
   (resources, keys, album entries, what an import applied) and records its tombstone in one
   transaction, and queues its derived files and every original no resource needs any more. A job

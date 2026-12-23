@@ -54,6 +54,8 @@ keeps running; stopped in the middle, it has either the old state or the new one
 - **No original is deleted.** Photos whose files were deleted for good since cannot come back from here; the dialog
   counts them. The devices that sent them are signed out, and send them again after signing in if they still have them.
 - **Album links** made since end, and so do those that would show more than they do now.
+- **Shared albums** are shared with whom they are shared with now, and hold what those people have added by now. Nobody
+  gets back into an album; where one would show somebody a photo they do not see in it today, sharing it with them ends.
 - **Apps** read the library anew, and what waited in them is sent as before.
 
 ## Backing up with rsync
@@ -97,7 +99,8 @@ To restore, `restic -r /backup/elea-restic restore latest --target /restore` wri
 Restore on the same machine after a loss, or on a new one, onto a server nobody has an account on. Every original the
 snapshot refers to is read and compared with its SHA-256 before anything changes. The accounts are those of the
 backup, but nobody is signed in: everybody signs in again, on their devices too, which then send what is missing.
-Open invitations and album links of the backup end.
+Open invitations and album links of the backup end. The shared library and shared albums have the members they had then:
+if you took somebody out since, do it again.
 
 In the browser, with the server running:
 
