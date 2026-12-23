@@ -18,6 +18,7 @@ const asset = (id: string, change: Partial<DuplicateAsset> = {}): DuplicateAsset
   mimeType: 'image/jpeg',
   codec: null,
   raw: false,
+  edited: false,
   size: 300_000,
   metadataTags: 40,
   capture: null,

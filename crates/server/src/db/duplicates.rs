@@ -510,7 +510,7 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
            u.id, u.name, p.original_filename, a.stack_id, \
            {live_photo}, \
            s.id, s.mime_type, s.width, s.height, {place}, a.latitude, a.longitude, a.altitude, \
-           a.location_fixed \
+           a.location_fixed, EXISTS (SELECT 1 FROM edits e WHERE e.asset_id = a.id) \
          FROM duplicate_members d JOIN duplicate_groups g ON g.id = d.group_id \
          JOIN assets a ON a.id = d.asset_id JOIN libraries l ON l.id = a.library_id \
          JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
@@ -546,6 +546,7 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
                     exposure: read.exposure,
                     location: super::assets::location_of(row, 35, read.gps)?,
                     place: super::assets::place(row, 29)?,
+                    edited: row.get(39)?,
                     caption: row.get(11)?,
                     favourite: row.get(12)?,
                     album_count: row.get(19)?,
@@ -631,8 +632,9 @@ pub fn dismiss(conn: &Connection, user: Uuid, id: Uuid, now: i64) -> Result<(), 
     }
 }
 
-/// `user` merges an open group they are shown, as [`elea_protocol::Command::MergeDuplicates`] describes.
-pub fn merge(conn: &Connection, user: Uuid, merge: &DuplicateMerge, now: i64) -> Result<(), Error> {
+/// `user` merges an open group they are shown, as [`elea_protocol::Command::MergeDuplicates`] describes. Returns the
+/// kept asset when it took over an edit, which is to be drawn.
+pub fn merge(conn: &Connection, user: Uuid, merge: &DuplicateMerge, now: i64) -> Result<Option<Uuid>, Error> {
     let not_found = || Error::not_found("duplicate_group_not_found");
     let kind = conn
         .query_row(
@@ -711,10 +713,11 @@ pub fn merge(conn: &Connection, user: Uuid, merge: &DuplicateMerge, now: i64) ->
     for album in albums_to_join(conn, kept, &others)? {
         super::albums::add(conn, album, &[kept], now)?;
     }
+    let edited = super::edits::take_over(conn, kept, &others)?;
     super::faces::take_over(conn, kept, &others, now)?;
     super::trash::trash(conn, user, &others, now)?;
     resolve(conn, user, merge.group_id, "merged", now)?;
-    Ok(())
+    Ok(edited.then_some(kept))
 }
 
 /// The location the kept asset takes over: one that somebody corrected before the one its own file names, any when it

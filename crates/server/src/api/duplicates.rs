@@ -188,6 +188,7 @@ pub(crate) mod tests {
                 "exposure": { "iso": 64, "fNumber": 1.78, "exposureTime": 0.01, "focalLength": null },
                 "location": { "latitude": 47.5, "longitude": 7.5, "altitude": null },
                 "place": null,
+                "edited": false,
                 "caption": "Lake",
                 "favourite": true,
                 "albumCount": 1,

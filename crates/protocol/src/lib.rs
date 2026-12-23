@@ -2000,6 +2000,7 @@ pub struct ShownFile {
 /// primary file, which the suggestion compares.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts of the asset")]
 pub struct DuplicateAsset {
     pub id: Uuid,
     pub library_id: Uuid,
@@ -2031,6 +2032,9 @@ pub struct DuplicateAsset {
     pub location: Option<Coordinates>,
     /// The place nearest to where it was taken; missing while it is looked up and far from any place.
     pub place: Option<Place>,
+    /// It is shown edited. What is said of its picture here is that of the photo without the edit, which is what was
+    /// compared; its renditions come with `unedited`.
+    pub edited: bool,
     pub caption: Option<String>,
     pub favourite: bool,
     /// How many of the user's albums hold it.

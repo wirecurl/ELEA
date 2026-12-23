@@ -377,7 +377,8 @@ fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i
             db::albums::remove(tx, user, *album_id, asset_ids, now)?;
         }
         Command::MergeDuplicates(merge) => {
-            db::duplicates::merge(tx, user, merge, now)?;
+            let edited = db::duplicates::merge(tx, user, merge, now)?;
+            draw_edits(tx, edited)?;
             // A location the kept asset took over gives it a place.
             return find_places(tx);
         }

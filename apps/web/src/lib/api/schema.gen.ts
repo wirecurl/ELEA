@@ -2428,6 +2428,11 @@ export interface components {
             createdAt: string;
             /** Format: int64 */
             durationMs?: number | null;
+            /**
+             * @description It is shown edited. What is said of its picture here is that of the photo without the edit, which is what was
+             *     compared; its renditions come with `unedited`.
+             */
+            edited: boolean;
             exposure?: components["schemas"]["Exposure"] | null;
             favourite: boolean;
             /** @description The name its primary file arrived with. */

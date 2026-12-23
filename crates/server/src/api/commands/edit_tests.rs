@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::tests::{command, command_with, shown};
 use crate::api::album_links::tests::{album, link};
 use crate::api::assets::tests::move_to;
+use crate::api::duplicates::tests::group;
 use crate::api::libraries::tests::{leave, shared_with};
 use crate::derived::Rendition;
 use crate::jobs::{Derive, DrawEdit, Job, run_now};
@@ -546,6 +547,47 @@ async fn faces_move_with_the_photo_and_none_is_lost() {
 
     applied(&app, &anna, &json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
     assert_eq!(boxes().await, before);
+}
+
+#[tokio::test]
+async fn a_merge_takes_an_edit_over_that_fits_the_kept_photo() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let merge = async |kept: Uuid, other: Uuid| {
+        let group = group(&app, "similar", &[kept, other]).await;
+        applied(
+            &app,
+            &anna,
+            &json!({ "type": "mergeDuplicates", "groupId": group, "assetIds": [kept, other], "keepAssetId": kept }),
+        )
+        .await;
+    };
+    let (kept, other) = (photo(&app, &anna, 0).await, photo(&app, &anna, 1).await);
+    // Not drawn yet: the merge comes in between.
+    applied(&app, &anna, &set(other, &turned(1))).await;
+    app.sql("DELETE FROM jobs", []).await;
+
+    merge(kept, other).await;
+
+    assert_eq!(shown(&app, &anna, kept).await["edit"]["settings"], turned(1));
+    assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'draw_edit'", []).await, 1);
+    draw(&app, kept).await;
+    draw(&app, other).await;
+    assert_eq!(thumbnail(&app, &anna, kept).await, ((240, 320), TURNED));
+    let late = command(&app, &anna, &set(other, &turned(2))).await;
+    assert_eq!(error(&late), (StatusCode::CONFLICT, "asset_trashed".to_owned()), "the edit came too late");
+
+    let (own, other) = (photo(&app, &anna, 2).await, photo(&app, &anna, 3).await);
+    applied(&app, &anna, &set(own, &turned(3))).await;
+    applied(&app, &anna, &set(other, &turned(1))).await;
+    merge(own, other).await;
+    assert_eq!(shown(&app, &anna, own).await["edit"]["settings"], turned(3), "the kept photo's own edit stays");
+
+    let (wide, other) = (photo(&app, &anna, 4).await, photo(&app, &anna, 5).await);
+    app.sql("UPDATE assets SET width = 400 WHERE id = ?1", [wide.to_string()]).await;
+    applied(&app, &anna, &set(other, &turned(1))).await;
+    merge(wide, other).await;
+    assert_eq!(shown(&app, &anna, wide).await["edit"], Value::Null, "one of another shape was cut differently");
 }
 
 #[tokio::test]

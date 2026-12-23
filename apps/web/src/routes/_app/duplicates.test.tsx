@@ -25,6 +25,7 @@ const asset = (id: string, change: Partial<DuplicateAsset> = {}): DuplicateAsset
   mimeType: 'image/jpeg',
   codec: null,
   raw: false,
+  edited: false,
   size: 300_000,
   metadataTags: 40,
   capture: { local: '2024-05-01T12:00:00.000000000', offsetSeconds: 7200, source: 'offset' },

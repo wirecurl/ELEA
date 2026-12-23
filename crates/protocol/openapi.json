@@ -11880,6 +11880,7 @@
           "raw",
           "size",
           "metadataTags",
+          "edited",
           "favourite",
           "albumCount",
           "livePhoto",
@@ -11940,6 +11941,10 @@
             ],
             "format": "int64",
             "minimum": 0
+          },
+          "edited": {
+            "type": "boolean",
+            "description": "It is shown edited. What is said of its picture here is that of the photo without the edit, which is what was\ncompared; its renditions come with `unedited`."
           },
           "exposure": {
             "oneOf": [
