@@ -447,6 +447,22 @@ class PhoneTest {
     }
 
     @Test
+    fun `files of assets are found again once the permission is back`() {
+        media.add("a.jpg")
+        media.add("b.jpg")
+        update()
+        arrives(assetOf(1, "a.jpg"), assetOf(2, "b.jpg"))
+        val keys = (0 until 2).map(timeline()::key)
+        media.access = MediaAccess(Access.NONE, Access.NONE, locations = false)
+        update()
+        media.access = MediaAccess(Access.ALL, Access.ALL, locations = true)
+        update()
+
+        assertEquals(keys, (0 until 2).map(timeline()::key))
+        assertEquals(listOf("a.jpg", "b.jpg"), keys.map { runBlocking { phone.picture(it) }?.name }.sortedBy { it })
+    }
+
+    @Test
     fun `finds everything again after the media store was built anew`() {
         val file = media.add("a.jpg", "a".toByteArray())
         media.add("b.jpg", "bb".toByteArray())
