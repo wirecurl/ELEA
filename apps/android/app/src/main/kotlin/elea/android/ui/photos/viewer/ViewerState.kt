@@ -10,6 +10,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
@@ -29,9 +30,14 @@ internal class ViewerState(
     key: Long? = null,
     private var order: Long = 0,
     controls: Boolean = true,
+    entry: Long? = key,
 ) {
     /** The asset shown; null while the viewer is closed. */
     var key: Long? by mutableStateOf(key)
+        private set
+
+    /** What stands for it in the timeline: itself or, in a stack, perhaps another photo of that. */
+    var entry: Long? by mutableStateOf(entry)
         private set
 
     /** From 0 in its tile to 1 in the viewer. */
@@ -42,6 +48,9 @@ internal class ViewerState(
 
     /** Whether the bars show, which a tap changes. */
     var controls by mutableStateOf(controls)
+
+    /** How much of the bottom the bars take, in pixels. */
+    var barsHeight by mutableIntStateOf(0)
     var zoom by mutableStateOf(Zoom())
         private set
     var pull by mutableStateOf(Pull())
@@ -83,8 +92,7 @@ internal class ViewerState(
         timeline: Timeline,
         index: Int,
     ) {
-        key = timeline.key(index)
-        order = timeline.order(index)
+        stand(timeline, index)
         controls = true
         zoom = Zoom()
         pull = Pull()
@@ -101,26 +109,49 @@ internal class ViewerState(
             animate(opened, 0f, animationSpec = Motion.page()) { value, _ -> opened = value }
         }
         key = null
+        entry = null
         closing = false
     }
 
-    /** Finds the asset in [timeline], or the one now in its place; null when there is none. */
-    fun indexIn(timeline: Timeline): Int? = key?.let { timeline.indexNear(it, order) }
+    /** Finds what stands for the asset in [timeline], or what is now in its place; null when there is nothing. */
+    fun indexIn(timeline: Timeline): Int? = entry?.let { timeline.indexNear(it, order) }
 
     /** Shows the asset at [index]. */
     fun turnTo(
         timeline: Timeline,
         index: Int,
     ) {
-        if (key == null || timeline.key(index) == key) return
-        key = timeline.key(index)
-        order = timeline.order(index)
+        if (key == null || timeline.key(index) == entry) return
+        stand(timeline, index)
         zoom = Zoom()
     }
 
-    /** Stays with a photo whose entry has another key in the timeline that is about to show. */
-    fun follow(successors: Map<Long, Long>) {
-        key = successors[key] ?: key
+    private fun stand(
+        timeline: Timeline,
+        index: Int,
+    ) {
+        key = timeline.key(index)
+        entry = key
+        order = timeline.order(index)
+    }
+
+    /** Shows the photo with this [key] of the same stack. */
+    fun turnWithin(key: Long) {
+        if (this.key == null || this.key == key) return
+        this.key = key
+        zoom = Zoom()
+    }
+
+    /** Stays with the photo, which has the key [same] in the [timeline] that is about to show, where [entry] stands for it. */
+    fun follow(
+        timeline: Timeline,
+        same: Long,
+        entry: Long,
+    ) {
+        key = same
+        this.entry = entry
+        val index = timeline.indexOf(entry)
+        if (index >= 0) order = timeline.order(index)
     }
 
     /** Stops what moves on its own, since a finger is on it. */
@@ -177,9 +208,12 @@ internal class ViewerState(
     companion object {
         val Saver: Saver<ViewerState, Any> =
             listSaver(
-                save = { state -> listOf(state.key.takeUnless { state.closing }, state.order, state.controls) },
-                restore = { (key, order, controls) ->
-                    ViewerState(key as Long?, order as Long, controls as Boolean)
+                save = { state ->
+                    val (key, entry) = if (state.closing) null to null else state.key to state.entry
+                    listOf(key, state.order, state.controls, entry)
+                },
+                restore = { (key, order, controls, entry) ->
+                    ViewerState(key as Long?, order as Long, controls as Boolean, entry as Long?)
                 },
             )
     }

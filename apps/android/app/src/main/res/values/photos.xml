@@ -132,7 +132,13 @@
     <string name="trash_note">Photos and videos here are deleted for good once their days run out.</string>
     <string name="trash_due">Deleted soon</string>
     <string name="trash_deleted_by">Deleted by %1$s</string>
+    <string name="trash_confirm_stacks">Stacks go to the trash with all their photos.</string>
+    <string name="refused_not_stacked">Not changed: this photo is no longer part of a stack.</string>
     <string name="refused_no_raw">Not changed: there is no RAW file to show.</string>
+    <string name="viewer_stack_position">%1$s of %2$s</string>
+    <string name="viewer_stack_key">key photo</string>
+    <string name="viewer_make_key_photo">Make key photo</string>
+    <string name="viewer_key_photo_set">The stack now shows this photo.</string>
     <string name="viewer_show_raw">Show RAW</string>
     <string name="viewer_show_format">Show %1$s</string>
     <string name="viewer_show_processed">Show the processed photo</string>
@@ -190,6 +196,10 @@
     <plurals name="tile_stack">
         <item quantity="one">stack of %1$s photo</item>
         <item quantity="other">stack of %1$s photos</item>
+    </plurals>
+    <plurals name="viewer_stack">
+        <item quantity="one">Stack of %1$s photo</item>
+        <item quantity="other">Stack of %1$s photos</item>
     </plurals>
     <plurals name="trash_days_left">
         <item quantity="one">%1$s day left</item>

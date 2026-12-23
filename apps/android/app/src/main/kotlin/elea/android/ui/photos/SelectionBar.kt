@@ -51,9 +51,11 @@ internal fun FloatingBar(
     )
 }
 
-/** What a picked photo is, as far as the actions depend on it. */
+/** What the picked photos are, as far as the actions depend on it. */
 internal data class Picked(
     val count: Int,
+    /** How many there are with all those of the stacks among them. */
+    val photos: Int,
     val allFavourites: Boolean,
     val allArchived: Boolean,
     val anyShared: Boolean,
@@ -70,6 +72,7 @@ internal inline fun pickedOf(
     has: (Int) -> Boolean,
 ): Picked? {
     var count = 0
+    var photos = 0
     var favourites = 0
     var archived = 0
     var shared = 0
@@ -78,6 +81,7 @@ internal inline fun pickedOf(
     for (index in range) {
         if (!has(index)) continue
         count += 1
+        photos += timeline.photos(index)
         if (timeline.isFavourite(index)) favourites += 1
         if (timeline.isArchived(index)) archived += 1
         if (timeline.isShared(index)) {
@@ -87,7 +91,16 @@ internal inline fun pickedOf(
         if (timeline.isOnlyOnPhone(index)) onlyOnPhone += 1
     }
     if (count == 0) return null
-    return Picked(count, favourites == count, archived == count, shared > 0, shared == count, foreign, onlyOnPhone)
+    return Picked(
+        count = count,
+        photos = photos,
+        allFavourites = favourites == count,
+        allArchived = archived == count,
+        anyShared = shared > 0,
+        allShared = shared == count,
+        anyForeign = foreign,
+        onlyOnPhone = onlyOnPhone,
+    )
 }
 
 /** What a user can do with photos: a [change] of them, one of which albums they are in, or something with the files. */
@@ -111,6 +124,10 @@ internal enum class Action(
     SHARE(R.drawable.lucide_users, R.string.action_share, Change.SHARE, onlyInMenu = true),
     UNSHARE(R.drawable.lucide_user, R.string.action_unshare, Change.UNSHARE, onlyInMenu = true),
 }
+
+/** Whether it is done to all photos of the picked stacks; anything else is to the photo a stack shows as. */
+internal val Action.takesStacks: Boolean
+    get() = this in setOf(Action.ARCHIVE, Action.UNARCHIVE, Action.TRASH, Action.SHARE, Action.UNSHARE)
 
 /** An [action] to offer, or what keeps it from being done. */
 internal data class Offer(
@@ -282,13 +299,11 @@ internal fun TrashDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(labels.count(R.plurals.trash_confirm_title, picked.count)) },
+        title = { Text(labels.count(R.plurals.trash_confirm_title, picked.photos)) },
         text = {
-            Text(
-                stringResource(
-                    if (picked.anyShared) R.string.trash_confirm_shared else R.string.trash_confirm_personal,
-                ),
-            )
+            val where = if (picked.anyShared) R.string.trash_confirm_shared else R.string.trash_confirm_personal
+            val stacks = R.string.trash_confirm_stacks.takeIf { picked.photos > picked.count }
+            Text(listOfNotNull(stacks, where).map { stringResource(it) }.joinToString(" "))
         },
         confirmButton = { TextButton(onConfirm) { Text(stringResource(R.string.action_trash)) } },
         dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },

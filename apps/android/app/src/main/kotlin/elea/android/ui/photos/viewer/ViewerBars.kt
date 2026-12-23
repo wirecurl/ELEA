@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +55,7 @@ import elea.android.ui.photos.ActionButtons
 import elea.android.ui.photos.BarButton
 import elea.android.ui.photos.FloatingBar
 import elea.android.ui.photos.Labels
+import elea.android.ui.photos.PhotoSource
 import elea.android.ui.photos.Pill
 import elea.android.ui.photos.TrashDialog
 import elea.android.ui.photos.actionsFor
@@ -64,7 +66,6 @@ import elea.store.Change
 import elea.store.Library
 import elea.store.PhoneFile
 import elea.store.Timeline
-import elea.store.TimelineView
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
@@ -94,24 +95,29 @@ private fun subject(
         asset?.let(Subject::OnServer) ?: file?.let { Subject.OnPhone(key, it) }
     }.filterNotNull()
 
-/** The bars that float over the photo at [index]; a tap on it hides them, and the system's with them. */
+/**
+ * The bars that float over the photo [shown]; a tap on it hides them, and the system's with them. What it belongs to
+ * stands [above] the actions.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BoxScope.ViewerBars(
     state: ViewerState,
-    timeline: Timeline,
-    index: Int,
-    view: TimelineView,
-    library: Library,
+    shown: Shown,
+    photos: PhotoSource,
     labels: Labels,
     messages: SnackbarHostState,
     playback: Playback?,
     live: LivePhoto?,
-    onAction: (Action, Long) -> Unit,
+    onAction: (Action) -> Unit,
     onChange: (Change, Int) -> Unit,
+    above: @Composable () -> Unit,
 ) {
-    val key = timeline.key(index)
-    val shown = pickedOf(timeline, index..index) { true } ?: return
+    val library = photos.library
+    val (timeline, index) = shown.timeline to shown.index
+    val key = shown.key
+    // What is done here is done to this photo alone, also if a stack shows as it.
+    val picked = pickedOf(timeline, index..index) { true }?.copy(photos = 1) ?: return
     val isMember by library.hasSharedLibrary.collectAsState(false)
     val subject by remember(library, key) { subject(library, key) }.collectAsState(null)
     // The one before may still be there for a moment.
@@ -164,11 +170,16 @@ internal fun BoxScope.ViewerBars(
         enter = fadeIn(),
         exit = fadeOut(),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.onSizeChanged { state.barsHeight = it.height },
+            Arrangement.spacedBy(8.dp),
+            Alignment.CenterHorizontally,
+        ) {
+            above()
             if (live == null && playback?.phase == Playback.Phase.READY) PlaybackBar(playback)
             FloatingBar {
-                ActionButtons(actionsFor(view, shown, isMember), MOST_BUTTONS) { action ->
-                    if (action == Action.TRASH) trashes = true else onAction(action, key)
+                ActionButtons(actionsFor(photos.view, picked, isMember), MOST_BUTTONS) { action ->
+                    if (action == Action.TRASH) trashes = true else onAction(action)
                 }
                 BarButton(R.drawable.lucide_info, stringResource(R.string.viewer_info)) { informs = true }
             }
@@ -176,11 +187,11 @@ internal fun BoxScope.ViewerBars(
     }
     if (trashes) {
         TrashDialog(
-            shown,
+            picked,
             labels,
             onConfirm = {
                 trashes = false
-                onAction(Action.TRASH, key)
+                onAction(Action.TRASH)
             },
             onDismiss = { trashes = false },
         )

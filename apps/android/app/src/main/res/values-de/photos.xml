@@ -132,7 +132,13 @@
     <string name="trash_note">Fotos und Videos hier werden endgültig gelöscht, wenn ihre Tage abgelaufen sind.</string>
     <string name="trash_due">Wird bald gelöscht</string>
     <string name="trash_deleted_by">Gelöscht von %1$s</string>
+    <string name="trash_confirm_stacks">Stapel kommen mit allen ihren Fotos in den Papierkorb.</string>
+    <string name="refused_not_stacked">Nicht geändert: Dieses Foto gehört zu keinem Stapel mehr.</string>
     <string name="refused_no_raw">Nicht geändert: Es gibt keine RAW-Datei, die sich zeigen ließe.</string>
+    <string name="viewer_stack_position">%1$s von %2$s</string>
+    <string name="viewer_stack_key">Schlüsselfoto</string>
+    <string name="viewer_make_key_photo">Als Schlüsselfoto festlegen</string>
+    <string name="viewer_key_photo_set">Der Stapel zeigt jetzt dieses Foto.</string>
     <string name="viewer_show_raw">RAW zeigen</string>
     <string name="viewer_show_format">%1$s zeigen</string>
     <string name="viewer_show_processed">Bearbeitetes Foto zeigen</string>
@@ -188,6 +194,10 @@
         <item quantity="other">Das sind die einzigen Kopien: Dein Server hat sie nicht. Android behält sie etwa 30 Tage im eigenen Papierkorb und löscht sie dann endgültig.</item>
     </plurals>
     <plurals name="tile_stack">
+        <item quantity="one">Stapel mit %1$s Foto</item>
+        <item quantity="other">Stapel mit %1$s Fotos</item>
+    </plurals>
+    <plurals name="viewer_stack">
         <item quantity="one">Stapel mit %1$s Foto</item>
         <item quantity="other">Stapel mit %1$s Fotos</item>
     </plurals>

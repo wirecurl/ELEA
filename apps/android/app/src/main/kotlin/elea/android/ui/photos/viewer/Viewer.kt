@@ -15,10 +15,13 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -34,16 +37,21 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import elea.android.R
 import elea.android.ui.components.glassSource
 import elea.android.ui.photos.Action
 import elea.android.ui.photos.GridState
-import elea.android.ui.photos.ImageLoader
 import elea.android.ui.photos.Labels
+import elea.android.ui.photos.PhotoSource
 import elea.android.ui.photos.Placeholders
+import elea.android.ui.photos.rememberCovers
 import elea.store.Change
-import elea.store.Library
+import elea.store.Stack
 import elea.store.Timeline
-import elea.store.TimelineView
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
@@ -58,34 +66,48 @@ internal fun Viewer(
     state: ViewerState,
     grid: GridState,
     timeline: Timeline,
-    view: TimelineView,
-    library: Library,
-    thumbnails: ImageLoader<Bitmap>,
+    photos: PhotoSource,
     labels: Labels,
     messages: SnackbarHostState,
     online: Boolean,
-    onAction: (Action, Long) -> Unit,
+    onAction: (Action, Long, Timeline) -> Unit,
     /** Makes a change to the photo with a key, and says so with a text. */
     onChange: (Change, Long, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val library = photos.library
+    val thumbnails = photos.images
     val index = state.indexIn(timeline)
     // The last photo of the view is gone.
     if (index == null) return LaunchedEffect(state) { state.close() }
 
     val scope = rememberCoroutineScope()
     val placeholders = remember { Placeholders() }
+    val covers = rememberCovers(library)
     val pager = rememberPagerState(index) { timeline.size }
-    SideEffect { state.aspect = timeline.ratio(index) }
+    val stack = rememberStack(photos, state)
+    val shown = stack?.let { Shown(it.photos, it.photos.indexOf(it.current)) } ?: Shown(timeline, index)
+    val latest by rememberUpdatedState(shown)
+    // The photo of a stack that is being turned away from, which must not change under the finger.
+    var left: Left? by remember { mutableStateOf(null) }
+    val shownAt = { page: Int ->
+        if (page == index) shown else left?.takeIf { it.entry == timeline.key(page) }?.shown ?: Shown(timeline, page)
+    }
+    SideEffect { state.aspect = shown.timeline.ratio(shown.index) }
     LaunchedEffect(pager, timeline) {
         // Another photo may have come before it, or it is gone and the next one takes its place.
         state.indexIn(timeline)?.let { if (it != pager.currentPage) pager.requestScrollToPage(it) }
         snapshotFlow { pager.currentPage }.collect { page ->
-            if (page >= timeline.size || timeline.key(page) == state.key) return@collect
+            val entry = state.entry
+            if (page >= timeline.size || timeline.key(page) == entry) return@collect
+            val back = left?.takeIf { it.entry == timeline.key(page) }
+            left = if (entry != null && latest.timeline !== timeline) Left(entry, latest) else null
             state.turnTo(timeline, page)
+            back?.let { state.turnWithin(it.shown.key) }
             grid.reveal(page)
         }
     }
+    LaunchedEffect(pager.settledPage) { left = null }
     PredictiveBackHandler(enabled = !state.closing) { events ->
         try {
             events.collect { state.pullTo(Pull.of(it, state.room.width)) }
@@ -96,9 +118,9 @@ internal fun Viewer(
         }
     }
 
-    val key = timeline.key(index)
+    val key = shown.key
     var plays by retain(key) { mutableStateOf(false) }
-    val live = if (timeline.isLive(index)) retain(key) { LivePhoto() } else null
+    val live = if (shown.timeline.isLive(shown.index)) retain(key) { LivePhoto() } else null
     val playback =
         when {
             live != null -> rememberPlayback(library, key, live)
@@ -107,6 +129,9 @@ internal fun Viewer(
         }
     val haptics = LocalHapticFeedback.current
     val tile = { grid.tileOnScreen(index) }
+    val thumbnail = { photo: Shown ->
+        thumbnails.arrivals.let { _ -> thumbnails[photo.key] } ?: covers.arrivals.let { _ -> covers[photo.key] }
+    }
 
     Box(
         modifier.fillMaxSize().layout { measurable, constraints ->
@@ -117,7 +142,8 @@ internal fun Viewer(
     ) {
         Box(Modifier.glassSource(depth = 1f)) {
             Ground(state, timeline, pager) { page ->
-                placeholders.orBlurred(timeline, page, thumbnails.arrivals.let { _ -> thumbnails[timeline.key(page)] })
+                val photo = shownAt(page)
+                placeholders.orBlurred(photo.timeline, photo.index, thumbnail(photo))
             }
             HorizontalPager(
                 pager,
@@ -129,47 +155,91 @@ internal fun Viewer(
                 key = timeline::key,
             ) { page ->
                 val isCurrent = page == index
-                Page(
-                    state,
-                    timeline,
-                    page,
-                    library,
-                    labels,
-                    online,
-                    stand = {
-                        thumbnails.arrivals.let { _ -> thumbnails[timeline.key(page)] ?: placeholders[timeline, page] }
-                    },
-                    playback = playback.takeIf { isCurrent },
-                    live = live.takeIf { isCurrent },
-                    isCurrent = isCurrent,
-                    onPlay = { plays = true },
-                    // Those next to it would come into view when it shrinks.
-                    Modifier
-                        .drawWithContent { if (isCurrent || state.turns) drawContent() }
-                        .photoGestures(
-                            state,
-                            scope,
-                            zooms = !timeline.isVideo(page),
-                            live = live.takeIf { isCurrent },
-                            haptics,
-                        ) { pager.currentPageOffsetFraction != 0f },
-                )
+                val photo = shownAt(page)
+                key(photo.key) {
+                    Page(
+                        state,
+                        photo.timeline,
+                        photo.index,
+                        library,
+                        labels,
+                        online,
+                        stand = { thumbnail(photo) ?: placeholders[photo.timeline, photo.index] },
+                        playback = playback.takeIf { isCurrent },
+                        live = live.takeIf { isCurrent },
+                        isCurrent = isCurrent,
+                        onPlay = { plays = true },
+                        // Those next to it would come into view when it shrinks.
+                        Modifier
+                            .drawWithContent { if (isCurrent || state.turns) drawContent() }
+                            .photoGestures(
+                                state,
+                                scope,
+                                zooms = !photo.timeline.isVideo(photo.index),
+                                live = live.takeIf { isCurrent },
+                                haptics,
+                            ) { pager.currentPageOffsetFraction != 0f },
+                    )
+                }
             }
         }
         ViewerBars(
             state,
-            timeline,
-            index,
-            view,
-            library,
+            shown,
+            photos,
             labels,
             messages,
             playback,
             live,
-            onAction,
+            onAction = { action -> onAction(action, key, shown.timeline) },
             onChange = { change, done -> onChange(change, key, done) },
-        )
+        ) {
+            if (stack != null && stack.photos.size > 1) {
+                StackStrip(
+                    stack,
+                    covers,
+                    labels,
+                    onShow = state::turnWithin,
+                    onMakeKeyPhoto = { onChange(Change.MAKE_KEY_PHOTO, key, R.string.viewer_key_photo_set) },
+                )
+            }
+        }
     }
+}
+
+/** A photo or video at an [index] of a [timeline], which is that of the view or of a stack in it. */
+internal class Shown(
+    val timeline: Timeline,
+    val index: Int,
+) {
+    val key: Long get() = timeline.key(index)
+}
+
+/** What was [shown] of the stack that [entry] stands for. */
+private class Left(
+    val entry: Long,
+    val shown: Shown,
+)
+
+/** The stack of the photo that is shown, whose place another one of it takes when it is gone; null without one. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@Composable
+private fun rememberStack(
+    photos: PhotoSource,
+    state: ViewerState,
+): Stack? {
+    val answer by remember(photos, state) {
+        snapshotFlow { state.key }
+            .filterNotNull()
+            .flatMapLatest { key -> photos.stack(key).map { key to it } }
+    }.collectAsState(null)
+    val (asked, stack) = answer ?: return null
+    val key = state.key
+    LaunchedEffect(stack) { if (stack != null && asked == state.key) state.turnWithin(stack.current) }
+    if (stack == null || key == null) return null
+    // Until the answer for the photo turned to is there, the stack it was in before knows it as well.
+    val current = if (asked == key) stack.current else key.takeIf { stack.photos.indexOf(it) >= 0 } ?: return null
+    return if (current == stack.current) stack else Stack(stack.photos, stack.keyPhoto, current)
 }
 
 /** The tile on the screen that the viewer's photo goes out of and into; null when it is not there. */

@@ -129,9 +129,11 @@ internal class FoundPhotos(
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     override val library: Library get() = search.library
     override val view: TimelineView get() = search.query.view
+    override val scope: Scope get() = search.query.scope
+    override val place: Long? get() = search.query.place
     override val images: ImageLoader<Bitmap> = thumbnails(context, library, work)
     override val timeline: Timeline? get() = search.results.found?.timeline
-    override val marksShared: Boolean get() = search.query.scope != Scope.SHARED
+    override val marksShared: Boolean get() = scope != Scope.SHARED
 
     override fun onRetained() = Unit
 

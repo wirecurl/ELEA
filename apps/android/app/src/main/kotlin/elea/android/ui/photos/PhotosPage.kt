@@ -52,6 +52,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -79,6 +80,7 @@ import elea.store.AlbumChange
 import elea.store.Change
 import elea.store.Library
 import elea.store.Scope
+import elea.store.Stack
 import elea.store.SyncStatus
 import elea.store.Timeline
 import elea.store.TimelineView
@@ -92,6 +94,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -123,34 +126,56 @@ internal class PhotosState(
             return maxOf(open, grid.stage()?.tiles()?.last ?: -1)
         }
 
-    /** Shows [timeline], in which what is open or picked may stand under another key; [successor] knows that. */
+    /**
+     * Shows [timeline], in which what is open or picked may stand under another key: one that [successor] knows, or that
+     * of another photo of its stack, which [stackOf] knows.
+     */
     suspend fun show(
         timeline: Timeline,
+        stackOf: suspend (Long) -> Stack?,
         successor: suspend (Long) -> Long?,
     ) {
-        val held = selection.keys + setOfNotNull(viewer.key)
-        val successors =
-            if (held.isEmpty()) {
-                emptyMap()
-            } else {
-                withContext(Dispatchers.Default) { missingFrom(timeline, held) }
-                    .mapNotNull { key -> successor(key)?.let { key to it } }
-                    .toMap()
+        val open = viewer.key
+        val held = selection.keys + setOfNotNull(open)
+        val names = HashMap<Long, Long>()
+        val entries = HashMap<Long, Long>()
+        val stacks = HashMap<Long, Stack>()
+        if (held.isNotEmpty()) {
+            val missing = missingFrom(timeline, held)
+            missing.forEach { key -> successor(key)?.let { names[key] = it } }
+            (missing + setOfNotNull(open)).forEach { key -> stackOf(names[key] ?: key)?.let { stacks[key] = it } }
+            val absent = missingFrom(timeline, stacks.values.flatMap { keysOf(it.photos) }.toSet())
+            for ((key, stack) in stacks) {
+                if (stack.current != (names[key] ?: key)) {
+                    // Only the viewer goes on to the next one of a stack that a photo left.
+                    if (key != open) continue
+                    names[key] = stack.current
+                }
+                keysOf(stack.photos).firstOrNull { it !in absent }?.let { entries[key] = it }
             }
+        }
         grid.show(timeline) {
-            viewer.follow(successors)
-            selection.retain(timeline, successors)
+            // Meanwhile it may have been turned to another one of the stack, which the same photo stands for.
+            val now = viewer.key
+            val key = if (now == open) names[open] ?: open else now?.takeIf { it in stacks[open] }
+            if (key != null) viewer.follow(timeline, key, entries[open] ?: key)
+            selection.retain(timeline, names + entries)
         }
     }
 
-    private fun missingFrom(
+    private operator fun Stack?.contains(key: Long) = this != null && photos.indexOf(key) >= 0
+
+    private fun keysOf(timeline: Timeline) = (0 until timeline.size).map(timeline::key)
+
+    private suspend fun missingFrom(
         timeline: Timeline,
         keys: Set<Long>,
-    ): Set<Long> {
-        val missing = keys.toHashSet()
-        for (index in 0 until timeline.size) missing -= timeline.key(index)
-        return missing
-    }
+    ): Set<Long> =
+        withContext(Dispatchers.Default) {
+            val missing = keys.toHashSet()
+            for (index in 0 until timeline.size) missing -= timeline.key(index)
+            missing
+        }
 }
 
 @Composable
@@ -169,6 +194,12 @@ internal interface PhotoSource {
     val view: TimelineView
     val images: ImageLoader<Bitmap>
 
+    /** The libraries they are from. */
+    val scope: Scope
+
+    /** The id of the place where they were taken; null for any. */
+    val place: Long?
+
     /** Null until it is known. */
     val timeline: Timeline?
 
@@ -177,6 +208,12 @@ internal interface PhotoSource {
 
     /** What to say when there are none. */
     val absence: Absence get() = view.absence
+
+    /** The stack of the photo with this [key] as far as it is shown here, and again whenever it changed. */
+    fun stack(key: Long): Flow<Stack?> = library.stack(key, view, scope, place)
+
+    /** The photos with these [keys], each with all of its stack that is shown here. */
+    suspend fun withStacks(keys: LongArray): Timeline = library.withStacks(keys, view, scope, place)
 }
 
 /** The photos and videos of a [view] of [library]: what outlasts a rotation, which is the timeline and the images. */
@@ -186,8 +223,7 @@ internal class Photos(
     override val library: Library,
     override val view: TimelineView,
     scope: Scope,
-    /** The id of the place where they were taken; null for any. */
-    private val place: Long?,
+    override val place: Long?,
     /** The id of the notice that tells of them, of what is in the trash; null for all. */
     private val notice: String?,
     /** The memory they belong to; null for all. */
@@ -201,8 +237,7 @@ internal class Photos(
     override var timeline: Timeline? by mutableStateOf(null)
         private set
 
-    /** The libraries they are from. */
-    var scope: Scope by mutableStateOf(scope)
+    override var scope: Scope by mutableStateOf(scope)
 
     /** The day it is, whose [memories] are shown. */
     var today: LocalDate by mutableStateOf(LocalDate.now())
@@ -374,7 +409,7 @@ internal fun PhotosPage(
     if (grid.timeline == null) photos.timeline?.let { grid.place(it) }
     LaunchedEffect(grid, photos) {
         snapshotFlow { photos.timeline }.filterNotNull().collectLatest {
-            state.show(it, library.phone::successor)
+            state.show(it, stackOf = { key -> photos.stack(key).first() }, library.phone::successor)
             photos.images.retry()
         }
     }
@@ -399,11 +434,11 @@ internal fun PhotosPage(
                 if (timeline != null && index >= 0) scope.launch { state.viewer.open(timeline, index) }
             }
         }
-        val act = { action: Action, keys: LongArray ->
+        // All of them are in [shown].
+        val act = { action: Action, keys: LongArray, shown: Timeline ->
             val change = action.change
-            val shown = grid.timeline
             when {
-                (change == Change.SHARE || change == Change.UNSHARE) && shown != null -> {
+                change == Change.SHARE || change == Change.UNSHARE -> {
                     scope.launch {
                         library.move(moveOf(shown, keys.toSet(), change), change, messages, resources, labels)
                     }
@@ -418,7 +453,7 @@ internal fun PhotosPage(
                 }
 
                 action == Action.SEND -> {
-                    sharing.start(shown?.let { inOrder(it, keys) } ?: keys.toList())
+                    sharing.start(inOrder(shown, keys))
                 }
 
                 action == Action.DELETE_FROM_PHONE -> {
@@ -430,20 +465,24 @@ internal fun PhotosPage(
                 }
             }
         }
-        Selected(state, view, isMember, labels, act)
+        Selected(state, view, isMember, labels) { action, keys, shown ->
+            if (action.takesStacks) {
+                scope.launch { photos.withStacks(keys).let { all -> act(action, LongArray(all.size, all::key), all) } }
+            } else {
+                act(action, keys, shown)
+            }
+        }
         val timeline = grid.timeline
         if (timeline != null && state.views) {
             Viewer(
                 state.viewer,
                 grid,
                 timeline,
-                view,
-                library,
-                photos.images,
+                photos,
                 labels,
                 messages,
                 online = status.problem == null,
-                onAction = { action, key -> act(action, longArrayOf(key)) },
+                onAction = { action, key, shown -> act(action, longArrayOf(key), shown) },
                 onChange = { change, key, done ->
                     scope.launch {
                         if (library.change(change, longArrayOf(key))) messages.showSnackbar(resources.getString(done))
@@ -468,10 +507,11 @@ internal fun PhotosPage(
                 onDismiss = { adds = false },
             )
         }
+        val bars = with(LocalDensity.current) { if (state.views) state.viewer.barsHeight.toDp() else 0.dp }
         Messages(
             library,
             messages,
-            Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = BarRoom),
+            Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = maxOf(BarRoom, bars + 12.dp)),
         )
     }
 }
@@ -544,7 +584,7 @@ private fun Timeline(
                     photos.images,
                     state.selection,
                     labels,
-                    absent = { state.viewer.key },
+                    absent = { state.viewer.entry },
                     photos.marksShared,
                     onOpen,
                     Modifier.fillMaxSize(),
@@ -603,7 +643,7 @@ private fun BoxScope.Selected(
     view: TimelineView,
     isMember: Boolean,
     labels: Labels,
-    onAction: (Action, LongArray) -> Unit,
+    onAction: (Action, LongArray, Timeline) -> Unit,
 ) {
     val selection = state.selection
     val timeline = state.grid.timeline
@@ -611,7 +651,7 @@ private fun BoxScope.Selected(
     val picked = remember(timeline, keys) { timeline?.let { all -> pickedOf(all) { all.key(it) in keys } } }
     var trashing by remember { mutableStateOf(false) }
     val act = { action: Action ->
-        onAction(action, keys.toLongArray())
+        timeline?.let { onAction(action, keys.toLongArray(), it) }
         // The others may still be called off, or fail.
         if (action !in setOf(Action.ADD_TO_ALBUM, Action.SEND, Action.DELETE_FROM_PHONE)) selection.clear()
     }

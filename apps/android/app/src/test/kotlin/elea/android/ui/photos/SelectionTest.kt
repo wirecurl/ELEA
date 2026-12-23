@@ -94,28 +94,34 @@ class SelectionTest {
                         5L to Timeline.FOREIGN,
                         6L to Timeline.PHONE,
                     ),
+                stacks = mapOf(2L to 3, 4L to 5),
             )
-        assertEquals(picked(2, favourites = true, anyShared = true), pickedOf(timeline) { it < 2 })
+        assertEquals(picked(2, photos = 4, favourites = true, anyShared = true), pickedOf(timeline) { it < 2 })
         assertEquals(
-            picked(2, anyShared = true, allShared = true, foreign = true),
+            picked(2, photos = 4, anyShared = true, allShared = true, foreign = true),
             pickedOf(timeline) { it in 1..2 },
         )
-        assertEquals(picked(1, archived = true), pickedOf(timeline) { it == 3 })
-        assertEquals("only shared ones have to stay where they are", picked(2), pickedOf(timeline) { it in 3..4 })
-        assertEquals(picked(1, archived = true), pickedOf(timeline, 3..3) { true })
+        assertEquals(picked(1, photos = 5, archived = true), pickedOf(timeline) { it == 3 })
+        assertEquals(
+            "only shared ones have to stay where they are",
+            picked(2, photos = 6),
+            pickedOf(timeline) { it in 3..4 },
+        )
+        assertEquals(picked(1, photos = 5, archived = true), pickedOf(timeline, 3..3) { true })
         assertEquals(picked(2, onlyOnPhone = 1), pickedOf(timeline) { it >= 4 })
         assertNull(pickedOf(timeline) { false })
     }
 
     private fun picked(
         count: Int,
+        photos: Int = count,
         favourites: Boolean = false,
         archived: Boolean = false,
         anyShared: Boolean = false,
         allShared: Boolean = false,
         foreign: Boolean = false,
         onlyOnPhone: Int = 0,
-    ) = Picked(count, favourites, archived, anyShared, allShared, foreign, onlyOnPhone)
+    ) = Picked(count, photos, favourites, archived, anyShared, allShared, foreign, onlyOnPhone)
 
     private fun offered(
         view: TimelineView,
@@ -182,6 +188,14 @@ class SelectionTest {
     }
 
     @Test
+    fun `what hides or moves a photo takes all of its stack, anything else only what is seen`() {
+        assertEquals(
+            setOf(Action.ARCHIVE, Action.UNARCHIVE, Action.TRASH, Action.SHARE, Action.UNSHARE),
+            Action.entries.filter { it.takesStacks }.toSet(),
+        )
+    }
+
+    @Test
     fun `what fits is in the bar, and the trash always is`() {
         val main = arrayOf(Action.FAVOURITE, Action.ADD_TO_ALBUM, Action.ARCHIVE, Action.TRASH)
         assertEquals(main.toList() to emptyList<Action>(), arranged(4, *main))
@@ -241,11 +255,13 @@ class SelectionTest {
     fun `a photo with a new key stays picked and open`() =
         runTest {
             val state = PhotosState(GridState(), selection, ViewerState(key = -2, order = 0), ScrollState(0))
-            state.show(timelineOf(*daily(listOf(-1L, -2L, -3L)))) { error("nothing is gone") }
+            state.show(timelineOf(*daily(listOf(-1L, -2L, -3L))), stackOf = { null }) {
+                error("nothing is gone")
+            }
             listOf(-1L, -2L, -3L).forEach(selection::toggle)
             val asked = mutableListOf<Long>()
 
-            state.show(timelineOf(*daily(listOf(-1L, 7L)))) { key ->
+            state.show(timelineOf(*daily(listOf(-1L, 7L))), stackOf = { null }) { key ->
                 asked += key
                 7L.takeIf { key == -2L }
             }

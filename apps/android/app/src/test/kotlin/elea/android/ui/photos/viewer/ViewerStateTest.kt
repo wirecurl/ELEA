@@ -144,6 +144,29 @@ class ViewerStateTest {
         }
 
     @Test
+    fun `another photo of its stack is shown whole and goes back into the same tile`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 1) }
+            advanceUntilIdle()
+            state.pinch(Offset(500f, 1000f), Offset.Zero, 4f)
+            state.turnWithin(2)
+            assertEquals("nothing else was picked", 4f, state.zoom.scale, 0.01f)
+
+            state.turnWithin(20)
+
+            assertEquals(20L to 2L, state.key to state.entry)
+            assertEquals(Zoom(), state.zoom)
+            assertEquals(1, state.indexIn(timeline))
+            val again = restored()
+            assertEquals(20L to 2L, again?.key to again?.entry)
+
+            state.turnTo(timeline, 1)
+            assertEquals("the page is still its", 20L, state.key)
+            state.turnTo(timeline, 2)
+            assertEquals(3L to 3L, state.key to state.entry)
+        }
+
+    @Test
     fun `what is open outlasts the end of the process, what is on its way out does not`() =
         animated { scope ->
             scope.launch { state.open(timeline, 1) }
