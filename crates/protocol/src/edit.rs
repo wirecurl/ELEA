@@ -1,0 +1,333 @@
+//! Edits of photos: what their numbers mean, so that every client draws the same picture as the server.
+
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+/// The furthest a photo is straightened either way, in degrees.
+pub const MAX_STRAIGHTEN: f64 = 45.0;
+/// The fewest pixels a crop keeps per side, or all of a side that is shorter.
+pub const MIN_CROP: f64 = 64.0;
+/// How far a crop may reach over the edge, in parts of a side: clients may know the size of a photo only from its
+/// preview, whose rounded sides have a slightly different ratio.
+const TOLERANCE: f64 = 0.002;
+
+/// How a photo is shown instead of the file it is made from. The file never changes.
+///
+/// The picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels. These steps follow, in
+/// this order:
+///
+/// 1. `mirrored` flips it left to right.
+/// 2. `quarterTurns` turns it clockwise by that many quarters. It is now `w` x `h` pixels: `H` x `W` after an odd
+///    number of quarters, `W` x `H` otherwise.
+/// 3. `straighten` turns it clockwise by that many degrees around its centre, inside a frame that stays `w` x `h`: with
+///    `t` the angle, the point `(x, y)` of the result shows the point `(w/2 + X cos t + Y sin t, h/2 - X sin t + Y cos t)`
+///    of the picture before, where `X = x - w/2`, `Y = y - h/2`, `x` goes right and `y` down.
+/// 4. `crop` cuts out a part, in fractions of `w` and `h`.
+///
+/// The result is `max(1, round(crop.width w))` x `max(1, round(crop.height h))` pixels and starts at the pixel
+/// `round(crop.left w)`, `round(crop.top h)`, moved left or up as far as it would end outside the frame; halves round
+/// up. Without `straighten` the pixels are copied as they are. With it, each is sampled at its centre with a bicubic
+/// filter, and where rounding reaches over the edge of the photo, its outermost pixels are repeated.
+///
+/// `edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's
+/// drawing against.
+///
+/// Later versions add further settings. A client that finds one it does not know cannot draw the photo itself and
+/// shows the server's rendering.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoEdit {
+    pub mirrored: bool,
+    /// 0 to 3, clockwise.
+    #[schema(maximum = 3)]
+    pub quarter_turns: u8,
+    /// -45 to 45 degrees, clockwise.
+    pub straighten: f64,
+    /// Lies within the photo as turned and straightened, corners included, and keeps at least 64 pixels per side.
+    pub crop: CropArea,
+}
+
+/// A part of a picture in fractions of its width and height, 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CropArea {
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Whole pixels of a picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PixelArea {
+    pub left: u32,
+    pub top: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The edit of an asset and the picture made of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetEdit {
+    pub settings: PhotoEdit,
+    pub state: EditState,
+    /// The picture the asset shows now. While `state` is not `ready` it is of the settings before, and missing when
+    /// there were none: then the asset shows its file as it is.
+    pub rendering: Option<EditRendering>,
+}
+
+/// Whether an asset shows its edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum EditState {
+    /// The server is still drawing it.
+    Pending,
+    Ready,
+    /// The server could not draw it. It tries a few more times.
+    Failed,
+}
+
+/// An edited photo in full size, a JPEG with the colour profile of the file it is made from and no other metadata.
+///
+/// It is fetched like the original of a resource under its id, which is new whenever the picture is. In a sync it is
+/// also among the asset's `resources`, in the place of the file it is made from, so that clients that know nothing of
+/// edits show and save it; the asset's size and thumbhash are those of the edited photo, too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EditRendering {
+    pub id: Uuid,
+    pub width: u32,
+    pub height: u32,
+    /// In bytes.
+    pub size: u64,
+}
+
+impl CropArea {
+    pub const WHOLE: Self = Self { left: 0.0, top: 0.0, width: 1.0, height: 1.0 };
+}
+
+impl PhotoEdit {
+    /// Shows the file as it is.
+    pub const NONE: Self = Self { mirrored: false, quarter_turns: 0, straighten: 0.0, crop: CropArea::WHOLE };
+
+    /// Whether the numbers are in their ranges and the crop fits a photo of `width` x `height` pixels as displayed.
+    #[must_use]
+    pub fn is_valid(&self, width: u32, height: u32) -> bool {
+        let CropArea { left, top, width: crop_width, height: crop_height } = self.crop;
+        let within = |start: f64, length: f64| start >= 0.0 && length > 0.0 && start + length <= 1.0 + f64::EPSILON;
+        // Comparisons with NaN are false, so none gets past these.
+        if self.quarter_turns > 3
+            || !(-MAX_STRAIGHTEN..=MAX_STRAIGHTEN).contains(&self.straighten)
+            || !within(left, crop_width)
+            || !within(top, crop_height)
+        {
+            return false;
+        }
+        let (turned_width, turned_height) = self.turned(width, height);
+        let (turned_width, turned_height) = (f64::from(turned_width), f64::from(turned_height));
+        let large = |part: f64, side: f64| part * side >= MIN_CROP.min(side) - 0.5;
+        let corners =
+            [(left, top), (left + crop_width, top), (left, top + crop_height), (left + crop_width, top + crop_height)];
+        let inside = |fraction: f64| (-TOLERANCE..=1.0 + TOLERANCE).contains(&fraction);
+        large(crop_width, turned_width)
+            && large(crop_height, turned_height)
+            && corners.iter().all(|(x, y)| {
+                let (x, y) = self.source_of(x * turned_width, y * turned_height, (turned_width, turned_height));
+                inside(x / turned_width) && inside(y / turned_height)
+            })
+    }
+
+    /// The size of a picture of `width` x `height` pixels after the quarter turns.
+    #[must_use]
+    pub fn turned(&self, width: u32, height: u32) -> (u32, u32) {
+        if self.quarter_turns % 2 == 1 { (height, width) } else { (width, height) }
+    }
+
+    /// The pixels the crop takes from a turned picture of `width` x `height` pixels.
+    #[must_use]
+    pub fn crop_of(&self, width: u32, height: u32) -> PixelArea {
+        let (left, width) = pixels(self.crop.left, self.crop.width, width);
+        let (top, height) = pixels(self.crop.top, self.crop.height, height);
+        PixelArea { left, top, width, height }
+    }
+
+    /// The same edit with the result turned clockwise by further quarters.
+    #[must_use]
+    pub fn turned_by(mut self, quarters: u8) -> Self {
+        for _ in 0..quarters % 4 {
+            self.quarter_turns = (self.quarter_turns + 1) % 4;
+            let CropArea { left, top, width, height } = self.crop;
+            self.crop = CropArea { left: (1.0 - (top + height)).max(0.0), top: left, width: height, height: width };
+        }
+        self
+    }
+
+    /// Where the part `area` of a photo of `width` x `height` pixels is in the edited one, in fractions of it. A part
+    /// that was straightened keeps its size and stays upright. It may lie outside, partly or whole.
+    #[must_use]
+    pub fn place_of(&self, area: CropArea, width: u32, height: u32) -> CropArea {
+        let CropArea { mut left, mut top, width: mut area_width, height: mut area_height } = area;
+        if self.mirrored {
+            left = 1.0 - left - area_width;
+        }
+        for _ in 0..self.quarter_turns % 4 {
+            (left, top) = (1.0 - top - area_height, left);
+            (area_width, area_height) = (area_height, area_width);
+        }
+        let (turned_width, turned_height) = self.turned(width, height);
+        let (turned_width, turned_height) = (f64::from(turned_width.max(1)), f64::from(turned_height.max(1)));
+        let (sin, cos) = self.straighten.to_radians().sin_cos();
+        let x = (left + area_width / 2.0 - 0.5) * turned_width;
+        let y = (top + area_height / 2.0 - 0.5) * turned_height;
+        let centre_x = 0.5 + (x * cos - y * sin) / turned_width;
+        let centre_y = 0.5 + (x * sin + y * cos) / turned_height;
+        CropArea {
+            left: (centre_x - area_width / 2.0 - self.crop.left) / self.crop.width,
+            top: (centre_y - area_height / 2.0 - self.crop.top) / self.crop.height,
+            width: area_width / self.crop.width,
+            height: area_height / self.crop.height,
+        }
+    }
+
+    /// The point of the turned picture of `width` x `height` pixels that the point `x`, `y` shows once it is
+    /// straightened.
+    #[must_use]
+    pub fn source_of(&self, x: f64, y: f64, (width, height): (f64, f64)) -> (f64, f64) {
+        let (sin, cos) = self.straighten.to_radians().sin_cos();
+        let (x, y) = (x - width / 2.0, y - height / 2.0);
+        (width / 2.0 + x * cos + y * sin, height / 2.0 - x * sin + y * cos)
+    }
+}
+
+/// The first pixel and the number of pixels that a part of a side of `side` pixels takes.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to the side, which is a u32")]
+fn pixels(start: f64, length: f64, side: u32) -> (u32, u32) {
+    let whole = |value: f64| (value * f64::from(side) + 0.5).floor().clamp(0.0, f64::from(side)) as u32;
+    let length = whole(length).max(1);
+    (whole(start).min(side.saturating_sub(length)), length)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cropped(left: f64, top: f64, width: f64, height: f64) -> PhotoEdit {
+        PhotoEdit { crop: CropArea { left, top, width, height }, ..PhotoEdit::NONE }
+    }
+
+    fn assert_near(actual: CropArea, expected: CropArea) {
+        let sides = |area: CropArea| [area.left, area.top, area.width, area.height];
+        let near = sides(actual).iter().zip(sides(expected)).all(|(a, b)| (a - b).abs() < 1e-9);
+        assert!(near, "{actual:?} is not {expected:?}");
+    }
+
+    #[test]
+    fn only_finite_numbers_in_their_ranges_are_valid() {
+        assert!(PhotoEdit::NONE.is_valid(4000, 3000));
+        assert!(cropped(0.1, 0.2, 0.9, 0.8).is_valid(4000, 3000), "0.1 + 0.9 may be a hair above 1");
+        for number in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            for edit in [
+                cropped(number, 0.0, 0.5, 0.5),
+                cropped(0.0, number, 0.5, 0.5),
+                cropped(0.0, 0.0, number, 0.5),
+                cropped(0.0, 0.0, 0.5, number),
+                PhotoEdit { straighten: number, ..PhotoEdit::NONE },
+            ] {
+                assert!(!edit.is_valid(4000, 3000), "{edit:?}");
+            }
+        }
+        for edit in [
+            cropped(-0.01, 0.0, 0.5, 0.5),
+            cropped(0.6, 0.0, 0.5, 0.5),
+            cropped(0.0, 0.6, 0.5, 0.5),
+            cropped(0.0, 0.0, 0.0, 0.5),
+            cropped(0.5, 0.5, -0.5, 0.5),
+            PhotoEdit { quarter_turns: 4, ..PhotoEdit::NONE },
+            PhotoEdit { straighten: 45.1, ..cropped(0.45, 0.45, 0.1, 0.1) },
+        ] {
+            assert!(!edit.is_valid(4000, 3000), "{edit:?}");
+        }
+    }
+
+    #[test]
+    fn a_crop_keeps_64_pixels_of_a_side_or_all_of_a_shorter_one() {
+        assert!(cropped(0.0, 0.0, 0.064, 0.5).is_valid(1000, 1000));
+        assert!(!cropped(0.0, 0.0, 0.06, 0.5).is_valid(1000, 1000));
+        assert!(!cropped(0.0, 0.0, 0.5, 0.06).is_valid(1000, 1000));
+        assert!(cropped(0.0, 0.0, 0.064, 1.0).is_valid(1000, 40));
+        assert!(!cropped(0.0, 0.0, 0.064, 0.5).is_valid(1000, 40));
+        let turned = PhotoEdit { quarter_turns: 1, ..cropped(0.0, 0.0, 1.0, 0.064) };
+        assert!(turned.is_valid(1000, 40), "the sides are those of the turned photo");
+        assert!(!turned.is_valid(500, 40));
+    }
+
+    #[test]
+    fn a_straightened_crop_stays_clear_of_the_corners_that_turned_away() {
+        let straightened = |straighten, crop: PhotoEdit| PhotoEdit { straighten, ..crop };
+        assert!(!straightened(5.0, PhotoEdit::NONE).is_valid(4000, 3000));
+        assert!(!straightened(-5.0, PhotoEdit::NONE).is_valid(4000, 3000));
+        // The largest crop of the same ratio: 1 / (cos 5 + 4/3 sin 5).
+        let largest = 0.89;
+        let start = (1.0 - largest) / 2.0;
+        assert!(straightened(5.0, cropped(start, start, largest, largest)).is_valid(4000, 3000));
+        assert!(!straightened(5.0, cropped(0.0, start, largest, largest)).is_valid(4000, 3000));
+        // What fits a wide photo does not fit it turned.
+        let wide = PhotoEdit { straighten: 30.0, ..cropped(0.35, 0.29, 0.3, 0.42) };
+        assert!(wide.is_valid(4000, 1000));
+        assert!(!PhotoEdit { quarter_turns: 1, ..wide }.is_valid(4000, 1000));
+    }
+
+    #[test]
+    fn crops_round_to_whole_pixels_inside_the_picture() {
+        let area = |left, top, width, height| PixelArea { left, top, width, height };
+        assert_eq!(PhotoEdit::NONE.crop_of(5, 3), area(0, 0, 5, 3));
+        assert_eq!(cropped(0.5, 0.5, 0.5, 0.5).crop_of(5, 3), area(2, 1, 3, 2), "halves round up and stay inside");
+        assert_eq!(cropped(0.1, 0.1, 0.001, 0.001).crop_of(5, 3), area(1, 0, 1, 1));
+        assert_eq!(cropped(0.99, 0.99, 0.01, 0.01).crop_of(5, 3), area(4, 2, 1, 1));
+        assert_eq!(cropped(0.3, 0.3, 0.7, 0.7).crop_of(1, 1), area(0, 0, 1, 1));
+    }
+
+    #[test]
+    fn four_quarters_lead_back_to_the_same_edit() {
+        let mut edit = PhotoEdit { mirrored: true, straighten: 3.0, ..cropped(0.125, 0.25, 0.5, 0.25) };
+        let start = edit;
+        edit = edit.turned_by(1);
+        assert_eq!(edit.quarter_turns, 1);
+        assert_eq!(edit.crop, CropArea { left: 0.5, top: 0.125, width: 0.25, height: 0.5 });
+        assert_eq!(edit.turned_by(3), start);
+        assert_eq!(start.turned_by(4), start);
+        assert_eq!(PhotoEdit::NONE.turned_by(1).turned_by(3), PhotoEdit::NONE);
+    }
+
+    #[test]
+    fn a_part_of_the_photo_is_found_in_the_edited_one() {
+        let part = CropArea { left: 0.1, top: 0.2, width: 0.2, height: 0.4 };
+        assert_near(PhotoEdit::NONE.place_of(part, 400, 300), part);
+        let mirrored = PhotoEdit { mirrored: true, ..PhotoEdit::NONE };
+        assert_near(mirrored.place_of(part, 400, 300), CropArea { left: 0.7, ..part });
+        let turned = PhotoEdit::NONE.turned_by(1);
+        assert_near(turned.place_of(part, 400, 300), CropArea { left: 0.4, top: 0.1, width: 0.4, height: 0.2 });
+        let both = PhotoEdit { mirrored: true, ..turned };
+        assert_near(both.place_of(part, 400, 300), CropArea { left: 0.4, top: 0.7, width: 0.4, height: 0.2 });
+        assert_near(
+            cropped(0.0, 0.2, 0.5, 0.8).place_of(part, 400, 300),
+            CropArea { left: 0.2, top: 0.0, width: 0.4, height: 0.5 },
+        );
+        let outside = cropped(0.5, 0.5, 0.5, 0.5).place_of(CropArea { height: 0.1, ..part }, 400, 300);
+        assert!(outside.left + outside.width < 0.0 && outside.top + outside.height < 0.0, "{outside:?}");
+    }
+
+    #[test]
+    fn straightening_moves_a_part_around_the_centre() {
+        let edit = PhotoEdit { straighten: 45.0, ..PhotoEdit::NONE };
+        let above = CropArea { left: 0.45, top: 0.2, width: 0.1, height: 0.1 };
+        let placed = edit.place_of(above, 1000, 1000);
+        // 250 pixels above the centre goes to the upper right, 45 degrees clockwise.
+        let shift = 0.25 * std::f64::consts::FRAC_1_SQRT_2;
+        assert_near(placed, CropArea { left: 0.45 + shift, top: 0.45 - shift, width: 0.1, height: 0.1 });
+        let (x, y) = edit.source_of(500.0 + 1000.0 * shift, 500.0 - 1000.0 * shift, (1000.0, 1000.0));
+        assert!((x - 500.0).abs() < 1e-9 && (y - 250.0).abs() < 1e-9, "the two are the inverse of each other");
+    }
+}

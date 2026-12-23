@@ -10,6 +10,10 @@ use time::{Date, OffsetDateTime, PrimitiveDateTime};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+mod edit;
+
+pub use edit::{AssetEdit, CropArea, EditRendering, EditState, MAX_STRAIGHTEN, MIN_CROP, PhotoEdit, PixelArea};
+
 /// The body of every error response. Clients map `error` to translated text; `message` is for logs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
