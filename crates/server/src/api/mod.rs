@@ -205,6 +205,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::show))
         .routes(routes!(assets::edits))
         .routes(routes!(assets::original))
+        .routes(routes!(assets::resource_preview))
         .routes(routes!(downloads::create))
         .routes(routes!(downloads::fetch))
         .merge(exports::routes())

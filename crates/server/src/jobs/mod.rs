@@ -28,6 +28,7 @@ mod edit;
 mod expire_upload;
 pub mod faces;
 mod places;
+mod preview;
 mod prune;
 pub mod search;
 mod transcode;
@@ -64,8 +65,16 @@ const SPACE_RECHECK: Duration = Duration::from_secs(60);
 /// How long a job waits that found too little space for itself.
 const POSTPONED: i64 = 10 * 60;
 /// Jobs that write derived files or what is made from them, which can wait for space.
-const DERIVED_KINDS: [&str; 7] =
-    ["derive", "draw_edit", "transcode", "download_models", "embed", "download_face_models", "find_faces"];
+const DERIVED_KINDS: [&str; 8] = [
+    "derive",
+    "preview_resource",
+    "draw_edit",
+    "transcode",
+    "download_models",
+    "embed",
+    "download_face_models",
+    "find_faces",
+];
 /// Jobs that bring in originals, which wait once uploads are refused.
 const ORIGINAL_KINDS: [&str; 1] = ["immich_import"];
 /// How often the maintenance jobs are queued.
@@ -76,6 +85,8 @@ const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 pub enum Job {
     /// Render an asset's thumbnail and preview and compute its thumbhash and perceptual hash.
     Derive(Derive),
+    /// Render the preview of a photo among an asset's resources that the asset does not show.
+    PreviewResource(PreviewResource),
     /// Draw the edit of a photo, or remove what was drawn once it has none.
     DrawEdit(DrawEdit),
     /// Import what is new or changed in the Immich account of a source.
@@ -122,6 +133,13 @@ pub enum Job {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Derive {
     pub asset: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PreviewResource {
+    pub asset: Uuid,
+    pub resource: Uuid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,6 +194,7 @@ impl Job {
     pub(crate) fn kind(&self) -> &'static str {
         match self {
             Self::Derive(_) => "derive",
+            Self::PreviewResource(_) => "preview_resource",
             Self::DrawEdit(_) => "draw_edit",
             Self::ImmichImport(_) => "immich_import",
             Self::Import(_) => "import",
@@ -202,6 +221,7 @@ impl Job {
     fn payload(&self) -> serde_json::Result<String> {
         match self {
             Self::Derive(payload) => serde_json::to_string(payload),
+            Self::PreviewResource(payload) => serde_json::to_string(payload),
             Self::DrawEdit(payload) => serde_json::to_string(payload),
             Self::ImmichImport(payload) => serde_json::to_string(payload),
             Self::Import(payload) => serde_json::to_string(payload),
@@ -229,6 +249,7 @@ impl Job {
         let unit = |job| serde_json::from_str::<Empty>(payload).map(|Empty {}| job).map_err(JobError::from);
         match kind {
             "derive" => Ok(Self::Derive(serde_json::from_str(payload)?)),
+            "preview_resource" => Ok(Self::PreviewResource(serde_json::from_str(payload)?)),
             "draw_edit" => Ok(Self::DrawEdit(serde_json::from_str(payload)?)),
             "immich_import" => Ok(Self::ImmichImport(serde_json::from_str(payload)?)),
             "import" => Ok(Self::Import(serde_json::from_str(payload)?)),
@@ -341,6 +362,7 @@ pub(crate) async fn run_now(state: &AppState, job: Job) -> Result<(), JobError> 
 async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
     match job {
         Job::Derive(Derive { asset }) => derive::run(&state, asset).await,
+        Job::PreviewResource(PreviewResource { asset, resource }) => preview::run(&state, asset, resource).await,
         Job::DrawEdit(DrawEdit { asset }) => edit::run(&state, asset).await,
         Job::ImmichImport(ImmichImport { source }) => crate::immich::import::run(&state, source).await,
         Job::Import(Import { import }) => crate::imports::work(&state, import).await,
@@ -557,7 +579,7 @@ mod tests {
     use tokio::sync::{Semaphore, mpsc, oneshot};
     use uuid::Uuid;
 
-    use super::{Derive, DrawEdit, Import, Job, JobError, Priority, Runner, enqueue, handle};
+    use super::{Derive, DrawEdit, Import, Job, JobError, PreviewResource, Priority, Runner, enqueue, handle};
     use crate::error::Error;
     use crate::state::AppState;
     use crate::testing::TestApp;
@@ -622,7 +644,9 @@ mod tests {
 
     fn asset_of(job: &Job) -> Uuid {
         match job {
-            Job::Derive(Derive { asset }) | Job::DrawEdit(DrawEdit { asset }) => *asset,
+            Job::Derive(Derive { asset })
+            | Job::PreviewResource(PreviewResource { asset, .. })
+            | Job::DrawEdit(DrawEdit { asset }) => *asset,
             Job::ImmichImport(_)
             | Job::Import(_)
             | Job::ExpireUpload(_)
@@ -1068,7 +1092,8 @@ mod tests {
 
     #[test]
     fn payloads_round_trip_and_unknown_fields_are_refused() {
-        for job in [derive(Uuid::now_v7()), Job::Snapshot, Job::Scrub] {
+        let preview = Job::PreviewResource(PreviewResource { asset: Uuid::now_v7(), resource: Uuid::now_v7() });
+        for job in [derive(Uuid::now_v7()), preview, Job::Snapshot, Job::Scrub] {
             let payload = job.payload().expect("JSON");
             assert_eq!(Job::parse(job.kind(), &payload).expect("parsed"), job);
         }

@@ -3987,6 +3987,82 @@
         ]
       }
     },
+    "/api/assets/{id}/resources/{resourceId}/preview": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "asset_resource_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "resourceId",
+            "in": "path",
+            "description": "A photo among its resources, such as the untouched one of a photo edited on a phone",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A JPEG of the file that fits 2048 x 2048 pixels, for clients that cannot show it. Revalidate with `If-None-Match`",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`; `resource_not_found`, also when it is no photo; `not_ready` while it is being made, ask again later; `rendition_unavailable` when it cannot be made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/assets/{id}/thumbnail": {
       "get": {
         "tags": [

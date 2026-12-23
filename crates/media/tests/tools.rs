@@ -219,6 +219,11 @@ async fn heic_and_avif_render() {
         let out = Out::new();
         media.render_image(&path, &metadata, out.renditions()).await.expect("renders");
         assert_eq!(size(&media, &out.preview).await, (Some(640), Some(480)), "{name}");
+
+        let alone = Out::new();
+        media.render_preview(&path, &metadata, &alone.preview).await.expect("renders");
+        assert_eq!(std::fs::read(&alone.preview).expect("preview"), std::fs::read(&out.preview).expect("preview"));
+        assert!(!alone.thumbnail.exists() && alone.leftovers().is_empty(), "{:?}", alone.leftovers());
     }
 }
 
@@ -322,6 +327,8 @@ async fn a_truncated_jpeg_fails_to_render_with_a_typed_error() {
     let metadata = media.read(&path).await.expect("the header is still readable");
     let out = Out::new();
     let result = media.render_image(&path, &metadata, out.renditions()).await;
+    assert!(matches!(result, Err(Error::Failed { tool: Tool::Vips, .. })), "{result:?}");
+    let result = media.render_preview(&path, &metadata, &out.preview).await;
     assert!(matches!(result, Err(Error::Failed { tool: Tool::Vips, .. })), "{result:?}");
     assert!(!out.preview.exists() && !out.thumbnail.exists());
     assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());

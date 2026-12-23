@@ -889,7 +889,8 @@ Choices made when building stage 1, with the reason for each.
 - **Derived files:** thumbnails fit 512 px, previews 2048 px, both JPEG, which every client decodes
   fastest. Transcodes are H.264 and AAC in MP4, at most 1080p, named by the hash of the video
   they come from, so an edit gets its own. The pictures of an edit made in Elea carry an id that is new with every
-  drawing, and the old ones go once it is done. They live at
+  drawing, and the old ones go once it is done. The untouched photo beside the edit of a phone gets a preview when
+  a client first asks for it. They live at
   `assets/<last two hex digits of the asset id>/<asset id>/`. A missing one is queued again when a
   client asks for it.
 - **Video playback:** a client names the codecs it decodes in the URL, since `<video src>` sends

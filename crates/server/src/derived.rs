@@ -19,6 +19,7 @@ const PREVIEW: &str = "preview.jpg";
 const FULL: &str = "full.jpg";
 const TRANSCODE_PREFIX: &str = "transcode-";
 const EDITED_PREFIX: &str = "edited-";
+const RESOURCE_PREFIX: &str = "resource-";
 /// Probes are small; this many cover the videos a household watches at once.
 const MAX_PROBES: usize = 1024;
 
@@ -92,6 +93,12 @@ impl Derived {
             None => FULL,
         };
         self.asset_dir(asset).join(format!("{EDITED_PREFIX}{rendering}-{name}"))
+    }
+
+    /// The preview of one resource of the asset, for one the asset does not show.
+    #[must_use]
+    pub fn resource_preview_path(&self, asset: Uuid, resource: Uuid) -> PathBuf {
+        self.asset_dir(asset).join(format!("{RESOURCE_PREFIX}{resource}-{PREVIEW}"))
     }
 
     /// Whether the pictures of the rendering are all there.

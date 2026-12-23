@@ -21,7 +21,7 @@ use crate::db::jobs::Status;
 use crate::derived::{Derived, Rendition};
 use crate::error::Error;
 use crate::extract::{Json, Path, Query};
-use crate::jobs::{self, Derive, DrawEdit, Job, Priority};
+use crate::jobs::{self, Derive, DrawEdit, Job, PreviewResource, Priority};
 use crate::state::AppState;
 
 #[utoipa::path(
@@ -327,6 +327,45 @@ pub(super) async fn original(
     Ok(response)
 }
 
+#[utoipa::path(
+    get,
+    operation_id = "asset_resource_preview",
+    path = "/api/assets/{id}/resources/{resourceId}/preview",
+    tag = "assets",
+    security(("session" = []), ("device" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The asset"),
+        ("resourceId" = Uuid, Path, description = "A photo among its resources, such as the untouched one of a photo edited on a phone"),
+    ),
+    responses(
+        (status = OK, description = "A JPEG of the file that fits 2048 x 2048 pixels, for clients that cannot show it. Revalidate with `If-None-Match`", content_type = "image/jpeg"),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`; `resource_not_found`, also when it is no photo; `not_ready` while it is being made, ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
+    )
+)]
+pub(super) async fn resource_preview(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path((asset, resource)): Path<(Uuid, Uuid)>,
+    request: Request,
+) -> Result<Response, Error> {
+    state
+        .store()
+        .read(move |conn| {
+            if !db::assets::is_visible(conn, auth.user, asset)? {
+                return Err(Error::not_found("asset_not_found"));
+            }
+            db::resources::picture(conn, asset, resource)?.ok_or_else(|| Error::not_found("resource_not_found"))
+        })
+        .await?;
+    let path = state.derived().resource_preview_path(asset, resource);
+    match serve_derived(&path, request).await {
+        Some(response) => Ok(response),
+        None => Err(render(&state, Job::PreviewResource(PreviewResource { asset, resource })).await?),
+    }
+}
+
 /// What a file id of an asset names.
 enum Full {
     Original(db::resources::Original),
@@ -442,8 +481,8 @@ pub(crate) mod tests {
     use super::{Picture, rendition};
     use crate::api::libraries::tests::{create_shared, libraries, shared_with};
     use crate::derived::Rendition;
-    use crate::jobs::{self, Derive, Job, Priority};
-    use crate::testing::{Session, TestApp, TestResponse, request};
+    use crate::jobs::{self, Derive, Job, PreviewResource, Priority, run_now};
+    use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
     /// A visible image asset in `session`'s personal library, without any derived files.
     pub(crate) async fn asset(app: &TestApp, session: &Session) -> Uuid {
@@ -1006,5 +1045,103 @@ pub(crate) mod tests {
         std::fs::remove_file(app.state().storage().original_path("a".repeat(64).parse().expect("hash")))
             .expect("removed");
         assert_eq!(error(app.send(get(&uri, &anna)).await), (StatusCode::INTERNAL_SERVER_ERROR, "internal".to_owned()));
+    }
+
+    /// Adds a resource of the given kind, whose original is `file` and which could be read, to the asset.
+    async fn add_resource(app: &TestApp, asset: Uuid, file: &std::path::Path, kind: &str) -> Uuid {
+        let staged =
+            app.state().storage().stage(&std::fs::read(file).expect("file")[..], u64::MAX).await.expect("stage");
+        let sha256 = app.state().storage().place(staged).await.expect("place").sha256.to_string();
+        let metadata = app.state().media().read(file).await.expect("metadata").raw;
+        let resource = Uuid::now_v7();
+        app.sql("INSERT INTO blobs (sha256, size, created_at) VALUES (?1, 1, 0)", [sha256.clone()]).await;
+        app.sql(
+            "INSERT INTO resources (id, asset_id, blob_sha256, role, metadata, metadata_version, kind, created_at) \
+             VALUES (?1, ?2, ?3, 'photo', ?4, 1, ?5, 0)",
+            [
+                resource.to_string(),
+                asset.to_string(),
+                sha256,
+                serde_json::Value::Object(metadata).to_string(),
+                kind.to_owned(),
+            ],
+        )
+        .await;
+        resource
+    }
+
+    #[tokio::test]
+    async fn the_preview_of_a_resource_is_made_when_it_is_asked_for() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let id = asset(&app, &anna).await;
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let resource = add_resource(&app, id, &fixtures::picture(dir.path(), "a.png", 0), "image").await;
+        let uri = format!("/api/assets/{id}/resources/{resource}/preview");
+
+        for _ in 0..2 {
+            let response = app.send(get(&uri, &anna)).await;
+            assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "not_ready".to_owned()));
+        }
+        assert_eq!(
+            app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'preview_resource' AND priority = 0", []).await,
+            1
+        );
+        run_now(app.state(), Job::PreviewResource(PreviewResource { asset: id, resource })).await.expect("made");
+
+        let response = app.send(get(&uri, &anna)).await;
+        assert_eq!((response.status, &response.body[..2]), (StatusCode::OK, &[0xff, 0xd8][..]), "a JPEG");
+        assert_eq!(response.headers[header::CONTENT_TYPE], "image/jpeg");
+        assert_eq!(response.headers[header::CACHE_CONTROL], "private, no-cache");
+        let known = request(Method::GET, &uri)
+            .session(&anna)
+            .header(header::IF_NONE_MATCH, response.headers[header::ETAG].to_str().expect("ASCII"))
+            .empty();
+        assert_eq!(app.send(known).await.status, StatusCode::NOT_MODIFIED);
+        assert!(!app.state().derived().path(id, Rendition::Preview).exists(), "the preview of the asset is another");
+    }
+
+    #[tokio::test]
+    async fn the_preview_of_a_resource_that_failed_for_good_is_unavailable() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let id = asset(&app, &anna).await;
+        let resource = app.query_text("SELECT id FROM resources").await;
+        app.sql(
+            "INSERT INTO jobs (id, kind, payload, priority, state, attempts, run_after, created_at, updated_at) \
+             VALUES ('j', 'preview_resource', ?1, 0, 'failed', 5, 0, 0, 0)",
+            [format!(r#"{{"asset":"{id}","resource":"{resource}"}}"#)],
+        )
+        .await;
+
+        let response = app.send(get(&format!("/api/assets/{id}/resources/{resource}/preview"), &anna)).await;
+
+        assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "rendition_unavailable".to_owned()));
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs", []).await, 1);
+    }
+
+    #[tokio::test]
+    async fn the_preview_of_a_resource_has_the_rights_of_its_original() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let id = asset(&app, &anna).await;
+        let other = asset(&app, &anna).await;
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let photo = add_resource(&app, id, &fixtures::picture(dir.path(), "a.jpg", 0), "image").await;
+        let video = add_resource(&app, id, &fixtures::video(dir.path(), "a.mp4"), "video").await;
+        let of = |asset: Uuid, resource: Uuid| format!("/api/assets/{asset}/resources/{resource}/preview");
+
+        for (uri, session, error) in [
+            (of(id, photo), &ben, "asset_not_found"),
+            (of(Uuid::now_v7(), photo), &anna, "asset_not_found"),
+            (of(other, photo), &anna, "resource_not_found"),
+            (of(id, video), &anna, "resource_not_found"),
+        ] {
+            let response = app.send(get(&uri, session)).await;
+            assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, error.to_owned()), "{uri}");
+        }
+        assert_eq!(app.send(request(Method::GET, &of(id, photo)).empty()).await.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs", []).await, 0, "nothing is made for them");
     }
 }

@@ -73,6 +73,17 @@ impl Media {
         self.render_from(&input, out).await
     }
 
+    /// Renders an image's preview alone, as [`render_image`](Self::render_image) does.
+    pub async fn render_preview(&self, source: &Path, metadata: &Metadata, preview: &Path) -> Result<(), Error> {
+        let source = regular_file(source).await?;
+        let work = work_dir_beside(preview)?;
+        let input =
+            if metadata.parsed.camera_raw { self.raw_input(&source, metadata, work.path()).await? } else { source };
+        let output = temp_beside(preview, ".jpg")?;
+        self.thumbnail(&input, &output, &PREVIEW).await?;
+        persist(output, preview).await
+    }
+
     /// Renders a video's poster frame as thumbnail and preview, and hashes it.
     pub async fn render_video(&self, source: &Path, probe: &Probe, out: Renditions<'_>) -> Result<Rendered, Error> {
         let source = regular_file(source).await?;

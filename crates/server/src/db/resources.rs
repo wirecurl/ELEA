@@ -322,6 +322,25 @@ pub fn original(conn: &Connection, asset: Uuid, resource: Uuid) -> rusqlite::Res
     .optional()
 }
 
+/// What rendering a photo among the resources of an asset needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub sha256: Sha256,
+    /// exiftool's JSON object.
+    pub metadata: String,
+}
+
+/// `resource` when it belongs to `asset` and is a photo that could be read.
+pub fn picture(conn: &Connection, asset: Uuid, resource: Uuid) -> rusqlite::Result<Option<Picture>> {
+    conn.query_row(
+        "SELECT blob_sha256, metadata FROM resources \
+         WHERE id = ?1 AND asset_id = ?2 AND kind = 'image' AND metadata IS NOT NULL",
+        (resource.to_string(), asset.to_string()),
+        |row| Ok(Picture { sha256: super::assets::sha256(row, 0)?, metadata: row.get(1)? }),
+    )
+    .optional()
+}
+
 pub fn role_name(role: ResourceRole) -> &'static str {
     match role {
         ResourceRole::Photo => "photo",
