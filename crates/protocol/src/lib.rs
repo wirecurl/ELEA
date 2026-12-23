@@ -1661,8 +1661,18 @@ pub enum UploadFound {
 pub struct UploadCheckResult {
     pub local_id: String,
     pub role: ResourceRole,
-    /// Set when the client may skip the upload; `null` when it must upload the file.
+    /// Set when the server holds the file, so the client skips it.
     pub found: Option<UploadFound>,
+    /// The user deleted a file with these bytes for good, and the server no longer has it. An automatic backup leaves
+    /// it out, without taking it for backed up. Uploading it all the same works and forgets the deletion.
+    pub deleted: bool,
+}
+
+/// The files the user deleted for good, which their devices do not back up again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedFiles {
+    pub count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

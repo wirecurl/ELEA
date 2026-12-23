@@ -103,6 +103,7 @@ pub fn delete_permanently(conn: &Connection, user: Uuid, assets: &[Uuid], now: i
         });
     }
     for &asset in assets {
+        super::deleted_files::record(conn, user, asset, now)?;
         purge(conn, asset, now)?;
     }
     Ok(())
@@ -155,11 +156,14 @@ fn trash_days(conn: &Connection) -> rusqlite::Result<i64> {
 pub fn purge_expired(conn: &Connection, now: i64, limit: u32) -> rusqlite::Result<usize> {
     let days = trash_days(conn)?;
     let mut statement = conn.prepare(
-        "SELECT id FROM assets WHERE trashed_at IS NOT NULL AND trashed_at <= ?1 ORDER BY trashed_at LIMIT ?2",
+        "SELECT id, trashed_by FROM assets WHERE trashed_at IS NOT NULL AND trashed_at <= ?1 \
+         ORDER BY trashed_at LIMIT ?2",
     )?;
-    let expired: Vec<Uuid> =
-        statement.query_map((now - days * DAY, limit), |row| uuid(row, 0))?.collect::<Result<_, _>>()?;
-    for &asset in &expired {
+    let expired: Vec<(Uuid, Uuid)> = statement
+        .query_map((now - days * DAY, limit), |row| Ok((uuid(row, 0)?, uuid(row, 1)?)))?
+        .collect::<Result<_, _>>()?;
+    for &(asset, trashed_by) in &expired {
+        super::deleted_files::record(conn, trashed_by, asset, now)?;
         purge(conn, asset, now)?;
     }
     Ok(expired.len())

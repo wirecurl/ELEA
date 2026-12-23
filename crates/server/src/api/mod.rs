@@ -26,6 +26,7 @@ mod assets;
 mod clip;
 mod commands;
 mod contribution_rules;
+mod deleted_files;
 mod devices;
 mod downloads;
 mod duplicates;
@@ -136,6 +137,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(passkeys::sign_in))
         .routes(routes!(users::list))
         .routes(routes!(contribution_rules::show, contribution_rules::replace))
+        .routes(routes!(deleted_files::show, deleted_files::forget))
         .routes(routes!(notices::list))
         .routes(routes!(notices::mark_seen))
         .routes(routes!(notices::show_settings, notices::replace_settings))

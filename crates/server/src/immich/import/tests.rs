@@ -11,7 +11,8 @@ use wiremock::matchers::{body_partial_json, method, path, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use super::{Fields, merge, run};
-use crate::testing::{TestApp, fixtures, request};
+use crate::api::command;
+use crate::testing::{PASSWORD, Session, TestApp, fixtures, request};
 
 const OWNER: &str = "11111111-1111-4111-8111-111111111111";
 const KEY: &str = "immich-api-key-of-anna";
@@ -875,4 +876,25 @@ async fn a_run_stops_at_the_first_asset_without_space_and_the_next_one_goes_on()
     free.store(1 << 40, Ordering::SeqCst);
     setup.run().await;
     assert_eq!(setup.counts().await, (3, 0, 0, None));
+}
+
+#[tokio::test]
+async fn a_photo_the_user_deleted_for_good_does_not_come_back_from_immich() {
+    let setup = setup().await;
+    let photo = fixtures::picture(setup.dir.path(), "deleted.jpg", 1);
+    let cookie = setup.app.sign_in("anna", PASSWORD).await.session_cookie().expect("a cookie");
+    let anna = Session { id: setup.anna.clone(), cookie };
+    let asset = setup.app.upload(&anna, "photo", &photo).await;
+    for kind in ["trash", "deletePermanently"] {
+        let response = command(&setup.app, &anna, &json!({ "type": kind, "assetIds": [asset] })).await;
+        assert_eq!(response.status, StatusCode::OK);
+    }
+    serve(&setup.immich, OWNER, &[remote(1, &photo)], 1000).await;
+
+    setup.run().await;
+    assert_eq!(setup.counts().await, (0, 1, 0, None));
+    setup.run().await;
+
+    assert_eq!(setup.counts().await, (0, 1, 0, None), "and is not fetched again");
+    assert_eq!(setup.app.query_i64("SELECT count(*) FROM assets", []).await, 0);
 }

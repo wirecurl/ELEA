@@ -31,7 +31,7 @@ use crate::error::Error;
 use crate::ingest::{ClientFacts, ImmichKey, Uploader, ingest};
 use crate::jobs::{JobError, Priority};
 use crate::state::AppState;
-use crate::storage::{StageError, StagedFile};
+use crate::storage::{Sha256, StageError, StagedFile};
 use crate::validate;
 
 /// The largest original the import takes.
@@ -217,9 +217,8 @@ impl Run<'_> {
                 None => return Err(AssetError::NotMedia),
             };
             let created_at = OffsetDateTime::from_unix_timestamp(asset.file_created_at.as_second()).ok();
-            self.ingest(client, &asset.id, &asset.id, role, asset.file_name.clone(), created_at).await?;
+            fetched = self.ingest(client, &asset.id, &asset.id, role, asset.file_name.clone(), created_at).await?;
             imported.checksum = Some(asset.checksum.clone());
-            fetched = true;
         }
         if let Some(video) = &asset.live_video_id
             && imported.live_video_id.as_ref() != Some(video)
@@ -227,15 +226,15 @@ impl Run<'_> {
             // Without the photo's asset, which the user may have deleted, the video would make an invisible one.
             if self.has_asset(&asset.id).await? {
                 let file_name = client.asset(video).await?.file_name;
-                self.ingest(client, video, &asset.id, ResourceRole::PairedVideo, file_name, None).await?;
-                fetched = true;
+                fetched |= self.ingest(client, video, &asset.id, ResourceRole::PairedVideo, file_name, None).await?;
             }
             imported.live_video_id = Some(video.clone());
         }
         Ok(fetched)
     }
 
-    /// Downloads the original of Immich asset `id` and ingests it under the key of Immich asset `key`.
+    /// Downloads the original of Immich asset `id` and ingests it under the key of Immich asset `key`. Returns false
+    /// for one the user deleted for good, which an import does not bring back.
     async fn ingest(
         &self,
         client: &Client,
@@ -244,8 +243,11 @@ impl Run<'_> {
         role: ResourceRole,
         file_name: String,
         created_at: Option<OffsetDateTime>,
-    ) -> Result<(), AssetError> {
+    ) -> Result<bool, AssetError> {
         let staged = self.download(client, id).await?;
+        if self.deleted(staged.sha256()).await? {
+            return Ok(false);
+        }
         let facts = ClientFacts {
             role,
             original_filename: Some(file_name),
@@ -258,7 +260,21 @@ impl Run<'_> {
         };
         let uploader = Uploader { user: self.source.user, device: None };
         ingest(self.state, staged, uploader, facts, Priority::Backlog).await.map_err(AssetError::Ingest)?;
-        Ok(())
+        Ok(true)
+    }
+
+    async fn deleted(&self, sha256: Sha256) -> Result<bool, AssetError> {
+        let user = self.source.user;
+        self.state
+            .store()
+            .read(move |conn| {
+                Ok::<_, Error>(
+                    db::deleted_files::contains(conn, user, sha256)?
+                        && db::resources::asset_with_blob(conn, user, sha256)?.is_none(),
+                )
+            })
+            .await
+            .map_err(AssetError::Ingest)
     }
 
     /// Streams the original into staging. A download that breaks off is an error, never a shorter file.

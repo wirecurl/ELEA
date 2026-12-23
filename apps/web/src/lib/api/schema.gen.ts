@@ -1028,6 +1028,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/deleted-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_deleted_files"];
+        put?: never;
+        post?: never;
+        delete: operations["forget_deleted_files"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/notice-settings": {
         parameters: {
             query?: never;
@@ -2159,6 +2175,11 @@ export interface components {
              * @description The command that corrected them.
              */
             commandId: string;
+        };
+        /** @description The files the user deleted for good, which their devices do not back up again. */
+        DeletedFiles: {
+            /** Format: int32 */
+            count: number;
         };
         /** @description A signed-in app install. */
         Device: {
@@ -3714,6 +3735,11 @@ export interface components {
         };
         /** @description The answer for one file, in the order asked. */
         UploadCheckResult: {
+            /**
+             * @description The user deleted a file with these bytes for good, and the server no longer has it. An automatic backup leaves
+             *     it out, without taking it for backed up. Uploading it all the same works and forgets the deletion.
+             */
+            deleted: boolean;
             found?: components["schemas"]["UploadFound"] | null;
             localId: string;
             role: components["schemas"]["ResourceRole"];
@@ -3837,6 +3863,7 @@ export type ContributionRule = components['schemas']['ContributionRule'];
 export type ContributionRules = components['schemas']['ContributionRules'];
 export type Coordinates = components['schemas']['Coordinates'];
 export type CorrectionUndo = components['schemas']['CorrectionUndo'];
+export type DeletedFiles = components['schemas']['DeletedFiles'];
 export type Device = components['schemas']['Device'];
 export type DeviceCodeExchange = components['schemas']['DeviceCodeExchange'];
 export type DeviceCreate = components['schemas']['DeviceCreate'];
@@ -8225,6 +8252,71 @@ export interface operations {
             };
             /** @description `shared_library_not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_deleted_files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many files the user deleted for good, which their devices do not back up again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedFiles"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    forget_deleted_files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten; devices that still have these files back them up again */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

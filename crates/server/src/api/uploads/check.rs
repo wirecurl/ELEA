@@ -76,7 +76,11 @@ pub(in crate::api) async fn check(
                     } else {
                         None
                     };
-                    Ok(UploadCheckResult { local_id: item.local_id, role: item.role, found })
+                    let deleted = match sha256 {
+                        Some(sha256) if found.is_none() => db::deleted_files::contains(conn, user, sha256)?,
+                        _ => false,
+                    };
+                    Ok(UploadCheckResult { local_id: item.local_id, role: item.role, found, deleted })
                 })
                 .collect::<Result<Vec<_>, Error>>()
         })

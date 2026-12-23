@@ -5490,6 +5490,83 @@
         ]
       }
     },
+    "/api/me/deleted-files": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "show_deleted_files",
+        "responses": {
+          "200": {
+            "description": "How many files the user deleted for good, which their devices do not back up again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedFiles"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "forget_deleted_files",
+        "responses": {
+          "204": {
+            "description": "Forgotten; devices that still have these files back them up again"
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/me/notice-settings": {
       "get": {
         "tags": [
@@ -11022,6 +11099,20 @@
         },
         "additionalProperties": false
       },
+      "DeletedFiles": {
+        "type": "object",
+        "description": "The files the user deleted for good, which their devices do not back up again.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "Device": {
         "type": "object",
         "description": "A signed-in app install.",
@@ -15103,14 +15194,19 @@
         "description": "The answer for one file, in the order asked.",
         "required": [
           "localId",
-          "role"
+          "role",
+          "deleted"
         ],
         "properties": {
+          "deleted": {
+            "type": "boolean",
+            "description": "The user deleted a file with these bytes for good, and the server no longer has it. An automatic backup leaves\nit out, without taking it for backed up. Uploading it all the same works and forgets the deletion."
+          },
           "found": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/UploadFound",
-                "description": "Set when the client may skip the upload; `null` when it must upload the file."
+                "description": "Set when the server holds the file, so the client skips it."
               },
               {
                 "type": "null"

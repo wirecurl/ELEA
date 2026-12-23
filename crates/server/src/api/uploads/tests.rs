@@ -225,7 +225,10 @@ async fn the_check_finds_a_devices_keys_by_role_and_visible_bytes() {
     let other_user = check(&app, As::App(&bens_phone), items).await;
 
     assert_eq!(found(&phone), [json!("key"), Value::Null, json!("sha256"), Value::Null]);
-    assert_eq!(phone.json()["items"][1], json!({ "localId": "L1", "role": "pairedVideo", "found": null }));
+    assert_eq!(
+        phone.json()["items"][1],
+        json!({ "localId": "L1", "role": "pairedVideo", "found": null, "deleted": false })
+    );
     assert_eq!(
         found(&tablet),
         [Value::Null, Value::Null, json!("sha256"), Value::Null],

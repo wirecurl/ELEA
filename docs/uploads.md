@@ -45,6 +45,11 @@ The answer lists each file in the same order with `found`: `key` when an asset t
 file of this role under the device's local id (device tokens only), `sha256` when it has a file
 with these bytes, `null` otherwise. Skip the files that are found.
 
+`deleted` is `true` when nothing is found and the user deleted a file with these bytes for good. An
+automatic backup leaves such a file out, tells the user so and never counts it as backed up: the
+server does not have it. Uploading it, because the user asked for it, works as always and makes the
+server forget the deletion. A client that does not know the field uploads the file, and it is back.
+
 ## Before removing a file
 
 The check above is no proof that a file is safe: it also finds what is in the trash. A client that

@@ -652,6 +652,14 @@ Choices made when building stage 1, with the reason for each.
   removal again, so files finished after a purge do not stay. An original goes a day after its
   last asset, so a file backup taken within a day of a database snapshot holds every original the
   snapshot refers to.
+- **Files deleted for good** are remembered by hash, so that a second phone or a new sign-in does not bring them back:
+  the upload check answers `deleted`, and the Immich import skips them. The record is kept per user, not per library,
+  and belongs to who decided: who deleted the asset for good, or who put it in the trash until its time was up. In the
+  shared library one member's deletion therefore never keeps another's phone from backing up its own copy. A file that
+  any library the user sees still holds is found as before. Uploading a file by hand forgets it, and the account page
+  forgets all of them at once. A hash says that somebody had a file, so nobody else is told, admins included. It stays
+  as long as the account does, since a phone may keep a copy for years; leaving or dissolving the shared library
+  changes nothing, as the decision was the user's own.
 - **Duplicate finder:** a job after each derive, and hourly for the backlog, checks assets whose
   hash or library changed since their last check, 200 at a time. Two photos match within 4 of 64
   hash bits when both capture times from metadata agree (UTC when both know their offset, else the
