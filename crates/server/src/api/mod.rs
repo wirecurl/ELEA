@@ -49,6 +49,7 @@ mod public;
 mod search;
 mod server;
 mod session;
+mod shown;
 mod sync;
 mod timeline;
 mod trash;

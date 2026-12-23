@@ -1,9 +1,7 @@
 //! Album links as their visitors use them, without an account. Every route takes the link's token, and a link with a
 //! password also wants the cookie that entering it set. Unknown, expired and revoked links answer alike, and every
-//! asset is checked against the album, so no other asset can be reached through a link.
-//!
-//! Of an edited photo a visitor gets the edited picture and nothing else: what was cut away may have been cut away on
-//! purpose.
+//! asset is checked against the album, so no other asset can be reached through a link. What of an asset they get is up
+//! to [`super::shown`].
 
 use std::net::IpAddr;
 use std::time::Instant;
@@ -20,8 +18,7 @@ use uuid::Uuid;
 
 use super::Window;
 use super::album_links::link_not_found;
-use super::assets::{Picture, edited, media_type, render, rendition, serve};
-use super::video::play;
+use super::shown;
 use crate::auth::throttle::Key;
 use crate::auth::token::{Token, TokenHash};
 use crate::config::PublicUrl;
@@ -182,7 +179,7 @@ pub(super) async fn thumbnail(
 ) -> Result<Response, Error> {
     let link = open(&state, &token, &headers, client).await?;
     let visible = move |conn: &Connection| db::album_links::shows(conn, &link, asset);
-    rendition(&state, asset, Rendition::Thumbnail, Picture::EditedOnly, request, visible).await
+    shown::image(&state, asset, Rendition::Thumbnail, request, visible).await
 }
 
 #[utoipa::path(
@@ -208,7 +205,7 @@ pub(super) async fn preview(
 ) -> Result<Response, Error> {
     let link = open(&state, &token, &headers, client).await?;
     let visible = move |conn: &Connection| db::album_links::shows(conn, &link, asset);
-    rendition(&state, asset, Rendition::Preview, Picture::EditedOnly, request, visible).await
+    shown::image(&state, asset, Rendition::Preview, request, visible).await
 }
 
 #[utoipa::path(
@@ -242,16 +239,7 @@ pub(super) async fn video(
     request: Request,
 ) -> Result<Response, Error> {
     let link = open(&state, &token, &headers, client).await?;
-    play(&state, asset, request, move |conn| {
-        if !db::album_links::shows(conn, &link, asset)? {
-            return Err(Error::not_found("asset_not_found"));
-        }
-        if db::edits::settings(conn, asset)?.is_some() {
-            return Err(Error::not_found("video_not_found"));
-        }
-        Ok(())
-    })
-    .await
+    shown::video(&state, asset, request, move |conn| db::album_links::shows(conn, &link, asset)).await
 }
 
 #[utoipa::path(
@@ -283,42 +271,10 @@ pub(super) async fn original(
     if !link.allow_downloads {
         return Err(Error::client(StatusCode::FORBIDDEN, "downloads_not_allowed", "this link allows no downloads"));
     }
-    let derived = state.derived().clone();
-    let (source, edited) = state
-        .store()
-        .read(move |conn| {
-            let shown = if db::album_links::shows(conn, &link, asset)? {
-                db::assets::display_source(conn, asset)?
-            } else {
-                None
-            };
-            let shown = shown.ok_or_else(|| Error::not_found("asset_not_found"))?;
-            Ok::<_, Error>((shown, edited(conn, &derived, asset, None, Picture::EditedOnly)?))
-        })
-        .await?;
-    let (mut response, mime_type, filename) = if let Some((path, job)) = edited {
-        let served = match path {
-            Some(path) => serve(&path, request).await,
-            None => None,
-        };
-        let Some(served) = served else {
-            return Err(render(&state, job).await?);
-        };
-        (served, Some(db::edits::MIME_TYPE.to_owned()), Some(db::edits::filename(None)))
-    } else {
-        let Some(served) = serve(&state.storage().original_path(source.sha256), request).await else {
-            return Err(Error::internal(format!("the original {} is missing", source.sha256)));
-        };
-        (served, source.mime_type, source.filename)
-    };
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, media_type(mime_type.as_deref()));
-    headers.insert(header::CONTENT_DISPOSITION, attachment(asset, filename.as_deref()));
-    // The asset may come to show another file, a RAW or an edit, under the same address.
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
-    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
-    Ok(response)
+    shown::original(&state, asset, request, move |conn| {
+        if db::album_links::shows(conn, &link, asset)? { Ok(()) } else { Err(Error::not_found("asset_not_found")) }
+    })
+    .await
 }
 
 /// The link a token opens, with the password entered when it has one.
@@ -376,23 +332,6 @@ fn grant_cookie(link: &str, grant: &Token, public_url: Option<&PublicUrl>) -> Re
     );
     // The link token was parsed as base64url, so the cookie is always a valid header.
     HeaderValue::try_from(cookie).map_err(Error::internal)
-}
-
-/// A download named after the asset, keeping only the extension of the original file name.
-fn attachment(asset: Uuid, filename: Option<&str>) -> HeaderValue {
-    let extension = filename
-        .and_then(|name| name.rsplit_once('.'))
-        .map(|(_, extension)| extension)
-        .filter(|extension| (1..=8).contains(&extension.len()) && extension.bytes().all(|b| b.is_ascii_alphanumeric()));
-    let name = match extension {
-        Some(extension) => format!("{asset}.{}", extension.to_ascii_lowercase()),
-        None => asset.to_string(),
-    };
-    match HeaderValue::try_from(format!("attachment; filename=\"{name}\"")) {
-        Ok(value) => value,
-        // A UUID and ASCII letters and digits make a valid header.
-        Err(error) => unreachable!("invalid content disposition: {error}"),
-    }
 }
 
 #[cfg(test)]
@@ -781,21 +720,5 @@ mod tests {
         }
         let photo = get(&app, &format!("/api/public/links/{token}/assets/{still}/video?codecs=h264")).await;
         assert_eq!(error(&photo), (StatusCode::NOT_FOUND, "video_not_found".to_owned()));
-    }
-
-    #[test]
-    fn a_download_keeps_only_a_plain_extension() {
-        let id = Uuid::nil();
-
-        for (filename, expected) in [
-            (Some("IMG_0001.HEIC"), format!("{id}.heic")),
-            (Some("holiday.photo.jpeg"), format!("{id}.jpeg")),
-            (Some("no extension"), id.to_string()),
-            (Some("evil.\"x"), id.to_string()),
-            (Some("long.abcdefghi"), id.to_string()),
-            (None, id.to_string()),
-        ] {
-            assert_eq!(super::attachment(id, filename), format!("attachment; filename=\"{expected}\""), "{filename:?}");
-        }
     }
 }
