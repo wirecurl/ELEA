@@ -1024,6 +1024,8 @@
   "app_sign_in_home": "Go to your photos",
   "error_app_sign_in_not_found": "This sign-in is no longer waiting. Start it again in the app.",
   "error_search_disabled": "Smart search is turned off on this server.",
+  "error_licence_not_accepted": "Accept the licence of the models first.",
+  "error_faces_disabled": "Face recognition is turned off on this server.",
   "error_search_not_ready": "Smart search is still being set up. Try again in a few minutes.",
   "error_search_unavailable": "Smart search cannot run right now. Try again later.",
   "error_invalid_search_text": "Enter up to 300 characters to search for.",

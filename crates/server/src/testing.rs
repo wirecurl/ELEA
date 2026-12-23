@@ -25,6 +25,7 @@ use crate::auth::password;
 use crate::config::Config;
 use crate::derived::Derived;
 use crate::error::Error;
+use crate::faces::{self, Faces};
 use crate::ingest::{ClientFacts, Uploader, ingest};
 use crate::jobs::Priority;
 use crate::ml::Worker;
@@ -106,8 +107,10 @@ impl TestApp {
         let derived = Derived::open(&config.derived_dir).expect("open the derived files");
         let media = Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN));
         let ml = Worker::new(elea_ml(), threads);
-        let search = Search::new(model, config.models_url.clone(), derived.models_dir(), ml);
-        let state = adjust(AppState::new("1.2.3", config, store, storage, derived, media, password::cheap(), search));
+        let search = Search::new(model, config.models_url.clone(), derived.models_dir(), ml.clone());
+        let faces = Faces::new(&faces::TINY, config.models_url.clone(), derived.models_dir(), ml);
+        let state =
+            adjust(AppState::new("1.2.3", config, store, storage, derived, media, password::cheap(), search, faces));
         let router = router(state.clone());
         Self { _dir: dir, state, router }
     }
@@ -128,6 +131,17 @@ impl TestApp {
             std::fs::copy(test_model(name), dir.join(name)).expect("model file");
         }
         self.state.search().models().check().expect("check the models");
+    }
+
+    /// Turns faces on with the tiny models of `crates/ml/testdata` in place.
+    pub async fn turn_faces_on(&self) {
+        let dir = self.state.derived().models_dir();
+        std::fs::create_dir_all(&dir).expect("models directory");
+        for name in ["detector.onnx", "recogniser.onnx"] {
+            std::fs::copy(test_model(name), dir.join(name)).expect("model file");
+        }
+        self.state.faces().models().check().expect("check the models");
+        self.sql("UPDATE settings SET faces_enabled = 1", []).await;
     }
 
     /// Sends a request; it comes from 127.0.0.1 unless it carries its own `ConnectInfo`.
@@ -433,6 +447,20 @@ pub mod fixtures {
         let path = dir.join(name);
         let source = format!("color=c={colour}:size=320x240");
         let args = ["-v", "error", "-y", "-f", "lavfi", "-i", &source, "-frames:v", "1", "-update", "1"];
+        tool("ffmpeg", args.iter().map(OsStr::new).chain([path.as_os_str()]));
+        path
+    }
+
+    /// A picture the tiny face models find a face in for each of `colours`, a bright one as ffmpeg knows it, from left
+    /// to right. Faces of one colour are the same person's; red and orange are alike, yellow and lime are others.
+    /// `seed` varies the picture's width.
+    pub fn faces(dir: &Path, name: &str, colours: &[&str], seed: u32) -> PathBuf {
+        let path = dir.join(name);
+        let mut source = format!("color=c=black:size={}x240", 480 + 2 * seed);
+        for (x, colour) in (32..).step_by(128).zip(colours) {
+            source.extend([",drawbox=y=64:w=64:h=64:t=fill:x=", &x.to_string(), ":color=", colour]);
+        }
+        let args = ["-v", "error", "-y", "-f", "lavfi", "-i", &source, "-frames:v", "1", "-update", "1", "-q:v", "1"];
         tool("ffmpeg", args.iter().map(OsStr::new).chain([path.as_os_str()]));
         path
     }

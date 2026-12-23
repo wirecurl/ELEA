@@ -717,6 +717,7 @@ pub fn merge(conn: &Connection, user: Uuid, merge: &DuplicateMerge, now: i64) ->
     for album in albums_to_join(conn, kept, &others)? {
         super::albums::add(conn, album, &[kept], now)?;
     }
+    super::faces::take_over(conn, kept, &others, now)?;
     super::trash::trash(conn, user, &others, now)?;
     resolve(conn, user, merge.group_id, "merged", now)?;
     Ok(())

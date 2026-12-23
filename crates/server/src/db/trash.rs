@@ -47,11 +47,12 @@ pub fn trash(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result
         }
     }
     super::notices::record_trashed(conn, user, &trashed, seq, now)?;
+    super::faces::trash_changed(conn, &trashed, now)?;
     Ok(())
 }
 
 /// `user` takes the assets they see out of the trash; the duplicate finder looks at them again.
-pub fn restore(conn: &Connection, user: Uuid, assets: &[Uuid]) -> Result<(), Error> {
+pub fn restore(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result<(), Error> {
     check_visible(conn, user, assets)?;
     let seq = next_seq(conn)?;
     let mut statement = conn.prepare(
@@ -64,6 +65,7 @@ pub fn restore(conn: &Connection, user: Uuid, assets: &[Uuid]) -> Result<(), Err
         }
     }
     super::notices::restored(conn, &restored, seq)?;
+    super::faces::trash_changed(conn, &restored, now)?;
     super::duplicates::recheck(conn, assets)?;
     Ok(())
 }
@@ -163,7 +165,7 @@ pub fn purge_expired(conn: &Connection, now: i64, limit: u32) -> rusqlite::Resul
     Ok(expired.len())
 }
 
-/// Deletes an asset with its resources, keys, album entries and embedding, leaves its entry in a notice without it,
+/// Deletes an asset with its resources, keys, album entries, embedding and faces, leaves its entry in a notice without it,
 /// records its departure for sync, restacks its burst, and queues its derived files and every original no other
 /// resource refers to for removal.
 pub fn purge(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Result<()> {
@@ -188,6 +190,7 @@ pub fn purge(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM immich_applied WHERE asset_id = ?1", [&id])?;
     super::duplicates::forget(conn, asset)?;
     super::embeddings::forget(conn, asset)?;
+    super::faces::forget(conn, asset, now)?;
     let seq = next_seq(conn)?;
     super::notices::purged(conn, asset, seq)?;
     conn.execute("DELETE FROM resources WHERE asset_id = ?1", [&id])?;

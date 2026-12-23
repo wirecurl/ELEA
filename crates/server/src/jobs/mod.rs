@@ -24,6 +24,7 @@ mod clips;
 mod derive;
 mod duplicates;
 mod expire_upload;
+pub mod faces;
 mod places;
 mod prune;
 pub mod search;
@@ -75,6 +76,12 @@ pub enum Job {
     DownloadModels,
     /// Embed the thumbnails of the assets that have no embedding of the search model.
     Embed,
+    /// Download the files of the face models that are missing or damaged.
+    DownloadFaceModels,
+    /// Look for faces in the photos the face models have not looked at.
+    FindFaces,
+    /// Find out who the new faces are.
+    GroupFaces,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,8 +102,16 @@ pub struct ImmichImport {
 struct Empty {}
 
 /// Maintenance that runs regularly, at backlog priority.
-const MAINTENANCE: [Job; 7] =
-    [Job::Prune, Job::PurgeTrash, Job::RemoveFiles, Job::FindDuplicates, Job::FindPlaces, Job::FindClips, Job::Embed];
+const MAINTENANCE: [Job; 8] = [
+    Job::Prune,
+    Job::PurgeTrash,
+    Job::RemoveFiles,
+    Job::FindDuplicates,
+    Job::FindPlaces,
+    Job::FindClips,
+    Job::Embed,
+    Job::FindFaces,
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -127,6 +142,9 @@ impl Job {
             Self::FindClips => "find_clips",
             Self::DownloadModels => "download_models",
             Self::Embed => "embed",
+            Self::DownloadFaceModels => "download_face_models",
+            Self::FindFaces => "find_faces",
+            Self::GroupFaces => "group_faces",
         }
     }
 
@@ -145,7 +163,10 @@ impl Job {
             | Self::FindPlaces
             | Self::FindClips
             | Self::DownloadModels
-            | Self::Embed => serde_json::to_string(&Empty {}),
+            | Self::Embed
+            | Self::DownloadFaceModels
+            | Self::FindFaces
+            | Self::GroupFaces => serde_json::to_string(&Empty {}),
         }
     }
 
@@ -166,6 +187,9 @@ impl Job {
             "find_clips" => unit(Self::FindClips),
             "download_models" => unit(Self::DownloadModels),
             "embed" => unit(Self::Embed),
+            "download_face_models" => unit(Self::DownloadFaceModels),
+            "find_faces" => unit(Self::FindFaces),
+            "group_faces" => unit(Self::GroupFaces),
             _ => Err(format!("unknown job kind {kind}").into()),
         }
     }
@@ -232,6 +256,7 @@ pub fn waits_behind(status: db::jobs::Status, priority: Priority) -> bool {
 /// start and every hour.
 pub async fn run(state: AppState, shutdown: impl Future<Output = ()>) {
     search::prepare(&state).await;
+    faces::prepare(&state).await;
     let runner = Runner { concurrency: state.media().limits().jobs, grace: GRACE };
     let maintenance = tokio::spawn(schedule_maintenance(state.clone()));
     runner.run(state, handle, shutdown).await;
@@ -260,6 +285,9 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::FindClips => clips::run(&state).await,
         Job::DownloadModels => search::download(&state).await,
         Job::Embed => search::embed(&state).await,
+        Job::DownloadFaceModels => faces::download(&state).await,
+        Job::FindFaces => faces::find(&state).await,
+        Job::GroupFaces => faces::group(&state).await,
     }
 }
 
@@ -488,7 +516,10 @@ mod tests {
             | Job::FindPlaces
             | Job::FindClips
             | Job::DownloadModels
-            | Job::Embed => {
+            | Job::Embed
+            | Job::DownloadFaceModels
+            | Job::FindFaces
+            | Job::GroupFaces => {
                 panic!("only derive jobs are queued here")
             }
         }
@@ -506,6 +537,9 @@ mod tests {
             Job::FindClips,
             Job::DownloadModels,
             Job::Embed,
+            Job::DownloadFaceModels,
+            Job::FindFaces,
+            Job::GroupFaces,
         ] {
             assert_eq!(Job::parse(job.kind(), &job.payload().expect("JSON")).expect("parsed"), job);
         }

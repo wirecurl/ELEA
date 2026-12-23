@@ -147,6 +147,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(admin::settings::show, admin::settings::update))
         .routes(routes!(admin::smart_search::show, admin::smart_search::update))
         .routes(routes!(admin::smart_search::download))
+        .routes(routes!(admin::faces::show, admin::faces::update, admin::faces::delete))
+        .routes(routes!(admin::faces::download))
         .routes(routes!(admin::oidc_providers::list, admin::oidc_providers::create))
         .routes(routes!(admin::oidc_providers::update, admin::oidc_providers::delete))
         .routes(routes!(admin::immich_sources::list, admin::immich_sources::create))

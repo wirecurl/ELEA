@@ -4,6 +4,38 @@
  */
 
 export interface paths {
+    "/api/admin/faces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_face_recognition"];
+        put?: never;
+        post?: never;
+        delete: operations["delete_faces"];
+        options?: never;
+        head?: never;
+        patch: operations["update_face_recognition"];
+        trace?: never;
+    };
+    "/api/admin/faces/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["download_face_models"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/immich-sources": {
         parameters: {
             query?: never;
@@ -2073,6 +2105,49 @@ export interface components {
             /** Format: int32 */
             iso?: number | null;
         };
+        /** @description Finding faces and grouping them into people, as admins see it. */
+        FaceRecognition: {
+            enabled: boolean;
+            /** Format: int64 */
+            faces: number;
+            /**
+             * Format: date-time
+             * @description When an admin last accepted the licence of the models.
+             */
+            licenceAcceptedAt?: string | null;
+            model: components["schemas"]["ModelState"];
+            /**
+             * Format: int64
+             * @description Those with a name and the groups without.
+             */
+            people: number;
+            /** @description Why the process that runs the models last failed, until it works again. English, for admins. */
+            runtimeError?: string | null;
+            /**
+             * Format: int64
+             * @description How many photos the models have looked at.
+             */
+            scanned: number;
+            /**
+             * Format: int64
+             * @description How many photos there are to look at.
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description How many faces were found and wait to be grouped.
+             */
+            waiting: number;
+        };
+        /** @description An admin turning the search for faces on or off. */
+        FaceRecognitionUpdate: {
+            /**
+             * @description Turning it on needs `true`: the admin accepts the licence of the face models, which allows
+             *     non-commercial research only.
+             */
+            acceptLicence?: boolean;
+            enabled: boolean;
+        };
         FavouriteChange: {
             assetIds: string[];
             favourite: boolean;
@@ -2338,7 +2413,7 @@ export interface components {
             /** @description Why the download failed. English, for admins. */
             reason: string;
         };
-        /** @description Where the files of the search model stand. */
+        /** @description Where the files of a model stand. */
         ModelState: {
             /** @enum {string} */
             state: "missing";
@@ -3223,6 +3298,8 @@ export type DuplicateMerge = components['schemas']['DuplicateMerge'];
 export type DuplicatePage = components['schemas']['DuplicatePage'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type Exposure = components['schemas']['Exposure'];
+export type FaceRecognition = components['schemas']['FaceRecognition'];
+export type FaceRecognitionUpdate = components['schemas']['FaceRecognitionUpdate'];
 export type FavouriteChange = components['schemas']['FavouriteChange'];
 export type Gone = components['schemas']['Gone'];
 export type Health = components['schemas']['Health'];
@@ -3336,6 +3413,180 @@ export type User = components['schemas']['User'];
 export type UserUpdate = components['schemas']['UserUpdate'];
 export type $defs = Record<string, never>;
 export interface operations {
+    show_face_recognition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether faces are looked for, the models and how far the search has come */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FaceRecognition"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_faces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Faces are turned off and everything the server found out about them is deleted, in every library: the faces, what tells them apart, the groups without a name and the suggestions. What users said stays: the names, the faces they gave to a person and those they refused */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FaceRecognition"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_face_recognition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FaceRecognitionUpdate"];
+            };
+        };
+        responses: {
+            /** @description As changed. Turning it on downloads the models when they are missing; turning it off stops the work and keeps the people that were found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FaceRecognition"];
+                };
+            };
+            /** @description `invalid_request`, or `licence_not_accepted` when it is turned on without accepting the licence of the models */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    download_face_models: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The model files are checked, and those missing or damaged downloaded. Files put in place by `elea-server import-models` are taken without a download */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FaceRecognition"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `faces_disabled` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_immich_sources: {
         parameters: {
             query?: never;

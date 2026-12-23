@@ -10,6 +10,224 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/admin/faces": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "show_face_recognition",
+        "responses": {
+          "200": {
+            "description": "Whether faces are looked for, the models and how far the search has come",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceRecognition"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "delete_faces",
+        "responses": {
+          "200": {
+            "description": "Faces are turned off and everything the server found out about them is deleted, in every library: the faces, what tells them apart, the groups without a name and the suggestions. What users said stays: the names, the faces they gave to a person and those they refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceRecognition"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_face_recognition",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaceRecognitionUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "As changed. Turning it on downloads the models when they are missing; turning it off stops the work and keeps the people that were found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceRecognition"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, or `licence_not_accepted` when it is turned on without accepting the licence of the models",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/admin/faces/download": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "download_face_models",
+        "responses": {
+          "202": {
+            "description": "The model files are checked, and those missing or damaged downloaded. Files put in place by `elea-server import-models` are taken without a download",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceRecognition"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`faces_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/admin/immich-sources": {
       "get": {
         "tags": [
@@ -10132,6 +10350,88 @@
           }
         }
       },
+      "FaceRecognition": {
+        "type": "object",
+        "description": "Finding faces and grouping them into people, as admins see it.",
+        "required": [
+          "enabled",
+          "model",
+          "scanned",
+          "total",
+          "waiting",
+          "faces",
+          "people"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "faces": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "licenceAcceptedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When an admin last accepted the licence of the models."
+          },
+          "model": {
+            "$ref": "#/components/schemas/ModelState"
+          },
+          "people": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those with a name and the groups without.",
+            "minimum": 0
+          },
+          "runtimeError": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the process that runs the models last failed, until it works again. English, for admins."
+          },
+          "scanned": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many photos the models have looked at.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many photos there are to look at.",
+            "minimum": 0
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many faces were found and wait to be grouped.",
+            "minimum": 0
+          }
+        }
+      },
+      "FaceRecognitionUpdate": {
+        "type": "object",
+        "description": "An admin turning the search for faces on or off.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "acceptLicence": {
+            "type": "boolean",
+            "description": "Turning it on needs `true`: the admin accepts the licence of the face models, which allows\nnon-commercial research only."
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "FavouriteChange": {
         "type": "object",
         "required": [
@@ -10816,7 +11116,7 @@
             ]
           }
         ],
-        "description": "Where the files of the search model stand."
+        "description": "Where the files of a model stand."
       },
       "NoticePage": {
         "type": "object",

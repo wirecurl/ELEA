@@ -210,8 +210,9 @@ fn execute(tx: &Transaction<'_>, user: Uuid, command: &Command, now: i64) -> Res
         }
         Command::Trash(AssetSelection { asset_ids }) => db::trash::trash(tx, user, asset_ids, now)?,
         Command::Restore(AssetSelection { asset_ids }) => {
-            db::trash::restore(tx, user, asset_ids)?;
+            db::trash::restore(tx, user, asset_ids, now)?;
             jobs::enqueue(tx, &Job::FindDuplicates, Priority::Backlog)?;
+            jobs::enqueue(tx, &Job::FindFaces, Priority::Backlog)?;
             return Ok(true);
         }
         Command::DeletePermanently(AssetSelection { asset_ids }) => {

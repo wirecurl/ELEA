@@ -6,15 +6,14 @@ mod index;
 mod real;
 
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use elea_ml_protocol::Call;
 use url::Url;
 
-use crate::derived::Derived;
-use crate::ml::{Failure, FilesFailure, ModelFiles, Package, Spec, Worker};
+use crate::ml::{Failure, ModelFiles, Package, Spec, Worker};
 
 pub use index::{Index, Scope};
 
@@ -55,13 +54,6 @@ const IMAGE_TIMEOUT: Duration = Duration::from_secs(120);
 const TEXT_TIMEOUT: Duration = Duration::from_secs(60);
 /// How many search texts keep their embedding, so paging and refining a search do not compute it again.
 const CACHED_TEXTS: usize = 64;
-
-/// Puts the files of the search model in place from `source`, a directory that holds them under their published names,
-/// for a server without internet. Blocks.
-pub fn import(derived: &Derived, source: &Path) -> Result<(), FilesFailure> {
-    let source_url = Url::parse(SIGLIP2_SOURCE).map_err(|error| FilesFailure::Io(std::io::Error::other(error)))?;
-    ModelFiles::new(&SIGLIP2.package, derived.models_dir(), source_url).import(source)
-}
 
 /// A model that embeds photos and texts.
 #[derive(Debug)]

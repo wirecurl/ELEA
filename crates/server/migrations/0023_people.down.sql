@@ -1,0 +1,18 @@
+DROP TABLE face_departures;
+DROP TABLE person_departures;
+DROP TABLE people_edit_apart;
+DROP TABLE people_edit_rejections;
+DROP TABLE people_edit_people;
+DROP TABLE people_edit_faces;
+DROP TABLE people_edits;
+ALTER TABLE libraries DROP COLUMN people_seq;
+DROP TABLE people_alike;
+DROP TABLE people_apart;
+DROP TABLE face_former_people;
+DROP TABLE face_rejections;
+DROP TABLE face_scans;
+DROP TABLE faces;
+DROP TABLE people;
+ALTER TABLE settings DROP COLUMN faces_licence_accepted_by;
+ALTER TABLE settings DROP COLUMN faces_licence_accepted_at;
+ALTER TABLE settings DROP COLUMN faces_enabled;

@@ -568,7 +568,7 @@ pub struct SmartSearch {
     pub runtime_error: Option<String>,
 }
 
-/// Where the files of the search model stand.
+/// Where the files of a model stand.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum ModelState {
@@ -599,6 +599,39 @@ pub struct ModelFailure {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SmartSearchUpdate {
     pub enabled: bool,
+}
+
+/// Finding faces and grouping them into people, as admins see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FaceRecognition {
+    pub enabled: bool,
+    /// When an admin last accepted the licence of the models.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub licence_accepted_at: Option<OffsetDateTime>,
+    pub model: ModelState,
+    /// How many photos the models have looked at.
+    pub scanned: u64,
+    /// How many photos there are to look at.
+    pub total: u64,
+    /// How many faces were found and wait to be grouped.
+    pub waiting: u64,
+    pub faces: u64,
+    /// Those with a name and the groups without.
+    pub people: u64,
+    /// Why the process that runs the models last failed, until it works again. English, for admins.
+    pub runtime_error: Option<String>,
+}
+
+/// An admin turning the search for faces on or off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FaceRecognitionUpdate {
+    pub enabled: bool,
+    /// Turning it on needs `true`: the admin accepts the licence of the face models, which allows
+    /// non-commercial research only.
+    #[serde(default)]
+    pub accept_licence: bool,
 }
 
 /// A snapshot of the database in the data directory's `snapshots` folder.

@@ -104,8 +104,8 @@ pub fn touch(conn: &Connection, library: Uuid) -> rusqlite::Result<()> {
 }
 
 /// `user` leaves the shared library, which keeps other members, with copies in their personal library of its visible
-/// assets that are not in the trash: all of them, or those they contributed. Their own keys and album entries follow
-/// the copies; the rest of their keys and album entries on the library's assets, their contribution rules and their
+/// assets that are not in the trash: all of them, or those they contributed, and of the people they show. Their own
+/// keys and album entries follow the copies; the rest of their keys and album entries on the library's assets, their contribution rules and their
 /// notices about the library are removed. Returns the copies.
 pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now: i64) -> rusqlite::Result<Vec<Uuid>> {
     let personal = personal(conn, user)?;
@@ -119,6 +119,7 @@ pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now:
         })?
         .collect::<Result<_, _>>()?;
     let mut copies = Vec::with_capacity(originals.len());
+    let mut pairs = Vec::with_capacity(originals.len());
     let mut bursts = BTreeSet::new();
     for (original, burst) in originals {
         let copy = super::assets::copy(conn, original, personal, user, now)?;
@@ -132,11 +133,13 @@ pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now:
             (original.to_string(), user.to_string(), copy.to_string(), next_seq(conn)?),
         )?;
         copies.push(copy);
+        pairs.push((original, copy));
         bursts.extend(burst);
     }
     for burst in bursts {
         super::stacks::restack_burst(conn, personal, &burst, now)?;
     }
+    super::people::copy_into(conn, &pairs, personal, now)?;
     conn.execute(
         &format!(
             "DELETE FROM asset_keys WHERE asset_id IN (SELECT id FROM assets WHERE library_id = ?1) AND {}",
@@ -162,7 +165,10 @@ pub fn dissolve(conn: &Connection, library: Uuid, user: Uuid, now: i64) -> rusql
     let mut statement = conn.prepare("SELECT id FROM assets WHERE library_id = ?1")?;
     let assets: Vec<Uuid> =
         statement.query_map([library.to_string()], |row| uuid(row, 0))?.collect::<Result<_, _>>()?;
-    super::assets::move_into(conn, &assets, personal(conn, user)?, now)?;
+    let personal = personal(conn, user)?;
+    // Before the assets: a face whose people are in the library it moves into keeps its person.
+    super::people::move_library(conn, library, personal)?;
+    super::assets::move_into(conn, &assets, personal, now)?;
     conn.execute(
         "UPDATE users SET invitations_seq = ?1 \
          WHERE id IN (SELECT user_id FROM library_invitations WHERE library_id = ?2)",

@@ -17,6 +17,7 @@ use crate::db;
 use crate::derived::{Derived, Probes};
 use crate::downloads::Downloads;
 use crate::error::Error;
+use crate::faces::Faces;
 use crate::oidc::Oidc;
 use crate::search::Search;
 use crate::secrets::Secrets;
@@ -41,6 +42,7 @@ struct Inner {
     media: Media,
     passwords: Passwords,
     search: Search,
+    faces: Faces,
     passkeys: Passkeys,
     confirmations: Confirmations,
     app_sign_ins: AppSignIns,
@@ -72,6 +74,7 @@ impl AppState {
         media: Media,
         passwords: Passwords,
         search: Search,
+        faces: Faces,
     ) -> Self {
         let secrets = Secrets::new(config.secret_key_file.clone());
         let passkeys = Passkeys::new(config.public_url.as_ref());
@@ -86,6 +89,7 @@ impl AppState {
                 media,
                 passwords,
                 search,
+                faces,
                 passkeys,
                 confirmations: Confirmations::default(),
                 app_sign_ins: AppSignIns::default(),
@@ -166,6 +170,10 @@ impl AppState {
 
     pub(crate) fn search(&self) -> &Search {
         &self.inner.search
+    }
+
+    pub(crate) fn faces(&self) -> &Faces {
+        &self.inner.faces
     }
 
     pub(crate) fn passkeys(&self) -> &Passkeys {

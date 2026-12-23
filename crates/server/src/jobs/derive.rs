@@ -48,6 +48,8 @@ async fn record(state: &AppState, asset: Uuid, rendered: Rendered) -> Result<(),
                 db::embeddings::forget(tx, asset)?;
                 super::enqueue(tx, &Job::FindDuplicates, Priority::Backlog)?;
                 super::enqueue(tx, &Job::Embed, Priority::Upload)?;
+                db::faces::rescan(tx, asset)?;
+                super::enqueue(tx, &Job::FindFaces, Priority::Backlog)?;
             }
             Ok::<_, Error>(())
         })

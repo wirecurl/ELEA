@@ -291,6 +291,7 @@ pub fn move_into(conn: &Connection, assets: &[Uuid], library: Uuid, now: i64) ->
             "INSERT INTO asset_departures (asset_id, library_id, seq, created_at) VALUES (?1, ?2, ?3, ?4)",
             (asset.to_string(), from.to_string(), seq, now),
         )?;
+        super::faces::moved(conn, *asset, library, now)?;
         if let Some(burst) = burst {
             bursts.insert((from, burst.clone()));
             bursts.insert((library, burst));

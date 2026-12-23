@@ -1,5 +1,7 @@
 use elea_protocol::Settings;
 use rusqlite::Connection;
+use time::OffsetDateTime;
+use uuid::Uuid;
 
 pub fn get(conn: &Connection) -> rusqlite::Result<Settings> {
     conn.query_row("SELECT snapshots_enabled, trash_days FROM settings WHERE id = 1", [], |row| {
@@ -21,5 +23,30 @@ pub fn smart_search_enabled(conn: &Connection) -> rusqlite::Result<bool> {
 
 pub fn set_smart_search_enabled(conn: &Connection, enabled: bool) -> rusqlite::Result<()> {
     conn.execute("UPDATE settings SET smart_search_enabled = ?1 WHERE id = 1", [enabled])?;
+    Ok(())
+}
+
+pub fn faces_enabled(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT faces_enabled FROM settings WHERE id = 1", [], |row| row.get(0))
+}
+
+pub fn faces_licence_accepted_at(conn: &Connection) -> rusqlite::Result<Option<OffsetDateTime>> {
+    conn.query_row("SELECT faces_licence_accepted_at FROM settings WHERE id = 1", [], |row| {
+        super::assets::optional_time(row, 0)
+    })
+}
+
+/// Turns the search for faces on, for which `admin` accepts the licence of the models.
+pub fn enable_faces(conn: &Connection, admin: Uuid, now: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE settings SET faces_enabled = 1, faces_licence_accepted_at = ?1, faces_licence_accepted_by = ?2 \
+         WHERE id = 1",
+        (now, admin.to_string()),
+    )?;
+    Ok(())
+}
+
+pub fn disable_faces(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute("UPDATE settings SET faces_enabled = 0 WHERE id = 1", [])?;
     Ok(())
 }

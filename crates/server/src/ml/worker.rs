@@ -12,7 +12,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use elea_ml_protocol::{Call, Outcome, PREFIX, Request, Response};
+use elea_ml_protocol::{Call, Face, Outcome, PREFIX, Request, Response};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
 use tokio::sync::{Notify, oneshot};
@@ -99,9 +99,31 @@ impl Worker {
 
     /// Runs `call` and returns the embedding, failing after `timeout`.
     pub(crate) async fn embed(&self, call: Call, timeout: Duration) -> Result<Vec<f32>, Failure> {
-        let result = self.run(call, timeout).await.and_then(|outcome| match outcome {
-            Outcome::Embedding { values } => Ok(values),
-            _ => Err(Failure::Runtime("it did not answer with an embedding".to_owned())),
+        self.answer(call, timeout, |outcome| match outcome {
+            Outcome::Embedding { values } => Some(values),
+            _ => None,
+        })
+        .await
+    }
+
+    /// Runs `call` and returns the faces, failing after `timeout`.
+    pub(crate) async fn find_faces(&self, call: Call, timeout: Duration) -> Result<Vec<Face>, Failure> {
+        self.answer(call, timeout, |outcome| match outcome {
+            Outcome::Faces { faces } => Some(faces),
+            _ => None,
+        })
+        .await
+    }
+
+    /// Runs `call`, takes from its outcome what `expected` finds there, and remembers a failure.
+    async fn answer<T>(
+        &self,
+        call: Call,
+        timeout: Duration,
+        expected: impl FnOnce(Outcome) -> Option<T>,
+    ) -> Result<T, Failure> {
+        let result = self.run(call, timeout).await.and_then(|outcome| {
+            expected(outcome).ok_or_else(|| Failure::Runtime("it answered another question".to_owned()))
         });
         let mut state = self.shared.lock();
         match &result {

@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 
 use elea_media::{Limits, Media, Tools};
 use elea_server::{
-    AppState, Config, DISPLAY_NAME, Derived, Library, ModelFailure, Passwords, Progress, PublicUrl, RestoreError,
-    SIGLIP2, Search, Storage, Store, Worker, lock_data_dir, router, run_jobs, run_nightly,
+    AppState, BUFFALO_L, BUFFALO_L_SOURCE, Config, DISPLAY_NAME, Derived, Faces, Library, ModelFailure, Passwords,
+    Progress, PublicUrl, RestoreError, SIGLIP2, Search, Storage, Store, Worker, lock_data_dir, router, run_jobs,
+    run_nightly,
 };
 use jiff::tz::TimeZone;
 use tokio::net::TcpListener;
@@ -36,7 +37,7 @@ enum Command {
     Verify,
     /// Write a readable copy of a library, with hard links to the originals when `link` is set.
     Export { library: Library, target: PathBuf, link: bool },
-    /// Put the files of the search model in place from a directory, for a server without internet.
+    /// Put the files of the search model, the face models or both in place from a directory, for a server without internet.
     ImportModels { source: PathBuf },
 }
 
@@ -89,7 +90,7 @@ async fn main() -> ExitCode {
     }
 }
 
-/// Works beside a running server, which finds the files when an admin checks the model again.
+/// Works beside a running server, which finds the files when an admin checks for them again.
 async fn import_models(config: &Config, source: PathBuf) -> ExitCode {
     let derived_dir = config.derived_dir.clone();
     let imported = tokio::task::spawn_blocking(move || {
@@ -98,8 +99,8 @@ async fn import_models(config: &Config, source: PathBuf) -> ExitCode {
     })
     .await;
     match imported {
-        Ok(Ok(())) => {
-            println!("the search model is in place; check it again on the admin page of smart search");
+        Ok(Ok(imported)) => {
+            println!("the models are in place for {}; check for them again on the admin page", imported.join(" and "));
             ExitCode::SUCCESS
         }
         Ok(Err(error)) => {
@@ -275,7 +276,8 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let passwords = tokio::task::spawn_blocking(Passwords::recommended).await??;
     // `elea-ml` is installed beside the server.
     let ml = Worker::new(std::env::current_exe()?.with_file_name("elea-ml"), media.limits().threads_per_job);
-    let search = Search::new(&SIGLIP2, config.models_url.clone(), derived.models_dir(), ml);
+    let search = Search::new(&SIGLIP2, config.models_url.clone(), derived.models_dir(), ml.clone());
+    let faces = Faces::new(&BUFFALO_L, BUFFALO_L_SOURCE.parse()?, derived.models_dir(), ml);
     let listener = TcpListener::bind(config.addr).await?;
     let version = env!("CARGO_PKG_VERSION");
     tracing::info!(app = DISPLAY_NAME, addr = %config.addr, version, "listening");
@@ -285,7 +287,7 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     });
     let nightly_at = config.nightly_at;
     tracing::info!(at = %nightly_at, time_zone = time_zone.iana_name().unwrap_or("fixed"), "nightly jobs");
-    let state = AppState::new(version, config, store, storage, derived, media, passwords, search);
+    let state = AppState::new(version, config, store, storage, derived, media, passwords, search, faces);
 
     let stopping = state.clone();
     tokio::spawn(async move {

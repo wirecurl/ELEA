@@ -1,13 +1,13 @@
 use axum::extract::State;
 use axum::http::StatusCode;
-use elea_protocol::{ErrorBody, ModelDownload, ModelFailure, ModelState, SmartSearch, SmartSearchUpdate};
+use elea_protocol::{ErrorBody, SmartSearch, SmartSearchUpdate};
 
+use super::model_state;
 use crate::auth::Admin;
 use crate::db;
 use crate::error::Error;
 use crate::extract::Json;
 use crate::jobs::{self, Job, Priority};
-use crate::ml::State as Model;
 use crate::state::AppState;
 
 #[utoipa::path(
@@ -103,12 +103,7 @@ async fn describe(state: &AppState) -> Result<SmartSearch, Error> {
         .await?;
     Ok(SmartSearch {
         enabled,
-        model: match search.models().state() {
-            Model::Missing => ModelState::Missing,
-            Model::Downloading { done, total } => ModelState::Downloading(ModelDownload { done, total }),
-            Model::Ready => ModelState::Ready,
-            Model::Failed(reason) => ModelState::Failed(ModelFailure { reason }),
-        },
+        model: model_state(search.models().state()),
         indexed,
         total,
         runtime_error: search.runtime_error(),

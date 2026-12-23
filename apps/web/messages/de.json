@@ -1033,6 +1033,8 @@
   "app_sign_in_home": "Zu deinen Fotos",
   "error_app_sign_in_not_found": "Diese Anmeldung wartet nicht mehr. Starte sie in der App noch einmal.",
   "error_search_disabled": "Die intelligente Suche ist auf diesem Server ausgeschaltet.",
+  "error_licence_not_accepted": "Akzeptiere zuerst die Lizenz der Modelle.",
+  "error_faces_disabled": "Die Gesichtserkennung ist auf diesem Server ausgeschaltet.",
   "error_search_not_ready": "Die intelligente Suche wird noch eingerichtet. Versuch es in ein paar Minuten noch einmal.",
   "error_search_unavailable": "Die intelligente Suche kann gerade nicht laufen. Versuch es später noch einmal.",
   "error_invalid_search_text": "Gib bis zu 300 Zeichen ein, nach denen gesucht werden soll.",

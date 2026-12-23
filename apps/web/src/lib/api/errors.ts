@@ -119,6 +119,8 @@ const messages = new Map<string, () => string>([
   ['oidc_identity_mismatch', m.error_oidc_identity_mismatch],
   ['notice_not_found', m.error_notice_not_found],
   ['app_sign_in_not_found', m.error_app_sign_in_not_found],
+  ['licence_not_accepted', m.error_licence_not_accepted],
+  ['faces_disabled', m.error_faces_disabled],
   ['search_disabled', m.error_search_disabled],
   ['search_not_ready', m.error_search_not_ready],
   ['search_unavailable', m.error_search_unavailable],

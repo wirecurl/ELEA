@@ -82,6 +82,8 @@ pub enum Failure {
     NotFound {
         name: &'static str,
     },
+    /// The directory to import from holds no model.
+    Nothing,
     /// The archive cannot be read, or lacks a file.
     Archive(zip::result::ZipError),
     Io(io::Error),
@@ -95,6 +97,7 @@ impl fmt::Display for Failure {
             Self::Size { name, found } => write!(f, "{name} has {found} bytes, not the published size"),
             Self::Hash { name } => write!(f, "{name} is not the published file: its SHA-256 differs"),
             Self::NotFound { name } => write!(f, "{name} is missing"),
+            Self::Nothing => f.write_str("the directory holds no model"),
             Self::Archive(error) => write!(f, "cannot unpack the model: {error}"),
             Self::Io(error) => write!(f, "cannot store the model: {error}"),
         }
@@ -106,6 +109,39 @@ impl std::error::Error for Failure {}
 impl From<io::Error> for Failure {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
+    }
+}
+
+impl Package {
+    /// Whether `source`, a directory, holds something of the package under its published name. Blocks.
+    pub fn found_in(&self, source: &Path) -> io::Result<bool> {
+        let published = self.archive.as_ref().map_or(self.files, std::slice::from_ref);
+        for spec in published {
+            if source.join(spec.name).try_exists()? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Copies the files into `dir` from `source`, a directory with them, or the archive that holds them, under their
+    /// published names, checking each before it is moved into place. Blocks.
+    pub fn import(&self, source: &Path, dir: &Path) -> Result<(), Failure> {
+        std::fs::create_dir_all(dir)?;
+        if let Some(archive) = &self.archive {
+            return unpack(self, &source.join(archive.name), dir);
+        }
+        for spec in self.files {
+            let mut input = match File::open(source.join(spec.name)) {
+                Ok(file) => file,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    return Err(Failure::NotFound { name: spec.name });
+                }
+                Err(error) => return Err(error.into()),
+            };
+            place(&mut input, spec, dir)?;
+        }
+        Ok(())
     }
 }
 
@@ -270,37 +306,6 @@ impl ModelFiles {
         tokio::fs::rename(&staged, &target).await?;
         let dir = self.dir.clone();
         tokio::task::spawn_blocking(move || sync_dir(&dir)).await.map_err(io::Error::other)??;
-        Ok(())
-    }
-
-    /// Whether `source`, a directory, holds something of the package under its published name. Blocks.
-    pub fn found_in(&self, source: &Path) -> io::Result<bool> {
-        let published = self.package.archive.as_ref().map_or(self.package.files, std::slice::from_ref);
-        for spec in published {
-            if source.join(spec.name).try_exists()? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
-    /// Copies the files from `source`, a directory with them, or the archive that holds them, under their published
-    /// names, checking each before it is moved into place. Blocks.
-    pub fn import(&self, source: &Path) -> Result<(), Failure> {
-        std::fs::create_dir_all(&self.dir)?;
-        if let Some(archive) = &self.package.archive {
-            return unpack(self.package, &source.join(archive.name), &self.dir);
-        }
-        for spec in self.package.files {
-            let mut input = match File::open(source.join(spec.name)) {
-                Ok(file) => file,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    return Err(Failure::NotFound { name: spec.name });
-                }
-                Err(error) => return Err(error.into()),
-            };
-            place(&mut input, spec, &self.dir)?;
-        }
         Ok(())
     }
 
@@ -516,16 +521,22 @@ mod tests {
         let (dir, source) = (tempfile::tempdir().expect("directory"), tempfile::tempdir().expect("source"));
         let models = models(dir.path(), "http://127.0.0.1:9/m/");
         std::fs::copy(test_model("visual.onnx"), source.path().join("visual.onnx")).expect("copy");
-        assert!(matches!(models.import(source.path()), Err(Failure::NotFound { name: "textual.onnx" })));
+        assert!(matches!(
+            TINY.package.import(source.path(), &dir.path().join("models")),
+            Err(Failure::NotFound { name: "textual.onnx" })
+        ));
 
         std::fs::write(source.path().join("textual.onnx"), b"not a model").expect("write");
-        assert!(matches!(models.import(source.path()), Err(Failure::Size { name: "textual.onnx", found: 11 })));
+        assert!(matches!(
+            TINY.package.import(source.path(), &dir.path().join("models")),
+            Err(Failure::Size { name: "textual.onnx", found: 11 })
+        ));
         assert_eq!(files(dir.path()), ["visual.onnx"], "a damaged file leaves nothing behind");
 
         for name in NAMES {
             std::fs::copy(test_model(name), source.path().join(name)).expect("copy");
         }
-        models.import(source.path()).expect("imported");
+        TINY.package.import(source.path(), &dir.path().join("models")).expect("imported");
         models.check().expect("check");
         assert_eq!(models.state(), State::Ready);
     }
@@ -588,13 +599,13 @@ mod tests {
         models.download().await.expect("nothing to download");
 
         let (offline, published) = (tempfile::tempdir().expect("directory"), tempfile::tempdir().expect("source"));
-        let source = "http://127.0.0.1:9/".parse().expect("a URL");
-        let models = ModelFiles::new(archived(size, sha256), offline.path().join("models"), source);
-        assert!(!models.found_in(published.path()).expect("looked"));
-        assert!(models.import(published.path()).is_err());
+        let package = archived(size, sha256);
+        let target = offline.path().join("models");
+        assert!(!package.found_in(published.path()).expect("looked"));
+        assert!(package.import(published.path(), &target).is_err());
         std::fs::write(published.path().join("pack.zip"), bytes).expect("written");
-        assert!(models.found_in(published.path()).expect("looked"));
-        models.import(published.path()).expect("imported");
+        assert!(package.found_in(published.path()).expect("looked"));
+        package.import(published.path(), &target).expect("imported");
         assert_eq!(files(offline.path()), ["textual.onnx", "visual.onnx"]);
     }
 

@@ -1,5 +1,7 @@
 //! The Elea server: the HTTP API under `/api`.
 
+use std::path::Path;
+
 mod accounts;
 mod api;
 mod auth;
@@ -11,6 +13,7 @@ mod duplicates;
 mod error;
 mod export;
 mod extract;
+mod faces;
 mod geocoding;
 mod immich;
 mod ingest;
@@ -34,6 +37,7 @@ mod testing;
 mod tiles;
 mod uploads;
 mod validate;
+mod vectors;
 
 pub use accounts::invite_admin;
 pub use api::{openapi, router};
@@ -41,16 +45,34 @@ pub use auth::password::Passwords;
 pub use config::{Config, PublicUrl};
 pub use derived::Derived;
 pub use export::{ExportError, Library, Summary, export};
+pub use faces::{BUFFALO_L, BUFFALO_L_SOURCE, Faces};
 pub use ingest::{ClientFacts, ImmichKey, Ingested, Outcome, Uploader, ingest};
 pub use jobs::{Priority, run as run_jobs};
 pub use lock::{DataLock, LockError, lock as lock_data_dir};
 pub use ml::{FilesFailure as ModelFailure, Worker};
 pub use nightly::run as run_nightly;
 pub use restore::{Damaged, Progress, RestoreError, Restored, SealedKey, check_secret_key, restore, verify};
-pub use search::{SIGLIP2, Search, import as import_models};
+pub use search::{SIGLIP2, Search};
 pub use state::AppState;
 pub use storage::{InvalidSha256, Placed, Problem, Sha256, StageError, StagedFile, Storage};
 pub use store::Store;
+
+/// Puts the files of the models found in `source`, a directory that holds them under their published names, in place
+/// for a server without internet: those of smart search, of face recognition or both. Returns what they are for.
+/// Blocks.
+///
+/// # Errors
+/// When `source` holds none of them, or a model is incomplete or not the published one.
+pub fn import_models(derived: &Derived, source: &Path) -> Result<Vec<&'static str>, ModelFailure> {
+    let mut imported = Vec::new();
+    for (purpose, package) in [("smart search", &SIGLIP2.package), ("face recognition", &BUFFALO_L.package)] {
+        if package.found_in(source)? {
+            package.import(source, &derived.models_dir())?;
+            imported.push(purpose);
+        }
+    }
+    if imported.is_empty() { Err(ModelFailure::Nothing) } else { Ok(imported) }
+}
 
 /// The product's display name, kept in one place so a rename touches one line.
 pub const DISPLAY_NAME: &str = "Elea";
