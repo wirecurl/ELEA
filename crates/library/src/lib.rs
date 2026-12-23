@@ -357,6 +357,8 @@ impl Library {
         self.inner.store.clear()?;
         self.inner.media.clear()?;
         *lock(&self.inner.held_up) = None;
+        // A change on its way right now may still be held up; woken, the queue sees that it no longer is.
+        self.inner.wake.notify_one();
         *lock(&self.inner.filter) = LibraryFilter::All;
         forget_notices(&self.inner);
         self.inner.events.send(Event::AccountChanged);

@@ -503,6 +503,37 @@ fn changes_wait_while_the_server_is_away_and_go_once_it_answers() {
 }
 
 #[test]
+fn signing_out_leaves_nothing_held_up_by_a_change_on_its_way() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let server = runtime.block_on(server());
+    let away = Away::mount(&runtime, &server);
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = signed_in(&server, &directory, false);
+    let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
+    away.exhaust(&library, key);
+    let (ask, asked) = channel();
+    let (go, gone) = channel();
+    let gone = Mutex::new(gone);
+    let answer = move |_: &Request| {
+        let _ = ask.send(());
+        let _ = gone.lock().expect("lock").recv();
+        ResponseTemplate::new(503)
+    };
+    runtime.block_on(
+        Mock::given(method("PUT")).and(path("/api/assets")).respond_with(answer).with_priority(1).mount(&server),
+    );
+    library.set_description(key, "Snow").expect("describe");
+    asked.recv_timeout(Duration::from_secs(10)).expect("on its way");
+
+    library.sign_out().expect("sign out");
+    events.try_iter().for_each(drop);
+    go.send(()).expect("the server waits");
+
+    wait_for(&events, |event| *event == Event::QueueChanged);
+    wait_for_queue(&library, &events, |queue| *queue == elea_library::Queue::default());
+}
+
+#[test]
 fn a_refresh_that_ends_after_signing_out_brings_nothing_back() {
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let server = runtime.block_on(server());
