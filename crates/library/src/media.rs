@@ -8,6 +8,7 @@ use base64ct::{Base64, Encoding};
 use image::{DynamicImage, ImageReader};
 
 use crate::error::{Error, Result};
+use crate::map::Tile;
 use crate::model::Image;
 
 /// What a cached file holds.
@@ -21,6 +22,8 @@ pub(crate) enum MediaKind {
 }
 
 impl MediaKind {
+    const ALL: [Self; 4] = [Self::Thumbnail, Self::Preview, Self::Face, Self::Picture];
+
     fn directory(self) -> &'static str {
         match self {
             Self::Thumbnail => "thumbnails",
@@ -31,8 +34,11 @@ impl MediaKind {
     }
 }
 
+/// Where the tiles of the map are.
+const TILES: &str = "tiles";
+
 /// Files the server rendered, kept on disk up to a size limit. The least recently used files are
-/// removed first; a file's modification time records its last use.
+/// removed first; a file's modification time records its last use, that of a tile when it was fetched.
 #[derive(Debug)]
 pub(crate) struct MediaCache {
     root: PathBuf,
@@ -76,16 +82,39 @@ impl MediaCache {
     }
 
     pub fn write(&self, kind: MediaKind, id: &str, version: Option<u32>, bytes: &[u8]) -> Result<()> {
-        let path = self.path(kind, id, version)?;
+        self.keep(&self.path(kind, id, version)?, bytes)
+    }
+
+    /// The tile of the map and how long ago it was fetched.
+    pub fn tile(&self, tile: Tile) -> Result<Option<(Vec<u8>, Duration)>> {
+        let path = self.tile_path(tile);
+        match fs::read(&path) {
+            Ok(bytes) => {
+                let fetched = fs::metadata(&path).and_then(|metadata| metadata.modified());
+                // A time in the future says nothing about the age.
+                let age = fetched.ok().and_then(|fetched| fetched.elapsed().ok()).unwrap_or(Duration::MAX);
+                Ok(Some((bytes, age)))
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub fn keep_tile(&self, tile: Tile, bytes: &[u8]) -> Result<()> {
+        self.keep(&self.tile_path(tile), bytes)
+    }
+
+    fn keep(&self, path: &Path, bytes: &[u8]) -> Result<()> {
         let directory = path.parent().unwrap_or(&self.root);
         fs::create_dir_all(directory)?;
         // Written under a temporary name and renamed, so a reader never sees half a file.
         let write = self.writes.fetch_add(1, Ordering::Relaxed);
-        let temporary = directory.join(format!(".{id}.{}.{write}", std::process::id()));
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let temporary = directory.join(format!(".{name}.{}.{write}", std::process::id()));
         let mut file = fs::File::create(&temporary)?;
         file.write_all(bytes)?;
         drop(file);
-        fs::rename(&temporary, &path)?;
+        fs::rename(&temporary, path)?;
         let used = self.used.fetch_add(bytes.len() as u64, Ordering::Relaxed) + bytes.len() as u64;
         if used > self.limit {
             self.evict()?;
@@ -106,8 +135,8 @@ impl MediaCache {
     }
 
     pub fn clear(&self) -> Result<()> {
-        for kind in [MediaKind::Thumbnail, MediaKind::Preview, MediaKind::Face, MediaKind::Picture] {
-            match fs::remove_dir_all(self.root.join(kind.directory())) {
+        for directory in MediaKind::ALL.map(MediaKind::directory).into_iter().chain([TILES]) {
+            match fs::remove_dir_all(self.root.join(directory)) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
                 _ => {}
             }
@@ -127,6 +156,10 @@ impl MediaCache {
             Some(version) => directory.join(format!("{id}.{version:08x}")),
             None => directory.join(id),
         })
+    }
+
+    fn tile_path(&self, Tile { z, x, y }: Tile) -> PathBuf {
+        self.root.join(TILES).join(z.to_string()).join(x.to_string()).join(format!("{y}.png"))
     }
 
     fn evict(&self) -> Result<()> {
@@ -266,6 +299,35 @@ mod tests {
         assert_eq!(cache.read(MediaKind::Thumbnail, id, Some(2)).expect("read").as_deref(), Some(&b"second"[..]));
         assert_eq!(cache.read(MediaKind::Thumbnail, id, Some(1)).expect("read").as_deref(), Some(&b"first"[..]));
         assert_eq!(cache.used.load(Ordering::Relaxed), 11);
+    }
+
+    #[test]
+    fn keeps_tiles_with_their_age_until_it_is_cleared() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let cache = MediaCache::open(directory.path().join("media"), 1 << 20).expect("cache");
+        let tile = Tile { z: 3, x: 2, y: 1 };
+        assert_eq!(cache.tile(tile).expect("read"), None);
+        cache.keep_tile(tile, b"tile").expect("write");
+        let (bytes, age) = cache.tile(tile).expect("read").expect("kept");
+        assert_eq!(bytes, b"tile");
+        assert!(age < Duration::from_secs(60));
+        assert_eq!(cache.tile(Tile { z: 3, x: 1, y: 2 }).expect("read"), None);
+
+        let set = |modified: SystemTime| {
+            let file = fs::File::options().append(true).open(cache.tile_path(tile)).expect("open");
+            file.set_modified(modified).expect("time");
+        };
+        set(SystemTime::now() - Duration::from_secs(3 * 24 * 3600));
+        // Reading it again and again leaves its age alone.
+        for _ in 0..2 {
+            let (_, age) = cache.tile(tile).expect("read").expect("kept");
+            assert!(age >= Duration::from_secs(3 * 24 * 3600));
+        }
+        set(SystemTime::now() + Duration::from_secs(3600));
+        assert_eq!(cache.tile(tile).expect("read").expect("kept").1, Duration::MAX);
+
+        cache.clear().expect("clear");
+        assert_eq!(cache.tile(tile).expect("read"), None);
     }
 
     #[test]

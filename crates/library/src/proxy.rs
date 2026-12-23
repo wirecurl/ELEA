@@ -1,14 +1,14 @@
-//! Streams videos to the system's media player, which cannot send the API key or device token: a server on the
-//! loopback interface adds it and forwards byte ranges, so the player can seek.
+//! Serves the system's media player and the map, which cannot send the API key or device token: a server on the
+//! loopback interface adds it. Videos are forwarded with byte ranges, so the player can seek; tiles of the map are kept.
 
 use std::convert::Infallible;
 use std::fmt::Write as _;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use hyper::body::Incoming;
-use hyper::header::{self, HeaderMap};
+use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
@@ -18,8 +18,9 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::backend::Backend;
-use crate::elea;
 use crate::error::Result;
+use crate::map::{self, Tile};
+use crate::{Inner, elea, lock};
 
 /// The headers a player needs to know what it gets and to seek.
 const FORWARDED: [header::HeaderName; 4] =
@@ -28,25 +29,19 @@ const FORWARDED: [header::HeaderName; 4] =
 /// How long a player is kept waiting at most while an Elea server makes a transcode.
 const TRANSCODE_WAIT: Duration = Duration::from_secs(600);
 
-/// Where videos come from while an account can reach its server.
-pub(crate) struct Source {
-    pub backend: Backend,
-    /// The codecs the player decodes, as the Elea API names them.
-    pub codecs: String,
-}
-
-pub(crate) type Sources = Arc<dyn Fn() -> Option<Source> + Send + Sync>;
+/// What the path of a tile names where that of a video names the asset.
+const TILES: &str = "tiles";
 
 #[derive(Debug)]
-pub(crate) struct VideoServer {
+pub(crate) struct Proxy {
     address: SocketAddr,
     /// Keeps other programs on this computer from reading the library through the server.
     token: String,
 }
 
-impl VideoServer {
+impl Proxy {
     /// Listens on a free port of the loopback interface until the runtime shuts down.
-    pub async fn start(sources: Sources) -> Result<Self> {
+    pub async fn start(library: Weak<Inner>) -> Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let address = listener.local_addr()?;
         let token = Arc::<str>::from(random_token()?);
@@ -58,13 +53,13 @@ impl VideoServer {
                     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                     continue;
                 };
-                let sources = sources.clone();
+                let library = library.clone();
                 let token = token.clone();
                 tokio::spawn(async move {
                     let service = service_fn(move |request| {
-                        let sources = sources.clone();
+                        let library = library.clone();
                         let token = token.clone();
-                        async move { Ok::<_, Infallible>(answer(request, &token, &sources).await) }
+                        async move { Ok::<_, Infallible>(answer(request, &token, &library).await) }
                     });
                     // A player that stops reading ends the connection; nothing to report.
                     let _ = http1::Builder::new().serve_connection(TokioIo::new(stream), service).await;
@@ -75,30 +70,59 @@ impl VideoServer {
     }
 
     /// Where the player finds the video of the asset.
-    pub fn url(&self, asset_id: &str) -> String {
+    pub fn video_url(&self, asset_id: &str) -> String {
         format!("http://{}/{}/{asset_id}", self.address, self.token)
+    }
+
+    /// Where the map finds its tiles, up to `{z}/{x}/{y}.png`.
+    pub fn tiles_url(&self) -> String {
+        format!("http://{}/{}/{TILES}/", self.address, self.token)
     }
 }
 
-async fn answer(request: Request<Incoming>, token: &str, sources: &Sources) -> Response<reqwest::Body> {
+async fn answer(request: Request<Incoming>, token: &str, library: &Weak<Inner>) -> Response<reqwest::Body> {
     if request.method() != Method::GET {
         return status(StatusCode::METHOD_NOT_ALLOWED);
     }
-    let mut parts = request.uri().path().trim_start_matches('/').split('/');
-    let (Some(given), Some(id), None) = (parts.next(), parts.next(), parts.next()) else {
-        return status(StatusCode::NOT_FOUND);
-    };
-    if given != token || !elea_immich::is_id(id) {
-        return status(StatusCode::NOT_FOUND);
-    }
-    let Some(source) = sources() else {
+    let parts: Vec<&str> = request.uri().path().trim_start_matches('/').split('/').collect();
+    let Some(library) = library.upgrade() else {
         return status(StatusCode::SERVICE_UNAVAILABLE);
     };
-    let range = request.headers().get(header::RANGE).and_then(|value| value.to_str().ok());
-    let client = match source.backend {
+    match parts[..] {
+        [given, id] if given == token && elea_immich::is_id(id) => {
+            let range = request.headers().get(header::RANGE).and_then(|value| value.to_str().ok());
+            // The library may close while a video plays.
+            let backend = library.live_session().map(|session| session.backend);
+            let codecs = lock(&library.codecs).clone();
+            drop(library);
+            match backend {
+                Some(backend) => video(backend, id, &codecs, range).await,
+                None => status(StatusCode::SERVICE_UNAVAILABLE),
+            }
+        }
+        [given, TILES, z, x, y] if given == token => match Tile::parse(z, x, y) {
+            Some(tile) => match map::tile(&library, tile).await {
+                Some(tile) => png(tile),
+                None => status(StatusCode::BAD_GATEWAY),
+            },
+            None => status(StatusCode::NOT_FOUND),
+        },
+        _ => status(StatusCode::NOT_FOUND),
+    }
+}
+
+fn png(bytes: Vec<u8>) -> Response<reqwest::Body> {
+    let mut response = Response::new(reqwest::Body::from(bytes));
+    response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
+    response
+}
+
+/// The video of the asset, for a player that decodes `codecs`, as the Elea API names them.
+async fn video(backend: Backend, id: &str, codecs: &str, range: Option<&str>) -> Response<reqwest::Body> {
+    let client = match backend {
         Backend::Immich(client) => client,
         Backend::Elea(client) => match Uuid::parse_str(id) {
-            Ok(id) => return elea_video(&client, id, &source.codecs, range).await,
+            Ok(id) => return elea_video(&client, id, codecs, range).await,
             Err(_) => return status(StatusCode::NOT_FOUND),
         },
     };

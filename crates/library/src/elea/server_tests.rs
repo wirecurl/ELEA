@@ -4,16 +4,17 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use elea_protocol::{AlbumAssets, AlbumName, AssetSelection, Command, LeaveKeep, LibraryKind};
 use uuid::Uuid;
 
 use super::testing::{MemorySecrets, PASSWORD, TestServer, User, open, paths, queue, wait_for, wait_until};
-use super::{Client, sync};
+use super::{Client, Error as EleaError, sync};
 use crate::backend::Backend;
+use crate::map::Tile;
 use crate::store::Store;
-use crate::{BrowserPages, ErrorKind, Event, ImageSize, Library, LibraryFilter, Scope, ServerKind, flags};
+use crate::{BrowserPages, Error, ErrorKind, Event, ImageSize, Library, LibraryFilter, Scope, ServerKind, flags};
 
 const DEVICE: &str = "test-host";
 
@@ -465,6 +466,81 @@ fn plays_videos_through_the_local_proxy() {
     let (status, _, body) = fetch(None);
     assert_eq!(status, 200);
     assert_eq!(&body[4..8], b"ftyp");
+}
+
+#[test]
+fn the_tiles_of_the_map_come_through_the_server_and_stay_for_offline() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    server.upload(&anna, 1);
+    server.put_tile("3/2/1", b"first");
+    let (library, _events, directory, _secrets) = signed_in(&server, &anna, 1);
+    let kept = paths(&directory).cache.join("media/tiles/3/2/1.png");
+    let grow_old = || {
+        let file = std::fs::File::options().append(true).open(&kept).expect("the tile is kept");
+        file.set_modified(SystemTime::now() - Duration::from_secs(2 * 24 * 3600)).expect("time");
+    };
+    let url = library.map_tiles_url().expect("tiles");
+    assert!(url.starts_with("http://127.0.0.1:"), "{url}");
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let fetch = |url: String| {
+        runtime.block_on(async {
+            let response = reqwest::get(url).await.expect("the proxy answers");
+            let mime = response.headers().get(reqwest::header::CONTENT_TYPE).cloned();
+            let mime = mime.and_then(|mime| mime.to_str().map(str::to_owned).ok());
+            (response.status().as_u16(), mime, response.bytes().await.expect("body").to_vec())
+        })
+    };
+    let shown = |bytes: &[u8]| (200, Some("image/png".to_owned()), bytes.to_vec());
+    let tile = || fetch(format!("{url}3/2/1.png"));
+
+    assert_eq!(tile(), shown(b"first"));
+    server.put_tile("3/2/1", b"second");
+    assert_eq!(tile(), shown(b"first"), "the server is not asked again on the same day");
+
+    // Shown at once and replaced behind it.
+    grow_old();
+    assert_eq!(tile(), shown(b"first"));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while tile() != shown(b"second") {
+        assert!(Instant::now() < deadline, "the old tile is never replaced");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    for path in ["3/8/0.png", "20/0/0.png", "3/2/1", "3/2/1.jpg", "3/2", "3/2/1.png/x"] {
+        assert_eq!(fetch(format!("{url}{path}")).0, 404, "{path}");
+    }
+    let stranger = url.replacen("/tiles/", "0/tiles/", 1);
+    assert_eq!(fetch(format!("{stranger}3/2/1.png")).0, 404);
+
+    server.stop();
+    grow_old();
+    assert_eq!(tile(), shown(b"second"));
+    assert_eq!(tile(), shown(b"second"), "a server out of reach takes nothing away");
+    assert_eq!(fetch(format!("{url}3/2/2.png")).0, 502, "never seen");
+
+    server.restart();
+    library.sign_out().expect("sign out");
+    assert!(!kept.exists());
+    assert_eq!(tile().0, 502);
+    assert!(!kept.exists());
+    assert!(matches!(library.map_tiles_url(), Err(Error::SignedOut)));
+}
+
+#[test]
+fn a_page_in_place_of_a_tile_is_none() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let tile = runtime.block_on(async {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::path("/api/map/tiles/3/2/1"))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_raw("<p>Sign in to the network", "text/html"))
+            .mount(&server)
+            .await;
+        let base = elea_immich::parse_server_address(&server.uri()).expect("address");
+        let client = Client::new(base, "token").expect("client");
+        client.map_tile(Tile { z: 3, x: 2, y: 1 }).await
+    });
+    assert!(matches!(tile, Err(EleaError::Malformed(_))), "{tile:?}");
 }
 
 #[test]

@@ -9,10 +9,12 @@ use elea_protocol::{
     LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, SearchQuery, SearchResults, SharedLibraryInvitation,
     SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, SyncPage, TimelineScope,
 };
-use reqwest::header::{AUTHORIZATION, RANGE};
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
+
+use crate::map::Tile;
 
 pub(crate) mod browser;
 pub(crate) mod events;
@@ -285,6 +287,16 @@ impl Client {
             request = request.header(RANGE, range);
         }
         self.send(request).await
+    }
+
+    /// A tile of the map, as PNG.
+    pub async fn map_tile(&self, Tile { z, x, y }: Tile) -> Result<Vec<u8>> {
+        let response = self.send(self.request(Method::GET, &format!("map/tiles/{z}/{x}/{y}"))).await?;
+        // Such as the page of a network that wants a sign-in first, which must not be kept as a tile.
+        if response.headers().get(CONTENT_TYPE).is_none_or(|kind| kind != "image/png") {
+            return Err(Error::Malformed("not a tile of the map".to_owned()));
+        }
+        Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
     }
 
     fn request(&self, method: Method, path: &str) -> RequestBuilder {

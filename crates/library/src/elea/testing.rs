@@ -125,6 +125,13 @@ impl TestServer {
         assert!(listening(self.directory.path(), &mut self.child), "the server listens on its port again");
     }
 
+    /// Has the server serve `png` as this tile of the map, as if it had just fetched it from OpenStreetMap.
+    pub fn put_tile(&self, tile: &str, png: &[u8]) {
+        let path = self.directory.path().join("derived/map-tiles").join(format!("{tile}.png"));
+        std::fs::create_dir_all(path.parent().expect("a directory")).expect("tile directory");
+        std::fs::write(path, png).expect("tile");
+    }
+
     /// Uploads a small JPEG that differs for each `seed` and returns its asset.
     pub fn upload(&self, user: &User, seed: u8) -> Uuid {
         self.upload_file(user, jpeg(seed), "photo", &format!("IMG_{seed:04}.jpg"), "image/jpeg", None)

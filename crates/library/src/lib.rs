@@ -11,15 +11,16 @@ mod elea;
 mod error;
 mod export;
 mod household;
+mod map;
 mod media;
 mod model;
+mod proxy;
 mod runtime;
 mod store;
 mod sync;
-mod video;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use elea_immich::{Access, ApiKey, BucketFilter, MediaSize};
@@ -43,9 +44,9 @@ use account::AccountFile;
 use backend::{Backend, Download, elea_id};
 use changes::{Change, Request};
 use media::{MediaCache, MediaKind};
+use proxy::Proxy;
 use runtime::Runtime;
 use store::{Collection, Store};
-use video::VideoServer;
 
 /// Disk space for cached thumbnails and previews.
 const MEDIA_CACHE_LIMIT: u64 = 4 << 30;
@@ -60,6 +61,8 @@ const MAX_COMMAND_ASSETS: usize = 1000;
 const DEFAULT_CODECS: &str = "h264,aac";
 /// How many matches a search on an Elea server keeps; the server answers at most 500.
 const SEARCH_RESULTS: u32 = 250;
+
+const OPENSTREETMAP_TILES: &str = "https://tile.openstreetmap.org/";
 
 /// Where the library keeps its files.
 #[derive(Debug, Clone)]
@@ -170,7 +173,7 @@ struct Inner {
     codecs: Mutex<String>,
     /// Follows the change events of an Elea server.
     follower: Mutex<Option<JoinHandle<()>>>,
-    video: tokio::sync::OnceCell<VideoServer>,
+    proxy: tokio::sync::OnceCell<Proxy>,
     /// Wakes the task that sends changes.
     wake: Arc<Notify>,
     /// Cancels the sign-in through the browser that waits.
@@ -231,7 +234,7 @@ impl Library {
             filter: Mutex::new(LibraryFilter::All),
             codecs: Mutex::new(DEFAULT_CODECS.to_owned()),
             follower: Mutex::new(None),
-            video: tokio::sync::OnceCell::new(),
+            proxy: tokio::sync::OnceCell::new(),
             wake: Arc::new(Notify::new()),
             browser_sign_in: Mutex::new(None),
             held_up: Mutex::new(None),
@@ -791,25 +794,29 @@ impl Library {
     /// call it outside the library's threads.
     pub fn video_url(&self, key: i64) -> Result<String> {
         let id = self.asset_id(key)?;
-        self.stream_url(&id)
+        Ok(self.proxy()?.video_url(&id))
     }
 
     /// Where a media player streams the motion of a Live Photo from; `None` for other assets.
     /// Valid while the library is open; call it outside the library's threads.
     pub fn live_video_url(&self, key: i64) -> Result<Option<String>> {
         self.asset_id(key)?;
-        self.inner.store.live_video_id(key)?.map(|id| self.stream_url(&id)).transpose()
+        self.inner.store.live_video_id(key)?.map(|id| Ok(self.proxy()?.video_url(&id))).transpose()
     }
 
-    fn stream_url(&self, id: &str) -> Result<String> {
-        let inner: Weak<Inner> = Arc::downgrade(&self.inner);
-        let sources: video::Sources = Arc::new(move || {
-            let inner = inner.upgrade()?;
-            let backend = inner.live_session()?.backend;
-            Some(video::Source { backend, codecs: lock(&inner.codecs).clone() })
-        });
-        let server = self.inner.runtime.block_on(self.inner.video.get_or_try_init(|| VideoServer::start(sources)))?;
-        Ok(server.url(id))
+    /// Where the map loads its tiles from, up to `{z}/{x}/{y}.png`. An Elea account's come through its server, and the
+    /// library keeps them; Immich serves none, so there the map asks OpenStreetMap. Valid while the library is open;
+    /// call it outside the library's threads.
+    pub fn map_tiles_url(&self) -> Result<String> {
+        match self.session().ok_or(Error::SignedOut)?.backend {
+            Backend::Immich(_) => Ok(OPENSTREETMAP_TILES.to_owned()),
+            Backend::Elea(_) => Ok(self.proxy()?.tiles_url()),
+        }
+    }
+
+    fn proxy(&self) -> Result<&Proxy> {
+        let start = || Proxy::start(Arc::downgrade(&self.inner));
+        self.inner.runtime.block_on(self.inner.proxy.get_or_try_init(start))
     }
 
     /// A blurred stand-in drawn until the real image arrives.

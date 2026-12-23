@@ -428,6 +428,8 @@ mod ffi {
         fn video_url(self: &Library, key: i64) -> Result<String>;
         /// As `video_url`, for the motion of a Live Photo; empty for other assets.
         fn live_video_url(self: &Library, key: i64) -> Result<String>;
+        /// Where the map loads its tiles from, up to `{z}/{x}/{y}.png`.
+        fn map_tiles_url(self: &Library) -> Result<String>;
         /// Blocks on the network and the disk.
         fn export_original(self: &Library, key: i64, directory: &str) -> ExportResult;
         fn queue(self: &Library) -> Result<Queue>;
@@ -858,6 +860,10 @@ impl Library {
 
     fn live_video_url(&self, key: i64) -> elea_library::Result<String> {
         Ok(self.0.live_video_url(key)?.unwrap_or_default())
+    }
+
+    fn map_tiles_url(&self) -> elea_library::Result<String> {
+        self.0.map_tiles_url()
     }
 
     fn export_original(&self, key: i64, directory: &str) -> ffi::ExportResult {
