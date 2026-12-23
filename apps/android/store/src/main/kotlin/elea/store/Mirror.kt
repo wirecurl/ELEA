@@ -3,6 +3,15 @@ package elea.store
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 
+/** What a page may have changed of what is shown. */
+internal data class Changed(
+    val library: Boolean,
+    /** Who the people are and which faces are theirs. What changed of the library may change them, too. */
+    val people: Boolean,
+    /** Faces are gone, and with them the right to keep their pictures. */
+    val removedFaces: Boolean,
+)
+
 /** The store as the mirror of what the server sends, a page at a time. */
 internal class Mirror(
     private val database: Database,
@@ -24,12 +33,11 @@ internal class Mirror(
     /**
      * Applies a page of sync number [sync] in one transaction: what disappeared, then its rows with the queued changes
      * on top, then its cursor. After the last page, changes the server had when the sync began are no longer needed.
-     * Says whether any of that may have changed what is shown.
      */
     fun apply(
         page: SyncPage,
         sync: Long,
-    ): Boolean =
+    ): Changed =
         database.write { connection ->
             val (generation, trashDays) =
                 connection
@@ -46,7 +54,11 @@ internal class Mirror(
             if (removed || page.libraries.isNotEmpty() || page.tombstones.any { it.kind == "library" }) {
                 applyMoves(connection)
             }
-            page.hasRows || removed || settled || page.trashDays != trashDays
+            Changed(
+                library = page.changesLibrary || removed || settled || page.trashDays != trashDays,
+                people = page.changesPeople,
+                removedFaces = page.removesFaces || removed,
+            )
         }
 
     private fun bury(
@@ -59,6 +71,8 @@ internal class Mirror(
                     "DELETE FROM album_assets WHERE asset_id IN (SELECT id FROM assets WHERE server_library_id = ?)",
                     gone.id,
                 )
+                buryFaces(connection, gone.id)
+                connection.run("DELETE FROM people WHERE library_id = ?", gone.id)
                 connection.run("DELETE FROM assets WHERE server_library_id = ?", gone.id)
                 connection.run("DELETE FROM stacks WHERE library_id = ?", gone.id)
                 connection.run("DELETE FROM libraries WHERE id = ?", gone.id)
@@ -66,6 +80,7 @@ internal class Mirror(
 
             "asset" -> {
                 connection.run("DELETE FROM album_assets WHERE asset_id = ?", gone.id)
+                connection.run("DELETE FROM faces WHERE asset_id = ?", gone.id)
                 connection.run("DELETE FROM assets WHERE id = ?", gone.id)
             }
 
@@ -86,14 +101,34 @@ internal class Mirror(
                     gone.assetId,
                 )
             }
+
+            "person" -> {
+                connection.run("DELETE FROM people WHERE id = ?", gone.id)
+            }
+
+            "face" -> {
+                connection.run("DELETE FROM faces WHERE id = ?", gone.id)
+            }
+
+            "libraryFaces" -> {
+                buryFaces(connection, gone.id)
+            }
         }
     }
+
+    private fun buryFaces(
+        connection: SQLiteConnection,
+        library: String?,
+    ) = connection.run(
+        "DELETE FROM faces WHERE asset_id IN (SELECT id FROM assets WHERE server_library_id = ?)",
+        library,
+    )
 
     /** After the last page, a resync removes what its pages did not bring; says whether there was one. */
     private fun finish(connection: SQLiteConnection): Boolean {
         val resyncing = connection.query("SELECT resyncing FROM sync_state") { it.getLong(0) }.single() == 1L
         if (resyncing) {
-            listOf("users", "libraries", "stacks", "assets", "albums", "album_assets").forEach {
+            listOf("users", "libraries", "stacks", "assets", "albums", "album_assets", "people", "faces").forEach {
                 connection.execSQL("DELETE FROM $it WHERE generation < (SELECT generation FROM sync_state)")
             }
         }
@@ -145,6 +180,17 @@ private class Rows(
             INSERT OR REPLACE INTO resources (id, asset_key, role, sha256, size, camera_raw, mime_type,
                 original_filename, width, height)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+        )
+
+    private val face =
+        connection.prepare(
+            """
+            INSERT INTO faces (id, asset_id, server_person_id, person_id, "left", top, width, height, generation)
+            VALUES (?1, ?2, ?3, ?3, ?, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET asset_id = excluded.asset_id, server_person_id = excluded.server_person_id,
+                person_id = excluded.person_id, "left" = excluded."left", top = excluded.top, width = excluded.width,
+                height = excluded.height, generation = excluded.generation
             """,
         )
 
@@ -201,6 +247,24 @@ private class Rows(
                 it.addedAt,
                 generation,
             )
+        }
+        page.people.forEach {
+            connection.run(
+                """
+                INSERT INTO people (id, library_id, name, hidden, cover_face_id, generation) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (id) DO UPDATE SET library_id = excluded.library_id, name = excluded.name,
+                    hidden = excluded.hidden, cover_face_id = excluded.cover_face_id, generation = excluded.generation
+                """,
+                it.id,
+                it.libraryId,
+                it.name,
+                it.hidden,
+                it.coverFaceId,
+                generation,
+            )
+        }
+        page.faces.forEach {
+            face.again(it.id, it.assetId, it.personId, it.left, it.top, it.width, it.height, generation)
         }
     }
 
@@ -278,5 +342,5 @@ private class Rows(
         phone.link(key, row)
     }
 
-    override fun close() = listOf(asset, phone, overlay, noResources, resource).forEach { it.close() }
+    override fun close() = listOf(asset, phone, overlay, noResources, resource, face).forEach { it.close() }
 }

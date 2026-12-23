@@ -101,14 +101,78 @@ class MirrorTest {
     }
 
     @Test
-    fun `tells whether anything shown may have changed`() {
-        assertTrue(apply(page(assets = listOf(asset(1)))))
-        assertFalse(apply(page(cursor = "7")))
+    fun `tells what may have changed of what is shown`() {
+        val nothing = Changed(library = false, people = false, removedFaces = false)
+        assertEquals(nothing.copy(library = true), apply(page(assets = listOf(asset(1)))))
+        assertEquals(nothing, apply(page(cursor = "7")))
         assertEquals("7", mirror.cursor())
-        assertTrue(apply(page(tombstones = listOf(gone("asset", id(1))))))
+        assertEquals("not the library", nothing.copy(people = true), apply(page(people = listOf(person(20)))))
+        assertEquals(nothing.copy(people = true), apply(page(faces = listOf(face(30, asset = 1)))))
+        assertEquals(nothing.copy(people = true), apply(page(tombstones = listOf(gone("person", id(20))))))
+        listOf(gone("face", id(30)), gone("libraryFaces", PERSONAL)).forEach {
+            assertEquals(nothing.copy(people = true, removedFaces = true), apply(page(tombstones = listOf(it))))
+        }
+        listOf(gone("asset", id(1)), gone("library", SHARED)).forEach {
+            assertEquals(nothing.copy(library = true, removedFaces = true), apply(page(tombstones = listOf(it))))
+        }
         mirror.beginResync()
-        assertTrue(apply(page(libraries = emptyList())))
-        assertFalse(apply(page()))
+        assertEquals(nothing.copy(library = true, removedFaces = true), apply(page(libraries = emptyList())))
+        assertEquals(nothing, apply(page()))
+    }
+
+    private fun people() = rows("SELECT id FROM people ORDER BY id")
+
+    private fun faces() = rows("SELECT id FROM faces ORDER BY id")
+
+    @Test
+    fun `every tombstone takes the faces and people of what is gone`() {
+        apply(
+            page(
+                libraries = listOf(library(), library(SHARED, "shared")),
+                assets = listOf(asset(1), asset(2), asset(3, library = SHARED), asset(4, library = SHARED)),
+                people = listOf(person(20), person(21, library = SHARED), person(22)),
+                faces =
+                    listOf(
+                        face(30, asset = 1, person = 20),
+                        face(31, asset = 1),
+                        face(32, asset = 2, person = 20),
+                        face(33, asset = 3, person = 21),
+                        face(34, asset = 4, person = 21),
+                    ),
+            ),
+        )
+        apply(page(tombstones = listOf(gone("face", id(31)), gone("person", id(22)))))
+        assertEquals(listOf(30, 32, 33, 34).map(::id), faces())
+        assertEquals(listOf(20, 21).map(::id), people())
+
+        apply(page(tombstones = listOf(gone("asset", id(2)))))
+        assertEquals(listOf(30, 33, 34).map(::id), faces())
+
+        val kept = listOf(face(33, asset = 3, person = 21))
+        apply(page(faces = kept, tombstones = listOf(gone("libraryFaces", SHARED))))
+        assertEquals("what is still there comes again", listOf(30, 33).map(::id), faces())
+        assertEquals("a name outlives the faces", listOf(20, 21).map(::id), people())
+
+        apply(page(tombstones = listOf(gone("library", SHARED))))
+        assertEquals(listOf(id(30)), faces())
+        assertEquals(listOf(id(20)), people())
+    }
+
+    @Test
+    fun `a resync removes the people and faces it does not bring`() {
+        apply(
+            page(
+                assets = listOf(asset(1)),
+                people = listOf(person(20), person(21)),
+                faces = listOf(face(30, asset = 1, person = 20), face(31, asset = 1, person = 21)),
+            ),
+        )
+        mirror.beginResync()
+        apply(page(assets = listOf(asset(1)), hasMore = true))
+        assertEquals(2, faces().size)
+        apply(page(people = listOf(person(21)), faces = listOf(face(31, asset = 1))))
+        assertEquals(listOf(id(31)) to listOf(id(21)), faces() to people())
+        assertEquals(listOf(null), rows("SELECT person_id FROM faces"))
     }
 
     @Test
@@ -168,13 +232,8 @@ class MirrorTest {
         apply(
             page(
                 assets = listOf(asset(3)),
-                people = listOf(person(20, cover = 30)),
-                faces = listOf(face(30, asset = 1, person = 20)),
                 tombstones =
                     listOf(
-                        gone("person", id(1)),
-                        gone("face", id(1)),
-                        gone("libraryFaces", PERSONAL),
                         gone("something newer", id(1)),
                         """{"kind":"something without an id","count":3}""",
                         gone("asset", id(2)),
@@ -186,8 +245,29 @@ class MirrorTest {
         assertEquals(listOf(id(1), id(3)), assets())
         assertEquals(listOf("${id(5)}/${id(1)}"), entries())
         assertEquals("the next sync goes on", "42", mirror.cursor())
+    }
 
-        assertFalse("people alone change nothing shown", apply(page(people = listOf(person(21, cover = 31)))))
+    @Test
+    fun `a server that finds no faces says nothing of them`() {
+        val old = page(assets = listOf(asset(1))).replace(Regex(""""(people|faces)":\[],"""), "")
+        assertFalse(old.contains("people") || old.contains("faces"))
+        apply(old)
+        assertEquals(listOf(id(1)), assets())
+    }
+
+    @Test
+    fun `a face may come before its asset`() {
+        apply(page(faces = listOf(face(30, asset = 1, person = 20)), hasMore = true))
+        assertEquals(emptyList<String>(), assets())
+        apply(page(assets = listOf(asset(1)), people = listOf(person(20))))
+        assertEquals(
+            1,
+            database
+                .look { readPeople(it, Scope.ALL) }
+                .all
+                .single()
+                .count,
+        )
     }
 
     @Test

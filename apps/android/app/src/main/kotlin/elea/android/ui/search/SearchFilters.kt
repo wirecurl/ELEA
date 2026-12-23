@@ -56,6 +56,7 @@ import elea.store.Kind
 import elea.store.Library
 import elea.store.Scope
 import elea.store.SearchQuery
+import elea.store.Subject
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -74,7 +75,7 @@ internal fun SearchFilters(
     val shared by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
     val summaries by remember(library, query.scope) { library.places(query.scope) }.collectAsStateWithLifecycle(null)
     var asks by rememberSaveable { mutableStateOf<Asks?>(null) }
-    val place = query.place?.let { id -> summaries?.firstOrNull { it.id == id } }
+    val place = query.subject.place?.let { id -> summaries?.firstOrNull { it.id == id } }
 
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
@@ -89,7 +90,7 @@ internal fun SearchFilters(
                     Choice(Scope.SHARED, stringResource(R.string.scope_shared)) to R.drawable.lucide_users,
                 ),
                 query.scope,
-            ) { onChange(query.copy(scope = it ?: Scope.ALL, place = null)) }
+            ) { onChange(query.copy(scope = it ?: Scope.ALL, subject = Subject.ANY)) }
         }
         Toggles(
             listOf(
@@ -107,7 +108,7 @@ internal fun SearchFilters(
         Filter(
             place?.place?.city ?: stringResource(R.string.search_place),
             R.drawable.lucide_map_pin,
-            query.place != null,
+            query.subject.place != null,
         ) { asks = Asks.PLACE }
         Filter(
             datesText(query.from, query.to, labels),
@@ -127,8 +128,8 @@ internal fun SearchFilters(
         Asks.PLACE -> {
             PlaceSheet(
                 summaries.orEmpty().map { Choice(it.id, labels.place(it.place)) },
-                query.place,
-                onChoose = { onChange(query.copy(place = it)) },
+                query.subject.place,
+                onChoose = { onChange(query.copy(subject = Subject(place = it))) },
                 onDismiss = { asks = null },
             )
         }

@@ -129,9 +129,12 @@ internal inline fun <T> SQLiteConnection.query(
     row: (SQLiteStatement) -> T,
 ): List<T> =
     prepare(sql).use { statement ->
-        statement.bind(*values)
-        buildList { while (statement.step()) add(row(statement)) }
+        statement.bind(*values).rows(row)
     }
+
+/** What [row] makes of each row of a statement that is bound. */
+internal inline fun <T> SQLiteStatement.rows(row: (SQLiteStatement) -> T): List<T> =
+    buildList { while (step()) add(row(this@rows)) }
 
 internal fun SQLiteStatement.textOrNull(column: Int): String? = if (isNull(column)) null else getText(column)
 

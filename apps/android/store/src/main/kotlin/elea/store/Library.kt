@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
@@ -99,6 +100,12 @@ public class Library private constructor(
 
     /** Counts what changed in the store, for those who read from it. */
     private val revision = MutableStateFlow(0L)
+
+    /**
+     * Counts what changed only of people and faces. While the server looks for faces, that changes all the time, and
+     * whoever shows no people need not read a large timeline again for it.
+     */
+    private val peopleRevision = MutableStateFlow(0L)
     private val mutableStatus =
         MutableStateFlow(SyncStatus(complete = mirror.isComplete(), waiting = changes.waiting()))
 
@@ -119,14 +126,15 @@ public class Library private constructor(
 
     init {
         scope.launch { send() }
+        scope.launch { dropFacePictures() }
     }
 
-    /** What [view] shows of [scope], or only of the [place] with this id, and again whenever that may have changed. */
+    /** What [view] shows of [scope], as far as it is about the [subject], and again whenever that may have changed. */
     public fun timeline(
         view: TimelineView,
         scope: Scope = Scope.ALL,
-        place: Long? = null,
-    ): Flow<Timeline> = following { readTimeline(it, view, scope, place) }
+        subject: Subject = Subject.ANY,
+    ): Flow<Timeline> = followingOf(subject) { readTimeline(it, view, scope, subject) }
 
     /** The places of what the library shows of [scope], and again whenever they may have changed. */
     public fun places(scope: Scope): Flow<List<PlaceSummary>> = following { readPlaces(it, scope) }
@@ -145,7 +153,7 @@ public class Library private constructor(
     ): Flow<Timeline> = following { readMemory(it, day, year, scope) }
 
     /** The user's albums, the newest first, and again whenever something about them changed. */
-    public fun albums(): Flow<List<Album>> = following(::readAlbums).distinctUntilChanged()
+    public fun albums(): Flow<List<Album>> = following(read = ::readAlbums).distinctUntilChanged()
 
     /** The assets a search found by the [ids] the server has for them, and again whenever they may have changed. */
     public fun found(
@@ -154,17 +162,17 @@ public class Library private constructor(
     ): Flow<Found> = following { readFound(it, ids, query) }
 
     /**
-     * The stack of the asset with this [key] as [view] shows it of [scope] and the [place], and again whenever it may
+     * The stack of the asset with this [key] as [view] shows it of [scope] and the [subject], and again whenever it may
      * have changed; null when it is in none.
      */
     public fun stack(
         key: Long,
         view: TimelineView,
         scope: Scope = Scope.ALL,
-        place: Long? = null,
+        subject: Subject = Subject.ANY,
     ): Flow<Stack?> =
-        revision
-            .map { database.look { connection -> readStack(connection, key, view, scope, place) } }
+        revisions(ofPeople = subject.people.isNotEmpty())
+            .map { database.look { connection -> readStack(connection, key, view, scope, subject) } }
             .flowOn(Dispatchers.IO)
 
     /** What [view] shows of the assets with these [keys], each together with all of its stack. */
@@ -172,12 +180,57 @@ public class Library private constructor(
         keys: LongArray,
         view: TimelineView,
         scope: Scope = Scope.ALL,
-        place: Long? = null,
-    ): Timeline = withContext(Dispatchers.IO) { database.look { readWithStacks(it, keys, view, scope, place) } }
+        subject: Subject = Subject.ANY,
+    ): Timeline = withContext(Dispatchers.IO) { database.look { readWithStacks(it, keys, view, scope, subject) } }
+
+    /** The people of [scope], and again whenever something about them changed. */
+    public fun people(scope: Scope): Flow<People> =
+        following(ofPeople = true) { readPeople(it, scope) }.distinctUntilChanged()
+
+    /** The person with this [id], and again whenever something about them changed; null while there is none. */
+    public fun person(id: String): Flow<PersonSummary?> =
+        revisions(ofPeople = true)
+            .map { database.look { connection -> readPerson(connection, id) } }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
+
+    /** The faces in the asset with this [key], and again whenever they changed. */
+    public fun faces(key: Long): Flow<List<SeenFace>> =
+        revisions(ofPeople = true)
+            .map { database.look { connection -> readFaces(connection, key) } }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
+
+    /**
+     * Asks the server whether it looks for faces, which [people] says from then on, and how many questions it has about
+     * the people of [scope]. Fails with an [ApiException] when it cannot be asked.
+     */
+    public suspend fun askAboutPeople(scope: Scope): Int {
+        val answer = unlessMissing { api.get<PeopleAnswer>("api/people", mapOf("scope" to scope.key)) }
+        val changed =
+            withContext(Dispatchers.IO) {
+                // A server that knows nothing of people does not look for them either.
+                database.write { keepFindsFaces(it, answer?.enabled == true) }
+            }
+        if (changed) peopleRevision.update { it + 1 }
+        return answer?.suggestionCount ?: 0
+    }
+
+    /** The revision of what is read, also of people and faces if it is [ofPeople]. */
+    private fun revisions(ofPeople: Boolean): Flow<Long> =
+        if (ofPeople) combine(revision, peopleRevision, Long::plus) else revision
+
+    private fun <T> followingOf(
+        subject: Subject,
+        read: (SQLiteConnection) -> T,
+    ) = following(ofPeople = subject.people.isNotEmpty(), read)
 
     /** What [read] finds, and again whenever that may have changed. */
-    private fun <T> following(read: (SQLiteConnection) -> T): Flow<T> =
-        revision
+    private fun <T> following(
+        ofPeople: Boolean = false,
+        read: (SQLiteConnection) -> T,
+    ): Flow<T> =
+        revisions(ofPeople)
             .transform {
                 val started = TimeSource.Monotonic.markNow()
                 emit(database.scan(read))
@@ -215,6 +268,43 @@ public class Library private constructor(
         withContext(Dispatchers.IO) {
             val wanted = database.look { wantedFile(it, key, rendition) } ?: return@withContext null
             media.find(rendition, wanted.id, wanted.version) ?: if (fetch) fetch(rendition, wanted) else null
+        }
+
+    /**
+     * The file with the picture of the face with this [key], fetched as [image] is; null when there is none, such as
+     * after the face was deleted.
+     */
+    public suspend fun faceImage(
+        key: Long,
+        fetch: Boolean = true,
+    ): File? =
+        withContext(Dispatchers.IO) {
+            val (id, version) = database.look { readFace(it, key) } ?: return@withContext null
+            media.findFace(id, version) ?: if (fetch) fetchFace(key, id, version) else null
+        }
+
+    private suspend fun fetchFace(
+        key: Long,
+        id: String,
+        version: Int,
+    ): File? {
+        val request = Request.Builder().url(api.url("api/faces/$id/thumbnail")).build()
+        val file = unlessMissing { download(request) { media.writeFace(id, version, it) } } ?: return null
+        // Its picture must not outlive a face that was deleted meanwhile.
+        if (database.look { readFace(it, key) } != null) return file
+        file.delete()
+        return null
+    }
+
+    /** Deletes the pictures of faces that are gone. */
+    private fun dropFacePictures() =
+        database.look { connection ->
+            connection.prepare("SELECT 1 FROM faces WHERE id = ?").use { face ->
+                media.keepFaces { id ->
+                    face.reset()
+                    face.bind(id).step()
+                }
+            }
         }
 
     /** What to ask the server for, and the name to keep it under. */
@@ -683,7 +773,12 @@ public class Library private constructor(
                     continue
                 }
             // Most syncs bring nothing, and a large timeline is not read again for that.
-            if (withContext(Dispatchers.IO) { mirror.apply(page, sync) }) revision.update { it + 1 }
+            withContext(Dispatchers.IO) {
+                val changed = mirror.apply(page, sync)
+                if (changed.removedFaces) dropFacePictures()
+                if (changed.people) peopleRevision.update { it + 1 }
+                if (changed.library) revision.update { it + 1 }
+            }
             if (!page.hasMore) return
         }
     }

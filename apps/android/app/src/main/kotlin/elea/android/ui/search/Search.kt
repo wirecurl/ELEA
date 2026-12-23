@@ -18,6 +18,7 @@ import elea.store.Kind
 import elea.store.Library
 import elea.store.Scope
 import elea.store.SearchQuery
+import elea.store.Subject
 import elea.store.Timeline
 import elea.store.TimelineView
 import kotlinx.coroutines.CoroutineScope
@@ -79,7 +80,8 @@ internal class Search(
     /** What to keep for when the process ends, in types a bundle takes. */
     fun save(): List<Any?> =
         with(query) {
-            val filters = listOf(scope.key, kind?.key, favourites, archived, place, from?.toString(), to?.toString())
+            val filters =
+                listOf(scope.key, kind?.key, favourites, archived, subject.place, from?.toString(), to?.toString())
             listOf(library.userId, text, results.wanted) + filters
         }
 
@@ -95,7 +97,7 @@ internal class Search(
                 kind = Kind.entries.firstOrNull { it.key == kind },
                 favourites = saved[5] as Boolean,
                 archived = saved[6] as Boolean,
-                place = saved[7] as Long?,
+                subject = Subject(place = saved[7] as Long?),
                 from = (saved[8] as String?)?.let(LocalDate::parse),
                 to = (saved[9] as String?)?.let(LocalDate::parse),
             )
@@ -130,7 +132,7 @@ internal class FoundPhotos(
     override val library: Library get() = search.library
     override val view: TimelineView get() = search.query.view
     override val scope: Scope get() = search.query.scope
-    override val place: Long? get() = search.query.place
+    override val subject: Subject get() = search.query.subject
     override val images: ImageLoader<Bitmap> = thumbnails(context, library, work)
     override val timeline: Timeline? get() = search.results.found?.timeline
     override val marksShared: Boolean get() = scope != Scope.SHARED

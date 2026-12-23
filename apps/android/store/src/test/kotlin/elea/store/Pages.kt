@@ -115,16 +115,25 @@ internal fun entry(
 
 internal fun person(
     number: Int,
-    cover: Int,
-) = """{"id":"${id(number)}","libraryId":"$PERSONAL","name":"Cleo","hidden":false,"coverFaceId":"${id(cover)}"}"""
+    name: String? = null,
+    library: String = PERSONAL,
+    hidden: Boolean = false,
+    cover: Int? = null,
+) = """
+    {"id":"${id(number)}","libraryId":"$library","name":${quoted(name)},"hidden":$hidden,
+     "coverFaceId":${quoted(cover?.let(::id))}}
+    """
 
+/** A face as large as [size] of the photo, [left] of which is before it. */
 internal fun face(
     number: Int,
     asset: Int,
-    person: Int,
+    person: Int? = null,
+    left: Double = 0.25,
+    size: Double = 0.2,
 ) = """
-    {"id":"${id(number)}","assetId":"${id(asset)}","personId":"${id(person)}",
-     "left":0.25,"top":0.125,"width":0.1,"height":0.2}
+    {"id":"${id(number)}","assetId":"${id(asset)}","personId":${quoted(person?.let(::id))},
+     "left":$left,"top":0.125,"width":$size,"height":$size}
     """
 
 internal fun gone(

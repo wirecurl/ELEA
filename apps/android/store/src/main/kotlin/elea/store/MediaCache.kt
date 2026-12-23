@@ -41,8 +41,9 @@ internal class MediaCache(
         rendition: Rendition,
         id: String,
         version: Int,
-    ): File? {
-        val file = file(rendition, id, version)
+    ): File? = touched(file(rendition, id, version))
+
+    private fun touched(file: File): File? {
         val modified = file.lastModified()
         if (modified == 0L) return null
         // Not on every use, to keep them cheap.
@@ -56,6 +57,27 @@ internal class MediaCache(
         version: Int,
         content: BufferedSource,
     ): File = write(file(rendition, id, version), content)
+
+    /** The picture of the face with this [id] in one version, if it is there. */
+    fun findFace(
+        id: String,
+        version: Int,
+    ): File? = touched(file(FACES, id, version))
+
+    fun writeFace(
+        id: String,
+        version: Int,
+        content: BufferedSource,
+    ): File = write(file(FACES, id, version), content)
+
+    /** Deletes the pictures of all faces but those that [stay]. */
+    fun keepFaces(stay: (String) -> Boolean) =
+        root
+            .resolve(FACES)
+            .walk()
+            .filter { it.isFile && !it.name.startsWith(PARTIAL) && !stay(it.name.substringBefore('.')) }
+            .toList()
+            .forEach { it.delete() }
 
     /** The file of a map tile, however old it is. Reading it does not count as a use: its time says when it came. */
     fun find(tile: Tile): File? = file(tile).takeIf(File::exists)
@@ -75,7 +97,7 @@ internal class MediaCache(
         val directory = checkNotNull(file.parentFile)
         directory.mkdirs()
         // Under a name of its own until it is whole, so nobody reads half a file and two writes do not mix.
-        val partial = File.createTempFile("partial", null, directory)
+        val partial = File.createTempFile(PARTIAL, null, directory)
         try {
             partial.sink().buffer().use { it.writeAll(content) }
             partial.setLastModified(now())
@@ -115,7 +137,7 @@ internal class MediaCache(
         for ((file, modified) in files) {
             if (left <= limit / 10 * 9) break
             // Another write is still filling it, unless that was given up long ago.
-            if (file.name.startsWith("partial") && now() - modified < TOUCH_AFTER) continue
+            if (file.name.startsWith(PARTIAL) && now() - modified < TOUCH_AFTER) continue
             val size = file.length()
             if (file.delete()) left -= size
         }
@@ -129,12 +151,15 @@ internal class MediaCache(
         rendition: Rendition,
         id: String,
         version: Int,
+    ): File = file(rendition.path, id, version)
+
+    private fun file(
+        directory: String,
+        id: String,
+        version: Int,
     ): File {
         val name = UUID.fromString(id).toString()
-        return root
-            .resolve(rendition.path)
-            .resolve(name.takeLast(2))
-            .resolve("$name.${version.toHexString()}")
+        return root.resolve(directory).resolve(name.takeLast(2)).resolve("$name.${version.toHexString()}")
     }
 
     private fun file(tile: Tile) = root.resolve("tiles").resolve(tile.path)
@@ -143,6 +168,8 @@ internal class MediaCache(
         /** As long as the server lets a tile be kept. */
         val TILE_KEEPS = TimeUnit.DAYS.toMillis(1)
 
+        const val FACES = "faces"
+        const val PARTIAL = "partial"
         const val LIMIT = 1L shl 30
         val TOUCH_AFTER = TimeUnit.DAYS.toMillis(1)
     }

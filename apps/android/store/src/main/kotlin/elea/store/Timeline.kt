@@ -38,6 +38,47 @@ public sealed class TimelineView(
     }
 }
 
+/** What photos have in common that are shown apart from the others: the place, the people or both. */
+public data class Subject(
+    /** The id of the place where they were taken; null for any. */
+    val place: Long? = null,
+    /** The ids of people of one library, all of whom each of the photos shows. */
+    val people: List<String> = emptyList(),
+) {
+    /** The condition for an asset, by its [alias] in SQL; `?3` is the place and `?5` lists the people. */
+    internal fun shown(alias: String): String =
+        listOfNotNull(
+            "$alias.place_id = ?3".takeIf { place != null },
+            """
+            $alias.id IN (SELECT asset_id FROM faces WHERE person_id IN (SELECT value FROM json_each(?5))
+                GROUP BY asset_id HAVING count(DISTINCT person_id) = json_array_length(?5))
+            AND $alias.library_id IN (SELECT library_id FROM ($PEOPLE) WHERE id IN (SELECT value FROM json_each(?5)))
+            """.takeIf {
+                people.isNotEmpty()
+            },
+        ).joinToString("") { " AND $it" }
+
+    /** Counts no less than the assets it leaves, in SQL. */
+    internal val atMost: String
+        get() =
+            when {
+                people.isNotEmpty() -> "SELECT count(*) FROM faces WHERE person_id IN (SELECT value FROM json_each(?5))"
+                place != null -> "SELECT count(*) FROM assets WHERE place_id = ?3"
+                else -> "SELECT count(*) FROM assets"
+            }
+
+    /** Binds what [shown] and [atMost] refer to in the [statement]. */
+    internal fun bindTo(statement: SQLiteStatement) {
+        place?.let { statement.bindLong(3, it) }
+        if (people.isNotEmpty()) statement.bindText(5, jsonOf(people))
+    }
+
+    public companion object {
+        /** All there is. */
+        public val ANY: Subject = Subject()
+    }
+}
+
 /** A month of a timeline: [count] assets from index [first] on, with the places most of them were taken at. */
 public data class Month(
     val month: YearMonth,
@@ -199,15 +240,15 @@ internal fun within(scope: Scope): String =
     }
 
 /**
- * The condition for what [view] shows of [scope], and only of one place if it is [inPlace], before any stack is shown as
- * one. `?1` is the shared library, null without one, `?2` an album and `?3` the place.
+ * The condition for what [view] shows of [scope] about the [subject], before any stack is shown as one. `?1` is the shared
+ * library, null without one, and `?2` an album.
  */
 internal fun shownIn(
     view: TimelineView,
     scope: Scope,
-    inPlace: Boolean = false,
+    subject: Subject = Subject.ANY,
 ): String {
-    fun shown(alias: String) = view.shown(alias) + if (inPlace) " AND $alias.place_id = ?3" else ""
+    fun shown(alias: String) = view.shown(alias) + subject.shown(alias)
     if (scope != Scope.ALL || !view.once) return "${shown("a")} ${within(scope)}"
     // Shown once: a personal asset steps back while the same is shown of the shared library.
     return """
@@ -244,19 +285,19 @@ private const val TRASHED_COLUMNS =
     """
 
 /**
- * The timeline of a [view], of only one [place] and only [among] the assets with these ids unless those are null. Files
+ * The timeline of a [view] about the [subject] and only [among] the assets with these ids unless those are null. Files
  * that are only on the phone will be the user's own, so the library shows them unless it is asked for what is shared.
  */
 internal fun readTimeline(
     connection: SQLiteConnection,
     view: TimelineView,
     scope: Scope = Scope.ALL,
-    place: Long? = null,
+    subject: Subject = Subject.ANY,
     among: List<String>? = null,
 ): Timeline {
     val album = view as? TimelineView.Album
     val order = if (album == null) "DESC" else "ASC"
-    val shows = shownIn(view, scope, inPlace = place != null)
+    val shows = shownIn(view, scope, subject)
     val isTrash = view == TimelineView.TRASH
     val selected =
         if (view.once) {
@@ -264,28 +305,25 @@ internal fun readTimeline(
         } else {
             "SELECT ${timelineColumns()} ${if (isTrash) ", $TRASHED_COLUMNS" else ""} FROM assets a WHERE $shows"
         }
+    // The subject once more, by which SQLite finds the few photos of a person instead of asking every photo.
     val sql =
         """
-        $selected AND (?4 IS NULL OR a.id IN (SELECT value FROM json_each(?4)))
+        $selected ${subject.shown("a")} AND (?4 IS NULL OR a.id IN (SELECT value FROM json_each(?4)))
         ORDER BY a.taken_at $order, a.id $order
         """
-    val withPhone = view == TimelineView.LIBRARY && scope != Scope.SHARED && place == null && among == null
+    val withPhone = view == TimelineView.LIBRARY && scope != Scope.SHARED && subject == Subject.ANY && among == null
     val capacity =
-        connection
-            .query(
-                """
-                SELECT (SELECT count(*) FROM assets WHERE ?1 IS NULL OR place_id = ?1)
-                    + (SELECT count(*) FROM phone_files WHERE ?2)
-                """,
-                place,
-                withPhone,
-            ) { it.getLong(0).toInt() }
-            .single()
+        connection.prepare("SELECT (${subject.atMost}) + (SELECT count(*) FROM phone_files WHERE ?1)").use {
+            subject.bindTo(it.bind(withPhone))
+            it.step()
+            it.getLong(0).toInt()
+        }
     val rows = TimelineRows(capacity)
     val expiries = if (isTrash) ArrayList<Expiry>() else null
     val kept = if (isTrash) trashDays(connection)?.times(DAY) else null
     connection.prepare(sql).use { asset ->
-        asset.bind(sharedLibrary(connection), album?.id, place, among?.let(::jsonOf))
+        asset.bind(sharedLibrary(connection), album?.id, null, among?.let(::jsonOf))
+        subject.bindTo(asset)
         if (withPhone) {
             connection.prepare(phoneTimeline()).use { rows.addByTime(asset, it) }
         } else {

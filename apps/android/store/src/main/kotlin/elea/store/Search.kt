@@ -6,8 +6,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import java.time.LocalDate
 
 /** What an asset is. */
@@ -28,8 +30,8 @@ public data class SearchQuery(
     val favourites: Boolean = false,
     /** The archive instead of the library. */
     val archived: Boolean = false,
-    /** Only what was taken at the place with this id. */
-    val place: Long? = null,
+    /** Only what was taken at a place or shows people, of whom the server takes [MAX_PEOPLE]. */
+    val subject: Subject = Subject.ANY,
     /** The first and the last day. */
     val from: LocalDate? = null,
     val to: LocalDate? = null,
@@ -54,7 +56,8 @@ public data class SearchQuery(
             kind?.let { put("kind", it.key) }
             put("favourites", favourites)
             put("archived", archived)
-            place?.let { put("place", it) }
+            subject.place?.let { put("place", it) }
+            if (subject.people.isNotEmpty()) putJsonArray("people") { subject.people.forEach { add(it) } }
             from?.let { put("from", it.toString()) }
             to?.let { put("to", it.toString()) }
             put("offset", offset)
@@ -64,6 +67,9 @@ public data class SearchQuery(
     public companion object {
         /** The longest text the server takes. */
         public const val MAX_TEXT: Int = 300
+
+        /** The most people a search takes. */
+        public const val MAX_PEOPLE: Int = 10
     }
 }
 
@@ -109,7 +115,7 @@ internal fun readFound(
     query: SearchQuery,
 ): Found {
     val favourite = if (query.favourites) "AND a.favourite = 1" else ""
-    val shown = "${query.view.shown("a")} $favourite ${within(query.scope)}"
+    val shown = "${query.view.shown("a")} $favourite ${within(query.scope)} ${query.subject.shown("a")}"
     val rows = TimelineRows(ids.size)
     val ranks = ArrayList<Int>(ids.size)
     var unknown = 0
@@ -118,7 +124,7 @@ internal fun readFound(
         WITH stacked AS MATERIALIZED (
             SELECT a.stack_id, a.library_id, count(*) AS photos FROM assets a
             WHERE a.stack_id IN (SELECT f.stack_id FROM json_each(?2) i JOIN assets f ON f.id = i.value)
-                AND ${shownIn(query.view, query.scope, inPlace = query.place != null)}
+                AND ${shownIn(query.view, query.scope, query.subject)}
             GROUP BY a.stack_id, a.library_id
         )
         SELECT ${timelineColumns(STACKED_PHOTOS)}, a.key IS NULL, $shown, j.key
@@ -128,7 +134,7 @@ internal fun readFound(
         """
     connection.prepare(sql).use { row ->
         row.bind(sharedLibrary(connection), jsonOf(ids))
-        query.place?.let { row.bindLong(3, it) }
+        query.subject.bindTo(row)
         while (row.step()) {
             if (row.getLong(TIMELINE_COLUMNS) == 1L) {
                 unknown += 1

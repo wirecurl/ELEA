@@ -168,7 +168,7 @@ class PhoneTest {
         for (view in listOf(TimelineView.FAVOURITES, TimelineView.ARCHIVE, TimelineView.TRASH)) {
             assertEquals(0, database.scan { readTimeline(it, view) }.size)
         }
-        assertEquals(0, database.scan { readTimeline(it, TimelineView.LIBRARY, place = 7) }.size)
+        assertEquals(0, database.scan { readTimeline(it, TimelineView.LIBRARY, subject = Subject(place = 7)) }.size)
     }
 
     @Test

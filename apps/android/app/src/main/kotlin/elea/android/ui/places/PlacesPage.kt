@@ -84,6 +84,7 @@ import elea.store.Place
 import elea.store.PlaceSummary
 import elea.store.Problem
 import elea.store.Scope
+import elea.store.Subject
 import elea.store.TimelineView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -382,7 +383,7 @@ internal fun PlacePage(
     onBack: () -> Unit,
 ) {
     val scope = Scope.entries.firstOrNull { it.key == route.scope } ?: Scope.ALL
-    val photos = rememberPhotos(library, TimelineView.LIBRARY, scope, route.id)
+    val photos = rememberPhotos(library, TimelineView.LIBRARY, scope, Subject(place = route.id))
     val state = rememberPhotosState()
     val labels = rememberLabels()
     val place = Place(route.city, route.region, route.countryCode)

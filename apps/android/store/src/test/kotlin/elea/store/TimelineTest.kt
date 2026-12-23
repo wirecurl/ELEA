@@ -210,9 +210,12 @@ class TimelineTest {
         apply(asset(1, city = "Köln"), asset(2, city = "Bonn"), asset(3), asset(4, city = "Köln", archived = true))
 
         fun taken(city: String) =
-            database.scan { readTimeline(it, TimelineView.LIBRARY, place = placeOf(city)) }.months.map {
-                it.count to it.places
-            }
+            database
+                .scan { readTimeline(it, TimelineView.LIBRARY, subject = Subject(place = placeOf(city))) }
+                .months
+                .map {
+                    it.count to it.places
+                }
         assertEquals(listOf(1 to listOf("Köln")), taken("Köln"))
         assertEquals(emptyList<Any>(), taken("Aachen"))
     }

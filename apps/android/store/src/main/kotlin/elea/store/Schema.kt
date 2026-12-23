@@ -13,6 +13,12 @@ package elea.store
  * the changes on top, as they do for captions, the file shown and key photos of stacks. `raw` says whether an asset has
  * a file that shows as RAW, `trash_days` for how long the server keeps what is in the trash, null before it has told.
  * `time_read` says whether what only the file of a photo or video says was read.
+ *
+ * People are only what the server said, as albums are. Faces have both, `server_person_id` and `person_id`, and a key of
+ * the store's own; like the entry of an album, one may arrive before its asset. A person belongs to a library, and to
+ * their photos count only those in it. `change_faces` has who each face is after a change; `photos_of` is the person
+ * whose faces in its assets a change is about, null when it names the faces. `finds_faces` says whether the server looks
+ * for faces, null before it has told.
  */
 internal val MIGRATIONS =
     listOf(
@@ -207,5 +213,45 @@ internal val MIGRATIONS =
         UPDATE assets SET raw = 1
             WHERE key IN (SELECT asset_key FROM resources WHERE camera_raw = 1 AND role IN ('photo', 'alternatePhoto'));
         ALTER TABLE sync_state ADD COLUMN trash_days INTEGER
+        """,
+        // Faces and people were skipped so far, so they come with a resync.
+        """
+        CREATE TABLE people (
+            id TEXT PRIMARY KEY,
+            library_id TEXT NOT NULL,
+            name TEXT,
+            hidden INTEGER NOT NULL,
+            cover_face_id TEXT,
+            generation INTEGER NOT NULL
+        ) STRICT;
+
+        CREATE TABLE faces (
+            key INTEGER PRIMARY KEY,
+            id TEXT NOT NULL UNIQUE,
+            asset_id TEXT NOT NULL,
+            server_person_id TEXT,
+            person_id TEXT,
+            "left" REAL NOT NULL,
+            top REAL NOT NULL,
+            width REAL NOT NULL,
+            height REAL NOT NULL,
+            generation INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX faces_by_asset ON faces (asset_id, person_id);
+        CREATE INDEX faces_by_person ON faces (person_id, asset_id) WHERE person_id IS NOT NULL;
+
+        CREATE TABLE change_faces (
+            face_id TEXT NOT NULL,
+            change_id INTEGER NOT NULL REFERENCES changes (id) ON DELETE CASCADE,
+            person_id TEXT,
+            PRIMARY KEY (face_id, change_id)
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX change_faces_by_change ON change_faces (change_id);
+        ALTER TABLE changes ADD COLUMN person_id TEXT;
+        ALTER TABLE changes ADD COLUMN photos_of TEXT;
+        CREATE INDEX changes_by_person ON changes (person_id) WHERE person_id IS NOT NULL;
+
+        ALTER TABLE sync_state ADD COLUMN finds_faces INTEGER;
+        UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1 WHERE cursor IS NOT NULL
         """,
     )

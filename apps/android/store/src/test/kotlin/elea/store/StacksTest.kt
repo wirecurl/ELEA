@@ -83,9 +83,9 @@ class StacksTest {
     private fun shown(
         view: TimelineView = TimelineView.LIBRARY,
         scope: Scope = Scope.ALL,
-        place: Long? = null,
+        subject: Subject = Subject.ANY,
     ): List<Pair<Int, Int>> {
-        val timeline = database.scan { readTimeline(it, view, scope, place) }
+        val timeline = database.scan { readTimeline(it, view, scope, subject) }
         return numbers(timeline).mapIndexed { index, number -> number to timeline.photos(index) }
     }
 
@@ -93,8 +93,8 @@ class StacksTest {
         number: Int,
         view: TimelineView = TimelineView.LIBRARY,
         scope: Scope = Scope.ALL,
-        place: Long? = null,
-    ) = database.look { readStack(it, key(number), view, scope, place) }
+        subject: Subject = Subject.ANY,
+    ) = database.look { readStack(it, key(number), view, scope, subject) }
 
     /** The photos of the stack, the key photo or 0, and what shows in place of the photo asked for. */
     private fun opened(
@@ -230,9 +230,9 @@ class StacksTest {
             shot(4, city = "Bonn", stack = null),
             stacks = listOf(stack(90, keyAsset = 1)),
         )
-        assertEquals(listOf(1 to 1), shown(place = placeOf("Köln")))
-        assertEquals(listOf(4 to 1, 2 to 2), shown(place = placeOf("Bonn")))
-        assertEquals(listOf(2, 3), stack(3, place = placeOf("Bonn"))?.let { numbers(it.photos) })
+        assertEquals(listOf(1 to 1), shown(subject = Subject(place = placeOf("Köln"))))
+        assertEquals(listOf(4 to 1, 2 to 2), shown(subject = Subject(place = placeOf("Bonn"))))
+        assertEquals(listOf(2, 3), stack(3, subject = Subject(place = placeOf("Bonn")))?.let { numbers(it.photos) })
 
         val places = database.scan { readPlaces(it, Scope.ALL) }
         assertEquals(listOf("Bonn" to 1, "Köln" to 1), places.map { it.place.city to it.count })
@@ -327,7 +327,7 @@ class StacksTest {
             view: TimelineView,
             vararg numbers: Int,
         ) = database.look {
-            readWithStacks(it, LongArray(numbers.size) { at -> key(numbers[at]) }, view, Scope.ALL, place = null)
+            readWithStacks(it, LongArray(numbers.size) { at -> key(numbers[at]) }, view, Scope.ALL, Subject.ANY)
         }
         val all = gathered(TimelineView.LIBRARY, 2, 4, 6)
         assertEquals(listOf(7, 6, 4, 2, 1), numbers(all))

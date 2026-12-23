@@ -210,7 +210,7 @@ class DatabaseTest {
     }
 
     @Test
-    fun `a store from before stacks showed once keeps what waits, and needs no other sync for them`() {
+    fun `a store from before stacks showed once shows them so, and keeps what waits`() {
         val raw = "INSERT INTO resources (id, asset_key, role, sha256, size, camera_raw) VALUES (?, ?, ?, ?, 10, 1)"
         Database(file, MIGRATIONS.take(6)).use { old ->
             old.write { store ->
@@ -232,23 +232,94 @@ class DatabaseTest {
         Database(file).use { database ->
             val timeline = database.scan { readTimeline(it, TimelineView.LIBRARY) }
             assertEquals(listOf(4L to 1, 2L to 2), (0..1).map { timeline.key(it) to timeline.photos(it) })
-            val stack = checkNotNull(database.look { readStack(it, 1, TimelineView.LIBRARY, Scope.ALL, place = null) })
+            val stack = checkNotNull(database.look { readStack(it, 1, TimelineView.LIBRARY, Scope.ALL, Subject.ANY) })
             assertEquals(listOf(true, false), (0..1).map(stack.photos::isRaw))
             assertEquals(listOf(true, false), (0..1).map(stack.photos::isFavourite))
             assertEquals("Sea", database.look { readAsset(it, 1) }?.caption)
 
             val mirror = Mirror(database)
-            assertEquals("goes on from where it was", "end", mirror.cursor())
             val trash = { checkNotNull(database.scan { readTimeline(it, TimelineView.TRASH) }.expiry(0)) }
             assertNull("the server has not told yet", trash().at)
-            assertTrue("which is news", mirror.apply(parsed(page(trashDays = 1)), sync = 1))
+            assertTrue("which is news", mirror.apply(parsed(page(trashDays = 1, hasMore = true)), sync = 1).library)
             assertEquals(9 + DAY, trash().at)
-            assertFalse(mirror.apply(parsed(page(trashDays = 1)), sync = 1))
+            assertFalse(mirror.apply(parsed(page(trashDays = 1, hasMore = true)), sync = 1).library)
 
             val changes = Changes(database)
             val waiting = List(2) { checkNotNull(changes.next()).also { changes.sent(it.id) } }
             assertEquals(listOf("c1", "c2"), waiting.map { it.commandId })
             assertEquals(listOf(listOf(id(1)), listOf(id(3))), waiting.map { it.assetIds })
+        }
+    }
+
+    @Test
+    fun `a store from before people asks for everything again, and loses nothing meanwhile`() {
+        Database(file, MIGRATIONS.take(7)).use { old ->
+            old.write {
+                it.insertAsset(1, PERSONAL)
+                it.insertAsset(2, PERSONAL)
+                it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1, generation = 4")
+                it.execSQL("INSERT INTO albums VALUES ('${id(9)}', 'Trip', 0, 0)")
+                it.execSQL("INSERT INTO changes (command_id, field, value, made_at) VALUES ('c1', 'trashed', 1, 9)")
+                it.run("INSERT INTO change_assets VALUES (?, 1)", id(1))
+                it.execSQL("INSERT INTO changes (command_id, field, value, made_at) VALUES ('c2', 'archived', 1, 9)")
+                it.run("INSERT INTO change_assets VALUES (?, 2)", id(2))
+                it.execSQL("UPDATE changes SET sent_before_sync = 1 WHERE id = 2")
+                it.execSQL("UPDATE assets SET trashed = key = 1, archived = key = 2")
+            }
+        }
+
+        Database(file).use { database ->
+            val mirror = Mirror(database)
+            val changes = Changes(database)
+            assertNull(mirror.cursor())
+            assertTrue("shows what it has meanwhile", mirror.isComplete())
+            assertEquals(
+                People(emptyList(), complete = false, findsFaces = null),
+                database.look { readPeople(it, Scope.ALL) },
+            )
+            assertEquals("Trip", database.look(::readAlbums).single().name)
+
+            fun trashed() =
+                database.look { it.query("SELECT id FROM assets WHERE trashed = 1") { row -> row.getText(0) } }
+            assertEquals(listOf(id(1)), trashed())
+
+            val sync = changes.beginSync()
+            mirror.apply(parsed(page(assets = listOf(asset(1), asset(2)), cursor = "1", hasMore = true)), sync)
+            assertEquals("the queue stays on top", listOf(id(1)), trashed())
+            assertFalse(database.look { readPeople(it, Scope.ALL) }.complete)
+            mirror.apply(
+                parsed(
+                    page(
+                        people = listOf(person(20, name = "Ada")),
+                        faces = listOf(face(30, asset = 2, person = 20)),
+                        albums = listOf(album(9)),
+                    ),
+                ),
+                sync,
+            )
+            val people = database.look { readPeople(it, Scope.ALL) }
+            assertTrue(people.complete)
+            assertEquals("Ada" to 1, people.all.single().let { it.person.name to it.count })
+            assertEquals("c1", checkNotNull(changes.next()).commandId)
+            assertEquals(1, changes.waiting())
+        }
+    }
+
+    @Test
+    fun `a store whose first sync broke off before people were known starts it over`() {
+        Database(file, MIGRATIONS.take(7)).use { old ->
+            old.write {
+                it.insertAsset(1, PERSONAL)
+                it.execSQL("UPDATE sync_state SET cursor = '1'")
+            }
+        }
+        Database(file).use { database ->
+            val mirror = Mirror(database)
+            assertNull(mirror.cursor())
+            assertFalse(mirror.isComplete())
+            mirror.apply(parsed(page(assets = listOf(asset(2)))), sync = 1)
+            assertTrue(mirror.isComplete())
+            assertEquals(1, database.scan { readTimeline(it, TimelineView.LIBRARY) }.size)
         }
     }
 

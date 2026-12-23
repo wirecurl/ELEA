@@ -51,7 +51,7 @@ internal fun selectStacked(
     """
 
 /**
- * The stack of the asset with this [key] as [view] shows it of [scope] and the [place]; null when it is in none, all of
+ * The stack of the asset with this [key] as [view] shows it of [scope] and the [subject]; null when it is in none, all of
  * it is left out, or the view shows every photo on its own.
  */
 internal fun readStack(
@@ -59,7 +59,7 @@ internal fun readStack(
     key: Long,
     view: TimelineView,
     scope: Scope,
-    place: Long?,
+    subject: Subject,
 ): Stack? {
     if (!view.once) return null
 
@@ -70,20 +70,19 @@ internal fun readStack(
         val isKeyPhoto: Boolean,
     )
     val shared = sharedLibrary(connection)
-    val shows = shownIn(view, scope, inPlace = place != null)
+    val shows = shownIn(view, scope, subject)
+    val sql =
+        """
+        SELECT a.key, a.library_id, $shows, a.id IS coalesce(
+            (SELECT asset_id FROM ($PICKED_KEYS) WHERE stack_id = a.stack_id),
+            (SELECT key_asset_id FROM stacks WHERE stacks.id = a.stack_id))
+        FROM assets a WHERE a.stack_id = (SELECT stack_id FROM assets WHERE key = ?4) ORDER BY $STACK_ORDER
+        """
     val members =
-        connection.query(
-            """
-            SELECT a.key, a.library_id, $shows, a.id IS coalesce(
-                (SELECT asset_id FROM ($PICKED_KEYS) WHERE stack_id = a.stack_id),
-                (SELECT key_asset_id FROM stacks WHERE stacks.id = a.stack_id))
-            FROM assets a WHERE a.stack_id = (SELECT stack_id FROM assets WHERE key = ?4) ORDER BY $STACK_ORDER
-            """,
-            shared,
-            null,
-            place,
-            key,
-        ) { Member(it.getLong(0), it.getText(1), it.getLong(2) == 1L, it.getLong(3) == 1L) }
+        connection.prepare(sql).use { member ->
+            subject.bindTo(member.bind(shared, null, null, key))
+            member.rows { Member(it.getLong(0), it.getText(1), it.getLong(2) == 1L, it.getLong(3) == 1L) }
+        }
     val at = members.indexOfFirst { it.key == key }
     if (at < 0) return null
     val current =
@@ -105,7 +104,7 @@ internal fun readWithStacks(
     keys: LongArray,
     view: TimelineView,
     scope: Scope,
-    place: Long?,
+    subject: Subject,
 ): Timeline {
     val stacks =
         """
@@ -117,11 +116,12 @@ internal fun readWithStacks(
     val sql =
         """
         SELECT ${timelineColumns()} FROM assets a
-        WHERE a.key IN (SELECT value FROM json_each(?4)) AND ${shownIn(view, scope, inPlace = place != null)}
+        WHERE a.key IN (SELECT value FROM json_each(?4)) AND ${shownIn(view, scope, subject)}
         ORDER BY a.taken_at DESC, a.id DESC
         """
     return connection.prepare(sql).use { row ->
-        row.bind(sharedLibrary(connection), (view as? TimelineView.Album)?.id, place, jsonOf(all))
+        row.bind(sharedLibrary(connection), (view as? TimelineView.Album)?.id, null, jsonOf(all))
+        subject.bindTo(row)
         val rows = TimelineRows(all.size)
         while (row.step()) rows.add(row)
         rows.timeline(emptyMap(), oldestFirst = false)

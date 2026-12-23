@@ -123,6 +123,27 @@ class SearchTest {
     }
 
     @Test
+    fun `a search for people has a stack for the photos that show them all`() {
+        Mirror(database).apply(
+            parsed(
+                page(
+                    assets = listOf(asset(1, stack = 9), asset(2, stack = 9), asset(3, stack = 9), asset(4)),
+                    people = listOf(person(20), person(21)),
+                    faces =
+                        (1..3).map { face(30 + it, asset = it, person = 20) } +
+                            (2..4).map { face(40 + it, asset = it, person = 21) },
+                ),
+            ),
+            sync = 1,
+        )
+        val both = found(2, 4, query = SearchQuery("x", subject = Subject(people = listOf(id(20), id(21)))))
+        assertEquals(listOf(id(2)), both.ids())
+        assertEquals(2, both.timeline.photos(0))
+        val one = found(2, 4, query = SearchQuery("x", subject = Subject(people = listOf(id(20)))))
+        assertEquals(3, one.timeline.photos(0))
+    }
+
+    @Test
     fun `asks the server for no more than what is set`() {
         assertEquals(
             """{"text":"sunset","scope":"all","favourites":false,"archived":false,"offset":0,"limit":100}""",
@@ -135,13 +156,13 @@ class SearchTest {
                 Kind.VIDEO,
                 favourites = true,
                 archived = true,
-                place = 7,
+                subject = Subject(place = 7, people = listOf(id(8), id(9))),
                 from = LocalDate.of(2024, 1, 5),
                 to = LocalDate.of(2024, 12, 31),
             )
         assertEquals(
             """{"text":"Hund am Strand","scope":"shared","kind":"video","favourites":true,"archived":true,""" +
-                """"place":7,"from":"2024-01-05","to":"2024-12-31","offset":99,"limit":500}""",
+                """"place":7,"people":["${id(8)}","${id(9)}"],"from":"2024-01-05","to":"2024-12-31","offset":99,"limit":500}""",
             query.body(99, 500).toString(),
         )
     }

@@ -81,6 +81,7 @@ import elea.store.Change
 import elea.store.Library
 import elea.store.Scope
 import elea.store.Stack
+import elea.store.Subject
 import elea.store.SyncStatus
 import elea.store.Timeline
 import elea.store.TimelineView
@@ -197,8 +198,8 @@ internal interface PhotoSource {
     /** The libraries they are from. */
     val scope: Scope
 
-    /** The id of the place where they were taken; null for any. */
-    val place: Long?
+    /** What they have in common. */
+    val subject: Subject
 
     /** Null until it is known. */
     val timeline: Timeline?
@@ -210,10 +211,10 @@ internal interface PhotoSource {
     val absence: Absence get() = view.absence
 
     /** The stack of the photo with this [key] as far as it is shown here, and again whenever it changed. */
-    fun stack(key: Long): Flow<Stack?> = library.stack(key, view, scope, place)
+    fun stack(key: Long): Flow<Stack?> = library.stack(key, view, scope, subject)
 
     /** The photos with these [keys], each with all of its stack that is shown here. */
-    suspend fun withStacks(keys: LongArray): Timeline = library.withStacks(keys, view, scope, place)
+    suspend fun withStacks(keys: LongArray): Timeline = library.withStacks(keys, view, scope, subject)
 }
 
 /** The photos and videos of a [view] of [library]: what outlasts a rotation, which is the timeline and the images. */
@@ -223,7 +224,7 @@ internal class Photos(
     override val library: Library,
     override val view: TimelineView,
     scope: Scope,
-    override val place: Long?,
+    override val subject: Subject,
     /** The id of the notice that tells of them, of what is in the trash; null for all. */
     private val notice: String?,
     /** The memory they belong to; null for all. */
@@ -267,7 +268,7 @@ internal class Photos(
         when {
             notice != null -> library.household.trashOf(notice)
             memory != null -> library.memory(memory.day, memory.year, scope)
-            else -> library.timeline(view, scope, place)
+            else -> library.timeline(view, scope, subject)
         }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -288,14 +289,14 @@ internal fun rememberPhotos(
     library: Library,
     view: TimelineView,
     scope: Scope = Scope.ALL,
-    place: Long? = null,
+    subject: Subject = Subject.ANY,
     notice: String? = null,
     memory: MemoryOf? = null,
     remembers: Boolean = false,
 ): Photos {
     val context = LocalContext.current.applicationContext
-    return retain(library, view, scope, place, notice, memory, remembers) {
-        Photos(context, library, view, scope, place, notice, memory, remembers)
+    return retain(library, view, scope, subject, notice, memory, remembers) {
+        Photos(context, library, view, scope, subject, notice, memory, remembers)
     }
 }
 

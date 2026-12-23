@@ -24,14 +24,26 @@ internal class SyncPage(
     val assets: List<Asset>,
     val albums: List<Album>,
     val albumAssets: List<AlbumEntry>,
+    /** Both missing from a server that finds no faces yet. */
+    val people: List<Person> = emptyList(),
+    val faces: List<Face> = emptyList(),
     val tombstones: List<Tombstone>,
     val cursor: String,
     val hasMore: Boolean,
     /** For how many days the server keeps what is in the trash. */
     val trashDays: Int,
 ) {
-    val hasRows: Boolean
-        get() = listOf(users, libraries, stacks, assets, albums, albumAssets, tombstones).any { it.isNotEmpty() }
+    /** Whether it has anything but people and faces. */
+    val changesLibrary: Boolean
+        get() =
+            listOf(users, libraries, stacks, assets, albums, albumAssets).any { it.isNotEmpty() } ||
+                tombstones.any { it.kind !in OF_PEOPLE }
+
+    val changesPeople: Boolean
+        get() = people.isNotEmpty() || faces.isNotEmpty() || tombstones.any { it.kind in OF_PEOPLE }
+
+    /** Whether faces may have disappeared. */
+    val removesFaces: Boolean get() = tombstones.any { it.kind in WITH_FACES }
 
     @Serializable
     class User(
@@ -125,6 +137,27 @@ internal class SyncPage(
         @Serializable(InstantText::class) val addedAt: Long,
     )
 
+    @Serializable
+    class Person(
+        val id: String,
+        val libraryId: String,
+        val name: String? = null,
+        val hidden: Boolean,
+        val coverFaceId: String? = null,
+    )
+
+    /** Where a face is, in parts of the width and height of the photo as displayed. */
+    @Serializable
+    class Face(
+        val id: String,
+        val assetId: String,
+        val personId: String? = null,
+        val left: Double,
+        val top: Double,
+        val width: Double,
+        val height: Double,
+    )
+
     /** Something that disappeared; an entry of an album is named by [albumId] and [assetId], anything else by [id]. */
     @Serializable
     class Tombstone(
@@ -134,6 +167,12 @@ internal class SyncPage(
         val assetId: String? = null,
     )
 }
+
+/** The kinds of tombstones that are about nothing but people and faces. */
+private val OF_PEOPLE = setOf("person", "face", "libraryFaces")
+
+/** The kinds of tombstones that take faces along. */
+private val WITH_FACES = setOf("library", "asset", "face", "libraryFaces")
 
 /** Reads a text the server writes in a form of its own; one that is not in that form makes the answer unreadable. */
 internal abstract class ParsedText<T>(
