@@ -49,6 +49,7 @@ qt_add_qml_module(eleaui
         src/scrollmotion.cpp src/scrollmotion.h
         src/selection.cpp src/selection.h
         src/smoothscroll.cpp src/smoothscroll.h
+        src/stackassets.cpp src/stackassets.h
         src/suggestions.cpp src/suggestions.h
         src/thumbnailloader.cpp src/thumbnailloader.h
         src/tilemarks.cpp src/tilemarks.h
@@ -70,6 +71,7 @@ qt_add_qml_module(eleaui
         qml/MemoriesPage.qml
         qml/PeriodsView.qml
         qml/SearchPage.qml
+        qml/StackStrip.qml
         qml/Viewer.qml
         qml/InfoPanel.qml
         qml/Face.qml
@@ -106,7 +108,7 @@ qt_add_qml_module(eleaui
         qml/NoticesButton.qml
     RESOURCES
         icons/album.svg icons/archive.svg icons/back.svg icons/clock.svg icons/heart.svg icons/info.svg icons/map.svg
-        icons/minus.svg icons/next.svg icons/pause.svg icons/people.svg icons/photos.svg icons/play.svg icons/plus.svg icons/previous.svg
+        icons/minus.svg icons/next.svg icons/pause.svg icons/people.svg icons/photos.svg icons/pin.svg icons/play.svg icons/plus.svg icons/previous.svg
         icons/sound.svg icons/sparkle.svg icons/stack.svg icons/trash.svg icons/video.svg
         icons/muted.svg icons/search.svg icons/export.svg icons/live.svg icons/bell.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf

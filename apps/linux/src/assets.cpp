@@ -62,6 +62,11 @@ Assets::Assets(QObject *parent)
 
 Assets::~Assets() = default;
 
+void Assets::useLibrary(PhotoLibrary *library)
+{
+    m_library = library;
+}
+
 PhotoLibrary *Assets::library() const
 {
     return m_library;
@@ -151,6 +156,34 @@ int Assets::videoCount() const
 bool Assets::chronological() const
 {
     return m_scope != Scope::RecentlyAdded && m_scope != Scope::Memory && m_scope != Scope::Search;
+}
+
+elea::bridge::Stack Assets::stackOf(qint64 key) const
+{
+    // A photo shown on its own is known without asking; another of a stack is not among those shown.
+    if (const int index = indexOfKey(key); m_library && (index < 0 || stackSize(index) > 0)) {
+        try {
+            return m_library->bridge().stack(bridgeScope(), key);
+        } catch (const rust::Error &) {
+            // The store is unreadable; the photo is shown on its own.
+        }
+    }
+    return {{}, -1};
+}
+
+QList<qint64> Assets::withStacks(const QList<qint64> &keys) const
+{
+    const bool stacked = std::ranges::any_of(keys, [this](qint64 key) { return stackSize(indexOfKey(key)) > 0; });
+    if (!m_library || !stacked)
+        return keys;
+    try {
+        const std::vector<std::int64_t> asked(keys.begin(), keys.end());
+        const auto all = m_library->bridge().with_stacks(bridgeScope(), {asked.data(), asked.size()});
+        return {all.begin(), all.end()};
+    } catch (const rust::Error &) {
+        // As above; what changes the assets fails and says why.
+        return keys;
+    }
 }
 
 void Assets::reload()

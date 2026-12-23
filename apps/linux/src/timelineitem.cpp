@@ -53,6 +53,7 @@ constexpr qreal kSelectionWidth = 3;
 // on the colour.
 constexpr qreal kCheckSize = 22;
 constexpr qreal kCheckMargin = 6;
+constexpr qreal kCheckGap = 4; // to the mark beside it
 constexpr qreal kPickedWash = 0.28;
 // Sweeping this close to the top or bottom scrolls, faster the closer it gets.
 constexpr qreal kSweepEdge = 56;
@@ -1793,7 +1794,7 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
             }
         }
         if (marked)
-            placeMarks(rect, marksOf(i), picking ? kCheckSize : 0, marks);
+            placeMarks(rect, marksOf(i), picking ? kCheckSize + kCheckGap : 0, marks);
         auto [found, texture] = use(thumbnailKey(asset, size), version);
         if (!found) {
             want(thumbnailKey(asset, size), version);

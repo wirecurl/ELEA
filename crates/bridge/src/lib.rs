@@ -18,6 +18,13 @@ mod ffi {
         stack: u32,
     }
 
+    /// The photos a scope shows of a stack, the earliest first; none for an asset shown on its own.
+    struct Stack {
+        photos: Vec<AssetRow>,
+        /// Key of the photo that stands for the stack where it is shown; -1 when the scope does not show it.
+        key_photo: i64,
+    }
+
     /// RGBA pixels; empty when there is no image.
     struct Image {
         width: u32,
@@ -394,6 +401,10 @@ mod ffi {
         fn refresh(self: &Library);
         fn refresh_members(self: &Library, scope: &Scope);
         fn timeline(self: &Library, scope: &Scope) -> Result<Vec<AssetRow>>;
+        /// The stack an asset is in.
+        fn stack(self: &Library, scope: &Scope, key: i64) -> Result<Stack>;
+        /// The assets with what else the scope shows of their stacks.
+        fn with_stacks(self: &Library, scope: &Scope, keys: &[i64]) -> Result<Vec<i64>>;
         fn library_filter(self: &Library) -> LibraryFilter;
         fn set_library_filter(self: &Library, filter: LibraryFilter);
         fn has_shared_library(self: &Library) -> Result<bool>;
@@ -536,21 +547,17 @@ impl Library {
     }
 
     fn timeline(&self, scope: &ffi::Scope) -> elea_library::Result<Vec<ffi::AssetRow>> {
-        Ok(self
-            .0
-            .timeline(&scope.into())?
-            .into_iter()
-            .map(|row| ffi::AssetRow {
-                key: row.key,
-                local_time: row.local_time,
-                ratio: row.ratio,
-                color: row.color,
-                flags: row.flags,
-                duration_ms: row.duration_ms,
-                version: row.version,
-                stack: row.stack,
-            })
-            .collect())
+        Ok(self.0.timeline(&scope.into())?.into_iter().map(Into::into).collect())
+    }
+
+    fn stack(&self, scope: &ffi::Scope, key: i64) -> elea_library::Result<ffi::Stack> {
+        let members = self.0.stack(&scope.into(), key)?;
+        let key_photo = members.iter().find(|member| member.is_key).map_or(-1, |member| member.asset.key);
+        Ok(ffi::Stack { photos: members.into_iter().map(|member| member.asset.into()).collect(), key_photo })
+    }
+
+    fn with_stacks(&self, scope: &ffi::Scope, keys: &[i64]) -> elea_library::Result<Vec<i64>> {
+        self.0.with_stacks(&scope.into(), keys)
     }
 
     fn library_filter(&self) -> ffi::LibraryFilter {
@@ -883,6 +890,21 @@ impl Library {
         };
         let rendition = self.0.image(key, size)?;
         Ok(ffi::Rendition { image: image(rendition.image), version: rendition.version })
+    }
+}
+
+impl From<elea_library::AssetRow> for ffi::AssetRow {
+    fn from(row: elea_library::AssetRow) -> Self {
+        Self {
+            key: row.key,
+            local_time: row.local_time,
+            ratio: row.ratio,
+            color: row.color,
+            flags: row.flags,
+            duration_ms: row.duration_ms,
+            version: row.version,
+            stack: row.stack,
+        }
     }
 }
 

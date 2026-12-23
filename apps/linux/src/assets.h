@@ -59,7 +59,7 @@ public:
     int monthKey(int index) const;
     // Width divided by height.
     Q_INVOKABLE qreal aspectRatio(int index) const;
-    QColor averageColor(int index) const;
+    Q_INVOKABLE QColor averageColor(int index) const;
     // Changes when the asset's thumbnails and preview do, so images of another version are stale.
     quint32 version(int index) const;
     Q_INVOKABLE bool isFavorite(int index) const;
@@ -95,6 +95,10 @@ public:
     Q_INVOKABLE int coverIndex(int index, Assets::Span span) const;
     // First asset of each month or year: [{index, count}], newest first.
     Q_INVOKABLE QVariantList sections(Assets::Span span) const;
+    // The stack a photo is in, as shown here; no photos when it is shown on its own.
+    virtual elea::bridge::Stack stackOf(qint64 key) const;
+    // The assets with what else is shown here of the stacks they stand for.
+    Q_INVOKABLE QList<qint64> withStacks(const QList<qint64> &keys) const;
     Q_INVOKABLE void reload();
 
 signals:
@@ -102,6 +106,10 @@ signals:
     void scopeChanged();
     // The assets were replaced; indices from before no longer apply.
     void reset();
+
+protected:
+    // Asks the library about assets without following its changes.
+    void useLibrary(PhotoLibrary *library);
 
 private:
     struct Asset

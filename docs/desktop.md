@@ -75,14 +75,17 @@ and album entries, as `GET /api/sync` delivers them (see [Concept](concept.md#sy
   one asked for while a sync runs runs after it. The stream is opened again whenever it ends, after 2, 4, 8 … up to
   300 seconds while it keeps failing. A `401` ends it and signs the account out.
 - Albums count only what the store shows, so their counts, covers and dates are computed locally.
-- Stacks are stored; the timeline shows every asset of a stack for now.
+- **Stacks** show once, as their key photo or else the earliest photo shown, by the rule of the
+  [concept](concept.md#pairs-and-stacks); a part a queued move takes to the other library shows as a stack there.
+  Places, memories, favourites, videos, search and the archive do the same with what they show of a stack; albums and
+  the trash show every asset. Counts count a stack once.
 - **Places.** Each asset brings the place the server found for it, so Places, the map and the info panel work as
   for Immich. The map shows an asset where its place is, since the sync does not carry its exact position. The
   server names the country by its ISO code, which the app names in the user's language through ICU. The store
   update that added the code syncs once from the start.
 - **Memories** are those of today, computed from the store by the rule of the [concept](concept.md#implementation),
-  so they need no server. One that holds 28 and 29 February names both days. They follow the library filter and the change of day; a memory that is open stays the one
-  of its day. The store keeps whether an asset has a capture time; the update that added it syncs once from the start.
+  so they need no server. One that holds 28 and 29 February names both days. They follow the library filter and the
+  change of day; a memory that is open stays the one of its day. The store keeps whether an asset has a capture time; the update that added it syncs once from the start.
 - **Search** asks the server's smart search for the 250 best matches across both libraries, without the archive.
   While it is turned off or its model is not ready, the app says so and points to the web app's administration.
 - People and faces are Immich features; on an Elea account they stay empty.
@@ -99,8 +102,8 @@ The store holds assets with their metadata, albums and their assets, people, mem
 
 ## Changes
 
-- Every change (favourite, archive, trash, restore, delete for good, album edits, description, moves between the
-  libraries) is written to a persistent queue and applied to the store optimistically in the same transaction. The
+- Every change (favourite, archive, trash, restore, delete for good, album edits, description, key photo, moves
+  between the libraries) is written to a persistent queue and applied to the store optimistically in the same transaction. The
   queue is sent in order with retries; a permanent failure reverts the local change and shows an error. A refresh
   applies the changes the server did not have when it began again on top, so the store never jumps back.
 - **Elea commands.** A change goes to `POST /api/commands` under a UUIDv7 that is stored with the queued change
@@ -113,6 +116,9 @@ The store holds assets with their metadata, albums and their assets, people, mem
   trash, or added to the shared library by someone else). Each asset keeps the library the server has it in next to
   the one shown, so a refused move goes back there even when a sync came in between. Assets that change the library
   arrive as a tombstone and a new row; they keep their key in the store, and with it their place on screen.
+- **Stacks.** From the timeline, archiving, trashing and moving a stack take every photo of it that is shown there;
+  a favourite, an album or an export takes only the photo the stack shows as. In the viewer every action takes the one
+  photo shown. The store keeps the server's key photo next to a picked one, as with the library of a move.
 - "Empty Trash" deletes the assets the user saw in the trash, not what lands there before the change is sent. On
   Elea that is what the user may delete: their own, and in the shared library what they added.
 - Nothing is deleted permanently except through "Empty Trash" or "Delete Permanently", confirmed by the user. A
@@ -191,7 +197,8 @@ Direction "Canvas", structured the way Apple Photos structures a library, withou
 - Zoom levels: **Years** and **Months** show cards with a key photo, **All Photos** shows every asset in a grid
   that zooms from a mosaic (some photos span two cells) to a dense overview.
 - The viewer shows a photo as large as the window allows over a blurred, colour-matched ground, with an info
-  panel for date, place, camera and people.
+  panel for date, place, camera and people. Below a photo of a stack lies a strip with all of them: Up and Down go
+  through it, `K` makes the photo shown the key photo.
 - A frosted dock at the bottom holds the destinations (Photos, Albums, People, Places, Memories) and the zoom;
   the header holds search and selection.
 - Its own icon set; the typeface is Fira Sans, bundled.

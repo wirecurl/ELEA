@@ -626,8 +626,8 @@ Choices made when building stage 1, with the reason for each.
   day changes at midnight in an open tab. A memory opens on a page of its own, whose address names the day it is
   remembered on, so it stays the same after midnight.
   The Android and desktop apps compute them from their local store by the same rule and without the server, so they
-  are there offline as well. The desktop does not group stacks in its timeline yet, so a memory shows every asset of
-  one there, too. On the phone, files it has not backed up yet belong to them by the date the timeline places them at.
+  are there offline as well. On the phone, files it has not backed up yet belong to them by the date the timeline
+  places them at.
 - **Smart search model:** SigLIP 2 ViT-B/16 at 224 px (Apache-2.0), whose text tower reads German as well as
   English, so a query needs no translation. `scripts/siglip2-model.py` exports both towers from pinned weights to
   ONNX and quantises them to int8, except the MLP output projections, which int8 breaks (cosine 0.85 against f32);

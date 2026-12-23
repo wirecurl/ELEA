@@ -10,20 +10,27 @@ Item {
 
     required property Timeline timeline
     readonly property Assets assets: timeline.assets
+    // Index of its tile in the timeline.
     property int index: -1
+    // The stack the tile stands for, to step through its photos, and the index of the one shown; -1 outside a stack.
+    property StackAssets stack: StackAssets {}
+    property int member: -1
+    // Empty while another photo takes its place, so what is shown of it is read again even at the same index.
+    property string key: ""
+    readonly property Assets shown: member >= 0 ? stack : assets
+    readonly property int shownIndex: key === "" ? -1 : member >= 0 ? member : index
     readonly property bool active: visible
     readonly property bool zoomed: zoom > 1.01
     property real zoom: 1
     readonly property real maxZoom: 6
-    readonly property real aspect: index >= 0 ? assets.aspectRatio(index) : 1.5
-    readonly property string key: index >= 0 ? String(assets.assetKey(index)) : ""
-    readonly property bool video: index >= 0 && assets.isVideo(index)
-    readonly property bool live: index >= 0 && !video && assets.isLivePhoto(index)
+    readonly property real aspect: shownIndex >= 0 ? shown.aspectRatio(shownIndex) : 1.5
+    readonly property bool video: shown.isVideo(shownIndex)
+    readonly property bool live: shown.isLivePhoto(shownIndex) && !video
     // The motion of a Live Photo is fetched only once it is asked for.
     property bool motionWanted: false
-    // Shown instead when the photo leaves, such as to the trash: the one after it, or the one before
-    // the last.
-    property real neighbourKey: -1
+    // Shown instead when the photo leaves, such as to the trash: the next or the previous of its stack, then of the
+    // timeline. Untyped: QML has no list of 64-bit keys.
+    property var successors: []
     readonly property MediaPlayer player: mediaPlayer
     // Room kept free on the right, for the info panel.
     property real rightInset: 0
@@ -45,17 +52,41 @@ Item {
         return Qt.rect(p.x, p.y, r.width, r.height)
     }
 
+    // Shows a photo in place of its tile: the tile's own, or another of the stack it stands for.
+    function place(tile, photo) {
+        if (key !== String(photo))
+            key = ""
+        index = tile
+        stack.open(assets, photo)
+        member = stack.indexOfKey(photo)
+        rememberSuccessors()
+        timeline.hiddenIndex = tile
+        timeline.selectedIndex = tile
+        key = String(photo)
+    }
+
+    // The tile a photo is behind: its own, or that of its stack; -1 when it is not shown any more.
+    function tileOf(photo) {
+        const own = assets.indexOfKey(photo)
+        if (own >= 0)
+            return own
+        stack.open(assets, photo)
+        for (let i = 0; i < stack.count; ++i) {
+            const tile = assets.indexOfKey(stack.assetKey(i))
+            if (tile >= 0)
+                return tile
+        }
+        return -1
+    }
+
     function show(i) {
-        index = i
-        rememberNeighbour()
+        place(i, assets.assetKey(i))
         resetZoom()
         const from = tileRect(i)
         frame.x = from.x
         frame.y = from.y
         frame.width = from.width
         frame.height = from.height
-        timeline.hiddenIndex = i
-        timeline.selectedIndex = i
         visible = true
         closeAnimation.stop()
         openAnimation.restart()
@@ -81,17 +112,27 @@ Item {
         const next = Math.max(0, Math.min(assets.count - 1, index + delta))
         if (next === index)
             return
-        index = next
-        rememberNeighbour()
+        place(next, assets.assetKey(next))
         resetZoom()
-        timeline.hiddenIndex = next
-        timeline.selectedIndex = next
         openAnimation.stop()
         snap()
     }
 
-    function rememberNeighbour() {
-        neighbourKey = assets.assetKey(index + 1 < assets.count ? index + 1 : index - 1)
+    function showMember(i) {
+        if (i < 0 || i >= stack.count || i === member)
+            return
+        key = ""
+        member = i
+        rememberSuccessors()
+        key = String(stack.assetKey(i))
+        resetZoom()
+        openAnimation.stop()
+        snap()
+    }
+
+    function rememberSuccessors() {
+        const stacked = member >= 0 ? [stack.assetKey(member + 1), stack.assetKey(member - 1)] : []
+        successors = [...stacked, assets.assetKey(index + 1), assets.assetKey(index - 1)].filter(photo => photo >= 0)
     }
 
     function playMotion() {
@@ -103,7 +144,7 @@ Item {
         motionPlayer.play()
     }
 
-    onIndexChanged: {
+    onKeyChanged: {
         motionPlayer.stop()
         motionWanted = false
     }
@@ -159,28 +200,20 @@ Item {
         function onReset() {
             if (!root.visible)
                 return
-            const moved = root.assets.indexOfKey(Number(root.key))
-            if (moved >= 0) {
-                root.index = moved
-                root.timeline.hiddenIndex = moved
-                root.rememberNeighbour()
+            const before = root.key
+            for (const photo of [Number(before), ...root.successors]) {
+                const tile = root.tileOf(photo)
+                if (tile < 0)
+                    continue
+                root.place(tile, photo)
+                if (root.key !== before) {
+                    root.resetZoom()
+                    root.snap()
+                }
                 return
             }
-            const neighbour = root.assets.indexOfKey(root.neighbourKey)
-            if (neighbour < 0) {
-                root.visible = false
-                root.timeline.forceActiveFocus()
-                return
-            }
-            // Through -1, so that what depends on the index follows even where the neighbour took
-            // the same index.
-            root.index = -1
-            root.index = neighbour
-            root.rememberNeighbour()
-            root.resetZoom()
-            root.timeline.hiddenIndex = neighbour
-            root.timeline.selectedIndex = neighbour
-            root.snap()
+            root.visible = false
+            root.timeline.forceActiveFocus()
         }
     }
 
@@ -215,7 +248,7 @@ Item {
 
     MediaPlayer {
         id: mediaPlayer
-        source: root.visible && root.video ? Library.videoUrl(root.assets.assetKey(root.index)) : ""
+        source: root.visible && root.video ? Library.videoUrl(Number(root.key)) : ""
         videoOutput: frames
         audioOutput: AudioOutput {}
         onSourceChanged: if (source.toString() !== "") play()
@@ -223,7 +256,7 @@ Item {
 
     MediaPlayer {
         id: motionPlayer
-        source: root.visible && root.motionWanted ? Library.liveVideoUrl(root.assets.assetKey(root.index)) : ""
+        source: root.visible && root.motionWanted ? Library.liveVideoUrl(Number(root.key)) : ""
         videoOutput: motion
         audioOutput: AudioOutput {}
     }

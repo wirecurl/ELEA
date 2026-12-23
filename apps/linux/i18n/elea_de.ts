@@ -1093,6 +1093,21 @@
     </message>
 </context>
 <context>
+    <name>StackStrip</name>
+    <message>
+        <source>%L1 of %L2</source>
+        <translation>%L1 von %L2</translation>
+    </message>
+    <message>
+        <source>Key Photo</source>
+        <translation>Schlüsselfoto</translation>
+    </message>
+    <message>
+        <source>Make Key Photo (%1)</source>
+        <translation>Als Schlüsselfoto festlegen (%1)</translation>
+    </message>
+</context>
+<context>
     <name>TimelinePage</name>
     <message numerus="yes">
         <source>Delete %Ln item(s) permanently?</source>

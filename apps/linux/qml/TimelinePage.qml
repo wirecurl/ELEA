@@ -59,7 +59,7 @@ LibraryPage {
     readonly property bool libraryFiltered: [Assets.Library, Assets.Favorites, Assets.Videos, Assets.RecentlyAdded,
                                              Assets.Place, Assets.Memory, Assets.Archive, Assets.Trash].includes(root.scope)
     // A reload is when favourites change, so reading the count ties this to it.
-    readonly property bool viewedFavorite: libraryAssets.count > 0 && viewer.index >= 0 && libraryAssets.isFavorite(viewer.index)
+    readonly property bool viewedFavorite: viewer.shown.count > 0 && viewer.shown.isFavorite(viewer.shownIndex)
 
     signal back()
 
@@ -78,8 +78,14 @@ LibraryPage {
     // What an action applies to, as {keys, picked}: the photo in the viewer, or else what is picked.
     // Untyped: QML has no type for the 64-bit keys, and list<real> drops them.
     function target() {
-        return viewer.active ? { keys: [libraryAssets.assetKey(viewer.index)], picked: false }
+        return viewer.active ? { keys: [Number(viewer.key)], picked: false }
                              : { keys: picked.keys(), picked: true }
+    }
+
+    // A tile stands for its whole stack where that leaves the view: in the archive, the trash or the other library.
+    // Favourites, albums and exports take only the photo shown, and in the viewer every action does.
+    function whole(target) {
+        return viewer.active ? target : { keys: libraryAssets.withStacks(target.keys), picked: target.picked }
     }
 
     // Picking ends once something is done with the picked photos.
@@ -99,7 +105,7 @@ LibraryPage {
     }
 
     function toggleFavorite(target = root.target()) {
-        Library.setFavorite(target.keys, !root.allFavorite(target.keys))
+        Library.setFavorite(target.keys, !(viewer.active ? root.viewedFavorite : root.allFavorite(target.keys)))
     }
 
     // To the trash; out of it, or where the server keeps none, for good once confirmed.
@@ -111,7 +117,7 @@ LibraryPage {
             deleteDialog.open()
             return
         }
-        Library.trash(target.keys)
+        Library.trash(root.whole(target).keys)
         root.finish(target)
     }
 
@@ -121,7 +127,7 @@ LibraryPage {
     }
 
     function toggleArchived(target = root.target()) {
-        Library.setArchived(target.keys, !root.inArchive)
+        Library.setArchived(root.whole(target).keys, !root.inArchive)
         root.finish(target)
     }
 
@@ -136,12 +142,12 @@ LibraryPage {
     }
 
     function move(shared: bool, target = root.target()) {
-        Library.moveToLibrary(target.keys, shared)
+        Library.moveToLibrary(root.whole(target).keys, shared)
         root.finish(target)
     }
 
-    function exportOriginal(index = viewer.index) {
-        exportDialog.key = libraryAssets.assetKey(index)
+    function exportOriginal(key = Number(viewer.key)) {
+        exportDialog.key = key
         exportDialog.open()
     }
 
@@ -604,13 +610,13 @@ LibraryPage {
             Column {
                 anchors.verticalCenter: parent.verticalCenter
                 Label {
-                    text: libraryAssets.longDateText(viewer.index)
+                    text: viewer.shown.longDateText(viewer.shownIndex)
                     color: Theme.text
                     font.pixelSize: 15
                     font.weight: Font.Bold
                 }
                 Label {
-                    text: [libraryAssets.timeText(viewer.index), libraryAssets.place(viewer.index)].filter(part => part !== "").join("  ·  ")
+                    text: [viewer.shown.timeText(viewer.shownIndex), viewer.shown.place(viewer.shownIndex)].filter(part => part !== "").join("  ·  ")
                     color: Qt.rgba(1, 1, 1, 0.7)
                     font.pixelSize: 12
                 }
@@ -658,7 +664,7 @@ LibraryPage {
                     id: viewerMoveMenu
                     x: moveButton.width - width
                     y: moveButton.height + 6
-                    keys: () => root.target().keys
+                    keys: () => root.whole(root.target()).keys
                     onChosen: shared => root.move(shared)
                 }
             }
@@ -765,6 +771,28 @@ LibraryPage {
         }
     }
 
+    StackStrip {
+        id: stackStrip
+        objectName: "stackStrip"
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: -viewer.rightInset / 2
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: viewer.video ? 92 : 28
+        maximumWidth: Math.min(720, parent.width - viewer.rightInset - 120)
+        source: root.blurSource
+        backdrop: root.backdrop
+        tint: root.frostTint
+        stack: viewer.stack
+        current: viewer.member
+        canChange: root.canChange
+        keyHint: keyPhotoKey.nativeText
+        opacity: viewer.active && viewer.member >= 0 && root.chromeVisible ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.slow } }
+        onChosen: index => viewer.showMember(index)
+        onKeyPhotoChosen: Library.setKeyPhoto(Number(viewer.key))
+    }
+
     VideoControls {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -viewer.rightInset / 2
@@ -786,8 +814,9 @@ LibraryPage {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -viewer.rightInset / 2
         anchors.bottom: parent.bottom
-        // Above the dock, the bar for picked photos or the video controls; only below a still is the space free.
-        anchors.bottomMargin: viewer.active && !viewer.video ? 28 : 92
+        // Above the dock, the bar for picked photos, the video controls or the photos of a stack; only below a still
+        // outside a stack is the space free.
+        anchors.bottomMargin: !viewer.active ? 92 : 28 + (viewer.video ? 64 : 0) + (viewer.member >= 0 ? 76 : 0)
         width: noticeRow.implicitWidth + 24
         height: 48
         source: root.blurSource
@@ -922,7 +951,7 @@ LibraryPage {
                     id: pickedMoveMenu
                     y: -height - 12
                     transformOrigin: Item.Bottom
-                    keys: () => root.target().keys
+                    keys: () => root.whole(root.target()).keys
                     onChosen: shared => root.move(shared)
                 }
             }
@@ -1003,14 +1032,14 @@ LibraryPage {
         }
         MoveMenu {
             offered: root.canMove
-            keys: () => photoMenu.target.keys
+            keys: () => root.whole(photoMenu.target).keys
             onChosen: shared => root.move(shared, photoMenu.target)
         }
         AppMenuItem {
             visible: photoMenu.single
             enabled: exporter.status !== Exporter.Exporting
             text: qsTr("Export Original…")
-            onTriggered: root.exportOriginal(photoMenu.index)
+            onTriggered: root.exportOriginal(photoMenu.target.keys[0])
         }
         AppMenuSeparator {}
         AppMenuItem {
@@ -1054,8 +1083,8 @@ LibraryPage {
         source: root.blurSource
         backdrop: root.backdrop
         tint: root.frostTint
-        assets: libraryAssets
-        index: viewer.index
+        assets: viewer.shown
+        index: viewer.shownIndex
         opacity: root.infoShown && viewer.active ? 1 : 0
         visible: opacity > 0
         transform: Translate { x: (1 - infoPanel.opacity) * 40 }
@@ -1106,6 +1135,15 @@ LibraryPage {
     Shortcut { sequence: "Ctrl+Shift+E"; enabled: root.current && viewer.active && exporter.status !== Exporter.Exporting; onActivated: root.exportOriginal() }
     Shortcut { sequence: "Left"; enabled: root.current && viewer.active; onActivated: viewer.step(-1) }
     Shortcut { sequence: "Right"; enabled: root.current && viewer.active; onActivated: viewer.step(1) }
+    // Through the photos of a stack, the earliest at the top.
+    Shortcut { sequence: "Up"; enabled: root.current && viewer.active && viewer.member >= 0; onActivated: viewer.showMember(viewer.member - 1) }
+    Shortcut { sequence: "Down"; enabled: root.current && viewer.active && viewer.member >= 0; onActivated: viewer.showMember(viewer.member + 1) }
+    Shortcut {
+        id: keyPhotoKey
+        sequence: "K"
+        enabled: root.current && root.canChange && viewer.active && viewer.member >= 0 && viewer.member !== viewer.stack.keyPhoto
+        onActivated: Library.setKeyPhoto(Number(viewer.key))
+    }
     Shortcut { id: openKey; sequences: ["Return", "Enter"]; enabled: root.current && !viewer.active && root.period === TimelinePage.AllPhotos && timelineView.selectedIndex >= 0; onActivated: viewer.show(timelineView.selectedIndex) }
     // While picking, the space bar picks the photo under the keyboard cursor instead of opening it.
     Shortcut {
