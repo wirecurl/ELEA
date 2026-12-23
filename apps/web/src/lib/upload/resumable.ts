@@ -1,4 +1,4 @@
-import { ApiError, NETWORK_ERROR } from '@/lib/api/client'
+import { ApiError, INSUFFICIENT_STORAGE, NETWORK_ERROR } from '@/lib/api/client'
 import type { Uploaded } from '@/lib/api/schema.gen'
 
 /** Bytes per append: few requests, and small enough for the body limits of common reverse proxies. */
@@ -37,7 +37,10 @@ export interface ResumableOptions {
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
 }
 
-/** Failures that asking again may cure: no answer, a server error, or another request of ours in the way. */
+/**
+ * Failures after which the server still has what arrived, so asking again may cure them: no answer, a server error, or
+ * another request of ours in the way.
+ */
 export function recoverable(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false
   return (
@@ -99,7 +102,9 @@ export async function uploadResumable(file: Blob, server: ResumableServer, optio
       options.onOffset(offset)
       failures = 0
     } catch (error) {
-      const delay = RETRY_DELAYS_MS[failures]
+      // Space takes longer to come back than these retries last.
+      const full = error instanceof ApiError && error.code === INSUFFICIENT_STORAGE
+      const delay = full ? undefined : RETRY_DELAYS_MS[failures]
       if (signal.aborted || !recoverable(error) || delay === undefined) throw error
       failures += 1
       offset = undefined

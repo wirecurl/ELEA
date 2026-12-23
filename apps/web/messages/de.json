@@ -605,6 +605,7 @@
   "upload_summary_present": "{count} schon in der Mediathek",
   "upload_summary_failed": "{count} fehlgeschlagen",
   "upload_waiting": "Wartet",
+  "upload_held": "Auf dem Server ist zu wenig Speicherplatz. Es geht von selbst weiter, sobald wieder Platz ist.",
   "upload_checking": "Prüft, ob die Mediathek sie schon hat",
   "upload_uploading": "{sent} von {size}",
   "upload_resuming": "Verbindung unterbrochen. Wird fortgesetzt …",

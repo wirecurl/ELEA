@@ -605,6 +605,7 @@
   "upload_summary_present": "{count} already in the library",
   "upload_summary_failed": "{count} failed",
   "upload_waiting": "Waiting",
+  "upload_held": "The server is short of disk space. This goes on by itself once there is room.",
   "upload_checking": "Checking whether the library has it",
   "upload_uploading": "{sent} of {size}",
   "upload_resuming": "Connection lost. Resuming…",

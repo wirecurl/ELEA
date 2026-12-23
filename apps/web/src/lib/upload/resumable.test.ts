@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ApiError, NETWORK_ERROR } from '@/lib/api/client'
+import { ApiError, INSUFFICIENT_STORAGE, NETWORK_ERROR } from '@/lib/api/client'
 import type { Uploaded } from '@/lib/api/schema.gen'
 
 import {
@@ -115,6 +115,17 @@ describe('uploadResumable', () => {
     expect(slept).toEqual([RETRY_DELAYS_MS[0]])
     expect(opts.onRetry).toHaveBeenCalledTimes(1)
     expect(progress).toContain(CHUNK_BYTES + 1000)
+  })
+
+  it('leaves it to the caller to wait for space on the server', async () => {
+    const { server, state } = fakeServer()
+    const full = new ApiError(507, INSUFFICIENT_STORAGE, 'full')
+    state.breakAppend = () => ({ keep: 1000, error: full })
+    const { opts, slept } = options()
+
+    await expect(uploadResumable(file(CHUNK_BYTES), server, opts)).rejects.toBe(full)
+
+    expect([slept, state.appends.length, recoverable(full)]).toEqual([[], 1, true])
   })
 
   it('resumes an upload created before by asking for its offset first', async () => {

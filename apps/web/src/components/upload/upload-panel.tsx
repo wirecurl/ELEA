@@ -182,6 +182,8 @@ function StatusIcon({ status }: { status: UploadItem['status'] }) {
   switch (status) {
     case 'waiting':
       return <ClockIcon aria-hidden className="text-muted-foreground" />
+    case 'held':
+      return <CirclePauseIcon aria-hidden className="text-muted-foreground" />
     case 'checking':
     case 'uploading':
     case 'resuming':
@@ -199,6 +201,8 @@ function statusText(item: UploadItem): string {
   switch (item.status) {
     case 'waiting':
       return m.upload_waiting()
+    case 'held':
+      return m.upload_held()
     case 'checking':
       return m.upload_checking()
     case 'uploading':
@@ -228,7 +232,7 @@ function Row({ item }: { item: UploadItem }) {
           <Progress value={item.size > 0 ? Math.round((item.sent / item.size) * 100) : 0} aria-label={item.name} />
         )}
       </div>
-      {item.status === 'failed' && (
+      {(item.status === 'failed' || item.status === 'held') && (
         <Button variant="ghost" size="icon-xs" aria-label={m.upload_retry()} onClick={() => uploads.retry(item.id)}>
           <RotateCcwIcon />
         </Button>

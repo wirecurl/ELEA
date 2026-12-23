@@ -1,11 +1,20 @@
-import { ApiError } from '@/lib/api/client'
+import { ApiError, INSUFFICIENT_STORAGE } from '@/lib/api/client'
 import type { Uploaded } from '@/lib/api/schema.gen'
 
 import type { ResumableCallbacks } from './api'
 import { recoverable } from './resumable'
 import { fileKey } from './saved'
 
-export type UploadStatus = 'waiting' | 'checking' | 'uploading' | 'resuming' | 'added' | 'present' | 'failed'
+export type UploadStatus =
+  | 'waiting'
+  | 'checking'
+  | 'uploading'
+  | 'resuming'
+  /** The server has no space for it now; it is sent again by itself. */
+  | 'held'
+  | 'added'
+  | 'present'
+  | 'failed'
 
 export interface UploadItem {
   readonly id: string
@@ -45,14 +54,17 @@ export interface UploadQueueOptions {
   memory?: UploadMemory
   /** Uploads that run at once. */
   concurrency?: number
+  /** How long the queue rests after the server had no space for a file. */
+  holdMs?: number
   /** Larger files go up in resumable parts and skip the check, since hashing them needs the whole file in memory. */
   largeFileBytes?: number
 }
 
 export const DEFAULT_CONCURRENCY = 3
 export const LARGE_FILE_BYTES = 64 * 1024 * 1024
+export const HOLD_MS = 5 * 60 * 1000
 
-const ACTIVE: ReadonlySet<UploadStatus> = new Set(['waiting', 'checking', 'uploading', 'resuming'])
+const ACTIVE: ReadonlySet<UploadStatus> = new Set(['waiting', 'checking', 'uploading', 'resuming', 'held'])
 const FINISHED: ReadonlySet<UploadStatus> = new Set(['added', 'present'])
 
 export const isActive = (item: UploadItem) => ACTIVE.has(item.status)
@@ -83,6 +95,9 @@ export class UploadQueue {
   readonly #memory: UploadMemory | undefined
   readonly #concurrency: number
   readonly #largeFileBytes: number
+  readonly #holdMs: number
+  /** Runs while the server has no space; no upload starts until it ends. */
+  #hold: ReturnType<typeof setTimeout> | undefined
   #running = 0
   #nextId = 0
 
@@ -91,11 +106,13 @@ export class UploadQueue {
     memory,
     concurrency = DEFAULT_CONCURRENCY,
     largeFileBytes = LARGE_FILE_BYTES,
+    holdMs = HOLD_MS,
   }: UploadQueueOptions) {
     this.#transport = transport
     this.#memory = memory
     this.#concurrency = concurrency
     this.#largeFileBytes = largeFileBytes
+    this.#holdMs = holdMs
   }
 
   /** The current list; a new array after every change, so it can serve as a React snapshot. */
@@ -137,12 +154,31 @@ export class UploadQueue {
     }
     if (added.length === 0) return
     this.#set([...this.#items, ...added])
+    this.#release()
+  }
+
+  /** Tries a failed file again, or all that are held as soon as one of them is asked for. */
+  retry(id: string) {
+    const status = this.#find(id)?.status
+    if (status === 'held') this.#release()
+    if (status !== 'failed') return
+    this.#update(id, { status: 'waiting', error: undefined })
     this.#pump()
   }
 
-  retry(id: string) {
-    if (this.#find(id)?.status !== 'failed') return
-    this.#update(id, { status: 'waiting', error: undefined })
+  /** Keeps the file for later. The others would fail as well, so the queue rests with it. */
+  #holdBack(id: string) {
+    // Only an upload in parts keeps on the server what was sent of it.
+    const kept = this.#jobs.get(id)?.location !== undefined
+    this.#update(id, { status: 'held', ...(!kept && { sent: 0 }) })
+    this.#hold ??= setTimeout(() => this.#release(), this.#holdMs)
+  }
+
+  /** Goes on, whether the queue rested or not. */
+  #release() {
+    clearTimeout(this.#hold)
+    this.#hold = undefined
+    this.#set(this.#items.map((item) => (item.status === 'held' ? { ...item, status: 'waiting' } : item)))
     this.#pump()
   }
 
@@ -168,12 +204,13 @@ export class UploadQueue {
 
   /**
    * The assets uploaded into each album none of whose uploads still runs, each handed out once. An upload that failed
-   * and is tried again later comes with the next.
+   * or is held comes with the next.
    */
   takeReadyAlbums(): { albumId: string; assetIds: string[] }[] {
     const ready: { albumId: string; assetIds: string[] }[] = []
     for (const [albumId, assets] of this.#albumAssets) {
-      if (this.#items.some((item) => item.albumId === albumId && isActive(item))) continue
+      const runs = (item: UploadItem) => isActive(item) && item.status !== 'held'
+      if (this.#items.some((item) => item.albumId === albumId && runs(item))) continue
       this.#albumAssets.delete(albumId)
       ready.push({ albumId, assetIds: [...assets] })
     }
@@ -195,7 +232,7 @@ export class UploadQueue {
   }
 
   #pump() {
-    while (this.#running < this.#concurrency) {
+    while (this.#hold === undefined && this.#running < this.#concurrency) {
       const next = this.#items.find((item) => item.status === 'waiting')
       if (!next) return
       this.#running += 1
@@ -235,6 +272,10 @@ export class UploadQueue {
       if (uploaded.outcome !== 'alreadyPresent') for (const listener of this.#uploadListeners) listener(uploaded)
     } catch (error) {
       if (signal.aborted) return
+      if (error instanceof ApiError && error.code === INSUFFICIENT_STORAGE) {
+        this.#holdBack(id)
+        return
+      }
       if (!recoverable(error)) {
         job.location = undefined
         this.#memory?.forget(fileKey(file))

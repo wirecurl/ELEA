@@ -1,10 +1,10 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ApiError, INVALID_RESPONSE, NETWORK_ERROR } from '@/lib/api/client'
+import { ApiError, INSUFFICIENT_STORAGE, INVALID_RESPONSE, NETWORK_ERROR } from '@/lib/api/client'
 import type { Uploaded } from '@/lib/api/schema.gen'
 
 import type { ResumableCallbacks } from './api'
-import { summarize, type UploadItem, type UploadMemory, UploadQueue, type UploadTransport } from './queue'
+import { HOLD_MS, summarize, type UploadItem, type UploadMemory, UploadQueue, type UploadTransport } from './queue'
 import { fileKey } from './saved'
 
 const LARGE = 1000
@@ -64,6 +64,10 @@ function setup(concurrency = 3, memory?: UploadMemory) {
   const statuses = () => queue.items().map((item) => `${item.name}:${item.status}`)
   return { queue, transport, pending, settled, statuses }
 }
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('UploadQueue', () => {
   it('runs at most as many uploads at once as it may, and starts the next as one finishes', async () => {
@@ -398,6 +402,64 @@ describe('UploadQueue', () => {
     expect(statuses()).toEqual(['a:uploading'])
     expect(transport.uploadPlain).toHaveBeenCalledTimes(1)
     expect(transport.cancelUpload).not.toHaveBeenCalled()
+  })
+
+  describe('while the server has no space', () => {
+    const full = () => new ApiError(507, INSUFFICIENT_STORAGE, 'full')
+
+    it('holds the files and starts no others, then goes on by itself where it stopped', async () => {
+      vi.useFakeTimers()
+      const { memory, saved } = fakeMemory()
+      const { queue, transport, pending, statuses } = setup(1, memory)
+      const large = file('a', LARGE + 1)
+      queue.add([large, file('b')])
+      await vi.advanceTimersByTimeAsync(0)
+      pending[0]?.callbacks?.onLocation('/api/uploads/u1')
+      pending[0]?.callbacks?.onProgress(LARGE)
+      pending[0]?.reject(full())
+      await vi.advanceTimersByTimeAsync(HOLD_MS - 1)
+
+      expect(statuses()).toEqual(['a:held', 'b:waiting'])
+      expect(queue.items()[0]?.sent).toBe(LARGE)
+      expect(saved.get(fileKey(large))?.location).toBe('/api/uploads/u1')
+      expect(summarize(queue.items())).toMatchObject({ failed: 0, active: 2 })
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(statuses()).toEqual(['a:uploading', 'b:waiting'])
+      expect(transport.uploadInParts.mock.lastCall?.[1].location).toBe('/api/uploads/u1')
+    })
+
+    it('tries again at once when asked to, and when more files are added', async () => {
+      const { queue, transport, pending, settled, statuses } = setup(2)
+      queue.add([file('a'), file('b')])
+      await settled()
+      for (const [, onProgress] of transport.uploadPlain.mock.calls) onProgress(10)
+      for (const upload of pending.splice(0)) upload.reject(full())
+      await settled()
+      expect(statuses()).toEqual(['a:held', 'b:held'])
+      expect(summarize(queue.items()).progress).toBe(0)
+
+      queue.retry(queue.items()[1]?.id ?? '')
+      await settled()
+      expect(statuses()).toEqual(['a:uploading', 'b:uploading'])
+
+      for (const upload of pending.splice(0)) upload.reject(full())
+      await settled()
+      queue.add([file('c')])
+      await settled()
+      expect(statuses()).toEqual(['a:uploading', 'b:uploading', 'c:waiting'])
+    })
+
+    it('hands out the assets of an album without those held', async () => {
+      const { queue, pending, settled } = setup()
+      queue.add([file('a'), file('b')], 'album')
+      await settled()
+      pending[0]?.resolve(created('A'))
+      pending[1]?.reject(full())
+      await settled()
+
+      expect(queue.takeReadyAlbums()).toEqual([{ albumId: 'album', assetIds: ['A'] }])
+    })
   })
 
   it('ignores a retry of an upload that has not failed', async () => {
