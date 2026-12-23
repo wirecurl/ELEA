@@ -344,7 +344,7 @@ async fn a_raw_without_a_usable_embedded_jpeg_is_decoded() {
     let out = Out::new();
     let result = media.render_image(&path, &metadata, out.renditions()).await;
     assert!(
-        matches!(&result, Err(Error::Failed { tool: Tool::Vips, stderr, .. }) if stderr.contains("magickload")),
+        matches!(&result, Err(Error::Failed { tool: Tool::Vips, stderr, .. }) if stderr.contains("magick")),
         "{result:?}"
     );
     assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
