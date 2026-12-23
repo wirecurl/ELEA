@@ -108,7 +108,7 @@ private slots:
         faces.push_back(face("f1", "", ""));
         faces.push_back(face("f2", "group", ""));
         faces.push_back(face("f3", "ada", "Ada"));
-        info.setFaces({text(""), faces});
+        info.setFaces({text(""), true, faces});
         QCOMPARE(shown(), QStringList({u"f3/ada/Ada//"_s, u"f1////"_s, u"f2/group///"_s}));
 
         // The server is not sure about two, one of whom the user named meanwhile.
@@ -126,7 +126,7 @@ private slots:
         QSignalSpy faces(&info, &AssetInfo::facesChanged);
         QSignalSpy geometry(&info, &AssetInfo::geometryChanged);
         const auto show = [&info](const char *picture, bool hasMoved) {
-            elea::bridge::PhotoFaces found{text(picture), {}};
+            elea::bridge::PhotoFaces found{text(picture), true, {}};
             // A crop left nothing of the first two.
             found.faces.push_back({text("cut"), text("bea"), text("Bea"), {0.0, 0.2, 0.0, 0.3}, false});
             found.faces.push_back({text("lost"), text(""), text(""), {0.0, 0.2, 0.0, 0.3}, false});

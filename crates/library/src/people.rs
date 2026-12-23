@@ -177,7 +177,7 @@ impl Library {
         })
     }
 
-    fn keep_decision<T>(&self, queue: impl FnOnce() -> Result<T>) -> Result<T> {
+    pub(crate) fn keep_decision<T>(&self, queue: impl FnOnce() -> Result<T>) -> Result<T> {
         let session = self.session().ok_or(Error::SignedOut)?;
         if session.file.kind != crate::ServerKind::Elea {
             return Err(Error::Unsupported);

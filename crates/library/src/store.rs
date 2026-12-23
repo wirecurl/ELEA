@@ -16,19 +16,22 @@ use crate::model::{
 };
 
 mod captures;
+mod edits;
 mod memories;
 mod mirror;
 mod people;
 mod stacks;
 
+pub use edits::{EditStatus, EditSummary};
+pub(crate) use edits::{PhotoSource, show_edit};
 pub(crate) use people::FacePicture;
 
 use stacks::STACK_COLUMNS;
 
 /// What [`asset_row`] reads of asset `a`.
 const COLUMNS: &str = "a.key, a.taken_at + a.utc_offset, a.ratio, a.color, a.is_favorite, a.is_video,
-    a.live_video_id IS NOT NULL, a.visibility = 'archive', a.is_trashed, a.duration_ms, a.thumbhash,
-    IFNULL(a.library_id = (SELECT id FROM libraries WHERE kind = 'shared'), 0)";
+    a.live_video_id IS NOT NULL AND a.edit IS NULL, a.visibility = 'archive', a.is_trashed, a.duration_ms, a.thumbhash,
+    IFNULL(a.library_id = (SELECT id FROM libraries WHERE kind = 'shared'), 0), a.edit IS NOT NULL, a.made";
 /// What the timeline shows, before the library filter.
 fn visible(asset: &str) -> String {
     format!("{asset}.visibility = 'timeline' AND {asset}.is_trashed = 0")
@@ -348,6 +351,33 @@ const MIGRATIONS: &[&str] = &[
     -- Names the turn and crop of the picture an asset shows, which the places of its faces are in; null for its file as
     -- it is. The sync left it out until now, so the next one brings everything again.
     ALTER TABLE assets ADD COLUMN geometry_id TEXT;
+    DELETE FROM resync_seen;
+    UPDATE sync_state SET cursor = NULL, resyncing = 1;
+",
+    r"
+    -- The settings a photo shows instead of its file, as JSON, with the queued changes on top; server_edit are those the
+    -- server has and drawn_edit those of the picture it shows, named by rendering_id. While edit differs from
+    -- drawn_edit, the picture is made here: made tells its versions apart and is 0 otherwise.
+    ALTER TABLE assets ADD COLUMN edit TEXT;
+    ALTER TABLE assets ADD COLUMN server_edit TEXT;
+    ALTER TABLE assets ADD COLUMN drawn_edit TEXT;
+    ALTER TABLE assets ADD COLUMN rendering_id TEXT;
+    ALTER TABLE assets ADD COLUMN edit_state TEXT;
+    ALTER TABLE assets ADD COLUMN made INTEGER NOT NULL DEFAULT 0;
+    -- Of the server's picture, while ratio is that of what is shown.
+    ALTER TABLE assets ADD COLUMN server_ratio REAL NOT NULL DEFAULT 1;
+    UPDATE assets SET server_ratio = ratio;
+    -- Of the file the photo is shown from, in pixels as displayed, as far as they are known.
+    ALTER TABLE assets ADD COLUMN file_id TEXT;
+    ALTER TABLE assets ADD COLUMN file_width INTEGER;
+    ALTER TABLE assets ADD COLUMN file_height INTEGER;
+    ALTER TABLE assets ADD COLUMN file_thumbhash TEXT;
+    -- The file as it was taken and its MIME type, where the photo came with an edit made of it elsewhere.
+    ALTER TABLE assets ADD COLUMN untouched_id TEXT;
+    ALTER TABLE assets ADD COLUMN untouched_type TEXT;
+    CREATE INDEX assets_edited_here ON assets (id) WHERE edit IS NOT server_edit;
+
+    -- The sync left them out until now, so the next one brings everything again.
     DELETE FROM resync_seen;
     UPDATE sync_state SET cursor = NULL, resyncing = 1;
 ",
@@ -809,29 +839,38 @@ impl Store {
             .optional()?)
     }
 
-    /// The id of the asset and the version of its rendition.
-    pub fn rendition(&self, key: i64) -> Result<Option<(String, u32)>> {
+    /// The [`AssetRow::version`] of an asset; `None` when it is not there.
+    pub fn version(&self, key: i64) -> Result<Option<u32>> {
         let connection = lock(&self.reader);
         Ok(connection
-            .prepare_cached("SELECT id, thumbhash FROM assets WHERE key = ?1")?
-            .query_row([key], |row| Ok((row.get(0)?, rendition_version(row.get_ref(1)?.as_str_or_null()?))))
+            .prepare_cached("SELECT thumbhash, made FROM assets WHERE key = ?1")?
+            .query_row([key], |row| Ok(edits::shown_version(row.get_ref(0)?.as_str_or_null()?, row.get(1)?)))
             .optional()?)
+    }
+
+    /// `None` when the asset is not there.
+    pub fn is_trashed(&self, key: i64) -> Result<Option<bool>> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached("SELECT is_trashed FROM assets WHERE key = ?1")?
+            .query_row([key], |row| row.get(0))
+            .optional()?)
+    }
+
+    pub fn is_video(&self, key: i64) -> Result<bool> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached("SELECT is_video FROM assets WHERE key = ?1")?
+            .query_row([key], |row| row.get(0))
+            .optional()?
+            .unwrap_or(false))
     }
 
     /// The video of the asset when it is a Live Photo.
     pub fn live_video_id(&self, key: i64) -> Result<Option<String>> {
         let connection = lock(&self.reader);
         Ok(connection
-            .prepare_cached("SELECT live_video_id FROM assets WHERE key = ?1")?
-            .query_row([key], |row| row.get(0))
-            .optional()?
-            .flatten())
-    }
-
-    pub fn thumbhash(&self, key: i64) -> Result<Option<String>> {
-        let connection = lock(&self.reader);
-        Ok(connection
-            .prepare_cached("SELECT thumbhash FROM assets WHERE key = ?1")?
+            .prepare_cached("SELECT live_video_id FROM assets WHERE key = ?1 AND edit IS NULL")?
             .query_row([key], |row| row.get(0))
             .optional()?
             .flatten())
@@ -971,9 +1010,10 @@ fn asset_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AssetRow> {
             | flag(6, flags::LIVE_PHOTO)?
             | flag(7, flags::ARCHIVED)?
             | flag(8, flags::TRASHED)?
-            | flag(11, flags::SHARED)?,
+            | flag(11, flags::SHARED)?
+            | flag(12, flags::EDITED)?,
         duration_ms: row.get::<_, Option<u32>>(9)?.unwrap_or(0),
-        version: rendition_version(row.get_ref(10)?.as_str_or_null()?),
+        version: edits::shown_version(row.get_ref(10)?.as_str_or_null()?, row.get(13)?),
         stack: 0,
     })
 }
@@ -1063,6 +1103,7 @@ fn drop_changes(transaction: &Transaction<'_>, condition: &str, parameter: i64) 
     transaction.execute("DELETE FROM members WHERE on_server = 0", [])?;
     transaction.execute("UPDATE members SET is_shown = 1 WHERE is_shown = 0", [])?;
     people::show_as_on_the_server(transaction)?;
+    edits::show_as_on_the_server(transaction)?;
     transaction.execute(&format!("DELETE FROM changes WHERE {condition}"), [parameter])?;
     Ok(())
 }
@@ -1110,9 +1151,9 @@ fn apply_assets(transaction: &Transaction<'_>, assets: &[TimelineAsset]) -> Resu
         let mut upsert = transaction.prepare(&format!(
             "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
                 duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude,
-                server_is_favorite, server_visibility, server_is_trashed, key)
+                server_is_favorite, server_visibility, server_is_trashed, server_ratio, key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?11, ?12, ?13,
-                {FIRST_KEY})
+                ?6, {FIRST_KEY})
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
                 thumbhash = excluded.thumbhash, color = excluded.color, is_video = excluded.is_video,
@@ -1121,7 +1162,7 @@ fn apply_assets(transaction: &Transaction<'_>, assets: &[TimelineAsset]) -> Resu
                 live_video_id = excluded.live_video_id, city = excluded.city, country = excluded.country,
                 latitude = excluded.latitude, longitude = excluded.longitude,
                 server_is_favorite = excluded.server_is_favorite, server_visibility = excluded.server_visibility,
-                server_is_trashed = excluded.server_is_trashed",
+                server_is_trashed = excluded.server_is_trashed, server_ratio = excluded.server_ratio",
         ))?;
         for asset in assets {
             seen.execute([&asset.id])?;
@@ -1277,7 +1318,8 @@ mod tests {
     use jiff::Timestamp;
 
     use super::*;
-    use crate::changes::Change;
+    use crate::changes::{Change, EditRequest};
+    use crate::edits::Settings;
     use crate::store::mirror::SyncState;
 
     fn asset(id: &str, taken: &str) -> TimelineAsset {
@@ -1879,6 +1921,33 @@ mod tests {
         assert_eq!(ids(&store, &Scope::Trash), ["back"]);
     }
 
+    #[test]
+    fn turns_a_photo_of_an_earlier_store_and_back_before_it_is_synced_again() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("library.sqlite3");
+        {
+            let connection = Connection::open(&path).expect("open");
+            for migration in &MIGRATIONS[..14] {
+                connection.execute_batch(migration).expect("earlier version");
+            }
+            connection.pragma_update(None, "user_version", 14).expect("version");
+            connection
+                .execute_batch(
+                    "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, color, is_video,
+                        is_favorite, visibility, is_trashed)
+                     VALUES ('wide', 'me', 1, 0, 0, 2, 0, 0, 0, 'timeline', 0)",
+                )
+                .expect("data");
+        }
+        let store = Store::open(&path).expect("migrate");
+        let before = timeline(&store, &Scope::Library);
+        let turned = |edit: Option<&Settings>| (Settings::turned_by(edit, 1), EditRequest::Turn { quarters: 1 });
+        store.enqueue_edits(&[before[0].key], 10, turned).expect("turn");
+        assert_eq!(timeline(&store, &Scope::Library)[0].ratio.to_bits(), 0.5_f32.to_bits());
+        store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");
+        assert_eq!(timeline(&store, &Scope::Library), before);
+    }
+
     /// Everything a change can touch, to compare before and after.
     fn state(store: &Store) -> Vec<Vec<AssetRow>> {
         [Scope::Library, Scope::Favorites, Scope::Archive, Scope::Trash, Scope::Album("album".to_owned())]
@@ -2231,17 +2300,14 @@ mod tests {
         };
         assert_eq!(versions(&store), [rendition_version(None), rendition_version(shown.thumbhash.as_deref())]);
         let key = store.timeline(&Scope::Library, LibraryFilter::All, 0).expect("timeline")[1].key;
-        assert_eq!(store.rendition(key).expect("rendition"), Some(("a".to_owned(), versions(&store)[1])));
+        assert_eq!(store.version(key).expect("version"), Some(versions(&store)[1]));
 
         shown.thumbhash = Some("2QcSHQRnh493V4dIh4eXh1h4kJUI".to_owned());
         store
             .apply(&Snapshot { assets: vec![shown, asset("b", "2026-01-02T10:00:00Z")], ..Snapshot::default() }, 0)
             .expect("apply");
 
-        assert_eq!(
-            store.rendition(key).expect("rendition"),
-            Some(("a".to_owned(), rendition_version(Some("2QcSHQRnh493V4dIh4eXh1h4kJUI"))))
-        );
-        assert_eq!(store.rendition(-1).expect("rendition"), None);
+        assert_eq!(store.version(key).expect("version"), Some(rendition_version(Some("2QcSHQRnh493V4dIh4eXh1h4kJUI"))));
+        assert_eq!(store.version(-1).expect("version"), None);
     }
 }

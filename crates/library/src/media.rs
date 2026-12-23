@@ -18,18 +18,21 @@ use crate::model::Image;
 pub(crate) enum MediaKind {
     Thumbnail,
     Preview,
+    /// A file as it was uploaded.
+    Original,
     Face,
     /// A user's profile picture.
     Picture,
 }
 
 impl MediaKind {
-    const ALL: [Self; 4] = [Self::Thumbnail, Self::Preview, Self::Face, Self::Picture];
+    const ALL: [Self; 5] = [Self::Thumbnail, Self::Preview, Self::Original, Self::Face, Self::Picture];
 
     fn directory(self) -> &'static str {
         match self {
             Self::Thumbnail => "thumbnails",
             Self::Preview => "previews",
+            Self::Original => "originals",
             Self::Face => "faces",
             Self::Picture => "pictures",
         }
@@ -245,11 +248,24 @@ pub(crate) fn decode(bytes: &[u8], bound: Option<u32>) -> Result<Image> {
         .with_guessed_format()?
         .decode()
         .map_err(|error| Error::Decode(error.to_string()))?;
-    let scaled = match bound {
-        Some(bound) if decoded.width() > bound || decoded.height() > bound => decoded.thumbnail(bound, bound),
-        _ => decoded,
-    };
-    Ok(into_image(scaled))
+    Ok(into_image(scaled(decoded, bound)))
+}
+
+/// An image scaled down as by [`decode`].
+pub(crate) fn bounded(image: Image, bound: Option<u32>) -> Result<Image> {
+    Ok(into_image(scaled(raster(image)?.into(), bound)))
+}
+
+fn scaled(image: DynamicImage, bound: Option<u32>) -> DynamicImage {
+    match bound {
+        Some(bound) if image.width() > bound || image.height() > bound => image.thumbnail(bound, bound),
+        _ => image,
+    }
+}
+
+pub(crate) fn raster(image: Image) -> Result<RgbaImage> {
+    RgbaImage::from_raw(image.width, image.height, image.pixels)
+        .ok_or_else(|| Error::Decode("the photo has another size than its pixels".to_owned()))
 }
 
 /// The side of the picture of a face in pixels, and how much larger it is than the frame: as the server cuts them.
@@ -263,8 +279,7 @@ const FACE_ROOM: f64 = 1.7;
     reason = "every value is clamped to the size of the photo"
 )]
 pub(crate) fn cut_out(photo: Image, place: FacePlace) -> Result<Image> {
-    let photo = RgbaImage::from_raw(photo.width, photo.height, photo.pixels)
-        .ok_or_else(|| Error::Decode("the photo has another size than its pixels".to_owned()))?;
+    let photo = raster(photo)?;
     let (width, height) = (f64::from(photo.width()), f64::from(photo.height()));
     let face = (place.width * width).max(place.height * height);
     let side = (face * FACE_ROOM).min(width.min(height)).round().max(1.0);

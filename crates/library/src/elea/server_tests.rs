@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use elea_protocol::{
-    AlbumAssets, AlbumName, AssetSelection, AssetSummary, Command, LeaveKeep, LibraryKind, PeopleMerge, PhotoTurn,
+    Adjustments, AlbumAssets, AlbumName, AssetSelection, AssetSummary, Command, CropArea, EditState, LeaveKeep,
+    LibraryKind, PeopleMerge, PhotoEdit, PhotoEditChange, PhotoTurn,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -21,8 +22,8 @@ use crate::map::Tile;
 use crate::stay::Stay;
 use crate::store::{Store, rendition_version};
 use crate::{
-    BrowserPages, Error, ErrorKind, Event, FaceChoice, FacePlace, ImageSize, Library, LibraryFilter, Scope, ServerKind,
-    Whose, flags,
+    BrowserPages, EditStatus, Error, ErrorKind, Event, FaceChoice, FacePlace, ImageSize, Library, LibraryFilter,
+    Originals, Ratio, Scope, ServerKind, Whose, flags,
 };
 
 const DEVICE: &str = "test-host";
@@ -1426,12 +1427,7 @@ fn a_face_drawn_in_a_photo_turned_meanwhile_is_undone_and_reported_once() {
     quit(library, &events);
     let turn = Command::TurnPhotos(PhotoTurn { asset_ids: vec![asset], quarter_turns: 1 });
     assert_eq!(server.command(&anna, turn), 200);
-    let started = Instant::now();
-    let is_drawn = |asset: AssetSummary| asset.edit.and_then(|edit| edit.rendering).is_some();
-    while !server.asset(&anna, asset).is_some_and(is_drawn) {
-        assert!(started.elapsed() < Duration::from_secs(60), "the server draws the photo");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    drawn(&server, &anna, asset);
     server.stop();
 
     let (library, events) = open(&paths(&directory), &secrets);
@@ -1519,4 +1515,179 @@ fn the_server_asks_only_what_was_not_answered() {
     let (theirs, _events, _directory, _secrets) = signed_in(&server, &bob, 0);
     let status = theirs.people_status().expect("status");
     assert_eq!((status.admin, theirs.people().expect("people").len()), (false, 0));
+}
+
+/// The edit of an asset once the server has drawn it.
+fn drawn(server: &TestServer, user: &User, id: Uuid) -> PhotoEdit {
+    let started = Instant::now();
+    loop {
+        let edit = server.asset(user, id).and_then(|asset: AssetSummary| asset.edit);
+        if let Some(edit) = edit.filter(|edit| edit.state == EditState::Ready) {
+            return edit.settings;
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "the server draws the photo");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Whether there is a picture without the edit, and the type of the untouched file.
+fn originals(library: &Library, key: i64) -> (bool, Option<String>) {
+    let Originals { unedited, untouched, .. } = library.originals(key).expect("the photo");
+    (unedited, untouched)
+}
+
+/// The colours in the middle of the four quarters of a photo, and its size.
+fn quarters(library: &Library, key: i64) -> ([[u8; 3]; 4], (u32, u32)) {
+    let image = library.image(key, ImageSize::Full).expect("the photo").image;
+    let at = |x: u32, y: u32| {
+        let index = usize::try_from((image.height * y / 4 * image.width + image.width * x / 4) * 4).expect("an index");
+        [image.pixels[index], image.pixels[index + 1], image.pixels[index + 2]]
+    };
+    ([at(1, 1), at(3, 1), at(1, 3), at(3, 3)], (image.width, image.height))
+}
+
+#[test]
+fn an_edit_made_offline_shows_as_the_server_draws_it_and_keeps_light_and_colour() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    let light = Adjustments { exposure: -0.7, ..Adjustments::default() };
+    let edit = PhotoEdit { adjustments: light.clone(), ..PhotoEdit::none() };
+    let change = PhotoEditChange { asset_id: asset, edit, steps: Vec::new() };
+    assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
+    drawn(&server, &anna, asset);
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    // What the editor fetched is enough for all that follows without the server.
+    library.editor(key).expect("the editor");
+    let before = quarters(&library, key);
+    quit(library, &events);
+    server.stop();
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    let mut editor = library.editor(key).expect("offline as well");
+    editor.turn(1);
+    editor.set_ratio(Ratio::Square);
+    let undo = library.save_edit(key, &editor).expect("save").undo;
+    assert_eq!(library.edit_summary(key).expect("edit").status, EditStatus::Pending);
+    let (here, size) = quarters(&library, key);
+    let shown = [before.0[2], before.0[0], before.0[3], before.0[1]];
+    assert_eq!(size, (240, 240));
+
+    server.restart();
+    library.refresh();
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    let (there, size) = quarters(&library, key);
+    assert_eq!(size, (240, 240));
+    for (one, other) in here.iter().zip(&there).chain(here.iter().zip(&shown)) {
+        assert!(one.iter().zip(other).all(|(one, other)| one.abs_diff(*other) < 8), "{here:?} {there:?} {shown:?}");
+    }
+    let saved = drawn(&server, &anna, asset);
+    assert_eq!((saved.quarter_turns, saved.adjustments), (1, light.clone()));
+    assert_eq!(saved.crop, CropArea { left: 0.0, top: 0.125, width: 1.0, height: 0.75 });
+
+    library.undo_edits(&undo).expect("undo");
+    sent(&library, &events);
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    assert_eq!(drawn(&server, &anna, asset), PhotoEdit { adjustments: light, ..PhotoEdit::none() });
+    assert_eq!(quarters(&library, key), before);
+
+    assert_eq!(originals(&library, key), (true, None));
+    let original = library.original(key).expect("the original");
+    assert!(original.pixels[0] > before.0[0][0] + 20, "without its light");
+    library.reset_edits(&[key]).expect("reset");
+    assert_eq!(originals(&library, key), (false, None));
+    assert_eq!(library.image(key, ImageSize::Full).expect("the photo").image, original);
+    sent(&library, &events);
+    assert!(server.asset(&anna, asset).expect("the photo").edit.is_none());
+}
+
+#[test]
+fn an_undo_leaves_what_someone_made_of_the_photo_since() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let (asset, other) = (server.upload_quarters(&anna), server.upload(&anna, 1));
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 2);
+    let key = key_of(&library, &Scope::Library, asset);
+    let undo = library.turn(&[key, key_of(&library, &Scope::Library, other)], 1).expect("turn");
+    assert_eq!(undo.count, 2);
+    let undo = undo.undo;
+    sent(&library, &events);
+    drawn(&server, &anna, asset);
+    let turn = Command::TurnPhotos(PhotoTurn { asset_ids: vec![asset], quarter_turns: 1 });
+    assert_eq!(server.command(&anna, turn), 200);
+
+    library.undo_edits(&undo).expect("undo");
+    sent(&library, &events);
+    library.refresh();
+    settle(&events);
+    assert_eq!(drawn(&server, &anna, asset).quarter_turns, 2);
+    assert!(server.asset(&anna, other).expect("the photo").edit.is_none());
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    let ratio =
+        library.timeline(&Scope::Library).expect("timeline").iter().find(|row| row.key == key).map(|row| row.ratio);
+    assert_eq!(ratio, Some(320.0 / 240.0));
+}
+
+#[test]
+fn a_turn_of_a_photo_someone_trashed_is_undone_and_so_is_its_undo() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let (asset, other) = (server.upload_quarters(&anna), server.upload(&anna, 1));
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 2);
+    let keys = [asset, other].map(|id| key_of(&library, &Scope::Library, id));
+    quit(library, &events);
+    assert_eq!(server.command(&anna, Command::Trash(AssetSelection { asset_ids: vec![asset] })), 200);
+    server.stop();
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    let undo = library.turn(&keys, 1).expect("turn").undo;
+    library.undo_edits(&undo).expect("undo");
+    library.turn(&keys[..1], 3).expect("turn");
+    server.restart();
+    library.refresh();
+    wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    sent(&library, &events);
+    for (id, key) in [asset, other].into_iter().zip(keys) {
+        assert!(server.asset(&anna, id).is_some_and(|asset| asset.edit.is_none()));
+        assert_eq!(library.edit_summary(key).expect("edit").status, EditStatus::None);
+    }
+}
+
+#[test]
+fn a_photo_that_came_with_an_edit_has_its_untouched_file() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_to(&anna, 10, "photo", "cloud-1");
+    assert_eq!(server.upload_to(&anna, 250, "fullSizePhoto", "cloud-1"), asset);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    wait_until(&events, || originals(&library, key).1.is_some());
+    let (file, mime_type) = library.untouched(key).expect("the file");
+    assert_eq!(mime_type, "image/jpeg");
+    assert!(file.starts_with(&[0xff, 0xd8]));
+    library.turn(&[key], 1).expect("turn");
+    assert_eq!(originals(&library, key), (true, Some(mime_type)));
+    settle(&events);
+    server.stop();
+    assert_eq!(library.untouched(key).expect("kept").0, file);
+}
+
+#[test]
+fn an_edit_of_a_photo_trashed_meanwhile_is_not_saved() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    let video = server.upload_video(&anna);
+    let (library, _events, _directory, _secrets) = signed_in(&server, &anna, 2);
+    let key = key_of(&library, &Scope::Library, asset);
+    let refused = library.editor(key_of(&library, &Scope::Library, video)).expect_err("no photo");
+    assert_eq!(refused.kind(), ErrorKind::NotAPhoto);
+    let mut editor = library.editor(key).expect("the editor");
+    editor.mirror();
+    library.trash(&[key]).expect("trash");
+    assert_eq!(library.save_edit(key, &editor).expect_err("in the trash").kind(), ErrorKind::AssetTrashed);
+    library.delete_permanently(&[key]).expect("delete");
+    assert_eq!(library.save_edit(key, &editor).expect_err("gone").kind(), ErrorKind::AssetTrashed);
 }

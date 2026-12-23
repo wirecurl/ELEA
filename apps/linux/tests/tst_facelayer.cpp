@@ -361,7 +361,7 @@ private slots:
 private:
     void know(std::initializer_list<elea::bridge::Face> faces, const char *picture = "") const
     {
-        elea::bridge::PhotoFaces found{text(picture), {}};
+        elea::bridge::PhotoFaces found{text(picture), true, {}};
         for (const auto &face : faces)
             found.faces.push_back(face);
         m_info->setFaces(found);

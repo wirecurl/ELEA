@@ -168,6 +168,18 @@ impl TestServer {
         self.upload_file(user, jpeg(seed), role, &format!("IMG_{seed:04}.jpg"), "image/jpeg", Some(cloud_id))
     }
 
+    /// Uploads a photo of 320 by 240 pixels whose quarters differ in colour and returns its asset.
+    pub fn upload_quarters(&self, user: &User) -> Uuid {
+        let colour = |x, y| match (x < 160, y < 120) {
+            (true, true) => [200, 40, 40],
+            (false, true) => [40, 160, 40],
+            (true, false) => [40, 40, 200],
+            (false, false) => [190, 190, 60],
+        };
+        let image = image::RgbImage::from_fn(320, 240, |x, y| image::Rgb(colour(x, y)));
+        self.upload_file(user, encoded(&image), "photo", "QUARTERS.jpg", "image/jpeg", None)
+    }
+
     /// Uploads a second of H.264 video without sound and returns its asset.
     pub fn upload_video(&self, user: &User) -> Uuid {
         self.upload_file(user, video(), "video", "CLIP.mp4", "video/mp4", None)
@@ -539,7 +551,10 @@ fn video() -> Vec<u8> {
 
 fn jpeg(seed: u8) -> Vec<u8> {
     let pixels: Vec<u8> = (0..16 * 16).flat_map(|i: u32| [seed, i.to_le_bytes()[0], 255 - seed]).collect();
-    let image = image::RgbImage::from_raw(16, 16, pixels).expect("pixels");
+    encoded(&image::RgbImage::from_raw(16, 16, pixels).expect("pixels"))
+}
+
+fn encoded(image: &image::RgbImage) -> Vec<u8> {
     let mut bytes = Vec::new();
     image.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg).expect("encode");
     bytes

@@ -8,6 +8,7 @@ mod account;
 mod backend;
 mod changes;
 mod corrections;
+mod edits;
 mod elea;
 mod error;
 mod export;
@@ -26,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use elea_immich::{Access, ApiKey, BucketFilter, MediaSize};
+use elea_immich::{Access, ApiKey, BucketFilter};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -34,6 +35,7 @@ use uuid::Uuid;
 pub use account::Secrets;
 #[cfg(target_os = "linux")]
 pub use account::SystemSecrets;
+pub use edits::{EditStatus, EditSummary, Edited, Editor, EditorState, Grip, Originals, Ratio, Rect};
 pub use elea::browser::BrowserPages;
 pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::FacePlace;
@@ -180,6 +182,7 @@ struct Inner {
     filter: Mutex<LibraryFilter>,
     /// The codecs the app's player decodes, comma-separated as the Elea API names them.
     codecs: Mutex<String>,
+    developed: Mutex<edits::Developed>,
     /// Follows the change events of an Elea server.
     follower: Mutex<Option<JoinHandle<()>>>,
     proxy: tokio::sync::OnceCell<Proxy>,
@@ -238,6 +241,7 @@ impl Library {
             refreshed: tokio::sync::watch::Sender::new(0),
             filter: Mutex::new(LibraryFilter::All),
             codecs: Mutex::new(DEFAULT_CODECS.to_owned()),
+            developed: Mutex::default(),
             follower: Mutex::new(None),
             proxy: tokio::sync::OnceCell::new(),
             wake: Arc::new(Notify::new()),
@@ -909,39 +913,18 @@ impl Library {
 
     /// A blurred stand-in drawn until the real image arrives.
     pub fn placeholder(&self, key: i64) -> Result<Option<Image>> {
-        Ok(self.inner.store.thumbhash(key)?.as_deref().and_then(media::placeholder))
+        self.placeholder_of(key)
     }
 
     /// Changes when the images of an asset do, so those of another version are stale; 0 when it is not there.
     pub fn version(&self, key: i64) -> Result<u32> {
-        Ok(self.inner.store.rendition(key)?.map_or(0, |(_, version)| version))
+        Ok(self.inner.store.version(key)?.unwrap_or(0))
     }
 
     /// The image of an asset in the given size, from the cache or the server. Blocks; call it
     /// from a worker thread.
     pub fn image(&self, key: i64, size: ImageSize) -> Result<Rendition> {
-        let (id, version) = self.inner.store.rendition(key)?.ok_or(Error::UnknownAsset)?;
-        let (kind, server_size, bound) = match size {
-            ImageSize::Small => (MediaKind::Thumbnail, MediaSize::Thumbnail, Some(64)),
-            ImageSize::Regular => (MediaKind::Thumbnail, MediaSize::Thumbnail, None),
-            ImageSize::Large => (MediaKind::Preview, MediaSize::Preview, Some(768)),
-            ImageSize::Full => (MediaKind::Preview, MediaSize::Preview, None),
-        };
-        let bytes = if let Some(bytes) = self.inner.media.read(kind, &id, Some(version))? {
-            bytes
-        } else {
-            let session = self.live_session()?;
-            let bytes = match &session.backend {
-                Backend::Immich(client) => self.inner.runtime.block_on(client.media(&id, server_size))?,
-                Backend::Elea(client) => {
-                    let preview = server_size == MediaSize::Preview;
-                    let bytes = self.inner.runtime.block_on(client.rendition(elea_id(&id)?, preview));
-                    self.inner.noting(client, bytes)?
-                }
-            };
-            self.keep_media(&session, kind, &id, Some(version), bytes)?
-        };
-        Ok(Rendition { image: media::decode(&bytes, bound)?, version })
+        self.picture_of(key, size)
     }
 
     /// Caches what was fetched for the account of `session` and hands it on.
@@ -1216,6 +1199,7 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
             None => return Next::Now,
             Some(Ok(command_id)) => match change.request(command_id) {
                 Some(Request::Command(command)) => inner.noting(client, client.command(&command).await.map(drop)),
+                Some(Request::Edit(command)) => inner.noting(client, client.command(&command).await.map(drop)),
                 Some(Request::Move(assets)) => inner.noting(client, client.move_assets(&assets).await),
                 None => Err(Error::UnknownAsset),
             },

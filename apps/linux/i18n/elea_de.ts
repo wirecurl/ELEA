@@ -1460,6 +1460,18 @@
         <translation>Nur gezeichnete Rahmen lassen sich verschieben.</translation>
     </message>
     <message>
+        <source>Only photos can be turned.</source>
+        <translation>Nur Fotos lassen sich drehen.</translation>
+    </message>
+    <message>
+        <source>A newer version of %1 edited this photo. Update this one to edit it further.</source>
+        <translation>Eine neuere Version von %1 hat dieses Foto bearbeitet. Aktualisiere diese hier, um es weiter zu bearbeiten.</translation>
+    </message>
+    <message>
+        <source>These settings do not fit the photo.</source>
+        <translation>Diese Einstellungen passen nicht zum Foto.</translation>
+    </message>
+    <message>
         <source>Choose a time between 1800 and tomorrow.</source>
         <translation>Wähle eine Zeit zwischen 1800 und morgen.</translation>
     </message>

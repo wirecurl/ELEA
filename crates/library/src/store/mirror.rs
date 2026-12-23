@@ -1,12 +1,19 @@
 //! The store as the mirror of an Elea server: sync pages applied in order, each in one transaction with its cursor.
 
+use std::cmp::Reverse;
 use std::collections::HashSet;
 
-use elea_protocol::{AlbumEntry, AssetKind, AssetSummary, Library, LibraryKind, Stack, SyncPage, Tombstone};
-use rusqlite::{Transaction, params};
+use elea_protocol::{
+    AlbumEntry, AssetDisplay, AssetKind, AssetResource, AssetSummary, EditState, Library, LibraryKind, ResourceRole,
+    Stack, Tombstone,
+};
+use rusqlite::{OptionalExtension, Transaction, params};
 
+use super::edits::{EDIT_COLUMNS, made, read_edits};
 use super::people::{put_face, put_person};
 use super::{FIRST_KEY, Store, average_color, drop_changes, forget_deleted, lock, people, replay};
+use crate::edits::{Edits, Settings, file_size};
+use crate::elea::sync::SyncedPage;
 use crate::error::Result;
 
 /// Where the sync with the server stands.
@@ -68,7 +75,7 @@ impl Store {
     /// Applies one page: its tombstones, then its rows, then its cursor, with the queued changes on top again. After
     /// the last page, changes sent before the refresh of `epoch` began are dropped, and a resync removes what the
     /// pages did not bring.
-    pub fn apply_page(&self, page: &SyncPage, epoch: i64) -> Result<()> {
+    pub fn apply_page(&self, SyncedPage { rows: page, edits }: &SyncedPage, epoch: i64) -> Result<()> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
         let resyncing: bool = transaction.query_row("SELECT resyncing FROM sync_state", [], |row| row.get(0))?;
@@ -118,7 +125,7 @@ impl Store {
             seen(Kind::Stack, &stack.id.to_string())?;
         }
         for asset in &page.assets {
-            put_asset(&transaction, asset)?;
+            put_asset(&transaction, asset, edits.get(&asset.id))?;
             seen(Kind::Asset, &asset.id.to_string())?;
         }
         for album in &page.albums {
@@ -263,8 +270,88 @@ fn put_stack(transaction: &Transaction<'_>, stack: &Stack) -> rusqlite::Result<(
     Ok(())
 }
 
+/// What the store knows of the picture the server shows of an asset.
+struct ServerPicture {
+    edits: Edits,
+    rendering: Option<String>,
+    file_thumbhash: Option<String>,
+}
+
+/// Which edit the server's picture shows, `edit` being the one the asset has. While the server draws, it is the one it
+/// had before, which the store knows unless it never saw it. That one, and one the server could not draw, then counts
+/// as the asset's edit, so the server's picture is shown for what it is.
+fn server_picture(
+    transaction: &Transaction<'_>,
+    asset: &AssetSummary,
+    edit: Option<&Settings>,
+    file: Option<&AssetResource>,
+) -> rusqlite::Result<ServerPicture> {
+    let sql = format!(
+        "SELECT a.rendering_id, a.file_thumbhash, {EDIT_COLUMNS} FROM assets a
+         WHERE a.id = ?1 AND a.file_id IS ?2"
+    );
+    let known = transaction
+        .prepare_cached(&sql)?
+        .query_row(params![asset.id.to_string(), file.map(|file| file.id.to_string())], |row| {
+            Ok(ServerPicture { rendering: row.get(0)?, file_thumbhash: row.get(1)?, edits: read_edits(row, 2)? })
+        })
+        .optional()?;
+    let size = asset.width.zip(asset.height).filter(|(width, height)| *width > 0 && *height > 0);
+    let state = asset.edit.as_ref().map(|edit| edit.state);
+    let shown = edit.cloned();
+    let Some(rendering) = asset.edit.as_ref().and_then(|edit| edit.rendering.as_ref()) else {
+        let drawn = shown.clone().filter(|_| state == Some(EditState::Failed));
+        let edits = Edits { shown, drawn, file: size };
+        return Ok(ServerPicture { edits, rendering: None, file_thumbhash: asset.thumbhash.clone() });
+    };
+    let id = rendering.id.to_string();
+    let (known_file, file_thumbhash) =
+        known.as_ref().map_or((None, None), |known| (known.edits.file, known.file_thumbhash.clone()));
+    let before = known.filter(|known| state == Some(EditState::Pending) && known.rendering.as_ref() == Some(&id));
+    let drawn = before.map_or_else(|| shown.clone(), |known| known.edits.drawn);
+    let size = known_file.or_else(|| {
+        let told = file.and_then(|file| file.width.zip(file.height));
+        let is_drawn = state == Some(EditState::Ready);
+        is_drawn.then(|| file_size(&Settings::geometry_of(edit), (rendering.width, rendering.height), told)).flatten()
+    });
+    Ok(ServerPicture { edits: Edits { shown, drawn, file: size }, rendering: Some(id), file_thumbhash })
+}
+
+/// The file the server shows an asset from, its edit aside, chosen as the server does.
+fn file_of(asset: &AssetSummary) -> Option<&AssetResource> {
+    let rendering = asset.edit.as_ref().and_then(|edit| edit.rendering.as_ref()).map(|rendering| rendering.id);
+    let (full, plain) = match asset.kind {
+        AssetKind::Video => (ResourceRole::FullSizeVideo, ResourceRole::Video),
+        AssetKind::Image => (ResourceRole::FullSizePhoto, ResourceRole::Photo),
+    };
+    let rank = |file: &AssetResource| match file.role {
+        ResourceRole::Photo | ResourceRole::AlternatePhoto if asset.display == AssetDisplay::Raw && file.camera_raw => {
+            0
+        }
+        role if role == full && !file.camera_raw => 1,
+        role if role == plain && !file.camera_raw => 2,
+        _ if file.id == asset.primary_resource_id => 3,
+        _ => 4,
+    };
+    let files = asset.resources.iter().filter(|file| Some(file.id) != rendering);
+    files.min_by_key(|file| (rank(file), Reverse(file.id)))
+}
+
+/// The photo as it was taken, when the asset shows what a phone or another program made of it before it arrived.
+fn untouched<'a>(asset: &'a AssetSummary, shown: &AssetResource) -> Option<&'a AssetResource> {
+    // The RAW of a pair is chosen as such, and is as the camera took it.
+    if asset.kind != AssetKind::Image || shown.camera_raw {
+        return None;
+    }
+    let is_edit = shown.role == ResourceRole::FullSizePhoto;
+    let earlier = asset.resources.iter().filter(|file| {
+        file.role == ResourceRole::Photo && file.id != shown.id && (is_edit || (!file.camera_raw && file.id < shown.id))
+    });
+    earlier.min_by_key(|file| (file.camera_raw, file.id))
+}
+
 /// Writes an asset with its resources, keeping the local key of an asset the store has or had until this sync.
-fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::Result<()> {
+fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary, edit: Option<&Settings>) -> rusqlite::Result<()> {
     let id = asset.id.to_string();
     // Placed by its local capture time, as UTC plus offset; without one by when it arrived.
     let (taken_at, utc_offset, taken_nanos) = match asset.capture {
@@ -281,14 +368,25 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
     // The sync carries the place, not where exactly the asset was taken, so it stands where the place is.
     let place = asset.place.as_ref();
     let geometry = asset.edit.as_ref().and_then(|edit| edit.rendering.as_ref()?.geometry_id);
+    let state = asset.edit.as_ref().map(|edit| match edit.state {
+        EditState::Pending => "pending",
+        EditState::Ready => "ready",
+        EditState::Failed => "failed",
+    });
+    let file = file_of(asset);
+    let ServerPicture { edits, rendering, file_thumbhash } = server_picture(transaction, asset, edit, file)?;
+    let untouched = file.and_then(|file| untouched(asset, file));
     transaction
         .prepare_cached(&format!(
             "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
                 duration_ms, is_favorite, visibility, is_trashed, live_video_id, library_id, stack_id,
                 primary_resource_id, city, country_code, latitude, longitude, server_library_id, is_dated, taken_nanos,
-                server_is_favorite, server_visibility, server_is_trashed, geometry_id, key)
+                server_is_favorite, server_visibility, server_is_trashed, geometry_id, server_ratio, edit, server_edit,
+                drawn_edit, rendering_id, edit_state, file_width, file_height, file_thumbhash, made, file_id,
+                untouched_id, untouched_type, key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
-                ?15, ?22, ?23, ?11, ?12, ?13, ?24,
+                ?15, ?22, ?23, ?11, ?12, ?13, ?24, ?25, ?26, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33,
+                ?34, ?35, ?36,
                 IFNULL((SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)), {FIRST_KEY}))
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
@@ -302,7 +400,12 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
                 longitude = excluded.longitude, is_dated = excluded.is_dated,
                 taken_nanos = excluded.taken_nanos, server_is_favorite = excluded.server_is_favorite,
                 server_visibility = excluded.server_visibility, server_is_trashed = excluded.server_is_trashed,
-                geometry_id = excluded.geometry_id",
+                geometry_id = excluded.geometry_id, server_ratio = excluded.server_ratio, edit = excluded.edit,
+                server_edit = excluded.server_edit, drawn_edit = excluded.drawn_edit,
+                rendering_id = excluded.rendering_id, edit_state = excluded.edit_state,
+                file_width = excluded.file_width, file_height = excluded.file_height,
+                file_thumbhash = excluded.file_thumbhash, made = excluded.made,
+                file_id = excluded.file_id, untouched_id = excluded.untouched_id, untouched_type = excluded.untouched_type",
         ))?
         .execute(params![
             id,
@@ -310,7 +413,7 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
             taken_at,
             utc_offset,
             asset.created_at.unix_timestamp(),
-            ratio,
+            edits.ratio(ratio),
             asset.thumbhash,
             average_color(asset.thumbhash.as_deref()),
             asset.kind == AssetKind::Video,
@@ -329,15 +432,31 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
             asset.capture.is_some(),
             taken_nanos,
             geometry.map(|geometry| geometry.to_string()),
+            ratio,
+            edits.shown,
+            edits.drawn,
+            rendering,
+            state,
+            edits.file.map(|(width, _)| width),
+            edits.file.map(|(_, height)| height),
+            file_thumbhash,
+            made(&edits),
+            file.map(|file| file.id.to_string()),
+            untouched.map(|file| file.id.to_string()),
+            untouched.map(|file| file.mime_type.as_deref().unwrap_or_default()),
         ])?;
-    transaction.execute("DELETE FROM resources WHERE asset_id = ?1", [&id])?;
+    put_resources(transaction, &id, &asset.resources)
+}
+
+fn put_resources(transaction: &Transaction<'_>, asset: &str, resources: &[AssetResource]) -> rusqlite::Result<()> {
+    transaction.execute("DELETE FROM resources WHERE asset_id = ?1", [asset])?;
     let mut insert = transaction.prepare_cached(
         "INSERT INTO resources (id, asset_id, sha256, original_filename) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (id) DO UPDATE SET asset_id = excluded.asset_id, sha256 = excluded.sha256,
             original_filename = excluded.original_filename",
     )?;
-    for resource in &asset.resources {
-        insert.execute(params![resource.id.to_string(), id, resource.sha256, resource.original_filename])?;
+    for resource in resources {
+        insert.execute(params![resource.id.to_string(), asset, resource.sha256, resource.original_filename])?;
     }
     Ok(())
 }
@@ -392,6 +511,44 @@ pub(super) mod tests {
     use crate::error::Error;
     use crate::model::{LibraryFilter, Moved, Scope, Whereabouts, flags};
 
+    fn file(id: Uuid, role: &str, raw: bool) -> Value {
+        json!({
+            "id": id, "role": role, "sha256": "00", "size": 1, "originalFilename": null,
+            "mimeType": if raw { "image/x-adobe-dng" } else { "image/heic" }, "width": null, "height": null,
+            "durationMs": null, "cameraRaw": raw, "createdAt": "2026-12-20T10:00:00Z",
+        })
+    }
+
+    #[test]
+    fn knows_the_photo_as_it_was_taken_when_it_came_with_an_edit() {
+        let home = Household::new();
+        let [first, second, third] = std::array::from_fn(|_| Uuid::now_v7());
+        let untouched = |files: &[Value], kind: &str, display: &str| {
+            let id = Uuid::now_v7();
+            let mut asset = home.asset(id, false, home.anna);
+            (asset["primaryResourceId"], asset["resources"]) = (json!(first), json!(files));
+            (asset["kind"], asset["display"]) = (json!(kind), json!(display));
+            home.sync(&json!({ "assets": [asset] }));
+            home.store.photo_source(home.key(id)).expect("source").expect("the photo").untouched
+        };
+        let of_photo = |files: &[Value]| untouched(files, "image", "processed");
+        let is = |id: Uuid, kind: &str| Some((id.to_string(), kind.to_owned()));
+        let [photo, edit] = ["photo", "fullSizePhoto"];
+
+        let of_phone = [file(first, photo, true), file(third, photo, false), file(second, edit, false)];
+        assert_eq!(of_photo(&of_phone), is(third, "image/heic"), "whenever it arrived");
+        assert_eq!(untouched(&of_phone, "video", "processed"), None);
+        assert_eq!(untouched(&of_phone, "image", "raw"), None, "the RAW is chosen, not edited");
+        let of_raw = [file(first, photo, true), file(second, edit, false)];
+        assert_eq!(of_photo(&of_raw), is(first, "image/x-adobe-dng"));
+        let one_by_one = [file(third, photo, false), file(first, photo, false), file(second, photo, false)];
+        assert_eq!(of_photo(&one_by_one), is(first, "image/heic"));
+
+        assert_eq!(of_photo(&[file(first, photo, false), file(second, "alternatePhoto", true)]), None);
+        assert_eq!(of_photo(&[file(first, edit, false)]), None);
+        assert_eq!(of_photo(&[]), None);
+    }
+
     /// A store of `anna`, who shares a library with `ben`.
     pub(in crate::store) struct Household {
         pub store: Store,
@@ -431,7 +588,8 @@ pub(super) mod tests {
             for (name, value) in rows.as_object().expect("rows by kind") {
                 page[name] = value.clone();
             }
-            self.store.apply_page(&serde_json::from_value(page).expect("a page"), epoch).expect("apply");
+            let page = SyncedPage::read(page.to_string().as_bytes()).expect("a page");
+            self.store.apply_page(&page, epoch).expect("apply");
         }
 
         /// An asset as the server sends it.

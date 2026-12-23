@@ -192,9 +192,10 @@ mod ffi {
     }
 
     /// `geometry` names the picture the places are in, to be handed back with a frame; empty for the photo as its file
-    /// is.
+    /// is. No frame can be drawn or moved while the server has still to draw the picture.
     struct PhotoFaces {
         geometry: String,
+        takes_frames: bool,
         faces: Vec<Face>,
     }
 
@@ -211,6 +212,103 @@ mod ffi {
         error: ErrorKind,
         message: String,
         undo: String,
+    }
+
+    /// Whether an asset shows another picture than its file and how far that is.
+    enum EditStatus {
+        None,
+        Ready,
+        /// The server has still to draw it.
+        Pending,
+        /// The server could not draw it, so the photo shows as before.
+        Failed,
+    }
+
+    struct EditSummary {
+        status: EditStatus,
+        /// Only a later version can edit it further.
+        later: bool,
+        /// Whether what it shows is drawn already, here or by the server.
+        shown: bool,
+    }
+
+    /// `count` photos show differently now; `undo` takes that back when it is handed to `undo_edits`, and is empty when
+    /// there is nothing to undo.
+    struct PhotosEdited {
+        error: ErrorKind,
+        message: String,
+        count: u32,
+        undo: String,
+    }
+
+    /// In parts of a picture.
+    struct Spot {
+        x: f64,
+        y: f64,
+    }
+
+    /// Which picture of a photo there is from before it was edited: `Library::original` when `unedited`, and
+    /// `Library::untouched` of this MIME type where it came with an edit made elsewhere, else empty. The corners are
+    /// where those of the picture shown lie in these.
+    struct Originals {
+        unedited: bool,
+        untouched: String,
+        top_left: Spot,
+        top_right: Spot,
+        bottom_left: Spot,
+    }
+
+    /// The bytes of a file and its MIME type, which may be empty.
+    struct File {
+        bytes: Vec<u8>,
+        mime_type: String,
+    }
+
+    enum CropRatio {
+        Free,
+        /// That of the photo.
+        Original,
+        Square,
+        FourToThree,
+        ThreeToTwo,
+        SixteenToNine,
+    }
+
+    /// What an editor shows. The crop is in pixels of the photo after its quarter turns, as the frame is.
+    struct EditorState {
+        /// Of the photo as displayed.
+        width: f64,
+        height: f64,
+        mirrored: bool,
+        quarter_turns: u8,
+        straighten: f64,
+        frame_width: f64,
+        frame_height: f64,
+        crop_left: f64,
+        crop_top: f64,
+        crop_width: f64,
+        crop_height: f64,
+        /// The whole pixels the server will cut out.
+        pixel_width: u32,
+        pixel_height: u32,
+        ratio: CropRatio,
+        upright: bool,
+        has_orientation: bool,
+        /// Whether it neither turns nor crops.
+        plain: bool,
+        /// Whether closing would lose something.
+        unsaved: bool,
+        can_undo: bool,
+        can_redo: bool,
+    }
+
+    /// `editor` and `developed`, whether its picture shows the light and colour of the photo, are meaningful only when
+    /// `error` is `None`.
+    struct OpenedEditor {
+        error: ErrorKind,
+        message: String,
+        editor: Box<Editor>,
+        developed: bool,
     }
 
     /// Whether the server looks for faces, whether the user may change that, and how many suggestions wait for an
@@ -465,6 +563,9 @@ mod ffi {
         PlaceTaken,
         TooManyFaces,
         FaceNotDrawn,
+        NotAPhoto,
+        LaterEdit,
+        InvalidEdit,
         ImplausibleTime,
         NoCaptureTime,
         Unsupported,
@@ -591,6 +692,8 @@ mod ffi {
 
     extern "Rust" {
         type Library;
+        /// One photo being turned and cropped, with every step since it was opened.
+        type Editor;
 
         fn open_library(data: &str, cache: &str, sink: UniquePtr<EventSink>) -> Result<Box<Library>>;
         fn account(self: &Library) -> Account;
@@ -665,6 +768,40 @@ mod ffi {
         /// Says that a face is none.
         fn dismiss_face(self: &Library, face: &str) -> PeopleEdit;
         fn undo_people_edit(self: &Library, undo: &str) -> Outcome;
+        // Edits of photos are queued as the changes below.
+        /// Clockwise by 1 to 3 quarters. Videos are left out, and refused alone.
+        fn turn(self: &Library, keys: &[i64], quarters: u8) -> PhotosEdited;
+        /// Shows photos as their files are, with their own light and colour.
+        fn reset_edits(self: &Library, keys: &[i64]) -> PhotosEdited;
+        fn undo_edits(self: &Library, undo: &str) -> Outcome;
+        fn edit_summary(self: &Library, key: i64) -> Result<EditSummary>;
+        /// Blocks on the network.
+        fn open_editor(self: &Library, key: i64) -> OpenedEditor;
+        fn save_edit(self: &Library, key: i64, editor: &Editor) -> PhotosEdited;
+        /// Of a photo of this size that nobody edited yet.
+        fn new_editor(width: u32, height: u32) -> Box<Editor>;
+        fn state(self: &Editor) -> EditorState;
+        fn turn(self: &mut Editor, quarters: u8);
+        fn mirror(self: &mut Editor);
+        /// By degrees, as far as the photo is large enough for.
+        fn straighten(self: &mut Editor, degrees: f64);
+        /// Whether the photo is large enough to be cut to a ratio.
+        fn takes_ratio(self: &Editor, ratio: CropRatio) -> bool;
+        fn set_ratio(self: &mut Editor, ratio: CropRatio);
+        fn set_upright(self: &mut Editor, upright: bool);
+        /// Takes hold of the crop as it is, for `drag`.
+        fn grab(self: &mut Editor);
+        /// Drags the side or corner of the crop at `side_x` and `side_y`, -1 for its left or top, 1 for its right or
+        /// bottom and 0 for neither, or all of it, by pixels of the photo since `grab`.
+        fn drag(self: &mut Editor, side_x: i8, side_y: i8, x: f64, y: f64);
+        /// The end of a drag or of a key press.
+        fn settle(self: &mut Editor);
+        /// Takes turn and crop away.
+        fn reset(self: &mut Editor);
+        fn undo(self: &mut Editor);
+        fn redo(self: &mut Editor);
+        /// Whether there is something to send: a change, or an edit to have drawn once more.
+        fn is_worth_saving(self: &Editor) -> bool;
         fn places(self: &Library) -> Result<Vec<PlaceSummary>>;
         fn memories(self: &Library) -> Result<Vec<MemorySummary>>;
         /// From left to right; none on Immich, whose details name the people.
@@ -738,6 +875,13 @@ mod ffi {
         /// Changes when the images of the asset do; 0 when it is not there.
         fn version(self: &Library, key: i64) -> Result<u32>;
         fn image(self: &Library, key: i64, size: ImageSize) -> Result<Rendition>;
+        fn originals(self: &Library, key: i64) -> Result<Originals>;
+        /// A photo without its edit.
+        fn original(self: &Library, key: i64) -> Result<Image>;
+        /// The file a photo came with an edit of, as it was taken.
+        fn untouched(self: &Library, key: i64) -> Result<File>;
+        /// A photo with its light and colour, but neither turned nor cropped.
+        fn uncropped(self: &Library, key: i64) -> Result<Image>;
     }
 }
 
@@ -748,6 +892,8 @@ unsafe impl Send for ffi::EventSink {}
 unsafe impl Sync for ffi::EventSink {}
 
 pub struct Library(elea_library::Library);
+
+pub struct Editor(elea_library::Editor);
 
 fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -> elea_library::Result<Box<Library>> {
     let paths = elea_library::Paths { data: PathBuf::from(data), cache: PathBuf::from(cache) };
@@ -1000,11 +1146,79 @@ impl Library {
                 drawn: face.drawn,
             }
         });
-        Ok(ffi::PhotoFaces { geometry: shown.geometry.unwrap_or_default(), faces: faces.collect() })
+        Ok(ffi::PhotoFaces {
+            geometry: shown.geometry.unwrap_or_default(),
+            takes_frames: shown.takes_frames,
+            faces: faces.collect(),
+        })
     }
 
     fn face_version(&self, id: &str) -> elea_library::Result<u32> {
         self.0.face_version(id)
+    }
+
+    fn turn(&self, keys: &[i64], quarters: u8) -> ffi::PhotosEdited {
+        photos_edited(self.0.turn(keys, quarters))
+    }
+
+    fn reset_edits(&self, keys: &[i64]) -> ffi::PhotosEdited {
+        photos_edited(self.0.reset_edits(keys))
+    }
+
+    fn undo_edits(&self, undo: &str) -> ffi::Outcome {
+        outcome(self.0.undo_edits(undo))
+    }
+
+    fn edit_summary(&self, key: i64) -> elea_library::Result<ffi::EditSummary> {
+        let summary = self.0.edit_summary(key)?;
+        let status = match summary.status {
+            elea_library::EditStatus::None => ffi::EditStatus::None,
+            elea_library::EditStatus::Ready => ffi::EditStatus::Ready,
+            elea_library::EditStatus::Pending => ffi::EditStatus::Pending,
+            elea_library::EditStatus::Failed => ffi::EditStatus::Failed,
+        };
+        Ok(ffi::EditSummary { status, later: summary.later, shown: summary.shown })
+    }
+
+    fn open_editor(&self, key: i64) -> ffi::OpenedEditor {
+        let opened = self.0.editor(key).and_then(|editor| Ok((editor, self.0.can_develop(key)?)));
+        match opened {
+            Ok((editor, developed)) => ffi::OpenedEditor {
+                error: ffi::ErrorKind::None,
+                message: String::new(),
+                editor: Box::new(Editor(editor)),
+                developed,
+            },
+            Err(error) => ffi::OpenedEditor {
+                error: error_kind(error.kind()),
+                message: error.to_string(),
+                editor: new_editor(1, 1),
+                developed: false,
+            },
+        }
+    }
+
+    fn save_edit(&self, key: i64, editor: &Editor) -> ffi::PhotosEdited {
+        photos_edited(self.0.save_edit(key, &editor.0))
+    }
+
+    fn originals(&self, key: i64) -> elea_library::Result<ffi::Originals> {
+        let elea_library::Originals { unedited, untouched, corners } = self.0.originals(key)?;
+        let [top_left, top_right, bottom_left] = corners.map(|(x, y)| ffi::Spot { x, y });
+        Ok(ffi::Originals { unedited, untouched: untouched.unwrap_or_default(), top_left, top_right, bottom_left })
+    }
+
+    fn original(&self, key: i64) -> elea_library::Result<ffi::Image> {
+        Ok(image(self.0.original(key)?))
+    }
+
+    fn untouched(&self, key: i64) -> elea_library::Result<ffi::File> {
+        let (bytes, mime_type) = self.0.untouched(key)?;
+        Ok(ffi::File { bytes, mime_type })
+    }
+
+    fn uncropped(&self, key: i64) -> elea_library::Result<ffi::Image> {
+        self.0.uncropped(key).map(image)
     }
 
     fn places(&self) -> elea_library::Result<Vec<ffi::PlaceSummary>> {
@@ -1313,6 +1527,110 @@ impl Library {
     }
 }
 
+fn new_editor(width: u32, height: u32) -> Box<Editor> {
+    Box::new(Editor(elea_library::Editor::of((width, height))))
+}
+
+impl Editor {
+    fn state(&self) -> ffi::EditorState {
+        let state = self.0.state();
+        ffi::EditorState {
+            width: state.width,
+            height: state.height,
+            mirrored: state.mirrored,
+            quarter_turns: state.quarter_turns,
+            straighten: state.straighten,
+            frame_width: state.frame_width,
+            frame_height: state.frame_height,
+            crop_left: state.crop.left,
+            crop_top: state.crop.top,
+            crop_width: state.crop.width,
+            crop_height: state.crop.height,
+            pixel_width: state.pixel_width,
+            pixel_height: state.pixel_height,
+            ratio: match state.ratio {
+                elea_library::Ratio::Free => ffi::CropRatio::Free,
+                elea_library::Ratio::Original => ffi::CropRatio::Original,
+                elea_library::Ratio::Square => ffi::CropRatio::Square,
+                elea_library::Ratio::FourToThree => ffi::CropRatio::FourToThree,
+                elea_library::Ratio::ThreeToTwo => ffi::CropRatio::ThreeToTwo,
+                elea_library::Ratio::SixteenToNine => ffi::CropRatio::SixteenToNine,
+            },
+            upright: state.upright,
+            has_orientation: state.has_orientation,
+            plain: state.plain,
+            unsaved: state.unsaved,
+            can_undo: state.can_undo,
+            can_redo: state.can_redo,
+        }
+    }
+
+    fn turn(&mut self, quarters: u8) {
+        self.0.turn(quarters);
+    }
+
+    fn mirror(&mut self) {
+        self.0.mirror();
+    }
+
+    fn straighten(&mut self, degrees: f64) {
+        self.0.straighten(degrees);
+    }
+
+    fn takes_ratio(&self, ratio: ffi::CropRatio) -> bool {
+        self.0.takes_ratio(ratio.into())
+    }
+
+    fn set_ratio(&mut self, ratio: ffi::CropRatio) {
+        self.0.set_ratio(ratio.into());
+    }
+
+    fn set_upright(&mut self, upright: bool) {
+        self.0.set_upright(upright);
+    }
+
+    fn grab(&mut self) {
+        self.0.grab();
+    }
+
+    fn drag(&mut self, side_x: i8, side_y: i8, x: f64, y: f64) {
+        self.0.drag(elea_library::Grip { x: side_x, y: side_y }, x, y);
+    }
+
+    fn settle(&mut self) {
+        self.0.settle();
+    }
+
+    fn reset(&mut self) {
+        self.0.reset();
+    }
+
+    fn undo(&mut self) {
+        self.0.undo();
+    }
+
+    fn redo(&mut self) {
+        self.0.redo();
+    }
+
+    fn is_worth_saving(&self) -> bool {
+        self.0.is_worth_saving()
+    }
+}
+
+impl From<ffi::CropRatio> for elea_library::Ratio {
+    fn from(ratio: ffi::CropRatio) -> Self {
+        match ratio {
+            ffi::CropRatio::Original => Self::Original,
+            ffi::CropRatio::Square => Self::Square,
+            ffi::CropRatio::FourToThree => Self::FourToThree,
+            ffi::CropRatio::ThreeToTwo => Self::ThreeToTwo,
+            ffi::CropRatio::SixteenToNine => Self::SixteenToNine,
+            _ => Self::Free,
+        }
+    }
+}
+
 impl From<elea_library::AssetRow> for ffi::AssetRow {
     fn from(row: elea_library::AssetRow) -> Self {
         Self {
@@ -1561,6 +1879,14 @@ fn people_edit(undo: elea_library::Result<elea_library::PeopleUndo>) -> ffi::Peo
     }
 }
 
+fn photos_edited(edited: elea_library::Result<elea_library::Edited>) -> ffi::PhotosEdited {
+    let (error, message, edited) = match edited {
+        Ok(edited) => (ffi::ErrorKind::None, String::new(), edited),
+        Err(error) => (error_kind(error.kind()), error.to_string(), elea_library::Edited::default()),
+    };
+    ffi::PhotosEdited { error, message, count: u32::try_from(edited.count).unwrap_or(u32::MAX), undo: edited.undo }
+}
+
 fn sign_in_result(result: elea_library::Result<elea_library::Account>) -> ffi::SignInResult {
     match result {
         Ok(account) => ffi::SignInResult {
@@ -1658,6 +1984,9 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::PlaceTaken => ffi::ErrorKind::PlaceTaken,
         elea_library::ErrorKind::TooManyFaces => ffi::ErrorKind::TooManyFaces,
         elea_library::ErrorKind::FaceNotDrawn => ffi::ErrorKind::FaceNotDrawn,
+        elea_library::ErrorKind::NotAPhoto => ffi::ErrorKind::NotAPhoto,
+        elea_library::ErrorKind::LaterEdit => ffi::ErrorKind::LaterEdit,
+        elea_library::ErrorKind::InvalidEdit => ffi::ErrorKind::InvalidEdit,
         elea_library::ErrorKind::ImplausibleTime => ffi::ErrorKind::ImplausibleTime,
         elea_library::ErrorKind::NoCaptureTime => ffi::ErrorKind::NoCaptureTime,
         elea_library::ErrorKind::Unsupported => ffi::ErrorKind::Unsupported,

@@ -13,7 +13,7 @@ use crate::model::{AssetRow, LibraryFilter, Scope, StackMember};
 /// What [`Standing::read`] reads of asset `a`, after [`COLUMNS`].
 pub(super) const STACK_COLUMNS: &str = "a.stack_id, a.library_id,
     a.id IS NOT (SELECT key_asset_id FROM stacks WHERE id = a.stack_id), a.is_dated, a.taken_nanos, a.id";
-const FIRST_STACK_COLUMN: usize = 12;
+const FIRST_STACK_COLUMN: usize = 14;
 /// Where a query has what it reads after them.
 pub(super) const NEXT_COLUMN: usize = FIRST_STACK_COLUMN + 6;
 

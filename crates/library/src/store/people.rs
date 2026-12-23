@@ -5,8 +5,10 @@ use elea_protocol::{FacePlace, SyncFace, SyncPerson};
 use rusqlite::{OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
+use super::edits::{EDIT_COLUMNS, read_edits};
 use super::{Store, fnv1a, insert_change, lock, visible};
-use crate::changes::{Answered, Change, FACE_COLUMNS, PeopleChange, read_place};
+use crate::changes::{Answered, Change, EditChange, EditRequest, FACE_COLUMNS, PeopleChange, read_place};
+use crate::edits::{Edits, Picture};
 use crate::error::{Error, Result};
 use crate::model::{Face, FacePerson, LibraryFilter, PersonSummary, PhotoFaces};
 
@@ -68,11 +70,11 @@ impl Store {
     pub fn faces_in(&self, key: i64) -> Result<PhotoFaces> {
         let mut connection = lock(&self.reader);
         let transaction = connection.transaction()?;
-        let geometry = transaction
-            .prepare_cached("SELECT geometry_id FROM assets WHERE key = ?1")?
-            .query_row([key], |row| row.get(0))
-            .optional()?
-            .flatten();
+        let photo: Option<(Option<String>, Edits)> = transaction
+            .prepare_cached(&format!("SELECT a.geometry_id, {EDIT_COLUMNS} FROM assets a WHERE a.key = ?1"))?
+            .query_row([key], |row| Ok((row.get(0)?, read_edits(row, 1)?)))
+            .optional()?;
+        let Some((geometry, edits)) = photo else { return Ok(PhotoFaces::default()) };
         let mut statement = transaction.prepare_cached(
             "SELECT f.id, p.id, p.name, f.left, f.top, f.width, f.height, f.is_drawn
              FROM assets a JOIN faces f ON f.asset_id = a.id
@@ -83,26 +85,31 @@ impl Store {
                 Some(id) => Some(FacePerson { id, name: row.get(2)? }),
                 None => None,
             };
-            Ok(Face { id: row.get(0)?, person, place: read_place(row, 3)?, drawn: row.get(7)? })
+            Ok(Face { id: row.get(0)?, person, place: edits.place(read_place(row, 3)?), drawn: row.get(7)? })
         })?;
-        Ok(PhotoFaces { geometry, faces: rows.collect::<rusqlite::Result<_>>()? })
+        let faces = rows.collect::<rusqlite::Result<_>>()?;
+        Ok(PhotoFaces { geometry, takes_frames: edits.picture() == Picture::Drawn, faces })
     }
 
     /// Where the picture of a face comes from; `None` for one the store does not know.
     pub fn face_picture(&self, face: &str) -> Result<Option<FacePicture>> {
         let connection = lock(&self.reader);
         Ok(connection
-            .prepare_cached(
+            .prepare_cached(&format!(
                 "SELECT a.key, a.geometry_id, f.left, f.top, f.width, f.height,
                     f.on_server = 0 OR f.left != f.server_left OR f.top != f.server_top OR f.width != f.server_width
-                        OR f.height != f.server_height
-                 FROM faces f JOIN assets a ON a.id = f.asset_id WHERE f.id = ?1",
-            )?
+                        OR f.height != f.server_height, {EDIT_COLUMNS}
+                 FROM faces f JOIN assets a ON a.id = f.asset_id WHERE f.id = ?1"
+            ))?
             .query_row([face], |row| {
-                let (geometry, place): (Option<String>, FacePlace) = (row.get(1)?, read_place(row, 2)?);
+                let geometry: Option<String> = row.get(1)?;
+                let (there, is_only_here): (FacePlace, bool) = (read_place(row, 2)?, row.get(6)?);
+                let shown = read_edits(row, 7)?.place(there);
+                // The server cuts a face out of the photo upright, however that is shown until it is drawn.
+                let place = if is_only_here { shown } else { there };
                 let sides = [place.left, place.top, place.width, place.height].map(f64::to_le_bytes).concat();
                 let version = fnv1a(geometry.unwrap_or_default().bytes().chain(sides));
-                Ok(FacePicture { key: row.get(0)?, place, version, is_only_here: row.get(6)? })
+                Ok(FacePicture { key: row.get(0)?, place, version, is_only_here })
             })
             .optional()?)
     }
@@ -111,12 +118,12 @@ impl Store {
     /// picture by now, or another face than `face` is there.
     pub fn check_frame(&self, asset: &str, face: &str, place: FacePlace, geometry: Option<&str>) -> Result<()> {
         let connection = lock(&self.reader);
-        let shown: Option<String> = connection
-            .prepare_cached("SELECT geometry_id FROM assets WHERE id = ?1")?
-            .query_row([asset], |row| row.get(0))
+        let (shown, edits): (Option<String>, Edits) = connection
+            .prepare_cached(&format!("SELECT a.geometry_id, {EDIT_COLUMNS} FROM assets a WHERE a.id = ?1"))?
+            .query_row([asset], |row| Ok((row.get(0)?, read_edits(row, 1)?)))
             .optional()?
             .ok_or(Error::UnknownAsset)?;
-        if shown.as_deref() != geometry {
+        if shown.as_deref() != geometry || edits.picture() != Picture::Drawn {
             return Err(Error::PictureChanged);
         }
         let mut statement =
@@ -268,17 +275,23 @@ pub(super) fn dependents(transaction: &Transaction<'_>, id: i64) -> rusqlite::Re
     let mut statement = transaction.prepare_cached("SELECT id, command_id, change FROM changes ORDER BY id")?;
     let changes: Vec<(i64, Option<String>, Change)> =
         statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
-    let Some((_, command, Change::People(refused))) = changes.iter().find(|(other, ..)| *other == id) else {
+    let Some((_, command, refused)) = changes.iter().find(|(other, ..)| *other == id) else {
         return Ok(Vec::new());
     };
     let sent_as = |command: &Option<String>| command.as_deref().and_then(|id| Uuid::parse_str(id).ok());
     let mut gone: Vec<Uuid> = sent_as(command).into_iter().collect();
     let mut dependents = Vec::new();
     for (other, command, change) in &changes {
-        let Change::People(change) = change else { continue };
-        let depends = match change {
-            PeopleChange::Undo { command, .. } => gone.contains(command),
-            _ => refused.added_face().is_some_and(|face| change.is_only_about(face)),
+        let depends = match (change, refused) {
+            (
+                Change::People(PeopleChange::Undo { command, .. })
+                | Change::Edit(EditChange { request: EditRequest::Undo { command }, .. }),
+                _,
+            ) => gone.contains(command),
+            (Change::People(change), Change::People(refused)) => {
+                refused.added_face().is_some_and(|face| change.is_only_about(face))
+            }
+            _ => false,
         };
         if depends {
             dependents.push(*other);
@@ -466,7 +479,11 @@ mod tests {
         };
         assert_eq!(
             home.store.faces_in(home.key(photo)).expect("faces"),
-            PhotoFaces { geometry: None, faces: vec![shown(left, Some(ada), 0.2), shown(right, None, 0.6)] }
+            PhotoFaces {
+                geometry: None,
+                takes_frames: true,
+                faces: vec![shown(left, Some(ada), 0.2), shown(right, None, 0.6)]
+            }
         );
         assert_eq!(home.store.faces_in(4711).expect("faces"), PhotoFaces::default());
     }

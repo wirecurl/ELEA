@@ -4,18 +4,20 @@
 use std::time::Duration;
 
 use elea_protocol::{
-    AppSignInStart, AppSignInStarted, Asset, AssetMove, CommandRequest, CommandResult, ContributionRule,
-    ContributionRules, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody,
-    LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions,
-    Place, SearchQuery, SearchResults, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave,
-    SharedLibraryName, SyncPage, TimelineScope,
+    AppSignInStart, AppSignInStarted, Asset, AssetMove, CommandResult, ContributionRule, ContributionRules,
+    DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, LeaveKeep, Library,
+    LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, Place, SearchQuery,
+    SearchResults, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName,
+    TimelineScope,
 };
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use crate::map::Tile;
+use sync::SyncedPage;
 
 pub(crate) mod browser;
 pub(crate) mod events;
@@ -53,6 +55,9 @@ pub(crate) mod code {
     pub const TOO_MANY_FACES: &str = "too_many_faces";
     pub const FACE_NOT_DRAWN: &str = "face_not_drawn";
     pub const ANOTHER_LIBRARY: &str = "another_library";
+    pub const NOT_A_PHOTO: &str = "not_a_photo";
+    pub const INVALID_EDIT: &str = "invalid_edit";
+    pub const PHOTO_EDIT_NOT_FOUND: &str = "photo_edit_not_found";
     pub const EDIT_NOT_FOUND: &str = "edit_not_found";
     pub const CORRECTION_NOT_FOUND: &str = "correction_not_found";
     pub const INVALID_CAPTURE_TIME: &str = "invalid_capture_time";
@@ -168,12 +173,14 @@ impl Client {
     }
 
     /// One page of what changed after `after`, the cursor of the page before; from the start without one.
-    pub async fn sync(&self, after: Option<&str>, limit: u32) -> Result<SyncPage> {
+    pub async fn sync(&self, after: Option<&str>, limit: u32) -> Result<SyncedPage> {
         let mut query = vec![("limit", limit.to_string())];
         if let Some(after) = after {
             query.push(("after", after.to_owned()));
         }
-        json(self.send(self.request(Method::GET, "sync").query(&query)).await?).await
+        let response = self.send(self.request(Method::GET, "sync").query(&query)).await?;
+        let bytes = response.bytes().await.map_err(Error::Network)?;
+        SyncedPage::read(&bytes).map_err(|error| Error::Malformed(error.to_string()))
     }
 
     /// The stream of change events; see [`events`].
@@ -182,7 +189,8 @@ impl Client {
         self.send(self.request(Method::GET, "events").header(reqwest::header::ACCEPT, "text/event-stream")).await
     }
 
-    pub async fn command(&self, request: &CommandRequest) -> Result<CommandResult> {
+    /// Sends a [`CommandRequest`](elea_protocol::CommandRequest), or the JSON of one.
+    pub async fn command(&self, request: &impl Serialize) -> Result<CommandResult> {
         json(self.send(self.request(Method::POST, "commands").json(request)).await?).await
     }
 
@@ -306,10 +314,20 @@ impl Client {
         json(self.send(self.request(Method::GET, &format!("assets/{id}"))).await?).await
     }
 
-    /// The thumbnail (512 pixels) or the preview (2048 pixels) of an asset, as JPEG.
-    pub async fn rendition(&self, id: Uuid, preview: bool) -> Result<Vec<u8>> {
+    /// The thumbnail (512 pixels) or the preview (2048 pixels) of an asset, as JPEG; with `unedited` as its file is.
+    pub async fn rendition(&self, id: Uuid, preview: bool, unedited: bool) -> Result<Vec<u8>> {
         let name = if preview { "preview" } else { "thumbnail" };
-        let response = self.send(self.request(Method::GET, &format!("assets/{id}/{name}"))).await?;
+        let mut request = self.request(Method::GET, &format!("assets/{id}/{name}"));
+        if unedited {
+            request = request.query(&[("unedited", true)]);
+        }
+        let response = self.send(request).await?;
+        Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
+    }
+
+    /// The table of an imported look.
+    pub async fn look(&self, sha256: &str) -> Result<Vec<u8>> {
+        let response = self.send(self.request(Method::GET, &format!("luts/{sha256}"))).await?;
         Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
     }
 
@@ -322,6 +340,12 @@ impl Client {
     /// A file of an asset as it was uploaded.
     pub async fn original(&self, asset: Uuid, resource: Uuid) -> Result<Response> {
         self.send(self.request(Method::GET, &format!("assets/{asset}/resources/{resource}/original"))).await
+    }
+
+    /// All of such a file.
+    pub async fn file(&self, asset: Uuid, resource: Uuid) -> Result<Vec<u8>> {
+        let response = self.original(asset, resource).await?;
+        Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
     }
 
     /// The video an asset plays, in a form the player decodes: `codecs` lists them as the API names them. Answers

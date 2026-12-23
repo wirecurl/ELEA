@@ -15,7 +15,7 @@ pub struct AssetRow {
     /// Combination of the `flags` constants.
     pub flags: u32,
     pub duration_ms: u32,
-    /// Changes when the server renders the asset anew, for another file to show or a new edit.
+    /// Changes when the asset shows another picture, for another file to show or a new edit.
     pub version: u32,
     /// How many photos the asset stands for as the one shown of its stack; 0 when only for itself.
     pub stack: u32,
@@ -37,6 +37,8 @@ pub mod flags {
     pub const TRASHED: u32 = 1 << 4;
     /// In the household's shared library.
     pub const SHARED: u32 = 1 << 5;
+    /// Shown another way than its file.
+    pub const EDITED: u32 = 1 << 6;
 }
 
 /// A part of the library shown as one timeline.
@@ -194,6 +196,8 @@ pub struct Face {
 pub struct PhotoFaces {
     /// Names the turn and crop of the picture the places are in; `None` for the photo as its file is.
     pub geometry: Option<String>,
+    /// Whether frames can be drawn and moved: only in a picture of the server, which knows where they are then.
+    pub takes_frames: bool,
     pub faces: Vec<Face>,
 }
 

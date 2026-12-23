@@ -19,6 +19,12 @@ pub enum Error {
     UnknownAsset,
     #[error("some of the assets cannot be moved there")]
     Unmovable,
+    #[error("the asset is in the trash")]
+    Trashed,
+    #[error("only photos can be edited")]
+    NotAPhoto,
+    #[error("a later version edited the photo")]
+    LaterEdit,
     #[error("the user is not in a shared library")]
     NotMember,
     #[error("the user is not on the server any more")]
@@ -79,6 +85,12 @@ pub enum ErrorKind {
     NotContributor,
     /// Some assets cannot move to the other library: they are in the trash, gone, or someone else added them.
     Unmovable,
+    /// Only photos can be turned and cropped, no videos.
+    NotAPhoto,
+    /// The photo was edited with settings only a later version knows.
+    LaterEdit,
+    /// The settings of an edit do not fit the photo.
+    InvalidEdit,
     /// The user is not in a shared library, or not any more.
     NotMember,
     /// The server has a shared library, which the user is not in; there is at most one.
@@ -142,6 +154,8 @@ impl Error {
                 Some(code::ASSET_NOT_STACKED) => ErrorKind::NotStacked,
                 Some(code::DELETE_FORBIDDEN) => ErrorKind::NotContributor,
                 Some(code::MOVE_FORBIDDEN) => ErrorKind::Unmovable,
+                Some(code::NOT_A_PHOTO) => ErrorKind::NotAPhoto,
+                Some(code::INVALID_EDIT) => ErrorKind::InvalidEdit,
                 Some(code::NOT_A_MEMBER | code::SHARED_LIBRARY_NOT_FOUND) => ErrorKind::NotMember,
                 Some(code::SHARED_LIBRARY_EXISTS) => ErrorKind::SharedLibraryExists,
                 Some(code::ALREADY_MEMBER) => ErrorKind::AlreadyMember,
@@ -155,7 +169,9 @@ impl Error {
                 Some(code::TOO_MANY_FACES) => ErrorKind::TooManyFaces,
                 Some(code::FACE_NOT_DRAWN) => ErrorKind::FaceNotDrawn,
                 Some(code::ANOTHER_LIBRARY) => ErrorKind::AnotherLibrary,
-                Some(code::EDIT_NOT_FOUND | code::CORRECTION_NOT_FOUND) => ErrorKind::UndoGone,
+                Some(code::EDIT_NOT_FOUND | code::CORRECTION_NOT_FOUND | code::PHOTO_EDIT_NOT_FOUND) => {
+                    ErrorKind::UndoGone
+                }
                 Some(code::INVALID_CAPTURE_TIME) => ErrorKind::ImplausibleTime,
                 Some(code::NO_CAPTURE_TIME) => ErrorKind::NoCaptureTime,
                 Some(code::SEARCH_DISABLED | code::SEARCH_NOT_READY | code::SEARCH_UNAVAILABLE) => {
@@ -166,6 +182,9 @@ impl Error {
             },
             Self::Keyring(_) => ErrorKind::Keyring,
             Self::Unmovable => ErrorKind::Unmovable,
+            Self::Trashed => ErrorKind::AssetTrashed,
+            Self::NotAPhoto => ErrorKind::NotAPhoto,
+            Self::LaterEdit => ErrorKind::LaterEdit,
             Self::NotMember => ErrorKind::NotMember,
             Self::UnknownUser => ErrorKind::UnknownUser,
             Self::UnknownInvitation => ErrorKind::InvitationGone,
@@ -220,6 +239,9 @@ mod tests {
         assert_eq!(Error::Keyring("locked".into()).kind(), ErrorKind::Keyring);
         assert_eq!(Error::SignedOut.kind(), ErrorKind::Other);
         assert_eq!(Error::Unmovable.kind(), ErrorKind::Unmovable);
+        assert_eq!(Error::Trashed.kind(), ErrorKind::AssetTrashed);
+        assert_eq!(Error::NotAPhoto.kind(), ErrorKind::NotAPhoto);
+        assert_eq!(Error::LaterEdit.kind(), ErrorKind::LaterEdit);
         assert_eq!(Error::NotMember.kind(), ErrorKind::NotMember);
         assert_eq!(Error::UnknownUser.kind(), ErrorKind::UnknownUser);
         assert_eq!(Error::UnknownInvitation.kind(), ErrorKind::InvitationGone);
@@ -256,7 +278,10 @@ mod tests {
         assert_eq!(api(409, code::TOO_MANY_FACES).kind(), ErrorKind::TooManyFaces);
         assert_eq!(api(409, code::FACE_NOT_DRAWN).kind(), ErrorKind::FaceNotDrawn);
         assert_eq!(api(409, code::ANOTHER_LIBRARY).kind(), ErrorKind::AnotherLibrary);
+        assert_eq!(api(409, code::NOT_A_PHOTO).kind(), ErrorKind::NotAPhoto);
+        assert_eq!(api(400, code::INVALID_EDIT).kind(), ErrorKind::InvalidEdit);
         assert_eq!(api(404, code::EDIT_NOT_FOUND).kind(), ErrorKind::UndoGone);
+        assert_eq!(api(404, code::PHOTO_EDIT_NOT_FOUND).kind(), ErrorKind::UndoGone);
         assert_eq!(api(409, code::SEARCH_DISABLED).kind(), ErrorKind::SearchUnavailable);
         assert_eq!(api(409, code::SEARCH_NOT_READY).kind(), ErrorKind::SearchUnavailable);
         // Not offline: the server is there, its model is not.

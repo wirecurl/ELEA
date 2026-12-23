@@ -152,6 +152,12 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::TooManyFaces;
     case ErrorKind::FaceNotDrawn:
         return PhotoLibrary::Problem::FaceNotDrawn;
+    case ErrorKind::NotAPhoto:
+        return PhotoLibrary::Problem::NotAPhoto;
+    case ErrorKind::LaterEdit:
+        return PhotoLibrary::Problem::LaterEdit;
+    case ErrorKind::InvalidEdit:
+        return PhotoLibrary::Problem::InvalidEdit;
     case ErrorKind::ImplausibleTime:
         return PhotoLibrary::Problem::ImplausibleTime;
     case ErrorKind::NoCaptureTime:
@@ -952,6 +958,12 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("This photo has 100 frames already.");
     case Problem::FaceNotDrawn:
         return tr("Only frames somebody drew can be moved.");
+    case Problem::NotAPhoto:
+        return tr("Only photos can be turned.");
+    case Problem::LaterEdit:
+        return tr("A newer version of %1 edited this photo. Update this one to edit it further.").arg(QGuiApplication::applicationDisplayName());
+    case Problem::InvalidEdit:
+        return tr("These settings do not fit the photo.");
     case Problem::ImplausibleTime:
         return tr("Choose a time between 1800 and tomorrow.");
     case Problem::NoCaptureTime:

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 base64ct.workspace = true
+elea-color.workspace = true
 elea-immich.workspace = true
 elea-protocol.workspace = true
 getrandom.workspace = true
@@ -20,7 +21,8 @@ reqwest.workspace = true
 rusqlite = { workspace = true, features = ["cache"] }
 rustls.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# Light and colour of a photo go back to the server as they came, to the last digit.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 sha2.workspace = true
 thiserror.workspace = true
 thumbhash.workspace = true

@@ -11,12 +11,15 @@ use rusqlite::{CachedStatement, OptionalExtension, ToSql, Transaction, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::edits::Settings;
 use crate::error::Error;
 use crate::store::Collection;
 
+mod edits;
 mod frames;
 mod people;
 
+pub(crate) use edits::{EditChange, EditRequest, EditUndo, EditedPhoto};
 pub(crate) use frames::{FACE_COLUMNS, read_place};
 pub(crate) use people::{Answered, Faces, PeopleChange};
 
@@ -64,12 +67,15 @@ pub(crate) enum Change {
         id: String,
     },
     People(PeopleChange),
+    Edit(EditChange),
 }
 
 /// What a change asks an Elea server for.
 #[derive(Debug)]
 pub(crate) enum Request {
     Command(CommandRequest),
+    /// A command as JSON, for an edit that may hold what the types do not know.
+    Edit(serde_json::Value),
     /// No command: what is in the library already stays, so sending it twice does no harm.
     Move(AssetMove),
 }
@@ -122,7 +128,7 @@ impl Undo {
             "INSERT OR IGNORE INTO assets ({ASSET_COLUMNS})
              VALUES ((SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM assets WHERE key = ?1)), ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                 ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28,
-                ?29)"
+                ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42)"
         ))?;
         for row in &self.removed {
             insert.execute(params![
@@ -156,6 +162,19 @@ impl Undo {
                 row.server_visibility.as_ref().unwrap_or(&row.visibility),
                 row.server_is_trashed.unwrap_or(row.is_trashed),
                 row.geometry_id,
+                row.server_ratio.unwrap_or(row.ratio),
+                row.edit,
+                row.server_edit,
+                row.drawn_edit,
+                row.rendering_id,
+                row.edit_state,
+                row.file_width,
+                row.file_height,
+                row.file_thumbhash,
+                row.made,
+                row.file_id,
+                row.untouched_id,
+                row.untouched_type,
             ])?;
         }
         Ok(())
@@ -208,6 +227,33 @@ struct StoredAsset {
     server_is_trashed: Option<bool>,
     #[serde(default)]
     geometry_id: Option<String>,
+    /// What an earlier version queued showed no edit, until a sync tells.
+    #[serde(default)]
+    server_ratio: Option<f64>,
+    #[serde(default)]
+    edit: Option<Settings>,
+    #[serde(default)]
+    server_edit: Option<Settings>,
+    #[serde(default)]
+    drawn_edit: Option<Settings>,
+    #[serde(default)]
+    rendering_id: Option<String>,
+    #[serde(default)]
+    edit_state: Option<String>,
+    #[serde(default)]
+    file_width: Option<u32>,
+    #[serde(default)]
+    file_height: Option<u32>,
+    #[serde(default)]
+    file_thumbhash: Option<String>,
+    #[serde(default)]
+    made: u32,
+    #[serde(default)]
+    file_id: Option<String>,
+    #[serde(default)]
+    untouched_id: Option<String>,
+    #[serde(default)]
+    untouched_type: Option<String>,
 }
 
 fn dated() -> bool {
@@ -217,7 +263,8 @@ fn dated() -> bool {
 const ASSET_COLUMNS: &str = "key, id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
     duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude, library_id,
     stack_id, primary_resource_id, server_library_id, is_dated, taken_nanos, server_is_favorite, server_visibility,
-    server_is_trashed, geometry_id";
+    server_is_trashed, geometry_id, server_ratio, edit, server_edit, drawn_edit, rendering_id, edit_state, file_width,
+    file_height, file_thumbhash, made, file_id, untouched_id, untouched_type";
 
 impl Change {
     /// Whether the change names no asset, so there is nothing to do.
@@ -231,7 +278,7 @@ impl Change {
             | Self::AddToAlbum { ids, .. }
             | Self::RemoveFromAlbum { ids, .. }
             | Self::Move { ids, .. } => ids.is_empty(),
-            Self::Describe { .. } | Self::KeyPhoto { .. } | Self::People(_) => false,
+            Self::Describe { .. } | Self::KeyPhoto { .. } | Self::People(_) | Self::Edit(_) => false,
         }
     }
 
@@ -255,7 +302,7 @@ impl Change {
             }
             Self::Move { ids, shared } => parts(ids, &|ids| Self::Move { ids, shared }),
             Self::People(change) => change.split(most).into_iter().map(Self::People).collect(),
-            single @ (Self::Describe { .. } | Self::KeyPhoto { .. }) => vec![single],
+            single @ (Self::Describe { .. } | Self::KeyPhoto { .. } | Self::Edit(_)) => vec![single],
         }
     }
 
@@ -290,6 +337,7 @@ impl Change {
             }
             Self::KeyPhoto { id } => Command::SetStackKey(StackKeyChange { asset_id: Uuid::parse_str(id).ok()? }),
             Self::People(change) => change.command()?,
+            Self::Edit(change) => return change.request(id),
         };
         Some(Request::Command(CommandRequest { id, command }))
     }
@@ -317,8 +365,10 @@ impl Change {
                 let changes = AssetChanges { description: Some(description.clone()), ..AssetChanges::default() };
                 client.update_assets(std::slice::from_ref(id), &changes).await
             }
-            // Immich has one library per user, and neither its stacks nor its faces are synced.
-            Self::Move { .. } | Self::KeyPhoto { .. } | Self::People(_) => return Err(Error::Unsupported),
+            // Immich has one library per user, and neither its stacks nor its faces are synced. Nor are its edits.
+            Self::Move { .. } | Self::KeyPhoto { .. } | Self::People(_) | Self::Edit(_) => {
+                return Err(Error::Unsupported);
+            }
         };
         Ok(sent?)
     }
@@ -394,6 +444,7 @@ impl Change {
                 transaction.prepare_cached(sql)?.execute([id])?;
             }
             Self::People(change) => change.apply(transaction)?,
+            Self::Edit(change) => change.apply(transaction)?,
         }
         Ok(undo)
     }
@@ -458,17 +509,30 @@ fn read_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredAsset> {
         server_visibility: row.get(26)?,
         server_is_trashed: row.get(27)?,
         geometry_id: row.get(28)?,
+        server_ratio: row.get(29)?,
+        edit: row.get(30)?,
+        server_edit: row.get(31)?,
+        drawn_edit: row.get(32)?,
+        rendering_id: row.get(33)?,
+        edit_state: row.get(34)?,
+        file_width: row.get(35)?,
+        file_height: row.get(36)?,
+        file_thumbhash: row.get(37)?,
+        made: row.get(38)?,
+        file_id: row.get(39)?,
+        untouched_id: row.get(40)?,
+        untouched_type: row.get(41)?,
     })
 }
 
-/// Changes and their undo data are kept as JSON.
-fn to_json(value: &impl Serialize, out: Assign<'_>) -> rusqlite::Result<()> {
+/// Changes, their undo data and the settings of edits are kept as JSON.
+pub(crate) fn to_json(value: &impl Serialize, out: Assign<'_>) -> rusqlite::Result<()> {
     let json =
         serde_json::to_string(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
     out.assign_transient_text(json)
 }
 
-fn from_json<T: for<'de> Deserialize<'de>>(value: ValueRef<'_>) -> FromSqlResult<T> {
+pub(crate) fn from_json<T: for<'de> Deserialize<'de>>(value: ValueRef<'_>) -> FromSqlResult<T> {
     serde_json::from_str(value.as_str()?).map_err(|error| FromSqlError::Other(Box::new(error)))
 }
 
