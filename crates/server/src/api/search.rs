@@ -23,7 +23,7 @@ use crate::state::AppState;
 use crate::text;
 
 /// The longest search text, in characters.
-const MAX_TEXT: usize = 300;
+pub(super) const MAX_TEXT: usize = 300;
 /// How many of the closest assets are scored exactly.
 const CANDIDATES: usize = 1000;
 /// How many assets are found by their text, the newest ones.

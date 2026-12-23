@@ -189,6 +189,7 @@ fn route(house: &House, path: &str) -> Route {
         "/api/assets/{id}/resources/{resourceId}/original" => of_asset(&format!("/resources/{guess}/original")),
         "/api/assets/{id}/resources/{resourceId}/preview" => of_asset(&format!("/resources/{guess}/preview")),
         "/api/assets/{id}/edits" => of_asset("/edits"),
+        "/api/assets/{id}/text" => of_asset("/text"),
         "/api/luts/{sha256}" => {
             Route::ById { real: vec![format!("/api/luts/{LUT}")], guessed: format!("/api/luts/{}", "0".repeat(64)) }
         }
@@ -300,6 +301,7 @@ async fn no_route_beside_the_albums_tells_a_member_of_its_photos() {
     for (uri, told) in [
         ("/api/timeline?scope=all&month=2001-09".to_owned(), &*inside),
         (format!("/api/assets/{inside}/edits"), "Secret look"),
+        (format!("/api/assets/{inside}/text"), "Secret"),
         (format!("/api/luts/{LUT}"), "\0"),
         ("/api/cameras?scope=all".to_owned(), "Nikon"),
     ] {

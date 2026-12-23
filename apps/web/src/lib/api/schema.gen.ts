@@ -692,6 +692,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{id}/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_asset_text"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{id}/thumbnail": {
         parameters: {
             query?: never;
@@ -2956,6 +2972,36 @@ export interface components {
              */
             width?: number | null;
         };
+        /**
+         * @description The text in a photo as the server read it, in the order one reads it. Empty for a photo without text, for one not
+         *     read yet and while text recognition is off.
+         */
+        AssetText: {
+            lines: components["schemas"]["AssetTextLine"][];
+        };
+        /** @description A line of text. In an edited photo it holds the words that still show. */
+        AssetTextLine: {
+            /**
+             * @description The four corners of the rectangle around the line, from where the text begins along its upper edge and back along
+             *     its lower one.
+             */
+            corners: components["schemas"]["PhotoPoint"][];
+            /** @description Whether it stands beside the line before, in the same row, such as a price beside its product. */
+            goesOn: boolean;
+            words: components["schemas"]["AssetTextWord"][];
+        };
+        AssetTextWord: {
+            /** Format: double */
+            end: number;
+            /** @description Whether it is what `find` looks for. */
+            found: boolean;
+            /**
+             * Format: double
+             * @description Where it begins and ends along the line, in fractions of its length.
+             */
+            start: number;
+            text: string;
+        };
         /** @description What a server without accounts can be restored from. */
         Backup: {
             restore: components["schemas"]["Restore"];
@@ -4942,6 +4988,13 @@ export interface components {
              */
             commandId: string;
         };
+        /** @description A point of a photo in fractions of its width and height as displayed. It may lie a little outside. */
+        PhotoPoint: {
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+        };
         PhotoTurn: {
             assetIds: string[];
             /**
@@ -6016,6 +6069,9 @@ export type AssetMove = components['schemas']['AssetMove'];
 export type AssetResource = components['schemas']['AssetResource'];
 export type AssetSelection = components['schemas']['AssetSelection'];
 export type AssetSummary = components['schemas']['AssetSummary'];
+export type AssetText = components['schemas']['AssetText'];
+export type AssetTextLine = components['schemas']['AssetTextLine'];
+export type AssetTextWord = components['schemas']['AssetTextWord'];
 export type Backup = components['schemas']['Backup'];
 export type BackupReport = components['schemas']['BackupReport'];
 export type BackupReported = components['schemas']['BackupReported'];
@@ -6190,6 +6246,7 @@ export type PersonSummary = components['schemas']['PersonSummary'];
 export type PhotoEdit = components['schemas']['PhotoEdit'];
 export type PhotoEditChange = components['schemas']['PhotoEditChange'];
 export type PhotoEditUndo = components['schemas']['PhotoEditUndo'];
+export type PhotoPoint = components['schemas']['PhotoPoint'];
 export type PhotoTurn = components['schemas']['PhotoTurn'];
 export type PhotosAdjustment = components['schemas']['PhotosAdjustment'];
 export type PictureSearch = components['schemas']['PictureSearch'];
@@ -9555,6 +9612,61 @@ export interface operations {
                 };
             };
             /** @description `asset_not_found`; `resource_not_found`, also when it is no photo; `not_ready` while it is being made, ask again later; `rendition_unavailable` when it cannot be made */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_asset_text: {
+        parameters: {
+            query?: {
+                /** @description A search text whose words to mark; at most 300 characters. */
+                find?: string;
+                /** @description Whether to say where the text is in the untouched photo instead of the edited one. */
+                original?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The asset */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is written in the photo, for members of its library. Links and shared albums show no text */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetText"];
+                };
+            };
+            /** @description `invalid_request` or `invalid_search_text` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found` */
             404: {
                 headers: {
                     [name: string]: unknown;

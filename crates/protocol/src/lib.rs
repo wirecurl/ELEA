@@ -2211,6 +2211,57 @@ pub struct FoundPart {
     pub found: bool,
 }
 
+/// What a client asks about the text in a photo.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct AssetTextQuery {
+    /// A search text whose words to mark; at most 300 characters.
+    pub find: Option<String>,
+    /// Whether to say where the text is in the untouched photo instead of the edited one.
+    pub original: Option<bool>,
+}
+
+/// The text in a photo as the server read it, in the order one reads it. Empty for a photo without text, for one not
+/// read yet and while text recognition is off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetText {
+    pub lines: Vec<AssetTextLine>,
+}
+
+/// A line of text. In an edited photo it holds the words that still show.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetTextLine {
+    /// The four corners of the rectangle around the line, from where the text begins along its upper edge and back along
+    /// its lower one.
+    #[schema(min_items = 4, max_items = 4)]
+    pub corners: Vec<PhotoPoint>,
+    pub words: Vec<AssetTextWord>,
+    /// Whether it stands beside the line before, in the same row, such as a price beside its product.
+    pub goes_on: bool,
+}
+
+/// A point of a photo in fractions of its width and height as displayed. It may lie a little outside.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetTextWord {
+    pub text: String,
+    /// Where it begins and ends along the line, in fractions of its length.
+    pub start: f64,
+    pub end: f64,
+    /// Whether it is what `find` looks for.
+    pub found: bool,
+}
+
 /// A stack's assets as a timeline view shows them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

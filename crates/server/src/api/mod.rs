@@ -54,6 +54,7 @@ mod server;
 mod session;
 mod shown;
 mod sync;
+mod texts;
 mod timeline;
 mod trash;
 mod uploads;
@@ -217,6 +218,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::show))
         .routes(routes!(assets::edits))
         .routes(routes!(fitted::fit))
+        .routes(routes!(texts::show))
         .routes(routes!(assets::original))
         .routes(routes!(assets::resource_preview))
         .routes(routes!(downloads::create))
