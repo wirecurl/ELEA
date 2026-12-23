@@ -69,8 +69,9 @@ async fn a_file_is_taken_in_only_once_it_was_looked_into() {
     let ready = party.sent(0).await;
     party.send(&party.batch("Carla").await, "b.jpg", picture(90)).await;
     let files = party.files("waiting").await;
-    let checking: Uuid = files["files"][0]["id"].as_str().expect("an id").parse().expect("an id");
-    assert_eq!((&files["files"][0]["state"], &files["files"][0]["kind"]), (&json!("checking"), &Value::Null));
+    let file = files["files"].as_array().expect("files").iter().find(|file| file["filename"] == "b.jpg").expect("sent");
+    let checking: Uuid = file["id"].as_str().expect("an id").parse().expect("an id");
+    assert_eq!((&file["state"], &file["kind"]), (&json!("checking"), &Value::Null));
 
     let taken = party.decide("accept", &[ready, checking]).await;
 
