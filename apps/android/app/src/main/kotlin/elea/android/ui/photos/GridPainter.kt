@@ -98,10 +98,11 @@ internal class GridPainter(
         text: String,
         style: TextStyle,
         width: Int = Constraints.Infinity,
+        lines: Int = 1,
     ): TextLayoutResult {
-        val key = "$text/${style.fontSize}/$width"
+        val key = "$text/${style.fontSize}/$width/$lines"
         return texts[key] ?: measurer
-            .measure(text, style, TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = width))
+            .measure(text, style, TextOverflow.Ellipsis, maxLines = lines, constraints = Constraints(maxWidth = width))
             .also { texts.put(key, it) }
     }
 
@@ -248,13 +249,24 @@ internal class GridPainter(
         )
     }
 
-    /** What the trash says of a photo, one line for each of [lines], in place of what is at its foot elsewhere. */
+    /**
+     * What the trash says of a photo, in place of what is at its foot elsewhere. Large text wraps on a narrow tile, and
+     * the last of [notes] go where that leaves no room for them.
+     */
     private fun DrawScope.note(
         rect: Rect,
-        lines: List<String>,
+        notes: List<String>,
     ) {
         val inset = INSET.toPx()
-        val texts = lines.map { text(it, badge, (rect.width - 2 * inset).toInt()) }
+        val width = (rect.width - 2 * inset).toInt()
+        var room = rect.height - 2 * inset
+        val texts =
+            notes.mapNotNull { note ->
+                listOf(2, 1)
+                    .map { text(note, badge, width, lines = it) }
+                    .firstOrNull { it.size.height <= room }
+                    ?.also { room -= it.size.height }
+            }
         var top = rect.bottom - inset - texts.sumOf { it.size.height }
         val shade = (top - 2 * inset).coerceAtLeast(rect.top)
         drawRect(
