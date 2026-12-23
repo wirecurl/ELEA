@@ -387,7 +387,7 @@ pub fn to_group(
 ) -> rusqlite::Result<(Vec<group::Face>, HashMap<Uuid, i64>)> {
     let mut statement = conn.prepare(&format!(
         "WITH f AS ( \
-           SELECT f.id, f.asset_id, f.person_id, f.vector, f.seq, f.pending AND f.id IN ( \
+           SELECT f.id, f.asset_id, f.person_id, f.seq, f.pending AND f.id IN ( \
                SELECT p.id FROM faces p JOIN assets b ON b.id = p.asset_id \
                WHERE p.pending = 1 AND p.library_id = ?1 AND p.model = ?2 AND p.vector IS NOT NULL \
                  AND b.trashed_at IS NULL ORDER BY p.asset_id DESC, p.id LIMIT ?3) AS pending, \
@@ -398,10 +398,11 @@ pub fn to_group(
          numbered AS ( \
            SELECT f.*, row_number() OVER person AS number, count(*) OVER (PARTITION BY person_id, clear) AS total \
            FROM f WINDOW person AS (PARTITION BY person_id, clear ORDER BY placed, id)) \
-         SELECT id, asset_id, person_id, vector, seq, pending, clear, captured_local FROM numbered \
-         WHERE person_id IS NULL OR pending \
-           OR (clear AND number * ?4 / total > (number - 1) * ?4 / total) \
-         ORDER BY pending DESC, asset_id DESC, id",
+         SELECT n.id, n.asset_id, n.person_id, v.vector, n.seq, n.pending, n.clear, n.captured_local \
+         FROM numbered n JOIN faces v ON v.id = n.id \
+         WHERE n.person_id IS NULL OR n.pending \
+           OR (n.clear AND n.number * ?4 / n.total > (n.number - 1) * ?4 / n.total) \
+         ORDER BY n.pending DESC, n.asset_id DESC, n.id",
         pixels = group::CLEAR_PIXELS,
         clarity = group::CLEAR_CLARITY,
     ))?;
