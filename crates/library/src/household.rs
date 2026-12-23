@@ -90,7 +90,10 @@ impl Library {
 
     /// Makes a change on the server and waits until the library shows it. A refusal says that what the library shows is
     /// out of date, so it is read again as well.
-    fn arrange(&self, change: impl AsyncFnOnce(&elea::Client) -> std::result::Result<(), elea::Error>) -> Result<()> {
+    pub(crate) fn arrange<T>(
+        &self,
+        change: impl AsyncFnOnce(&elea::Client) -> std::result::Result<T, elea::Error>,
+    ) -> Result<T> {
         let client = self.elea()?;
         let inner = &self.inner;
         let changed = inner.runtime.block_on(async {

@@ -226,6 +226,79 @@ mod ffi {
         alike: Vec<AlikePeople>,
     }
 
+    /// The time on the clock where an asset was taken: seconds since 1970 as if it showed UTC. `offset` is meaningful
+    /// only with `has_offset`, in seconds east of UTC.
+    #[derive(Clone, Default)]
+    struct Moment {
+        local: i64,
+        nanos: u32,
+        has_offset: bool,
+        offset: i32,
+    }
+
+    /// `first` and `last` are meaningful when `dated` holds anything, `offset` when all assets have it, and `original`,
+    /// what the file of one alone says, when that was corrected and the file has a capture time. Meaningful only when
+    /// `error` is `None`.
+    struct CaptureTimes {
+        error: ErrorKind,
+        message: String,
+        /// The assets with a capture time, the earliest first.
+        dated: Vec<i64>,
+        first: Moment,
+        last: Moment,
+        has_offset: bool,
+        offset: i32,
+        corrected: bool,
+        has_original: bool,
+        original: Moment,
+    }
+
+    enum CorrectionKind {
+        /// To `moment`.
+        Time,
+        /// By `seconds`; every asset needs a capture time.
+        Shift,
+        /// To `seconds` east of UTC; every asset needs a capture time.
+        Offset,
+        OriginalTime,
+        /// To `latitude` and `longitude`.
+        Location,
+        NoLocation,
+        OriginalLocation,
+    }
+
+    struct Correction {
+        kind: CorrectionKind,
+        moment: Moment,
+        seconds: i64,
+        latitude: f64,
+        longitude: f64,
+    }
+
+    /// `count` assets were corrected, which `commands` takes back; `error` says why the others were not.
+    struct Corrected {
+        error: ErrorKind,
+        message: String,
+        commands: Vec<String>,
+        count: u32,
+    }
+
+    /// A city, town or village; `region` may be empty, and the country is its ISO 3166 code.
+    struct FoundPlace {
+        city: String,
+        region: String,
+        country_code: String,
+        latitude: f64,
+        longitude: f64,
+    }
+
+    /// `places` is meaningful only when `error` is `None`.
+    struct PlacesResult {
+        error: ErrorKind,
+        message: String,
+        places: Vec<FoundPlace>,
+    }
+
     /// Who a face may be, for the user to say.
     #[derive(Default)]
     struct FaceSuggestion {
@@ -332,6 +405,8 @@ mod ffi {
         FacesGone,
         AnotherLibrary,
         UndoGone,
+        ImplausibleTime,
+        NoCaptureTime,
         Unsupported,
         Cancelled,
         TimedOut,
@@ -380,6 +455,14 @@ mod ffi {
         /// On Immich; an Elea library knows them by `faces`.
         people: Vec<PersonRef>,
         suggestions: Vec<FaceSuggestion>,
+        /// Whether the user corrected the time or the location, and what the file says instead, if anything.
+        time_corrected: bool,
+        has_original_time: bool,
+        original_time: Moment,
+        location_corrected: bool,
+        has_original_location: bool,
+        original_latitude: f64,
+        original_longitude: f64,
     }
 
     /// `details` is meaningful only when `error` is `None`.
@@ -560,6 +643,13 @@ mod ffi {
         fn set_description(self: &Library, key: i64, description: &str) -> Outcome;
         /// Shows the stack of the asset as this one, for everyone who sees the library.
         fn set_key_photo(self: &Library, key: i64) -> Outcome;
+        /// Blocks on the network.
+        fn capture_times(self: &Library, keys: &[i64]) -> CaptureTimes;
+        /// Whose names begin with `name`, the best match first. Blocks on the network.
+        fn find_places(self: &Library, name: &str) -> PlacesResult;
+        /// Corrections go to the server at once and return when the library shows them; they block.
+        fn correct(self: &Library, keys: &[i64], correction: &Correction) -> Corrected;
+        fn undo_corrections(self: &Library, commands: Vec<String>) -> Outcome;
         /// Into the shared library, or back into the personal one; all of them or none.
         fn move_to_library(self: &Library, keys: &[i64], shared: bool) -> MoveResult;
         /// Empty when the city is unknown.
@@ -1018,6 +1108,34 @@ impl Library {
         outcome(self.0.set_key_photo(key))
     }
 
+    fn capture_times(&self, keys: &[i64]) -> ffi::CaptureTimes {
+        capture_times(self.0.capture_times(keys))
+    }
+
+    fn find_places(&self, name: &str) -> ffi::PlacesResult {
+        let (error, message, places) = match self.0.find_places(name) {
+            Ok(places) => (ffi::ErrorKind::None, String::new(), places),
+            Err(error) => (error_kind(error.kind()), error.to_string(), Vec::new()),
+        };
+        let places = places.into_iter().map(|place| ffi::FoundPlace {
+            city: place.city,
+            region: place.region.unwrap_or_default(),
+            country_code: place.country_code,
+            latitude: place.location.latitude,
+            longitude: place.location.longitude,
+        });
+        ffi::PlacesResult { error, message, places: places.collect() }
+    }
+
+    fn correct(&self, keys: &[i64], correction: &ffi::Correction) -> ffi::Corrected {
+        corrected(correction.try_into().and_then(|correction| self.0.correct(keys, correction)))
+    }
+
+    #[expect(clippy::needless_pass_by_value, reason = "cxx passes a list of strings by value")]
+    fn undo_corrections(&self, commands: Vec<String>) -> ffi::Outcome {
+        outcome(self.0.undo_corrections(&commands))
+    }
+
     fn move_to_library(&self, keys: &[i64], shared: bool) -> ffi::MoveResult {
         match self.0.move_to_library(keys, shared) {
             Ok(moved) => ffi::MoveResult {
@@ -1203,6 +1321,8 @@ fn details(details: elea_library::Details) -> ffi::Details {
         person: suggestion.person,
         name: suggestion.name,
     });
+    let (original_time, original_location) = (details.original_time, details.original_location);
+    let original_position = original_location.flatten();
     let details = details.asset;
     ffi::Details {
         file_name: details.file_name,
@@ -1227,6 +1347,85 @@ fn details(details: elea_library::Details) -> ffi::Details {
         longitude: details.location.map_or(0.0, |location| location.longitude),
         people: details.people.into_iter().map(|person| ffi::PersonRef { id: person.id, name: person.name }).collect(),
         suggestions: suggestions.collect(),
+        time_corrected: original_time.is_some(),
+        has_original_time: original_time.flatten().is_some(),
+        original_time: original_time.flatten().map(Into::into).unwrap_or_default(),
+        location_corrected: original_location.is_some(),
+        has_original_location: original_position.is_some(),
+        original_latitude: original_position.map_or(0.0, |location| location.latitude),
+        original_longitude: original_position.map_or(0.0, |location| location.longitude),
+    }
+}
+
+fn capture_times(times: elea_library::Result<elea_library::CaptureTimes>) -> ffi::CaptureTimes {
+    let (error, message, times) = match times {
+        Ok(times) => (ffi::ErrorKind::None, String::new(), Some(times)),
+        Err(error) => (error_kind(error.kind()), error.to_string(), None),
+    };
+    let moment = |moment: Option<elea_library::Moment>| moment.map(Into::into).unwrap_or_default();
+    let offset = times.as_ref().and_then(|times| times.offset);
+    let original = times.as_ref().and_then(|times| times.original);
+    ffi::CaptureTimes {
+        error,
+        message,
+        first: moment(times.as_ref().and_then(|times| times.first)),
+        last: moment(times.as_ref().and_then(|times| times.last)),
+        dated: times.map(|times| times.dated).unwrap_or_default(),
+        has_offset: offset.is_some(),
+        offset: offset.unwrap_or_default(),
+        corrected: original.is_some(),
+        has_original: original.flatten().is_some(),
+        original: moment(original.flatten()),
+    }
+}
+
+fn corrected(corrected: elea_library::Result<elea_library::Corrected>) -> ffi::Corrected {
+    let (commands, count, error) = match corrected {
+        Ok(corrected) => (corrected.commands, corrected.count, corrected.failed),
+        Err(error) => (Vec::new(), 0, Some(error)),
+    };
+    ffi::Corrected {
+        error: error.as_ref().map_or(ffi::ErrorKind::None, |error| error_kind(error.kind())),
+        message: error.map(|error| error.to_string()).unwrap_or_default(),
+        commands,
+        count: u32::try_from(count).unwrap_or(u32::MAX),
+    }
+}
+
+impl From<elea_library::Moment> for ffi::Moment {
+    fn from(moment: elea_library::Moment) -> Self {
+        Self {
+            local: moment.local,
+            nanos: moment.nanos,
+            has_offset: moment.offset.is_some(),
+            offset: moment.offset.unwrap_or_default(),
+        }
+    }
+}
+
+impl TryFrom<&ffi::Correction> for elea_library::Correction {
+    type Error = elea_library::Error;
+
+    fn try_from(correction: &ffi::Correction) -> elea_library::Result<Self> {
+        let ffi::Moment { local, nanos, has_offset, offset } = correction.moment;
+        Ok(match correction.kind {
+            ffi::CorrectionKind::Time => {
+                Self::Time(elea_library::Moment { local, nanos, offset: has_offset.then_some(offset) })
+            }
+            ffi::CorrectionKind::Shift => Self::Shift(correction.seconds),
+            ffi::CorrectionKind::Offset => {
+                Self::Offset(i32::try_from(correction.seconds).map_err(|_| elea_library::Error::InvalidMoment)?)
+            }
+            ffi::CorrectionKind::OriginalTime => Self::OriginalTime,
+            ffi::CorrectionKind::Location => Self::Location(elea_library::Location {
+                latitude: correction.latitude,
+                longitude: correction.longitude,
+            }),
+            ffi::CorrectionKind::NoLocation => Self::NoLocation,
+            ffi::CorrectionKind::OriginalLocation => Self::OriginalLocation,
+            // cxx enums are open; every value the app builds is above.
+            _ => return Err(elea_library::Error::Unsupported),
+        })
     }
 }
 
@@ -1287,6 +1486,8 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::FacesGone => ffi::ErrorKind::FacesGone,
         elea_library::ErrorKind::AnotherLibrary => ffi::ErrorKind::AnotherLibrary,
         elea_library::ErrorKind::UndoGone => ffi::ErrorKind::UndoGone,
+        elea_library::ErrorKind::ImplausibleTime => ffi::ErrorKind::ImplausibleTime,
+        elea_library::ErrorKind::NoCaptureTime => ffi::ErrorKind::NoCaptureTime,
         elea_library::ErrorKind::Unsupported => ffi::ErrorKind::Unsupported,
         elea_library::ErrorKind::Cancelled => ffi::ErrorKind::Cancelled,
         elea_library::ErrorKind::TimedOut => ffi::ErrorKind::TimedOut,

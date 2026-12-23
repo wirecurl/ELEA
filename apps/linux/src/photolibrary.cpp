@@ -152,6 +152,10 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::AnotherLibrary;
     case elea::bridge::ErrorKind::UndoGone:
         return PhotoLibrary::Problem::UndoGone;
+    case ErrorKind::ImplausibleTime:
+        return PhotoLibrary::Problem::ImplausibleTime;
+    case ErrorKind::NoCaptureTime:
+        return PhotoLibrary::Problem::NoCaptureTime;
     case ErrorKind::Unsupported:
         return PhotoLibrary::Problem::Unsupported;
     case elea::bridge::ErrorKind::Cancelled:
@@ -868,6 +872,10 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("People of the shared and of your personal library are kept apart.");
     case Problem::UndoGone:
         return tr("This can no longer be undone.");
+    case Problem::ImplausibleTime:
+        return tr("Choose a time between 1800 and tomorrow.");
+    case Problem::NoCaptureTime:
+        return tr("Some items have no capture time to change.");
     case Problem::Unsupported:
         return tr("This server doesn’t offer that.");
     case Problem::Cancelled:

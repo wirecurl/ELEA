@@ -238,6 +238,71 @@ pub struct Details {
     pub asset: elea_immich::AssetDetails,
     /// Of an Elea asset.
     pub suggestions: Vec<FaceSuggestion>,
+    /// What the file says when the capture time was corrected; `None` inside when it has none.
+    pub original_time: Option<Option<Moment>>,
+    /// What the file says when the location was corrected; `None` inside when it has none.
+    pub original_location: Option<Option<elea_immich::Location>>,
+}
+
+/// A wall-clock time where an asset was taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Moment {
+    /// Seconds since 1970 as if the clock showed UTC.
+    pub local: i64,
+    /// Of a second.
+    pub nanos: u32,
+    /// Seconds east of UTC, when known.
+    pub offset: Option<i32>,
+}
+
+/// What the capture times of some assets have in common.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaptureTimes {
+    /// Those with a capture time, the earliest first.
+    pub dated: Vec<i64>,
+    pub first: Option<Moment>,
+    pub last: Option<Moment>,
+    /// The one all of them have; `None` when they differ, when it is unknown or when only the server could tell.
+    pub offset: Option<i32>,
+    /// What the file of one alone says when that was corrected; `None` inside when the file has no capture time.
+    pub original: Option<Option<Moment>>,
+}
+
+/// A correction of when or where assets were taken.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Correction {
+    Time(Moment),
+    /// By seconds, back when negative. Every asset needs a capture time.
+    Shift(i64),
+    /// Seconds east of UTC, for the same time on the clock. Every asset needs a capture time.
+    Offset(i32),
+    /// The one the file has.
+    OriginalTime,
+    Location(elea_immich::Location),
+    NoLocation,
+    /// The one the file has.
+    OriginalLocation,
+}
+
+/// What a correction did.
+#[derive(Debug)]
+pub struct Corrected {
+    /// What [`crate::Library::undo_corrections`] takes back.
+    pub commands: Vec<String>,
+    /// How many assets it corrected.
+    pub count: usize,
+    /// Why it stopped before all were.
+    pub failed: Option<crate::Error>,
+}
+
+/// A city, town or village the server knows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FoundPlace {
+    pub city: String,
+    pub region: Option<String>,
+    /// As its ISO 3166 code.
+    pub country_code: String,
+    pub location: elea_immich::Location,
 }
 
 /// Who a face may be, for the user to say.

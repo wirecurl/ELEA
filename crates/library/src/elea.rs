@@ -6,7 +6,7 @@ use std::time::Duration;
 use elea_protocol::{
     AppSignInStart, AppSignInStarted, Asset, AssetMove, CommandRequest, CommandResult, ContributionRule,
     ContributionRules, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, ErrorBody, LeaveKeep, Library,
-    LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, SearchQuery,
+    LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, Place, SearchQuery,
     SearchResults, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName,
     SyncPage, TimelineScope,
 };
@@ -48,6 +48,9 @@ pub(crate) mod code {
     pub const FACE_NOT_FOUND: &str = "face_not_found";
     pub const ANOTHER_LIBRARY: &str = "another_library";
     pub const EDIT_NOT_FOUND: &str = "edit_not_found";
+    pub const CORRECTION_NOT_FOUND: &str = "correction_not_found";
+    pub const INVALID_CAPTURE_TIME: &str = "invalid_capture_time";
+    pub const NO_CAPTURE_TIME: &str = "no_capture_time";
     pub const SEARCH_DISABLED: &str = "search_disabled";
     pub const SEARCH_NOT_READY: &str = "search_not_ready";
     pub const SEARCH_UNAVAILABLE: &str = "search_unavailable";
@@ -278,6 +281,11 @@ impl Client {
     /// What the server is not sure about.
     pub async fn people_suggestions(&self, scope: TimelineScope) -> Result<PeopleSuggestions> {
         json(self.send(self.request(Method::GET, "people/suggestions").query(&[("scope", scope)])).await?).await
+    }
+
+    /// Up to 20 places whose names begin with `name`, the best match first.
+    pub async fn find_places(&self, name: &str) -> Result<Vec<Place>> {
+        json(self.send(self.request(Method::GET, "places/search").query(&[("name", name)])).await?).await
     }
 
     pub async fn asset(&self, id: Uuid) -> Result<Asset> {

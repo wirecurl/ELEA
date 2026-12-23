@@ -7,6 +7,7 @@
 mod account;
 mod backend;
 mod changes;
+mod corrections;
 mod elea;
 mod error;
 mod export;
@@ -34,13 +35,14 @@ pub use account::Secrets;
 #[cfg(target_os = "linux")]
 pub use account::SystemSecrets;
 pub use elea::browser::BrowserPages;
-pub use elea_immich::AssetDetails;
+pub use elea_immich::{AssetDetails, Location};
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
-    Account, AlbumSummary, AlikePeople, AssetOrigin, AssetRow, Details, Face, FaceChoice, FacePerson, FaceSuggestion,
-    Household, Image, ImageSize, Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moved, Notice, Notices,
-    PeopleStatus, PeopleSuggestions, Person, PersonSummary, PlaceSummary, Queue, Rendition, Scope, ServerKind,
-    SharedLibrary, SharingRule, StackMember, SuggestedFaces, Whereabouts, flags,
+    Account, AlbumSummary, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, Corrected, Correction, Details, Face,
+    FaceChoice, FacePerson, FaceSuggestion, FoundPlace, Household, Image, ImageSize, Invitation, LibraryFilter, Member,
+    MemoryKind, MemorySummary, Moment, Moved, Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary,
+    PlaceSummary, Queue, Rendition, Scope, ServerKind, SharedLibrary, SharingRule, StackMember, SuggestedFaces,
+    Whereabouts, flags,
 };
 
 pub use people::PeopleUndo;
@@ -641,7 +643,8 @@ impl Library {
         let id = self.asset_id(key)?;
         let mut details = match self.backend()? {
             Backend::Immich(client) => {
-                Details { asset: self.inner.runtime.block_on(client.asset(&id))?, suggestions: Vec::new() }
+                let asset = self.inner.runtime.block_on(client.asset(&id))?;
+                Details { asset, suggestions: Vec::new(), original_time: None, original_location: None }
             }
             Backend::Elea(client) => {
                 let asset = self.inner.runtime.block_on(client.asset(elea_id(&id)?));
@@ -941,6 +944,10 @@ fn elea_details(asset: elea_protocol::Asset, answered: &Answered) -> Details {
         open.then(|| FaceSuggestion { face: id, person, name: suggested.name.clone().unwrap_or_default() })
     });
     let suggestions = suggestions.collect();
+    let original_time = asset.capture_correction.map(|correction| correction.original.map(Moment::from));
+    let position =
+        |at: elea_protocol::Coordinates| elea_immich::Location { latitude: at.latitude, longitude: at.longitude };
+    let original_location = asset.location_correction.map(|correction| correction.original.map(position));
     let primary = asset.resources.iter().find(|resource| resource.id == asset.primary_resource_id);
     let asset = AssetDetails {
         id: asset.id.to_string(),
@@ -962,13 +969,11 @@ fn elea_details(asset: elea_protocol::Asset, answered: &Answered) -> Details {
         state: asset.place.as_ref().and_then(|place| place.region.clone()),
         country: None,
         country_code: asset.place.map(|place| place.country_code),
-        location: asset
-            .location
-            .map(|location| elea_immich::Location { latitude: location.latitude, longitude: location.longitude }),
+        location: asset.location.map(position),
         time_zone: None,
         people: Vec::new(),
     };
-    Details { asset, suggestions }
+    Details { asset, suggestions, original_time, original_location }
 }
 
 /// Reads the library from the server in the background, unless nobody is signed in or the server signed the install

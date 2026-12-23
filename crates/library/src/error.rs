@@ -27,6 +27,10 @@ pub enum Error {
     UnknownInvitation,
     #[error("the day is out of range")]
     InvalidDay,
+    #[error("the time is out of range")]
+    InvalidMoment,
+    #[error("the correction cannot be undone any more")]
+    UnknownCorrection,
     #[error("the notice is not there any more")]
     UnknownNotice,
     #[error("the user has no profile picture")]
@@ -85,6 +89,10 @@ pub enum ErrorKind {
     AnotherLibrary,
     /// What was to be undone is too old or gone.
     UndoGone,
+    /// A capture time is from 1800 to tomorrow.
+    ImplausibleTime,
+    /// Some of the assets have no capture time to change.
+    NoCaptureTime,
     /// The server does not offer this.
     Unsupported,
     /// The sign-in through the browser was cancelled there or in the app.
@@ -126,7 +134,9 @@ impl Error {
                 Some(code::PERSON_NOT_FOUND) => ErrorKind::PersonGone,
                 Some(code::FACES_NOT_FOUND | code::FACE_NOT_FOUND) => ErrorKind::FacesGone,
                 Some(code::ANOTHER_LIBRARY) => ErrorKind::AnotherLibrary,
-                Some(code::EDIT_NOT_FOUND) => ErrorKind::UndoGone,
+                Some(code::EDIT_NOT_FOUND | code::CORRECTION_NOT_FOUND) => ErrorKind::UndoGone,
+                Some(code::INVALID_CAPTURE_TIME) => ErrorKind::ImplausibleTime,
+                Some(code::NO_CAPTURE_TIME) => ErrorKind::NoCaptureTime,
                 Some(code::SEARCH_DISABLED | code::SEARCH_NOT_READY | code::SEARCH_UNAVAILABLE) => {
                     ErrorKind::SearchUnavailable
                 }
@@ -138,6 +148,8 @@ impl Error {
             Self::NotMember => ErrorKind::NotMember,
             Self::UnknownUser => ErrorKind::UnknownUser,
             Self::UnknownInvitation => ErrorKind::InvitationGone,
+            Self::InvalidMoment => ErrorKind::ImplausibleTime,
+            Self::UnknownCorrection => ErrorKind::UndoGone,
             Self::Unsupported => ErrorKind::Unsupported,
             Self::SignInCancelled => ErrorKind::Cancelled,
             Self::SignInTimedOut => ErrorKind::TimedOut,

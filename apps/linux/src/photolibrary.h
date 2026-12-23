@@ -116,6 +116,8 @@ public:
         FacesGone,
         AnotherLibrary,
         UndoGone,
+        ImplausibleTime,
+        NoCaptureTime,
         Unsupported,
         Cancelled,
         TimedOut,

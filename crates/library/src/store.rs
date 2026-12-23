@@ -15,6 +15,7 @@ use crate::model::{
     SharedLibrary, Whereabouts, flags,
 };
 
+mod captures;
 mod memories;
 mod mirror;
 mod people;

@@ -993,6 +993,14 @@
         <translation>Das lässt sich nicht mehr rückgängig machen.</translation>
     </message>
     <message>
+        <source>Choose a time between 1800 and tomorrow.</source>
+        <translation>Wähle eine Zeit zwischen 1800 und morgen.</translation>
+    </message>
+    <message>
+        <source>Some items have no capture time to change.</source>
+        <translation>Einige Objekte haben keine Aufnahmezeit, die sich ändern ließe.</translation>
+    </message>
+    <message>
         <source>This server doesn’t offer that.</source>
         <translation>Dieser Server bietet das nicht an.</translation>
     </message>
