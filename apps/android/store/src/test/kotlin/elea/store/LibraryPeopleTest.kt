@@ -2,6 +2,7 @@ package elea.store
 
 import elea.core.ApiClient
 import elea.core.ApiException
+import elea.core.Area
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -356,6 +357,52 @@ class LibraryPeopleTest {
                     .single()
                     .faces,
             )
+        }
+
+    @Test
+    fun `a marked face is cut out here until the server has heard of it`() =
+        test { library ->
+            library.sync(withFaces)
+            val photo = library.timeline(TimelineView.LIBRARY).first().key(0)
+            val place = Area(0.6, 0.6, 0.2, 0.2)
+            answers = { refusal(503, "unavailable") }
+            val undo = library.change(FaceChange.Add(photo, place, rendering = null, Whose.New("Eve")))
+            assertNotNull(undo)
+            val marked =
+                library
+                    .faces(photo)
+                    .first()
+                    .single { it.isDrawnHere }
+            assertEquals(CutOut(photo, place), library.cutOut(marked.face.key))
+            sync = {
+                page(faces = listOf(face(33, asset = 2, left = 0.6, top = 0.6).replace(id(33), marked.id)))
+            }
+
+            answers = { request ->
+                if (request.url.encodedPath == "/api/commands") answer("{}") else image("face")
+            }
+            library.refresh()
+            library.status.first { it.waiting == 0 }
+            assertNull(library.cutOut(marked.face.key))
+            assertEquals("face", library.faceImage(marked.face.key)?.readText())
+        }
+
+    @Test
+    fun `a frame around a face that is there is refused without asking the server`() =
+        test { library ->
+            library.sync(withFaces)
+            val photo = library.timeline(TimelineView.LIBRARY).first().key(0)
+            val place =
+                checkNotNull(
+                    library
+                        .faces(photo)
+                        .first()
+                        .single()
+                        .place,
+                )
+            assertNull(library.change(FaceChange.Add(photo, place, rendering = null, whose = null)))
+            assertEquals("place_taken", library.refused.first().code)
+            assertEquals(0, library.status.value.waiting)
         }
 
     @Test

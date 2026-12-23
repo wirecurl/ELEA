@@ -56,6 +56,12 @@ internal enum class Field(
     /** Whether faces are the person's. */
     PERSON_FACES("person_faces"),
 
+    /** Whether there is a face at all in the picture of its asset. */
+    FACE("face"),
+
+    /** Where a face is. */
+    FACE_PLACE("face_place"),
+
     /** Whether the command still holds whose id is the change's name. */
     PEOPLE_UNDO("people_undo"),
 
@@ -73,7 +79,9 @@ internal enum class Field(
     ;
 
     val isOfPeople: Boolean
-        get() = this in setOf(PERSON, PERSON_NAME, PERSON_HIDDEN, PERSON_COVER, PERSON_FACES, PEOPLE_UNDO)
+        get() =
+            this in
+                setOf(PERSON, PERSON_NAME, PERSON_HIDDEN, PERSON_COVER, PERSON_FACES, FACE, FACE_PLACE, PEOPLE_UNDO)
 
     /** Whether it is about when or where assets were taken. */
     val isOfCorrections: Boolean
@@ -191,6 +199,7 @@ internal class QueuedChange(
     val photosOf: String? = null,
     val faceIds: List<String> = emptyList(),
     val correction: Correction? = null,
+    val place: QueuedPlace? = null,
 ) {
     /** The change as `POST /api/assets/move` takes it. It has no id, since what is there already just stays. */
     fun move(): JsonObject =
@@ -377,6 +386,9 @@ internal class Changes(
     /** Shows [change] of people and queues it for the server; null when it changes nothing, else what takes it back. */
     fun enqueue(change: PersonChange): PeopleUndo? = database.write { enqueue(it, change) }
 
+    /** Shows [change] of a face and queues it, see [elea.store.enqueue]. */
+    fun enqueue(change: FaceChange): PeopleUndo? = database.write { enqueue(it, change) }
+
     /** Takes a change of people back; says whether that changed anything. */
     fun enqueue(undo: PeopleUndo): Boolean = database.write { undo(it, undo) }
 
@@ -414,6 +426,7 @@ internal class Changes(
                         photosOf = row.textOrNull(7),
                         faceIds = facesOf(connection, id),
                         correction = correctionOf(row, 8),
+                        place = placeOf(connection, id),
                     )
                 }.firstOrNull()
         }
@@ -467,6 +480,13 @@ internal class Changes(
                     dropRefused(connection, connection.query(sql, change.person) { it.getLong(0) })
                 }
 
+                change.field == Field.FACE && change.value -> {
+                    dropRefused(
+                        connection,
+                        listOf(change.id) + dependentOn(connection, checkNotNull(change.place).face),
+                    )
+                }
+
                 leavesOut -> {
                     connection.prepare("DELETE FROM change_assets WHERE change_id = ? AND asset_id = ?").use { leave ->
                         refused.forEach { leave.again(change.id, it) }
@@ -497,6 +517,34 @@ internal class Changes(
                 .isNotEmpty()
 }
 
+/**
+ * What else is queued about a [face] the server did not add. Changes to other faces as well go on without it; a person
+ * made only of it cannot be made either.
+ */
+private fun dependentOn(
+    connection: SQLiteConnection,
+    face: String,
+): List<Long> {
+    connection.run(
+        """
+        DELETE FROM change_faces WHERE face_id = ?1
+            AND EXISTS (SELECT 1 FROM change_faces o WHERE o.change_id = change_faces.change_id AND o.face_id <> ?1)
+        """,
+        face,
+    )
+    return connection.query(
+        """
+        WITH about AS (
+            SELECT change_id AS id FROM change_faces WHERE face_id = ?1
+            UNION SELECT change_id FROM change_places WHERE face_id = ?1
+            UNION SELECT id FROM changes WHERE field = '${Field.PERSON_COVER.text}' AND name = ?1)
+        SELECT id FROM about UNION SELECT c.id FROM changes c WHERE c.person_id IN (
+            SELECT m.person_id FROM changes m WHERE m.field = '${Field.PERSON.text}' AND m.id IN (SELECT id FROM about))
+        """,
+        face,
+    ) { it.getLong(0) }
+}
+
 /** Whether no change to the album can succeed any more: there is none, or it could not be made. */
 private fun QueuedChange.takesAllWith(code: String) = code == "album_not_found" || (field == Field.ALBUM && value)
 
@@ -505,13 +553,15 @@ private fun QueuedChange.takesPersonWith(code: String) =
     field == Field.PERSON || (code == "person_not_found" && photosOf == null)
 
 /**
- * Whether the server refuses because it is so already: someone else deleted the album too, it made the album or person
- * when the command first arrived and has forgotten that since, or none of the photos shows the person any more.
+ * Whether the server refuses because it is so already: someone else deleted the album too, it made the album, person or face
+ * when the command first arrived and has forgotten that since, none of the photos shows the person any more, or somebody
+ * else said that the face is none, too.
  */
 private fun QueuedChange.isDoneAccordingTo(code: String) =
     when (field) {
         Field.ALBUM -> code == if (value) "album_exists" else "album_not_found"
         Field.PERSON -> code == "person_exists"
+        Field.FACE -> code == if (value) "face_exists" else "faces_not_found"
         Field.PERSON_FACES -> !value && photosOf != null && code == "faces_not_found"
         else -> false
     }
@@ -528,6 +578,7 @@ internal fun insert(
     photosOf: String? = null,
     faces: List<Pair<String, String?>> = emptyList(),
     correction: Correction? = null,
+    places: List<QueuedPlace> = emptyList(),
 ): String {
     val command = newId()
     connection.run(
@@ -551,6 +602,18 @@ internal fun insert(
     }
     connection.prepare("INSERT INTO change_faces (face_id, change_id, person_id) VALUES (?, ?, ?)").use { insert ->
         faces.forEach { (face, whose) -> insert.again(face, queued, whose) }
+    }
+    places.forEach { (face, area, rendering) ->
+        connection.run(
+            "INSERT INTO change_places VALUES (?, ?, ?, ?, ?, ?, ?)",
+            face,
+            queued,
+            rendering,
+            area?.left,
+            area?.top,
+            area?.width,
+            area?.height,
+        )
     }
     return command
 }
@@ -585,7 +648,8 @@ private fun drop(
     changes: List<Long>,
 ) {
     val assets = changes.flatMapTo(HashSet()) { assetsOf(connection, it) }
-    val faces = changes.flatMapTo(HashSet()) { facesOf(connection, it) }
+    val faces =
+        changes.flatMapTo(HashSet()) { facesOf(connection, it) + listOfNotNull(placeOf(connection, it)?.face) }
     changes.forEach { connection.run("DELETE FROM changes WHERE id = ?", it) }
     apply(connection, assets)
     applyToFaces(connection, faces)

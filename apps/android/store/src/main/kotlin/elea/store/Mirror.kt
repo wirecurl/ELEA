@@ -108,7 +108,15 @@ internal class Mirror(
             }
 
             "face" -> {
-                connection.run("DELETE FROM faces WHERE id = ?", gone.id)
+                // One that was taken away and is wanted back comes back once the server has heard of that.
+                connection.run(
+                    """
+                    UPDATE faces SET generation = $ONLY_HERE
+                    WHERE id = ?1 AND id IN (SELECT face_id FROM change_places) AND NOT ${isGone("?1")}
+                    """,
+                    gone.id,
+                )
+                connection.run("DELETE FROM faces WHERE id = ? AND generation <> $ONLY_HERE", gone.id)
             }
 
             "libraryFaces" -> {
@@ -130,13 +138,21 @@ internal class Mirror(
         val resyncing = connection.query("SELECT resyncing FROM sync_state") { it.getLong(0) }.single() == 1L
         if (resyncing) {
             listOf("users", "libraries", "stacks", "assets", "albums", "album_assets", "people", "faces").forEach {
-                connection.execSQL("DELETE FROM $it WHERE generation < (SELECT generation FROM sync_state)")
+                connection.execSQL(
+                    """
+                    DELETE FROM $it
+                    WHERE generation < (SELECT generation FROM sync_state) AND generation <> $ONLY_HERE
+                    """,
+                )
             }
         }
         connection.execSQL("UPDATE sync_state SET resyncing = 0, complete = 1")
         return resyncing
     }
 }
+
+/** The state of an edit whose picture the server shows. */
+internal const val READY = "ready"
 
 private val PAIRED_VIDEOS = setOf(Role.PAIRED_VIDEO.text, Role.FULL_SIZE_PAIRED_VIDEO.text)
 private val PHOTOS = setOf(Role.PHOTO.text, Role.ALTERNATE_PHOTO.text)
@@ -172,6 +188,7 @@ private class Rows(
         )
     private val phone = PhoneLinks(connection)
     private val overlay = Overlay(connection)
+    private val places = PlaceOverlay(connection)
     private val noResources = connection.prepare("DELETE FROM resources WHERE asset_key = ?")
 
     // A file moves to another asset when two are merged; the asset that had it may come later.
@@ -194,6 +211,19 @@ private class Rows(
                 height = excluded.height, generation = excluded.generation
             """,
         )
+
+    private val edit =
+        connection.prepare(
+            """
+            INSERT INTO edits (asset_id, settings, state, rendering_id, rendered)
+            VALUES (?1, ?2, ?3, ?4, iif(?3 = '$READY', ?2, NULL))
+            ON CONFLICT (asset_id) DO UPDATE SET settings = excluded.settings, state = excluded.state,
+                rendering_id = excluded.rendering_id,
+                rendered = iif(excluded.state <> '$READY' AND excluded.rendering_id IS edits.rendering_id,
+                    edits.rendered, excluded.rendered)
+            """,
+        )
+    private val noEdit = connection.prepare("DELETE FROM edits WHERE asset_id = ?")
 
     fun put(page: SyncPage) {
         page.users.forEach {
@@ -266,6 +296,7 @@ private class Rows(
         }
         page.faces.forEach {
             face.again(it.id, it.assetId, it.personId, it.left, it.top, it.width, it.height, generation)
+            places.arrived(it.id)
         }
     }
 
@@ -324,6 +355,13 @@ private class Rows(
         )
         val key = asset.getLong(0)
         asset.reset()
+        row.edit.let {
+            if (it == null) {
+                noEdit.again(row.id)
+            } else {
+                edit.again(row.id, it.settings.toString(), it.state, it.rendering?.id)
+            }
+        }
         overlay.arrived(row.id)
         noResources.again(key)
         row.resources.forEach {
@@ -343,5 +381,6 @@ private class Rows(
         phone.link(key, row)
     }
 
-    override fun close() = listOf(asset, phone, overlay, noResources, resource, face).forEach { it.close() }
+    override fun close() =
+        listOf(asset, phone, overlay, noResources, resource, face, places, edit, noEdit).forEach { it.close() }
 }

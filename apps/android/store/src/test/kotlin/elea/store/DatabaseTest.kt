@@ -4,6 +4,7 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteException
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.execSQL
+import elea.core.Area
 import elea.media.CAMERA_FOLDER
 import elea.media.Clip
 import elea.media.Clock
@@ -348,6 +349,60 @@ class DatabaseTest {
             mirror.apply(parsed(page(assets = listOf(asset(2)))), sync = 1)
             assertTrue(mirror.isComplete())
             assertEquals(1, database.scan { readTimeline(it, TimelineView.LIBRARY) }.size)
+        }
+    }
+
+    @Test
+    fun `a store from before edits asks for everything again, and keeps the faces and what waits`() {
+        Database(file, MIGRATIONS.take(9)).use { old ->
+            old.write {
+                it.insertAsset(1, PERSONAL)
+                it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1, generation = 4")
+                it.execSQL("UPDATE assets SET generation = 4")
+                it.run("INSERT INTO people VALUES (?, ?, 'Ada', 0, NULL, 4)", id(20), PERSONAL)
+                it.run(
+                    "INSERT INTO faces VALUES (7, ?, ?, NULL, ?, 0.25, 0.125, 0.2, 0.2, 4)",
+                    id(30),
+                    id(1),
+                    id(20),
+                )
+                it
+                    .run(
+                        "INSERT INTO changes (command_id, field, value, person_id) VALUES ('c1', 'person_faces', 1, ?)",
+                        id(20),
+                    )
+                it.run("INSERT INTO change_faces VALUES (?, 1, ?)", id(30), id(20))
+            }
+        }
+
+        Database(file).use { database ->
+            val mirror = Mirror(database)
+            val changes = Changes(database)
+            assertNull(mirror.cursor())
+            assertTrue("shows what it has meanwhile", mirror.isComplete())
+            val face = database.look { readFaces(it, 1) }.single()
+            assertEquals(7L to "Ada", face.face.key to face.person?.name)
+            assertEquals(Area(0.25, 0.125, 0.2, 0.2) to false, face.place to face.isDrawnHere)
+
+            val moved = Area(0.5, 0.5, 0.2, 0.2)
+            changes.enqueue(FaceChange.Move(7, moved, rendering = null))
+            mirror.apply(
+                parsed(
+                    page(
+                        libraries = listOf(library()),
+                        assets = listOf(asset(1)),
+                        people = listOf(person(20, name = "Ada")),
+                        faces = listOf(face(30, asset = 1)),
+                    ),
+                ),
+                changes.beginSync(),
+            )
+            assertEquals(
+                moved to "Ada",
+                database.look { readFaces(it, 1) }.single().let { it.place to it.person?.name },
+            )
+            assertEquals("c1", checkNotNull(changes.next()).commandId)
+            assertEquals(2, changes.waiting())
         }
     }
 

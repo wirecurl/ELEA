@@ -65,6 +65,7 @@ internal fun asset(
     caption: String? = null,
     trashedBy: String? = null,
     resources: List<String> = listOf(resource(number + 0x1000, sha256 = sha256)),
+    edit: String? = null,
 ) = """
     {"id":"${id(number)}","libraryId":"$library","contributorId":"$contributor","kind":"$kind","cameraPhoto":true,
      "favourite":$favourite,"archived":$archived,"display":"$display","primaryResourceId":"${id(number + 0x1000)}",
@@ -76,8 +77,23 @@ internal fun asset(
      "place":${city?.let {
     """{"id":${placeOf(it)},"city":"$it","countryCode":"DE","latitude":1,"longitude":2}"""
 }},
-     "resources":$resources}
+     "resources":$resources,"edit":$edit}
     """
+
+/** The edit of a photo, which shows the picture numbered [rendering] or, without one, its file. */
+internal fun edit(
+    state: String = "ready",
+    rendering: Int? = null,
+    settings: String = settings(quarterTurns = 1),
+) = """{"settings":$settings,"state":"$state","rendering":${rendering?.let {
+    """{"id":"${id(it)}","width":3,"height":4,"size":10}"""
+}}}"""
+
+internal fun settings(
+    quarterTurns: Int = 0,
+    crop: String = """{"left":0.0,"top":0.0,"width":1.0,"height":1.0}""",
+    more: String = "",
+) = """{"mirrored":false,"quarterTurns":$quarterTurns,"straighten":0.0,"crop":$crop$more}"""
 
 /** The id of a place by its name. */
 internal fun placeOf(city: String) = (city.hashCode() and 0xffff).toLong()
@@ -131,9 +147,10 @@ internal fun face(
     person: Int? = null,
     left: Double = 0.25,
     size: Double = 0.2,
+    top: Double = 0.125,
 ) = """
     {"id":"${id(number)}","assetId":"${id(asset)}","personId":${quoted(person?.let(::id))},
-     "left":$left,"top":0.125,"width":$size,"height":$size}
+     "left":$left,"top":$top,"width":$size,"height":$size}
     """
 
 internal fun gone(

@@ -74,6 +74,9 @@ public sealed class PersonChange {
 public class PeopleUndo internal constructor(
     internal val means: Means,
 ) {
+    /** The commands to take back, in the order they were made; none if the opposite does it. */
+    internal val commands: List<Done> get() = (means as? Means.Commands)?.done.orEmpty()
+
     internal sealed class Means {
         /** Another change that says the opposite. */
         class Opposite(
@@ -94,6 +97,8 @@ public class PeopleUndo internal constructor(
         val made: Boolean = false,
         /** Whose each of the faces was before. */
         val before: List<Pair<String, String?>> = emptyList(),
+        /** The face it added, moved or took away. */
+        val placed: Placed? = null,
     )
 }
 
@@ -110,13 +115,16 @@ internal fun personOfFace(
         (SELECT q.person_id FROM change_faces q WHERE q.face_id = $face ORDER BY q.change_id DESC LIMIT 1), $server)
     """
 
-/** Shows whose the faces with these ids are, with the queued changes on top. */
+/** Shows whose the faces with these ids are, and where, with the queued changes on top. */
 internal fun applyToFaces(
     connection: SQLiteConnection,
     faces: Collection<String>,
-) = connection
-    .prepare("UPDATE faces SET person_id = ${personOfFace("faces.id", "server_person_id")} WHERE id = ?")
-    .use { show -> faces.forEach { show.again(it) } }
+) {
+    connection
+        .prepare("UPDATE faces SET person_id = ${personOfFace("faces.id", "server_person_id")} WHERE id = ?")
+        .use { show -> faces.forEach { show.again(it) } }
+    PlaceOverlay(connection).use { places -> faces.forEach(places::apply) }
+}
 
 /** Shows [change] and queues it for the server; null when it changes nothing, else what takes it back. */
 internal fun enqueue(
@@ -269,6 +277,7 @@ internal fun undo(
 
         is PeopleUndo.Means.Commands -> {
             means.done.asReversed().forEach { done ->
+                val place = done.placed?.let { restored(connection, it) }
                 val before =
                     connection.prepare("SELECT 1 FROM faces WHERE id = ? AND person_id IS ?").use { still ->
                         done.before.filter { (face) ->
@@ -283,8 +292,9 @@ internal fun undo(
                     name = done.command,
                     person = done.person.takeIf { done.made },
                     faces = before,
+                    places = listOfNotNull(place),
                 )
-                applyToFaces(connection, before.map { it.first })
+                applyToFaces(connection, before.map { it.first } + listOfNotNull(place?.face))
             }
             return true
         }
@@ -303,11 +313,14 @@ internal fun QueuedChange.peopleCommand(): JsonObject =
                 Field.PERSON_COVER -> "setPersonCover"
                 Field.PERSON_FACES -> if (value) "assignFaces" else "rejectFaces"
                 Field.PEOPLE_UNDO -> "undoPeopleEdit"
+                Field.FACE -> if (value) "addFace" else "dismissFace"
+                Field.FACE_PLACE -> "moveFace"
                 else -> error("not about people")
             },
         )
         when (field) {
             Field.PEOPLE_UNDO -> put("commandId", name)
+            Field.FACE, Field.FACE_PLACE -> putFrame(this@peopleCommand)
             else -> put("personId", person)
         }
         when (field) {

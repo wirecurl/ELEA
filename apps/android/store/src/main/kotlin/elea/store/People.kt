@@ -2,6 +2,7 @@ package elea.store
 
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
+import elea.core.Area
 import kotlinx.serialization.Serializable
 import java.nio.ByteBuffer
 
@@ -38,6 +39,10 @@ public data class SeenFace(
     val id: String,
     /** Null while nobody knows whose it is. */
     val person: Person?,
+    /** Where it is in the picture shown; null when an edit cut it away. */
+    val place: Area? = null,
+    /** Whether a user drew it on this phone. Of any other, only the details of the photo tell. */
+    val isDrawnHere: Boolean = false,
 )
 
 /** The people of a library, and how much the phone can say about them. */
@@ -165,14 +170,22 @@ internal fun readFaces(
 ): List<SeenFace> =
     connection.query(
         """
-        SELECT $FACE_COLUMNS, f.id, p.id, p.name, p.hidden, p.library_id IS ?1
+        SELECT $FACE_COLUMNS, f.id, p.id, p.name, p.hidden, p.library_id IS ?1, f.drawn
         FROM assets a JOIN faces f ON f.asset_id = a.id
             LEFT JOIN ($PEOPLE) p ON p.id = f.person_id AND p.library_id = a.library_id
-        WHERE a.key = ?2 ORDER BY p.name IS NULL, f."left", f.id
+        WHERE a.key = ?2 AND NOT ${isGone("f.id")} ORDER BY p.name IS NULL, f."left", f.id
         """,
         sharedLibrary(connection),
         key,
-    ) { SeenFace(faceOf(it, 0), it.getText(6), if (it.isNull(7)) null else personOf(it, 7)) }
+    ) {
+        SeenFace(
+            faceOf(it, 0),
+            id = it.getText(6),
+            person = if (it.isNull(7)) null else personOf(it, 7),
+            place = areaOf(it, 1).takeIf { area -> area.width > 0 && area.height > 0 },
+            isDrawnHere = it.getLong(11) == 1L,
+        )
+    }
 
 /** The faces of the person with this [id] that may stand for them, the largest first. */
 internal fun readFacesOf(
@@ -198,6 +211,26 @@ internal fun readFace(
             "SELECT $FACE_COLUMNS, f.id FROM faces f JOIN assets a ON a.id = f.asset_id WHERE f.key = ?",
             key,
         ) { it.getText(6) to faceOf(it, 0).version }
+        .firstOrNull()
+
+/**
+ * Where the face with this [key] has to be cut out of its photo here, as long as the server has not heard of its place;
+ * null when the server can be asked for its picture.
+ */
+internal fun readCutOut(
+    connection: SQLiteConnection,
+    key: Long,
+): CutOut? =
+    connection
+        .query(
+            """
+            SELECT a.key, f."left", f.top, f.width, f.height FROM faces f JOIN assets a ON a.id = f.asset_id
+            WHERE f.key = ? AND f.width > 0 AND EXISTS (
+                SELECT 1 FROM change_places p JOIN changes c ON c.id = p.change_id
+                WHERE p.face_id = f.id AND p."left" IS NOT NULL AND c.sent_before_sync IS NULL)
+            """,
+            key,
+        ) { CutOut(it.getLong(0), areaOf(it, 1)) }
         .firstOrNull()
 
 /** What `GET /api/people` says beside the people, whom the sync brings. */

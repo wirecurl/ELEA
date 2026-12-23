@@ -24,6 +24,12 @@ package elea.store
  * what the server said; few assets have any, so the others do not carry it twice. `restored` has what a queued undo
  * leads back to. `change_corrections` has what a correction says: `local` is the capture time to the nanosecond,
  * `seconds` how far to shift it or its offset from UTC, and the place of a position is there when the user chose it.
+ *
+ * Where a face is, is what is shown, too: `change_places` has where one is after a change, in the picture
+ * `rendering_id`, and nothing for one that is gone; `unplaced` has what the server said meanwhile. A face only this phone
+ * knows, which a user drew here, has the generation -1 until the server sends it; the sync does not say who else drew
+ * which, so `drawn` tells it only of those. `edits` has the edits of photos: `settings` as the server wrote them, with
+ * what this app does not know, and `rendered`, the settings of the picture the server shows meanwhile, if known.
  */
 internal val MIGRATIONS =
     listOf(
@@ -299,5 +305,38 @@ internal val MIGRATIONS =
             longitude REAL,
             PRIMARY KEY (change_id, asset_id)
         ) STRICT, WITHOUT ROWID
+        """,
+        // Edits were skipped so far, so they come with a resync.
+        """
+        ALTER TABLE faces ADD COLUMN drawn INTEGER NOT NULL DEFAULT 0;
+
+        CREATE TABLE change_places (
+            face_id TEXT NOT NULL,
+            change_id INTEGER NOT NULL REFERENCES changes (id) ON DELETE CASCADE,
+            rendering_id TEXT,
+            "left" REAL,
+            top REAL,
+            width REAL,
+            height REAL,
+            PRIMARY KEY (face_id, change_id)
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX change_places_by_change ON change_places (change_id);
+
+        CREATE TABLE unplaced (
+            face_id TEXT PRIMARY KEY,
+            "left" REAL NOT NULL,
+            top REAL NOT NULL,
+            width REAL NOT NULL,
+            height REAL NOT NULL
+        ) STRICT, WITHOUT ROWID;
+
+        CREATE TABLE edits (
+            asset_id TEXT PRIMARY KEY REFERENCES assets (id) ON DELETE CASCADE,
+            settings TEXT NOT NULL,
+            state TEXT NOT NULL,
+            rendering_id TEXT,
+            rendered TEXT
+        ) STRICT, WITHOUT ROWID;
+        UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1 WHERE cursor IS NOT NULL
         """,
     )

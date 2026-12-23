@@ -7,6 +7,7 @@ import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonObject
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
@@ -91,6 +92,22 @@ internal class SyncPage(
         @Serializable(InstantText::class) val trashedAt: Long? = null,
         val trashedBy: String? = null,
         val resources: List<Resource>,
+        /** Missing from a server that does not edit yet. */
+        val edit: Edit? = null,
+    )
+
+    /** An edit and the picture the asset shows of it, or of the one before; null when it shows its file. */
+    @Serializable
+    class Edit(
+        /** As they are, with what this app does not know. */
+        val settings: JsonObject,
+        val state: String,
+        val rendering: Rendering? = null,
+    )
+
+    @Serializable
+    class Rendering(
+        val id: String,
     )
 
     @Serializable

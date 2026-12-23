@@ -86,6 +86,8 @@ public data class Asset(
     val isTimeQueued: Boolean = false,
     /** Where it was taken by a correction on its way to the server, which names the [place] then; null without one. */
     val queuedLocation: QueuedLocation? = null,
+    /** The id of the picture of its edit that it shows; null when it shows its file. */
+    val rendering: String? = null,
 ) {
     /** Whether it can show either: the server shows a RAW only if it could read it, which it tells by its type. */
     public val isRawPair: Boolean
@@ -132,11 +134,14 @@ public data class CaptureTime(
     public val moment: Moment get() = Moment(local.toInstant(ZoneOffset.UTC).toEpochMilli(), offsetSeconds)
 }
 
-/** The face with this [id] and who it may be; null when it is known, or nobody comes close. */
+/** What only the server knows of the face with this [id]. */
 @Serializable
 public data class GuessedFace(
     val id: String,
+    /** Who it may be; null when it is known, or nobody comes close. */
     val suggestion: Guess? = null,
+    /** Whether a user drew it, who can move it then. */
+    val drawn: Boolean = false,
 )
 
 /** Somebody with a name, by the [id] of the person. */
@@ -201,9 +206,9 @@ internal fun readAsset(
             """
             SELECT is_video, taken_at, offset_seconds, capture_source, width, height, $CAPTION, city, region,
                 country_code, l.kind = 'shared', l.name, u.name, ${Field.DISPLAY.shown}, primary_resource_id,
-                contributor_id IS ($OWNER), assets.id
+                contributor_id IS ($OWNER), assets.id, e.rendering_id
             FROM assets LEFT JOIN libraries l ON l.id = library_id LEFT JOIN users u ON u.id = contributor_id
-                $WITH_CAPTION
+                LEFT JOIN edits e ON e.asset_id = assets.id $WITH_CAPTION
             WHERE key = ?
             """,
             key,
@@ -233,6 +238,7 @@ internal fun readAsset(
                 showsRaw = showsRaw,
                 isTimeQueued = isTimeQueued(connection, id),
                 queuedLocation = readQueuedLocation(connection, id),
+                rendering = row.textOrNull(17),
             )
         }.firstOrNull()
 }

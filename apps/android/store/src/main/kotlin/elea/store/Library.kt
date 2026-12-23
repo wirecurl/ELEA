@@ -287,6 +287,10 @@ public class Library private constructor(
             media.findFace(id, version) ?: if (fetch) fetchFace(key, id, version) else null
         }
 
+    /** Where to cut out the face with this [key], while the server does not know of its place; null once it does. */
+    public suspend fun cutOut(key: Long): CutOut? =
+        withContext(Dispatchers.IO) { database.look { readCutOut(it, key) } }
+
     private suspend fun fetchFace(
         key: Long,
         id: String,
@@ -611,10 +615,15 @@ public class Library private constructor(
      * Changes people, as [change] does assets. Says what takes it back; null when it changed nothing, or was not
      * possible, about which [refused] tells.
      */
-    public suspend fun change(change: PersonChange): PeopleUndo? {
+    public suspend fun change(change: PersonChange): PeopleUndo? = undoable { changes.enqueue(change) }
+
+    /** Changes where faces are, as [change] does people. */
+    public suspend fun change(change: FaceChange): PeopleUndo? = undoable { changes.enqueue(change) }
+
+    private suspend fun undoable(change: () -> PeopleUndo?): PeopleUndo? {
         var undo: PeopleUndo? = null
         enqueue(ofPeople = true) {
-            undo = changes.enqueue(change)
+            undo = change()
             undo != null
         }
         return undo
