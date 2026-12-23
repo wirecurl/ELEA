@@ -318,8 +318,8 @@ follow in stage 5.
   thumbnail or preview with `?unedited=true` is that of the file.
 - **What goes by the photo as taken:** faces and their boxes, which only move along for display, search vectors, the
   finder of duplicates and everything about originals, such as the check before a phone frees space. No crop loses a
-  face or has one detected anew. When duplicates are merged, the kept photo takes over an edit if it has none and is
-  of the same shape.
+  face or has one detected anew; one cut away altogether has an empty box at the rim. When duplicates are merged, the
+  kept photo takes over an edit if it has none and is of the same shape.
 - An edited Live Photo is a still: its video would show what the crop took away. Without the edit it plays again. Videos
   cannot be edited.
 - **Copies and files:** an edit goes along when an asset moves or is copied into another library. A ZIP holds the edited
@@ -561,15 +561,21 @@ the personal or the shared library and, if they like, to which albums, also a ne
 The viewer of the web app shows who is who on the photo itself: a frame around each face with a tag that opens the same
 actions as the list of people in the info. The choice stays in the browser. While it is off, the mouse over a face
 brings up its name alone. A tag goes next to its face, clear of the other faces and tags; in a crowd the faces without
-room for one are buttons themselves. Album links show neither names nor frames.
+room for one are buttons themselves. Album links show neither names nor frames. Whoever the crop of an edited photo
+leaves out has no frame, but stays in the photo for the People pages and in the info, which says so. Holding the photo
+to compare it with its original hides the frames, as the faces are elsewhere in that picture.
 
 The other apps get marked faces through the sync as they are and need no change to show who is in a photo. To offer the
 same they need:
 
-- **Frames:** the place of each face is in the sync, in parts of the photo as displayed.
+- **Frames:** the place of each face is in the sync, in parts of the picture shown, so of an edited photo as edited. A
+  face without width or height is cut away and gets no frame.
 - **Adding:** `addFace` with an id the app makes, then `createPerson` or `assignFaces` with that id, so it can wait
   offline like other changes. `place_taken` means that somebody marked that person meanwhile: the app takes its frame
   back, with what it said about it, and says so.
+- **The picture meant:** both `addFace` and `moveFace` carry the id of the rendering the app showed as `renderingId`,
+  none for the photo as its file is. `picture_changed` means that the photo was edited since, also while the app was
+  offline: the place is wrong now, so the app takes the frame back and lets the user place it anew.
 - **Moving and removing:** `moveFace` and `dismissFace`. Whether a user drew a frame is in the details of an asset
   (`drawn`), not in the sync; an app that offers moving offline needs it there first. A cut-out changes with its frame,
   so an app that keeps cut-outs has to fetch it again once the place changes.
@@ -881,9 +887,14 @@ Choices made when building stage 1, with the reason for each.
 - **Faces marked by hand:** a user draws a frame around somebody the models missed: turned away, in sunglasses, too
   small. It is a face with a place and a person but without a vector, since the recogniser compares faces by eyes, nose
   and mouth, which such a frame may not show; so it never speaks for a person in the grouping. Its frame may be moved
-  and resized, which a found face's may not. A place is in parts of the photo as displayed, lies within it and has
-  sides of at least 0.5 %; a photo takes 100 frames, a video none, and no frame goes where a face is already
-  (`place_taken`, as when two members mark the same person at once).
+  and resized, which a found face's may not. A place is in parts of the picture shown, lies within it and has sides of
+  at least 0.5 %; a photo takes 100 frames, a video none, and no frame goes where a face is already (`place_taken`, as
+  when two members mark the same person at once).
+  - Faces are kept in parts of the file, so a frame drawn in an edited photo is mapped back through its edit: the centre
+    turns with the photo and the size stays, so nothing grows or shrinks on the way there and back. In a straightened
+    photo it may reach over the edge of the file and is cut there; one with less than a quarter of a side left is
+    refused. A client sees only the part of a face the crop left. An edge it sends back as it got it keeps what is
+    behind it, so moving another edge does not cut the face to the crop.
   - A later scan that finds the face within the frame makes the two one: the frame and what was said stay, the vector is
     new. It has to overlap by a half, or by a quarter when it is the only new face in the frame, as people draw around
     heads and the detector around faces.
