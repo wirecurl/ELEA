@@ -57,6 +57,7 @@ export function PeopleFilter({
   return (
     <Combobox
       multiple
+      autoHighlight
       items={options}
       value={values}
       isItemEqualToValue={(item: PersonOption, value: PersonOption) => item.value === value.value}
@@ -82,7 +83,7 @@ export function PeopleFilter({
           className="w-28 flex-none"
         />
       </ComboboxChips>
-      <ComboboxContent anchor={anchor} className="min-w-64">
+      <ComboboxContent anchor={anchor} className="data-[chips=true]:min-w-64">
         <ComboboxEmpty>{m.person_none_found()}</ComboboxEmpty>
         <ComboboxList>
           {(option: PersonOption) => (

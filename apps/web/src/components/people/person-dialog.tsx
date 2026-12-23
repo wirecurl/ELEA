@@ -198,8 +198,9 @@ function PersonForm({
               aria-invalid={error !== undefined || undefined}
               placeholder={onName ? m.person_name_placeholder() : m.person_pick_placeholder()}
             />
-            <ComboboxContent>
-              <ComboboxEmpty>{onName ? m.person_new_name() : m.person_none_found()}</ComboboxEmpty>
+            {/* Above the field, where it does not cover the button that saves a name nobody has yet. */}
+            <ComboboxContent side="top" className={onName ? 'data-empty:hidden' : undefined}>
+              <ComboboxEmpty>{m.person_none_found()}</ComboboxEmpty>
               <ComboboxList>
                 {(option: PersonOption) => (
                   <ComboboxItem key={option.value} value={option}>
