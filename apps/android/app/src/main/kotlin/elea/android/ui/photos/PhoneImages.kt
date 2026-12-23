@@ -42,7 +42,7 @@ internal class PhoneImages(
         if (file.kind == MediaKind.VIDEO) return thumbnail(file, VIDEO_PIXELS)
         val type = file.mimeType
         if (type != null && !ImageDecoder.isMimeTypeSupported(type)) return null
-        return decodeWithin(source(file), bytes)
+        return unlessUnreadable { decodeWithin(source(file), bytes) }
     }
 
     private suspend fun thumbnail(
