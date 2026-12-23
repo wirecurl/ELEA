@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Asset, AssetEdit, PhotoEdit } from '@/lib/api/schema.gen'
+import { formatBytes } from '@/lib/format'
 import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandOf, commandsIn, empty, json, mockApi } from '@/test/api'
@@ -296,7 +297,77 @@ describe('the photo editor', () => {
   })
 })
 
-describe('the viewer', () => {
+describe('an edited photo in the viewer', () => {
+  it('offers the edited picture and the originals to download, each by its name', async () => {
+    api(edited())
+    const { user } = renderApp('/photos/a')
+    await user.click(within(await viewer()).getByRole('button', { name: m.viewer_download_menu() }))
+
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByText(m.viewer_download_originals())).toBeTruthy()
+    const targets = within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => [item.textContent, item.getAttribute('href')])
+    expect(targets).toEqual([
+      [m.viewer_download_edited(), '/api/assets/a/resources/a-edited/original'],
+      ['a.jpg', '/api/assets/a/resources/a-r/original'],
+    ])
+  })
+
+  it('shows the photo without its edit while its badge is held', async () => {
+    api(edited())
+    const { user } = renderApp('/photos/a')
+    const dialog = await viewer()
+    const badge = within(dialog).getByRole('button', { name: `${m.viewer_edited()}: ${m.edit_compare()}` })
+    const original = () => dialog.querySelector('img[src="/api/assets/a/preview?unedited=true"]')
+
+    await user.pointer({ keys: '[MouseLeft>]', target: badge })
+    expect(original()).toBeTruthy()
+    await user.pointer({ keys: '[/MouseLeft]', target: badge })
+    expect(original()).toBeNull()
+  })
+
+  it.each([
+    ['pending', m.viewer_edit_pending(), m.info_edit_pending()],
+    ['failed', m.viewer_edit_failed(), m.info_edit_failed()],
+  ] as const)('says that an edit is %s', async (state, badge, text) => {
+    api(edited({ state, rendering: null }))
+    const { user } = renderApp('/photos/a')
+    const dialog = await viewer()
+
+    expect(within(dialog).getByText(badge)).toBeTruthy()
+    await user.keyboard('i')
+    expect(await screen.findByText(text)).toBeTruthy()
+    // Nothing is drawn yet, so there is only the original to download.
+    expect(within(dialog).getByRole('link', { name: m.viewer_download() }).getAttribute('href')).toBe(
+      '/api/assets/a/resources/a-r/original',
+    )
+  })
+
+  it('goes back to the original from its details, and leaves the keys to the viewer', async () => {
+    let edit: AssetEdit | null = edited()
+    const calls = api(null, {
+      'GET /api/assets/a': () => json(200, detail(photo, { edit })),
+      'POST /api/commands': (call) => {
+        edit = null
+        return applied(call)
+      },
+    })
+    const { user } = renderApp('/photos/a')
+    await viewer()
+    await user.keyboard('i')
+    expect(await screen.findByText(m.info_edit_ready())).toBeTruthy()
+    const size = [formatBytes(rendering.size), m.info_pixels({ width: 2000, height: 3000 })].join(' · ')
+    expect(screen.getByText(size)).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: m.info_edit_reset() }))
+
+    await waitFor(() => expect(screen.queryByText(m.info_edit_ready())).toBeNull())
+    expect(commandsIn(calls)).toEqual([{ type: 'resetPhotoEdit', assetIds: ['a'] }])
+    await user.keyboard('{Shift>}R{/Shift}')
+    await waitFor(() => expect(commandsIn(calls)[1]).toEqual({ type: 'turnPhotos', assetIds: ['a'], quarterTurns: 3 }))
+  })
+
   it('leaves videos as they are', async () => {
     const calls = api(null, { 'GET /api/assets/v/video?codecs=': () => empty() })
     const { user } = renderApp('/photos/v')

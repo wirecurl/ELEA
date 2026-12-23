@@ -1656,5 +1656,16 @@
         "category=*": "{shown} Fotos gedreht."
       }
     }
-  ]
+  ],
+  "viewer_edited": "Bearbeitet",
+  "viewer_edit_pending": "Bearbeitung wird berechnet",
+  "viewer_edit_failed": "Bearbeitung fehlgeschlagen",
+  "viewer_download_menu": "Herunterladen",
+  "viewer_download_edited": "Bearbeitetes Foto",
+  "viewer_download_originals": "Originale",
+  "info_edit": "Bearbeitung",
+  "info_edit_ready": "Das Foto erscheint bearbeitet. Das Original bleibt, wie es ist.",
+  "info_edit_pending": "Der Server berechnet die Bearbeitung. Bis dahin erscheint das Foto wie zuvor.",
+  "info_edit_failed": "Der Server konnte die Bearbeitung nicht berechnen, darum erscheint das Foto wie zuvor. Speichere sie erneut, um es noch einmal zu versuchen.",
+  "info_edit_reset": "Zurück zum Original"
 }

@@ -1647,5 +1647,16 @@
         "category=*": "Turned {shown} photos."
       }
     }
-  ]
+  ],
+  "viewer_edited": "Edited",
+  "viewer_edit_pending": "Edit is being drawn",
+  "viewer_edit_failed": "Edit could not be drawn",
+  "viewer_download_menu": "Download",
+  "viewer_download_edited": "Edited photo",
+  "viewer_download_originals": "Originals",
+  "info_edit": "Edit",
+  "info_edit_ready": "The photo shows as edited. The original stays as it is.",
+  "info_edit_pending": "The server is drawing the edit. Until it is done, the photo shows as before.",
+  "info_edit_failed": "The server could not draw the edit, so the photo shows as before. Save the edit again to retry.",
+  "info_edit_reset": "Back to the original"
 }

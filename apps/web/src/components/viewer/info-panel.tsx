@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { DownloadIcon, PencilIcon, XIcon } from 'lucide-react'
+import { DownloadIcon, PencilIcon, Undo2Icon, XIcon } from 'lucide-react'
 
+import { usePhotoEdits } from '@/components/photo-edit/use-photo-edits'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { librariesQuery, originalUrl } from '@/lib/api/endpoints'
-import type { Asset, CaptureSource } from '@/lib/api/schema.gen'
+import type { Asset, CaptureSource, EditState as EditStateName } from '@/lib/api/schema.gen'
 import {
   formatBytes,
   formatCoordinates,
@@ -37,11 +38,13 @@ function cameraName(make: string | null | undefined, model: string | null | unde
 /** When, where and with what an asset was taken, which library it is in, and its files to download. */
 export function InfoPanel({
   asset,
+  onEdit,
   onCorrectTime,
   onCorrectLocation,
   onClose,
 }: {
   asset: Asset | undefined
+  onEdit: () => void
   onCorrectTime: () => void
   onCorrectLocation: () => void
   onClose: () => void
@@ -59,7 +62,7 @@ export function InfoPanel({
         </Button>
       </div>
       {asset ? (
-        <Details asset={asset} onCorrectTime={onCorrectTime} onCorrectLocation={onCorrectLocation} />
+        <Details asset={asset} onEdit={onEdit} onCorrectTime={onCorrectTime} onCorrectLocation={onCorrectLocation} />
       ) : (
         <div className="flex flex-col gap-3 px-5 py-3">
           <Skeleton className="h-10" />
@@ -73,10 +76,12 @@ export function InfoPanel({
 
 function Details({
   asset,
+  onEdit,
   onCorrectTime,
   onCorrectLocation,
 }: {
   asset: Asset
+  onEdit: () => void
   onCorrectTime: () => void
   onCorrectLocation: () => void
 }) {
@@ -131,6 +136,11 @@ function Details({
             </Detail>
           )}
         </Entry>
+        {asset.edit && (
+          <Entry term={m.info_edit()} action={<EditButton label={m.action_edit()} shortcut="E" onClick={onEdit} />}>
+            <EditState asset={asset} state={asset.edit.state} />
+          </Entry>
+        )}
         {(camera || asset.camera?.lens) && (
           <Entry term={m.info_camera()}>
             {camera && <span>{camera}</span>}
@@ -205,6 +215,43 @@ function Details({
         </Entry>
       </dl>
     </div>
+  )
+}
+
+const EDIT_STATES: Record<EditStateName, () => string> = {
+  pending: m.info_edit_pending,
+  ready: m.info_edit_ready,
+  failed: m.info_edit_failed,
+}
+
+function EditState({ asset, state }: { asset: Asset; state: EditStateName }) {
+  const edits = usePhotoEdits()
+  const rendering = asset.edit?.rendering
+  return (
+    <>
+      <span>{EDIT_STATES[state]()}</span>
+      {rendering && (
+        <Detail>
+          {[formatBytes(rendering.size), m.info_pixels({ width: rendering.width, height: rendering.height })].join(
+            ' · ',
+          )}
+        </Detail>
+      )}
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={edits.pending}
+        className="mt-1 self-start"
+        onClick={async ({ currentTarget }) => {
+          // The button goes with the edit; the keys of the viewer need the focus to stay in it.
+          const viewer = currentTarget.closest<HTMLElement>('[role="dialog"]')
+          if (await edits.reset(asset.id)) viewer?.focus()
+        }}
+      >
+        <Undo2Icon data-icon="inline-start" />
+        {m.info_edit_reset()}
+      </Button>
+    </>
   )
 }
 

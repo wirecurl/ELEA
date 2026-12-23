@@ -5,13 +5,22 @@ import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 
 import { LoadError } from '@/components/load-error'
 import { useMediaUrls } from '@/components/media-urls'
+import { EditBadge } from '@/components/photo-edit/edit-badge'
 import { type AssetActionsHandle, type AssetChange, AssetActions } from '@/components/selection/asset-actions'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { isApiError } from '@/lib/api/client'
-import { assetQuery, originalUrl } from '@/lib/api/endpoints'
+import { assetQuery, originalUrl, uneditedPreviewUrl } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { Asset, TimelineAsset } from '@/lib/api/schema.gen'
 import { formatWallClock } from '@/lib/format'
@@ -104,6 +113,9 @@ export function ViewerFrame({
     ? m.viewer_title_dated({ kind, date: formatWallClock(asset.data.capture.local) })
     : kind
   const full = asset.data && zoomOriginal(asset.data)
+  const edit = asset.data?.edit
+  const [compared, setCompared] = useState<{ assetId: string; aspect?: number }>()
+  const unedited = compared?.assetId === assetId && edit ? compared : undefined
   const raw = listed?.raw ?? asset.data?.resources.some((resource) => resource.cameraRaw)
 
   return (
@@ -111,12 +123,17 @@ export function ViewerFrame({
       label={label}
       assetId={assetId}
       aspect={
+        unedited?.aspect ??
         listed?.aspectRatio ??
         (asset.data?.width && asset.data.height ? asset.data.width / asset.data.height : undefined)
       }
       zoomable={(asset.data?.kind ?? listed?.kind) === 'image'}
       mediaControls={(asset.data?.kind ?? listed?.kind) === 'video'}
-      original={full && { url: originalUrl(assetId, full.resourceId), width: full.width, height: full.height }}
+      original={
+        unedited || !full
+          ? undefined
+          : { url: originalUrl(assetId, full.resourceId), width: full.width, height: full.height }
+      }
       tileId={gridId}
       ground={ground}
       previous={previous}
@@ -125,8 +142,15 @@ export function ViewerFrame({
       onClose={onClose}
       onKey={onKey}
       badges={
-        (live || raw) && (
+        (live || raw || edit) && (
           <>
+            {edit && (
+              <EditBadge
+                edit={edit}
+                comparing={unedited !== undefined}
+                onCompare={(comparing) => setCompared(comparing ? { assetId } : undefined)}
+              />
+            )}
             {live && <LiveBadge live={live} />}
             {raw && (
               <Badge className={`${GLASS} h-10 rounded-full px-3 font-semibold text-foreground`}>{m.tile_raw()}</Badge>
@@ -166,6 +190,7 @@ export function ViewerFrame({
       panel={
         <InfoPanel
           asset={asset.data}
+          onEdit={() => actions.current?.edit()}
           onCorrectTime={() => actions.current?.askCaptureTime()}
           onCorrectLocation={() => actions.current?.askLocation()}
           onClose={() => setInfoOpen(false)}
@@ -190,17 +215,36 @@ export function ViewerFrame({
           version={listed?.thumbhash}
           kind={asset.data?.kind ?? listed?.kind}
           live={live}
-          still={<Stage assetId={assetId} version={listed?.thumbhash} />}
+          still={
+            <>
+              <Stage assetId={assetId} version={listed?.thumbhash} />
+              {unedited && (
+                <img
+                  src={uneditedPreviewUrl(assetId)}
+                  alt=""
+                  draggable={false}
+                  onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) =>
+                    setCompared((current) => current && { ...current, aspect: naturalWidth / naturalHeight })
+                  }
+                  className={cn('absolute inset-0 size-full object-contain', !unedited.aspect && 'invisible')}
+                />
+              )}
+            </>
+          }
         />
       )}
     </ViewerSurface>
   )
 }
 
-/** Downloads an original: directly when the asset has one file, from a menu when it has several. */
+/**
+ * Downloads an original, directly when the asset has one file and no edit. From several, a menu chooses, which says
+ * which is the edited picture and which are originals.
+ */
 function Download({ asset }: { asset: Asset }) {
   const [only] = asset.resources
-  if (asset.resources.length === 1 && only) {
+  const edited = asset.edit?.rendering
+  if (asset.resources.length === 1 && only && !edited) {
     return (
       <Tooltip>
         <TooltipTrigger
@@ -226,7 +270,7 @@ function Download({ asset }: { asset: Asset }) {
           <Button
             variant="ghost"
             size="icon-lg"
-            aria-label={m.viewer_download()}
+            aria-label={edited ? m.viewer_download_menu() : m.viewer_download()}
             className="rounded-full max-sm:size-9"
           />
         }
@@ -234,12 +278,24 @@ function Download({ asset }: { asset: Asset }) {
         <DownloadIcon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
-        {asset.resources.map((resource) => (
-          <DropdownMenuItem key={resource.id} render={<a href={originalUrl(asset.id, resource.id)} download />}>
-            <DownloadIcon />
-            <span className="truncate">{resourceName(resource)}</span>
-          </DropdownMenuItem>
-        ))}
+        {edited && (
+          <>
+            <DropdownMenuItem render={<a href={originalUrl(asset.id, edited.id)} download />}>
+              <DownloadIcon />
+              {m.viewer_download_edited()}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuGroup>
+          {edited && <DropdownMenuLabel>{m.viewer_download_originals()}</DropdownMenuLabel>}
+          {asset.resources.map((resource) => (
+            <DropdownMenuItem key={resource.id} render={<a href={originalUrl(asset.id, resource.id)} download />}>
+              <DownloadIcon />
+              <span className="truncate">{resourceName(resource)}</span>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   )
