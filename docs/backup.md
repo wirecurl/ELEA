@@ -1,8 +1,10 @@
 # Backup and restore
 
 Everything Elea cannot rebuild lives in its data directory (`ELEA_DATA_DIR`, `/data` in the Docker image). A backup
-is a copy of that directory, taken after the nightly database snapshot. A restore puts the copy back and makes a
-snapshot the database again, after it has checked that every original the snapshot refers to is there.
+is a copy of that directory, taken after the nightly database snapshot.
+
+- Something went wrong in the library and the server is fine: [go back to a snapshot](#going-back-to-a-snapshot).
+- The disk or the server is gone: [restore the backup](#restoring) on a new one.
 
 ## What to back up
 
@@ -10,7 +12,7 @@ snapshot the database again, after it has checked that every original the snapsh
 |---|---|---|
 | `originals/` | yes | The originals, named by SHA-256. A file never changes once written. |
 | `snapshots/` | yes | Consistent copies of the database, `elea-<UTC time>.sqlite`; the last 14 are kept. |
-| `secret.key` | yes | Opens the stored Immich API keys. If `ELEA_SECRET_KEY_FILE` points elsewhere, back that file up separately. |
+| `secret.key` | yes | Opens the stored Immich API keys and secrets of sign-in providers; there is none before the first is stored. If `ELEA_SECRET_KEY_FILE` points elsewhere, back that file up separately. |
 | `elea.sqlite`, `elea.sqlite-wal`, `elea.sqlite-shm` | no | The live database. A copy taken while the server writes may be inconsistent; restores use the snapshots. |
 | `elea.lock`, `tmp/`, `uploads/` | no | The running server's lock and uploads in progress; a client resumes or repeats an upload whose part is lost. |
 
@@ -31,6 +33,26 @@ the desktop app.
 Run the file backup after the snapshot and within a day of it, for example an hour later. A snapshot only refers to
 originals that existed when it was written, and an original that is deleted for good stays on disk for a day after
 that, so such a file backup holds every original the snapshot needs. Changes made after the snapshot are not in it.
+
+The Backups page also says when the last snapshot was made and whether the originals the server read are intact.
+Snapshots are on the same disk as the photos: they undo a mistake, but only a copy elsewhere survives a broken disk.
+
+## Going back to a snapshot
+
+*Go back…* beside a snapshot on the Backups page makes the library as it was then, for everybody. The dialog says
+first what that changes, and the admin confirms with their password, a passkey or their sign-in provider. The server
+keeps running; stopped in the middle, it has either the old state or the new one.
+
+- **A snapshot of the present is made first**, so going back can be undone the same way.
+- **As in the snapshot:** which photos there are, captions, favourites, corrections, edits, albums, people, the trash, the
+  shared library and its members. The time until photos in the trash are deleted starts again.
+- **As now:** accounts, passwords, sessions, devices, invitations, settings, Immich imports and uploads in progress.
+- **Photos that arrived since stay**, and whoever added them finds them in a new album. Names given to people in them
+  have to be given again. Photos that were already deleted when the snapshot was made go to the trash.
+- **No original is deleted.** Photos whose files were deleted for good since cannot come back from here; the dialog
+  counts them. The devices that sent them are signed out, and send them again after signing in if they still have them.
+- **Album links** made since end, and so do those that would show more than they do now.
+- **Apps** read the library anew, and what waited in them is sent as before.
 
 ## Backing up with rsync
 
@@ -70,10 +92,24 @@ To restore, `restic -r /backup/elea-restic restore latest --target /restore` wri
 
 ## Restoring
 
-Restore on the same machine after a loss, or on a new one. Keep the server stopped throughout:
+Restore on the same machine after a loss, or on a new one, onto a server nobody has an account on. Every original the
+snapshot refers to is read and compared with its SHA-256 before anything changes. The accounts are those of the
+backup, but nobody is signed in: everybody signs in again, on their devices too, which then send what is missing.
+Open invitations and album links of the backup end.
 
-1. Copy the backup into the data directory, for example `rsync -a /backup/elea/latest/ /srv/elea/data/`. The data
-   directory must otherwise be empty, or hold only what a freshly started server created before anyone signed in.
+In the browser, with the server running:
+
+1. Copy `originals/`, `snapshots/` and, if there is one, `secret.key` from the backup into the data directory, for
+   example `rsync -a /backup/elea/latest/ /srv/elea/data/` with a backup made as above. Leave out `elea.sqlite*`: the
+   server has them open. It must be able to read and write the files.
+2. Open the link `elea-server invite-admin` prints and choose *I have a backup*.
+3. Pick a snapshot and restore it. If files are missing or damaged, copy them from an older backup and start again,
+   or restore without them: their photos then show no picture until the file is back.
+
+On the command line, with the server stopped:
+
+1. Copy the backup into the data directory as above. The directory must otherwise be empty, or hold only what a
+   freshly started server created before anyone signed in.
 2. Restore the newest snapshot, with the same environment the server uses:
 
    ```sh
@@ -83,8 +119,8 @@ Restore on the same machine after a loss, or on a new one. Keep the server stopp
    The command refuses to run while a server uses the data directory. It also refuses a damaged snapshot and one
    written by a newer Elea; a snapshot from an older Elea is migrated. It then reads every original the snapshot
    refers to and prints its progress. If originals are missing or damaged, it lists them and changes nothing: copy
-   them back from an older backup and run it again. Finally it warns about Immich API keys that the secret key cannot
-   open.
+   them back from an older backup and run it again. Finally it warns about Immich API keys and secrets of sign-in
+   providers that the secret key cannot open.
 3. Start the server. Thumbnails and previews are rebuilt as they are needed.
 
 `elea-server verify` runs the same checks against the live database, and works while the server runs.
@@ -96,7 +132,7 @@ With the compose file from the README, `/data` is the volume `data`, which Compo
 (`docker volume inspect --format '{{ .Mountpoint }}' elea_data`). Alternatively, mount a host directory at `/data`
 and back that up; it must be writable for UID 10001.
 
-To restore:
+To restore in the browser, run only the second of these commands, then follow the steps above. Without a browser:
 
 ```sh
 docker compose stop elea
@@ -109,3 +145,18 @@ docker compose exec elea elea-server verify
 
 `docker compose run` gives the restore the service's volumes and environment, `ELEA_SECRET_KEY_FILE` included. Plain
 `docker run --rm -v elea_data:/data elea:dev restore …` works as well when nothing else is configured.
+
+## Taking a library along
+
+Under *Take everything with me* on the account page everybody downloads their own library, and the shared one as a
+member: the unchanged originals in folders by year and month, with a small JSON file beside each photo. Photos edited
+in Elea come as their originals, with the settings of the edit in that file. It is made for moving elsewhere or keeping
+a copy that needs no Elea, and does not replace a backup: accounts and the trash are not in it, and it cannot be
+restored. An admin with a terminal gets the same with `elea-server export`.
+
+The download comes in ZIP files of a chosen size, which can be continued or repeated one by one. Unpack them all into
+the same folder and check them there, in the folder that holds `checksums/`:
+
+```sh
+sha256sum --check --quiet checksums/*.sha256
+```

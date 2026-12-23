@@ -43,7 +43,8 @@ asset that is there already, or one that joins it, stays in the library of that 
 
 The answer lists each file in the same order with `found`: `key` when an asset the user sees has a
 file of this role under the device's local id (device tokens only), `sha256` when it has a file
-with these bytes, `null` otherwise. Skip the files that are found.
+with these bytes, `null` otherwise. Skip the files that are found. A file whose original is missing or damaged on the
+server's disk counts as not found, so that a client sends it again.
 
 `deleted` is `true` when nothing is found and the user deleted a file with these bytes for good. An
 automatic backup leaves such a file out, tells the user so and never counts it as backed up: the

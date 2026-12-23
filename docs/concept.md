@@ -214,7 +214,9 @@ positives first: bursts, brackets, near-identical shots and edits must never be 
   missing file. The Integrity page of administration lists what it found, with each checksum, or says that all
   is well.
 - **Export:** a readable copy of a library in folders by year and month, with original filenames
-  and a metadata sidecar per asset, so the photos stay reachable without the server.
+  and a metadata sidecar per asset, so the photos stay reachable without the server. The command line writes it to a
+  directory; every user downloads it in parts of a chosen size on the account page, for the personal library and as a
+  member for the shared one.
 - **Download:** a selection of up to 1,000 assets and 32 GiB as one ZIP archive of the originals
   they show, streamed while it is written.
 
@@ -226,8 +228,13 @@ positives first: bursts, brackets, near-identical shots and edits must never be 
   one volume therefore holds originals and a matching database.
 - Originals are never changed or renamed, so restic, Borg or rsync only ever transfer new files. The
   documentation ships a tested procedure for them; the server does not copy files elsewhere itself.
-- A fresh server offers to restore from a snapshot. Before it accepts the restore, it checks that
-  every resource the snapshot knows exists with the right hash and lists what is missing.
+- An admin goes back to a snapshot on the Backups page while the server runs, after seeing what would change. A
+  snapshot of the present comes first, photos that arrived since stay, and no original is deleted.
+- A fresh server offers whoever holds the first admin's invitation to restore from a snapshot in its data directory.
+  Before it changes anything, it checks that every resource the snapshot knows exists with the right hash and says how
+  many are missing.
+- The Backups page says when the last snapshot was, whether the originals were read and intact, and that copies on the
+  same disk are no backup.
 - Restoring a backup into an empty server is part of the test suite.
 
 ## Uploads
@@ -686,8 +693,23 @@ Choices made when building stage 1, with the reason for each.
   hidden temporary file, checked for integrity, refused when a newer server wrote it and migrated when an older one
   did. Then every original it refers to is read and compared by size and SHA-256. What is missing or damaged is listed
   and the copy deleted; only a complete restore replaces the database. A restored database is also checked against the
-  secret key: API keys of Immich sources it cannot open are listed as a warning, since an admin can enter them again.
+  secret key: API keys of Immich sources and secrets of sign-in providers it cannot open are listed as a warning, since
+  an admin can enter them again. Sessions, devices, open invitations and album links of the snapshot end: the backup may
+  be older than the moment somebody was locked out, and devices must ask again what the server has.
   `elea-server verify` runs both checks on the live database, beside a running server.
+  In the browser the same code restores while the server runs (`/api/invitations/{token}/backup`), as long as nobody
+  has an account and only for an open invitation of an admin. The checked copy then replaces the content of the database
+  in one transaction instead of the file. Missing originals stop it unless the admin goes on without them.
+- **Going back** (`/api/admin/snapshots/{name}/restore`, how far it is at `/api/admin/restore`) needs a fresh
+  confirmation of who the admin is, and one runs at a time. The copy of the snapshot is checked and migrated as in a
+  restore, a snapshot of the present is made, and then one write transaction with the copy attached changes the running
+  database; a crash leaves the old or the new state, and no restart or maintenance mode is needed. The snapshot decides
+  what the library holds, the present who may sign in and how the server is set up, so nobody who was locked out gets
+  back in; a test fails for any table nobody decided about. Assets that are only in the present stay in the library of
+  their contributor or the shared one and go into an album per contributor; those that were already deleted when the
+  snapshot was made go to the trash. Assets none of whose files is left are left out, and the devices that sent them
+  are revoked, so that they ask again. Every sync cursor from before is answered with `410 resync_required`: clients
+  read everything anew and never trust what they knew to be stored.
 - **Export:** `elea-server export --library <personal:username|shared> [--link] <target>` reads the database a page at
   a time beside a running server. Folders are `YYYY/MM` by local capture time, `undated` without one. Each file keeps
   its original name, made safe for every common file system (no path, control or reserved characters, no leading dot,
@@ -700,6 +722,18 @@ Choices made when building stage 1, with the reason for each.
   write, and leaves the files of assets that left the library or went to the trash. `--link` hard-links instead of
   copying when the target is on the same file system and makes the originals read-only, since a linked file is the
   original.
+  The sidecars also say whether time and place were corrected and name the people in the photo, without where their
+  faces are and without embeddings.
+- **Export in parts:** `POST /api/exports` prepares one library of the user in parts of 100 MB to 100 GB. Preparing
+  writes down below `exports/` in the derived directory which files and sidecars each part holds; the parts are never
+  stored, as that would take the space of the library a second time. Each is a stored ZIP put together from the
+  originals while it is downloaded, always the same bytes, with a known length, a strong `ETag` and ranges, so a
+  download that broke off goes on. An asset is never split, one larger than a part has its own, and each part lists the
+  SHA-256 of its files below `checksums/`. The parts are the library at the moment of preparing: what arrives later is
+  not in them, moves change nothing, and what the user no longer sees or the disk no longer has is left out, which
+  changes the `ETag`. One export per user and library is kept, for 30 days, and one prepared at a time. Only its user
+  fetches it (`404` for others), at most 4 parts at a time, and a download ends when the session or device is signed
+  out.
 - **Download:** `POST /api/downloads` checks that the user sees every asset and keeps the list for 10 minutes under
   an id, at most 16 per user; `GET /api/downloads/{id}` streams a stored ZIP (ZIP64 where needed, CRC in data
   descriptors) with a known length, no copy on disk, at most 4 at a time per user. Each file is the original of the
@@ -944,8 +978,8 @@ Choices made when building stage 1, with the reason for each.
 - **Configuration:** environment variables (`ELEA_*`), listed in the README. Two directories: data
   (originals, database, snapshots) and derived files.
 - **First admin and restore:** a fresh server prints nothing secret to its log. `elea-server
-  invite-admin` prints an admin invitation link, `elea-server restore <snapshot>` restores into an
-  empty data directory after the completeness check. Both run beside the image (`docker exec` or
+  invite-admin` prints an admin invitation link, which also offers to restore a backup, and `elea-server restore
+  <snapshot>` restores into an empty data directory without a browser. Both run beside the image (`docker exec` or
   `docker run`), and the web app on a fresh server points to them.
 - **Web sessions** are `HttpOnly`, `Secure` behind TLS, `SameSite=Lax` cookies; state-changing
   requests authenticated by a cookie must come from the server's own origin. A session ends after
