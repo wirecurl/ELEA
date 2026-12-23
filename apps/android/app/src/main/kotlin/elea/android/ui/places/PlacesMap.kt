@@ -43,7 +43,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
@@ -116,7 +118,8 @@ internal fun PlacesMap(
         Canvas(Modifier.fillMaxSize()) {
             // Draws again when a tile arrives.
             tiles.arrivals
-            state.frame.tiles(state.view).forEach { drawTile(it, tiles, if (dark) Dimmed else null) }
+            val colours = if (dark) Dimmed else null
+            state.frame.tiles(state.view).forEach { if (drawTile(it, tiles, colours)) drawBeyond(it, colours) }
         }
         inView.forEach { cluster ->
             key(cluster.key) {
@@ -208,28 +211,50 @@ private val Dimmed: ColorFilter =
         },
     )
 
-/** Draws a tile, or in its place what is there of the levels above and below. */
+/** The colours OpenStreetMap's tiles have at the northern and the southern edge of the map: the sea and Antarctica. */
+private val Sea = Color(0xffaad3df)
+private val Land = Color(0xfff2efe9)
+
+/** Continues a tile at the northern or southern edge of the map up to the edge of the screen. */
+private fun DrawScope.drawBeyond(
+    placed: PlacedTile,
+    colours: ColorFilter?,
+) {
+    val left = placed.left.toFloat()
+    val width = (placed.right - placed.left).toFloat()
+    if (placed.tile.y == 0 && placed.top > 0) {
+        drawRect(Sea, Offset(left, 0f), Size(width, placed.top.toFloat()), colorFilter = colours)
+    }
+    if (placed.tile.y == (1 shl placed.tile.z) - 1 && placed.bottom < size.height) {
+        val top = placed.bottom.toFloat()
+        drawRect(Land, Offset(left, top), Size(width, size.height - top), colorFilter = colours)
+    }
+}
+
+/** Draws a tile, or in its place what is there of the levels above and below. False when there is nothing. */
 private fun DrawScope.drawTile(
     placed: PlacedTile,
     tiles: Tiles,
     colours: ColorFilter?,
-) {
+): Boolean {
     val tile = placed.tile
     val area = IntSize(placed.right - placed.left, placed.bottom - placed.top)
     val corner = IntOffset(placed.left, placed.top)
     tiles[tile]?.let {
         drawImage(it.asImageBitmap(), dstOffset = corner, dstSize = area, colorFilter = colours)
-        return
+        return true
     }
+    var drawn = false
     for (levels in 1..minOf(tile.z, STAND_INS)) {
         val above = tiles[Tile(tile.z - levels, tile.x shr levels, tile.y shr levels)] ?: continue
         val side = TILE_PIXELS shr levels
         val within = (1 shl levels) - 1
         val from = IntOffset((tile.x and within) * side, (tile.y and within) * side)
         drawImage(above.asImageBitmap(), from, IntSize(side, side), corner, area, colorFilter = colours)
+        drawn = true
         break
     }
-    if (tile.z == Tile.MAX_ZOOM) return
+    if (tile.z == Tile.MAX_ZOOM) return drawn
     for (quarter in 0 until 4) {
         val (right, down) = (quarter and 1) to (quarter shr 1)
         val below = tiles[Tile(tile.z + 1, tile.x * 2 + right, tile.y * 2 + down)] ?: continue
@@ -241,7 +266,9 @@ private fun DrawScope.drawTile(
             dstSize = IntSize(end.x - start.x, end.y - start.y),
             colorFilter = colours,
         )
+        drawn = true
     }
+    return drawn
 }
 
 /** How many levels up to look for a tile to stand in, whose pixels grow twice as large with each. */
