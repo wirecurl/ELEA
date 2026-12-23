@@ -158,8 +158,9 @@ On an Elea server the user has a personal library and may be a member of the sha
   they hold.
 - Favourites leave out the archive, as on the server. On an Immich account they hold archived photos, as Immich
   shows them.
-- Both together show a personal asset once: it is left out while an asset of the shared library that is not
-  archived or in the trash holds a file with the same SHA-256 as the personal asset's primary resource.
+- Both together show a personal asset once: a view leaves it out while it shows an asset of the shared library that
+  holds a file with the same SHA-256 as the personal asset's primary resource. So a personal favourite stays among
+  the favourites when the shared asset is none, and a place keeps the personal asset when the other is elsewhere.
 - The info panel names the library and, in the shared library, who added the asset.
 - **Move to Library** in the selection bar, the context menu and the viewer (key `M`) moves assets to the shared
   library and back; the message that follows takes it back. What someone else added stays, and the menu says why.

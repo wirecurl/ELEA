@@ -7,7 +7,7 @@ use jiff::tz::Offset;
 use rusqlite::{CachedStatement, Connection};
 
 use super::stacks::{STACK_COLUMNS, Stacks};
-use super::{BY_TIME, COLUMNS, Store, VISIBLE, lock};
+use super::{BY_TIME, COLUMNS, Store, lock, visible};
 use crate::error::Result;
 use crate::model::{AssetRow, LibraryFilter, MemoryKind, MemorySummary, flags};
 
@@ -71,11 +71,11 @@ impl<'a> Assets<'a> {
 
 /// Names the index, as SQLite would rather go through a whole library.
 fn assets_sql(filter: LibraryFilter) -> String {
-    let shown = filter.clause_once_for_few();
+    let (visible, once) = (visible("a"), filter.clause_once_for_few(&visible("s")));
     format!(
         "SELECT {COLUMNS}, {STACK_COLUMNS} FROM assets a INDEXED BY assets_by_local_time
          WHERE a.taken_at + a.utc_offset >= ?1 AND a.taken_at + a.utc_offset < ?2 AND a.is_dated = 1
-            AND {VISIBLE} {shown}
+            AND {visible} {once}
          {BY_TIME}"
     )
 }
@@ -234,17 +234,11 @@ mod tests {
     fn follows_the_library_filter_and_shows_a_copy_once() {
         let home = Household::new();
         let copy = |shared: bool| {
-            let resource = Uuid::now_v7();
-            let library = if shared { home.shared } else { home.personal };
-            taken(
-                &home,
-                "2025-12-23T12:00:00",
-                &json!({ "libraryId": library, "primaryResourceId": resource, "resources": [{
-                    "id": resource, "role": "photo", "sha256": "ab", "size": 1, "originalFilename": null, "mimeType": null,
-                    "width": null, "height": null, "durationMs": null, "cameraRaw": false,
-                    "createdAt": "2026-12-20T10:00:00Z",
-                }] }),
-            )
+            let mut asset = home.asset(Uuid::now_v7(), shared, home.anna);
+            Household::set_file(&mut asset, "ab");
+            let fields = ["libraryId", "primaryResourceId", "resources"];
+            let fields: Value = fields.map(|field| (field.to_owned(), asset[field].take())).into_iter().collect();
+            taken(&home, "2025-12-23T12:00:00", &fields)
         };
         let mine = plain(&home, "2024-12-23T12:00:00");
         let (personal, shared) = (copy(false), copy(true));

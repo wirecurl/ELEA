@@ -26,7 +26,9 @@ const COLUMNS: &str = "a.key, a.taken_at + a.utc_offset, a.ratio, a.color, a.is_
     a.live_video_id IS NOT NULL, a.visibility = 'archive', a.is_trashed, a.duration_ms, a.thumbhash,
     IFNULL(a.library_id = (SELECT id FROM libraries WHERE kind = 'shared'), 0)";
 /// What the timeline shows, before the library filter.
-const VISIBLE: &str = "a.visibility = 'timeline' AND a.is_trashed = 0";
+fn visible(asset: &str) -> String {
+    format!("{asset}.visibility = 'timeline' AND {asset}.is_trashed = 0")
+}
 const BY_TIME: &str = "ORDER BY a.taken_at + a.utc_offset DESC, a.key DESC";
 
 /// Schema changes in order; the index of each entry plus one is the version it produces.
@@ -584,7 +586,7 @@ impl Store {
     /// The assets of a scope in display order, newest first, from the libraries the filter lets through. Albums show
     /// all their assets. Where the library shows stacks, each comes once.
     pub fn timeline(&self, scope: &Scope, filter: LibraryFilter, now: i64) -> Result<Vec<AssetRow>> {
-        if let Some(condition) = stacks::condition(scope, &filter.clause_once(), filter, now) {
+        if let Some(condition) = stacks::condition(scope, LibraryFilter::clause_once, filter, now) {
             return self.view(scope, &condition);
         }
         let libraries = filter.clause();
@@ -861,8 +863,10 @@ fn asset_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AssetRow> {
 }
 
 fn places_sql(filter: LibraryFilter) -> String {
-    let shown = filter.clause_once();
-    format!("SELECT {COLUMNS}, {STACK_COLUMNS}, a.city FROM assets a WHERE {VISIBLE} {shown}")
+    // A copy is left out where the place it was taken at shows the shared one, so each place counts what it shows.
+    let same_place = format!("{} AND s.city IS (SELECT city FROM assets WHERE id = p.asset_id)", visible("s"));
+    let (visible, once) = (visible("a"), filter.clause_once(&same_place));
+    format!("SELECT {COLUMNS}, {STACK_COLUMNS}, a.city FROM assets a WHERE {visible} {once}")
 }
 
 fn view_sql(scope: &Scope, condition: &str) -> String {

@@ -63,18 +63,17 @@ pub enum Scope {
 /// Which of the user's libraries timelines show, on a server with a shared library.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum LibraryFilter {
-    /// Both; a personal asset whose file the shared library shows as well is shown once, from the shared library.
+    /// Both; a personal asset whose file the same view shows from the shared library as well is shown once, from there.
     #[default]
     All,
     Personal,
     Shared,
 }
 
-/// Joins to the resources `p` those whose file the shared library shows as well.
-const SHOWN_AS_SHARED: &str = "JOIN resources r ON r.sha256 = p.sha256
+/// Joins to the resources `p` the assets `s` of the shared library with the same file.
+const COPIES: &str = "JOIN resources r ON r.sha256 = p.sha256
     JOIN assets s ON s.id = r.asset_id
-    JOIN libraries l ON l.id = s.library_id AND l.kind = 'shared'
-    WHERE s.is_trashed = 0 AND s.visibility = 'timeline'";
+    JOIN libraries l ON l.id = s.library_id AND l.kind = 'shared'";
 
 impl LibraryFilter {
     /// The SQL condition on asset `a`, without regard to copies.
@@ -86,20 +85,21 @@ impl LibraryFilter {
         }
     }
 
-    /// As [`LibraryFilter::clause`], and leaves out the personal copies of what the shared library shows.
-    pub(crate) fn clause_once(self) -> String {
+    /// As [`LibraryFilter::clause`], and leaves out the personal copies of what a view shows from the shared library.
+    /// `shown` is the condition by which the view shows asset `s`, whose personal copy has its file as resource `p`.
+    pub(crate) fn clause_once(self, shown: &str) -> String {
         // Begins with the few files that are there twice, instead of with everything in the shared library.
         self.without_copies(&format!(
             "a.primary_resource_id NOT IN (
                 SELECT p.id FROM (SELECT sha256 FROM resources GROUP BY sha256 HAVING COUNT(*) > 1) d
-                CROSS JOIN resources p ON p.sha256 = d.sha256 {SHOWN_AS_SHARED})"
+                CROSS JOIN resources p ON p.sha256 = d.sha256 {COPIES} WHERE {shown})"
         ))
     }
 
     /// As [`LibraryFilter::clause_once`] for a query of few assets: looks each up instead of listing all copies first.
-    pub(crate) fn clause_once_for_few(self) -> String {
+    pub(crate) fn clause_once_for_few(self, shown: &str) -> String {
         self.without_copies(&format!(
-            "NOT EXISTS (SELECT 1 FROM resources p {SHOWN_AS_SHARED} AND p.id = a.primary_resource_id)"
+            "NOT EXISTS (SELECT 1 FROM resources p {COPIES} WHERE {shown} AND p.id = a.primary_resource_id)"
         ))
     }
 

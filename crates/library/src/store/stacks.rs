@@ -6,7 +6,7 @@ use std::collections::hash_map::Entry;
 
 use rusqlite::{CachedStatement, Connection, Row, Rows, ToSql};
 
-use super::{COLUMNS, Store, VISIBLE, asset_row, lock};
+use super::{COLUMNS, Store, asset_row, lock, visible};
 use crate::error::Result;
 use crate::model::{AssetRow, LibraryFilter, Scope, StackMember};
 
@@ -128,14 +128,16 @@ impl<'a> Stacks<'a> {
             Scope::Search(_) => return Self::of_the_library(connection, LibraryFilter::All).map(Some),
             _ => {}
         }
-        let Some(condition) = condition(scope, &filter.clause_once_for_few(), filter, now) else { return Ok(None) };
+        let Some(condition) = condition(scope, LibraryFilter::clause_once_for_few, filter, now) else {
+            return Ok(None);
+        };
         let members = connection.prepare_cached(&members_sql(&condition))?;
         Ok(Some(Self { members, place: place_of(scope) }))
     }
 
     /// The stacks as the timeline of the whole library shows them.
     pub fn of_the_library(connection: &'a Connection, filter: LibraryFilter) -> Result<Self> {
-        let condition = format!("{VISIBLE} {}", filter.clause_once_for_few());
+        let condition = format!("{} {}", visible("a"), filter.clause_once_for_few(&visible("s")));
         Ok(Self { members: connection.prepare_cached(&members_sql(&condition))?, place: None })
     }
 
@@ -261,22 +263,32 @@ fn members_sql(condition: &str) -> String {
 }
 
 /// What a scope that shows stacks shows, as an SQL condition on asset `a` in which `:place` is the city of a place;
-/// `None` for the others. `shown` is the condition of the library filter that leaves out copies.
-pub(super) fn condition(scope: &Scope, shown: &str, filter: LibraryFilter, now: i64) -> Option<String> {
+/// `None` for the others. `once` is how the library filter leaves out copies.
+pub(super) fn condition(
+    scope: &Scope,
+    once: impl Fn(LibraryFilter, &str) -> String,
+    filter: LibraryFilter,
+    now: i64,
+) -> Option<String> {
+    // A personal copy steps back only for one this scope shows as well.
+    Some(format!("{} {}", shown(scope, "a", now)?, once(filter, &shown(scope, "s", now)?)))
+}
+
+/// The part of [`condition`] without the libraries, on the asset `x`.
+fn shown(scope: &Scope, x: &str, now: i64) -> Option<String> {
     let recent_since = now - 30 * 24 * 3600;
+    let visible = visible(x);
     Some(match scope {
-        Scope::Library => format!("{VISIBLE} {shown}"),
-        Scope::Favorites => {
-            // Immich keeps archived favourites among them; an Elea server does not.
-            format!(
-                "a.is_favorite = 1 AND a.is_trashed = 0
-                    AND (a.visibility = 'timeline' OR a.visibility = 'archive' AND a.library_id IS NULL) {shown}"
-            )
-        }
-        Scope::Videos => format!("{VISIBLE} AND a.is_video = 1 {shown}"),
-        Scope::RecentlyAdded => format!("{VISIBLE} AND a.uploaded_at >= {recent_since} {shown}"),
-        Scope::Archive => format!("a.visibility = 'archive' AND a.is_trashed = 0 {}", filter.clause()),
-        Scope::Place(_) => format!("{VISIBLE} AND a.city = :place {shown}"),
+        Scope::Library => visible,
+        // Immich keeps archived favourites among them; an Elea server does not.
+        Scope::Favorites => format!(
+            "{x}.is_favorite = 1 AND {x}.is_trashed = 0
+                AND ({x}.visibility = 'timeline' OR {x}.visibility = 'archive' AND {x}.library_id IS NULL)"
+        ),
+        Scope::Videos => format!("{visible} AND {x}.is_video = 1"),
+        Scope::RecentlyAdded => format!("{visible} AND {x}.uploaded_at >= {recent_since}"),
+        Scope::Archive => format!("{x}.visibility = 'archive' AND {x}.is_trashed = 0"),
+        Scope::Place(_) => format!("{visible} AND {x}.city = :place"),
         Scope::Trash | Scope::Album(_) | Scope::Person(_) | Scope::Memory(_) | Scope::Search(_) | Scope::Notice(_) => {
             return None;
         }
@@ -608,6 +620,87 @@ mod tests {
         assert_eq!(shown(Scope::Archive), HashSet::from(archived));
     }
 
+    /// A photo and its copy in the shared library, each with its own fields.
+    fn copies(home: &Household, mine: &Value, shared: &Value) -> [i64; 2] {
+        [(false, mine), (true, shared)].map(|(is_shared, fields)| {
+            let id = Uuid::now_v7();
+            let mut asset = home.asset(id, is_shared, home.anna);
+            Household::set_file(&mut asset, "ab");
+            for (name, value) in fields.as_object().expect("fields") {
+                asset[name] = value.clone();
+            }
+            home.sync(&json!({ "assets": [asset] }));
+            home.key(id)
+        })
+    }
+
+    #[test]
+    fn a_copy_steps_back_only_where_the_view_shows_the_shared_one() {
+        let lisbon = json!({ "id": 1, "city": "Lisbon", "region": null, "countryCode": "PT", "latitude": 38.7, "longitude": -9.1 });
+        let porto = json!({ "id": 2, "city": "Porto", "region": null, "countryCode": "PT", "latitude": 41.1, "longitude": -8.6 });
+        let place = Scope::Place("Lisbon".to_owned());
+        let (yes, no) = (json!({ "favourite": true }), json!({}));
+        let trashed = json!({ "favourite": true, "trashedAt": "2026-12-21T10:00:00Z", "trashedBy": null });
+        let archived = json!({ "archived": true });
+        let recent = json!({ "createdAt": "2026-12-20T10:00:00Z" });
+        let old = json!({ "createdAt": "2026-01-20T10:00:00Z" });
+        let (here, there) = (json!({ "place": lisbon }), json!({ "place": porto }));
+        let video = json!({ "kind": "video", "durationMs": 1000 });
+        let hidden_video = json!({ "kind": "video", "durationMs": 1000, "archived": true });
+        let [mine, shared] = [[true, false], [false, true]];
+        let neither = [false, false];
+        for (scope, fields, expected) in [
+            (Scope::Library, [&no, &no], shared),
+            (Scope::Library, [&no, &archived], mine),
+            (Scope::Favorites, [&yes, &no], mine),
+            (Scope::Favorites, [&no, &yes], shared),
+            (Scope::Favorites, [&yes, &yes], shared),
+            (Scope::Favorites, [&yes, &trashed], mine),
+            (Scope::Videos, [&video, &video], shared),
+            (Scope::Videos, [&video, &hidden_video], mine),
+            (Scope::RecentlyAdded, [&recent, &old], mine),
+            (Scope::RecentlyAdded, [&old, &recent], shared),
+            (Scope::RecentlyAdded, [&recent, &recent], shared),
+            (Scope::Archive, [&archived, &no], mine),
+            (Scope::Archive, [&archived, &archived], shared),
+            (place.clone(), [&here, &there], mine),
+            (place.clone(), [&here, &here], shared),
+            (place, [&there, &no], neither),
+        ] {
+            let home = Household::new();
+            let keys = copies(&home, fields[0], fields[1]);
+            let now = 1_798_000_000; // 23 December 2026
+            let rows = home.store.timeline(&scope, LibraryFilter::All, now).expect("timeline");
+            assert_eq!(keys.map(|key| rows.iter().any(|row| row.key == key)), expected, "{scope:?} of {fields:?}");
+            if let Scope::Place(city) = &scope {
+                let places = home.store.places(LibraryFilter::All).expect("places");
+                let listed = places.iter().find(|place| place.city == *city).map(|place| (place.count, place.cover));
+                let cover = keys.into_iter().zip(expected).find_map(|(key, shows)| shows.then_some((1, key)));
+                assert_eq!(listed, cover, "the list counts what the place shows");
+            }
+        }
+    }
+
+    #[test]
+    fn a_stack_of_copies_steps_back_photo_by_photo() {
+        let home = Household::new();
+        let (mine, ours) = (Uuid::now_v7(), Uuid::now_v7());
+        let fields = |stack: Uuid, favourite| json!({ "stackId": stack, "favourite": favourite });
+        let [first, _] = copies(&home, &fields(mine, true), &fields(ours, false));
+        let mut second = home.asset(Uuid::now_v7(), false, home.anna);
+        second["stackId"] = json!(mine);
+        second["favourite"] = json!(true);
+        home.sync(&json!({ "assets": [second], "stacks": [home.stack(mine, false, home.id(first))] }));
+        let shown = |scope: &Scope| -> HashSet<(i64, u32)> {
+            let rows = home.store.timeline(scope, LibraryFilter::All, 0).expect("timeline");
+            rows.iter().map(|row| (row.key, row.stack)).collect()
+        };
+        assert_eq!(shown(&Scope::Favorites), HashSet::from([(first, 2)]));
+        let members = home.store.stack(&Scope::Favorites, LibraryFilter::All, first, 0).expect("stack");
+        assert_eq!(members.len(), 2);
+        assert!(!shown(&Scope::Library).iter().any(|&(key, _)| key == first), "the shared library shows that one");
+    }
+
     #[test]
     fn a_key_photo_for_an_asset_in_no_stack_changes_nothing() {
         let burst = mine();
@@ -661,16 +754,16 @@ mod tests {
             let rows = statement.query_map(rusqlite::params_from_iter(nothing), |row| row.get(3)).expect("plan");
             rows.collect::<rusqlite::Result<_>>().expect("plan")
         };
+        let place = Scope::Place("Lisbon".to_owned());
         for filter in [LibraryFilter::All, LibraryFilter::Personal, LibraryFilter::Shared] {
-            let place = Scope::Place("Lisbon".to_owned());
-            let few = condition(&place, &filter.clause_once_for_few(), filter, 0).expect("a view");
+            let few = condition(&place, LibraryFilter::clause_once_for_few, filter, 0).expect("a view");
             let steps = plan(&members_sql(&few), 3);
             assert_eq!(steps[0], "SEARCH a USING INDEX assets_by_stack (stack_id=?)", "{steps:?}");
             let scans = |step: &&String| step.starts_with("SCAN") && *step != "SCAN libraries";
             assert_eq!(steps.iter().find(scans), None);
         }
         let both = LibraryFilter::All;
-        let library = condition(&Scope::Library, &both.clause_once(), both, 0).expect("a view");
+        let library = condition(&Scope::Library, LibraryFilter::clause_once, both, 0).expect("a view");
         let steps = plan(&crate::store::view_sql(&Scope::Library, &library), 0);
         assert!(steps.contains(&"SCAN a USING INDEX assets_by_local_time".to_owned()), "{steps:?}");
     }

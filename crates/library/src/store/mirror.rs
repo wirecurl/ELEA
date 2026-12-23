@@ -407,6 +407,15 @@ pub(super) mod tests {
             })
         }
 
+        /// Gives an asset of [`Household::asset`] a file, by whose hash others are its copies.
+        pub fn set_file(asset: &mut Value, sha256: &str) {
+            asset["resources"] = json!([{
+                "id": asset["primaryResourceId"], "role": "photo", "sha256": sha256, "size": 1,
+                "originalFilename": null, "mimeType": null, "width": null, "height": null, "durationMs": null,
+                "cameraRaw": false, "createdAt": "2026-12-20T10:00:00Z",
+            }]);
+        }
+
         /// A burst as the server sends it.
         pub fn stack(&self, id: Uuid, shared: bool, key: Uuid) -> Value {
             let library = if shared { self.shared } else { self.personal };
