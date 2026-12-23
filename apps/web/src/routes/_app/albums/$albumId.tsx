@@ -35,6 +35,7 @@ import { isApiError } from '@/lib/api/client'
 import { albumItemsQuery, albumOriginalUrl, albumsQuery } from '@/lib/api/endpoints'
 import type { Album, AlbumItem, AssetSummary } from '@/lib/api/schema.gen'
 import { itemTileOf } from '@/lib/assets'
+import { useAlbumUndo } from '@/lib/commands/use-album-undo'
 import { useBatchedCommand } from '@/lib/commands/use-batched-command'
 import { formatCount } from '@/lib/format'
 import { m } from '@/paraglide/messages'
@@ -165,6 +166,7 @@ function AlbumGrid({
   reveal?: RevealRequest
 }) {
   const command = useBatchedCommand()
+  const undo = useAlbumUndo()
   const navigate = useNavigate()
   const tiles = useMemo(() => items.map(itemTileOf), [items])
   const byId = useMemo(() => new Map(items.map((item) => [pictureOf(item).id, item])), [items])
@@ -177,12 +179,14 @@ function AlbumGrid({
     if (!loadingMore) void onMore()
   }, [loadingMore, onMore])
   const remove = async (ids: readonly string[], onRemoved: () => void) => {
-    const { done, failed } = await command.send(ids, (assetIds) => ({
+    const { done, answers, failed } = await command.send(ids, (assetIds) => ({
       type: 'removeFromAlbum',
       albumId: album.id,
       assetIds,
     }))
-    if (done.length > 0) toast.success(m.album_removed({ count: done.length, shown: formatCount(done.length) }))
+    if (done.length > 0) {
+      toast.success(m.album_removed({ count: done.length, shown: formatCount(done.length) }), { action: undo(answers) })
+    }
     if (failed.length === 0) onRemoved()
   }
   const open = { albumId: album.id }

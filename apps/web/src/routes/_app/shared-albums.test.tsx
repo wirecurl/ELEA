@@ -143,6 +143,20 @@ describe('shared albums', () => {
     expect(commandsIn(calls)).toEqual([])
   })
 
+  it('takes a removal back from its toast', async () => {
+    const calls = albumsApi()
+    const { user } = renderApp(`/albums/${mine.id}`)
+
+    await pick(user, 'a')
+    await user.click(within(await toolbar()).getByRole('button', { name: m.album_remove() }))
+    await user.click(await screen.findByRole('button', { name: m.action_undo() }))
+
+    expect(await screen.findByText(m.undo_done())).toBeTruthy()
+    const [removal, undo] = commandsIn(calls)
+    expect(removal).toEqual({ type: 'removeFromAlbum', albumId: mine.id, assetIds: ['a'] })
+    expect(undo?.type).toBe('undoAlbumChange')
+  })
+
   it('adds nothing to an album the user only looks at', async () => {
     albumsApi({
       'GET /api/albums': () => json(200, [mine, looked]),
