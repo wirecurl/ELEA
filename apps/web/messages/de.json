@@ -525,7 +525,7 @@
   "export_title": "Alles mitnehmen",
   "export_description": "Lade eine ganze Mediathek herunter, um sie woanders aufzubewahren oder in ein anderes Programm umzuziehen. Hier wird nichts geändert oder gelöscht.",
   "export_holds_originals": "Jedes Foto und Video in seiner Originaldatei, mit RAW, Live-Photo-Video und mitgelieferten Bearbeitungen, in Ordnern nach Jahr und Monat",
-  "export_holds_edits": "Hier gedrehte oder zugeschnittene Fotos als Original; wie sie bearbeitet sind, steht in der Textdatei",
+  "export_holds_edits": "Hier bearbeitete Fotos als Original; wie sie gedreht, zugeschnitten und in Licht und Farbe verändert sind, steht in der Textdatei",
   "export_holds_details": "Daneben je eine kleine Textdatei mit deinen Alben, Beschreibungen, Favoriten, korrigierten Zeiten und Orten und den Namen der Personen",
   "export_holds_not": "Nicht der Papierkorb und nichts darüber, wie Gesichter aussehen",
   "export_part_size": "Größe eines Teils",

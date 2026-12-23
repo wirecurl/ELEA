@@ -525,7 +525,7 @@
   "export_title": "Take everything with me",
   "export_description": "Download a whole library, to keep it elsewhere or move to another program. Nothing here is changed or deleted.",
   "export_holds_originals": "Every photo and video in its original file, with RAW, Live Photo video and the edits that came with it, in folders by year and month",
-  "export_holds_edits": "Photos turned or cropped here as their originals; the text file says how they are edited",
+  "export_holds_edits": "Photos edited here as their originals; the text file says how they are turned, cropped and changed in light and colour",
   "export_holds_details": "A small text file beside each with your albums, captions, favourites, corrected times and places and the names of people",
   "export_holds_not": "Not the trash, and nothing about what faces look like",
   "export_part_size": "Size of a part",
