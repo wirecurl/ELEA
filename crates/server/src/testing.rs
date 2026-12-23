@@ -25,7 +25,7 @@ use crate::auth::password;
 use crate::config::Config;
 use crate::derived::Derived;
 use crate::error::Error;
-use crate::faces::{self, Faces};
+use crate::faces::{self, FaceSet, Faces};
 use crate::ingest::{ClientFacts, Uploader, ingest};
 use crate::jobs::Priority;
 use crate::ml::Worker;
@@ -48,6 +48,23 @@ pub fn test_model(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../ml/testdata").join(name)
 }
 
+/// The directory `variable` names, which `mise run test:ml` sets.
+pub fn measured_dir(variable: &str) -> PathBuf {
+    std::env::var_os(variable).map_or_else(|| panic!("set {variable}; mise run test:ml does"), PathBuf::from)
+}
+
+/// The most memory the process `pid` held at once so far, in MB.
+pub fn peak_memory(pid: u32) -> u64 {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).expect("status");
+    let kilobytes = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmHWM:"))
+        .and_then(|value| value.trim().strip_suffix("kB"))
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .expect("VmHWM");
+    kilobytes / 1024
+}
+
 /// A server with an empty database in a temporary directory.
 pub struct TestApp {
     _dir: TempDir,
@@ -62,12 +79,17 @@ impl TestApp {
 
     /// A server whose configuration `configure` adjusted.
     pub fn with(configure: impl FnOnce(&mut Config)) -> Self {
-        Self::build(configure, &search::TINY, NonZeroUsize::MIN, |state| state)
+        Self::build(configure, &search::TINY, &faces::TINY, NonZeroUsize::MIN, |state| state)
     }
 
     /// A server whose search runs `model` with up to `threads` threads.
     pub fn with_model(model: &'static ModelSet, threads: NonZeroUsize) -> Self {
-        Self::build(|_| {}, model, threads, |state| state)
+        Self::build(|_| {}, model, &faces::TINY, threads, |state| state)
+    }
+
+    /// A server that finds faces with `set` and up to `threads` threads.
+    pub fn with_faces(set: &'static FaceSet, threads: NonZeroUsize) -> Self {
+        Self::build(|_| {}, &search::TINY, set, threads, |state| state)
     }
 
     /// A server that fetches map tiles from `upstream` and keeps at most `cap` bytes of them.
@@ -75,6 +97,7 @@ impl TestApp {
         Self::build(
             |_| {},
             &search::TINY,
+            &faces::TINY,
             NonZeroUsize::MIN,
             |state| state.with_tile_server(format!("{upstream}/"), cap),
         )
@@ -83,6 +106,7 @@ impl TestApp {
     fn build(
         configure: impl FnOnce(&mut Config),
         model: &'static ModelSet,
+        face_set: &'static FaceSet,
         threads: NonZeroUsize,
         adjust: impl FnOnce(AppState) -> AppState,
     ) -> Self {
@@ -108,7 +132,7 @@ impl TestApp {
         let media = Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN));
         let ml = Worker::new(elea_ml(), threads);
         let search = Search::new(model, config.models_url.clone(), derived.models_dir(), ml.clone());
-        let faces = Faces::new(&faces::TINY, config.models_url.clone(), derived.models_dir(), ml);
+        let faces = Faces::new(face_set, config.models_url.clone(), derived.models_dir(), ml);
         let state =
             adjust(AppState::new("1.2.3", config, store, storage, derived, media, password::cheap(), search, faces));
         let router = router(state.clone());

@@ -71,13 +71,18 @@ description = "Fetch ONNX Runtime, which elea-ml loads, into .cache/onnxruntime"
 run = "scripts/onnxruntime.sh .cache/onnxruntime"
 
 [tasks."test:ml"]
-description = "Run the real search model end to end on your photos and measure it"
+description = "Run the real models of search and faces end to end on your photos and measure them"
 depends = ["ml:runtime"]
-env = { ELEA_TEST_MODELS = "{{config_root}}/.cache/siglip2/out", ELEA_TEST_PHOTOS = "{{config_root}}/.cache/test-photos" }
 run = [
   "cargo build --release --locked -p elea-ml",
-  "cargo test --release --locked -p elea-server -- --ignored --nocapture --test-threads 1 search::",
+  "cargo test --release --locked -p elea-server -- --ignored --nocapture --test-threads 1 search:: faces::real::",
 ]
+
+[tasks."test:ml".env]
+ELEA_TEST_MODELS = "{{config_root}}/.cache/siglip2/out"
+ELEA_TEST_PHOTOS = "{{config_root}}/.cache/test-photos"
+ELEA_TEST_FACE_MODELS = "{{config_root}}/.cache/buffalo_l"
+ELEA_TEST_FACES = "{{config_root}}/.cache/test-faces"
 
 [tasks."docker:build"]
 description = "Build the Docker image elea:dev for this machine's platform"

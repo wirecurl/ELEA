@@ -5,6 +5,8 @@
 
 mod cut;
 pub mod group;
+#[cfg(test)]
+mod real;
 
 use std::io;
 use std::path::PathBuf;

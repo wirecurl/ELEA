@@ -15,7 +15,7 @@ use super::SIGLIP2;
 use crate::db;
 use crate::error::Error;
 use crate::jobs::{Derive, Job, run_now};
-use crate::testing::{Session, TestApp, request};
+use crate::testing::{Session, TestApp, measured_dir, peak_memory, request};
 
 /// Each query with the labels of the photos it is meant to find first.
 const QUERIES: [(&str, &[&str]); 8] = [
@@ -29,10 +29,6 @@ const QUERIES: [(&str, &[&str]); 8] = [
     ("snow in the mountains", &["snowmountain", "mountain", "snowy"]),
 ];
 
-fn dir(variable: &str) -> PathBuf {
-    std::env::var_os(variable).map_or_else(|| panic!("set {variable}; mise run test:ml does"), PathBuf::from)
-}
-
 /// What a photo shows, from its name.
 fn label(path: &Path) -> String {
     let stem = path.file_stem().and_then(|stem| stem.to_str()).expect("a file name");
@@ -45,13 +41,14 @@ async fn library(threads: usize) -> (TestApp, Session, HashMap<Uuid, String>) {
     let models = app.state().derived().models_dir();
     std::fs::create_dir_all(&models).expect("models directory");
     for name in SIGLIP2.package.files.iter().map(|spec| spec.name) {
-        std::os::unix::fs::symlink(dir("ELEA_TEST_MODELS").join(name), models.join(name)).expect("link the model");
+        std::os::unix::fs::symlink(measured_dir("ELEA_TEST_MODELS").join(name), models.join(name))
+            .expect("link the model");
     }
     app.state().search().models().check().expect("check");
     assert!(app.state().search().models().ready(), "the model files are in ELEA_TEST_MODELS");
     let anna = app.sign_up("anna", false).await;
     let mut labels = HashMap::new();
-    let mut photos: Vec<PathBuf> = std::fs::read_dir(dir("ELEA_TEST_PHOTOS"))
+    let mut photos: Vec<PathBuf> = std::fs::read_dir(measured_dir("ELEA_TEST_PHOTOS"))
         .expect("photos")
         .map(|entry| entry.expect("entry").path())
         .filter(|path| path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("jpg")))
@@ -83,16 +80,8 @@ async fn index(app: &TestApp) -> Duration {
 }
 
 /// The peak memory of `elea-ml` so far, in MB.
-fn peak_rss(app: &TestApp) -> u64 {
-    let pid = app.state().search().worker_pid().expect("elea-ml runs");
-    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).expect("status");
-    let kilobytes = status
-        .lines()
-        .find_map(|line| line.strip_prefix("VmHWM:"))
-        .and_then(|value| value.trim().strip_suffix("kB"))
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .expect("VmHWM");
-    kilobytes / 1024
+fn peak(app: &TestApp) -> u64 {
+    peak_memory(app.state().search().worker_pid().expect("elea-ml runs"))
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -106,7 +95,7 @@ async fn the_real_model_finds_photos_by_english_and_german_text() {
         println!(
             "indexing with {threads} threads: {} photos in {took:.2?}, {rate:.1} photos/s, elea-ml peak {} MB",
             labels.len(),
-            peak_rss(&app)
+            peak(&app)
         );
     }
 
@@ -153,6 +142,6 @@ async fn the_real_model_finds_photos_by_english_and_german_text() {
             failures.push(text);
         }
     }
-    println!("elea-ml peak {} MB with both towers", peak_rss(&app));
+    println!("elea-ml peak {} MB with both towers", peak(&app));
     assert_eq!(failures, Vec::<&str>::new(), "these queries did not find what they describe first");
 }
