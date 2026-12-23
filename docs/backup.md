@@ -44,8 +44,8 @@ first what that changes, and the admin confirms with their password, a passkey o
 keeps running; stopped in the middle, it has either the old state or the new one.
 
 - **A snapshot of the present is made first**, so going back can be undone the same way. The list says which it is.
-- **As in the snapshot:** which photos there are, captions, favourites, corrections, edits, albums, people and the
-  trash. The time until photos in the trash are deleted starts again.
+- **As in the snapshot:** which photos there are, captions, favourites, corrections, edits with their history, presets,
+  albums, people and the trash. The time until photos in the trash are deleted starts again.
 - **The shared library** has the members it had: somebody who left since is in it again and sees its photos, somebody
   who joined since is out. The dialog names them.
 - **As now:** accounts, passwords, sessions, devices, invitations, settings, Immich imports and uploads in progress.
@@ -152,7 +152,8 @@ docker compose exec elea elea-server verify
 
 Under *Take everything with me* on the account page everybody downloads their own library, and the shared one as a
 member: the unchanged originals in folders by year and month, with a small JSON file beside each photo. Photos edited
-in Elea come as their originals, with the settings of the edit in that file. It is made for moving elsewhere or keeping
+in Elea come as their originals: that file holds the crop, the turn, light and colour with their history, and imported
+looks are in the folder `looks` as `.cube` files. It is made for moving elsewhere or keeping
 a copy that needs no Elea, and does not replace a backup: accounts and the trash are not in it, and it cannot be
 restored. An admin with a terminal gets the same with `elea-server export`.
 

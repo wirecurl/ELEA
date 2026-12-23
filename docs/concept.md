@@ -278,7 +278,7 @@ Clients keep a full local store and read only from it; the server is the source 
 - Changes from clients are **commands** (`POST /api/commands`) under a client-generated UUIDv7:
   favourite, archive, caption, which file of a RAW pair to show, the key photo of a stack, trash,
   restore, delete for good, correct, reset and undo a correction of capture times and locations, set,
-  turn, reset and undo the edit of a photo, and create, rename, delete, fill and empty an album. A command over
+  turn, adjust, reset and undo the edit of photos, and create, rename, delete, fill and empty an album. A command over
   several assets applies to all or none. Applied commands are kept for 30 days: the same id with the same content
   answers with the first result, with other content `409 command_conflict`. A refused command changed nothing and may
   be sent again. This fits the persistent change queue the desktop client already has.
@@ -306,16 +306,15 @@ Clients keep a full local store and read only from it; the server is the source 
 
 ## Editing
 
-Photos can be turned by quarters, mirrored, straightened and cropped, freely or to a ratio. Tone, looks and presets
-follow in stage 5.
+Photos can be turned by quarters, mirrored, straightened and cropped, freely or to a ratio. Their light and colour can
+be changed by hand, with built-in looks and with presets, those of Lightroom included.
 
 - **An edit is settings** kept with the asset, never a changed or an additional original, and mirrored like its other
   fields. `PhotoEdit` in `crates/protocol` defines what the numbers mean, down to the rounding, and `edit-cases.json`
   beside it holds examples that every client's drawing is tested against. Later settings are further fields; a client
   that finds one it does not know shows the server's picture.
 - An edit always starts from the file, so quality is lost once however often it changes, and removing it brings back
-  exactly what was there. In the shared library any member edits, for all; the last one wins. An undo takes back only
-  what is still in place.
+  exactly what was there. In the shared library any member edits, for all; the last one wins.
 - **The server draws it** in the media processes: thumbnail, preview and a JPEG in full size (quality 92 without colour
   subsampling, with the colour profile of the file and no other metadata). Until it is drawn, and when that fails, the
   photo shows as before, and clients say so. Saving the edit again tries again.
@@ -329,16 +328,85 @@ follow in stage 5.
   kept photo takes over an edit if it has none and is of the same shape.
 - An edited Live Photo is a still: its video would show what the crop took away. Without the edit it plays again. Videos
   cannot be edited.
-- **Copies and files:** an edit goes along when an asset moves or is copied into another library. A ZIP holds the edited
-  picture as `NAME-edited.jpg`. An export holds the originals, with the settings in the sidecar. Snapshots hold the
-  settings, and a restored server draws the pictures again. The Immich import takes originals only.
-- **The web app** edits from the viewer and the context menu (E), and turns a selection without the editor (R and
-  Shift+R). It draws the edit itself while it is made; the server's picture is the reference. Holding a button shows the
-  photo without its edit.
-- **Planned:** exposure, contrast, white balance, saturation and looks. Looks are 3D LUTs in the open `.cube` format: a
-  curated built-in set, and LUTs users import. Lightroom presets (`.xmp`) are imported as far as their settings map
-  (basic tone, tone curve, HSL, colour grading); Adobe's profiles and processing are not open, so the result comes
-  close but is not identical.
+- **Copies and files:** an edit and its history go along when an asset moves or is copied into another library. A ZIP
+  holds the edited picture as `NAME-edited.jpg`. An export holds the originals, with the settings and the history in
+  the sidecar and the tables of imported looks beside them. Snapshots hold all of it, and a restored server draws the
+  pictures again. The Immich import takes originals only.
+- **The web app** edits from the viewer and the context menu (E), in the parts Crop, Light, Colour and Looks, and turns
+  a selection without the editor (R and Shift+R). Over a selection it also lays a look or preset, and the light and
+  colour copied from one photo. It draws the edit itself while it is made; the server's picture is the reference.
+  Holding a button shows the photo without its edit.
+
+### Light and colour
+
+- **Settings:** exposure, contrast, highlights, shadows, whites, blacks, temperature, tint, vibrance, saturation, a
+  curve for all channels and one for each, hue, saturation and luminance of eight colour ranges, grading of shadows,
+  midtones, highlights and everything, and a look with a strength. What is neutral is left out, so an edit made before
+  these existed means what it did.
+- **One definition:** all of them say what happens to a pixel by its colour alone. `crates/color` defines that function
+  and samples it into one table, 65 steps a side with a curve in front that puts the steps where the function bends.
+  The server, and every client on its graphics card, only look pixels up in such a table, so they need no colour
+  mathematics while they draw, and a look costs no more than a slider.
+- **Colour space:** the numbers are linear light with the primaries of ProPhoto RGB and the white of D65, wide enough
+  for Display P3. Exposure and white balance multiply light, and what rises above white is rolled off. Tone bends one
+  curve that keeps hues; ranges, vibrance, saturation and grading work in Oklab, where grey stays grey. The result is
+  brought back into the space of the photo, a wide one stays wide.
+- **How exact the table is:** 99 % of all colours are less than 0.2 hundredths of the Oklab scale from the function
+  itself. Only strong brightening of dark photos reaches 1.1, up to one of 255 steps in greys. Gradients as in skies
+  show no steps that the photo does not have.
+- **The web app has the function in TypeScript.** The crate as WebAssembly would need another toolchain in development,
+  CI and the image and a download before the first slider moves, and Android needs a port in any case. What keeps them
+  together is `crates/color/cases.json`: settings and colours with what comes out, which each port is tested against to
+  a millionth.
+- The web app works on the preview, at most 2048 px and in sRGB, so a photo costs the same whatever its size. A Display
+  P3 photo shows its colours outside sRGB only in the server's picture. Without WebGL2 the processor draws, more
+  slowly.
+- **Looks:** fourteen, ten in colour and four in black and white. They are settings as anyone could make them, with
+  names of their own in both languages.
+- **No automatic correction.** One from the histogram guesses wrong where a photo is meant to be dark or warm: at
+  night, at sunset, in a wood in autumn. It comes when it can be shown to be right there.
+
+### Presets
+
+- A preset is light and colour under a name, never a crop or a turn. It belongs to a user, who imports, saves, renames,
+  sorts and deletes it. Applying it copies its settings, with a strength from 0 to 100 %, so what becomes of the preset
+  later changes no photo.
+- **In the shared library** the settings, the name of what was applied and the table of an imported look belong to the
+  photo, so every member sees, keeps and copies the result. The preset itself and the list it is in stay private.
+- **Files:** `.xmp`, `.lrtemplate`, DNG with settings in it, `.cube` tables (1D and 3D), and ZIPs of these, up to 64
+  MiB each. All are untrusted. XML with a document type is refused, so there are no entities to expand. Of a
+  `.lrtemplate` only literals are read, of a DNG only the packet with the settings. Names in a ZIP are shown and never
+  used as a path; the number of its files and what they unpack to are limited. A number out of its range refuses the
+  preset.
+- **From Lightroom** come the basic sliders of the process of 2012 and later, the point curves, the colour ranges, the
+  mix of black and white, split toning, colour grading, and relative white balance. The parametric curve is
+  approximated by points. Not taken are Adobe's profiles and the tables in them, masks, texture, clarity, dehaze,
+  detail, grain, vignettes, lens corrections, calibration, white balance in kelvin, which needs the raw file, and the
+  sliders before 2012. Each preset lists what it had of those, in the result of the import and later. A file with
+  nothing usable is refused with the reason.
+- **How close it comes:** the sliders do the same kind of thing with a similar reach, following what Adobe documents
+  and what can be seen of it. The formulas are not public, and nothing here was compared with Lightroom itself. Expect
+  small settings to look alike, strong highlights, shadows and colour ranges to differ, and presets built on a profile
+  to miss that part. With photos before and after a preset, `ELEA_PRESET_PAIRS=<folder> cargo test -p elea-server pairs
+  -- --ignored --nocapture` measures the difference (see `crates/server/src/presets/pairs.rs`).
+- **Tables** of imported looks are kept by the SHA-256 of their content, once however many use them, as long as a
+  preset or an entry in the history of a photo does. `GET /api/luts/{sha256}` gives them to those who have such a
+  preset or see such a photo. A user has at most 5000 presets and 128 MiB of tables.
+
+### History
+
+- **Every edit stays in the history of its photo,** without an end date: what was saved, turned, copied, applied, reset
+  and undone, when, by whom and with which settings. It begins with the original. Going back is a new edit with earlier
+  settings, so whatever came since remains. A reset is an entry like the others.
+- **The steps in the editor are saved with the edit,** one for each change; a drag is one. An edit brings at most 200,
+  and a photo keeps 1000: beyond that, every other step of the earlier edits is left out, never what was saved.
+- **Undo** takes back what a command did to photos and leaves its entry, marked. The photo then shows its last edit
+  that was not undone, so an edit made since stays.
+- Steps are kept as what differs from the one before, some 90 bytes each, and an edit takes some 400 bytes besides.
+- Members of the library see it, guests of an album link never. It is not synced: `GET /api/assets/{id}/edits` answers
+  when it is asked for.
+- When duplicates are merged, the kept photo keeps its history, and an edit it takes over becomes an entry. The history
+  goes when the photo is deleted for good.
 
 ## Import from Immich
 
@@ -707,7 +775,8 @@ Choices made when building stage 1, with the reason for each.
   database; a crash leaves the old or the new state, and no restart or maintenance mode is needed. The snapshot decides
   what the library holds and who is in the shared one, the present who may sign in and how the server is set up, so
   nobody who was locked out gets back in; a test fails for any table nobody decided about. The comparison names those
-  who become members again or stop being ones. Assets that are only in the present stay in the library of their
+  who become members again or stop being ones. Edits come with their history, and presets come as they were, both with
+  the tables of their looks. Assets that are only in the present stay in the library of their
   contributor or the shared one and go into an album per contributor; those that were already deleted when the
   snapshot was made go to the trash. Assets none of whose files is left are left out, and the devices that sent them
   are revoked, so that they ask again. Every sync cursor from before is answered with `410 resync_required`: clients
@@ -718,8 +787,8 @@ Choices made when building stage 1, with the reason for each.
   no device names, at most 200 bytes); a second file of an asset with the same name gets its role after the stem, and
   an asset whose names are taken gets ` (n)` on all of them, so its files stay together. The sidecar `<file>.json`
   holds capture time with offset and source, caption, favourite, archive state, location, camera, contributor, the
-  settings of an edit and each file's role and SHA-256; the export of a personal library also names the owner's albums
-  that hold the asset; albums are private, so the shared library's export names none. A manifest in the target makes
+  settings of an edit with its history and each file's role and SHA-256; the tables of imported looks these name are in
+  `looks/<sha256>.cube`; the export of a personal library also names the owner's albums that hold the asset; albums are private, so the shared library's export names none. A manifest in the target makes
   reruns copy only what is new and move what changed month; the export never overwrites or deletes a file it did not
   write, and leaves the files of assets that left the library or went to the trash. `--link` hard-links instead of
   copying when the target is on the same file system and makes the originals read-only, since a linked file is the
@@ -731,7 +800,8 @@ Choices made when building stage 1, with the reason for each.
   stored, as that would take the space of the library a second time. Each is a stored ZIP put together from the
   originals while it is downloaded, always the same bytes, with a known length, a strong `ETag` and ranges, so a
   download that broke off goes on. An asset is never split, one larger than a part has its own, and each part lists the
-  SHA-256 of its files below `checksums/`. The parts are the library at the moment of preparing: what arrives later is
+  SHA-256 of its files below `checksums/`. The table of an imported look is in the first part with a photo that uses
+  it; it is written down when preparing. The parts are the library at the moment of preparing: what arrives later is
   not in them, moves change nothing, and what the user no longer sees or the disk no longer has is left out, which
   changes the `ETag`. One export per user and library is kept, for 30 days, and one prepared at a time. Only its user
   fetches it (`404` for others), at most 4 parts at a time, and a download ends when the session or device is signed
@@ -1138,6 +1208,7 @@ Choices made when building stage 1, with the reason for each.
 |---|---|
 | `crates/protocol` | `elea-protocol`: API and sync types shared by the server and the Rust clients |
 | `crates/server` | `elea-server`: HTTP, store, storage, uploads, sync, jobs, Immich import |
+| `crates/color` | `elea-color`: what light and colour settings do to a pixel, looks and tables |
 | `crates/ml` | `elea-ml`: runs the models of search and faces on ONNX Runtime in a process beside the server |
 | `crates/ml-protocol` | `elea-ml-protocol`: the messages between the server and `elea-ml` |
 | `crates/media` | `elea-media`: metadata, thumbnails and video through the media tools |
@@ -1165,5 +1236,5 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
    dataset, are done, as are memories in the web app, on Android and on the desktop. So are faces on the server and
    people in the web app, on Android and on the desktop, off unless an admin turns them on, and names on the photo in
    the web app. Names on the photo in the other apps and faces in videos follow.
-5. **Editing:** turning, mirroring, straightening and cropping photos is done on the server and in the web app. Tone,
-   looks from LUTs and Lightroom presets, and editing in the other apps follow (see Editing).
+5. **Editing:** crop, light, colour, looks, presets and the history are done on the server and in the web app. Editing
+   in the other apps follows (see Editing).
