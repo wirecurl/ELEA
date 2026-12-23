@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 
+/// The most missing archives that are named. More only a made-up name can miss.
+const MAX_MISSING: usize = 1000;
 /// The names of the folders that hold the photos of a year, `#` standing for it.
 const YEARS: [&str; 26] = [
     "photos from #",
@@ -129,21 +131,21 @@ pub fn missing_parts<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
             exports.entry(export).or_default().insert(number, extension);
         }
     }
-    let mut missing = Vec::new();
-    for (export, parts) in exports {
-        let Some((&last, extension)) = parts.last_key_value() else { continue };
-        missing.extend(
+    exports
+        .iter()
+        .filter_map(|(export, parts)| parts.last_key_value().map(|(&last, extension)| (export, parts, last, extension)))
+        .flat_map(|(export, parts, last, extension)| {
             (1..last)
                 .filter(|number| !parts.contains_key(number))
-                .map(|number| format!("{export}-{number:03}.{extension}")),
-        );
-    }
-    missing
+                .map(move |number| format!("{export}-{number:03}.{extension}"))
+        })
+        .take(MAX_MISSING)
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Purpose, missing_parts, purpose};
+    use super::{MAX_MISSING, Purpose, missing_parts, purpose};
 
     #[test]
     fn folders_are_told_in_the_language_of_the_account() {
@@ -173,6 +175,8 @@ mod tests {
         assert_eq!(missing(&[&part(1), &part(4), &part(2)]), [part(3)]);
         assert_eq!(missing(&[&format!("Downloads/{}", part(2))]), [part(1)]);
         assert_eq!(missing(&["takeout-2019-001 (1).tgz", "takeout-2019-002.tgz"]), [""; 0]);
+        let many: Vec<String> = (0..5000).map(|number| format!("takeout-{number}-999.zip")).collect();
+        assert_eq!(missing_parts(many.iter().map(String::as_str)).len(), MAX_MISSING);
         assert_eq!(missing(&["Urlaub-003.zip", "a.jpg", "takeout.zip", "takeout-2019-03.zip"]), [""; 0]);
     }
 }

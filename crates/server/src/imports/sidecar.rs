@@ -5,6 +5,8 @@ use serde_json::{Map, Value};
 
 /// The largest JSON file that is read; Google's are a few kilobytes.
 pub const MAX_BYTES: u64 = 1024 * 1024;
+/// How much of a text in it is kept, in characters: more than a caption may have, so that one too long is still noticed.
+const MAX_TEXT: usize = 4000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Sidecar {
@@ -76,13 +78,18 @@ pub fn parse(bytes: &[u8]) -> Option<Sidecar> {
     let album = json.get("albumData").and_then(Value::as_object).unwrap_or(&json);
     let describes = ["description", "access", "date", "location", "enrichments", "sharedAlbumComments"];
     let title = album.get("title")?.as_str()?;
-    describes.iter().any(|key| album.contains_key(*key)).then(|| Sidecar::Album(title.trim().to_owned()))
+    describes.iter().any(|key| album.contains_key(*key)).then(|| Sidecar::Album(kept(title).to_owned()))
+}
+
+fn kept(text: &str) -> &str {
+    let text = text.trim();
+    text.char_indices().nth(MAX_TEXT).map_or(text, |(end, _)| &text[..end])
 }
 
 fn media(json: &Map<String, Value>, taken: &Value) -> Facts {
     let flag = |key: &str| json.get(key).and_then(Value::as_bool).unwrap_or(false);
     let text = |key: &str| {
-        let text = json.get(key)?.as_str()?.trim();
+        let text = kept(json.get(key)?.as_str()?);
         (!text.is_empty()).then(|| text.to_owned())
     };
     let origin = json.get("googlePhotosOrigin").and_then(Value::as_object);
@@ -121,7 +128,7 @@ fn position(value: &Value) -> Option<Position> {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{Facts, Position, Sidecar, parse};
+    use super::{Facts, MAX_TEXT, Position, Sidecar, parse};
 
     fn media(json: &Value) -> Facts {
         match parse(json.to_string().as_bytes()) {
@@ -199,6 +206,23 @@ mod tests {
         }
         assert_eq!(parse(b"{\"title\": "), None);
         assert_eq!(parse("\u{feff}{\"title\":\"x\",\"date\":{}}".as_bytes()), title("x"));
+    }
+
+    #[test]
+    fn texts_without_end_are_cut() {
+        let endless = "ä".repeat(100_000);
+        let facts = media(&json!({ "photoTakenTime": {}, "title": endless, "description": endless }));
+        let length = |text: Option<String>| text.map(|text| text.chars().count());
+        assert_eq!((length(facts.title), length(facts.caption)), (Some(MAX_TEXT), Some(MAX_TEXT)));
+        let album = parse(json!({ "title": endless, "date": {} }).to_string().as_bytes());
+        assert_eq!(album, Some(Sidecar::Album("ä".repeat(MAX_TEXT))));
+    }
+
+    #[test]
+    fn json_nested_without_end_is_none_of_google() {
+        let depth = 400_000;
+        assert_eq!(parse(format!("{}{}", "[".repeat(depth), "]".repeat(depth)).as_bytes()), None);
+        assert_eq!(parse("{\"photoTakenTime\":".repeat(depth / 10).as_bytes()), None);
     }
 
     #[test]

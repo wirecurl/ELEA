@@ -258,6 +258,31 @@ async fn folders_and_plain_archives_need_no_descriptions() {
 }
 
 #[tokio::test]
+async fn copies_beyond_number_are_one_photo_and_are_matched_anew_with_more_files() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let mut files: Vec<File> =
+        (0..1100).map(|copy| file(&format!("Album {}/{copy}.jpg", copy % 3), photo("one"))).collect();
+    files.push(file("Album 0/6.jpg.json", described("6.jpg", 1_561_939_200, &json!({ "description": "Strand" }))));
+    files.push(file("Album 0/9.jpg.json", described("9.jpg", 1_561_939_200, &json!({ "favorited": true }))));
+    files.push(file("Album 0/metadata.json", album("Urlaub")));
+    files.push(file("Album 0/other.jpg", photo("two")));
+    let import = scanned(&app, &anna, vec![("takeout-001.zip", zipped(&files))]).await;
+    let one = |photos: u32| json!({ "takeout": true, "photos": photos, "albums": 1, "newBytes": 14, "withoutDate": 1, "withoutData": 1 });
+    assert_eq!(found(&import), one(2));
+
+    let id = id_of(&import);
+    let more = vec![file("Album 1/again.jpg", photo("one"))];
+    upload(&app, &anna, id, "takeout-002.zip", zipped(&more)).await;
+    assert_eq!(step(&app, &anna, id, "scan").await.status, StatusCode::OK);
+    assert_eq!(found(&work(&app, &anna, id).await), one(2));
+
+    let leader = "SELECT count(*) || ' ' || (l.facts ->> 'caption') || ' ' || (l.facts ->> 'favourite') \
+                  FROM import_entries e JOIN import_entries l ON l.id = e.same_as GROUP BY l.id";
+    assert_eq!(rows(&app, leader).await, ["1100 Strand 1"]);
+}
+
+#[tokio::test]
 async fn photos_of_other_services_stay_out() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;

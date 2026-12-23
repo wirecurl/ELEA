@@ -63,6 +63,10 @@ impl<R: Read> Tar<R> {
             let kind = header[156];
             // The size in pax records is that of the entry they describe, not of the records.
             let own = if matches!(kind, b'x' | b'g' | b'L' | b'K') { size } else { extended.size.unwrap_or(size) };
+            // Beyond that no file is, and sums of sizes would overflow.
+            if own > i64::MAX.unsigned_abs() {
+                return Err(invalid("an entry is too large to be true"));
+            }
             self.left = own;
             self.padding = own.next_multiple_of(BLOCK as u64) - own;
             match kind {
@@ -303,6 +307,20 @@ pub mod tests {
         let entry = Tar::new(Cursor::new(bytes)).next().expect("a header").expect("an entry");
 
         assert_eq!((entry.name.as_slice(), entry.size), (b"Takeout/a.jpg".as_slice(), 3 << 32));
+    }
+
+    #[test]
+    fn a_size_beyond_all_files_is_refused() {
+        let mut bytes = header(b"a.jpg", 0, b'0');
+        bytes[124..136].copy_from_slice(&[0x80, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+        seal(&mut bytes);
+        assert_eq!(all(&bytes).expect_err("refused").kind(), std::io::ErrorKind::InvalidData);
+
+        let records = b"29 size=18446744073709551615\n";
+        let mut bytes = header(b"PaxHeaders/x", records.len() as u64, b'x').to_vec();
+        bytes.extend(padded(records));
+        bytes.extend(header(b"a.jpg", 0, b'0'));
+        assert_eq!(all(&bytes).expect_err("refused").kind(), std::io::ErrorKind::InvalidData);
     }
 
     #[test]

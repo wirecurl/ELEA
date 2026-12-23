@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::assets::optional_uuid;
 use super::imports::{parsed, size};
 use super::{unsigned, uuid};
+use crate::imports::folders::Purpose;
 use crate::imports::is_takeout;
 use crate::imports::names::Part;
 use crate::imports::sidecar::Facts;
@@ -137,20 +138,29 @@ pub fn insert(conn: &Connection, import: Uuid, entries: &[(Uuid, NewEntry)]) -> 
     Ok(())
 }
 
-/// Takes back what matching concluded, so that it starts over with the files that are there now.
-pub fn unmatch(conn: &Connection, import: Uuid) -> rusqlite::Result<()> {
-    let id = import.to_string();
-    conn.execute(
-        "UPDATE import_entries SET facts = NULL, known = NULL, same_as = NULL, part_of = NULL, part_role = NULL \
-         WHERE import_id = ?1 AND kind IN ('photo', 'video')",
-        [&id],
+/// Takes back what matching concluded about up to `limit` files after `after`, so that it starts over with those that
+/// are there now; returns the last of them.
+pub fn unmatch(conn: &Connection, import: Uuid, after: i64, limit: u32) -> rusqlite::Result<Option<i64>> {
+    let mut statement = conn.prepare(
+        "SELECT id FROM import_entries WHERE import_id = ?1 AND id > ?2 AND kind IN ('photo', 'video') \
+           AND (facts IS NOT NULL OR known IS NOT NULL OR same_as IS NOT NULL OR part_of IS NOT NULL \
+             OR (outcome = 'skipped' AND sha256 IS NOT NULL)) ORDER BY id LIMIT ?3",
     )?;
-    conn.execute(
-        "UPDATE import_entries SET outcome = NULL, reason = NULL \
-         WHERE import_id = ?1 AND kind IN ('photo', 'video') AND outcome = 'skipped' AND sha256 IS NOT NULL",
-        [&id],
+    let matched: Vec<i64> =
+        statement.query_map((import.to_string(), after, limit), |row| row.get(0))?.collect::<Result<_, _>>()?;
+    let mut clear = conn.prepare(
+        "UPDATE import_entries SET facts = NULL, known = NULL, same_as = NULL, part_of = NULL, part_role = NULL, \
+           outcome = iif(outcome = 'skipped' AND sha256 IS NOT NULL, NULL, outcome), \
+           reason = iif(outcome = 'skipped' AND sha256 IS NOT NULL, NULL, reason) WHERE id = ?1",
     )?;
-    conn.execute("DELETE FROM import_albums WHERE import_id = ?1", [&id])?;
+    for id in &matched {
+        clear.execute([id])?;
+    }
+    Ok(matched.last().copied())
+}
+
+pub fn forget_albums(conn: &Connection, import: Uuid) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM import_albums WHERE import_id = ?1", [import.to_string()])?;
     Ok(())
 }
 
@@ -189,43 +199,66 @@ pub struct Found {
     pub id: i64,
     pub name: String,
     pub video: bool,
-    pub facts: Option<Facts>,
+    /// What a description says the file was called, and when it was taken.
+    pub title: Option<String>,
+    pub taken_at: Option<i64>,
 }
 
 /// The photos and videos that can be read, and the descriptions, of a folder.
 pub fn folder(conn: &Connection, import: Uuid, directory: &str) -> rusqlite::Result<(Vec<Found>, Vec<Found>)> {
     let mut statement = conn.prepare(
-        "SELECT id, name, kind, facts FROM import_entries WHERE import_id = ?1 AND directory = ?2 \
+        "SELECT id, name, kind, json_extract(facts, '$.title'), json_extract(facts, '$.takenAt') \
+         FROM import_entries WHERE import_id = ?1 AND directory = ?2 \
          AND (kind = 'sidecar' OR kind IN ('photo', 'video')) ORDER BY id",
     )?;
     let (mut media, mut sidecars) = (Vec::new(), Vec::new());
     let mut rows = statement.query((import.to_string(), directory))?;
     while let Some(row) = rows.next()? {
         let kind: String = row.get(2)?;
-        let found = Found { id: row.get(0)?, name: row.get(1)?, video: kind == "video", facts: facts(row, 3)? };
+        let found = Found {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            video: kind == "video",
+            title: row.get(3)?,
+            taken_at: row.get(4)?,
+        };
         if kind == "sidecar" { sidecars.push(found) } else { media.push(found) }
     }
     Ok((media, sidecars))
 }
 
 /// What matching found out about a photo or video.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Match {
     pub id: i64,
-    pub facts: Option<Facts>,
+    /// The description it has.
+    pub description: Option<i64>,
+    /// What its folder says about it besides.
+    pub purpose: Purpose,
     pub part_of: Option<(i64, Part)>,
 }
 
 pub fn record_matches(conn: &Connection, matches: &[Match]) -> rusqlite::Result<()> {
+    let mut described = conn.prepare("SELECT facts FROM import_entries WHERE id = ?1")?;
     let mut statement =
         conn.prepare("UPDATE import_entries SET facts = ?2, part_of = ?3, part_role = ?4 WHERE id = ?1")?;
     for found in matches {
+        let mut told = match found.description {
+            Some(description) => described.query_row([description], |row| facts(row, 0))?,
+            None => None,
+        };
+        if matches!(found.purpose, Purpose::Archive | Purpose::Trash | Purpose::Locked) {
+            let told = told.get_or_insert_default();
+            told.archived |= found.purpose == Purpose::Archive;
+            told.trashed |= found.purpose == Purpose::Trash;
+            told.locked |= found.purpose == Purpose::Locked;
+        }
         let (part_of, role) = found.part_of.unzip();
         let role = role.map(|role| match role {
             Part::Edited => "edited",
             Part::Motion => "motion",
         });
-        statement.execute((found.id, found.facts.as_ref().map(text).transpose()?, part_of, role))?;
+        statement.execute((found.id, told.as_ref().map(text).transpose()?, part_of, role))?;
     }
     Ok(())
 }
@@ -250,36 +283,54 @@ pub fn repeated(conn: &Connection, import: Uuid, after: &str, limit: u32) -> rus
     statement.query_map((import.to_string(), after, limit), |row| row.get(0))?.collect()
 }
 
-/// Lets one of the files with these bytes stand for the others, and joins what is said about them.
-pub fn unite(conn: &Connection, import: Uuid, sha256: &str) -> rusqlite::Result<()> {
+/// Joins what is said about the files with these bytes in the one that is to stand for the others, and returns it.
+pub fn unite(conn: &Connection, import: Uuid, sha256: &str) -> rusqlite::Result<Option<i64>> {
     let mut statement = conn.prepare(
         "SELECT id, facts FROM import_entries WHERE import_id = ?1 AND sha256 = ?2 \
            AND kind IN ('photo', 'video') AND outcome IS NULL \
          ORDER BY facts IS NULL, part_of IS NULL, id",
     )?;
-    let copies = statement
-        .query_map((import.to_string(), sha256), |row| Ok((row.get::<_, i64>(0)?, facts(row, 1)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let Some(((leader, first), others)) = copies.split_first() else {
-        return Ok(());
+    let mut copies = statement.query((import.to_string(), sha256))?;
+    let Some(row) = copies.next()? else {
+        return Ok(None);
     };
+    let (leader, first): (i64, _) = (row.get(0)?, facts(row, 1)?);
     let mut joined = first.clone();
-    for (_, facts) in others {
-        if let (Some(joined), Some(facts)) = (&mut joined, facts) {
-            joined.join(facts);
-        }
+    while let (Some(joined), Some(row)) = (&mut joined, copies.next()?) {
+        let Some(facts) = facts(row, 1)? else { break };
+        joined.join(&facts);
     }
-    if joined != *first {
+    if joined != first {
         conn.execute(
             "UPDATE import_entries SET facts = ?2 WHERE id = ?1",
             (leader, joined.as_ref().map(text).transpose()?),
         )?;
     }
+    Ok(Some(leader))
+}
+
+/// Lets `leader` stand for up to `limit` of the others with its bytes after `after`, and returns those.
+pub fn follow(
+    conn: &Connection,
+    import: Uuid,
+    sha256: &str,
+    leader: i64,
+    after: i64,
+    limit: usize,
+) -> rusqlite::Result<Vec<i64>> {
+    let mut statement = conn.prepare(
+        "SELECT id FROM import_entries WHERE import_id = ?1 AND sha256 = ?2 AND id > ?3 AND id <> ?4 \
+           AND kind IN ('photo', 'video') AND outcome IS NULL ORDER BY id LIMIT ?5",
+    )?;
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let others: Vec<i64> = statement
+        .query_map((import.to_string(), sha256, after, leader, limit), |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
     let mut follow = conn.prepare("UPDATE import_entries SET same_as = ?2 WHERE id = ?1")?;
-    for (copy, _) in others {
+    for copy in &others {
         follow.execute((copy, leader))?;
     }
-    Ok(())
+    Ok(others)
 }
 
 /// Leaves out what Google has in its trash or locked folder.

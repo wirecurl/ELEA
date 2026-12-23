@@ -2585,7 +2585,7 @@
   "import_reason_broken": "Die Datei ist beschädigt.",
   "import_reason_encrypted": "Die Datei ist mit einem Passwort geschützt.",
   "import_reason_unsupported_compression": "Das Archiv ist auf eine Weise gepackt, die Elea nicht lesen kann. Packe es als gewöhnliches ZIP.",
-  "import_reason_unsafe_path": "Der Name zeigt aus dem Archiv heraus.",
+  "import_reason_unsafe_path": "Der Pfad führt aus dem Archiv heraus oder ist zu lang.",
   "import_reason_link": "Es ist eine Verknüpfung zu einer anderen Datei. Verknüpfungen wird nicht gefolgt.",
   "import_reason_too_large": "Die Datei ist zu groß.",
   "import_reason_unsupported_media": "Diese Art von Foto oder Video kann Elea nicht lesen.",

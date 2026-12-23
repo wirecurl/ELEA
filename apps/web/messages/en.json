@@ -2570,7 +2570,7 @@
   "import_reason_broken": "The file is damaged.",
   "import_reason_encrypted": "The file is protected with a password.",
   "import_reason_unsupported_compression": "The archive is packed in a way Elea cannot read. Pack it as an ordinary ZIP.",
-  "import_reason_unsafe_path": "Its name points outside the archive.",
+  "import_reason_unsafe_path": "Its path leads outside the archive or is too long.",
   "import_reason_link": "It is a link to another file. Links are not followed.",
   "import_reason_too_large": "The file is too large.",
   "import_reason_unsupported_media": "Elea cannot read this kind of photo or video.",

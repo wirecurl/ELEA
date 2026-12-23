@@ -13,6 +13,11 @@ const SUFFIX: &str = ".supplemental-metadata";
 const CUT: usize = 46;
 /// The same when the title in the description agrees; how Google counts letters beyond ASCII is not known.
 const CUT_AND_TITLED: usize = 36;
+/// The most a cut name keeps, with some room for the same doubt.
+const LONGEST_CUT: usize = 51;
+/// How many files that share a name are told apart. Names may differ in case or extension only, and a hostile archive
+/// may repeat one as often as it likes.
+const NAMESAKES: usize = 16;
 
 /// What Google appends to the name of an edited version.
 const EDITED: [&str; 24] = [
@@ -77,17 +82,17 @@ pub fn relate(media: &[Media<'_>], descriptions: &[Description<'_>]) -> Vec<Rela
     let names: Vec<Name> = media.iter().map(|media| Name::of(media.name)).collect();
     let own: Vec<Option<usize>> =
         names.iter().zip(media).map(|(name, media)| descriptions.of_media(name, media.name)).collect();
-    let mut by_base: HashMap<(&str, u32), Vec<usize>> = HashMap::new();
+    let mut by_base: HashMap<(&str, u32, bool), Vec<usize>> = HashMap::new();
     for (index, name) in names.iter().enumerate() {
         if own[index].is_some() {
             for (base, number) in name.forms() {
-                by_base.entry((base, number)).or_default().push(index);
+                add(by_base.entry((base, number, media[index].video)).or_default(), index);
             }
         }
     }
     let described = |base: &str, number: u32, video: bool, extension: &str| {
-        let fitting = by_base.get(&(base, number))?.iter().copied().filter(|&index| media[index].video == video);
-        fitting.clone().find(|&index| names[index].extension == extension).or_else(|| fitting.clone().next())
+        let fitting = by_base.get(&(base, number, video))?;
+        fitting.iter().find(|&&index| names[index].extension == extension).or_else(|| fitting.first()).copied()
     };
     let photo_of = |name: &Name| {
         described(&name.whole(), 0, false, "")
@@ -122,6 +127,12 @@ pub fn relate(media: &[Media<'_>], descriptions: &[Description<'_>]) -> Vec<Rela
             }
         })
         .collect()
+}
+
+fn add(namesakes: &mut Vec<usize>, index: usize) {
+    if namesakes.len() < NAMESAKES {
+        namesakes.push(index);
+    }
 }
 
 /// A file name in lower case, taken apart: `img_1(2).jpg` is `img_1`, 2 and `jpg`.
@@ -200,16 +211,16 @@ fn split_number(text: &str) -> (&str, u32) {
 struct Descriptions<'a> {
     all: &'a [Description<'a>],
     /// By their name in lower case without `.json` and their number.
-    by_key: HashMap<String, Vec<(u32, usize)>>,
+    by_key: HashMap<String, HashMap<u32, Vec<usize>>>,
 }
 
 impl<'a> Descriptions<'a> {
     fn of(all: &'a [Description<'a>]) -> Self {
-        let mut by_key: HashMap<String, Vec<(u32, usize)>> = HashMap::new();
+        let mut by_key: HashMap<String, HashMap<u32, Vec<usize>>> = HashMap::new();
         for (index, description) in all.iter().enumerate() {
             let name = description.name.to_lowercase();
             let (key, number) = split_number(name.strip_suffix(".json").unwrap_or(&name));
-            by_key.entry(key.to_owned()).or_default().push((number, index));
+            add(by_key.entry(key.to_owned()).or_default().entry(number).or_default(), index);
         }
         Self { all, by_key }
     }
@@ -234,7 +245,7 @@ impl<'a> Descriptions<'a> {
                 return Some(found);
             }
         }
-        let cuts = described.char_indices().enumerate().skip(CUT_AND_TITLED);
+        let cuts = described.char_indices().enumerate().take(LONGEST_CUT + 1).skip(CUT_AND_TITLED);
         cuts.collect::<Vec<_>>().into_iter().rev().find_map(|(characters, (end, _))| {
             self.numbered(&described[..end], number, written, |description| match description.title {
                 Some(title) => begins_like(title, described),
@@ -250,7 +261,7 @@ impl<'a> Descriptions<'a> {
         written: &str,
         fits: impl Fn(&Description<'_>) -> bool,
     ) -> Option<usize> {
-        let candidates = self.by_key.get(key)?.iter().filter(|(found, _)| *found == number).map(|&(_, index)| index);
+        let candidates = self.by_key.get(key)?.get(&number)?.iter().copied();
         // On names that differ in case only, the one written the same.
         candidates.filter(|&index| fits(&self.all[index])).max_by_key(|&index| {
             let description = &self.all[index];
@@ -417,5 +428,17 @@ mod tests {
         assert_eq!(related(&["IMG_1.MP4", "IMG_1.HEIC"])[0].2, None);
         let edited = related(&["IMG_1-edited.MP4", "IMG_1.MP4", "IMG_1.HEIC", "IMG_1.HEIC.json"]);
         assert_eq!((edited[0].1.as_str(), &edited[0].2), ("IMG_1.HEIC.json", &None));
+    }
+
+    #[test]
+    fn a_name_repeated_without_end_is_related_in_no_time() {
+        const MANY: usize = 100_000;
+        let json = vec![Description { name: "a.jpg.json", title: None }; MANY];
+        let mut files = vec![media("a.jpg"); MANY];
+        files.extend(vec![media("a-edited.jpg"); MANY]);
+        // Comparing each with each would take hours.
+        let related = relate(&files, &json);
+        assert_eq!(related[MANY - 1], Related { description: Some(0), part_of: None });
+        assert_eq!(related[2 * MANY - 1], Related { description: Some(0), part_of: Some((0, Part::Edited)) });
     }
 }

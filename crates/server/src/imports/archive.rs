@@ -2,9 +2,11 @@
 //! archive names; an entry is only read as a stream of bytes, never longer than the archive said, and an archive that
 //! promises far more than it can hold is refused.
 
+use std::cell::Cell;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::ops::ControlFlow;
+use std::rc::Rc;
 
 use elea_protocol::ImportReason;
 use flate2::bufread::MultiGzDecoder;
@@ -13,8 +15,11 @@ use zip::{CompressionMethod, ZipArchive};
 
 use super::tar::{self, Tar};
 
-/// The most entries of one archive. The directory of a ZIP is read into memory, and this keeps it below 100 MB.
+/// The most entries of one archive.
 const MAX_ENTRIES: u64 = 200_000;
+/// The most bytes that are read to open a ZIP. Its directory is held in memory and may be as large as the file;
+/// [`MAX_ENTRIES`] of the usual length take half of this.
+const MAX_DIRECTORY: u64 = 64 << 20;
 /// An archive holds at most this many times its own size, plus an allowance for small ones. Photos hardly shrink;
 /// blank scans do, a bomb does far more.
 const MAX_RATIO: u64 = 200;
@@ -23,8 +28,6 @@ const ALLOWANCE: u64 = 1 << 30;
 const METHODS: [CompressionMethod; 3] =
     [CompressionMethod::STORE, CompressionMethod::DEFLATE, CompressionMethod::DEFLATE64];
 const BUFFER: usize = 256 * 1024;
-/// The end record of a ZIP and the longest comment behind it, with room for the ZIP64 records before it.
-const TAIL: u64 = 64 * 1024 + 22 + 4096;
 
 /// Whether a file of this name is an archive Elea opens.
 pub fn is_opened(name: &str) -> bool {
@@ -109,21 +112,27 @@ fn walk_tar(
 }
 
 fn walk_zip(
-    mut file: File,
+    file: File,
     length: u64,
     most: u64,
     wanted: &dyn Fn(i64) -> bool,
     visit: &mut Visit<'_>,
 ) -> Result<(), Failure> {
-    if stated_entries(&mut file, length).map_err(Failure::Broken)? > MAX_ENTRIES {
+    let left = Rc::new(Cell::new(MAX_DIRECTORY));
+    let metered = Metered { inner: file, left: Rc::clone(&left) };
+    let mut archive = ZipArchive::new(BufReader::with_capacity(BUFFER, metered)).map_err(broken)?;
+    left.set(u64::MAX);
+    if archive.len() as u64 > MAX_ENTRIES {
         return Err(Failure::Excessive);
     }
-    let mut archive = ZipArchive::new(BufReader::with_capacity(BUFFER, file)).map_err(broken)?;
-    let mut promised = 0_u64;
+    let (mut promised, mut packed) = (0_u64, 0_u64);
     for index in 0..archive.len() {
-        promised = promised.saturating_add(archive.by_index_data(index).map_err(broken)?.size());
+        let entry = archive.by_index_data(index).map_err(broken)?;
+        promised = promised.saturating_add(entry.size());
+        packed = packed.saturating_add(entry.compressed_size());
     }
-    if promised > most {
+    // Entries that share their bytes would have the same ones unpacked over and over.
+    if promised > most || packed > length {
         return Err(Failure::Excessive);
     }
     for index in 0..archive.len() {
@@ -172,10 +181,11 @@ fn lossy(name: &[u8]) -> String {
 }
 
 fn broken(error: ZipError) -> Failure {
-    Failure::Broken(match error {
-        ZipError::Io(error) => error,
-        error => io::Error::other(error),
-    })
+    match error {
+        ZipError::Io(error) if excessive(&error) => Failure::Excessive,
+        ZipError::Io(error) => Failure::Broken(error),
+        error => Failure::Broken(io::Error::other(error)),
+    }
 }
 
 /// The time on the clock of whoever packed it, as if it were UTC: a ZIP names no time zone.
@@ -188,26 +198,25 @@ fn seconds(at: zip::DateTime) -> Option<i64> {
     Some(jiff::tz::Offset::UTC.to_timestamp(local).ok()?.as_second())
 }
 
-/// The largest number of entries any end record of the ZIP states. It is read before the directory is, which is as
-/// large as that says.
-fn stated_entries(file: &mut File, length: u64) -> io::Result<u64> {
-    const END: &[u8] = b"PK\x05\x06";
-    const END_64: &[u8] = b"PK\x06\x06";
-    file.seek(SeekFrom::Start(length.saturating_sub(TAIL)))?;
-    let mut tail = Vec::new();
-    file.take(TAIL).read_to_end(&mut tail)?;
-    file.rewind()?;
-    let number = |at: usize, size: usize| {
-        let bytes = tail.get(at..at + size)?;
-        Some(bytes.iter().rev().fold(0_u64, |number, &byte| number << 8 | u64::from(byte)))
-    };
-    let stated = tail.windows(4).enumerate().filter_map(|(at, signature)| match signature {
-        // The count that does not fit 16 bits is in the ZIP64 record.
-        END => number(at + 10, 2).filter(|&count| count < u64::from(u16::MAX)),
-        END_64 => number(at + 32, 8),
-        _ => None,
-    });
-    Ok(stated.max().unwrap_or(0))
+/// Fails once more was read than what is left, wherever in the file.
+struct Metered {
+    inner: File,
+    left: Rc<Cell<u64>>,
+}
+
+impl Read for Metered {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let read = self.inner.read(buffer)?;
+        let left = self.left.get().checked_sub(read as u64);
+        self.left.set(left.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, TooLong))?);
+        Ok(read)
+    }
+}
+
+impl Seek for Metered {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.inner.seek(to)
+    }
 }
 
 /// Reads at most `left` bytes and fails when there are more.
@@ -410,14 +419,6 @@ pub mod tests {
         bomb[central + 24..central + 28].copy_from_slice(&0xffff_fff0_u32.to_le_bytes());
         assert!(matches!(read(&bomb), (entries, Err(Failure::Excessive)) if entries.is_empty()));
 
-        let mut crowd = zip(&[("a.jpg", b"first")]);
-        let end = crowd.windows(4).position(|at| at == b"PK\x05\x06").expect("an end");
-        let mut record = [0; 56];
-        record[..4].copy_from_slice(b"PK\x06\x06");
-        record[32..40].copy_from_slice(&(MAX_ENTRIES + 1).to_le_bytes());
-        crowd.splice(end..end, record);
-        assert!(matches!(read(&crowd).1, Err(Failure::Excessive)));
-
         let unpacked = tar::tests::archive(&[("a.jpg", &[0; 4096])]);
         for (most, holds) in [(unpacked.len() as u64, true), (2048, false)] {
             let walked = walk_tar(unpacked.as_slice(), most, &|_| true, &mut |_, content| {
@@ -427,6 +428,53 @@ pub mod tests {
             assert_eq!(walked.is_ok(), holds);
             assert!(holds || matches!(walked, Err(Failure::Excessive)));
         }
+    }
+
+    #[test]
+    fn entries_cannot_share_their_bytes() {
+        let mut shared = zip(&[("a.jpg", b"first"), ("b.jpg", b"second")]);
+        let central = shared.windows(4).position(|at| at == b"PK\x01\x02").expect("a directory");
+        let all = u32::try_from(shared.len()).expect("a small archive");
+        shared[central + 20..central + 24].copy_from_slice(&all.to_le_bytes());
+        assert!(matches!(read(&shared), (entries, Err(Failure::Excessive)) if entries.is_empty()));
+    }
+
+    /// A ZIP of nothing but its directory, with a comment of `comment` bytes on each of its empty entries.
+    fn directory(entries: u32, comment: u16) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for entry in 0..entries {
+            let mut header = [0; 46];
+            header[..4].copy_from_slice(b"PK\x01\x02");
+            header[28] = 8;
+            header[32..34].copy_from_slice(&comment.to_le_bytes());
+            bytes.extend(header);
+            bytes.extend(format!("{entry:08}").as_bytes());
+            bytes.resize(bytes.len() + usize::from(comment), b' ');
+        }
+        let (size, count) = (bytes.len() as u64, u64::from(entries));
+        let mut end = [0; 56 + 20 + 22];
+        end[..4].copy_from_slice(b"PK\x06\x06");
+        end[4..12].copy_from_slice(&44_u64.to_le_bytes());
+        for (at, value) in [(24, count), (32, count), (40, size)] {
+            end[at..at + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        end[56..60].copy_from_slice(b"PK\x06\x07");
+        end[64..72].copy_from_slice(&size.to_le_bytes());
+        end[72] = 1;
+        end[76..80].copy_from_slice(b"PK\x05\x06");
+        end[84..96].fill(0xff);
+        bytes.extend(end);
+        bytes
+    }
+
+    #[test]
+    fn a_directory_too_large_to_hold_is_refused() {
+        let most = u32::try_from(MAX_ENTRIES).expect("a count");
+        let (entries, walked) = read(&directory(most, 0));
+        assert!(walked.is_ok(), "{walked:?}");
+        assert_eq!(entries.len(), 200_000);
+        assert!(matches!(read(&directory(most + 1, 0)).1, Err(Failure::Excessive)));
+        assert!(matches!(read(&directory(1100, u16::MAX)).1, Err(Failure::Excessive)));
     }
 
     #[test]

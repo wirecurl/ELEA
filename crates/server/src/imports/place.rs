@@ -3,8 +3,12 @@
 
 use icu_normalizer::ComposingNormalizerBorrowed;
 
+/// The longest path that is looked at, in bytes; no system can write a longer one.
+const MAX_GIVEN: usize = 4096;
 /// The longest path that is kept, in bytes.
 const MAX_PATH: usize = 1024;
+/// The longest file name, in bytes; no common file system allows more.
+const MAX_NAME: usize = 255;
 /// Files that computers and NAS boxes leave behind, and folders of them.
 const LITTER: [&str; 9] = [
     "__macosx",
@@ -28,7 +32,7 @@ pub fn is_takeout(directory: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {
     At(Location),
-    /// The path leads out of the archive.
+    /// The path leads out of the archive, or nowhere.
     Outside,
     /// Nothing anybody would miss.
     Litter,
@@ -50,6 +54,9 @@ pub fn is_litter(name: &str) -> bool {
 
 /// Takes apart `path`, which is in the archive called `archive` or, without one, below what the user picked.
 pub fn locate(path: &str, archive: Option<&str>) -> Place {
+    if path.len() > MAX_GIVEN {
+        return Place::Outside;
+    }
     let path: String =
         ComposingNormalizerBorrowed::new_nfc().normalize(path).chars().filter(|c| !c.is_control()).collect();
     let parts: Vec<&str> = path.split(['/', '\\']).filter(|part| !part.is_empty() && *part != ".").collect();
@@ -76,7 +83,7 @@ pub fn locate(path: &str, archive: Option<&str>) -> Place {
     Place::At(Location {
         path: cut(&parts.join("/"), MAX_PATH).to_owned(),
         directory: cut(&directory, MAX_PATH).to_owned(),
-        name: cut(name, MAX_PATH).to_owned(),
+        name: cut(name, MAX_NAME).to_owned(),
     })
 }
 
@@ -120,7 +127,8 @@ mod tests {
 
     #[test]
     fn paths_lead_nowhere_else() {
-        for path in ["../a.jpg", "a/../../b.jpg", "..\\..\\a.jpg", "", "/", "."] {
+        let endless = "a/".repeat(5000);
+        for path in ["../a.jpg", "a/../../b.jpg", "..\\..\\a.jpg", "", "/", ".", &endless] {
             assert_eq!(locate(path, None), Place::Outside, "{path:?}");
         }
         assert_eq!(locate("/etc/a.jpg", None), at("etc/a.jpg", "etc", "a.jpg"));
@@ -132,6 +140,8 @@ mod tests {
         assert_eq!(locate("a\n\0b.jpg", None), at("ab.jpg", "", "ab.jpg"));
         let Place::At(long) = locate(&format!("{}/a.jpg", "ä".repeat(2000)), None) else { panic!("a place") };
         assert_eq!((long.directory.len(), long.path.len(), long.name.as_str()), (1024, 1024, "a.jpg"));
+        let Place::At(long) = locate(&format!("a/{}.jpg", "ä".repeat(2000)), None) else { panic!("a place") };
+        assert_eq!((long.directory.as_str(), long.name), ("a", "ä".repeat(127)));
         for path in ["__MACOSX/._a.jpg", "a/.DS_Store", "photos/@eaDir/a.jpg", "Thumbs.db", ".trash/a.jpg"] {
             assert_eq!(locate(path, None), Place::Litter, "{path}");
         }

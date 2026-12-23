@@ -8,13 +8,13 @@ use std::collections::HashSet;
 use std::hash::{BuildHasher, RandomState};
 
 use elea_protocol::{ImportPreview, ImportReason, ImportState};
+use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::Stop;
 use super::folders::{self, Purpose};
 use super::names::{self, Description, Media};
 use super::place::{TAKEOUT, is_takeout};
-use super::sidecar::Facts;
 use crate::db;
 use crate::db::import_entries::{Folder, Found, Match};
 use crate::error::Error;
@@ -27,7 +27,11 @@ const MAX_TITLE: usize = 100;
 
 /// Matches the files of the import of `user` and returns the preview.
 pub async fn run(state: &AppState, import: Uuid, user: Uuid) -> Result<ImportPreview, Stop> {
-    write(state, import, move |tx| Ok(db::import_entries::unmatch(tx, import)?)).await?;
+    let mut after = Some(0);
+    while let Some(from) = after {
+        after = write(state, import, move |tx| Ok(db::import_entries::unmatch(tx, import, from, 500)?)).await?;
+    }
+    write(state, import, move |tx| Ok(db::import_entries::forget_albums(tx, import)?)).await?;
     let (folders, names, broken) = state
         .store()
         .read(move |conn| {
@@ -43,8 +47,10 @@ pub async fn run(state: &AppState, import: Uuid, user: Uuid) -> Result<ImportPre
     unite(state, import).await?;
     write(state, import, move |tx| Ok(db::import_entries::skip_hidden(tx, import)?)).await?;
     recognise(state, import, user).await?;
-    let albums = albums(&folders, takeout);
-    write(state, import, move |tx| Ok(db::import_entries::record_albums(tx, import, &albums)?)).await?;
+    for batch in albums(&folders, takeout).chunks(BATCH) {
+        let batch = batch.to_vec();
+        write(state, import, move |tx| Ok(db::import_entries::record_albums(tx, import, &batch)?)).await?;
+    }
     let counted =
         state.store().read(move |conn| Ok::<_, Error>(db::import_entries::preview(conn, import, takeout)?)).await?;
     Ok(ImportPreview {
@@ -56,21 +62,19 @@ pub async fn run(state: &AppState, import: Uuid, user: Uuid) -> Result<ImportPre
 }
 
 /// Changes the import's rows unless it was stopped.
-async fn write<F>(state: &AppState, import: Uuid, change: F) -> Result<(), Stop>
+async fn write<F, T>(state: &AppState, import: Uuid, change: F) -> Result<T, Stop>
 where
-    F: FnOnce(&rusqlite::Transaction<'_>) -> Result<(), Error> + Send + 'static,
+    F: FnOnce(&rusqlite::Transaction<'_>) -> Result<T, Error> + Send + 'static,
+    T: Send + 'static,
 {
     let changed = state
         .store()
         .write(move |tx| {
             let on = db::imports::is(tx, import, ImportState::Scanning)?;
-            if on {
-                change(tx)?;
-            }
-            Ok::<_, Error>(on)
+            if on { change(tx).map(Some) } else { Ok::<_, Error>(None) }
         })
         .await?;
-    if changed { Ok(()) } else { Err(Stop::Asked) }
+    changed.ok_or(Stop::Asked)
 }
 
 /// Gives the photos and videos of a Takeout what Google says about them, folder by folder, and returns how many
@@ -81,6 +85,7 @@ async fn describe(state: &AppState, import: Uuid, folders: &[Folder]) -> Result<
     // The same photo is described in each folder it is in, so descriptions are counted by what they say.
     let hasher = RandomState::new();
     let (mut used, mut unused) = (HashSet::new(), HashSet::new());
+    let mut unwritten: Vec<Match> = Vec::new();
     for folder in folders {
         let directory = folder.directory.clone();
         if folder.media > 0
@@ -103,9 +108,11 @@ async fn describe(state: &AppState, import: Uuid, folders: &[Folder]) -> Result<
             .await?;
         let (matches, described) = tokio::task::spawn_blocking(move || {
             let (matches, described) = relate(&media, &sidecars, purpose);
-            let told = |facts: &Option<Facts>| facts.as_ref().map(|facts| (facts.title.clone(), facts.taken_at));
-            let described: Vec<_> =
-                sidecars.iter().zip(described).map(|(sidecar, used)| (told(&sidecar.facts), used)).collect();
+            let described: Vec<_> = sidecars
+                .into_iter()
+                .zip(described)
+                .map(|(sidecar, used)| ((sidecar.title, sidecar.taken_at), used))
+                .collect();
             (matches, described)
         })
         .await
@@ -113,11 +120,14 @@ async fn describe(state: &AppState, import: Uuid, folders: &[Folder]) -> Result<
         for (told, is_used) in described {
             if is_used { &mut used } else { &mut unused }.insert(hasher.hash_one(told));
         }
-        for batch in matches.chunks(BATCH) {
-            let batch = batch.to_vec();
+        // A Takeout may have thousands of folders with a photo or two.
+        unwritten.extend(matches);
+        while unwritten.len() >= BATCH {
+            let batch = unwritten.split_off(unwritten.len() - BATCH);
             write(state, import, move |tx| Ok(db::import_entries::record_matches(tx, &batch)?)).await?;
         }
     }
+    write(state, import, move |tx| Ok(db::import_entries::record_matches(tx, &unwritten)?)).await?;
     Ok(unused.difference(&used).count() as u64)
 }
 
@@ -135,31 +145,21 @@ fn service(directory: &str) -> Option<&str> {
 
 /// What each photo and video of a folder is told by the descriptions in it, and which descriptions were used.
 fn relate(media: &[Found], sidecars: &[Found], purpose: Purpose) -> (Vec<Match>, Vec<bool>) {
-    let descriptions: Vec<Description<'_>> = sidecars
-        .iter()
-        .map(|sidecar| Description {
-            name: &sidecar.name,
-            title: sidecar.facts.as_ref().and_then(|facts| facts.title.as_deref()),
-        })
-        .collect();
+    let descriptions: Vec<Description<'_>> =
+        sidecars.iter().map(|sidecar| Description { name: &sidecar.name, title: sidecar.title.as_deref() }).collect();
     let named: Vec<Media<'_>> = media.iter().map(|found| Media { name: &found.name, video: found.video }).collect();
     let mut used = vec![false; sidecars.len()];
     let matches = names::relate(&named, &descriptions)
         .into_iter()
         .zip(media)
         .filter_map(|(related, found)| {
-            let mut facts = related.description.and_then(|index| {
+            let description = related.description.map(|index| {
                 used[index] = true;
-                sidecars[index].facts.clone()
+                sidecars[index].id
             });
-            if matches!(purpose, Purpose::Archive | Purpose::Trash | Purpose::Locked) {
-                let facts = facts.get_or_insert_default();
-                facts.archived |= purpose == Purpose::Archive;
-                facts.trashed |= purpose == Purpose::Trash;
-                facts.locked |= purpose == Purpose::Locked;
-            }
             let part_of = related.part_of.map(|(index, part)| (media[index].id, part));
-            facts.is_some().then_some(Match { id: found.id, facts, part_of })
+            let told = description.is_some() || matches!(purpose, Purpose::Archive | Purpose::Trash | Purpose::Locked);
+            told.then_some(Match { id: found.id, description, purpose, part_of })
         })
         .collect();
     (matches, used)
@@ -178,14 +178,39 @@ async fn unite(state: &AppState, import: Uuid) -> Result<(), Stop> {
             return Ok(());
         };
         after.clone_from(last);
-        write(state, import, move |tx| {
-            for sha256 in &repeated {
-                db::import_entries::unite(tx, import, sha256)?;
-            }
-            Ok(())
-        })
-        .await?;
+        // Where the last transaction stopped: at which hash and, amid its copies, their leader and the last of them.
+        let (mut next, mut amid) = (0, None);
+        while next < repeated.len() {
+            let hashes = repeated.clone();
+            (next, amid) = write(state, import, move |tx| Ok(unite_some(tx, import, &hashes, next, amid)?)).await?;
+        }
     }
+}
+
+/// Changes up to [`BATCH`] copies of the files with `hashes`, from the one at `next` on.
+fn unite_some(
+    conn: &Connection,
+    import: Uuid,
+    hashes: &[String],
+    mut next: usize,
+    mut amid: Option<(i64, i64)>,
+) -> rusqlite::Result<(usize, Option<(i64, i64)>)> {
+    let mut left = BATCH;
+    while let Some(sha256) = hashes.get(next) {
+        let begun = match amid.take() {
+            Some(begun) => Some(begun),
+            None => db::import_entries::unite(conn, import, sha256)?.map(|leader| (leader, 0)),
+        };
+        if let Some((leader, after)) = begun {
+            let copies = db::import_entries::follow(conn, import, sha256, leader, after, left)?;
+            left -= copies.len();
+            if left == 0 {
+                return Ok((next, copies.last().map(|&last| (leader, last))));
+            }
+        }
+        next += 1;
+    }
+    Ok((next, None))
 }
 
 async fn recognise(state: &AppState, import: Uuid, user: Uuid) -> Result<(), Stop> {

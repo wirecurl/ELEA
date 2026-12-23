@@ -1728,7 +1728,7 @@ pub enum ImportReason {
     Encrypted,
     /// It is packed in a way Elea cannot read.
     UnsupportedCompression,
-    /// Its name points outside the archive.
+    /// Its path leads outside the archive or is too long to be one.
     UnsafePath,
     /// It is a link to another file.
     Link,

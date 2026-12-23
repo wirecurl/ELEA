@@ -20,7 +20,7 @@ use crate::state::AppState;
 mod archive;
 mod files;
 mod fill;
-mod folders;
+pub mod folders;
 mod matching;
 pub mod names;
 mod place;

@@ -813,10 +813,12 @@ Choices made when building stage 1, with the reason for each.
   characters. They join their photo by title, then by the forms Google cuts and numbers names in, across all parts;
   an edited version joins its original by the known suffixes of the languages, and only where the original exists.
 - **Archives are not trusted.** No path from one reaches the file system: it is text for matching and display, and
-  one that leads outside is refused. Links are not followed, in archives or in the folder on the server, which is
-  opened step by step without following any. An archive may hold 200,000 entries and unpack to 200 times its size
-  (plus 1 GiB), a stream ends where its entry said, and archives in archives stay closed. ZIP64, Deflate64 and names in
-  old encodings are read; an encrypted or damaged entry is reported and the rest comes in.
+  one that leads outside or is longer than 4 KiB is refused. Links are not followed, in archives or in the folder on the
+  server, which is opened step by step without following any. An archive may hold 200,000 entries and unpack to 200 times
+  its size (plus 1 GiB), the directory of a ZIP may take 64 MiB, its entries cannot share bytes, a stream ends where its
+  entry said, and archives in archives stay closed. The work for a file does not grow with how many share its name,
+  bytes or folder. ZIP64, Deflate64 and names in old encodings are read; an encrypted or damaged entry is reported and
+  the rest comes in.
 - **Jobs:** rows in a table with kind, typed payload, priority and attempts; the same work is queued
   once. Uploads come first, the backlog (the copies a leaving member keeps) after; backlog work a
   client waits for moves up. A failed job is retried after 30 seconds, four times as long each
