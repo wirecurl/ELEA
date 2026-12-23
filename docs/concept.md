@@ -737,6 +737,13 @@ Choices made when building stage 1, with the reason for each.
   refusal takes back only its own change; when the server refuses an album, what was queued for it goes with it, told
   once. Photos the server does not take into an album are left out and the rest is sent again. Links are made, listed
   and revoked online only, and the address of a new one is never written to the store.
+- **Android shared library:** moving photos waits in the queue like every other change, so it shows at once and works
+  offline. A move is all or none on the server, so a refused one is undone as a whole. The store refuses what cannot
+  work right away: moving back what someone else added, or anything in the trash. Creating, inviting, joining,
+  leaving and the contribution rules need the server and say so while it cannot be reached. Invitations and notices
+  live in memory only: they are fetched before the sync and shown after it, so a notice never points at photos the
+  store does not have yet, and an answer asked for before the user changed something is dropped. Both count on the
+  badge of the Library tab.
 - **Android search:** the server searches; the app maps its ids to the assets of the store and shows them in the
   grid of the timeline, in the order of the server and without months. What the store does not have yet is counted
   above them and asks for a sync. The pages go by offset, so each begins with the last result of the one before: when
