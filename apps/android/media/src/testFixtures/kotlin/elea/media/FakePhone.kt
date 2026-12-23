@@ -2,6 +2,7 @@ package elea.media
 
 import java.io.FileNotFoundException
 import java.io.InputStream
+import java.util.concurrent.CopyOnWriteArrayList
 
 public const val PRIMARY: String = "external_primary"
 
@@ -31,7 +32,7 @@ public class FakePhone(
 
     /** Called with a file when it is opened; may change the phone, as if that happened while it is read. */
     public var onOpen: (MediaKey) -> Unit = {}
-    public val opened: MutableList<MediaKey> = mutableListOf<MediaKey>()
+    public val opened: MutableList<MediaKey> = CopyOnWriteArrayList()
 
     public fun add(
         name: String,
