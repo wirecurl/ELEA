@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use elea_protocol::{Adjustments, ColorRange, MAX_AMOUNT, MAX_EXPOSURE};
+use elea_protocol::{Adjustments, ColorRange, ColorRanges, MAX_AMOUNT, MAX_EXPOSURE};
 
 use crate::color::{from_oklab, smooth};
 use crate::cube::Cube;
@@ -46,7 +46,7 @@ pub fn corrected(
     own: &Adjustments,
     imported: Option<Arc<Cube>>,
 ) -> Result<Adjustments, UnknownLook> {
-    let develop = Develop::new(own, imported)?;
+    let develop = Develop::new(own, imported.clone())?;
     let Some(scene) = Scene::new(&picture.tones(develop.in_space(Space::Srgb))) else { return Ok(own.clone()) };
     let mut wanted = correct::light(&scene);
     if own.temperature == 0.0 && own.tint == 0.0 {
@@ -61,7 +61,25 @@ pub fn corrected(
             *value = *wanted;
         }
     }
+    if !scene.toned && own.ranges.orange == ColorRange::default() && own.ranges.red == ColorRange::default() {
+        lean(picture, &mut result, imported)?;
+    }
     Ok(whole_steps(result, own))
+}
+
+/// Turns skin towards a light gold. Its hues lie in the range of orange and, the pinker it is, that of red.
+fn lean(picture: &Picture, settings: &mut Adjustments, imported: Option<Arc<Cube>>) -> Result<(), UnknownLook> {
+    const TRIED: f64 = 10.0;
+    let tones = picture.tones(Develop::new(settings, imported.clone())?.in_space(Space::Srgb));
+    let is_skin: Vec<f64> = tones.iter().map(Tone::skin).collect();
+    let Some(skin) = Skin::new(&tones, &is_skin) else { return Ok(()) };
+    let mut tried = settings.clone();
+    (tried.ranges.red.hue, tried.ranges.orange.hue) = (TRIED, TRIED);
+    let turned = Skin::new(&picture.tones(Develop::new(&tried, imported)?.in_space(Space::Srgb)), &is_skin);
+    let turned = turned.map_or(0.0, |turned| (turned.hue - skin.hue) / TRIED);
+    settings.ranges.orange = correct::skin(skin, turned);
+    settings.ranges.red.hue = settings.ranges.orange.hue.max(0.0);
+    Ok(())
 }
 
 /// `style` laid on a photo that has the settings `own`, at full strength.
@@ -85,7 +103,11 @@ pub fn fitted(
     };
     // Refuses an unknown look before anything counts on it.
     let effect = Effect::new(style, imported)?;
-    let base = corrected(picture, &kept, None)?;
+    let mut base = corrected(picture, &kept, None)?;
+    if effect.is_monochrome() {
+        // Skin has no hue there.
+        base.ranges = kept.ranges.clone();
+    }
     let laid = Laid { kept: &kept, base: &base, style, only_a_look };
     let before = picture.tones(Develop::new(&base, None)?.in_space(Space::Srgb));
     let Some(scene) = Scene::new(&before) else { return Ok(laid.with(&[], &[])) };
@@ -483,6 +505,15 @@ impl Laid<'_> {
                 temperature: style.temperature + base.temperature,
                 tint: style.tint + base.tint,
                 vibrance: style.vibrance + base.vibrance,
+                ranges: ColorRanges {
+                    red: ColorRange { hue: style.ranges.red.hue + base.ranges.red.hue, ..style.ranges.red },
+                    orange: ColorRange {
+                        hue: style.ranges.orange.hue + base.ranges.orange.hue,
+                        saturation: style.ranges.orange.saturation + base.ranges.orange.saturation,
+                        luminance: style.ranges.orange.luminance + base.ranges.orange.luminance,
+                    },
+                    ..style.ranges
+                },
                 ..style
             }
         };
@@ -517,9 +548,24 @@ fn whole_steps(mut settings: Adjustments, kept: &Adjustments) -> Adjustments {
 }
 
 /// All that is ever chosen for a photo and ends at 100.
-fn sliders(settings: &mut Adjustments) -> [&mut f64; 11] {
+fn sliders(settings: &mut Adjustments) -> [&mut f64; 13] {
     let Adjustments { contrast, highlights, shadows, whites, blacks, temperature, tint, vibrance, saturation, .. } =
         settings;
-    let ColorRange { hue, saturation: orange, .. } = &mut settings.ranges.orange;
-    [contrast, highlights, shadows, whites, blacks, temperature, tint, vibrance, saturation, hue, orange]
+    let ColorRanges { red: ColorRange { hue: red, .. }, orange, .. } = &mut settings.ranges;
+    let ColorRange { hue, saturation: orange, luminance } = orange;
+    [
+        contrast,
+        highlights,
+        shadows,
+        whites,
+        blacks,
+        temperature,
+        tint,
+        vibrance,
+        saturation,
+        red,
+        hue,
+        orange,
+        luminance,
+    ]
 }

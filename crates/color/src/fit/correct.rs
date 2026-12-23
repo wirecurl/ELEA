@@ -1,9 +1,9 @@
 //! What a photo lacks by itself: light, tone and a white that is not white. Careful by design: a photo is dark, warm or
 //! soft on purpose more often than not.
 
-use elea_protocol::Adjustments;
+use elea_protocol::{Adjustments, ColorRange};
 
-use super::scene::{Cast, Scene};
+use super::scene::{Cast, Scene, Skin};
 use crate::color::smooth;
 use crate::develop::whitened;
 
@@ -12,6 +12,9 @@ const ENOUGH: f64 = 0.52;
 const PALE: f64 = 0.74;
 /// The most stops a photo is brightened by.
 const MOST_LIGHT: f64 = 1.8;
+/// The hue of skin in a light gold, and that from which it looks sallow.
+const GOLDEN: f64 = 54.0;
+const SALLOW: f64 = 66.0;
 
 /// Exposure and tone for a photo that looks like `scene`.
 pub(super) fn light(scene: &Scene) -> Adjustments {
@@ -73,4 +76,26 @@ pub(super) fn white(cast: Cast) -> [f64; 2] {
     let part = (0.8 - 0.55 * warm - 0.15 * blue - 0.6 * leaves).max(0.1) * (1.0 - 0.95 * strange) * cast.sure;
     let left = 1.0 - part * (1.0 - allowed / size.max(allowed));
     whitened([a, b], [a * left, b * left])
+}
+
+/// What the range that skin is in needs to lean it towards a light gold, by a few degrees and a tenth of its colour at
+/// most. `turned` is by how many degrees one step of the hue turns it.
+pub(super) fn skin(skin: Skin, turned: f64) -> ColorRange {
+    let dark = 1.0 - smooth((skin.light - 0.45) / 0.2);
+    let turn = if skin.hue < GOLDEN {
+        (0.4 * (GOLDEN - skin.hue)).min(8.0)
+    } else {
+        -(0.3 * (skin.hue - SALLOW)).clamp(0.0, 3.0)
+    };
+    // Light skin is pale and dark skin rich, but neither is grey.
+    let saturation = skin.chroma / skin.light;
+    let (least, most) = (0.08 + 0.05 * dark, 0.13 + 0.07 * dark);
+    let stronger = (saturation.clamp(least, most) / saturation - 1.0).clamp(-0.12, 0.12) + 0.08 * dark;
+    // Light skin glows a little. Dark skin stays as dark as it is.
+    let glow = (1.0 - dark) * (1.0 - smooth((skin.light - 0.74) / 0.12));
+    ColorRange {
+        hue: (skin.sure * turn / turned.max(0.05)).clamp(-25.0, 40.0),
+        saturation: 100.0 * skin.sure * stronger,
+        luminance: 9.0 * skin.sure * glow,
+    }
 }

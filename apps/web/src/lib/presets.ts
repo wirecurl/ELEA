@@ -19,6 +19,7 @@ export interface Style {
 
 const LOOK_NAMES: Record<BuiltInLook, () => string> = {
   clear: m.look_clear,
+  portrait: m.look_portrait,
   golden: m.look_golden,
   soft: m.look_soft,
   faded: m.look_faded,

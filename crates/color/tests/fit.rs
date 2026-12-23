@@ -423,6 +423,45 @@ fn a_teal_sky_is_no_cast_but_lamp_light_is() {
     assert!(difference(&good, &finished(&lamp, &settings)) < 0.95 * difference(&good, &lamp));
 }
 
+/// From fair and pink to very dark, in photos with little else.
+#[test]
+fn every_skin_leans_to_gold_and_keeps_its_depth() {
+    let skins: [([u8; 3], bool); 7] = [
+        ([226, 178, 172], false),
+        ([224, 172, 143], false),
+        ([206, 152, 122], false),
+        ([190, 134, 100], false),
+        ([141, 85, 60], true),
+        ([98, 60, 44], true),
+        ([70, 42, 31], true),
+    ];
+    for (skin, dark) in skins {
+        let shade = skin.map(|channel| channel / 8 * 7);
+        let colors =
+            [[40, 42, 46], [92, 92, 94], [160, 160, 162], [172, 172, 172], [214, 214, 214], [66, 88, 120], skin, shade];
+        let portrait = photo(&colors, |light| light);
+        let [light, hue, saturation] = seen(skin, &Adjustments::default());
+        for (name, settings) in [("auto", auto(&portrait)), ("portrait", laid(&portrait, &look("portrait")))] {
+            let now = seen(skin, &settings);
+            let said = format!("{name} on {skin:?}: {now:?} was {light} {hue} {saturation}");
+            let gold = 60.0;
+            assert!((now[1] - gold).abs() < (hue - gold).abs().max(6.0), "{said}");
+            assert!((now[1] - hue).abs() < 14.0, "{said}");
+            if dark {
+                assert!((now[0] - light).abs() < 0.035 && now[2] > saturation, "{said}");
+            } else {
+                assert!((-0.01..0.09).contains(&(now[0] - light)) && now[2] < 1.12 * saturation, "{said}");
+            }
+        }
+    }
+}
+
+#[test]
+fn what_is_warm_all_over_is_no_skin() {
+    let wood = photo(&[[150, 104, 62], [120, 80, 46], [176, 126, 80], [92, 58, 34], [200, 150, 104]], |light| light);
+    assert_eq!(auto(&wood).ranges, Adjustments::default().ranges);
+}
+
 #[test]
 fn dark_faces_do_not_drown_in_a_dark_style() {
     let face = [84, 52, 40];
