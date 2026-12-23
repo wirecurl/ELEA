@@ -444,6 +444,11 @@ internal fun PhotosPage(
                 messages,
                 online = status.problem == null,
                 onAction = { action, key -> act(action, longArrayOf(key)) },
+                onChange = { change, key, done ->
+                    scope.launch {
+                        if (library.change(change, longArrayOf(key))) messages.showSnackbar(resources.getString(done))
+                    }
+                },
             )
         }
         ShareDialog(sharing, labels, onShared = state.selection::clear)

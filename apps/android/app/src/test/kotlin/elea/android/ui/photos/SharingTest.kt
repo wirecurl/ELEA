@@ -108,6 +108,7 @@ class SharingTest {
             isOwn = true,
             shown,
             listOf(shown),
+            showsRaw = false,
         )
     }
 

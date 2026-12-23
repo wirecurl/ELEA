@@ -132,6 +132,12 @@
     <string name="trash_note">Photos and videos here are deleted for good once their days run out.</string>
     <string name="trash_due">Deleted soon</string>
     <string name="trash_deleted_by">Deleted by %1$s</string>
+    <string name="refused_no_raw">Not changed: there is no RAW file to show.</string>
+    <string name="viewer_show_raw">Show RAW</string>
+    <string name="viewer_show_format">Show %1$s</string>
+    <string name="viewer_show_processed">Show the processed photo</string>
+    <string name="viewer_showing_raw">The RAW shows from now on. Its preview is being made.</string>
+    <string name="viewer_showing_processed">The processed photo shows from now on. Its preview is being made.</string>
     <string name="caption">Caption</string>
     <string name="caption_add">Add a caption</string>
     <string name="caption_edit">Edit caption</string>

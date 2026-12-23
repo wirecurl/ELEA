@@ -85,6 +85,23 @@ class AssetTest {
     }
 
     @Test
+    fun `is a RAW pair with a RAW the server can show and a photo next to it`() {
+        val raw = resource(2, "alternatePhoto", raw = true, mimeType = "image/x-adobe-dng")
+
+        fun isPair(vararg files: String) = stored(asset(1, resources = files.asList()))?.isRawPair
+        assertEquals(true, isPair(resource(1), raw))
+        assertEquals("the RAW came first", true, isPair(resource(1, "fullSizePhoto"), resource(3, raw = true)))
+        assertEquals(
+            "one it cannot read",
+            false,
+            isPair(resource(1), resource(2, "alternatePhoto", raw = true, mimeType = null)),
+        )
+        assertEquals(false, isPair(raw))
+        assertEquals(false, isPair(resource(1), resource(3, "fullSizePhoto")))
+        assertEquals("an edit's own", false, isPair(resource(1), resource(3, "adjustmentBasePhoto", raw = true)))
+    }
+
+    @Test
     fun `of two alike it shows the newer, and without any it knows the primary`() {
         assertEquals(id(2), shown("processed", "image", resource(1), resource(2)))
         assertEquals(id(0x1001), shown("processed", "image", resource(0x1001, "photoProxy"), resource(0x1002, "audio")))

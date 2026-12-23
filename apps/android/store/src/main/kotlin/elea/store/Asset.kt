@@ -78,7 +78,19 @@ public data class Asset(
     /** What the asset shows. */
     val shown: Resource,
     val resources: List<Resource>,
+    /** Whether it shows its RAW rather than the photo the camera made of it. */
+    val showsRaw: Boolean,
 ) {
+    /** Whether it can show either: the server shows a RAW only if it could read it, which it tells by its type. */
+    public val isRawPair: Boolean
+        get() =
+            processed != null &&
+                resources.any { it.isRaw && it.mimeType != null && it.role in setOf(Role.PHOTO, Role.ALTERNATE_PHOTO) }
+
+    /** The photo that is there next to a RAW, or instead of one. */
+    public val processed: Resource?
+        get() = resources.firstOrNull { !it.isRaw && it.role in setOf(Role.PHOTO, Role.FULL_SIZE_PHOTO) }
+
     /** The motion of a Live Photo, chosen as the server chooses it: of its edit if it has one, the newest. */
     internal val pairedVideo: Resource?
         get() =
@@ -148,7 +160,7 @@ internal fun readAsset(
         .query(
             """
             SELECT is_video, taken_at, offset_seconds, capture_source, width, height, $CAPTION, city, region,
-                country_code, l.kind = 'shared', l.name, u.name, display = 'raw', primary_resource_id,
+                country_code, l.kind = 'shared', l.name, u.name, ${Field.DISPLAY.shown}, primary_resource_id,
                 contributor_id IS ($OWNER)
             FROM assets LEFT JOIN libraries l ON l.id = library_id LEFT JOIN users u ON u.id = contributor_id
                 $WITH_CAPTION
@@ -160,6 +172,7 @@ internal fun readAsset(
             val source = row.textOrNull(3)
             val city = row.textOrNull(7)
             val country = row.textOrNull(9)
+            val showsRaw = row.getLong(13) == 1L
             Asset(
                 key = key,
                 isVideo = isVideo,
@@ -174,8 +187,9 @@ internal fun readAsset(
                 libraryName = row.textOrNull(11),
                 contributor = row.textOrNull(12),
                 isOwn = row.getLong(15) == 1L,
-                shown = shownOf(resources, isVideo, row.getLong(13) == 1L, row.getText(14)) ?: return@query null,
+                shown = shownOf(resources, isVideo, showsRaw, row.getText(14)) ?: return@query null,
                 resources = resources,
+                showsRaw = showsRaw,
             )
         }.firstOrNull()
 }

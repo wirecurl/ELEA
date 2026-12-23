@@ -24,6 +24,9 @@ internal enum class Field(
     /** Whether it is in the shared library instead of the personal one. */
     SHARED("shared", "(library_id = (SELECT id FROM libraries WHERE kind = 'shared'))"),
 
+    /** Whether a RAW pair shows its RAW. */
+    DISPLAY("display", "coalesce(${queued("display")}, assets.display = 'raw')"),
+
     /** Whether it has a caption, which is the change's name. */
     CAPTION("caption"),
 
@@ -32,6 +35,13 @@ internal enum class Field(
     ALBUM_NAME("album_name"),
     ALBUM_ENTRY("album_entry"),
 }
+
+/** What the last queued change of a [field] sets for the asset of the table `assets`; null without one. */
+private fun queued(field: String) =
+    """
+    (SELECT c.value FROM change_assets a JOIN changes c ON c.id = a.change_id
+     WHERE a.asset_id = assets.id AND c.field = '$field' ORDER BY c.id DESC LIMIT 1)
+    """
 
 /** What a user does to assets: [field] of each becomes [value]. */
 public enum class Change(
@@ -50,6 +60,10 @@ public enum class Change(
 
     /** Moves them back, which only who added them can. */
     UNSHARE(Field.SHARED, false),
+
+    /** Shows the RAW of pairs, or the processed photo next to it. */
+    SHOW_RAW(Field.DISPLAY, true),
+    SHOW_PROCESSED(Field.DISPLAY, false),
 }
 
 /** What a user does to the one of their albums with the id [album]. Names have 1 to 100 characters. */
@@ -138,6 +152,7 @@ internal class QueuedChange(
         buildJsonObject {
             put("type", type)
             if (field == Field.FAVOURITE || field == Field.ARCHIVED) put(field.text, value)
+            if (field == Field.DISPLAY) put("display", if (value) "raw" else "processed")
             album?.let { put("albumId", it) }
             if (field == Field.CAPTION) put("caption", name) else name?.let { put("name", it) }
             if (field == Field.CAPTION) {
@@ -156,6 +171,7 @@ internal class QueuedChange(
                 Field.ALBUM -> if (value) "createAlbum" else "deleteAlbum"
                 Field.ALBUM_NAME -> "renameAlbum"
                 Field.ALBUM_ENTRY -> if (value) "addToAlbum" else "removeFromAlbum"
+                Field.DISPLAY -> "setDisplay"
                 Field.CAPTION -> "setCaption"
                 Field.SHARED -> error("a move is not a command")
             }
@@ -481,23 +497,16 @@ internal class Overlay(
         connection.prepare(
             "UPDATE assets SET " +
                 listOf(Field.FAVOURITE, Field.ARCHIVED, Field.TRASHED).joinToString {
-                    "${it.text} = coalesce(${latest(it)}, server_${it.text})"
+                    "${it.text} = coalesce(${queued(it.text)}, server_${it.text})"
                 } +
                 """
                 , library_id = coalesce(
                     (SELECT id FROM libraries
-                     WHERE kind = CASE ${latest(Field.SHARED)} WHEN 1 THEN 'shared' WHEN 0 THEN 'personal' END),
+                     WHERE kind = CASE ${queued(Field.SHARED.text)} WHEN 1 THEN 'shared' WHEN 0 THEN 'personal' END),
                     server_library_id)
                 WHERE id = ?
                 """,
         )
-
-    /** What the last queued change of a [field] sets for the asset; null without one. */
-    private fun latest(field: Field) =
-        """
-        (SELECT c.value FROM change_assets a JOIN changes c ON c.id = a.change_id
-         WHERE a.asset_id = assets.id AND c.field = '${field.text}' ORDER BY c.id DESC LIMIT 1)
-        """
 
     fun apply(assetId: String) = statement.again(assetId)
 

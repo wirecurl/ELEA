@@ -246,6 +246,23 @@ class ChangesTest {
     }
 
     @Test
+    fun `the file a pair shows changes at once and goes back when refused`() {
+        fun pair(at: Int) = listOf(resource(at), resource(at + 1, "alternatePhoto", raw = true))
+        sync(asset(1, resources = pair(0x11)), asset(2, resources = pair(0x21), display = "raw"))
+        assertFalse("it does already", changes.enqueue(Change.SHOW_RAW, keys(2)))
+        changes.enqueue(Change.SHOW_RAW, keys(1, 2))
+
+        assertEquals(listOf(id(1)), next().assetIds)
+        assertEquals(true to id(0x12), seen(1).showsRaw to seen(1).shown.id)
+        changes.enqueue(Change.SHOW_PROCESSED, keys(1, 2))
+        assertEquals(false to id(0x21), seen(2).showsRaw to seen(2).shown.id)
+
+        changes.refused(next(), "no_raw")
+        changes.refused(next(), "asset_trashed")
+        assertEquals(listOf(false, true), listOf(seen(1).showsRaw, seen(2).showsRaw))
+    }
+
+    @Test
     fun `an asset that comes back with a resync still shows the queued change`() {
         sync(asset(1))
         changes.enqueue(Change.ARCHIVE, keys(1))
@@ -523,6 +540,8 @@ class SendingTest {
                 """{"type":"setArchived","archived":false,$many}""",
                 """{"type":"trash",$many}""",
                 """{"type":"restore",$many}""",
+                """{"type":"setDisplay","display":"raw",$many}""",
+                """{"type":"setDisplay","display":"processed",$many}""",
                 """{"type":"setCaption","caption":"The \"sea\"",$one}""",
                 """{"type":"setCaption","caption":null,$one}""",
             ),

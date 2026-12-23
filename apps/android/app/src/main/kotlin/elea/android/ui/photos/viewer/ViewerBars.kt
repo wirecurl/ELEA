@@ -60,6 +60,7 @@ import elea.android.ui.photos.actionsFor
 import elea.android.ui.photos.formatDuration
 import elea.android.ui.photos.pickedOf
 import elea.store.Asset
+import elea.store.Change
 import elea.store.Library
 import elea.store.PhoneFile
 import elea.store.Timeline
@@ -107,18 +108,22 @@ internal fun BoxScope.ViewerBars(
     playback: Playback?,
     live: LivePhoto?,
     onAction: (Action, Long) -> Unit,
+    onChange: (Change, Int) -> Unit,
 ) {
     val key = timeline.key(index)
     val shown = pickedOf(timeline, index..index) { true } ?: return
     val isMember by library.hasSharedLibrary.collectAsState(false)
     val subject by remember(library, key) { subject(library, key) }.collectAsState(null)
-    val asset = (subject as? Subject.OnServer)?.asset
+    // The one before may still be there for a moment.
+    val asset = (subject as? Subject.OnServer)?.asset?.takeIf { it.key == key }
     val file = (subject as? Subject.OnPhone)?.takeIf { it.key == key }?.file
     val scope = rememberCoroutineScope()
     var informs by rememberSaveable { mutableStateOf(false) }
     var trashes by remember(key) { mutableStateOf(false) }
     // The room the system's bars take when they show, so that these stay in place while those go.
     val insets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+
+    val isRawPair = asset?.isRawPair == true
 
     SystemBars(state.controls || state.closing)
     AnimatedVisibility(
@@ -139,8 +144,9 @@ internal fun BoxScope.ViewerBars(
                     index,
                     asset,
                     labels,
-                    Modifier.weight(1f).padding(end = if (live == null) 16.dp else 8.dp),
+                    Modifier.weight(1f).padding(end = if (live == null && !isRawPair) 16.dp else 8.dp),
                 )
+                if (asset != null && isRawPair) DisplaySwitch(asset, onChange)
                 if (live != null) LiveButton(live, playback)
             }
             val fails = live != null && playback?.phase == Playback.Phase.FAILED
@@ -199,9 +205,11 @@ private fun Title(
             style = MaterialTheme.typography.titleSmall,
         )
         Text(
-            // The asset before it may still be there for a moment.
-            listOfNotNull(labels.time(takenAt), asset?.takeIf { it.key == timeline.key(index) }?.place?.city)
-                .joinToString(" · "),
+            listOfNotNull(
+                labels.time(takenAt),
+                stringResource(R.string.tile_raw).takeIf { asset?.shown?.isRaw == true },
+                asset?.place?.city,
+            ).joinToString(" · "),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

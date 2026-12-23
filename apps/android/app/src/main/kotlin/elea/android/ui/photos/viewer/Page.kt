@@ -20,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,7 +69,8 @@ internal fun Page(
             val wanted by remember(state) {
                 derivedStateOf { preview.image.let { it != null && state.width > it.width } }
             }
-            rememberOriginal(library, key, wanted).value.takeIf { wanted }
+            // After a change of the file it shows, the one before does until its new preview is there.
+            key(timeline.version(index)) { rememberOriginal(library, key, wanted).value.takeIf { wanted } }
         } else {
             null
         }

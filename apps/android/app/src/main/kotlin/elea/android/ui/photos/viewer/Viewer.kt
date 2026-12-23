@@ -40,6 +40,7 @@ import elea.android.ui.photos.GridState
 import elea.android.ui.photos.ImageLoader
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.Placeholders
+import elea.store.Change
 import elea.store.Library
 import elea.store.Timeline
 import elea.store.TimelineView
@@ -64,6 +65,8 @@ internal fun Viewer(
     messages: SnackbarHostState,
     online: Boolean,
     onAction: (Action, Long) -> Unit,
+    /** Makes a change to the photo with a key, and says so with a text. */
+    onChange: (Change, Long, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val index = state.indexIn(timeline)
@@ -153,7 +156,19 @@ internal fun Viewer(
                 )
             }
         }
-        ViewerBars(state, timeline, index, view, library, labels, messages, playback, live, onAction)
+        ViewerBars(
+            state,
+            timeline,
+            index,
+            view,
+            library,
+            labels,
+            messages,
+            playback,
+            live,
+            onAction,
+            onChange = { change, done -> onChange(change, key, done) },
+        )
     }
 }
 

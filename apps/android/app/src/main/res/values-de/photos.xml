@@ -132,6 +132,12 @@
     <string name="trash_note">Fotos und Videos hier werden endgültig gelöscht, wenn ihre Tage abgelaufen sind.</string>
     <string name="trash_due">Wird bald gelöscht</string>
     <string name="trash_deleted_by">Gelöscht von %1$s</string>
+    <string name="refused_no_raw">Nicht geändert: Es gibt keine RAW-Datei, die sich zeigen ließe.</string>
+    <string name="viewer_show_raw">RAW zeigen</string>
+    <string name="viewer_show_format">%1$s zeigen</string>
+    <string name="viewer_show_processed">Bearbeitetes Foto zeigen</string>
+    <string name="viewer_showing_raw">Ab jetzt wird das RAW gezeigt. Seine Vorschau wird erstellt.</string>
+    <string name="viewer_showing_processed">Ab jetzt wird das bearbeitete Foto gezeigt. Seine Vorschau wird erstellt.</string>
     <string name="caption">Bildunterschrift</string>
     <string name="caption_add">Bildunterschrift hinzufügen</string>
     <string name="caption_edit">Bildunterschrift bearbeiten</string>

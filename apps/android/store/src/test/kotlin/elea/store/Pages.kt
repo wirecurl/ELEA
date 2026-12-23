@@ -86,9 +86,10 @@ internal fun resource(
     raw: Boolean = false,
     name: String? = null,
     size: Int = 10,
+    mimeType: String? = "image/jpeg",
 ) = """
     {"id":"${id(number)}","role":"$role","sha256":"$sha256","size":$size,"cameraRaw":$raw,
-     "originalFilename":${quoted(name)},"mimeType":"image/jpeg","createdAt":"2024-06-01T00:00:00Z"}
+     "originalFilename":${quoted(name)},"mimeType":${quoted(mimeType)},"createdAt":"2024-06-01T00:00:00Z"}
     """
 
 internal fun stack(
