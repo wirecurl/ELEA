@@ -39,6 +39,7 @@ http-body-util = "0.1"
 http-range-header = "0.4"
 hyper = { version = "1.9", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "webp"] }
 ipnet = "2.12"
 jiff = "1.1"

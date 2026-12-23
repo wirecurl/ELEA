@@ -597,8 +597,9 @@ Choices made when building stage 1, with the reason for each.
 - **Maintenance** is queued hourly at backlog priority: forgetting old commands, tombstones and
   seen notices, purging the trash, removing files, looking for duplicates, naming places and looking
   for the videos inside photos stored before.
-- **Places:** the populated places of GeoNames (`cities500` with the regions of `admin1CodesASCII`, CC BY 4.0,
-  credited in the README and wherever clients list places) are embedded in the server, about 227,000 in a 4.9 MB
+- **Places:** the populated places of GeoNames (`cities500` with the regions of `admin1CodesASCII` and the German and
+  English names of `alternateNamesV2`, CC BY 4.0, credited in the README and wherever clients list places) are
+  embedded in the server, about 227,000 in a 5.4 MB
   file that `scripts/places-dataset.py` builds and that records the date of its download. Parts of a city and places
   that no longer exist are left out. A grid of 1° cells finds the nearest place to a position in 11 µs on average and
   takes about 7 MB of memory; nothing is fetched at run time. An asset more than 25 km from every place, or without
@@ -607,7 +608,8 @@ Choices made when building stage 1, with the reason for each.
   of their own under their GeoNames id (city, region, ISO 3166 country code and position), and an asset refers to
   one. City and region keep the dataset's names; clients name the country in the user's language. Sync carries an
   asset's place, album links never. `GET /api/places` lists the places of the timeline of a scope with count and
-  cover, and the timeline filters by place.
+  cover, and the timeline filters by place. `GET /api/places/search` finds places of the dataset by how a name begins,
+  whatever its case and accents, the most populous first; a region or country code after a comma narrows them.
 - **Map:** the web app's places open on a map, as the desktop app's do, with a switch to the grid that each browser
   remembers. Places are pinned at their own position, not at the photos'; places whose markers would overlap share one
   with the cover and count of the most photographed, and choosing it zooms in until they part. The view is kept in the

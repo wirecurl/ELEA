@@ -1,25 +1,33 @@
-//! Reverse geocoding without the network: the populated place nearest to a position, from an extract of GeoNames
-//! embedded in the binary.
+//! Geocoding without the network: the populated place nearest to a position and the places of a name, from an extract
+//! of GeoNames embedded in the binary.
 //!
 //! `data/places.bin` is written by `scripts/places-dataset.py`. All numbers are little-endian:
-//! - `ELEAPLC1`, then the version: a length byte and UTF-8;
+//! - `ELEAPLC2`, then the version: a length byte and UTF-8;
 //! - the regions: a `u16` count, then each with its country's ISO code in two ASCII letters, a length byte and its
 //!   UTF-8 name, which is empty for the places of a country that have no region;
 //! - the cells of 1° by 1°, numbered `(floor(latitude) + 90) * 360 + floor(longitude) + 180`: a `u32` count, then
 //!   each as its `u16` number and the `u16` count of its places, in ascending order;
 //! - the places in the order of their cells: a `u32` count, then each with its `u32` GeoNames id, its latitude and
-//!   longitude within the cell as `u16` in 1/65535 degree, its `u16` region, a length byte and its UTF-8 name.
+//!   longitude within the cell as `u16` in 1/65535 degree, its `u16` region, ten times the binary logarithm of its
+//!   population plus one as a byte, a length byte and its UTF-8 name; then a byte with the number of its other German
+//!   and English names, and each as a length byte and UTF-8.
 
+use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::fmt;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
-const MAGIC: &[u8] = b"ELEAPLC1";
+use icu_normalizer::DecomposingNormalizerBorrowed;
+
+const MAGIC: &[u8] = b"ELEAPLC2";
 const COLUMNS: usize = 360;
 const CELLS: usize = 180 * COLUMNS;
 /// The mean radius of the earth in metres.
 const EARTH_RADIUS: f64 = 6_371_008.8;
 /// Farther than this from every place, a position has none, as at sea or in the wilderness.
 pub const MAX_DISTANCE: f64 = 25_000.0;
+/// The most places [`Gazetteer::search`] finds.
+pub const MAX_FOUND: usize = 20;
 
 static EMBEDDED: LazyLock<Gazetteer> = LazyLock::new(|| {
     #[expect(clippy::expect_used, reason = "the file is part of the build, and a test parses it")]
@@ -54,6 +62,17 @@ pub struct Gazetteer {
     cells: Vec<u32>,
     /// Where each place starts in `bytes`.
     places: Vec<u32>,
+    /// Every name in the order of its [`folded`] form, made by the first search.
+    names: OnceLock<Vec<Name>>,
+}
+
+/// One of the names of a place.
+#[derive(Debug, Clone, Copy)]
+struct Name {
+    cell: u16,
+    place: u32,
+    /// 0 is the place's own, the others follow.
+    number: u8,
 }
 
 impl fmt::Debug for Gazetteer {
@@ -122,13 +141,18 @@ impl Gazetteer {
             if usize::from(reader.u16()?) >= regions.len() {
                 return Err(Invalid("a place names an unknown region"));
             }
+            reader.u8()?;
             let length = reader.u8()?;
             reader.text(length)?;
+            for _ in 0..reader.u8()? {
+                let length = reader.u8()?;
+                reader.text(length)?;
+            }
         }
         if reader.at != bytes.len() {
             return Err(Invalid("bytes follow the last place"));
         }
-        Ok(Self { bytes, version, regions, cells, places })
+        Ok(Self { bytes, version, regions, cells, places, names: OnceLock::new() })
     }
 
     /// The source and date of the dataset, such as `GeoNames 2026-12-22`.
@@ -173,24 +197,116 @@ impl Gazetteer {
         best.filter(|(distance, _)| *distance <= MAX_DISTANCE).map(|(_, place)| place)
     }
 
+    /// Up to [`MAX_FOUND`] places with a name that begins with `query`, whatever its case and accents: those with exactly
+    /// that name first, then the most populous. What follows a comma in `query` begins the region or is the country code.
+    pub fn search(&self, query: &str) -> Vec<Place> {
+        let (name, within) = query.split_once(',').unwrap_or((query, ""));
+        let (name, within) = (folded(name), folded(within));
+        if name.is_empty() {
+            return Vec::new();
+        }
+        let names = self.names.get_or_init(|| self.sorted_names());
+        let start = names.partition_point(|entry| folded(self.name(*entry)) < name);
+        let mut found: HashMap<u32, (bool, Name)> = HashMap::new();
+        for &entry in &names[start..] {
+            let candidate = folded(self.name(entry));
+            if !candidate.starts_with(&name) {
+                break;
+            }
+            let exact = candidate == name;
+            found.entry(entry.place).and_modify(|(known, _)| *known |= exact).or_insert((exact, entry));
+        }
+        let mut found: Vec<_> = found
+            .into_values()
+            .map(|(exact, entry)| (exact, self.population(entry), self.place(entry.cell.into(), entry.place as usize)))
+            .filter(|(_, _, place)| {
+                within.is_empty()
+                    || folded(place.country) == within
+                    || place.region.is_some_and(|region| folded(region).starts_with(&within))
+            })
+            .collect();
+        found.sort_by_key(|(exact, population, place)| (Reverse(*exact), Reverse(*population), place.id));
+        found.into_iter().take(MAX_FOUND).map(|(_, _, place)| place).collect()
+    }
+
+    fn sorted_names(&self) -> Vec<Name> {
+        let mut names = Vec::with_capacity(self.places.len());
+        for (cell, bounds) in (0_u16..).zip(self.cells.windows(2)) {
+            for place in bounds[0]..bounds[1] {
+                let bytes = &self.bytes[self.places[place as usize] as usize..];
+                let others = bytes[12 + usize::from(bytes[11])];
+                names.extend((0..=others).map(|number| Name { cell, place, number }));
+            }
+        }
+        names.sort_by_cached_key(|entry| folded(self.name(*entry)));
+        names
+    }
+
+    fn name(&self, entry: Name) -> &'static str {
+        let mut at = self.places[entry.place as usize] as usize + 11;
+        for number in 0..entry.number {
+            // The number of the other names lies between the first name and them.
+            at += 1 + usize::from(self.bytes[at]) + usize::from(number == 0);
+        }
+        // Checked to be UTF-8 when parsed.
+        std::str::from_utf8(&self.bytes[at + 1..at + 1 + usize::from(self.bytes[at])]).unwrap_or_default()
+    }
+
+    fn population(&self, entry: Name) -> u8 {
+        self.bytes[self.places[entry.place as usize] as usize + 10]
+    }
+
     /// The place at `index`, which lies in `cell`. Both come from the parsed index, so the bytes are there.
     fn place(&self, cell: usize, index: usize) -> Place {
         let bytes = &self.bytes[self.places[index] as usize..];
         let word = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
         let (country, region) = self.regions[usize::from(word(8))];
-        let length = usize::from(bytes[10]);
+        let length = usize::from(bytes[11]);
         let row = u32::try_from(cell / COLUMNS).unwrap_or(0);
         let column = u32::try_from(cell % COLUMNS).unwrap_or(0);
         Place {
             id: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
             // Checked to be UTF-8 when parsed.
-            city: std::str::from_utf8(&bytes[11..11 + length]).unwrap_or_default(),
+            city: std::str::from_utf8(&bytes[12..12 + length]).unwrap_or_default(),
             region: Some(region).filter(|region| !region.is_empty()),
             country,
             latitude: f64::from(row) - 90.0 + f64::from(word(4)) / 65535.0,
             longitude: f64::from(column) - 180.0 + f64::from(word(6)) / 65535.0,
         }
     }
+}
+
+/// A name as it is compared: without case, accents and apostrophes, and with one space for whatever separates words.
+fn folded(name: &str) -> String {
+    let mut folded = String::with_capacity(name.len());
+    let mut separated = false;
+    for char in DecomposingNormalizerBorrowed::new_nfkd().normalize_iter(name.chars()).flat_map(char::to_lowercase) {
+        match char {
+            '\'' | '’' | '‘' | '`' | '´' | '\u{2b0}'..='\u{36f}' => continue,
+            _ if !char.is_alphanumeric() => {
+                separated = !folded.is_empty();
+                continue;
+            }
+            _ => {}
+        }
+        if separated {
+            folded.push(' ');
+            separated = false;
+        }
+        match char {
+            'ß' => folded.push_str("ss"),
+            'æ' => folded.push_str("ae"),
+            'œ' => folded.push_str("oe"),
+            'þ' => folded.push_str("th"),
+            'ø' => folded.push('o'),
+            'ł' => folded.push('l'),
+            'đ' | 'ð' => folded.push('d'),
+            'ħ' => folded.push('h'),
+            'ı' => folded.push('i'),
+            _ => folded.push(char),
+        }
+    }
+    folded
 }
 
 fn row(latitude: f64) -> usize {
@@ -251,7 +367,7 @@ mod tests {
     use super::*;
 
     /// A dataset in the file's format: regions as country and name, places as id, name, latitude, longitude and
-    /// region.
+    /// region. A name may hold others after bars; the population falls with the id.
     fn dataset(regions: &[(&str, &str)], places: &[(u32, &str, f64, f64, u16)]) -> Vec<u8> {
         // As the script places them: a place on the antimeridian in the last column, not wrapped.
         let east = |longitude: f64| if longitude >= 180.0 { COLUMNS - 1 } else { column(longitude) };
@@ -289,8 +405,16 @@ mod tests {
             bytes.extend_from_slice(&fraction(latitude, south).to_le_bytes());
             bytes.extend_from_slice(&fraction(longitude, west).to_le_bytes());
             bytes.extend_from_slice(&region.to_le_bytes());
-            bytes.push(u8::try_from(name.len()).expect("a short name"));
-            bytes.extend_from_slice(name.as_bytes());
+            bytes.push(255 - u8::try_from(id).expect("a small id"));
+            let mut names = name.split('|').map(|name| (u8::try_from(name.len()).expect("a short name"), name));
+            let (length, own) = names.next().expect("a name");
+            bytes.push(length);
+            bytes.extend_from_slice(own.as_bytes());
+            bytes.push(u8::try_from(names.clone().count()).expect("few names"));
+            for (length, other) in names {
+                bytes.push(length);
+                bytes.extend_from_slice(other.as_bytes());
+            }
         }
         bytes
     }
@@ -371,6 +495,76 @@ mod tests {
         assert_eq!(names(&places, 10.0, 179.9), Some(("Edge", None)));
     }
 
+    fn found(gazetteer: &Gazetteer, query: &str) -> Vec<u32> {
+        gazetteer.search(query).into_iter().map(|place| place.id).collect()
+    }
+
+    #[test]
+    fn places_are_found_by_how_a_name_begins_without_case_and_accents() {
+        let places = parse(dataset(
+            &[("DE", "Bavaria"), ("FR", "Île-de-France"), ("PL", "")],
+            &[
+                (1, "Munich|München|Muenchen", 48.1, 11.6, 0),
+                (2, "Münchberg", 50.2, 11.8, 0),
+                (3, "Saint-Denis", 48.9, 2.4, 1),
+                (4, "L’Haÿ-les-Roses", 48.8, 2.3, 1),
+                (5, "Łódź", 51.8, 19.5, 2),
+                (6, "Großostheim", 49.9, 9.1, 0),
+            ],
+        ))
+        .expect("valid");
+
+        assert_eq!(found(&places, "mün"), [1, 2]);
+        assert_eq!(found(&places, "  MUNCHEN "), [1]);
+        assert_eq!(found(&places, "Muench"), [1]);
+        assert_eq!(places.search("münchen")[0].city, "Munich", "the place's own name");
+        assert_eq!(found(&places, "munch"), [1, 2], "a place with several names is found once");
+        assert_eq!(found(&places, "saint denis"), [3]);
+        assert_eq!(found(&places, "l'hay les"), [4]);
+        assert_eq!(found(&places, "lodz"), [5]);
+        assert_eq!(found(&places, "Grossost"), [6]);
+        assert_eq!(found(&places, "denis"), Vec::<u32>::new(), "only from the start");
+        for nothing in ["", "  ", ", Bavaria", "-", "zzz"] {
+            assert_eq!(found(&places, nothing), Vec::<u32>::new(), "{nothing:?}");
+        }
+    }
+
+    #[test]
+    fn the_exact_name_comes_first_then_the_most_populous_and_a_comma_narrows() {
+        let regions = [("US", "Texas"), ("FR", "Île-de-France"), ("CA", "Ontario")];
+        let mut all = vec![
+            (9, "Paris", 33.7, -95.6, 0),
+            (2, "Paris", 48.9, 2.4, 1),
+            (8, "Paris", 43.2, -80.4, 2),
+            (1, "Parish", 40.0, -80.0, 0),
+        ];
+        let places = parse(dataset(&regions, &all)).expect("valid");
+        assert_eq!(found(&places, "Paris"), [2, 8, 9, 1]);
+        assert_eq!(found(&places, "pari"), [1, 2, 8, 9]);
+        assert_eq!(found(&places, "Paris, tex"), [9, 1]);
+        assert_eq!(found(&places, "Paris,ile de"), [2]);
+        assert_eq!(found(&places, "Paris, ca"), [8]);
+        assert_eq!(found(&places, "Paris, Ohio"), Vec::<u32>::new());
+
+        all.extend((10..40).map(|id| (id, "Parista", 10.0, 10.0, 0)));
+        let places = parse(dataset(&regions, &all)).expect("valid");
+        let found = found(&places, "par");
+        assert_eq!((found.len(), &found[..5]), (MAX_FOUND, &[1, 2, 8, 9, 10][..]));
+    }
+
+    #[test]
+    fn the_embedded_dataset_finds_places_by_their_german_and_english_names() {
+        let first = |query: &str| embedded().search(query).first().map(|place| (place.city, place.country));
+        assert_eq!(first("München"), Some(("Munich", "DE")));
+        assert_eq!(first("Wien"), Some(("Vienna", "AT")));
+        assert_eq!(first("Cologne"), Some(("Köln", "DE")));
+        assert_eq!(first("Mailand"), Some(("Milan", "IT")));
+        assert_eq!(first("Paris"), Some(("Paris", "FR")));
+        assert_eq!(first("Paris, Texas"), Some(("Paris", "US")));
+        let munich = embedded().search("Munich")[0];
+        assert_eq!(embedded().nearest(munich.latitude, munich.longitude), Some(munich), "choosing it leads back to it");
+    }
+
     #[test]
     fn damaged_files_are_refused() {
         let valid = dataset(&[("DE", "")], &[(1, "Town", 48.0, 9.0, 0), (2, "Other", 10.0, 9.0, 0)]);
@@ -402,7 +596,7 @@ mod tests {
         unknown[first + 8] = 1;
         assert_eq!(error(unknown), "a place names an unknown region");
         let mut garbled = valid;
-        garbled[first + 11] = 0xFF;
+        garbled[first + 12] = 0xFF;
         assert_eq!(error(garbled), "a name is not UTF-8");
     }
 }

@@ -179,6 +179,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(memories::list))
         .routes(routes!(memories::assets))
         .routes(routes!(places::list))
+        .routes(routes!(places::search))
         .routes(routes!(people::list))
         .routes(routes!(people::suggestions))
         .routes(routes!(people::show))

@@ -1145,6 +1145,7 @@ dependencies = [
  "http-body",
  "http-body-util",
  "http-range-header",
+ "icu_normalizer",
  "image",
  "ipnet",
  "jiff 1.1.1",

@@ -6939,6 +6939,68 @@
         ]
       }
     },
+    "/api/places/search": {
+      "get": {
+        "tags": [
+          "places"
+        ],
+        "operationId": "search_places",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "description": "How the name of a city begins, at most 100 characters; case and accents do not matter. After a comma, how its\nregion begins, or its country code.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Up to 20 places of the server's offline dataset whose German or English name begins so: those with exactly that name first, then the most populous",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Place"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/public/links/{token}": {
       "get": {
         "tags": [

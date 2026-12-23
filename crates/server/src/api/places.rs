@@ -1,5 +1,5 @@
 use axum::extract::State;
-use elea_protocol::{ErrorBody, PlaceSummary, TimelineScope};
+use elea_protocol::{ErrorBody, Place, PlaceSummary, TimelineScope};
 use serde::Deserialize;
 use utoipa::IntoParams;
 
@@ -8,6 +8,7 @@ use crate::db;
 use crate::db::timeline::Libraries;
 use crate::error::Error;
 use crate::extract::Query;
+use crate::geocoding;
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -43,6 +44,52 @@ pub(super) async fn list(
         })
         .await?;
     Ok(axum::Json(places))
+}
+
+/// The longest name searched for, in characters.
+const MAX_NAME: usize = 100;
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub(super) struct PlaceSearchQuery {
+    /// How the name of a city begins, at most 100 characters; case and accents do not matter. After a comma, how its
+    /// region begins, or its country code.
+    name: String,
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "search_places",
+    path = "/api/places/search",
+    tag = "places",
+    security(("session" = []), ("device" = [])),
+    params(PlaceSearchQuery),
+    responses(
+        (status = OK, description = "Up to 20 places of the server's offline dataset whose German or English name begins so: those with exactly that name first, then the most populous", body = [Place]),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+    )
+)]
+pub(super) async fn search(_: Auth, Query(query): Query<PlaceSearchQuery>) -> Result<axum::Json<Vec<Place>>, Error> {
+    if query.name.chars().count() > MAX_NAME {
+        return Err(Error::invalid_request("name has at most 100 characters"));
+    }
+    // The first search sorts the names, which takes longer than a request may block the runtime.
+    let found = tokio::task::spawn_blocking(move || geocoding::embedded().search(&query.name))
+        .await
+        .map_err(Error::internal)?
+        .into_iter()
+        .map(|place| Place {
+            id: place.id,
+            city: place.city.to_owned(),
+            region: place.region.map(ToOwned::to_owned),
+            country_code: place.country.to_owned(),
+            latitude: place.latitude,
+            longitude: place.longitude,
+        })
+        .collect();
+    Ok(axum::Json(found))
 }
 
 #[cfg(test)]
@@ -168,5 +215,31 @@ mod tests {
         let response = app.send(request(Method::GET, "/api/places?scope=all").empty()).await;
         assert_eq!(response.status, StatusCode::UNAUTHORIZED);
         assert_eq!(get(&app, &anna, "/api/places?scope=shared").await, json!([]));
+    }
+
+    #[tokio::test]
+    async fn places_are_searched_by_name_in_the_offline_dataset() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+
+        let found = get(&app, &anna, "/api/places/search?name=m%C3%BCnchen").await;
+
+        assert_eq!(found[0]["id"], 2_867_714);
+        assert_eq!(
+            (&found[0]["city"], &found[0]["region"], &found[0]["countryCode"]),
+            (&json!("Munich"), &json!("Bavaria"), &json!("DE"))
+        );
+        assert_eq!(get(&app, &anna, "/api/places/search?name=").await, json!([]));
+        assert_eq!(get(&app, &anna, "/api/places/search?name=zzzzz").await, json!([]));
+        for uri in [
+            "/api/places/search".to_owned(),
+            "/api/places/search?name=a&limit=5".to_owned(),
+            format!("/api/places/search?name={}", "a".repeat(101)),
+        ] {
+            let response = app.send(request(Method::GET, &uri).session(&anna).empty()).await;
+            assert_eq!((response.status, response.error()), (StatusCode::BAD_REQUEST, "invalid_request".to_owned()));
+        }
+        let response = app.send(request(Method::GET, "/api/places/search?name=a").empty()).await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
     }
 }
