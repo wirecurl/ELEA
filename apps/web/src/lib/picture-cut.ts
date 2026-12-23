@@ -3,7 +3,7 @@ import type { PhotoEdit } from '@/lib/api/schema.gen'
 import { photoMatrix, type Size, turnedSize } from './photo-edit'
 import { clamp, FIT, fitted, type Frame, type View } from './zoom'
 
-interface Point {
+export interface Point {
   x: number
   y: number
 }

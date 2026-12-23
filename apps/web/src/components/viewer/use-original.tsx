@@ -43,14 +43,15 @@ export function useOriginal(assetId: string, asset: Asset | undefined, drawn: Ph
     return () => clearTimeout(timer)
   }, [noting])
 
+  const retry = () => {
+    if (!failed) return
+    setLoads(new Map())
+    if (made.isError) void made.refetch()
+  }
   const setOn = (next: boolean) => {
     // A note is there to be read, however short the press was.
     if (!photo || noting) return
-    // One that failed gets another try.
-    if (next && failed) {
-      setLoads(new Map())
-      if (made.isError) void made.refetch()
-    }
+    if (next) retry()
     setAsked({ assetId, shows, on: next })
   }
   const peek = usePeek(on, setOn)
@@ -62,6 +63,9 @@ export function useOriginal(assetId: string, asset: Asset | undefined, drawn: Ph
     exists: picture !== undefined,
     on: on && !noting,
     shown: shown !== undefined,
+    failed,
+    /** Tries again to load one that failed. */
+    retry,
     peek,
     /** Switches to it and back, as its entry in the menus does. */
     toggle: () => setOn(!on),
@@ -74,6 +78,7 @@ export function useOriginal(assetId: string, asset: Asset | undefined, drawn: Ph
             shown: shown !== undefined,
             aspect: size.width / size.height,
             full: picture.full,
+            picture: { preview: picture.preview, pixels: size, full: picture.full?.url },
             cut: wholeOf(size),
             editedCut: edit ? cutOf(edit, size) : wholeOf(size),
           }

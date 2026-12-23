@@ -6,6 +6,7 @@ import {
   MAX_SCALE,
   actualScale,
   clamp,
+  fitsStacked,
   fitted,
   needsOriginal,
   pan,
@@ -14,6 +15,7 @@ import {
   toggleAt,
   zoomAt,
   zoomBy,
+  zoomOfKey,
   zoomTransform,
 } from './zoom'
 
@@ -21,6 +23,24 @@ import {
 const pane = { width: 800, height: 600, aspect: 4 / 3 }
 
 describe('zoom', () => {
+  it('puts two photos above each other where that shows them larger', () => {
+    const phone = { width: 360, height: 700 }
+    const window = { width: 1400, height: 800 }
+    expect(fitsStacked(phone, [1.5, 1.5])).toBe(true)
+    expect(fitsStacked(phone, [0.75, 0.75])).toBe(true)
+    expect(fitsStacked(window, [1.5, 1])).toBe(false)
+    expect(fitsStacked(window, [4, 4])).toBe(true)
+  })
+
+  it('knows its keys', () => {
+    const view = { scale: 2, x: 0.5, y: 0.5 }
+    expect(zoomOfKey('+')?.(view, pane)).toEqual({ ...view, scale: 4 })
+    expect(zoomOfKey('=')?.(view, pane)).toEqual({ ...view, scale: 4 })
+    expect(zoomOfKey('-')?.(view, pane)).toEqual(FIT)
+    expect(zoomOfKey('0')?.(view, pane)).toEqual(FIT)
+    expect(zoomOfKey('1')).toBeUndefined()
+  })
+
   it('fits a photo by its width or its height', () => {
     expect(fitted(pane)).toEqual({ width: 800, height: 600 })
     expect(fitted({ width: 800, height: 600, aspect: 1 })).toEqual({ width: 600, height: 600 })

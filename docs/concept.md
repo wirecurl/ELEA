@@ -416,6 +416,10 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   made here: of a RAW pair the one that is chosen, of a Live Photo the still. The untouched photo comes as a preview the
   server makes the first time somebody looks at the photo, so HEIC shows in every browser. Guests of a link have no such
   key.
+- **Side by side:** Shift+O or the menu shows the original beside the edited photo on the whole screen, or above it
+  where that shows both larger, as on a phone. They are zoomed and panned together: first each shows whole, and from
+  twice that size on both show the same part at the same size, however the edit crops, turns or straightens it. The edit
+  of a phone does not say what it cut away, so there it is the same spot of both.
 - **The desktop app** turns, crops, straightens and mirrors like the web app, offline too, and has the same key for the
   original; see [Editing](desktop.md#editing). Light, colour and the history follow there.
 - **The Android app** crops, straightens, turns and mirrors with touch, and offline; see

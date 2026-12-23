@@ -2382,6 +2382,8 @@
   "viewer_original_loading": "Original wird geladen",
   "viewer_original_same": "Das ist das Original, nichts ist bearbeitet.",
   "viewer_original_unshowable": "Das Original lässt sich gerade nicht zeigen. Unter Dateien kannst du es laden.",
+  "viewer_side_by_side": "Nebeneinander zeigen",
+  "viewer_side_by_side_title": "Nebeneinander",
   "peek_hint": "{label} ({key}, halten für einen kurzen Blick)",
   "viewer_edit_pending": "Bearbeitung wird berechnet",
   "viewer_edit_failed": "Bearbeitung fehlgeschlagen",

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
-import { EyeIcon, ImageIcon, InfoIcon, KeyboardIcon } from 'lucide-react'
+import { ColumnsIcon, EyeIcon, ImageIcon, InfoIcon, KeyboardIcon } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 
 import { LoadError } from '@/components/load-error'
@@ -27,6 +27,7 @@ import { m } from '@/paraglide/messages'
 import { InfoPanel } from './info-panel'
 import { LiveBadge, Media } from './media'
 import { downloadOf, zoomOriginal } from './resource'
+import { SIDE_BY_SIDE_KEY, SideBySide } from './side-by-side'
 import { StagePictures } from './stage'
 import { StackStrip } from './stack-strip'
 import { type Neighbour, ViewerSurface } from './surface'
@@ -82,6 +83,7 @@ export function ViewerFrame({
 }) {
   const [infoOpen, setInfoOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [compared, setCompared] = useState<string>()
   const asset = useQuery(assetQuery(assetId))
   const urls = useMediaUrls()
   const stacked = useStack(stack, assetId)
@@ -131,6 +133,13 @@ export function ViewerFrame({
     original.toggle()
     live?.stop()
   }
+  const showSideBySide = () => {
+    // Without another picture, the note says so.
+    if (!original.exists) return showOriginal()
+    original.retry()
+    setCompared(assetId)
+    live?.stop()
+  }
   const { actions, entries, groups, keys, dialogs } = useAssetEntries({
     assets: asset.data ? [actionAsset(asset.data)] : [],
     onDone: (change) => leaveAfter.includes(change) && leave(),
@@ -144,6 +153,13 @@ export function ViewerFrame({
               icon: ImageIcon,
               shortcut: PEEK_KEY,
               run: showOriginal,
+            },
+            {
+              key: 'side-by-side',
+              label: m.viewer_side_by_side(),
+              icon: ColumnsIcon,
+              shortcut: SIDE_BY_SIDE_KEY,
+              run: showSideBySide,
             },
           ]
         : []),
@@ -173,6 +189,7 @@ export function ViewerFrame({
   const onKey = (event: KeyboardEvent) => {
     // Held, it shows the original only for that long, so it comes before its entry in the menu.
     if (original.onKey(event)) live?.stop()
+    else if (asset.data?.kind === 'image' && isShortcut(event, SIDE_BY_SIDE_KEY)) showSideBySide()
     else if (isShortcut(event, INFO_KEY)) setInfoOpen((open) => !open)
     else if (asksForShortcuts(event)) setHelpOpen(true)
     else return runShortcut(asset.data ? keys : menu, event)
@@ -234,6 +251,23 @@ export function ViewerFrame({
             onClick={() => setInfoOpen((open) => !open)}
           />
           {dialogs}
+          {asset.data && (
+            <SideBySide
+              open={compared === assetId && original.exists}
+              original={original.comparison}
+              edited={{
+                thumbnail: picture.thumbnail,
+                preview: picture.preview,
+                thumbhash: drawn ? undefined : version,
+                pixels: drawn
+                  ? { width: drawn.image.naturalWidth, height: drawn.image.naturalHeight }
+                  : { width: asset.data.width ?? 0, height: asset.data.height ?? 0 },
+                full: drawn ? undefined : zoomOriginal(asset.data)?.url,
+              }}
+              failed={original.failed}
+              onClose={() => setCompared(undefined)}
+            />
+          )}
           <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} sections={viewerShortcuts()} />
         </div>
       }

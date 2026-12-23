@@ -4,6 +4,7 @@ import type { ShortcutSection } from '@/hooks/use-shortcuts'
 import { HELP_KEY } from '@/lib/shortcuts'
 import { m } from '@/paraglide/messages'
 
+import { SIDE_BY_SIDE_KEY } from './side-by-side'
 import { FACE_KEYS } from './use-face-tools'
 
 export const INFO_KEY = 'I'
@@ -15,6 +16,7 @@ export const viewerShortcuts = (): ShortcutSection[] => [
     items: [
       { keys: ['ArrowLeft', 'ArrowRight'], label: m.shortcuts_step() },
       { keys: [PEEK_KEY], label: m.shortcuts_original() },
+      { keys: [SIDE_BY_SIDE_KEY], label: m.viewer_side_by_side() },
       { keys: ['+', '-', '0'], label: m.zoom_keys() },
       { keys: [INFO_KEY], label: m.viewer_info() },
       { keys: [FACE_KEYS.names], label: m.viewer_names() },

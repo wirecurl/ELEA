@@ -9,7 +9,7 @@ import {
   useState,
 } from 'react'
 
-import { FIT, type Frame, pan, STEP, toggleAt, type View, zoomAt, zoomBy } from '@/lib/zoom'
+import { FIT, type Frame, pan, toggleAt, type View, zoomAt, zoomOfKey } from '@/lib/zoom'
 
 interface Zoom {
   assetId: string
@@ -115,11 +115,9 @@ export function useZoom(
     },
     /** Takes the zoom keys; says whether it took the key. */
     onKey: (event: KeyboardEvent) => {
-      if (!latest.current.frame) return false
-      if (event.key === '+' || event.key === '=') change((current, frame) => zoomBy(current, frame, STEP), true)
-      else if (event.key === '-') change((current, frame) => zoomBy(current, frame, 1 / STEP), true)
-      else if (event.key === '0') change(() => FIT, true)
-      else return false
+      const next = zoomOfKey(event.key)
+      if (!latest.current.frame || !next) return false
+      change(next, true)
       return true
     },
     onPointerDown: (event: PointerEvent) => {

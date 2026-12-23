@@ -39,6 +39,13 @@ export function fitted(frame: Frame): { width: number; height: number } {
     : { width: frame.width, height: frame.width / frame.aspect }
 }
 
+/** Whether two photos of these aspect ratios show larger one above the other in a room than beside each other. */
+export function fitsStacked(room: { width: number; height: number }, aspects: readonly [number, number]): boolean {
+  const area = (width: number, height: number) =>
+    aspects.map((aspect) => fitted({ width, height, aspect })).reduce((sum, size) => sum + size.width * size.height, 0)
+  return area(room.width, room.height / 2) > area(room.width / 2, room.height)
+}
+
 /** Keeps the scale between fitting and {@link MAX_SCALE} and the photo's edges outside the pane once it is larger. */
 export function clamp(view: View, frame: Frame): View {
   const scale = Math.min(MAX_SCALE, Math.max(1, Number.isFinite(view.scale) ? view.scale : 1))
@@ -78,6 +85,13 @@ export function zoomAt(view: View, frame: Frame, factor: number, point: { x: num
 /** Scales by `factor` around the pane's centre, as the zoom keys do. */
 export const zoomBy = (view: View, frame: Frame, factor: number) =>
   zoomAt(view, frame, factor, { x: frame.width / 2, y: frame.height / 2 })
+
+/** What a zoom key does to a view, if the key is one. */
+export function zoomOfKey(key: string): ((view: View, frame: Frame) => View) | undefined {
+  if (key === '+' || key === '=') return (view, frame) => zoomBy(view, frame, STEP)
+  if (key === '-') return (view, frame) => zoomBy(view, frame, 1 / STEP)
+  return key === '0' ? () => FIT : undefined
+}
 
 /** A double click or tap at `point`: in to {@link CLOSE_UP} there, or back out to fitting when zoomed in already. */
 export const toggleAt = (view: View, frame: Frame, point: { x: number; y: number }) =>
