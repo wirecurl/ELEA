@@ -62,7 +62,9 @@ pub(super) async fn remove_files(state: &AppState) -> Result<(), JobError> {
                         }
                         Removal::Original(_) => {}
                         Removal::Derived(asset) => {
-                            remove(&derived.asset_dir(asset), |path| std::fs::remove_dir_all(path))?;
+                            for dir in [derived.asset_dir(asset), derived.faces_dir(asset)] {
+                                remove(&dir, |path| std::fs::remove_dir_all(path))?;
+                            }
                         }
                     }
                     db::removals::done(tx, removal)?;
@@ -86,7 +88,7 @@ pub(super) fn remove_derived_if_gone(tx: &Connection, asset: Uuid) -> Result<boo
 }
 
 /// Removes a file or directory; one that is gone already counts as removed.
-fn remove(path: &Path, remove: impl FnOnce(&Path) -> io::Result<()>) -> Result<(), Error> {
+pub(super) fn remove(path: &Path, remove: impl FnOnce(&Path) -> io::Result<()>) -> Result<(), Error> {
     match remove(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(Error::internal(error)),
         _ => Ok(()),

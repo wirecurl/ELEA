@@ -3565,7 +3565,7 @@
             }
           },
           "400": {
-            "description": "`invalid_request`, `invalid_caption` or `invalid_album_name`; nothing changed",
+            "description": "`invalid_request`, `invalid_caption`, `invalid_album_name` or `invalid_person_name`; nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3595,7 +3595,7 @@
             }
           },
           "404": {
-            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user. Nothing changed",
+            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3605,7 +3605,7 @@
             }
           },
           "409": {
-            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack. Nothing changed",
+            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -4077,6 +4077,62 @@
           },
           "429": {
             "description": "`too_many_streams`: the user has 8 streams open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/faces/{id}/thumbnail": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "face_thumbnail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The face",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The face as a JPEG of 256 x 256 pixels; revalidate with `If-Modified-Since`",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`face_not_found`; `not_ready` while the photo is being rendered, show a placeholder and ask again later; `rendition_unavailable` when it cannot be",
             "content": {
               "application/json": {
                 "schema": {
@@ -6554,6 +6610,274 @@
         ]
       }
     },
+    "/api/people": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "list_people",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineScope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The people of the libraries in the scope, hidden ones too: those with a name first, then by their number of photos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/people/suggestions": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "people_suggestions",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineScope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Faces that may be a person's and people who may be one, for a user to say",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleSuggestions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/people/{id}": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "show_person",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The person",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`person_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/people/{id}/faces": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "person_faces",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The person",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many items to skip; none when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 500; 100 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The person's faces outside the trash, the best looking first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonFaces"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`person_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/places": {
       "get": {
         "tags": [
@@ -8709,6 +9033,24 @@
         },
         "additionalProperties": false
       },
+      "AlikePeople": {
+        "type": "object",
+        "description": "Two people who may be one. `mergePeople` says yes, `keepPeopleApart` no.",
+        "required": [
+          "personId",
+          "otherId"
+        ],
+        "properties": {
+          "otherId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "AppSignInAnswer": {
         "type": "object",
         "description": "Where to send the browser: the app's redirect URI with a `code` and its `state`, or with `error=access_denied`.",
@@ -8818,7 +9160,8 @@
           "primaryResourceId",
           "createdAt",
           "resources",
-          "keys"
+          "keys",
+          "faces"
         ],
         "properties": {
           "archived": {
@@ -8873,6 +9216,13 @@
             ],
             "format": "int64",
             "minimum": 0
+          },
+          "faces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetFace"
+            },
+            "description": "The faces found in it, from left to right."
           },
           "favourite": {
             "type": "boolean"
@@ -8972,6 +9322,61 @@
           "processed",
           "raw"
         ]
+      },
+      "AssetFace": {
+        "type": "object",
+        "description": "A face in a photo. The box is in fractions of the photo's width and height as displayed.",
+        "required": [
+          "id",
+          "left",
+          "top",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "height": {
+            "type": "number",
+            "format": "double"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "left": {
+            "type": "number",
+            "format": "double"
+          },
+          "person": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FacePerson",
+                "description": "Whose face it is, once the server or a user knows."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestion": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FacePerson",
+                "description": "Who it may be, for a user to say. Only people with a name."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "top": {
+            "type": "number",
+            "format": "double"
+          },
+          "width": {
+            "type": "number",
+            "format": "double"
+          }
+        }
       },
       "AssetKey": {
         "type": "object",
@@ -9703,6 +10108,213 @@
               }
             ],
             "description": "Make an asset the key photo of its stack, which the stack is shown as. The key stays while the asset is in the\nstack."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonName",
+                "description": "Name a person, or take the name away. Several people may have the same name."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "renamePerson"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Name a person, or take the name away. Several people may have the same name."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonHiding",
+                "description": "Leave a person out where people are listed, or show them again."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setPersonHidden"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Leave a person out where people are listed, or show them again."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonCover",
+                "description": "Pick the face a person is shown by."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setPersonCover"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Pick the face a person is shown by."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PeopleMerge",
+                "description": "Make several people one, who keeps their name or, without one, takes the first of the others'. The others are\ngone. Can be undone."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "mergePeople"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Make several people one, who keeps their name or, without one, takes the first of the others'. The others are\ngone. Can be undone."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonCreate",
+                "description": "Create a person from faces, under an id the client made (a UUIDv7), as to separate two people the server took\nfor one: whoever the faces were before is not suggested as the same person again. Can be undone."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "createPerson"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Create a person from faces, under an id the client made (a UUIDv7), as to separate two people the server took\nfor one: whoever the faces were before is not suggested as the same person again. Can be undone."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FacesOfPerson",
+                "description": "Say that faces are a person's. The server never changes that. Can be undone."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "assignFaces"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Say that faces are a person's. The server never changes that. Can be undone."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FacesOfPerson",
+                "description": "Say that faces are not a person's. The server does not give them to the person again. Can be undone."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "rejectFaces"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Say that faces are not a person's. The server does not give them to the person again. Can be undone."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PeoplePair",
+                "description": "Say that two people are not the same, so they are not suggested as one again. Can be undone."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "keepPeopleApart"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Say that two people are not the same, so they are not suggested as one again. Can be undone."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PeopleEdit",
+                "description": "Undo what one of the user's commands above that can be changed about faces and people, except where somebody\nchanged it again since. Possible for 30 days, once."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "undoPeopleEdit"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Undo what one of the user's commands above that can be changed about faces and people, except where somebody\nchanged it again since. Possible for 30 days, once."
           }
         ],
         "description": "What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all\nof them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:\na deletion wins over an edit made at the same time."
@@ -10350,6 +10962,46 @@
           }
         }
       },
+      "FaceIds": {
+        "type": "object",
+        "required": [
+          "faceIds"
+        ],
+        "properties": {
+          "faceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1 to 1000."
+          }
+        },
+        "additionalProperties": false
+      },
+      "FacePerson": {
+        "type": "object",
+        "description": "A person a face shows.",
+        "required": [
+          "id",
+          "hidden"
+        ],
+        "properties": {
+          "hidden": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "FaceRecognition": {
         "type": "object",
         "description": "Finding faces and grouping them into people, as admins see it.",
@@ -10428,6 +11080,90 @@
           },
           "enabled": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FaceRef": {
+        "type": "object",
+        "description": "A face and the photo it is in.",
+        "required": [
+          "id",
+          "assetId"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "FaceSelection": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FaceIds"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "by"
+                ],
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "ids"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonPhotos",
+                "description": "The faces of a person in some photos, and in the rest of the stacks these are in."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "by"
+                ],
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "photos"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "The faces of a person in some photos, and in the rest of the stacks these are in."
+          }
+        ],
+        "description": "Which faces a command is about, all of one library."
+      },
+      "FacesOfPerson": {
+        "type": "object",
+        "required": [
+          "personId",
+          "faces"
+        ],
+        "properties": {
+          "faces": {
+            "$ref": "#/components/schemas/FaceSelection"
+          },
+          "personId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "additionalProperties": false
@@ -11905,6 +12641,281 @@
         },
         "additionalProperties": false
       },
+      "PeopleEdit": {
+        "type": "object",
+        "required": [
+          "commandId"
+        ],
+        "properties": {
+          "commandId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The id of the command to undo."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PeopleList": {
+        "type": "object",
+        "description": "The people of the libraries in a scope.",
+        "required": [
+          "people",
+          "suggestionCount"
+        ],
+        "properties": {
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonSummary"
+            },
+            "description": "Those with a name first, then by their number of photos."
+          },
+          "suggestionCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many suggestions wait for an answer.",
+            "minimum": 0
+          }
+        }
+      },
+      "PeopleMerge": {
+        "type": "object",
+        "required": [
+          "personId",
+          "otherIds"
+        ],
+        "properties": {
+          "otherIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1 to 100 other people of the same library."
+          },
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PeoplePair": {
+        "type": "object",
+        "required": [
+          "personId",
+          "otherId"
+        ],
+        "properties": {
+          "otherId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PeopleSuggestions": {
+        "type": "object",
+        "description": "What the server is not sure about; it changes nothing until a user answers.",
+        "required": [
+          "people",
+          "faces",
+          "alike"
+        ],
+        "properties": {
+          "alike": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlikePeople"
+            },
+            "description": "The most alike first."
+          },
+          "faces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SuggestedFaces"
+            },
+            "description": "Those with the most faces first."
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonSummary"
+            },
+            "description": "The people the suggestions are about."
+          }
+        }
+      },
+      "PersonCover": {
+        "type": "object",
+        "required": [
+          "personId",
+          "faceId"
+        ],
+        "properties": {
+          "faceId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One of the person's faces."
+          },
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PersonCreate": {
+        "type": "object",
+        "required": [
+          "personId",
+          "faces"
+        ],
+        "properties": {
+          "faces": {
+            "$ref": "#/components/schemas/FaceSelection"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 100 characters after trimming."
+          },
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PersonFaces": {
+        "type": "object",
+        "description": "Some faces of a person.",
+        "required": [
+          "faces",
+          "hasMore"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FaceRef"
+            }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "More follow after these."
+          }
+        }
+      },
+      "PersonHiding": {
+        "type": "object",
+        "required": [
+          "personId",
+          "hidden"
+        ],
+        "properties": {
+          "hidden": {
+            "type": "boolean"
+          },
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PersonName": {
+        "type": "object",
+        "required": [
+          "personId"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 100 characters after trimming; left out takes the name away."
+          },
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PersonPhotos": {
+        "type": "object",
+        "required": [
+          "personId",
+          "assetIds"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PersonSummary": {
+        "type": "object",
+        "description": "A person of a library, or a group of faces nobody named yet.",
+        "required": [
+          "id",
+          "libraryId",
+          "hidden",
+          "photoCount"
+        ],
+        "properties": {
+          "coverFaceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The face to show for the person; missing while all their photos are in the trash."
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Left out where people are listed, unless a user asks for them."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "libraryId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The people of a library are seen and changed by its members alone."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photoCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The photos of the library outside the archive that show the person; a stack counts once.",
+            "minimum": 0
+          }
+        }
+      },
       "Place": {
         "type": "object",
         "description": "The populated place nearest to where an asset was taken, as the server's offline extract of GeoNames names it.",
@@ -12552,6 +13563,34 @@
           "burst",
           "bracket"
         ]
+      },
+      "SuggestedFaces": {
+        "type": "object",
+        "description": "Faces that may be a person's. `assignFaces` says yes, `rejectFaces` no.",
+        "required": [
+          "personId",
+          "faces",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many there are in all.",
+            "minimum": 0
+          },
+          "faces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FaceRef"
+            },
+            "description": "The best looking, at most 60; the next come once these are answered."
+          },
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       },
       "SyncAlbum": {
         "type": "object",

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use elea_protocol::{AssetFace, FacePerson};
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
@@ -322,6 +323,48 @@ pub fn delete_derived(conn: &Connection, now: i64) -> rusqlite::Result<()> {
     let mut everyone = conn.prepare("SELECT id FROM people")?;
     let everyone: Vec<Uuid> = everyone.query_map([], |row| uuid(row, 0))?.collect::<Result<_, _>>()?;
     people::settle(conn, everyone, now)
+}
+
+/// The asset of a face `user` may see, and the face's place in it.
+pub fn place(conn: &Connection, user: Uuid, face: Uuid) -> rusqlite::Result<Option<(Uuid, Area)>> {
+    conn.query_row(
+        "SELECT f.asset_id, f.\"left\", f.top, f.width, f.height FROM faces f JOIN assets a ON a.id = f.asset_id \
+         JOIN library_members m ON m.library_id = f.library_id AND m.user_id = ?2 \
+         WHERE f.id = ?1 AND a.primary_resource_id IS NOT NULL",
+        (face.to_string(), user.to_string()),
+        |row| Ok((uuid(row, 0)?, area(row, 1)?)),
+    )
+    .optional()
+}
+
+/// The faces in an asset from left to right, with who they are and may be.
+pub(super) fn of_asset(conn: &Connection, asset: Uuid) -> rusqlite::Result<Vec<AssetFace>> {
+    let mut statement = conn.prepare(
+        "SELECT f.id, f.\"left\", f.top, f.width, f.height, p.id, p.name, p.hidden, s.id, s.name, s.hidden \
+         FROM faces f LEFT JOIN people p ON p.id = f.person_id \
+         LEFT JOIN people s ON s.id = f.suggested_person_id AND s.name IS NOT NULL AND s.hidden = 0 \
+         WHERE f.asset_id = ?1 ORDER BY f.\"left\", f.id",
+    )?;
+    statement
+        .query_map([asset.to_string()], |row| {
+            Ok(AssetFace {
+                id: uuid(row, 0)?,
+                left: row.get(1)?,
+                top: row.get(2)?,
+                width: row.get(3)?,
+                height: row.get(4)?,
+                person: person(row, 5)?,
+                suggestion: person(row, 8)?,
+            })
+        })?
+        .collect()
+}
+
+fn person(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<FacePerson>> {
+    let Some(id) = optional_uuid(row, index)? else {
+        return Ok(None);
+    };
+    Ok(Some(FacePerson { id, name: row.get(index + 1)?, hidden: row.get(index + 2)? }))
 }
 
 /// The libraries with faces the grouping has to look at.

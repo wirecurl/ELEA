@@ -73,6 +73,7 @@ pub(crate) mod tests {
 
     use crate::api::commands::tests::shown;
     use crate::api::libraries::tests::leave;
+    use crate::api::people::tests::photos;
     use crate::api::{asset, command, move_to, shared_with};
     use crate::testing::{Session, TestApp, request};
 
@@ -560,6 +561,33 @@ pub(crate) mod tests {
         assert_eq!(shown(&app, &anna, small).await["trashedAt"], json!(null));
         assert_eq!(shown(&app, &anna, best).await["caption"], "Lake", "what the kept asset took over stays");
         assert!(in_album(&app, trip, small).await);
+    }
+
+    #[tokio::test]
+    async fn a_merge_keeps_who_users_said_the_faces_are() {
+        let app = TestApp::new();
+        app.turn_faces_on().await;
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let copy = photos(&app, &anna, dir.path(), &["red", "lime"], 1).await[0];
+        let kept = photos(&app, &anna, dir.path(), &["red", "lime"], 1).await[0];
+        let faces = shown(&app, &anna, copy).await["faces"].clone();
+        let person = Uuid::now_v7();
+        let named = json!({ "type": "createPerson", "personId": person, "name": "Anna",
+            "faces": { "by": "ids", "faceIds": [faces[0]["id"]] } });
+        assert_eq!(command(&app, &anna, &named).await.status, StatusCode::OK);
+        let anna_face = "SELECT count(*) FROM faces WHERE asset_id = ?1 AND person_id = ?2 AND by_hand = 1";
+        assert_eq!(app.query_i64(anna_face, [kept.to_string(), person.to_string()]).await, 0);
+        file(&app, kept, 2_000_000, "image/heic", (4032, 3024)).await;
+        let id = group(&app, "similar", &[copy, kept]).await;
+
+        assert_eq!(merge(&app, &anna, json!({ "groupId": id, "assetIds": [copy, kept] })).await.0, StatusCode::OK);
+
+        assert_eq!(app.query_i64(anna_face, [kept.to_string(), person.to_string()]).await, 1);
+        let faces = shown(&app, &anna, kept).await["faces"].clone();
+        assert_eq!((&faces[0]["person"]["name"], &faces[1]["person"]), (&json!("Anna"), &json!(null)));
+        let cover = app.query_text("SELECT cover_face_id FROM people").await;
+        assert_eq!(json!(cover), faces[0]["id"], "the copy is in the trash");
     }
 
     #[tokio::test]

@@ -82,6 +82,8 @@ pub enum Job {
     FindFaces,
     /// Find out who the new faces are.
     GroupFaces,
+    /// Remove the cut-outs of every face, after the faces were deleted.
+    RemoveFaceImages,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,6 +147,7 @@ impl Job {
             Self::DownloadFaceModels => "download_face_models",
             Self::FindFaces => "find_faces",
             Self::GroupFaces => "group_faces",
+            Self::RemoveFaceImages => "remove_face_images",
         }
     }
 
@@ -166,7 +169,8 @@ impl Job {
             | Self::Embed
             | Self::DownloadFaceModels
             | Self::FindFaces
-            | Self::GroupFaces => serde_json::to_string(&Empty {}),
+            | Self::GroupFaces
+            | Self::RemoveFaceImages => serde_json::to_string(&Empty {}),
         }
     }
 
@@ -190,6 +194,7 @@ impl Job {
             "download_face_models" => unit(Self::DownloadFaceModels),
             "find_faces" => unit(Self::FindFaces),
             "group_faces" => unit(Self::GroupFaces),
+            "remove_face_images" => unit(Self::RemoveFaceImages),
             _ => Err(format!("unknown job kind {kind}").into()),
         }
     }
@@ -288,6 +293,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::DownloadFaceModels => faces::download(&state).await,
         Job::FindFaces => faces::find(&state).await,
         Job::GroupFaces => faces::group(&state).await,
+        Job::RemoveFaceImages => faces::remove_images(&state).await,
     }
 }
 
@@ -519,7 +525,8 @@ mod tests {
             | Job::Embed
             | Job::DownloadFaceModels
             | Job::FindFaces
-            | Job::GroupFaces => {
+            | Job::GroupFaces
+            | Job::RemoveFaceImages => {
                 panic!("only derive jobs are queued here")
             }
         }
@@ -540,6 +547,7 @@ mod tests {
             Job::DownloadFaceModels,
             Job::FindFaces,
             Job::GroupFaces,
+            Job::RemoveFaceImages,
         ] {
             assert_eq!(Job::parse(job.kind(), &job.payload().expect("JSON")).expect("parsed"), job);
         }

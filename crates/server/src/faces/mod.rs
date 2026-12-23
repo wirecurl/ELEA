@@ -3,8 +3,10 @@
 //! The models are licensed for non-commercial research only. They are downloaded from its publisher, and only after an
 //! admin accepted that licence.
 
+mod cut;
 pub mod group;
 
+use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -13,6 +15,8 @@ use url::Url;
 
 use crate::ml::{Failure, ModelFiles, Package, Spec, Worker};
 use crate::vectors::quantise;
+
+pub use cut::CutError;
 
 /// `buffalo_l`: SCRFD-10G finds the faces, `ArcFace` with a ResNet-50 trained on `WebFace600K` tells them apart.
 pub const BUFFALO_L: FaceSet = FaceSet {
@@ -44,6 +48,8 @@ pub const BUFFALO_L_SOURCE: &str = "https://github.com/deepinsight/insightface/r
 
 /// How long looking for the faces of a photo may take, loading the models included.
 const TIMEOUT: Duration = Duration::from_secs(180);
+/// How many faces are cut out of their photos at the same time.
+const CUT_AT_ONCE: usize = 2;
 /// Two boxes that overlap at least this much, as the shared part of all they cover, are the same face.
 const SAME_PLACE: f64 = 0.5;
 
@@ -107,13 +113,21 @@ pub struct Faces {
     worker: Worker,
     /// Held while faces are grouped: two runs at once would found the same person twice.
     grouping: tokio::sync::Mutex<()>,
+    /// Cutting out faces decodes a whole preview each, so only a few run at once.
+    cutting: tokio::sync::Semaphore,
 }
 
 impl Faces {
     /// The models `set` with their files in `dir`, downloaded from `source`, run by `worker`.
     #[must_use]
     pub fn new(set: &'static FaceSet, source: Url, dir: PathBuf, worker: Worker) -> Self {
-        Self { set, models: ModelFiles::new(&set.package, dir, source), worker, grouping: tokio::sync::Mutex::new(()) }
+        Self {
+            set,
+            models: ModelFiles::new(&set.package, dir, source),
+            worker,
+            grouping: tokio::sync::Mutex::new(()),
+            cutting: tokio::sync::Semaphore::new(CUT_AT_ONCE),
+        }
     }
 
     pub fn set(&self) -> &'static FaceSet {
@@ -126,6 +140,12 @@ impl Faces {
 
     pub async fn grouping(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.grouping.lock().await
+    }
+
+    /// Writes the face at `area` of the JPEG at `preview` to `target`, as a square JPEG with some room around it.
+    pub async fn cut_out(&self, preview: PathBuf, area: Area, target: PathBuf) -> Result<(), CutError> {
+        let _permit = self.cutting.acquire().await.map_err(io::Error::other)?;
+        tokio::task::spawn_blocking(move || cut::cut_out(&preview, area, &target)).await.map_err(io::Error::other)?
     }
 
     /// Why `elea-ml` last failed, until it works again.

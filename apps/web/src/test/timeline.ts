@@ -85,6 +85,7 @@ export function detail(timeline: TimelineAsset, extra: Partial<Asset> = {}): Ass
       },
     ],
     keys: [],
+    faces: [],
     ...extra,
   }
 }

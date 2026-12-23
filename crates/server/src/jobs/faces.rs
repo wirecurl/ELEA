@@ -1,5 +1,7 @@
 //! The jobs of face recognition: downloading the models, finding the faces of photos and grouping them into people.
 
+use std::path::PathBuf;
+
 use uuid::Uuid;
 
 use super::{Derive, Job, JobError, Priority, enqueue, enqueue_at};
@@ -94,6 +96,7 @@ pub(super) async fn find(state: &AppState) -> Result<(), JobError> {
         looked.push((asset, thumbhash, outcome));
     }
     let more = failure.is_none() && full;
+    let seen: Vec<Uuid> = looked.iter().map(|(asset, ..)| *asset).collect();
     let now = db::now();
     state
         .change(move |tx| {
@@ -123,6 +126,10 @@ pub(super) async fn find(state: &AppState) -> Result<(), JobError> {
         })
         .await?;
     state.jobs_queued();
+    // They may show the faces of the picture before; clients get new ones as they ask.
+    for asset in seen {
+        remove_dir(state.derived().faces_dir(asset)).await?;
+    }
     let Some(failure) = failure else {
         return Ok(());
     };
@@ -166,6 +173,15 @@ pub(super) async fn group(state: &AppState) -> Result<(), JobError> {
     if more > 0 {
         queue(state, &Job::GroupFaces, Priority::Backlog).await?;
     }
+    Ok(())
+}
+
+pub(super) async fn remove_images(state: &AppState) -> Result<(), JobError> {
+    remove_dir(state.derived().all_faces_dir()).await
+}
+
+async fn remove_dir(dir: PathBuf) -> Result<(), JobError> {
+    tokio::task::spawn_blocking(move || super::trash::remove(&dir, |path| std::fs::remove_dir_all(path))).await??;
     Ok(())
 }
 

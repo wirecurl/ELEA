@@ -1,4 +1,4 @@
-//! Forgetting what is kept only for a while: applied commands after 30 days, tombstones of sync after 90, notices once
+//! Forgetting what is kept only for a while: applied commands and how to undo them after 30 days, tombstones of sync after 90, notices once
 //! the trash period passed after they were seen.
 
 use super::JobError;
@@ -17,6 +17,7 @@ pub(super) async fn run(state: &AppState) -> Result<(), JobError> {
     state
         .change(move |tx| {
             db::commands::prune(tx, now - COMMAND_DAYS * DAY)?;
+            db::people::prune(tx, now - COMMAND_DAYS * DAY)?;
             db::sync::prune(tx, now - TOMBSTONE_DAYS * DAY)?;
             db::notices::prune(tx, now)?;
             Ok::<_, Error>(())
@@ -51,6 +52,30 @@ mod tests {
         run(app.state()).await.expect("prune");
 
         assert_eq!(app.query_text("SELECT group_concat(id) FROM commands").await, "recent");
+    }
+
+    #[tokio::test]
+    async fn forgets_how_to_undo_what_was_said_about_people_with_the_commands() {
+        let app = TestApp::new();
+        let now = db::now();
+        for (id, created_at) in [("old", now - COMMAND_DAYS * DAY - 1), ("recent", now - COMMAND_DAYS * DAY + 60)] {
+            app.sql(
+                "INSERT INTO people_edits (id, user_id, library_id, created_at) VALUES (?1, 'u', 'l', ?2)",
+                (id, created_at),
+            )
+            .await;
+            app.sql("INSERT INTO people_edit_faces (edit_id, face_id, by_hand) VALUES (?1, 'f', 0)", [id]).await;
+            app.sql("INSERT INTO people_edit_people (edit_id, person_id, hidden) VALUES (?1, 'p', 0)", [id]).await;
+            app.sql("INSERT INTO people_edit_rejections VALUES (?1, 'f', 'p', 1)", [id]).await;
+            app.sql("INSERT INTO people_edit_apart VALUES (?1, 'p', 'q', 1)", [id]).await;
+        }
+
+        run(app.state()).await.expect("prune");
+
+        let left = "SELECT group_concat(id) FROM (SELECT id FROM people_edits UNION ALL \
+            SELECT edit_id FROM people_edit_faces UNION ALL SELECT edit_id FROM people_edit_people UNION ALL \
+            SELECT edit_id FROM people_edit_rejections UNION ALL SELECT edit_id FROM people_edit_apart)";
+        assert_eq!(app.query_text(left).await, ["recent"; 5].join(","));
     }
 
     #[tokio::test]

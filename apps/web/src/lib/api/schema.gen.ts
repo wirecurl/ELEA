@@ -740,6 +740,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/faces/{id}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["face_thumbnail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -1188,6 +1204,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_people"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["people_suggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_person"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{id}/faces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["person_faces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/places": {
         parameters: {
             query?: never;
@@ -1593,6 +1673,13 @@ export interface components {
             /** Format: uuid */
             albumId: string;
         };
+        /** @description Two people who may be one. `mergePeople` says yes, `keepPeopleApart` no. */
+        AlikePeople: {
+            /** Format: uuid */
+            otherId: string;
+            /** Format: uuid */
+            personId: string;
+        };
         /** @description Where to send the browser: the app's redirect URI with a `code` and its `state`, or with `error=access_denied`. */
         AppSignInAnswer: {
             url: string;
@@ -1646,6 +1733,8 @@ export interface components {
             display: components["schemas"]["AssetDisplay"];
             /** Format: int64 */
             durationMs?: number | null;
+            /** @description The faces found in it, from left to right. */
+            faces: components["schemas"]["AssetFace"][];
             favourite: boolean;
             /** Format: int32 */
             height?: number | null;
@@ -1679,6 +1768,21 @@ export interface components {
          * @enum {string}
          */
         AssetDisplay: "processed" | "raw";
+        /** @description A face in a photo. The box is in fractions of the photo's width and height as displayed. */
+        AssetFace: {
+            /** Format: double */
+            height: number;
+            /** Format: uuid */
+            id: string;
+            /** Format: double */
+            left: number;
+            person?: components["schemas"]["FacePerson"] | null;
+            suggestion?: components["schemas"]["FacePerson"] | null;
+            /** Format: double */
+            top: number;
+            /** Format: double */
+            width: number;
+        };
         /** @description An id under which one of the user's own clients knows the asset. */
         AssetKey: {
             /**
@@ -1862,6 +1966,33 @@ export interface components {
         }) | (components["schemas"]["StackKeyChange"] & {
             /** @enum {string} */
             type: "setStackKey";
+        }) | (components["schemas"]["PersonName"] & {
+            /** @enum {string} */
+            type: "renamePerson";
+        }) | (components["schemas"]["PersonHiding"] & {
+            /** @enum {string} */
+            type: "setPersonHidden";
+        }) | (components["schemas"]["PersonCover"] & {
+            /** @enum {string} */
+            type: "setPersonCover";
+        }) | (components["schemas"]["PeopleMerge"] & {
+            /** @enum {string} */
+            type: "mergePeople";
+        }) | (components["schemas"]["PersonCreate"] & {
+            /** @enum {string} */
+            type: "createPerson";
+        }) | (components["schemas"]["FacesOfPerson"] & {
+            /** @enum {string} */
+            type: "assignFaces";
+        }) | (components["schemas"]["FacesOfPerson"] & {
+            /** @enum {string} */
+            type: "rejectFaces";
+        }) | (components["schemas"]["PeoplePair"] & {
+            /** @enum {string} */
+            type: "keepPeopleApart";
+        }) | (components["schemas"]["PeopleEdit"] & {
+            /** @enum {string} */
+            type: "undoPeopleEdit";
         });
         /**
          * @description A change a client asks for, under an id the client made (a UUIDv7) so that a retry is safe. Sent again with the
@@ -2105,6 +2236,17 @@ export interface components {
             /** Format: int32 */
             iso?: number | null;
         };
+        FaceIds: {
+            /** @description 1 to 1000. */
+            faceIds: string[];
+        };
+        /** @description A person a face shows. */
+        FacePerson: {
+            hidden: boolean;
+            /** Format: uuid */
+            id: string;
+            name?: string | null;
+        };
         /** @description Finding faces and grouping them into people, as admins see it. */
         FaceRecognition: {
             enabled: boolean;
@@ -2147,6 +2289,26 @@ export interface components {
              */
             acceptLicence?: boolean;
             enabled: boolean;
+        };
+        /** @description A face and the photo it is in. */
+        FaceRef: {
+            /** Format: uuid */
+            assetId: string;
+            /** Format: uuid */
+            id: string;
+        };
+        /** @description Which faces a command is about, all of one library. */
+        FaceSelection: (components["schemas"]["FaceIds"] & {
+            /** @enum {string} */
+            by: "ids";
+        }) | (components["schemas"]["PersonPhotos"] & {
+            /** @enum {string} */
+            by: "photos";
+        });
+        FacesOfPerson: {
+            faces: components["schemas"]["FaceSelection"];
+            /** Format: uuid */
+            personId: string;
         };
         FavouriteChange: {
             assetIds: string[];
@@ -2722,6 +2884,105 @@ export interface components {
         PasswordConfirmation: {
             password: string;
         };
+        PeopleEdit: {
+            /**
+             * Format: uuid
+             * @description The id of the command to undo.
+             */
+            commandId: string;
+        };
+        /** @description The people of the libraries in a scope. */
+        PeopleList: {
+            /** @description Those with a name first, then by their number of photos. */
+            people: components["schemas"]["PersonSummary"][];
+            /**
+             * Format: int32
+             * @description How many suggestions wait for an answer.
+             */
+            suggestionCount: number;
+        };
+        PeopleMerge: {
+            /** @description 1 to 100 other people of the same library. */
+            otherIds: string[];
+            /** Format: uuid */
+            personId: string;
+        };
+        PeoplePair: {
+            /** Format: uuid */
+            otherId: string;
+            /** Format: uuid */
+            personId: string;
+        };
+        /** @description What the server is not sure about; it changes nothing until a user answers. */
+        PeopleSuggestions: {
+            /** @description The most alike first. */
+            alike: components["schemas"]["AlikePeople"][];
+            /** @description Those with the most faces first. */
+            faces: components["schemas"]["SuggestedFaces"][];
+            /** @description The people the suggestions are about. */
+            people: components["schemas"]["PersonSummary"][];
+        };
+        PersonCover: {
+            /**
+             * Format: uuid
+             * @description One of the person's faces.
+             */
+            faceId: string;
+            /** Format: uuid */
+            personId: string;
+        };
+        PersonCreate: {
+            faces: components["schemas"]["FaceSelection"];
+            /** @description 1 to 100 characters after trimming. */
+            name?: string | null;
+            /** Format: uuid */
+            personId: string;
+        };
+        /** @description Some faces of a person. */
+        PersonFaces: {
+            faces: components["schemas"]["FaceRef"][];
+            /** @description More follow after these. */
+            hasMore: boolean;
+        };
+        PersonHiding: {
+            hidden: boolean;
+            /** Format: uuid */
+            personId: string;
+        };
+        PersonName: {
+            /** @description 1 to 100 characters after trimming; left out takes the name away. */
+            name?: string | null;
+            /** Format: uuid */
+            personId: string;
+        };
+        PersonPhotos: {
+            assetIds: string[];
+            /** Format: uuid */
+            personId: string;
+        };
+        /** @description A person of a library, or a group of faces nobody named yet. */
+        PersonSummary: {
+            /**
+             * Format: uuid
+             * @description The face to show for the person; missing while all their photos are in the trash.
+             */
+            coverFaceId?: string | null;
+            /** @description Left out where people are listed, unless a user asks for them. */
+            hidden: boolean;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The people of a library are seen and changed by its members alone.
+             */
+            libraryId: string;
+            name?: string | null;
+            /**
+             * Format: int32
+             * @description The photos of the library outside the archive that show the person; a stack counts once.
+             */
+            photoCount: number;
+        };
         /** @description The populated place nearest to where an asset was taken, as the server's offline extract of GeoNames names it. */
         Place: {
             /** @description The city, town or village. */
@@ -2979,6 +3240,18 @@ export interface components {
         };
         /** @enum {string} */
         StackKind: "burst" | "bracket";
+        /** @description Faces that may be a person's. `assignFaces` says yes, `rejectFaces` no. */
+        SuggestedFaces: {
+            /**
+             * Format: int32
+             * @description How many there are in all.
+             */
+            count: number;
+            /** @description The best looking, at most 60; the next come once these are answered. */
+            faces: components["schemas"]["FaceRef"][];
+            /** Format: uuid */
+            personId: string;
+        };
         /** @description One of the user's albums as sync carries it; its assets come as album entries. */
         SyncAlbum: {
             /** Format: date-time */
@@ -3257,6 +3530,7 @@ export type AlbumLinkCreated = components['schemas']['AlbumLinkCreated'];
 export type AlbumLinkUpdate = components['schemas']['AlbumLinkUpdate'];
 export type AlbumName = components['schemas']['AlbumName'];
 export type AlbumSelection = components['schemas']['AlbumSelection'];
+export type AlikePeople = components['schemas']['AlikePeople'];
 export type AppSignInAnswer = components['schemas']['AppSignInAnswer'];
 export type AppSignInRequest = components['schemas']['AppSignInRequest'];
 export type AppSignInStart = components['schemas']['AppSignInStart'];
@@ -3264,6 +3538,7 @@ export type AppSignInStarted = components['schemas']['AppSignInStarted'];
 export type ArchiveChange = components['schemas']['ArchiveChange'];
 export type Asset = components['schemas']['Asset'];
 export type AssetDisplay = components['schemas']['AssetDisplay'];
+export type AssetFace = components['schemas']['AssetFace'];
 export type AssetKey = components['schemas']['AssetKey'];
 export type AssetKeyKind = components['schemas']['AssetKeyKind'];
 export type AssetKind = components['schemas']['AssetKind'];
@@ -3298,8 +3573,13 @@ export type DuplicateMerge = components['schemas']['DuplicateMerge'];
 export type DuplicatePage = components['schemas']['DuplicatePage'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type Exposure = components['schemas']['Exposure'];
+export type FaceIds = components['schemas']['FaceIds'];
+export type FacePerson = components['schemas']['FacePerson'];
 export type FaceRecognition = components['schemas']['FaceRecognition'];
 export type FaceRecognitionUpdate = components['schemas']['FaceRecognitionUpdate'];
+export type FaceRef = components['schemas']['FaceRef'];
+export type FaceSelection = components['schemas']['FaceSelection'];
+export type FacesOfPerson = components['schemas']['FacesOfPerson'];
 export type FavouriteChange = components['schemas']['FavouriteChange'];
 export type Gone = components['schemas']['Gone'];
 export type Health = components['schemas']['Health'];
@@ -3365,6 +3645,18 @@ export type PasskeyUpdate = components['schemas']['PasskeyUpdate'];
 export type PasskeyUser = components['schemas']['PasskeyUser'];
 export type PasswordChange = components['schemas']['PasswordChange'];
 export type PasswordConfirmation = components['schemas']['PasswordConfirmation'];
+export type PeopleEdit = components['schemas']['PeopleEdit'];
+export type PeopleList = components['schemas']['PeopleList'];
+export type PeopleMerge = components['schemas']['PeopleMerge'];
+export type PeoplePair = components['schemas']['PeoplePair'];
+export type PeopleSuggestions = components['schemas']['PeopleSuggestions'];
+export type PersonCover = components['schemas']['PersonCover'];
+export type PersonCreate = components['schemas']['PersonCreate'];
+export type PersonFaces = components['schemas']['PersonFaces'];
+export type PersonHiding = components['schemas']['PersonHiding'];
+export type PersonName = components['schemas']['PersonName'];
+export type PersonPhotos = components['schemas']['PersonPhotos'];
+export type PersonSummary = components['schemas']['PersonSummary'];
 export type Place = components['schemas']['Place'];
 export type PlaceSummary = components['schemas']['PlaceSummary'];
 export type PublicAlbum = components['schemas']['PublicAlbum'];
@@ -3390,6 +3682,7 @@ export type Stack = components['schemas']['Stack'];
 export type StackAssets = components['schemas']['StackAssets'];
 export type StackKeyChange = components['schemas']['StackKeyChange'];
 export type StackKind = components['schemas']['StackKind'];
+export type SuggestedFaces = components['schemas']['SuggestedFaces'];
 export type SyncAlbum = components['schemas']['SyncAlbum'];
 export type SyncPage = components['schemas']['SyncPage'];
 export type TimelineAsset = components['schemas']['TimelineAsset'];
@@ -6168,7 +6461,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommandResult"];
                 };
             };
-            /** @description `invalid_request`, `invalid_caption` or `invalid_album_name`; nothing changed */
+            /** @description `invalid_request`, `invalid_caption`, `invalid_album_name` or `invalid_person_name`; nothing changed */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6195,7 +6488,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user. Nothing changed */
+            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo. Nothing changed */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6204,7 +6497,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack. Nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6558,6 +6851,47 @@ export interface operations {
             };
             /** @description `too_many_streams`: the user has 8 streams open */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    face_thumbnail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The face */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The face as a JPEG of 256 x 256 pixels; revalidate with `If-Modified-Since` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `face_not_found`; `not_ready` while the photo is being rendered, show a placeholder and ask again later; `rendition_unavailable` when it cannot be */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8421,6 +8755,182 @@ export interface operations {
             };
             /** @description `unauthenticated` */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_people: {
+        parameters: {
+            query: {
+                scope: components["schemas"]["TimelineScope"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The people of the libraries in the scope, hidden ones too: those with a name first, then by their number of photos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleList"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    people_suggestions: {
+        parameters: {
+            query: {
+                scope: components["schemas"]["TimelineScope"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Faces that may be a person's and people who may be one, for a user to say */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleSuggestions"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The person */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonSummary"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `person_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    person_faces: {
+        parameters: {
+            query?: {
+                /** @description How many items to skip; none when left out. */
+                offset?: number;
+                /** @description 1 to 500; 100 when left out. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The person */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The person's faces outside the trash, the best looking first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonFaces"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `person_not_found` */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

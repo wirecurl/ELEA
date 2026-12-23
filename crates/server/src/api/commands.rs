@@ -6,7 +6,9 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use elea_protocol::{
     AlbumAssets, AlbumName, AlbumSelection, ArchiveChange, AssetDisplay, AssetSelection, CaptionChange, Command,
-    CommandRequest, CommandResult, DisplayChange, DuplicateMerge, ErrorBody, FavouriteChange, StackKeyChange,
+    CommandRequest, CommandResult, DisplayChange, DuplicateMerge, ErrorBody, FaceIds, FaceSelection, FacesOfPerson,
+    FavouriteChange, PeopleEdit, PeopleMerge, PeoplePair, PersonCover, PersonCreate, PersonHiding, PersonName,
+    PersonPhotos, StackKeyChange,
 };
 use rusqlite::Transaction;
 use time::OffsetDateTime;
@@ -20,8 +22,10 @@ use crate::state::AppState;
 use crate::storage::Sha256;
 use crate::{db, validate};
 
-/// The most assets one command names.
+/// The most assets one command names, and the most faces.
 const MAX_ASSETS: usize = 1000;
+/// The most people one command merges into another.
+const MAX_MERGED: usize = 100;
 /// The longest caption, in characters.
 const MAX_CAPTION: usize = 2000;
 
@@ -34,11 +38,11 @@ const MAX_CAPTION: usize = 2000;
     request_body = CommandRequest,
     responses(
         (status = OK, description = "The command is applied, by this request or an earlier one with the same id", body = CommandResult),
-        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption` or `invalid_album_name`; nothing changed", body = ErrorBody),
+        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_album_name` or `invalid_person_name`; nothing changed", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
-        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user. Nothing changed", body = ErrorBody),
-        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack. Nothing changed", body = ErrorBody),
+        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo. Nothing changed", body = ErrorBody),
+        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed", body = ErrorBody),
     )
 )]
 pub(super) async fn apply(
@@ -65,7 +69,7 @@ pub(super) async fn apply(
                 let result = serde_json::from_str(&applied.result).map_err(Error::internal)?;
                 return Ok((result, false));
             }
-            let queued = execute(tx, user, &command, applied_at.unix_timestamp())?;
+            let queued = execute(tx, user, id, &command, applied_at.unix_timestamp())?;
             let result = CommandResult { id, applied_at };
             let stored = serde_json::to_string(&result).map_err(Error::internal)?;
             db::commands::record(tx, id, user, kind, &digest, &stored, applied_at.unix_timestamp())?;
@@ -94,6 +98,15 @@ fn kind(command: &Command) -> &'static str {
         Command::RemoveFromAlbum(_) => "removeFromAlbum",
         Command::MergeDuplicates(_) => "mergeDuplicates",
         Command::SetStackKey(_) => "setStackKey",
+        Command::RenamePerson(_) => "renamePerson",
+        Command::SetPersonHidden(_) => "setPersonHidden",
+        Command::SetPersonCover(_) => "setPersonCover",
+        Command::MergePeople(_) => "mergePeople",
+        Command::CreatePerson(_) => "createPerson",
+        Command::AssignFaces(_) => "assignFaces",
+        Command::RejectFaces(_) => "rejectFaces",
+        Command::KeepPeopleApart(_) => "keepPeopleApart",
+        Command::UndoPeopleEdit(_) => "undoPeopleEdit",
     }
 }
 
@@ -140,14 +153,69 @@ fn normalize(command: Command) -> Result<Command, Error> {
         Command::MergeDuplicates(merge) => {
             Command::MergeDuplicates(DuplicateMerge { asset_ids: asset_ids_of(merge.asset_ids)?, ..merge })
         }
-        Command::SetStackKey(change) => Command::SetStackKey(change),
+        Command::RenamePerson(PersonName { person_id, name }) => {
+            Command::RenamePerson(PersonName { person_id, name: person_name_of(name.as_deref())? })
+        }
+        Command::MergePeople(PeopleMerge { person_id, other_ids }) => {
+            let other_ids = each_once(other_ids);
+            if other_ids.is_empty() || other_ids.len() > MAX_MERGED || other_ids.contains(&person_id) {
+                return Err(Error::invalid_request("otherIds holds 1 to 100 other people"));
+            }
+            Command::MergePeople(PeopleMerge { person_id, other_ids })
+        }
+        Command::CreatePerson(PersonCreate { person_id, faces, name }) => {
+            if person_id.get_version_num() != 7 {
+                return Err(Error::invalid_request("a person id is a UUIDv7"));
+            }
+            let name = person_name_of(name.as_deref())?;
+            Command::CreatePerson(PersonCreate { person_id, faces: faces_of(faces)?, name })
+        }
+        Command::AssignFaces(FacesOfPerson { person_id, faces }) => {
+            Command::AssignFaces(FacesOfPerson { person_id, faces: faces_of(faces)? })
+        }
+        Command::RejectFaces(FacesOfPerson { person_id, faces }) => {
+            Command::RejectFaces(FacesOfPerson { person_id, faces: faces_of(faces)? })
+        }
+        Command::KeepPeopleApart(PeoplePair { person_id, other_id }) if person_id == other_id => {
+            return Err(Error::invalid_request("personId and otherId are the same person"));
+        }
+        unchecked @ (Command::SetStackKey(_)
+        | Command::SetPersonHidden(_)
+        | Command::SetPersonCover(_)
+        | Command::KeepPeopleApart(_)
+        | Command::UndoPeopleEdit(_)) => unchecked,
     })
 }
 
-/// 1 to [`MAX_ASSETS`] ids, each once, in the order first given.
-fn asset_ids_of(mut ids: Vec<Uuid>) -> Result<Vec<Uuid>, Error> {
+fn person_name_of(name: Option<&str>) -> Result<Option<String>, Error> {
+    name.map(|name| validate::display_name(name, "invalid_person_name")).transpose()
+}
+
+fn faces_of(faces: FaceSelection) -> Result<FaceSelection, Error> {
+    Ok(match faces {
+        FaceSelection::Ids(FaceIds { face_ids }) => {
+            let face_ids = each_once(face_ids);
+            if face_ids.is_empty() || face_ids.len() > MAX_ASSETS {
+                return Err(Error::invalid_request("faceIds holds 1 to 1000 faces"));
+            }
+            FaceSelection::Ids(FaceIds { face_ids })
+        }
+        FaceSelection::Photos(PersonPhotos { person_id, asset_ids }) => {
+            FaceSelection::Photos(PersonPhotos { person_id, asset_ids: asset_ids_of(asset_ids)? })
+        }
+    })
+}
+
+/// The ids, each once, in the order first given.
+fn each_once(mut ids: Vec<Uuid>) -> Vec<Uuid> {
     let mut seen = HashSet::new();
     ids.retain(|id| seen.insert(*id));
+    ids
+}
+
+/// 1 to [`MAX_ASSETS`] ids, each once, in the order first given.
+fn asset_ids_of(ids: Vec<Uuid>) -> Result<Vec<Uuid>, Error> {
+    let ids = each_once(ids);
     if ids.is_empty() || ids.len() > MAX_ASSETS {
         return Err(Error::invalid_request("assetIds holds 1 to 1000 assets"));
     }
@@ -169,8 +237,8 @@ fn caption_of(caption: Option<&str>) -> Result<Option<String>, Error> {
     Ok(Some(caption.to_owned()))
 }
 
-/// Applies a normalized command for `user`; returns whether it queued jobs.
-fn execute(tx: &Transaction<'_>, user: Uuid, command: &Command, now: i64) -> Result<bool, Error> {
+/// Applies a normalized command for `user`, sent under `id`; returns whether it queued jobs.
+fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i64) -> Result<bool, Error> {
     match command {
         Command::SetFavourite(FavouriteChange { asset_ids, favourite }) => {
             db::assets::check_editable(tx, user, asset_ids)?;
@@ -250,8 +318,57 @@ fn execute(tx: &Transaction<'_>, user: Uuid, command: &Command, now: i64) -> Res
                 return Err(Error::conflict("asset_not_stacked", "the asset is in no stack"));
             }
         }
+        Command::RenamePerson(_)
+        | Command::SetPersonHidden(_)
+        | Command::SetPersonCover(_)
+        | Command::MergePeople(_)
+        | Command::CreatePerson(_)
+        | Command::AssignFaces(_)
+        | Command::RejectFaces(_)
+        | Command::KeepPeopleApart(_)
+        | Command::UndoPeopleEdit(_) => {
+            execute_people(tx, user, id, command, now)?;
+            // Who a face is tells who others may be.
+            jobs::enqueue(tx, &Job::GroupFaces, Priority::Upload)?;
+            return Ok(true);
+        }
     }
     Ok(false)
+}
+
+fn execute_people(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i64) -> Result<(), Error> {
+    match command {
+        Command::RenamePerson(PersonName { person_id, name }) => {
+            db::people::library_of(tx, user, *person_id)?;
+            db::people::rename(tx, *person_id, name.as_deref(), now)?;
+        }
+        Command::SetPersonHidden(PersonHiding { person_id, hidden }) => {
+            db::people::library_of(tx, user, *person_id)?;
+            db::people::set_hidden(tx, *person_id, *hidden)?;
+        }
+        Command::SetPersonCover(PersonCover { person_id, face_id }) => {
+            db::people::library_of(tx, user, *person_id)?;
+            db::people::set_cover(tx, *person_id, *face_id, now)?;
+        }
+        Command::MergePeople(PeopleMerge { person_id, other_ids }) => {
+            db::people::merge(tx, user, id, *person_id, other_ids, now)?;
+        }
+        Command::CreatePerson(PersonCreate { person_id, faces, name }) => {
+            db::people::create(tx, user, id, *person_id, faces, name.as_deref(), now)?;
+        }
+        Command::AssignFaces(FacesOfPerson { person_id, faces }) => {
+            db::people::assign(tx, user, id, faces, *person_id, now)?;
+        }
+        Command::RejectFaces(FacesOfPerson { person_id, faces }) => {
+            db::people::reject(tx, user, id, faces, *person_id, now)?;
+        }
+        Command::KeepPeopleApart(PeoplePair { person_id, other_id }) => {
+            db::people::keep_apart(tx, user, id, *person_id, *other_id, now)?;
+        }
+        Command::UndoPeopleEdit(PeopleEdit { command_id }) => db::people::undo(tx, user, *command_id, now)?,
+        _ => return Err(Error::internal("not a command about people")),
+    }
+    Ok(())
 }
 
 #[cfg(test)]

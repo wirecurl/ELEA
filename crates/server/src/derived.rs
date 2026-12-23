@@ -63,6 +63,24 @@ impl Derived {
         })
     }
 
+    /// The cut-outs of the faces of every asset, made as clients ask for them.
+    #[must_use]
+    pub fn all_faces_dir(&self) -> PathBuf {
+        self.root.join("faces")
+    }
+
+    /// The directory that holds the cut-outs of the asset's faces.
+    #[must_use]
+    pub fn faces_dir(&self, asset: Uuid) -> PathBuf {
+        let id = asset.simple().to_string();
+        self.all_faces_dir().join(&id[id.len() - 2..]).join(asset.to_string())
+    }
+
+    #[must_use]
+    pub fn face_path(&self, asset: Uuid, face: Uuid) -> PathBuf {
+        self.faces_dir(asset).join(format!("{face}.jpg"))
+    }
+
     /// The cached tiles of the map.
     #[must_use]
     pub fn map_tiles_dir(&self) -> PathBuf {

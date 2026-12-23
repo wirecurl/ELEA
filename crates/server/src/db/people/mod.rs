@@ -10,12 +10,31 @@ use uuid::Uuid;
 
 use super::assets::optional_uuid;
 use super::{next_seq, uuid};
+use crate::error::Error;
+
+mod edits;
+mod shown;
+
+pub use edits::{assign, create, keep_apart, merge, prune, reject, rename, set_cover, set_hidden, undo};
+pub use shown::{faces, get, list, suggestion_count, suggestions};
 
 /// How good a face looks: sure, large and sharp. Beyond 200 pixels size no longer helps.
 const LOOKS: &str = "f.score * min(f.pixels, 200.0) * f.clarity";
 
 /// Whether the photo `a` of a face is there and outside the trash.
 const PRESENT: &str = "a.primary_resource_id IS NOT NULL AND a.trashed_at IS NULL";
+
+/// The library of a person `user` may see, else `person_not_found`.
+pub fn library_of(conn: &Connection, user: Uuid, person: Uuid) -> Result<Uuid, Error> {
+    conn.query_row(
+        "SELECT p.library_id FROM people p JOIN library_members m ON m.library_id = p.library_id AND m.user_id = ?2 \
+         WHERE p.id = ?1",
+        (person.to_string(), user.to_string()),
+        |row| uuid(row, 0),
+    )
+    .optional()?
+    .ok_or_else(|| Error::not_found("person_not_found"))
+}
 
 /// Brings each of `people` in line with their faces: one without a name and without any face is deleted, and the face
 /// they are shown by is the chosen one, else the one before, else the best, always of a photo outside the trash.

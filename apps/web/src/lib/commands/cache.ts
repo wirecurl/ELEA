@@ -78,7 +78,7 @@ function affected(command: Command): QueryKey[] {
   switch (command.type) {
     case 'setFavourite':
     case 'setArchived':
-      return [['timeline'], ['albums'], ...command.assetIds.map((id) => ['assets', id])]
+      return [['timeline'], ['albums'], ['people'], ...command.assetIds.map((id) => ['assets', id])]
     case 'setCaption':
       return [['assets', command.assetId]]
     case 'setDisplay':
@@ -88,11 +88,19 @@ function affected(command: Command): QueryKey[] {
     case 'trash':
     case 'restore':
     case 'deletePermanently':
-      return [['timeline'], ['albums'], ['trash'], ['notices'], ...command.assetIds.map((id) => ['assets', id])]
+      return [
+        ['timeline'],
+        ['albums'],
+        ['people'],
+        ['trash'],
+        ['notices'],
+        ...command.assetIds.map((id) => ['assets', id]),
+      ]
     case 'mergeDuplicates':
       return [
         ['timeline'],
         ['albums'],
+        ['people'],
         ['trash'],
         ['duplicates'],
         ['notices'],
@@ -104,6 +112,16 @@ function affected(command: Command): QueryKey[] {
     case 'addToAlbum':
     case 'removeFromAlbum':
       return [['albums']]
+    case 'renamePerson':
+    case 'setPersonHidden':
+    case 'setPersonCover':
+    case 'mergePeople':
+    case 'createPerson':
+    case 'assignFaces':
+    case 'rejectFaces':
+    case 'keepPeopleApart':
+    case 'undoPeopleEdit':
+      return [['people'], ['timeline'], ['assets']]
   }
 }
 

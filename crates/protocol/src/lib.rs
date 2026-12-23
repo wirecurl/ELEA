@@ -1008,6 +1008,106 @@ pub struct Asset {
     pub resources: Vec<AssetResource>,
     /// Only the user's own keys.
     pub keys: Vec<AssetKey>,
+    /// The faces found in it, from left to right.
+    pub faces: Vec<AssetFace>,
+}
+
+/// A face in a photo. The box is in fractions of the photo's width and height as displayed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetFace {
+    pub id: Uuid,
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+    /// Whose face it is, once the server or a user knows.
+    pub person: Option<FacePerson>,
+    /// Who it may be, for a user to say. Only people with a name.
+    pub suggestion: Option<FacePerson>,
+}
+
+/// A person a face shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FacePerson {
+    pub id: Uuid,
+    pub name: Option<String>,
+    pub hidden: bool,
+}
+
+/// A person of a library, or a group of faces nobody named yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonSummary {
+    pub id: Uuid,
+    /// The people of a library are seen and changed by its members alone.
+    pub library_id: Uuid,
+    pub name: Option<String>,
+    /// Left out where people are listed, unless a user asks for them.
+    pub hidden: bool,
+    /// The face to show for the person; missing while all their photos are in the trash.
+    pub cover_face_id: Option<Uuid>,
+    /// The photos of the library outside the archive that show the person; a stack counts once.
+    pub photo_count: u32,
+}
+
+/// The people of the libraries in a scope.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PeopleList {
+    /// Those with a name first, then by their number of photos.
+    pub people: Vec<PersonSummary>,
+    /// How many suggestions wait for an answer.
+    pub suggestion_count: u32,
+}
+
+/// A face and the photo it is in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FaceRef {
+    pub id: Uuid,
+    pub asset_id: Uuid,
+}
+
+/// Some faces of a person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonFaces {
+    pub faces: Vec<FaceRef>,
+    /// More follow after these.
+    pub has_more: bool,
+}
+
+/// What the server is not sure about; it changes nothing until a user answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PeopleSuggestions {
+    /// The people the suggestions are about.
+    pub people: Vec<PersonSummary>,
+    /// Those with the most faces first.
+    pub faces: Vec<SuggestedFaces>,
+    /// The most alike first.
+    pub alike: Vec<AlikePeople>,
+}
+
+/// Faces that may be a person's. `assignFaces` says yes, `rejectFaces` no.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SuggestedFaces {
+    pub person_id: Uuid,
+    /// The best looking, at most 60; the next come once these are answered.
+    pub faces: Vec<FaceRef>,
+    /// How many there are in all.
+    pub count: u32,
+}
+
+/// Two people who may be one. `mergePeople` says yes, `keepPeopleApart` no.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AlikePeople {
+    pub person_id: Uuid,
+    pub other_id: Uuid,
 }
 
 /// An Immich account whose assets are imported into the personal library of an Elea user. Its API key is stored
@@ -1799,6 +1899,113 @@ pub enum Command {
     /// Make an asset the key photo of its stack, which the stack is shown as. The key stays while the asset is in the
     /// stack.
     SetStackKey(StackKeyChange),
+    /// Name a person, or take the name away. Several people may have the same name.
+    RenamePerson(PersonName),
+    /// Leave a person out where people are listed, or show them again.
+    SetPersonHidden(PersonHiding),
+    /// Pick the face a person is shown by.
+    SetPersonCover(PersonCover),
+    /// Make several people one, who keeps their name or, without one, takes the first of the others'. The others are
+    /// gone. Can be undone.
+    MergePeople(PeopleMerge),
+    /// Create a person from faces, under an id the client made (a UUIDv7), as to separate two people the server took
+    /// for one: whoever the faces were before is not suggested as the same person again. Can be undone.
+    CreatePerson(PersonCreate),
+    /// Say that faces are a person's. The server never changes that. Can be undone.
+    AssignFaces(FacesOfPerson),
+    /// Say that faces are not a person's. The server does not give them to the person again. Can be undone.
+    RejectFaces(FacesOfPerson),
+    /// Say that two people are not the same, so they are not suggested as one again. Can be undone.
+    KeepPeopleApart(PeoplePair),
+    /// Undo what one of the user's commands above that can be changed about faces and people, except where somebody
+    /// changed it again since. Possible for 30 days, once.
+    UndoPeopleEdit(PeopleEdit),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PersonName {
+    pub person_id: Uuid,
+    /// 1 to 100 characters after trimming; left out takes the name away.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PersonHiding {
+    pub person_id: Uuid,
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PersonCover {
+    pub person_id: Uuid,
+    /// One of the person's faces.
+    pub face_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PeopleMerge {
+    pub person_id: Uuid,
+    /// 1 to 100 other people of the same library.
+    pub other_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PersonCreate {
+    pub person_id: Uuid,
+    pub faces: FaceSelection,
+    /// 1 to 100 characters after trimming.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FacesOfPerson {
+    pub person_id: Uuid,
+    pub faces: FaceSelection,
+}
+
+/// Which faces a command is about, all of one library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "by", rename_all = "camelCase")]
+pub enum FaceSelection {
+    Ids(FaceIds),
+    /// The faces of a person in some photos, and in the rest of the stacks these are in.
+    Photos(PersonPhotos),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FaceIds {
+    /// 1 to 1000.
+    pub face_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PersonPhotos {
+    pub person_id: Uuid,
+    pub asset_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PeoplePair {
+    pub person_id: Uuid,
+    pub other_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PeopleEdit {
+    /// The id of the command to undo.
+    pub command_id: Uuid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

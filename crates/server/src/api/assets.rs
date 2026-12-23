@@ -96,35 +96,41 @@ pub(super) async fn rendition(
     request: Request,
     visible: impl FnOnce(&Connection) -> rusqlite::Result<bool> + Send + 'static,
 ) -> Result<Response, Error> {
-    let job = Job::Derive(Derive { asset });
-    let checked = job.clone();
-    let status = state
-        .store()
-        .read(move |conn| {
-            if !visible(conn)? {
-                return Err(Error::not_found("asset_not_found"));
-            }
-            jobs::status(conn, &checked)
-        })
-        .await?;
-    if let Some(mut response) = serve(&state.derived().path(asset, rendition), request).await {
-        response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+    if !state.store().read(move |conn| Ok::<_, Error>(visible(conn)?)).await? {
+        return Err(Error::not_found("asset_not_found"));
+    }
+    if let Some(response) = serve_derived(&state.derived().path(asset, rendition), request).await {
         return Ok(response);
     }
-    match status {
+    Err(render(state, asset).await?)
+}
+
+/// Serves a derived file, which clients keep and ask about again, as it may be made anew.
+pub(super) async fn serve_derived(path: &FilePath, request: Request) -> Option<Response> {
+    let mut response = serve(path, request).await?;
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+    Some(response)
+}
+
+/// Has the missing renditions of `asset` made and returns what to answer meanwhile.
+pub(super) async fn render(state: &AppState, asset: Uuid) -> Result<Error, Error> {
+    let job = Job::Derive(Derive { asset });
+    let checked = job.clone();
+    let status = state.store().read(move |conn| jobs::status(conn, &checked)).await?;
+    Ok(match status {
         // Copies of a member who left wait in the backlog; one a client asks for moves up.
         Status::Queued { .. } if jobs::waits_behind(status, Priority::Upload) => {
             state.store().write(move |tx| jobs::raise(tx, &job, Priority::Upload)).await?;
-            Err(not_ready())
+            not_ready()
         }
-        Status::Queued { .. } | Status::Running => Err(not_ready()),
-        Status::Failed => Err(Error::not_found("rendition_unavailable")),
+        Status::Queued { .. } | Status::Running => not_ready(),
+        Status::Failed => Error::not_found("rendition_unavailable"),
         Status::Absent => {
             state.store().write(move |tx| jobs::enqueue(tx, &job, Priority::Upload)).await?;
             state.jobs_queued();
-            Err(not_ready())
+            not_ready()
         }
-    }
+    })
 }
 
 fn not_ready() -> Error {
@@ -672,6 +678,7 @@ pub(crate) mod tests {
                     "cameraRaw": false,
                     "createdAt": "1970-01-01T00:00:00Z",
                 }],
+                "faces": [],
                 "keys": [
                     { "kind": "cloud", "deviceId": null, "key": "cloud-b" },
                     { "kind": "deviceLocal", "deviceId": bens_device, "key": "local-b" },

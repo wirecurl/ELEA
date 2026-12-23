@@ -532,7 +532,7 @@ fn display_row(row: &Row<'_>) -> rusqlite::Result<DisplaySource> {
     })
 }
 
-/// The asset with its resources and the keys of `user`, when `user` may see it.
+/// The asset with its resources, its faces and the keys of `user`, when `user` may see it.
 pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Option<Asset>> {
     let found = conn
         .query_row(
@@ -576,6 +576,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                     created_at: time(row, 19)?,
                     resources: Vec::new(),
                     keys: Vec::new(),
+                    faces: Vec::new(),
                 })
             },
         )
@@ -585,6 +586,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
     };
     found.resources = resources_of(conn, asset)?;
     found.keys = super::keys::own(conn, user, asset)?;
+    found.faces = super::faces::of_asset(conn, asset)?;
     Ok(Some(found))
 }
 

@@ -443,6 +443,20 @@ mod tests {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
         let (late, early) = (taken(&app, &anna, 2_000_000_000).await, taken(&app, &anna, 1_000_000_000).await);
+        app.sql(
+            "INSERT INTO people (id, library_id, name, created_at, seq) \
+             SELECT '5ec2e700-0000-7000-8000-000000000001', library_id, 'Secret Name', 0, 1 FROM assets WHERE id = ?1",
+            [early.to_string()],
+        )
+        .await;
+        app.sql(
+            "INSERT INTO faces (id, asset_id, library_id, \"left\", top, width, height, pixels, score, clarity, model, \
+               person_id, created_at, seq) \
+             SELECT '5ec2e700-0000-7000-8000-000000000002', id, library_id, 0, 0, 1, 1, 1, 1, 1, 'm', \
+               '5ec2e700-0000-7000-8000-000000000001', 0, 1 FROM assets WHERE id = ?1",
+            [early.to_string()],
+        )
+        .await;
         let album = album(&app, &anna, &[late, early]).await;
         let (_, token) = link(&app, &anna, album, &json!({})).await;
 
@@ -463,7 +477,9 @@ mod tests {
         );
         assert_eq!(first["capturedLocal"], "2001-09-09T01:46:40.000000000");
         let body = String::from_utf8_lossy(&shown.body).into_owned() + &page.to_string();
-        for private in ["Secret caption", "Secret Town", "Secret Region", "47.5", &anna.id, "3600"] {
+        for private in
+            ["Secret caption", "Secret Name", "5ec2e700", "Secret Town", "Secret Region", "47.5", &anna.id, "3600"]
+        {
             assert!(!body.contains(private), "{private} shows");
         }
         let paged = get(&app, &format!("/api/public/links/{token}/assets?limit=1&offset=1")).await.json();

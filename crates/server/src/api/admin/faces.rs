@@ -90,9 +90,10 @@ pub(in crate::api) async fn delete(
         .change(|tx| {
             db::settings::disable_faces(tx)?;
             db::faces::delete_derived(tx, db::now())?;
-            Ok(())
+            jobs::enqueue(tx, &Job::RemoveFaceImages, Priority::Upload)
         })
         .await?;
+    state.jobs_queued();
     Ok(axum::Json(describe(&state).await?))
 }
 
@@ -157,6 +158,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use crate::jobs::faces::tests::{people_of, photo, recognised};
+    use crate::jobs::{Job, run_now};
     use crate::testing::{Session, TestApp, TestResponse, request};
 
     async fn send(app: &TestApp, session: &Session, method: Method, path: &str, body: Option<&Value>) -> TestResponse {
@@ -234,13 +236,18 @@ mod tests {
         let named = people_of(&app, photos[0]).await;
         app.sql("UPDATE people SET name = 'Anna' WHERE id = ?1", [named[0].clone()]).await;
         app.sql("UPDATE faces SET by_hand = 1 WHERE asset_id = ?1", [photos[0].to_string()]).await;
+        let cut_outs = app.state().derived().all_faces_dir();
+        std::fs::create_dir_all(cut_outs.join("ab")).expect("directory");
 
         let deleted = send(&app, &admin, Method::DELETE, "/api/admin/faces", None).await;
+        run_now(app.state(), Job::RemoveFaceImages).await.expect("removed");
 
         let body = deleted.json();
         assert_eq!((deleted.status, &body["enabled"], &body["scanned"]), (StatusCode::OK, &json!(false), &json!(0)));
         assert_eq!((&body["faces"], &body["people"]), (&json!(1), &json!(1)));
         assert_eq!(app.query_text("SELECT name FROM people").await, "Anna");
+        assert!(!cut_outs.exists());
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'remove_face_images'", []).await, 1);
         assert_eq!(app.query_i64("SELECT count(*) FROM faces WHERE vector IS NOT NULL", []).await, 0);
 
         app.turn_faces_on().await;
