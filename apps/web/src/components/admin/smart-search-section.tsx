@@ -1,25 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleAlertIcon, CircleCheckIcon, DownloadIcon, HardDriveDownloadIcon } from 'lucide-react'
 import { useId } from 'react'
 import { toast } from 'sonner'
 
 import { LoadError } from '@/components/load-error'
 import { Section } from '@/components/section'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/ui/field'
-import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item'
-import { Progress } from '@/components/ui/progress'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { downloadSearchModel, smartSearchQuery, updateSmartSearch } from '@/lib/api/endpoints'
 import type { SmartSearch } from '@/lib/api/schema.gen'
-import { formatBytes, formatCount } from '@/lib/format'
+import { formatCount } from '@/lib/format'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
+
+import { ModelError, ModelImport, ModelProgress, ModelState } from './model-state'
 
 const DOWNLOAD_POLL_MS = 1_000
 const INDEXING_POLL_MS = 5_000
@@ -79,96 +75,23 @@ function Status({ status }: { status: SmartSearch }) {
             />
           </Field>
           <Separator />
-          <Model status={status} downloading={download.isPending} onDownload={() => download.mutate()} />
-          {status.model.state === 'ready' && <Indexing indexed={status.indexed} total={status.total} />}
+          <ModelState
+            model={status.model}
+            size={m.smart_search_model_size()}
+            downloading={download.isPending}
+            onDownload={status.enabled ? () => download.mutate() : undefined}
+          />
+          {status.model.state === 'ready' && (
+            <ModelProgress
+              shown={m.smart_search_indexed({ indexed: formatCount(status.indexed), total: formatCount(status.total) })}
+              done={status.indexed}
+              total={status.total}
+            />
+          )}
         </CardContent>
       </Card>
-      {status.runtimeError && (
-        <Alert variant="destructive">
-          <CircleAlertIcon />
-          <AlertTitle>{m.smart_search_runtime_error()}</AlertTitle>
-          <AlertDescription className="font-mono text-xs break-all whitespace-pre-wrap">
-            {status.runtimeError}
-          </AlertDescription>
-        </Alert>
-      )}
-      {status.model.state !== 'ready' && (
-        <p className="text-sm text-muted-foreground">
-          {m.smart_search_import()}
-          <br />
-          <code className="font-mono text-xs">elea-server import-models &lt;dir&gt;</code>
-        </p>
-      )}
-    </div>
-  )
-}
-
-function Model({
-  status,
-  downloading,
-  onDownload,
-}: {
-  status: SmartSearch
-  downloading: boolean
-  onDownload: () => void
-}) {
-  const { model } = status
-  if (model.state === 'downloading') {
-    const shown = m.smart_search_model_downloading({ done: formatBytes(model.done), total: formatBytes(model.total) })
-    return (
-      <Item className="p-0">
-        <ItemMedia variant="icon">
-          <HardDriveDownloadIcon />
-        </ItemMedia>
-        <ItemContent>
-          <ItemTitle>{shown}</ItemTitle>
-          <Progress value={model.total > 0 ? (model.done / model.total) * 100 : null} aria-label={shown} />
-        </ItemContent>
-      </Item>
-    )
-  }
-  if (model.state === 'ready') {
-    return (
-      <Item className="p-0">
-        <ItemMedia variant="icon" className="text-primary">
-          <CircleCheckIcon />
-        </ItemMedia>
-        <ItemContent>
-          <ItemTitle>{m.smart_search_model_ready()}</ItemTitle>
-        </ItemContent>
-      </Item>
-    )
-  }
-  const failed = model.state === 'failed'
-  return (
-    <Item className="p-0">
-      <ItemMedia variant="icon" className={failed ? 'text-destructive' : undefined}>
-        {failed ? <CircleAlertIcon /> : <DownloadIcon />}
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle>{failed ? m.smart_search_model_failed() : m.smart_search_model_missing()}</ItemTitle>
-        <ItemDescription className="line-clamp-none">
-          {failed ? model.reason : m.smart_search_model_size()}
-        </ItemDescription>
-      </ItemContent>
-      {status.enabled && (
-        <ItemActions>
-          <Button variant="outline" disabled={downloading} onClick={onDownload}>
-            {downloading ? <Spinner data-icon="inline-start" /> : <DownloadIcon data-icon="inline-start" />}
-            {m.smart_search_download()}
-          </Button>
-        </ItemActions>
-      )}
-    </Item>
-  )
-}
-
-function Indexing({ indexed, total }: { indexed: number; total: number }) {
-  const shown = m.smart_search_indexed({ indexed: formatCount(indexed), total: formatCount(total) })
-  return (
-    <div className="flex flex-col gap-2">
-      <p className="text-sm text-muted-foreground">{shown}</p>
-      {indexed < total && <Progress value={(indexed / total) * 100} aria-label={shown} />}
+      {status.runtimeError && <ModelError error={status.runtimeError} />}
+      {status.model.state !== 'ready' && <ModelImport />}
     </div>
   )
 }

@@ -11,6 +11,7 @@ import {
   KeyRoundIcon,
   type LucideIcon,
   MapPinIcon,
+  ScanFaceIcon,
   ScanSearchIcon,
   SettingsIcon,
   ShieldCheckIcon,
@@ -75,6 +76,7 @@ const ADMIN: DestinationGroup[] = [
       { to: '/admin/integrity', label: m.nav_integrity, icon: ShieldCheckIcon },
       { to: '/admin/immich', label: m.nav_immich, icon: ImportIcon },
       { to: '/admin/smart-search', label: m.nav_smart_search, icon: ScanSearchIcon },
+      { to: '/admin/faces', label: m.nav_faces, icon: ScanFaceIcon },
     ],
   },
 ]

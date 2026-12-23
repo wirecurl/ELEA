@@ -34,11 +34,11 @@ describe('smart search', () => {
   it('shows a ready model and how many photos were looked at', async () => {
     openSmartSearch(ready)
 
-    expect(await within(await section()).findByText(m.smart_search_model_ready())).toBeTruthy()
+    expect(await within(await section()).findByText(m.model_ready())).toBeTruthy()
     expect(screen.getByText(m.smart_search_indexed({ indexed: '1,200', total: '1,200' }))).toBeTruthy()
     expect(screen.queryByRole('progressbar')).toBeNull()
     expect((await enabled()).getAttribute('aria-checked')).toBe('true')
-    expect(screen.queryByText(m.smart_search_import())).toBeNull()
+    expect(screen.queryByText(m.model_import())).toBeNull()
   })
 
   it('shows indexing still under way', async () => {
@@ -71,12 +71,12 @@ describe('smart search', () => {
       { 'POST /api/admin/smart-search/download': () => json(202, downloading) },
     )
 
-    expect(await screen.findByText(m.smart_search_model_missing())).toBeTruthy()
-    expect(screen.getByText(m.smart_search_import())).toBeTruthy()
+    expect(await screen.findByText(m.model_missing())).toBeTruthy()
+    expect(screen.getByText(m.model_import())).toBeTruthy()
     expect(screen.getByText('elea-server import-models <dir>')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: m.smart_search_download() }))
+    await user.click(screen.getByRole('button', { name: m.model_download() }))
 
-    const shown = m.smart_search_model_downloading({ done: formatBytes(50_000_000), total: formatBytes(600_000_000) })
+    const shown = m.model_downloading({ done: formatBytes(50_000_000), total: formatBytes(600_000_000) })
     expect(await screen.findByText(shown)).toBeTruthy()
     expect(screen.getByRole('progressbar', { name: shown })).toBeTruthy()
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1)
@@ -88,24 +88,24 @@ describe('smart search', () => {
       { 'POST /api/admin/smart-search/download': () => json(202, ready) },
     )
 
-    expect(await screen.findByText(m.smart_search_model_failed())).toBeTruthy()
+    expect(await screen.findByText(m.model_failed())).toBeTruthy()
     expect(screen.getByText('model file has the wrong checksum')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: m.smart_search_download() }))
-    expect(await screen.findByText(m.smart_search_model_ready())).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: m.model_download() }))
+    expect(await screen.findByText(m.model_ready())).toBeTruthy()
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1)
   })
 
   it('offers no download while smart search is off', async () => {
     openSmartSearch({ ...ready, enabled: false, model: { state: 'missing' } })
 
-    expect(await screen.findByText(m.smart_search_model_missing())).toBeTruthy()
-    expect(screen.queryByRole('button', { name: m.smart_search_download() })).toBeNull()
+    expect(await screen.findByText(m.model_missing())).toBeTruthy()
+    expect(screen.queryByRole('button', { name: m.model_download() })).toBeNull()
   })
 
   it('shows why the model process stopped', async () => {
     openSmartSearch({ ...ready, runtimeError: 'elea-ml stopped: signal: 9 (SIGKILL)' })
 
-    expect(await screen.findByText(m.smart_search_runtime_error())).toBeTruthy()
+    expect(await screen.findByText(m.model_runtime_error())).toBeTruthy()
     expect(screen.getByText('elea-ml stopped: signal: 9 (SIGKILL)')).toBeTruthy()
   })
 

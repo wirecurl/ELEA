@@ -7,6 +7,7 @@ import type {
   AssetMove,
   DownloadRequest,
   ContributionRules,
+  FaceRecognitionUpdate,
   ImmichSourceCreate,
   ImmichSourceUpdate,
   InvitationAccept,
@@ -160,6 +161,20 @@ export const updateSmartSearch = (body: SmartSearchUpdate) => request('patch', '
 
 /** Fetches the model again, such as after a failed download. */
 export const downloadSearchModel = () => request('post', '/api/admin/smart-search/download')
+
+export const facesQuery = queryOptions({
+  queryKey: ['admin', 'faces'],
+  queryFn: ({ signal }) => request('get', '/api/admin/faces', { signal }),
+})
+
+/** Turning it on needs the licence of the models accepted, and fetches them when they are not there yet. */
+export const updateFaces = (body: FaceRecognitionUpdate) => request('patch', '/api/admin/faces', { body })
+
+/** Fetches the models again, such as after a failed download. */
+export const downloadFaceModels = () => request('post', '/api/admin/faces/download')
+
+/** Turns the search for faces off and deletes what it found in every library; what users said about people stays. */
+export const deleteFaces = () => request('delete', '/api/admin/faces')
 
 export const snapshotsQuery = queryOptions({
   queryKey: ['admin', 'snapshots'],

@@ -26,6 +26,7 @@ import { Route as STokenRouteImport } from './routes/s.$token'
 import { Route as AppPhotosIndexRouteImport } from './routes/_app/_photos/index'
 import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
 import { Route as AppAdminBackupsRouteImport } from './routes/_app/admin/backups'
+import { Route as AppAdminFacesRouteImport } from './routes/_app/admin/faces'
 import { Route as AppAdminImmichRouteImport } from './routes/_app/admin/immich'
 import { Route as AppAdminIntegrityRouteImport } from './routes/_app/admin/integrity'
 import { Route as AppAdminSettingsRouteImport } from './routes/_app/admin/settings'
@@ -131,6 +132,11 @@ const AppAdminIndexRoute = AppAdminIndexRouteImport.update({
 const AppAdminBackupsRoute = AppAdminBackupsRouteImport.update({
   id: '/backups',
   path: '/backups',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminFacesRoute = AppAdminFacesRouteImport.update({
+  id: '/faces',
+  path: '/faces',
   getParentRoute: () => AppAdminRoute,
 } as any)
 const AppAdminImmichRoute = AppAdminImmichRouteImport.update({
@@ -265,6 +271,7 @@ export interface FileRoutesByFullPath {
   '/invite/$token': typeof InviteTokenRoute
   '/s/$token': typeof STokenRouteWithChildren
   '/admin/backups': typeof AppAdminBackupsRoute
+  '/admin/faces': typeof AppAdminFacesRoute
   '/admin/immich': typeof AppAdminImmichRoute
   '/admin/integrity': typeof AppAdminIntegrityRoute
   '/admin/settings': typeof AppAdminSettingsRoute
@@ -301,6 +308,7 @@ export interface FileRoutesByTo {
   '/invite/$token': typeof InviteTokenRoute
   '/s/$token': typeof STokenRouteWithChildren
   '/admin/backups': typeof AppAdminBackupsRoute
+  '/admin/faces': typeof AppAdminFacesRoute
   '/admin/immich': typeof AppAdminImmichRoute
   '/admin/integrity': typeof AppAdminIntegrityRoute
   '/admin/settings': typeof AppAdminSettingsRoute
@@ -343,6 +351,7 @@ export interface FileRoutesById {
   '/invite/$token': typeof InviteTokenRoute
   '/s/$token': typeof STokenRouteWithChildren
   '/_app/admin/backups': typeof AppAdminBackupsRoute
+  '/_app/admin/faces': typeof AppAdminFacesRoute
   '/_app/admin/immich': typeof AppAdminImmichRoute
   '/_app/admin/integrity': typeof AppAdminIntegrityRoute
   '/_app/admin/settings': typeof AppAdminSettingsRoute
@@ -386,6 +395,7 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/s/$token'
     | '/admin/backups'
+    | '/admin/faces'
     | '/admin/immich'
     | '/admin/integrity'
     | '/admin/settings'
@@ -422,6 +432,7 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/s/$token'
     | '/admin/backups'
+    | '/admin/faces'
     | '/admin/immich'
     | '/admin/integrity'
     | '/admin/settings'
@@ -463,6 +474,7 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/s/$token'
     | '/_app/admin/backups'
+    | '/_app/admin/faces'
     | '/_app/admin/immich'
     | '/_app/admin/integrity'
     | '/_app/admin/settings'
@@ -618,6 +630,13 @@ declare module '@tanstack/react-router' {
       path: '/backups'
       fullPath: '/admin/backups'
       preLoaderRoute: typeof AppAdminBackupsRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/faces': {
+      id: '/_app/admin/faces'
+      path: '/faces'
+      fullPath: '/admin/faces'
+      preLoaderRoute: typeof AppAdminFacesRouteImport
       parentRoute: typeof AppAdminRoute
     }
     '/_app/admin/immich': {
@@ -800,6 +819,7 @@ const AppPhotosRouteWithChildren = AppPhotosRoute._addFileChildren(
 
 interface AppAdminRouteChildren {
   AppAdminBackupsRoute: typeof AppAdminBackupsRoute
+  AppAdminFacesRoute: typeof AppAdminFacesRoute
   AppAdminImmichRoute: typeof AppAdminImmichRoute
   AppAdminIntegrityRoute: typeof AppAdminIntegrityRoute
   AppAdminSettingsRoute: typeof AppAdminSettingsRoute
@@ -812,6 +832,7 @@ interface AppAdminRouteChildren {
 
 const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminBackupsRoute: AppAdminBackupsRoute,
+  AppAdminFacesRoute: AppAdminFacesRoute,
   AppAdminImmichRoute: AppAdminImmichRoute,
   AppAdminIntegrityRoute: AppAdminIntegrityRoute,
   AppAdminSettingsRoute: AppAdminSettingsRoute,
