@@ -42,6 +42,30 @@ class WorldMapTest {
     }
 
     @Test
+    fun `a point on the screen leads back to where it is`() {
+        val view = frame.clamped(MapView(suva, 6.0))
+        for ((latitude, longitude) in listOf(-18.14 to 178.44, -13.83 to -171.76, 48.137154 to 11.576124, 0.0 to 0.0)) {
+            val point = worldPoint(latitude, longitude)
+            assertEquals(latitude, point.coordinates().latitude, 1e-6)
+            assertEquals(longitude, point.coordinates().longitude, 1e-6)
+            val again = frame.pointAt(view, frame.place(view, point))
+            // The screen is measured in single precision.
+            assertEquals(point.x, again.x, 1e-6)
+            assertEquals(point.y, again.y, 1e-6)
+        }
+    }
+
+    @Test
+    fun `what is beyond the edges of the map is still in the world`() {
+        val whole = MapView(WorldPoint(0.5, 0.5), 0.0)
+        val corner = MapFrame(600, 600, 1f).pointAt(whole, Offset(600f, 0f)).coordinates()
+        assertEquals(85.0511, corner.latitude, 1e-4)
+        assertEquals((300.0 / 256 + 0.5 - 1) * 360 - 180, corner.longitude, 1e-4)
+        assertEquals(-85.0511, MapFrame(600, 600, 1f).pointAt(whole, Offset(0f, 600f)).coordinates().latitude, 1e-4)
+        assertEquals("the date line has one name", -180.0, WorldPoint(1.0, 0.5).coordinates().longitude, 0.0)
+    }
+
+    @Test
     fun `the poles are the edges of the map`() {
         assertEquals(0.0, worldPoint(90.0, 0.0).y, 1e-6)
         assertEquals(1.0, worldPoint(-90.0, 0.0).y, 1e-6)

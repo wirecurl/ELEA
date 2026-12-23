@@ -50,6 +50,18 @@ class MapStateTest {
     }
 
     @Test
+    fun `begins at a point as long as the user did not move it`() {
+        val state = state()
+        state.start = berlin.point
+        state.start = rome.point
+        assertEquals(MapView(rome.point, FITTED_ZOOM), state.view)
+        state.pan(Offset(10f, 0f))
+        val moved = state.view
+        state.start = berlin.point
+        assertEquals(moved, state.view)
+    }
+
+    @Test
     fun `a marker of several places goes closer until they part`() =
         animated {
             val state = state()

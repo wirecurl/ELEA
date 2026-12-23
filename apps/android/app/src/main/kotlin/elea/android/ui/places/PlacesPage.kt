@@ -244,27 +244,40 @@ private fun MapFoot(
         Arrangement.spacedBy(12.dp),
         Alignment.CenterHorizontally,
     ) {
-        val text =
-            when (problem) {
-                MapProblem.OFFLINE -> stringResource(R.string.places_map_offline)
-                MapProblem.UNAVAILABLE -> stringResource(R.string.places_map_unavailable)
-                null -> null
-            }
-        Pill(text, fails = true, onRetry = onRetry)
+        MapPill(problem, onRetry)
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
-        ) {
-            Credits(
-                listOf(
-                    Credit(null, stringResource(R.string.places_map_osm), "https://www.openstreetmap.org/copyright"),
-                    Credit(stringResource(R.string.places_credit), "GeoNames", "https://www.geonames.org/"),
-                ),
-                Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            )
-        }
+        ) { MapCredits(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
     }
 }
+
+/** Says why parts of the map are missing. */
+@Composable
+internal fun MapPill(
+    problem: MapProblem?,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val text =
+        when (problem) {
+            MapProblem.OFFLINE -> stringResource(R.string.places_map_offline)
+            MapProblem.UNAVAILABLE -> stringResource(R.string.places_map_unavailable)
+            null -> null
+        }
+    Pill(text, modifier, fails = true, onRetry = onRetry)
+}
+
+/** Whose the map and the names of its places are. */
+@Composable
+internal fun MapCredits(modifier: Modifier = Modifier) =
+    Credits(
+        listOf(
+            Credit(null, stringResource(R.string.places_map_osm), "https://www.openstreetmap.org/copyright"),
+            Credit(stringResource(R.string.places_credit), "GeoNames", "https://www.geonames.org/"),
+        ),
+        modifier,
+    )
 
 /** [name] leads to [link]; [before] says what comes from there. */
 private class Credit(

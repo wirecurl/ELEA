@@ -1,18 +1,22 @@
 package elea.android.ui.places
 
 import androidx.compose.ui.geometry.Offset
+import elea.store.Coordinates
 import elea.store.PlaceSummary
 import elea.store.Tile
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.asinh
+import kotlin.math.atan
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.round
 import kotlin.math.roundToInt
+import kotlin.math.sinh
 import kotlin.math.tan
 
 /** The side of a tile at its own zoom level, in dp. */
@@ -22,7 +26,7 @@ private const val TILE = 256
 private const val MERCATOR_LIMIT = 85.05112878
 
 /** A single place is shown about as wide as a city. */
-private const val FITTED_ZOOM = 12.0
+internal const val FITTED_ZOOM = 12.0
 
 /** From this share of the way to the next zoom level on, its tiles are shown: sharp ones, whose names can be read. */
 private const val NEXT_TILES = 0.2
@@ -40,6 +44,13 @@ internal fun worldPoint(
 ): WorldPoint {
     val radians = latitude.coerceIn(-MERCATOR_LIMIT, MERCATOR_LIMIT) * PI / 180
     return WorldPoint((longitude + 180) / 360, (1 - asinh(tan(radians)) / PI) / 2)
+}
+
+/** What is at a point of the map, to about a decimetre. */
+internal fun WorldPoint.coordinates(): Coordinates {
+    fun rounded(degrees: Double) = round(degrees * 1e6) / 1e6
+    val latitude = atan(sinh(PI * (1 - 2 * y))) * 180 / PI
+    return Coordinates(rounded(latitude), rounded(wrapped(x) * 360 - 180))
 }
 
 internal val PlaceSummary.point: WorldPoint get() = worldPoint(latitude, longitude)
@@ -97,6 +108,18 @@ internal data class MapFrame(
         return Offset(
             (width / 2.0 + across(view.centre.x, point.x) * world).toFloat(),
             (height / 2.0 + (point.y - view.centre.y) * world).toFloat(),
+        )
+    }
+
+    /** What is at the [point] of the screen; beyond the edge of the world what is there. */
+    fun pointAt(
+        view: MapView,
+        point: Offset,
+    ): WorldPoint {
+        val world = world(view.zoom)
+        return WorldPoint(
+            wrapped(view.centre.x + (point.x - width / 2.0) / world),
+            (view.centre.y + (point.y - height / 2.0) / world).coerceIn(0.0, 1.0),
         )
     }
 

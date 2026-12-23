@@ -29,7 +29,7 @@ private const val SPACING = 64f
 /** Room around the places a view is made for, in dp. */
 private const val PADDING = 56f
 
-/** Where the user moved the map to; until they do, it shows all places. */
+/** Where the user moved the map to; until they do, it shows the [start] or all places. */
 @Stable
 internal class MapState(
     moved: MapView? = null,
@@ -39,8 +39,11 @@ internal class MapState(
     /** Its room, which it knows once it is laid out. */
     var frame by mutableStateOf(MapFrame(0, 0, 1f))
     var places: List<PlaceSummary> by mutableStateOf(emptyList())
+    var start: WorldPoint? by mutableStateOf(null)
 
-    private val fitted by derivedStateOf { frame.fit(places.map { it.point }, PADDING * frame.density) }
+    private val fitted by derivedStateOf {
+        frame.fit(start?.let(::listOf) ?: places.map { it.point }, PADDING * frame.density)
+    }
 
     val view: MapView get() = moved?.let(frame::clamped) ?: fitted
 
@@ -99,6 +102,9 @@ internal class MapState(
         moveTo(whole.copy(zoom = max(whole.zoom, view.zoom + 1)), Motion.page())
         return true
     }
+
+    /** Goes to where [point] is in the middle, as close as a city is shown. */
+    suspend fun goTo(point: WorldPoint) = moveTo(frame.clamped(MapView(point, FITTED_ZOOM)), Motion.page())
 
     private suspend fun moveTo(
         target: MapView,
