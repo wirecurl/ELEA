@@ -63,7 +63,10 @@ export function useAssetActions({
   })
   const [location, setLocation] = useState<{ open: boolean; ids: readonly string[] }>({ open: false, ids: [] })
   const edits = usePhotoEdits()
-  const [editing, setEditing] = useState<{ open: boolean; id?: string }>({ open: false })
+  const [editing, setEditing] = useState<{ open: boolean; history: boolean; id?: string }>({
+    open: false,
+    history: false,
+  })
   const ids = idsOf(assets)
   const photos = idsOf(assets.filter((asset) => asset.kind === 'image'))
   const count = assets.length
@@ -161,8 +164,11 @@ export function useAssetActions({
     askLocation: () => {
       if (count > 0) forStacks(assets, (list) => setLocation({ open: true, ids: idsOf(list) }))
     },
-    /** Opens the editor, when it is a single photo. */
-    edit: count === 1 && photos.length === 1 ? () => setEditing({ open: true, id: photos[0] }) : undefined,
+    /** Opens the editor, with `history` that of the photo in it, when it is a single photo. */
+    edit:
+      count === 1 && photos.length === 1
+        ? (history = false) => setEditing({ open: true, history, id: photos[0] })
+        : undefined,
     /** Whether there is a photo to turn. */
     turnable: photos.length > 0,
     /** Turns the photos among the assets, of a stack the one shown. */
@@ -205,6 +211,7 @@ export function useAssetActions({
           <PhotoEditor
             assetId={editing.id}
             open={editing.open}
+            history={editing.history}
             onOpenChange={(open) => setEditing((current) => ({ ...current, open }))}
           />
         )}

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { DownloadIcon, type LucideIcon, PencilIcon, Undo2Icon, UserPlusIcon, XIcon } from 'lucide-react'
+import { DownloadIcon, HistoryIcon, type LucideIcon, PencilIcon, Undo2Icon, UserPlusIcon, XIcon } from 'lucide-react'
 
 import { usePhotoEdits } from '@/components/photo-edit/use-photo-edits'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -39,6 +39,7 @@ function cameraName(make: string | null | undefined, model: string | null | unde
 export function InfoPanel({
   asset,
   onEdit,
+  onHistory,
   onCorrectTime,
   onCorrectLocation,
   onPlaceFace,
@@ -47,6 +48,7 @@ export function InfoPanel({
 }: {
   asset: Asset | undefined
   onEdit: () => void
+  onHistory: () => void
   onCorrectTime: () => void
   onCorrectLocation: () => void
   /** Starts adding somebody to the photo, or moving the frame of a face; absent where that cannot be done. */
@@ -71,6 +73,7 @@ export function InfoPanel({
         <Details
           asset={asset}
           onEdit={onEdit}
+          onHistory={onHistory}
           onCorrectTime={onCorrectTime}
           onCorrectLocation={onCorrectLocation}
           onPlaceFace={onPlaceFace}
@@ -90,6 +93,7 @@ export function InfoPanel({
 function Details({
   asset,
   onEdit,
+  onHistory,
   onCorrectTime,
   onCorrectLocation,
   onPlaceFace,
@@ -97,6 +101,7 @@ function Details({
 }: {
   asset: Asset
   onEdit: () => void
+  onHistory: () => void
   onCorrectTime: () => void
   onCorrectLocation: () => void
   onPlaceFace?: (faceId?: string) => void
@@ -162,7 +167,7 @@ function Details({
         </Entry>
         {asset.edit && (
           <Entry term={m.info_edit()} action={<EditButton label={m.action_edit()} shortcut="E" onClick={onEdit} />}>
-            <EditState asset={asset} state={asset.edit.state} />
+            <EditState asset={asset} state={asset.edit.state} onHistory={onHistory} />
           </Entry>
         )}
         {(camera || asset.camera?.lens) && (
@@ -248,7 +253,7 @@ const EDIT_STATES: Record<EditStateName, () => string> = {
   failed: m.info_edit_failed,
 }
 
-function EditState({ asset, state }: { asset: Asset; state: EditStateName }) {
+function EditState({ asset, state, onHistory }: { asset: Asset; state: EditStateName; onHistory: () => void }) {
   const edits = usePhotoEdits()
   const rendering = asset.edit?.rendering
   return (
@@ -261,20 +266,25 @@ function EditState({ asset, state }: { asset: Asset; state: EditStateName }) {
           )}
         </Detail>
       )}
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={edits.pending}
-        className="mt-1 self-start"
-        onClick={async ({ currentTarget }) => {
-          // The button goes with the edit; the keys of the viewer need the focus to stay in it.
-          const viewer = currentTarget.closest<HTMLElement>('[role="dialog"]')
-          if (await edits.reset(asset.id)) viewer?.focus()
-        }}
-      >
-        <Undo2Icon data-icon="inline-start" />
-        {m.info_edit_reset()}
-      </Button>
+      <div className="mt-1 flex flex-wrap gap-1.5">
+        <Button variant="outline" size="sm" onClick={onHistory}>
+          <HistoryIcon data-icon="inline-start" />
+          {m.history_title()}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={edits.pending}
+          onClick={async ({ currentTarget }) => {
+            // The button goes with the edit; the keys of the viewer need the focus to stay in it.
+            const viewer = currentTarget.closest<HTMLElement>('[role="dialog"]')
+            if (await edits.reset(asset.id)) viewer?.focus()
+          }}
+        >
+          <Undo2Icon data-icon="inline-start" />
+          {m.info_edit_reset()}
+        </Button>
+      </div>
     </>
   )
 }

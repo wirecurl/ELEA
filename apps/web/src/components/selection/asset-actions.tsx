@@ -42,8 +42,8 @@ export interface AssetActionsHandle {
   askTrash: () => void
   askCaptureTime: () => void
   askLocation: () => void
-  /** Opens the editor, for a single photo. */
-  edit: () => void
+  /** Opens the editor, for a single photo; with `history` that of the photo in it. */
+  edit: (history?: boolean) => void
   /** Turns the photos clockwise by quarters. */
   turn: (quarterTurns: 1 | 3) => void
 }
@@ -68,7 +68,7 @@ export function AssetActions({
     askTrash: actions.askTrash,
     askCaptureTime: actions.askCaptureTime,
     askLocation: actions.askLocation,
-    edit: () => actions.edit?.(),
+    edit: (history) => actions.edit?.(history),
     turn: actions.turn,
   }))
   const { move } = actions
@@ -81,7 +81,7 @@ export function AssetActions({
           shortcut="E"
           icon={SlidersHorizontalIcon}
           className={buttonClassName}
-          onClick={actions.edit}
+          onClick={() => actions.edit?.()}
         />
       )}
       <ActionButton

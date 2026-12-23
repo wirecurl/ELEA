@@ -1,16 +1,18 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useQuery } from '@tanstack/react-query'
-import { Redo2Icon, RotateCcwIcon, SquareSplitHorizontalIcon, Undo2Icon, XIcon } from 'lucide-react'
+import { HistoryIcon, Redo2Icon, RotateCcwIcon, SquareSplitHorizontalIcon, Undo2Icon, XIcon } from 'lucide-react'
 import { type KeyboardEvent, type RefObject, useMemo, useRef, useState } from 'react'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { LoadError } from '@/components/load-error'
 import { ActionButton } from '@/components/selection/action-button'
 import { Button } from '@/components/ui/button'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { shownResource } from '@/components/viewer/resource'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { isNeutral } from '@/lib/adjustments'
 import { assetQuery } from '@/lib/api/endpoints'
 import type { Adjustments } from '@/lib/api/schema.gen'
@@ -27,6 +29,7 @@ import {
   type Session,
   settled,
   undone,
+  wentTo,
 } from '@/lib/edit-steps'
 import {
   type Draft,
@@ -46,6 +49,7 @@ import { m } from '@/paraglide/messages'
 import { ColourControls } from './colour-controls'
 import { CropControls } from './crop-controls'
 import type { PreviewSource } from './edit-preview'
+import { EditHistory } from './edit-history'
 import { EditorCanvas } from './editor-canvas'
 import { Histogram } from './histogram'
 import { LightControls } from './light-controls'
@@ -71,10 +75,13 @@ type Part = (typeof PARTS)[number]['value']
 export function PhotoEditor({
   assetId,
   open,
+  history,
   onOpenChange,
 }: {
   assetId: string
   open: boolean
+  /** Whether it opens with the history of the photo. */
+  history: boolean
   onOpenChange: (open: boolean) => void
 }) {
   const editor = useRef<HTMLDivElement>(null)
@@ -95,7 +102,14 @@ export function PhotoEditor({
           initialFocus={editor}
           className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-background text-foreground outline-none data-open:animate-in data-open:fade-in-0"
         >
-          <Editor ref={editor} assetId={assetId} onUnsaved={setUnsaved} onCancel={ask} onSaved={close} />
+          <Editor
+            ref={editor}
+            assetId={assetId}
+            history={history}
+            onUnsaved={setUnsaved}
+            onCancel={ask}
+            onSaved={close}
+          />
           <ConfirmDialog
             open={asking}
             onOpenChange={setAsking}
@@ -121,12 +135,14 @@ interface Preview extends Size {
 
 function Editor({
   assetId,
+  history,
   onUnsaved,
   onCancel,
   onSaved,
   ref,
 }: {
   assetId: string
+  history: boolean
   onUnsaved: (unsaved: boolean) => void
   onCancel: () => void
   onSaved: () => void
@@ -137,6 +153,8 @@ function Editor({
   const [session, setSession] = useState<Session>()
   const [part, setPart] = useState<Part>('crop')
   const [comparing, setComparing] = useState(false)
+  const [showsHistory, setShowsHistory] = useState(history)
+  const wide = useMediaQuery('(min-width: 1280px)')
   const edits = usePhotoEdits()
 
   const ready = asset.data && preview && preview !== 'failed' ? { asset: asset.data, preview } : undefined
@@ -186,7 +204,9 @@ function Editor({
     const { edit, steps } = saved(now, size)
     if (same || (await edits.set(assetId, edit, steps))) onSaved()
   }
-  const onKeyDown = (event: KeyboardEvent) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    // From a dialog over the editor.
+    if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return
     if (event.target instanceof HTMLInputElement && event.target.type !== 'range') return
     const command = event.ctrlKey || event.metaKey
     if (event.altKey) return
@@ -196,9 +216,26 @@ function Editor({
     else if (event.key === 'r') change((held) => turn(held, 1))
     else if (event.key === 'R') change((held) => turn(held, 3))
     else if (event.key === 'm') change(mirror)
+    else if (event.key === 'h') setShowsHistory((shown) => !shown)
     else return
     event.preventDefault()
   }
+
+  const states = now && source && (
+    <EditHistory
+      assetId={assetId}
+      source={source}
+      session={now}
+      onStep={(index) => {
+        update(wentTo(now, index))
+        if (!wide) setShowsHistory(false)
+      }}
+      onEdit={(edit) => {
+        change((_, whole) => draftOf(edit, whole))
+        if (!wide) setShowsHistory(false)
+      }}
+    />
+  )
 
   return (
     <div ref={ref} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none" onKeyDown={onKeyDown}>
@@ -211,6 +248,13 @@ function Editor({
           {m.edit_title()}
         </DialogPrimitive.Title>
         <span className="flex-1 sm:hidden" />
+        <ActionButton
+          label={m.history_title()}
+          shortcut="H"
+          icon={HistoryIcon}
+          pressed={showsHistory}
+          onClick={() => setShowsHistory((shown) => !shown)}
+        />
         <ActionButton
           label={m.edit_undo()}
           shortcut="Control+Z"
@@ -251,6 +295,22 @@ function Editor({
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+          {wide && showsHistory && (
+            <aside aria-label={m.history_title()} className="w-72 shrink-0 overflow-y-auto border-r p-2 pt-4">
+              {states}
+            </aside>
+          )}
+          <Sheet open={!wide && showsHistory} onOpenChange={setShowsHistory}>
+            <SheetContent side="bottom" className="max-h-[70svh]">
+              <SheetHeader className="pb-2">
+                <SheetTitle>{m.history_title()}</SheetTitle>
+                <SheetDescription>{m.history_description()}</SheetDescription>
+              </SheetHeader>
+              <div className="min-h-0 overflow-y-auto px-4 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
+                {states}
+              </div>
+            </SheetContent>
+          </Sheet>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <EditorCanvas
               assetId={assetId}

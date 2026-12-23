@@ -52,8 +52,7 @@ export function SavePresetDialog({
   })
   return (
     <Dialog open={open} onOpenChange={(next) => create.isPending || onOpenChange(next)}>
-      {/* The keys of the editor below are not meant while it is open. */}
-      <DialogContent onKeyDown={(event) => event.stopPropagation()}>
+      <DialogContent>
         {open && <PresetForm adjustments={adjustments} pending={create.isPending} onSubmit={create.mutate} />}
       </DialogContent>
     </Dialog>

@@ -673,3 +673,10 @@ export const presetsQuery = queryOptions({
 })
 
 export const createPreset = (body: PresetCreate) => request('post', '/api/presets', { body })
+
+/** Every edit a photo ever had. Under the asset, so what changes its edit refreshes it. */
+export const editHistoryQuery = (assetId: string) =>
+  queryOptions({
+    queryKey: ['assets', assetId, 'edits'],
+    queryFn: ({ signal }) => request('get', '/api/assets/{id}/edits', { params: { id: assetId }, signal }),
+  })

@@ -1,0 +1,123 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+import type { EditHistoryEntry, PhotoEdit } from '@/lib/api/schema.gen'
+import { overwriteGetLocale } from '@/paraglide/runtime'
+
+import { changeWords, versionsOf } from './edit-words'
+import { draftOf, mirror, settingsOf, straightenTo, turn, UNEDITED, withRatio } from './photo-edit'
+
+const SIZE = { width: 3000, height: 2000 }
+const START = draftOf(UNEDITED, SIZE)
+const words = (before: PhotoEdit, after: PhotoEdit, name?: string) => changeWords(before, after, SIZE, name)
+const adjusted = (adjustments: PhotoEdit['adjustments']): PhotoEdit => ({ ...UNEDITED, adjustments })
+
+beforeEach(() => overwriteGetLocale(() => 'en'))
+afterEach(() => overwriteGetLocale(() => 'en'))
+
+describe('what an edit changed', () => {
+  it('names amounts with their new value', () => {
+    expect(words(UNEDITED, adjusted({ exposure: 0.4 }))).toBe('Exposure +0.4')
+    expect(words(adjusted({ contrast: -20, tint: 3 }), adjusted({ tint: 3 }))).toBe('Contrast 0')
+    overwriteGetLocale(() => 'de')
+    expect(words(UNEDITED, adjusted({ exposure: -1.25 }))).toBe('Belichtung -1,25')
+  })
+
+  it('names looks, how strong they are, and that one is gone', () => {
+    const golden = adjusted({ look: { name: 'golden', strength: 100 } })
+    expect(words(UNEDITED, golden)).toBe('Look Golden light')
+    expect(words(golden, adjusted({ look: { name: 'golden', strength: 59.6 } }))).toBe('Look Golden light, 60 %')
+    expect(words(golden, adjusted({ exposure: 1 }))).toBe('Look removed, Exposure +1')
+    expect(words(UNEDITED, adjusted({ look: { name: 'Bought', lut: 'a'.repeat(64), strength: 100 } }))).toBe(
+      'Look Bought',
+    )
+  })
+
+  it('counts what it does not name', () => {
+    const many = adjusted({ exposure: 1, contrast: 5, tint: 5, grading: { balance: 5 }, ranges: { red: { hue: 5 } } })
+    expect(words(UNEDITED, many)).toBe('Exposure +1, Contrast +5 and 3 more')
+  })
+
+  it('tells turning and mirroring from the crop that goes along', () => {
+    const cropped = withRatio(START, SIZE, '4:3')
+    const before = settingsOf(cropped, SIZE)
+    expect(words(UNEDITED, before)).toBe('Cropped to 4:3')
+    expect(words(before, settingsOf(turn(cropped, 1), SIZE))).toBe('Turned')
+    expect(words(before, settingsOf(mirror(cropped), SIZE))).toBe('Mirrored')
+    expect(words(before, settingsOf(mirror(turn(cropped, 3)), SIZE))).toBe('Mirrored, Turned')
+    expect(words(UNEDITED, settingsOf(turn(cropped, 1), SIZE))).toBe('Turned, Cropped to 3:4')
+  })
+
+  it('tells straightening from the crop it narrows', () => {
+    const tilted = straightenTo(START, SIZE, 2.5)
+    const edit = settingsOf(tilted, SIZE)
+    expect(words(UNEDITED, edit)).toBe('Straightened by 2.5°')
+    expect(words(UNEDITED, settingsOf(withRatio(tilted, SIZE, 'square'), SIZE))).toBe(
+      'Straightened by 2.5°, Cropped to 1:1',
+    )
+    expect(words({ ...edit, adjustments: { tint: 1 } }, adjusted({ tint: 1 }))).toBe(
+      'No longer straightened, Crop removed',
+    )
+  })
+
+  it('says that a crop of no known ratio, or none, is left', () => {
+    const cropped = { ...UNEDITED, crop: { left: 0.1, top: 0.1, width: 0.5, height: 0.2 } }
+    expect(words(UNEDITED, cropped)).toBe('Cropped')
+    expect(words({ ...cropped, adjustments: { tint: 1 } }, adjusted({ tint: 1 }))).toBe('Crop removed')
+  })
+
+  it('names the preset instead of its settings, but not instead of the crop', () => {
+    const edit = settingsOf({ ...withRatio(START, SIZE, 'square'), adjustments: { exposure: 1, tint: 4 } }, SIZE)
+    expect(words(UNEDITED, edit, 'Portrait')).toBe('Preset “Portrait”, Cropped to 1:1')
+  })
+
+  it('has words for everything set back, and for nothing', () => {
+    expect(words(adjusted({ exposure: 1 }), UNEDITED)).toBe('Reset')
+    expect(words(UNEDITED, UNEDITED)).toBe('No change')
+  })
+})
+
+describe('the saved versions', () => {
+  const entry = (id: number, edit: PhotoEdit | null, extra: Partial<EditHistoryEntry> = {}): EditHistoryEntry => ({
+    id,
+    action: 'edited',
+    author: { id: 'u', name: 'Anna' },
+    createdAt: `2026-12-0${id}T10:00:00Z`,
+    edit,
+    steps: [],
+    undone: false,
+    ...extra,
+  })
+  const first = adjusted({ exposure: 1, contrast: 10 })
+
+  it('follow from one another', () => {
+    const versions = versionsOf(
+      [
+        entry(1, first, { steps: [{ edit: adjusted({ exposure: 1 }) }, { edit: first }] }),
+        entry(2, adjusted({ contrast: 10 }), { steps: [{ edit: adjusted({ contrast: 10 }) }] }),
+        entry(3, first, { action: 'undone' }),
+        entry(4, null, { action: 'reset' }),
+        entry(5, first),
+        entry(6, adjusted({ tint: 5 }), { action: 'styled', name: 'Cold' }),
+        entry(7, first, { action: 'copied' }),
+        entry(8, adjusted({ tint: 5 }), { action: 'takenOver' }),
+      ],
+      SIZE,
+    )
+    expect(versions.map(({ title }) => title)).toEqual([
+      'Exposure +1, Contrast +10',
+      'Exposure 0',
+      'Undone',
+      'Reset',
+      expect.stringMatching(/^Back to the version of Dec 3, 2026/),
+      'Preset “Cold”',
+      'Light and colour of another photo',
+      'Taken over from a merged duplicate',
+    ])
+    // A single step says nothing its version does not.
+    expect(versions.map(({ steps }) => steps.map(({ title }) => title))).toEqual([
+      ['Exposure +1', 'Contrast +10'],
+      ...Array.from({ length: 7 }, () => []),
+    ])
+    expect(versions[3].edit).toEqual(UNEDITED)
+  })
+})

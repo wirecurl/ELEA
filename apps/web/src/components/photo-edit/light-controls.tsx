@@ -2,7 +2,7 @@ import type { Adjustments } from '@/lib/api/schema.gen'
 import { LIGHT, MAX_EXPOSURE, withAmount } from '@/lib/adjustments'
 
 import { AmountSlider } from './amount-slider'
-import { AMOUNT_NAMES } from './setting-names'
+import { AMOUNT_NAMES } from '@/lib/setting-names'
 import { ToneCurve } from './tone-curve'
 
 /** What every group of controls gets: the settings, and how to change them. */

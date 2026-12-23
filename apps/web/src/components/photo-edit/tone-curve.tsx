@@ -11,7 +11,7 @@ import { m } from '@/paraglide/messages'
 
 import { EditSection } from './edit-section'
 import type { AdjustProps } from './light-controls'
-import { CURVE_NAMES } from './setting-names'
+import { CURVE_NAMES } from '@/lib/setting-names'
 
 /** The least distance between two points, so that a new one can be taken apart from its neighbours. */
 const GAP = 4

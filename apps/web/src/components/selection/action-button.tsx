@@ -15,6 +15,7 @@ export function ActionButton({
   icon: Icon,
   blocked,
   inactive = false,
+  pressed,
   className,
   onClick,
 }: {
@@ -25,6 +26,8 @@ export function ActionButton({
   blocked?: string
   /** Whether there is nothing for it to do right now. */
   inactive?: boolean
+  /** For a button that switches something on and off: whether it is on. */
+  pressed?: boolean
   className?: string
   onClick: () => void
 }) {
@@ -39,9 +42,10 @@ export function ActionButton({
             aria-label={label}
             aria-description={blocked}
             aria-keyshortcuts={shortcut}
+            aria-pressed={pressed}
             disabled={blocked !== undefined || inactive}
             focusableWhenDisabled
-            className={cn('aria-disabled:opacity-50', className)}
+            className={cn('aria-disabled:opacity-50 aria-pressed:bg-muted', className)}
             onClick={onClick}
           />
         }

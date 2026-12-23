@@ -9,7 +9,7 @@ import { m } from '@/paraglide/messages'
 import { AmountSlider } from './amount-slider'
 import { EditSection } from './edit-section'
 import type { AdjustProps } from './light-controls'
-import { AMOUNT_NAMES, RANGE_NAMES, TONE_NAMES } from './setting-names'
+import { AMOUNT_NAMES, RANGE_NAMES, TONE_NAMES } from '@/lib/setting-names'
 
 const css = (color: Rgb, part = 1) =>
   `rgb(${color.map((channel) => Math.round((0.55 + (channel - 0.55) * part) * 255)).join(' ')})`

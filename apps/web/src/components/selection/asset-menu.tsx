@@ -138,7 +138,7 @@ export function AssetMenu({
         </ContextMenuSub>
         {children}
         {actions.edit && (
-          <ContextMenuItem onClick={actions.edit}>
+          <ContextMenuItem onClick={() => actions.edit?.()}>
             <SlidersHorizontalIcon />
             {m.action_edit()}
           </ContextMenuItem>

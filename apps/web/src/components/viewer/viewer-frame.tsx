@@ -207,6 +207,7 @@ export function ViewerFrame({
         <InfoPanel
           asset={asset.data}
           onEdit={() => actions.current?.edit()}
+          onHistory={() => actions.current?.edit(true)}
           onCorrectTime={() => actions.current?.askCaptureTime()}
           onCorrectLocation={() => actions.current?.askLocation()}
           onPlaceFace={faces.begin}
