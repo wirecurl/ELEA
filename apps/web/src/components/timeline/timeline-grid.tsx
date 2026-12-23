@@ -169,10 +169,13 @@ interface Morph {
 export function TimelineGrid({
   of,
   buckets,
+  sharedLibraryId,
   reveal,
 }: {
   of: TimelineOf
   buckets: TimelineBucket[]
+  /** The shared library where the user's own assets are shown beside it, to mark its assets. */
+  sharedLibraryId?: string
   reveal?: RevealRequest
 }) {
   const queryClient = useQueryClient()
@@ -732,6 +735,7 @@ export function TimelineGrid({
                   tabbable={
                     tabbable !== undefined && block.from <= tabbable && tabbable < block.to ? tabbable : undefined
                   }
+                  sharedLibraryId={sharedLibraryId}
                   hrefOf={hrefOf}
                 />
               )

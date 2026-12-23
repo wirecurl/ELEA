@@ -12,6 +12,7 @@ const asset = (id: string): TimelineAsset => ({
   kind: 'image',
   aspectRatio: 1,
   favourite: false,
+  livePhoto: false,
   raw: false,
 })
 

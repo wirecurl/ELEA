@@ -31,6 +31,7 @@ export interface GridAsset {
   capture?: { local: string } | null
   durationMs?: number | null
   favourite: boolean
+  livePhoto: boolean
   raw: boolean
   stack?: TimelineStack | null
 }

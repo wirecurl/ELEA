@@ -3473,6 +3473,8 @@ export interface components {
             kind: components["schemas"]["AssetKind"];
             /** Format: uuid */
             libraryId: string;
+            /** @description A photo with a motion video, in a file of its own or inside the photo. */
+            livePhoto: boolean;
             /** @description One of its photos is a camera RAW. */
             raw: boolean;
             stack?: components["schemas"]["TimelineStack"] | null;

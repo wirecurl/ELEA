@@ -232,6 +232,8 @@
   "tile_photo": "Photo",
   "tile_video": "Video",
   "tile_favourite": "favourite",
+  "tile_live_photo": "Live Photo",
+  "tile_shared": "in the shared library",
   "tile_raw": "RAW",
   "viewer_title_dated": "{kind} from {date}",
   "viewer_info": "Info",

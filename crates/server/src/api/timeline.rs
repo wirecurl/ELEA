@@ -284,6 +284,8 @@ pub(super) mod tests {
         )
         .await;
         add_resource(&app, first, Uuid::now_v7(), &format!("{:064x}", 10), "alternate_photo", true).await;
+        add_resource(&app, last, Uuid::now_v7(), &format!("{:064x}", 11), "paired_video", false).await;
+        app.sql("UPDATE resources SET kind = 'video', metadata = '{}' WHERE role = 'paired_video'", []).await;
 
         let assets = get(&app, &anna, "/api/timeline?scope=all&month=2024-05").await;
 
@@ -301,12 +303,14 @@ pub(super) mod tests {
                 "capture": { "local": "2024-05-15T12:00:00.250000000", "offsetSeconds": 7200, "source": "offset" },
                 "durationMs": 61500,
                 "favourite": true,
+                "livePhoto": false,
                 "raw": false,
                 "stack": null,
             })
         );
         assert_eq!((&assets[0]["aspectRatio"], &assets[0]["thumbhash"]), (&json!(1.0), &Value::Null));
         assert_eq!((&assets[0]["raw"], &assets[2]["raw"]), (&json!(false), &json!(true)));
+        assert_eq!((&assets[0]["livePhoto"], &assets[2]["livePhoto"]), (&json!(true), &json!(false)));
         assert_eq!(get(&app, &anna, "/api/timeline?scope=all&month=2023-05").await, json!([]));
     }
 

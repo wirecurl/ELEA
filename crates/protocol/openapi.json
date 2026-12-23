@@ -14356,6 +14356,7 @@
           "kind",
           "aspectRatio",
           "favourite",
+          "livePhoto",
           "raw"
         ],
         "properties": {
@@ -14401,6 +14402,10 @@
           "libraryId": {
             "type": "string",
             "format": "uuid"
+          },
+          "livePhoto": {
+            "type": "boolean",
+            "description": "A photo with a motion video, in a file of its own or inside the photo."
           },
           "raw": {
             "type": "boolean",

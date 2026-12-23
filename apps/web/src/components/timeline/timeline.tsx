@@ -27,6 +27,9 @@ export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealReques
   const showScope = (scope: TimelineScope) => void navigate(timelineLink({ ...of, scope }))
   const failed = libraries.isError ? libraries : buckets.isError ? buckets : undefined
 
+  const sharedLibraryId = libraries.data?.find((library) => library.kind === 'shared')?.id
+  // A person belongs to one library.
+  const bothLibraries = of.scope === 'all' && of.person === undefined
   let content
   if (failed) {
     content = <LoadError error={failed.error} onRetry={() => void failed.refetch()} />
@@ -42,6 +45,7 @@ export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealReques
           key={`${of.scope}:${of.place ?? ''}:${of.person ?? ''}`}
           of={of}
           buckets={buckets.data}
+          sharedLibraryId={bothLibraries ? sharedLibraryId : undefined}
           reveal={reveal}
         />
       </>
@@ -50,7 +54,7 @@ export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealReques
   return (
     <div className="flex flex-1 flex-col">
       {/* A person belongs to one library, so there is nothing to choose. */}
-      {of.person === undefined && libraries.data?.some((library) => library.kind === 'shared') && (
+      {of.person === undefined && sharedLibraryId !== undefined && (
         <div className="pt-1 pb-2">
           <ScopeSwitch scope={of.scope} onChange={showScope} />
         </div>

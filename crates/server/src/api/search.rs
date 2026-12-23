@@ -341,7 +341,7 @@ mod tests {
             serde_json::from_value(json!({
                 "id": Uuid::from_u128(id), "libraryId": Uuid::nil(), "contributorId": Uuid::nil(), "kind": "image",
                 "aspectRatio": 1.0, "thumbhash": null, "capture": null, "durationMs": null, "favourite": false,
-                "raw": false, "stack": stacked.then(|| json!({ "id": stack, "size": 2 })),
+                "livePhoto": false, "raw": false, "stack": stacked.then(|| json!({ "id": stack, "size": 2 })),
             }))
             .expect("an asset")
         };

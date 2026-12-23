@@ -1436,6 +1436,8 @@ pub struct TimelineAsset {
     pub capture: Option<Capture>,
     pub duration_ms: Option<u64>,
     pub favourite: bool,
+    /// A photo with a motion video, in a file of its own or inside the photo.
+    pub live_photo: bool,
     /// One of its photos is a camera RAW.
     pub raw: bool,
     /// Set when the asset stands for a stack.

@@ -78,6 +78,31 @@ describe('timeline', () => {
     expect(screen.getByRole('button', { name: m.scope_shared() }).getAttribute('aria-pressed')).toBe('true')
   })
 
+  it('marks what is shared only beside the own library, and Live Photos everywhere', async () => {
+    const mixed = [entry('a', '2024-06', 20, { libraryId: shared.id, livePhoto: true }), entry('b', '2024-06', 10)]
+    timelineApi({
+      'GET /api/libraries': () => json(200, [personal, shared]),
+      'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 2)]),
+      'GET /api/timeline?scope=all&month=2024-06': () => json(200, mixed),
+      'GET /api/timeline/buckets?scope=shared': () => json(200, [bucket('2024-06', 1)]),
+      'GET /api/timeline?scope=shared&month=2024-06': () => json(200, mixed.slice(0, 1)),
+    })
+    const { user } = renderApp('/')
+    const marks = (id: string) =>
+      [...(tile(id)?.querySelectorAll<SVGElement>('[data-mark]') ?? [])].map((mark) => mark.dataset.mark)
+
+    await waitFor(() => expect(tile('a')).toBeTruthy())
+    expect(marks('a')).toEqual(['shared', 'live'])
+    expect(tile('a')?.getAttribute('aria-label')).toContain(m.tile_live_photo())
+    expect(tile('a')?.getAttribute('aria-label')).toContain(m.tile_shared())
+    expect(marks('b')).toEqual([])
+    expect(tile('b')?.getAttribute('aria-label')).not.toContain(m.tile_shared())
+
+    await user.click(screen.getByRole('button', { name: m.scope_shared() }))
+    await waitFor(() => expect(marks('a')).toEqual(['live']))
+    expect(tile('a')?.getAttribute('aria-label')).not.toContain(m.tile_shared())
+  })
+
   it('says when a library has nothing yet', async () => {
     timelineApi({ 'GET /api/timeline/buckets?scope=all': () => json(200, []) })
     renderApp('/')

@@ -14,6 +14,7 @@ export function tileOf(asset: AssetSummary): TimelineAsset {
     capture: asset.capture,
     durationMs: asset.durationMs,
     favourite: asset.favourite,
+    livePhoto: asset.livePhoto,
     raw: asset.resources.some((resource) => resource.cameraRaw),
   }
 }
@@ -29,6 +30,7 @@ export function linkTileOf(asset: PublicAsset): GridAsset {
     capture: asset.capturedLocal ? { local: asset.capturedLocal } : null,
     durationMs: asset.durationMs,
     favourite: false,
+    livePhoto: asset.livePhoto,
     raw: false,
   }
 }

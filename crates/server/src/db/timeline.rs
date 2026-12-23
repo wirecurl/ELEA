@@ -399,8 +399,9 @@ pub(super) fn columns(filter: &Filter) -> String {
          EXISTS (SELECT 1 FROM resources r WHERE r.asset_id = a.id AND r.camera_raw = 1 \
            AND r.role IN ('photo', 'alternate_photo')), \
          a.stack_id, CASE WHEN a.stack_id IS NOT NULL THEN \
-           (SELECT count(*) FROM assets o WHERE o.stack_id = a.stack_id AND {o}) END",
+           (SELECT count(*) FROM assets o WHERE o.stack_id = a.stack_id AND {o}) END, {live_photo}",
         o = eligible("o", filter),
+        live_photo = super::assets::LIVE_PHOTO,
     )
 }
 
@@ -425,6 +426,7 @@ pub(super) fn timeline_asset(row: &Row<'_>) -> rusqlite::Result<TimelineAsset> {
         capture: super::assets::capture(row, 7)?,
         duration_ms: row.get::<_, Option<i64>>(11)?.map(|value| unsigned(11, value)).transpose()?,
         favourite: row.get(12)?,
+        live_photo: row.get(16)?,
         raw: row.get(13)?,
         stack,
     })

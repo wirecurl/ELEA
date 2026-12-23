@@ -32,6 +32,8 @@ export interface BlockProps {
   picking: boolean
   /** The index of the tile that Tab reaches, if it is in this block. */
   tabbable: number | undefined
+  /** The shared library where the user's own assets are shown beside it, to mark its assets. */
+  sharedLibraryId: string | undefined
   hrefOf: (id: string) => string
 }
 
@@ -49,6 +51,7 @@ export const GridBlock = memo(function GridBlock({
   picked,
   picking,
   tabbable,
+  sharedLibraryId,
   hrefOf,
 }: BlockProps) {
   const { cell } = grid.metrics
@@ -70,6 +73,7 @@ export const GridBlock = memo(function GridBlock({
       continue
     }
     const selected = picked.has(asset.id)
+    const shared = asset.libraryId === sharedLibraryId
     // Tiles too small for a pick button go without the element around them; dense levels show a thousand.
     const pickable = cell >= PICKABLE_FROM
     const link = (
@@ -79,7 +83,7 @@ export const GridBlock = memo(function GridBlock({
         href={hrefOf(asset.id)}
         data-asset-id={asset.id}
         tabIndex={index === tabbable ? 0 : -1}
-        aria-label={assetLabel(asset, selected, undefined)}
+        aria-label={assetLabel(asset, selected, undefined, shared)}
         className={cn(
           'absolute overflow-hidden bg-muted bg-cover bg-center outline-none select-none focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
           pickable ? 'inset-0' : 'origin-top-left',
@@ -88,7 +92,7 @@ export const GridBlock = memo(function GridBlock({
       >
         {/* A new asset's thumbhash arrives with its thumbnail, which is then asked for afresh. */}
         <Thumbnail key={asset.thumbhash ? 'made' : 'pending'} id={asset.id} />
-        {cell >= MARKED_FROM && <TileMarks asset={asset} />}
+        {cell >= MARKED_FROM && <TileMarks asset={asset} shared={shared} />}
         {selected && (
           <span
             aria-hidden

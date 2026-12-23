@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { CheckIcon, HeartIcon, Layers2Icon } from 'lucide-react'
+import { CheckIcon, CircleDotDashedIcon, HeartIcon, Layers2Icon, UsersIcon } from 'lucide-react'
 import { type KeyboardEvent, type MouseEvent } from 'react'
 
 import { MediaBadge } from '@/components/media-badge'
@@ -15,6 +15,9 @@ import { m } from '@/paraglide/messages'
 import { assetLabel } from './labels'
 import { Thumbnail } from './thumbnail'
 import { tileLink } from './tile-link'
+
+/** An icon straight on a photo, legible on any image. */
+const MARK = 'size-4 text-scrim-foreground drop-shadow'
 
 /** Picking a tile into the selection of its grid. */
 export interface TilePick {
@@ -122,18 +125,23 @@ export function Tile({
   )
 }
 
-/** The badges over a tile: RAW, stack size, favourite and video length, or a note in their place at the foot. */
-export function TileMarks({ asset, note }: { asset: GridAsset; note?: string }) {
+/**
+ * The badges over a tile: the shared library, stack size and RAW, favourite, video length and motion, or a note in place
+ * of those at the foot. `shared` marks an asset of the shared library where the user's own are beside it.
+ */
+export function TileMarks({ asset, shared = false, note }: { asset: GridAsset; shared?: boolean; note?: string }) {
   return (
     <>
-      <span className="pointer-events-none absolute inset-x-1.5 top-1.5 flex justify-end gap-1">
-        {asset.raw && <MediaBadge className="h-4 gap-0.5 px-1">{m.tile_raw()}</MediaBadge>}
+      {/* From the right as far as there is room: what does not fit wraps below the height of the row. */}
+      <span className="pointer-events-none absolute inset-x-1 top-1.5 flex h-5 flex-row-reverse flex-wrap content-start gap-x-1 gap-y-2 overflow-hidden px-0.5">
+        {shared && <UsersIcon data-mark="shared" aria-hidden className={MARK} />}
         {asset.stack && asset.stack.size > 1 && (
           <MediaBadge className="h-4 gap-0.5 px-1">
             <Layers2Icon aria-hidden className="size-3" />
             {asset.stack.size}
           </MediaBadge>
         )}
+        {asset.raw && <MediaBadge className="h-4 gap-0.5 px-1">{m.tile_raw()}</MediaBadge>}
       </span>
       {note ? (
         <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-linear-to-t text-left from-scrim/80 to-transparent px-2 pt-6 pb-1.5 text-xs font-medium text-scrim-foreground">
@@ -141,14 +149,11 @@ export function TileMarks({ asset, note }: { asset: GridAsset; note?: string }) 
         </span>
       ) : (
         <span className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex items-end justify-between gap-1">
-          {asset.favourite ? (
-            <HeartIcon aria-hidden className="size-4 fill-scrim-foreground text-scrim-foreground drop-shadow" />
-          ) : (
-            <span />
-          )}
+          {asset.favourite ? <HeartIcon aria-hidden className={cn(MARK, 'fill-scrim-foreground')} /> : <span />}
           {asset.kind === 'video' && typeof asset.durationMs === 'number' && (
             <MediaBadge className="h-4 gap-0.5 px-1">{formatDuration(asset.durationMs)}</MediaBadge>
           )}
+          {asset.livePhoto && <CircleDotDashedIcon data-mark="live" aria-hidden className={MARK} />}
         </span>
       )}
     </>
