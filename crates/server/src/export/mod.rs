@@ -4,9 +4,10 @@
 //! The export never overwrites or deletes a file it did not write. A manifest, `.elea-export.json` in the target,
 //! records what it wrote, so a rerun copies only what is new, keeps every name it gave and moves the files of an asset
 //! whose capture month changed. Without the manifest, a file already in place with the same bytes is taken over
-//! instead of copied again. Files of assets that left the library or went to the trash stay where they are.
+//! instead of copied again. The tables of imported looks that edits use are in `looks/`, named by the hash the sidecars
+//! give. Files of assets that left the library or went to the trash stay where they are.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::fs::{File, Permissions};
 use std::io;
@@ -14,6 +15,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
+use elea_color::Cube;
 use elea_protocol::{Camera, Coordinates, EditHistoryEntry, PhotoEdit, ResourceRole};
 use jiff::Timestamp;
 use jiff::civil::DateTime;
@@ -37,6 +39,7 @@ use names::Name;
 const MANIFEST: &str = ".elea-export.json";
 const MANIFEST_VERSION: u32 = 1;
 const UNDATED: &str = "undated";
+const LOOKS: &str = "looks";
 const TEMP_PREFIX: &str = ".elea-export-";
 const TEMP_SUFFIX: &str = ".tmp";
 /// Assets read from the database at a time.
@@ -162,12 +165,27 @@ pub async fn export(
     for ids in assets.chunks(PAGE) {
         let ids = ids.to_vec();
         let page = store.read(move |conn| Ok::<_, ExportError>(page(conn, library_id, owner, &ids)?)).await?;
-        let (returned, written) = blocking(move || {
+        let tables = tables_of(&page);
+        let (returned, mut written) = blocking(move || {
             let written = page.iter().try_for_each(|asset| writer.write(asset));
             (writer, written)
         })
         .await?;
         writer = returned;
+        for sha256 in tables {
+            if written.is_err() || writer.has_table(&sha256) {
+                continue;
+            }
+            let hash = sha256.clone();
+            let content = store.read(move |conn| Ok::<_, ExportError>(db::luts::find(conn, &hash)?)).await?;
+            if let Some(cube) = content.as_deref().and_then(Cube::from_bytes) {
+                (writer, written) = blocking(move || {
+                    let written = writer.write_table(&sha256, &cube);
+                    (writer, written)
+                })
+                .await?;
+            }
+        }
         if let Err(error) = written {
             // What was written so far stays recorded, so a rerun does not copy it again.
             let _ = blocking(move || writer.finish()).await;
@@ -215,6 +233,8 @@ struct Asset {
     /// The files are the originals; this is how the library shows them.
     edit: Option<PhotoEdit>,
     history: Vec<EditHistoryEntry>,
+    /// The hashes of the tables that looks in the history use.
+    tables: Vec<String>,
     /// Whether a user corrected the capture time, or the location, which may mean that there is none.
     capture_corrected: bool,
     location_corrected: bool,
@@ -288,6 +308,7 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, assets: &[U
     for (mut asset, primary) in rows {
         asset.edit = db::edits::settings(conn, asset.id)?;
         asset.history = db::edits::history::of_asset(conn, asset.id)?.entries;
+        asset.tables = db::luts::of_asset(conn, asset.id)?;
         if let Some(owner) = album_owner {
             asset.albums = albums
                 .query_map((asset.id.to_string(), owner.to_string()), |row| row.get(0))?
@@ -309,6 +330,11 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, assets: &[U
         found.push(asset);
     }
     Ok(found)
+}
+
+/// The hashes of the tables that `assets` use, each once.
+fn tables_of(assets: &[Asset]) -> BTreeSet<String> {
+    assets.iter().flat_map(|asset| &asset.tables).cloned().collect()
 }
 
 /// The asset of a row of [`page`], without its edit, albums, people and files.
@@ -336,6 +362,7 @@ fn asset(row: &Row<'_>) -> rusqlite::Result<Asset> {
         location: db::assets::location_of(row, 13, in_file)?,
         edit: None,
         history: Vec::new(),
+        tables: Vec::new(),
         capture_corrected: row.get(17)?,
         location_corrected: row.get(16)?,
         albums: Vec::new(),
@@ -603,6 +630,27 @@ impl Writer {
         io::Write::write_all(temp.as_file_mut(), &text).at(&path)?;
         temp.persist(&path).map_err(|error| ExportError::Io { path: path.clone(), error: error.error })?;
         self.record(dir_name, &placed.sidecar);
+        Ok(())
+    }
+
+    fn table_path(&self, sha256: &str) -> PathBuf {
+        self.target.join(LOOKS).join(format!("{sha256}.cube"))
+    }
+
+    fn has_table(&self, sha256: &str) -> bool {
+        self.table_path(sha256).exists()
+    }
+
+    fn write_table(&self, sha256: &str, cube: &Cube) -> Result<(), ExportError> {
+        let (dir, path) = (self.target.join(LOOKS), self.table_path(sha256));
+        std::fs::create_dir_all(&dir).at(&dir)?;
+        let text = cube.to_text(sha256);
+        if !self.space.fits_beside(&self.target, text.len() as u64) {
+            return Err(ExportError::Io { path, error: io::ErrorKind::StorageFull.into() });
+        }
+        let mut temp = temp_in(&dir)?;
+        io::Write::write_all(temp.as_file_mut(), text.as_bytes()).at(&path)?;
+        temp.persist_noclobber(&path).map_err(|error| ExportError::Io { path, error: error.error })?;
         Ok(())
     }
 

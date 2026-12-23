@@ -5,6 +5,7 @@ use elea_color::Cube;
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
+use super::unsigned;
 use crate::storage::Sha256;
 
 pub fn insert(conn: &Connection, cube: &Cube) -> rusqlite::Result<String> {
@@ -16,6 +17,16 @@ pub fn insert(conn: &Connection, cube: &Cube) -> rusqlite::Result<String> {
 
 pub fn find(conn: &Connection, sha256: &str) -> rusqlite::Result<Option<Vec<u8>>> {
     conn.query_row("SELECT content FROM luts WHERE sha256 = ?1", [sha256], |row| row.get(0)).optional()
+}
+
+/// The hashes of the tables that a photo has or had.
+pub fn of_asset(conn: &Connection, asset: Uuid) -> rusqlite::Result<Vec<String>> {
+    conn.prepare(
+        "SELECT DISTINCT l.sha256 FROM edit_history_luts l JOIN edit_history h ON h.id = l.entry_id \
+         WHERE h.asset_id = ?1 ORDER BY l.sha256",
+    )?
+    .query_map([asset.to_string()], |row| row.get(0))?
+    .collect()
 }
 
 /// Whether `user` has a preset with the table or sees a photo that has or had it.
@@ -37,6 +48,17 @@ pub fn size_of_presets(conn: &Connection, user: Uuid) -> rusqlite::Result<i64> {
          WHERE sha256 IN (SELECT lut_sha256 FROM presets WHERE user_id = ?1)",
         [user.to_string()],
         |row| row.get(0),
+    )
+}
+
+/// How many bytes the tables take that photos of `library` have or had.
+pub fn size_in(conn: &Connection, library: Uuid) -> rusqlite::Result<u64> {
+    conn.query_row(
+        "SELECT ifnull(sum(length(content)), 0) FROM luts WHERE sha256 IN ( \
+           SELECT l.sha256 FROM edit_history_luts l JOIN edit_history h ON h.id = l.entry_id \
+             JOIN assets a ON a.id = h.asset_id WHERE a.library_id = ?1)",
+        [library.to_string()],
+        |row| unsigned(0, row.get(0)?),
     )
 }
 

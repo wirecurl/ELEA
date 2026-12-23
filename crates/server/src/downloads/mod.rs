@@ -116,8 +116,8 @@ pub struct File {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     Original(Sha256),
-    /// An edited photo in full size.
-    Edited(PathBuf),
+    /// A file the server made, such as an edited photo in full size.
+    Derived(PathBuf),
     Text(Bytes),
 }
 
@@ -214,7 +214,7 @@ pub fn files(
         let (source, size) = match edited {
             Some((path, size)) => {
                 name = Name { extension: Some("jpg".to_owned()), ..name }.tagged("edited");
-                (Source::Edited(path), size)
+                (Source::Derived(path), size)
             }
             None => (Source::Original(shown.sha256), shown.size),
         };
@@ -298,7 +298,7 @@ async fn write(state: &AppState, contents: Contents, sender: &Sender) -> Result<
                 out.put(text.clone()).await?;
                 crc32fast::hash(text)
             }
-            Source::Edited(path) => match copy(file, path, false, &mut out).await? {
+            Source::Derived(path) => match copy(file, path, false, &mut out).await? {
                 Some(crc) => crc,
                 None => return Ok(()),
             },
@@ -377,7 +377,7 @@ async fn end(state: &AppState, files: &[File], checksums: &mut Checksums) -> Res
         archive.begin(&file.entry);
         let crc = match &file.source {
             Source::Text(text) => crc32fast::hash(text),
-            Source::Edited(path) => checksum(file, path).await?,
+            Source::Derived(path) => checksum(file, path).await?,
             Source::Original(sha256) => {
                 if let Some(crc) = checksums.known.get(sha256) {
                     *crc

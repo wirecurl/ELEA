@@ -13,12 +13,13 @@ use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use elea_color::Cube;
 use elea_protocol::{Export, ExportPart, ExportState};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{Asset, PAGE, Placed, file_names, month, sidecar};
+use super::{Asset, LOOKS, PAGE, Placed, file_names, month, sidecar, tables_of};
 use crate::DISPLAY_NAME;
 use crate::db;
 use crate::downloads::zip::{self, DosTime, Entry};
@@ -38,6 +39,8 @@ const TEMP_PREFIX: &str = ".preparing-";
 const CHECKSUM_LINE: usize = 64 + 2 + 1;
 /// What the server writes down for a photo takes less than this, without its history.
 const NOTES_PER_ASSET: u64 = 4096;
+/// A table of a look takes less than this for each byte it is stored in.
+const TEXT_PER_BYTE: u64 = 4;
 /// A state in the history of a photo takes less than this.
 const NOTES_PER_STATE: u64 = 2048;
 
@@ -80,6 +83,22 @@ struct Part {
     to: Option<String>,
 }
 
+/// What a part holds.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Plan {
+    assets: Vec<Planned>,
+    tables: Vec<PlannedTable>,
+}
+
+/// The table of an imported look. It is in the first part with a photo that uses it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PlannedTable {
+    /// The hash the sidecars name it by.
+    lut: String,
+    /// As a `.cube` file, which is kept with the export.
+    file: PlannedFile,
+}
+
 /// An asset in a part.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Planned {
@@ -101,6 +120,13 @@ struct PlannedFile {
 struct PlannedText {
     path: String,
     text: String,
+}
+
+impl PlannedTable {
+    fn entry(&self, made: i64) -> Entry {
+        let PlannedFile { path, size, .. } = &self.file;
+        Entry { name: path.clone(), size: *size, modified: DosTime::from_local(Some(made)) }
+    }
 }
 
 impl Ready {
@@ -140,6 +166,10 @@ fn at(seconds: i64) -> Result<OffsetDateTime, Error> {
 
 fn plan_path(dir: &Path, number: u32) -> PathBuf {
     dir.join(format!("part-{number}.json"))
+}
+
+fn table_path(dir: &Path, lut: &str) -> PathBuf {
+    dir.join(LOOKS).join(format!("{lut}.cube"))
 }
 
 fn checksums_path(dir: &Path, number: u32) -> PathBuf {
@@ -220,17 +250,20 @@ fn stored(root: &Path) -> Result<Vec<(PathBuf, Ready)>, Error> {
 /// Starts preparing an export of `library` for `user`, who must be a member, in parts of about `part_bytes`. It takes
 /// the place of an earlier one of that library once it is ready.
 pub async fn prepare(state: &AppState, user: Uuid, library: Uuid, part_bytes: u64) -> Result<Export, Error> {
-    let (photos, states) = state
+    let (photos, states, tables) = state
         .store()
         .read(move |conn| {
             if !db::libraries::is_member(conn, library, user)? {
                 return Err(Error::not_found("library_not_found"));
             }
             // A `usize` always fits in a `u64` on the platforms the server builds for.
-            Ok((super::assets(conn, library)?.len() as u64, db::edits::history::states_in(conn, library)?))
+            let photos = super::assets(conn, library)?.len() as u64;
+            Ok((photos, db::edits::history::states_in(conn, library)?, db::luts::size_in(conn, library)?))
         })
         .await?;
-    let notes = photos.saturating_mul(NOTES_PER_ASSET).saturating_add(states.saturating_mul(NOTES_PER_STATE));
+    let notes = [(photos, NOTES_PER_ASSET), (states, NOTES_PER_STATE), (tables, TEXT_PER_BYTE)]
+        .into_iter()
+        .fold(0u64, |sum, (count, size)| sum.saturating_add(count.saturating_mul(size)));
     if !state.space().fits_derived(notes).await {
         return Err(Error::InsufficientStorage);
     }
@@ -286,7 +319,8 @@ async fn write(state: &AppState, id: Uuid, user: Uuid, library: Uuid, part_bytes
                 part_bytes,
                 ready,
                 taken: HashSet::new(),
-                part: Vec::new(),
+                tables: HashMap::new(),
+                part: Plan::default(),
                 current: Part::default(),
             })
         }
@@ -296,6 +330,20 @@ async fn write(state: &AppState, id: Uuid, user: Uuid, library: Uuid, part_bytes
         let ids = ids.to_vec();
         let page =
             state.store().read(move |conn| Ok::<_, Error>(super::page(conn, library, Some(user), &ids)?)).await?;
+        for lut in tables_of(&page) {
+            if planner.tables.contains_key(&lut) {
+                continue;
+            }
+            let hash = lut.clone();
+            let content = state.store().read(move |conn| Ok::<_, Error>(db::luts::find(conn, &hash)?)).await?;
+            if let Some(cube) = content.as_deref().and_then(Cube::from_bytes) {
+                planner = blocking(move || {
+                    planner.keep_table(lut, &cube)?;
+                    Ok(planner)
+                })
+                .await?;
+            }
+        }
         planner = blocking(move || {
             page.iter().try_for_each(|asset| planner.add(asset))?;
             Ok(planner)
@@ -326,20 +374,41 @@ struct Planner {
     ready: Ready,
     /// Paths in the export, lower-cased, so that no two differ only in case.
     taken: HashSet<String>,
-    part: Vec<Planned>,
+    /// The tables of looks by their hash; `None` once a part has one.
+    tables: HashMap<String, Option<PlannedTable>>,
+    part: Plan,
     current: Part,
 }
 
 impl Planner {
+    /// Writes the table `lut` beside the plan.
+    fn keep_table(&mut self, lut: String, cube: &Cube) -> Result<(), Error> {
+        let path = table_path(self.dir.path(), &lut);
+        let text = cube.to_text(&lut);
+        fs::create_dir_all(self.dir.path().join(LOOKS)).map_err(Error::internal)?;
+        fs::write(path, &text).map_err(Error::internal)?;
+        let file = PlannedFile {
+            path: format!("{}/{LOOKS}/{lut}.cube", self.ready.name),
+            sha256: Sha256::of(text.as_bytes()).to_string(),
+            // A `usize` always fits in a `u64` on the platforms the server builds for.
+            size: text.len() as u64,
+        };
+        self.tables.insert(lut.clone(), Some(PlannedTable { lut, file }));
+        Ok(())
+    }
+
     fn add(&mut self, asset: &Asset) -> Result<(), Error> {
         let planned = self.plan(asset)?;
-        let entries: Vec<Entry> =
+        let tables: Vec<PlannedTable> =
+            asset.tables.iter().filter_map(|lut| self.tables.get_mut(lut)?.take()).collect();
+        let mut entries: Vec<Entry> =
             members(&planned, |_| Ok(true))?.into_iter().map(|(_, member)| member.entry).collect();
+        entries.extend(tables.iter().map(|table| table.entry(self.ready.created_at)));
         let listed: usize = entries.iter().map(|entry| CHECKSUM_LINE + entry.name.len()).sum();
         // A `usize` always fits in a `u64` on the platforms the server builds for.
         let size = zip::length(&entries) - zip::length(&[]) + listed as u64;
         // The files of one asset stay together, so a part grows past its size only for a single large one.
-        if !self.part.is_empty() && self.current.size + size > self.part_bytes {
+        if !self.part.assets.is_empty() && self.current.size + size > self.part_bytes {
             self.close()?;
         }
         self.current.photos += 1;
@@ -350,7 +419,8 @@ impl Planner {
             self.current.from.get_or_insert_with(|| day.clone());
             self.current.to = Some(day);
         }
-        self.part.push(planned);
+        self.part.assets.push(planned);
+        self.part.tables.extend(tables);
         Ok(())
     }
 
@@ -392,14 +462,14 @@ impl Planner {
 
     /// Puts the finished export in place of an earlier one.
     fn finish(mut self, root: &Path) -> Result<(), Error> {
-        if !self.part.is_empty() {
+        if !self.part.assets.is_empty() {
             self.close()?;
         }
         // The names in an archive say how many there are, which is known only now, and so is its exact size.
         for index in 0..self.ready.parts.len() {
             let number = u32::try_from(index + 1).map_err(Error::internal)?;
-            let planned = read_json::<Vec<Planned>>(&plan_path(self.dir.path(), number))?.unwrap_or_default();
-            let (contents, _) = lay_out(&self.ready, number, &planned, |_| Ok(true))?;
+            let plan = read_json::<Plan>(&plan_path(self.dir.path(), number))?.unwrap_or_default();
+            let (contents, _) = lay_out(self.dir.path(), &self.ready, number, &plan, |_| Ok(true))?;
             self.ready.parts[index].size = contents.length();
         }
         write_json(&self.dir.path().join(SUMMARY), &self.ready)?;
@@ -448,23 +518,32 @@ fn part_name(ready: &Ready, number: u32) -> String {
     format!("part-{number:0width$}-of-{total}")
 }
 
-/// The archive of `planned`, ending with the checksums of its files, and what stands for its exact bytes.
+/// The archive of `plan` in the export at `dir`, ending with the checksums of its files, and what stands for its exact
+/// bytes.
 fn lay_out(
+    dir: &Path,
     ready: &Ready,
     number: u32,
-    planned: &[Planned],
+    plan: &Plan,
     is_whole: impl Fn(&PlannedFile) -> Result<bool, Error>,
 ) -> Result<(Contents, String), Error> {
     let part = part_name(ready, number);
     let mut files = Vec::new();
     // The format `sha256sum --check` reads, run in the folder.
     let mut hashes = String::new();
-    for asset in planned {
+    let mut add = |sha256: &str, member: Member| {
+        let path = member.entry.name.strip_prefix(&ready.name).unwrap_or(&member.entry.name);
+        hashes.extend([sha256, "  ", path.trim_start_matches('/'), "\n"]);
+        files.push(member);
+    };
+    for asset in &plan.assets {
         for (sha256, member) in members(asset, &is_whole)? {
-            let path = member.entry.name.strip_prefix(&ready.name).unwrap_or(&member.entry.name);
-            hashes.extend([&sha256.to_string(), "  ", path.trim_start_matches('/'), "\n"]);
-            files.push(member);
+            add(&sha256.to_string(), member);
         }
+    }
+    for table in &plan.tables {
+        let source = Source::Derived(table_path(dir, &table.lut));
+        add(&table.file.sha256, Member { source, entry: table.entry(ready.created_at) });
     }
     let etag = format!("\"{}\"", Sha256::of([&part, "\n", &hashes].concat().as_bytes()));
     let made = DosTime::from_local(Some(ready.created_at));
@@ -486,33 +565,38 @@ pub struct Archive {
 pub async fn part(state: &AppState, user: Uuid, id: Uuid, number: u32) -> Result<Archive, Error> {
     let not_found = || Error::not_found("export_not_found");
     let dir = state.derived().exports_dir().join(id.to_string());
-    let (dir, ready, planned) = blocking(move || {
+    let (dir, ready, plan) = blocking(move || {
         let ready: Ready = read_json(&dir.join(SUMMARY))?.ok_or_else(not_found)?;
         if ready.user != user || ready.expires_at() <= db::now() {
             return Err(not_found());
         }
-        let planned: Vec<Planned> = read_json(&plan_path(&dir, number))?.ok_or_else(not_found)?;
-        Ok((dir, ready, planned))
+        let plan: Plan = read_json(&plan_path(&dir, number))?.ok_or_else(not_found)?;
+        Ok((dir, ready, plan))
     })
     .await?;
-    let planned = state
+    let plan = state
         .store()
         .read(move |conn| {
-            let mut visible = Vec::with_capacity(planned.len());
-            for asset in planned {
+            let mut visible = Plan::default();
+            for asset in plan.assets {
                 if db::assets::is_visible(conn, user, asset.id)? {
-                    visible.push(asset);
+                    visible.assets.push(asset);
+                }
+            }
+            for table in plan.tables {
+                if db::luts::is_visible(conn, user, &table.lut)? {
+                    visible.tables.push(table);
                 }
             }
             Ok::<_, Error>(visible)
         })
         .await?;
-    if planned.is_empty() {
+    if plan.assets.is_empty() {
         return Err(not_found());
     }
     let storage = state.storage().clone();
     blocking(move || {
-        let (contents, etag) = lay_out(&ready, number, &planned, |file| {
+        let (contents, etag) = lay_out(&dir, &ready, number, &plan, |file| {
             let sha256 = file.sha256.parse().map_err(Error::internal)?;
             storage.holds(sha256, file.size).map_err(Error::internal)
         })?;

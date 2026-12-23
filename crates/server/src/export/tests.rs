@@ -636,3 +636,33 @@ async fn an_edited_photo_goes_out_as_its_original_with_the_edit_in_the_sidecar()
         .collect();
     assert_eq!(history, [json!(["turned", "anna", 1]), json!(["reset", "anna", null])]);
 }
+
+#[tokio::test]
+async fn the_tables_of_imported_looks_go_out_with_the_photos_that_have_or_had_them() {
+    let house = household().await;
+    let asset = house.photo(&house.anna, 1, "IMG_0001.JPG", None).await;
+    house.photo(&house.anna, 2, "IMG_0002.JPG", None).await;
+    let swap = b"LUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n0.1 0.7 1\n";
+    let import = request(Method::POST, "/api/presets/import").session(&house.anna).header("elea-filename", "Swap.cube");
+    let imported = house.app.send(import.body("application/octet-stream", swap.to_vec())).await.json();
+    house.export("personal:anna").await.expect("export");
+    assert!(!house.path("looks").exists(), "a preset is not part of the library");
+    let look = &imported["presets"][0]["adjustments"];
+    let styled = json!({
+        "type": "adjustPhotos", "assetIds": [asset], "adjustments": look, "strength": 100, "mode": "style",
+    });
+    assert_eq!(command(&house.app, &house.anna, &styled).await.status, StatusCode::OK);
+    let reset = json!({ "type": "resetPhotoEdit", "assetIds": [asset] });
+    assert_eq!(command(&house.app, &house.anna, &reset).await.status, StatusCode::OK);
+
+    house.export("personal:anna").await.expect("export");
+
+    let hash =
+        house.sidecar("undated/IMG_0001.JPG.json")["editHistory"][0]["edit"]["adjustments"]["look"]["lut"].clone();
+    let table = house.path(&format!("looks/{}.cube", hash.as_str().expect("a hash")));
+    let (cube, _) = elea_color::Cube::parse(&std::fs::read(&table).expect("the table")).expect("a cube");
+    assert_eq!(json!(Sha256::of(&cube.to_bytes()).to_string()), hash);
+    let written = std::fs::metadata(&table).expect("metadata").ino();
+    house.export("personal:anna").await.expect("export");
+    assert_eq!(std::fs::metadata(&table).expect("metadata").ino(), written);
+}

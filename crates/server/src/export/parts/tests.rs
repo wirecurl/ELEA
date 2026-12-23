@@ -265,6 +265,59 @@ async fn the_parts_together_hold_every_original_with_what_is_known_about_it() {
 }
 
 #[tokio::test]
+async fn the_table_of_a_look_is_once_in_the_export_and_stays_when_its_first_photo_goes() {
+    let house = household().await;
+    let (app, anna) = (&house.app, &house.anna);
+    let mut photos = Vec::new();
+    for seed in 1..=3 {
+        photos.push(house.photo(anna, seed, "IMG.JPG", &format!("2024:01:0{seed} 08:00:00")).await.0);
+    }
+    let mut looks = Vec::new();
+    for grey in ["0.25", "0.5"] {
+        let cube = format!("LUT_1D_SIZE 2\n{grey} {grey} {grey}\n{grey} {grey} {grey}\n");
+        let import = request(Method::POST, "/api/presets/import").session(anna).header("elea-filename", "Grey.cube");
+        let imported = app.send(import.body("application/octet-stream", cube.into_bytes())).await.json();
+        looks.push(imported["presets"][0]["adjustments"].clone());
+    }
+    let presets = app.send(request(Method::GET, "/api/presets").session(anna).empty()).await.json();
+    let ids: Vec<&Value> = presets.as_array().expect("presets").iter().map(|preset| &preset["id"]).collect();
+    // The first two photos have one look, the third the other.
+    for (assets, look) in [(&photos[..2], &looks[0]), (&photos[2..], &looks[1])] {
+        let change = json!({ "type": "adjustPhotos", "assetIds": assets, "adjustments": look, "strength": 100,
+                             "mode": "replace" });
+        assert_eq!(command(app, anna, &change).await.status, StatusCode::OK, "{change}");
+    }
+    let deleted = request(Method::POST, "/api/presets/delete").session(anna).json(&json!({ "presetIds": ids }));
+    assert_eq!(app.send(deleted).await.status, StatusCode::NO_CONTENT);
+    let table =
+        |look: &Value| format!("Elea-library-of-anna/looks/{}.cube", look["look"]["lut"].as_str().expect("a hash"));
+
+    let export = house.export(anna, 1).await;
+
+    assert_eq!(export.parts.len(), 3);
+    let files = house.unpacked(anna, &export).await;
+    let kept: BTreeSet<String> = files.keys().filter(|name| name.contains("/looks/")).cloned().collect();
+    assert_eq!(kept, looks.iter().map(table).collect());
+    for (look, name) in looks.iter().map(|look| (look, table(look))) {
+        let (cube, _) = elea_color::Cube::parse(&files[&name]).expect("a table");
+        assert_eq!(json!(Sha256::of(&cube.to_bytes()).to_string()), look["look"]["lut"]);
+    }
+    for part in &export.parts {
+        let length = house.fetch(anna, export.id, part.number).await.body.len();
+        assert_eq!(u64::try_from(length).expect("small"), part.size, "the size is known before");
+    }
+
+    let whole = house.export(anna, 1 << 30).await;
+    for kind in ["trash", "deletePermanently"] {
+        let change = json!({ "type": kind, "assetIds": [photos[0], photos[2]] });
+        assert_eq!(command(app, anna, &change).await.status, StatusCode::OK, "{change}");
+    }
+    let files = checked(&house.fetch(anna, whole.id, 1).await.body);
+    let kept: Vec<&String> = files.keys().filter(|name| name.contains("/looks/")).collect();
+    assert_eq!(kept, [&table(&looks[0])], "the second photo uses it, and nobody the other");
+}
+
+#[tokio::test]
 async fn all_files_of_a_photo_are_in_one_part_even_when_they_are_larger_than_it() {
     let house = household().await;
     let token = house.app.device("anna").await.1;
