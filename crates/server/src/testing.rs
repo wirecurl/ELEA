@@ -298,7 +298,10 @@ impl TestApp {
     /// The latest sequence number the user's event streams announce.
     pub async fn latest(&self, session: &Session) -> i64 {
         let user = session.id.parse().expect("a user id");
-        self.store().read(move |conn| Ok::<_, Error>(crate::db::sync::latest(conn, user)?)).await.expect("latest")
+        self.store()
+            .read(move |conn| Ok::<_, Error>(crate::db::sync::latest(conn, user)?.anything))
+            .await
+            .expect("latest")
     }
 }
 

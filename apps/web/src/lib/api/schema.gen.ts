@@ -1916,7 +1916,15 @@ export interface components {
          *     changed. The first event comes right after connecting; a client syncs whenever one arrives.
          */
         ChangeEvent: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Moves only when something other than faces and people changes, which the server may work on for days.
+             */
+            librarySeq: number;
+            /**
+             * Format: int64
+             * @description Moves when anything the user sees changes.
+             */
             seq: number;
         };
         /**
@@ -2893,6 +2901,8 @@ export interface components {
         };
         /** @description The people of the libraries in a scope. */
         PeopleList: {
+            /** @description Whether the server looks for faces. People found before it stopped stay. */
+            enabled: boolean;
             /** @description Those with a name first, then by their number of photos. */
             people: components["schemas"]["PersonSummary"][];
             /**
@@ -3262,13 +3272,33 @@ export interface components {
             id: string;
             name: string;
         };
+        /** @description A face in an asset. The box is in fractions of the asset's width and height as displayed. */
+        SyncFace: {
+            /** Format: uuid */
+            assetId: string;
+            /** Format: double */
+            height: number;
+            /** Format: uuid */
+            id: string;
+            /** Format: double */
+            left: number;
+            /**
+             * Format: uuid
+             * @description Missing while nobody knows who it is.
+             */
+            personId?: string | null;
+            /** Format: double */
+            top: number;
+            /** Format: double */
+            width: number;
+        };
         /**
          * @description Every row the user sees that changed after the cursor, and every row that disappeared for them as a tombstone.
          *
          *     Apply the tombstones first, then the rows; a row replaces what the client has under its id. Pages follow the
          *     order of changes, so a client that applied every page up to `hasMore: false` holds what the server holds. A
-         *     library tombstone removes the library with the assets and stacks the client has in it; an asset tombstone removes
-         *     the asset with its album entries.
+         *     library tombstone removes the library with the assets, stacks and people the client has in it; an asset tombstone
+         *     removes the asset with its album entries and faces.
          */
         SyncPage: {
             albumAssets: components["schemas"]["AlbumEntry"][];
@@ -3276,8 +3306,10 @@ export interface components {
             assets: components["schemas"]["AssetSummary"][];
             /** @description Pass it as `after` for the next page, or once `hasMore` is false, for the next sync. */
             cursor: string;
+            faces: components["schemas"]["SyncFace"][];
             hasMore: boolean;
             libraries: components["schemas"]["Library"][];
+            people: components["schemas"]["SyncPerson"][];
             stacks: components["schemas"]["Stack"][];
             tombstones: components["schemas"]["Tombstone"][];
             /**
@@ -3287,6 +3319,23 @@ export interface components {
             trashDays: number;
             /** @description Every user of the server, by name. */
             users: components["schemas"]["LibraryMember"][];
+        };
+        /**
+         * @description A person of a library as sync carries them. Those without a name are groups of faces nobody named yet; show one
+         *     only while it has a face in a photo outside the trash.
+         */
+        SyncPerson: {
+            /**
+             * Format: uuid
+             * @description The face to show for the person; missing while all their photos are in the trash.
+             */
+            coverFaceId?: string | null;
+            hidden: boolean;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            libraryId: string;
+            name?: string | null;
         };
         /** @description An asset as the timeline shows it. */
         TimelineAsset: {
@@ -3377,6 +3426,15 @@ export interface components {
         }) | (components["schemas"]["AlbumEntryGone"] & {
             /** @enum {string} */
             kind: "albumAsset";
+        }) | (components["schemas"]["Gone"] & {
+            /** @enum {string} */
+            kind: "person";
+        }) | (components["schemas"]["Gone"] & {
+            /** @enum {string} */
+            kind: "face";
+        }) | (components["schemas"]["Gone"] & {
+            /** @enum {string} */
+            kind: "libraryFaces";
         });
         /**
          * @description Other members put assets the user contributed to the shared library in the trash.
@@ -3686,7 +3744,9 @@ export type StackKeyChange = components['schemas']['StackKeyChange'];
 export type StackKind = components['schemas']['StackKind'];
 export type SuggestedFaces = components['schemas']['SuggestedFaces'];
 export type SyncAlbum = components['schemas']['SyncAlbum'];
+export type SyncFace = components['schemas']['SyncFace'];
 export type SyncPage = components['schemas']['SyncPage'];
+export type SyncPerson = components['schemas']['SyncPerson'];
 export type TimelineAsset = components['schemas']['TimelineAsset'];
 export type TimelineBucket = components['schemas']['TimelineBucket'];
 export type TimelineScope = components['schemas']['TimelineScope'];

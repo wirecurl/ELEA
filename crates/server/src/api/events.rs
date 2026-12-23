@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::auth::{Auth, Credential};
 use crate::db;
+use crate::db::sync::Latest;
 use crate::error::Error;
 use crate::state::AppState;
 
@@ -62,8 +63,8 @@ struct Watcher {
     credential: Credential,
     changes: watch::Receiver<i64>,
     sign_outs: watch::Receiver<u64>,
-    /// The user's latest sequence number, as sent last or about to be sent first.
-    seq: i64,
+    /// The user's latest sequence numbers, as sent last or about to be sent first.
+    seq: Latest,
     sent: bool,
     checked: Instant,
     deadline: Instant,
@@ -91,8 +92,8 @@ impl Watcher {
     }
 }
 
-/// The user's latest sequence number, or `None` once the session or device that opened the stream is gone.
-async fn latest(state: &AppState, user: Uuid, credential: Credential) -> Result<Option<i64>, Error> {
+/// The user's latest sequence numbers, or `None` once the session or device that opened the stream is gone.
+async fn latest(state: &AppState, user: Uuid, credential: Credential) -> Result<Option<Latest>, Error> {
     let now = db::now();
     state
         .store()
@@ -141,7 +142,7 @@ pub(super) async fn stream(
             watcher.wait().await?;
             let latest = latest(&watcher.slot.state, watcher.slot.user, watcher.credential).await;
             match latest {
-                Ok(Some(seq)) if seq > watcher.seq => {
+                Ok(Some(seq)) if seq.anything > watcher.seq.anything => {
                     watcher.seq = seq;
                     break;
                 }
@@ -154,7 +155,8 @@ pub(super) async fn stream(
             }
         }
         watcher.sent = true;
-        Some((Event::default().event("change").json_data(ChangeEvent { seq: watcher.seq }), watcher))
+        let change = ChangeEvent { seq: watcher.seq.anything, library_seq: watcher.seq.library };
+        Some((Event::default().event("change").json_data(change), watcher))
     });
     Ok(Sse::new(events).keep_alive(KeepAlive::new().interval(KEEP_ALIVE)))
 }
@@ -171,10 +173,11 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
-    use super::STREAMS_PER_USER;
+    use super::{ChangeEvent, STREAMS_PER_USER};
     use crate::api::assets::tests::{asset, move_to};
     use crate::api::commands::tests::command;
     use crate::api::libraries::tests::{answer, invite, leave, shared_with};
+    use crate::api::people::tests as people;
     use crate::api::{notices, shared_assets};
     use crate::auth::{Auth, Credential};
     use crate::testing::{PASSWORD, Session, TestApp, request};
@@ -205,8 +208,10 @@ mod tests {
         Some(String::from_utf8(data.to_vec()).expect("text"))
     }
 
+    /// The frame after a change that is not only about people.
     fn change(seq: i64) -> String {
-        format!("event: change\ndata: {}\n\n", json!({ "seq": seq }))
+        let change = ChangeEvent { seq, library_seq: seq };
+        format!("event: change\ndata: {}\n\n", serde_json::to_string(&change).expect("json"))
     }
 
     #[tokio::test]
@@ -228,10 +233,32 @@ mod tests {
         assert_eq!(next(&mut body).await, Some(change(seq + 1)));
     }
 
-    /// The sequence number of a `change` frame.
-    fn seq_of(frame: &str) -> i64 {
+    fn change_in(frame: &str) -> ChangeEvent {
         let data = frame.strip_prefix("event: change\ndata: ").expect("a change event").trim_end();
-        serde_json::from_str::<serde_json::Value>(data).expect("json")["seq"].as_i64().expect("a seq")
+        serde_json::from_str(data).expect("a change")
+    }
+
+    fn seq_of(frame: &str) -> i64 {
+        change_in(frame).seq
+    }
+
+    #[tokio::test]
+    async fn a_change_of_people_alone_leaves_the_library_as_it_was() {
+        let app = TestApp::new();
+        app.turn_faces_on().await;
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let shown = people::photos(&app, &anna, dir.path(), &["red"], 3).await;
+        let person = people::first(&app, shown[0]).await.expect("a person");
+        let mut body = open(&app, &anna).await.into_body();
+        let before = change_in(&next(&mut body).await.expect("a first event"));
+
+        let rename = json!({ "type": "renamePerson", "personId": person, "name": "Anna" });
+        assert_eq!(command(&app, &anna, &rename).await.status, StatusCode::OK);
+
+        let after = change_in(&next(&mut body).await.expect("an event"));
+        assert!(after.seq > before.seq);
+        assert_eq!(after.library_seq, before.library_seq);
     }
 
     fn favourite(asset: Uuid) -> serde_json::Value {

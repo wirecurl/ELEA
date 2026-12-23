@@ -182,6 +182,8 @@ fn bury(transaction: &Transaction<'_>, tombstone: &Tombstone) -> rusqlite::Resul
                 [album_collection(&gone.album_id.to_string()), gone.asset_id.to_string()],
             )?;
         }
+        // The library holds no people yet.
+        Tombstone::Person(_) | Tombstone::Face(_) | Tombstone::LibraryFaces(_) => {}
     }
     Ok(())
 }

@@ -47,6 +47,7 @@ pub(super) async fn list(
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
             Ok::<_, Error>(PeopleList {
+                enabled: db::settings::faces_enabled(conn)?,
                 people: db::people::list(conn, libraries)?,
                 suggestion_count: db::people::suggestion_count(conn, libraries)?,
             })
@@ -283,6 +284,18 @@ pub(crate) mod tests {
             })
             .await
             .expect("decisions")
+    }
+
+    #[tokio::test]
+    async fn the_list_says_whether_the_server_looks_for_faces() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let off = get(&app, &anna, "/api/people?scope=all").await;
+        assert_eq!(off.json(), json!({ "enabled": false, "people": [], "suggestionCount": 0 }));
+
+        app.turn_faces_on().await;
+
+        assert_eq!(get(&app, &anna, "/api/people?scope=all").await.json()["enabled"], json!(true));
     }
 
     #[tokio::test]

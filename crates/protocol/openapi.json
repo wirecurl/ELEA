@@ -9810,12 +9810,19 @@
         "type": "object",
         "description": "The data of each `change` event on `/api/events`: the highest sequence number at which something the user sees\nchanged. The first event comes right after connecting; a client syncs whenever one arrives.",
         "required": [
-          "seq"
+          "seq",
+          "librarySeq"
         ],
         "properties": {
+          "librarySeq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Moves only when something other than faces and people changes, which the server may work on for days."
+          },
           "seq": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Moves when anything the user sees changes."
           }
         }
       },
@@ -12689,10 +12696,15 @@
         "type": "object",
         "description": "The people of the libraries in a scope.",
         "required": [
+          "enabled",
           "people",
           "suggestionCount"
         ],
         "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the server looks for faces. People found before it stopped stay."
+          },
           "people": {
             "type": "array",
             "items": {
@@ -13652,9 +13664,55 @@
           }
         }
       },
+      "SyncFace": {
+        "type": "object",
+        "description": "A face in an asset. The box is in fractions of the asset's width and height as displayed.",
+        "required": [
+          "id",
+          "assetId",
+          "left",
+          "top",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "height": {
+            "type": "number",
+            "format": "double"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "left": {
+            "type": "number",
+            "format": "double"
+          },
+          "personId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Missing while nobody knows who it is."
+          },
+          "top": {
+            "type": "number",
+            "format": "double"
+          },
+          "width": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "SyncPage": {
         "type": "object",
-        "description": "Every row the user sees that changed after the cursor, and every row that disappeared for them as a tombstone.\n\nApply the tombstones first, then the rows; a row replaces what the client has under its id. Pages follow the\norder of changes, so a client that applied every page up to `hasMore: false` holds what the server holds. A\nlibrary tombstone removes the library with the assets and stacks the client has in it; an asset tombstone removes\nthe asset with its album entries.",
+        "description": "Every row the user sees that changed after the cursor, and every row that disappeared for them as a tombstone.\n\nApply the tombstones first, then the rows; a row replaces what the client has under its id. Pages follow the\norder of changes, so a client that applied every page up to `hasMore: false` holds what the server holds. A\nlibrary tombstone removes the library with the assets, stacks and people the client has in it; an asset tombstone\nremoves the asset with its album entries and faces.",
         "required": [
           "users",
           "libraries",
@@ -13662,6 +13720,8 @@
           "assets",
           "albums",
           "albumAssets",
+          "people",
+          "faces",
           "tombstones",
           "cursor",
           "hasMore",
@@ -13690,6 +13750,12 @@
             "type": "string",
             "description": "Pass it as `after` for the next page, or once `hasMore` is false, for the next sync."
           },
+          "faces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncFace"
+            }
+          },
           "hasMore": {
             "type": "boolean"
           },
@@ -13697,6 +13763,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Library"
+            }
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncPerson"
             }
           },
           "stacks": {
@@ -13723,6 +13795,42 @@
               "$ref": "#/components/schemas/LibraryMember"
             },
             "description": "Every user of the server, by name."
+          }
+        }
+      },
+      "SyncPerson": {
+        "type": "object",
+        "description": "A person of a library as sync carries them. Those without a name are groups of faces nobody named yet; show one\nonly while it has a face in a photo outside the trash.",
+        "required": [
+          "id",
+          "libraryId",
+          "hidden"
+        ],
+        "properties": {
+          "coverFaceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The face to show for the person; missing while all their photos are in the trash."
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "libraryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -13996,6 +14104,71 @@
               }
             ],
             "description": "The asset was taken out of the album."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Gone"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "person"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Gone"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "face"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Gone",
+                "description": "All faces of the library with this id. Those that are still there come again."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "libraryFaces"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "All faces of the library with this id. Those that are still there come again."
           }
         ],
         "description": "Something that disappeared for the user."

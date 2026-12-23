@@ -57,8 +57,10 @@ mod tests {
     use crate::api::assets::tests::{asset, move_to};
     use crate::api::commands::tests::command;
     use crate::api::libraries::tests::{answer, create_shared, invite, leave, shared_with};
+    use crate::api::people::tests::{first, photos};
     use crate::db;
     use crate::error::Error;
+    use crate::jobs::faces::tests::recognised;
     use crate::testing::{Session, TestApp, TestResponse, request};
 
     const DAY: i64 = 24 * 60 * 60;
@@ -111,6 +113,8 @@ mod tests {
         assets: BTreeMap<String, Value>,
         albums: BTreeMap<String, Value>,
         album_assets: BTreeMap<(String, String), Value>,
+        people: BTreeMap<String, Value>,
+        faces: BTreeMap<String, Value>,
     }
 
     impl Mirror {
@@ -121,6 +125,7 @@ mod tests {
                         let id = text(&tombstone["id"]);
                         self.libraries.remove(&id);
                         self.stacks.retain(|_, stack| stack["libraryId"] != id.as_str());
+                        self.people.retain(|_, person| person["libraryId"] != id.as_str());
                         let assets: Vec<String> = self
                             .assets
                             .iter()
@@ -143,6 +148,17 @@ mod tests {
                     "albumAsset" => {
                         self.album_assets.remove(&(text(&tombstone["albumId"]), text(&tombstone["assetId"])));
                     }
+                    "person" => {
+                        self.people.remove(&text(&tombstone["id"]));
+                    }
+                    "face" => {
+                        self.faces.remove(&text(&tombstone["id"]));
+                    }
+                    "libraryFaces" => {
+                        let assets = &self.assets;
+                        let library = |asset: &Value| assets.get(&text(asset)).map(|asset| &asset["libraryId"]);
+                        self.faces.retain(|_, face| library(&face["assetId"]) != Some(&tombstone["id"]));
+                    }
                     other => panic!("unknown tombstone {other}"),
                 }
             }
@@ -152,6 +168,8 @@ mod tests {
                 ("stacks", &mut self.stacks),
                 ("assets", &mut self.assets),
                 ("albums", &mut self.albums),
+                ("people", &mut self.people),
+                ("faces", &mut self.faces),
             ] {
                 for row in page[field].as_array().expect("rows") {
                     rows.insert(text(&row["id"]), row.clone());
@@ -164,6 +182,7 @@ mod tests {
 
         fn remove_asset(&mut self, id: &str) {
             self.assets.remove(id);
+            self.faces.retain(|_, face| face["assetId"] != id);
             self.album_assets.retain(|(_, asset), _| asset != id);
         }
     }
@@ -261,6 +280,52 @@ mod tests {
         assert_eq!(anna_mirror, everything(&app, &anna).await);
         assert_eq!(anna_mirror.assets[&personal[0].to_string()]["caption"], "Beach");
         assert_eq!(ben_mirror, everything(&app, &ben).await);
+    }
+
+    #[tokio::test]
+    async fn people_and_faces_follow_their_photos_through_the_libraries() {
+        let app = TestApp::new();
+        app.turn_faces_on().await;
+        let (anna, ben) = (app.sign_up("anna", true).await, app.sign_up("ben", false).await);
+        shared_with(&app, &anna, &[&ben]).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let red = photos(&app, &anna, dir.path(), &["red", "lime"], 4).await;
+        let person = first(&app, red[0]).await.expect("a person");
+        run(&app, &anna, &json!({ "type": "renamePerson", "personId": person, "name": "Anna" })).await;
+        let (mut anna_mirror, mut ben_mirror) = (Mirror::default(), Mirror::default());
+        let (mut anna_cursor, _) = sync(&app, &anna, &mut anna_mirror, None, 2).await;
+        let (mut ben_cursor, _) = sync(&app, &ben, &mut ben_mirror, None, 2).await;
+        assert_eq!((anna_mirror.people.len(), anna_mirror.faces.len()), (2, 8));
+        assert_eq!(anna_mirror.people[&person.to_string()]["name"], "Anna");
+        assert_eq!((ben_mirror.people.len(), ben_mirror.faces.len()), (0, 0));
+
+        for step in 0..7 {
+            match step {
+                0 => assert_eq!(move_to(&app, &anna, &red[..3], "shared").await.status, StatusCode::NO_CONTENT),
+                1 | 5 => recognised(&app).await,
+                2 => {
+                    let split = json!({ "type": "createPerson", "personId": Uuid::now_v7(), "name": "Lina",
+                        "faces": { "by": "photos", "personId": person, "assetIds": [red[3]] } });
+                    run(&app, &anna, &split).await;
+                }
+                3 => assert_eq!(move_to(&app, &anna, &red[..1], "personal").await.status, StatusCode::NO_CONTENT),
+                4 => delete(&app, &anna, &[red[1]]).await,
+                _ => {
+                    let request = request(Method::DELETE, "/api/admin/faces").session(&anna).empty();
+                    assert_eq!(app.send(request).await.status, StatusCode::OK);
+                }
+            }
+            anna_cursor = sync(&app, &anna, &mut anna_mirror, Some(anna_cursor), 2).await.0;
+            ben_cursor = sync(&app, &ben, &mut ben_mirror, Some(ben_cursor), 1).await.0;
+            assert_eq!(anna_mirror, everything(&app, &anna).await, "step {step}");
+            assert_eq!(ben_mirror, everything(&app, &ben).await, "step {step}");
+            if step == 1 {
+                assert_eq!((ben_mirror.people.len(), ben_mirror.faces.len()), (2, 6), "anna's names stay hers");
+                assert!(ben_mirror.people.values().all(|person| person["name"].is_null()));
+            }
+        }
+        assert!(anna_mirror.faces.values().all(|face| face["personId"].is_string()), "only what users said is left");
+        assert_eq!(ben_mirror.faces.len(), 0);
     }
 
     #[tokio::test]
@@ -364,7 +429,7 @@ mod tests {
                 .await]
         );
         for page in [&first, &later] {
-            for field in ["stacks", "assets", "albums", "albumAssets", "tombstones"] {
+            for field in ["stacks", "assets", "albums", "albumAssets", "people", "faces", "tombstones"] {
                 assert_eq!(page[field], json!([]), "{field}");
             }
         }
@@ -440,7 +505,7 @@ mod tests {
             "?after=",
             "?after=-1",
             "?after=1.2",
-            "?after=1.11.ab.1",
+            "?after=1.15.ab.1",
             "?after=1.8.AB.1",
             "?after=1.8..1",
             "?limit=0",

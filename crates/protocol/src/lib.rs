@@ -1056,6 +1056,8 @@ pub struct PersonSummary {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PeopleList {
+    /// Whether the server looks for faces. People found before it stopped stay.
+    pub enabled: bool,
     /// Those with a name first, then by their number of photos.
     pub people: Vec<PersonSummary>,
     /// How many suggestions wait for an answer.
@@ -2129,7 +2131,10 @@ pub struct CommandResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangeEvent {
+    /// Moves when anything the user sees changes.
     pub seq: i64,
+    /// Moves only when something other than faces and people changes, which the server may work on for days.
+    pub library_seq: i64,
 }
 
 /// Where a sync continues.
@@ -2149,8 +2154,8 @@ pub struct SyncQuery {
 ///
 /// Apply the tombstones first, then the rows; a row replaces what the client has under its id. Pages follow the
 /// order of changes, so a client that applied every page up to `hasMore: false` holds what the server holds. A
-/// library tombstone removes the library with the assets and stacks the client has in it; an asset tombstone removes
-/// the asset with its album entries.
+/// library tombstone removes the library with the assets, stacks and people the client has in it; an asset tombstone
+/// removes the asset with its album entries and faces.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncPage {
@@ -2161,6 +2166,13 @@ pub struct SyncPage {
     pub assets: Vec<AssetSummary>,
     pub albums: Vec<SyncAlbum>,
     pub album_assets: Vec<AlbumEntry>,
+    // A server from before people sends neither, and a client may be newer than its server.
+    #[serde(default)]
+    #[schema(required)]
+    pub people: Vec<SyncPerson>,
+    #[serde(default)]
+    #[schema(required)]
+    pub faces: Vec<SyncFace>,
     pub tombstones: Vec<Tombstone>,
     /// Pass it as `after` for the next page, or once `hasMore` is false, for the next sync.
     pub cursor: String,
@@ -2208,6 +2220,33 @@ pub struct AlbumEntry {
     pub added_at: OffsetDateTime,
 }
 
+/// A person of a library as sync carries them. Those without a name are groups of faces nobody named yet; show one
+/// only while it has a face in a photo outside the trash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncPerson {
+    pub id: Uuid,
+    pub library_id: Uuid,
+    pub name: Option<String>,
+    pub hidden: bool,
+    /// The face to show for the person; missing while all their photos are in the trash.
+    pub cover_face_id: Option<Uuid>,
+}
+
+/// A face in an asset. The box is in fractions of the asset's width and height as displayed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncFace {
+    pub id: Uuid,
+    pub asset_id: Uuid,
+    /// Missing while nobody knows who it is.
+    pub person_id: Option<Uuid>,
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
 /// Something that disappeared for the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -2220,6 +2259,10 @@ pub enum Tombstone {
     Album(Gone),
     /// The asset was taken out of the album.
     AlbumAsset(AlbumEntryGone),
+    Person(Gone),
+    Face(Gone),
+    /// All faces of the library with this id. Those that are still there come again.
+    LibraryFaces(Gone),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
