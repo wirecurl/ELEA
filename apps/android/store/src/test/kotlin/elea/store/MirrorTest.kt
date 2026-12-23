@@ -159,8 +159,35 @@ class MirrorTest {
         apply(page(tombstones = listOf(gone("asset", id(2)))))
         assertEquals(emptyList<String>(), entries())
         assertEquals(listOf(id(1)), assets())
-        apply(page(tombstones = listOf(gone("something newer", id(1)))))
-        assertEquals(listOf(id(1)), assets())
+    }
+
+    @Test
+    fun `what the store does not know is skipped and the rest of the page applies`() {
+        apply(page(assets = listOf(asset(1), asset(2)), albums = listOf(album(5)), albumAssets = listOf(entry(5, 1))))
+
+        apply(
+            page(
+                assets = listOf(asset(3)),
+                people = listOf(person(20, cover = 30)),
+                faces = listOf(face(30, asset = 1, person = 20)),
+                tombstones =
+                    listOf(
+                        gone("person", id(1)),
+                        gone("face", id(1)),
+                        gone("libraryFaces", PERSONAL),
+                        gone("something newer", id(1)),
+                        """{"kind":"something without an id","count":3}""",
+                        gone("asset", id(2)),
+                    ),
+                cursor = "42",
+            ),
+        )
+
+        assertEquals(listOf(id(1), id(3)), assets())
+        assertEquals(listOf("${id(5)}/${id(1)}"), entries())
+        assertEquals("the next sync goes on", "42", mirror.cursor())
+
+        assertFalse("people alone change nothing shown", apply(page(people = listOf(person(21, cover = 31)))))
     }
 
     @Test

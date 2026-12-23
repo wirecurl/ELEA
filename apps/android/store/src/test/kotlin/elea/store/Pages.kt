@@ -21,13 +21,16 @@ internal fun page(
     stacks: List<String> = emptyList(),
     albums: List<String> = emptyList(),
     albumAssets: List<String> = emptyList(),
+    people: List<String> = emptyList(),
+    faces: List<String> = emptyList(),
     tombstones: List<String> = emptyList(),
     cursor: String = "end",
     hasMore: Boolean = false,
     trashDays: Int = 30,
 ) = """
     {"users":$users,"libraries":$libraries,"stacks":$stacks,"assets":$assets,"albums":$albums,
-     "albumAssets":$albumAssets,"tombstones":$tombstones,"cursor":"$cursor","hasMore":$hasMore,"trashDays":$trashDays}
+     "albumAssets":$albumAssets,"people":$people,"faces":$faces,"tombstones":$tombstones,"cursor":"$cursor",
+     "hasMore":$hasMore,"trashDays":$trashDays}
     """
 
 internal fun user(
@@ -109,6 +112,20 @@ internal fun entry(
     asset: Int,
     addedAt: String = "2024-06-01T00:00:00Z",
 ) = """{"albumId":"${id(album)}","assetId":"${id(asset)}","addedAt":"$addedAt"}"""
+
+internal fun person(
+    number: Int,
+    cover: Int,
+) = """{"id":"${id(number)}","libraryId":"$PERSONAL","name":"Cleo","hidden":false,"coverFaceId":"${id(cover)}"}"""
+
+internal fun face(
+    number: Int,
+    asset: Int,
+    person: Int,
+) = """
+    {"id":"${id(number)}","assetId":"${id(asset)}","personId":"${id(person)}",
+     "left":0.25,"top":0.125,"width":0.1,"height":0.2}
+    """
 
 internal fun gone(
     kind: String,
