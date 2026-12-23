@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::testing::{MemorySecrets, PASSWORD, TestServer, User, open, paths, queue, wait_for, wait_until};
 use super::{Client, sync};
+use crate::backend::Backend;
 use crate::store::Store;
 use crate::{BrowserPages, ErrorKind, Event, ImageSize, Library, LibraryFilter, Scope, ServerKind, flags};
 
@@ -492,6 +493,32 @@ fn shows_the_account_signed_out_when_the_server_revokes_the_device() {
     wait_until(&events, || queue(&library).pending == 0);
     assert!(server.asset(&anna, asset).expect("the asset").favourite);
     assert_eq!(shown(&library, &Scope::Favorites), set(&[asset]));
+}
+
+#[test]
+fn a_late_answer_to_the_token_before_leaves_the_new_sign_in_alone() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 0);
+    let client = || match library.backend().expect("signed in") {
+        Backend::Elea(client) => client,
+        Backend::Immich(_) => unreachable!("an Elea account"),
+    };
+    let before = client();
+    server.revoke_devices(&anna);
+    library.refresh();
+    wait_until(&events, || library.account().expect("account").expired);
+    library.sign_in_elea(&server.url, "anna", PASSWORD, DEVICE).expect("sign in again");
+
+    let late = server.runtime.block_on(before.me());
+    assert!(library.inner.noting(&before, late).is_err());
+    assert!(!library.account().expect("account").expired);
+
+    let now = client();
+    server.revoke_devices(&anna);
+    let refused = server.runtime.block_on(now.me());
+    assert!(library.inner.noting(&now, refused).is_err());
+    assert!(library.account().expect("account").expired);
 }
 
 #[test]

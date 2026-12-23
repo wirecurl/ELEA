@@ -443,7 +443,7 @@ impl Library {
         let Backend::Elea(client) = self.backend()? else { return Err(Error::Unsupported) };
         let id = Uuid::parse_str(id).map_err(|_| Error::UnknownNotice)?;
         let marked = self.inner.runtime.block_on(client.mark_notices_seen(&[id]));
-        self.inner.noting(marked)?;
+        self.inner.noting(&client, marked)?;
         let mut held = lock(&self.inner.notices);
         held.epoch += 1;
         if let Some(notice) =
@@ -466,7 +466,7 @@ impl Library {
             let epoch = advance_notices(&self.inner);
             Ok::<_, elea::Error>((epoch, elea::notices::fetch(client).await?))
         });
-        let (epoch, notices) = self.inner.noting(fetched)?;
+        let (epoch, notices) = self.inner.noting(client, fetched)?;
         keep_notices(&self.inner, &session.file.secret_name(), epoch, notices);
         Ok(())
     }
@@ -569,7 +569,7 @@ impl Library {
             Backend::Immich(client) => self.inner.runtime.block_on(client.asset(&id))?,
             Backend::Elea(client) => {
                 let asset = self.inner.runtime.block_on(client.asset(elea_id(&id)?));
-                elea_details(self.inner.noting(asset)?)
+                elea_details(self.inner.noting(&client, asset)?)
             }
         };
         if let Some(description) = self.inner.store.pending_description(&id)? {
@@ -686,7 +686,10 @@ impl Library {
             }
             written.map(|()| path)
         });
-        self.inner.noting(exported)
+        match &backend {
+            Backend::Immich(_) => exported,
+            Backend::Elea(client) => self.inner.noting(client, exported),
+        }
     }
 
     /// Asks the server for assets matching a description and keeps the answer for
@@ -752,7 +755,7 @@ impl Library {
                 Backend::Elea(client) => {
                     let preview = server_size == MediaSize::Preview;
                     let bytes = self.inner.runtime.block_on(client.rendition(elea_id(&id)?, preview));
-                    self.inner.noting(bytes)?
+                    self.inner.noting(&client, bytes)?
                 }
             };
             self.inner.media.write(kind, &id, Some(version), &bytes)?;
@@ -781,11 +784,11 @@ impl Inner {
         self.session().filter(|session| !session.file.expired)
     }
 
-    /// Passes the result on, noting first when an Elea server answered that it signed the install out.
-    fn noting<T>(&self, result: std::result::Result<T, impl Into<Error>>) -> Result<T> {
+    /// Passes on what the server answered `client`, noting first when it signed that install out.
+    fn noting<T>(&self, client: &elea::Client, result: std::result::Result<T, impl Into<Error>>) -> Result<T> {
         let result = result.map_err(Into::into);
         if let Err(Error::Elea(elea::Error::SignedOut)) = &result {
-            expire(self);
+            expire(self, client);
         }
         result
     }
@@ -845,7 +848,7 @@ fn refresh(inner: &Arc<Inner>) {
                 .await
             }
             Backend::Elea(client) => {
-                async {
+                let synced = async {
                     let me = client.me().await?;
                     update_account(&inner, &account, |file| file.update_elea(me))?;
                     // Read before the sync and kept after it, so the store already shows what they name in the trash.
@@ -853,12 +856,12 @@ fn refresh(inner: &Arc<Inner>) {
                     let notices = elea::notices::fetch(client).await?;
                     elea::sync::run(client, &inner.store, begun, elea::sync::PAGE_ROWS).await?;
                     keep_notices(&inner, &account, epoch, notices);
-                    Ok(())
+                    Ok::<_, Error>(())
                 }
-                .await
+                .await;
+                inner.noting(client, synced)
             }
         };
-        let result = inner.noting(result);
         let again = lock(&inner.refreshing).end();
         match result {
             Ok(()) => {
@@ -889,7 +892,7 @@ fn follow(inner: &Arc<Inner>) {
         };
         elea::events::follow(&client, changed).await;
         if let Some(inner) = library.upgrade() {
-            expire(&inner);
+            expire(&inner, &client);
         }
     });
     *lock(&inner.follower) = Some(task);
@@ -901,16 +904,21 @@ fn stop_following(inner: &Inner) {
     }
 }
 
-/// Notes that the server signed the install out: the account shows as signed out and nothing is synced or sent until
-/// the user signs in again, while the local copy and the queued changes stay.
-fn expire(inner: &Inner) {
+/// Notes that the server signed the install out, as it told `client`: the account shows as signed out and nothing is
+/// synced or sent until the user signs in again, while the local copy and the queued changes stay.
+fn expire(inner: &Inner, client: &elea::Client) {
     let mut session = inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(current) = session.as_mut().filter(|current| !current.file.expired) else { return };
+    // An answer to the token of before must not sign out who has signed in again since.
+    let is_told = |current: &&mut Session| {
+        !current.file.expired && matches!(&current.backend, Backend::Elea(current) if current.shares_token(client))
+    };
+    let Some(current) = session.as_mut().filter(is_told) else { return };
     current.file.expired = true;
     // Saved, so a restart does not try the dead token; should that fail, the next request finds out again.
     let _ = current.file.save(&account_path(&inner.paths));
-    drop(session);
+    // Before anyone else can sign in and follow with a token that works.
     stop_following(inner);
+    drop(session);
     inner.events.send(Event::AccountChanged);
 }
 
@@ -984,13 +992,13 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
         Backend::Immich(client) => change.send(client).await.map_err(Error::from),
         Backend::Elea(client) => match inner.store.command_id(id) {
             Ok(command_id) => match change.command(command_id) {
-                Some(command) => client.command(&command).await.map(drop).map_err(Error::from),
+                Some(command) => inner.noting(client, client.command(&command).await.map(drop)),
                 None => Err(Error::UnknownAsset),
             },
             Err(error) => return sending.wait(inner, &error),
         },
     };
-    match inner.noting(sent) {
+    match sent {
         Ok(()) => {
             if let Err(error) = inner.store.complete(id) {
                 return sending.wait(inner, &error);

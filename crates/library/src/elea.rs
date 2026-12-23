@@ -95,6 +95,11 @@ impl Client {
         Ok(Self { http: http(&base)?, base, token: Token(token.to_owned()) })
     }
 
+    /// Whether both are signed in as the same device.
+    pub fn shares_token(&self, other: &Self) -> bool {
+        self.token.0 == other.token.0
+    }
+
     /// Signs this install in with the user's password; the answer holds the new device's token.
     pub async fn create_device(base: &Url, username: &str, password: &str, device_name: &str) -> Result<DeviceCreated> {
         let body = DeviceCreate {
