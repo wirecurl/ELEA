@@ -223,7 +223,7 @@ function LinkList({
       <DialogHeader>
         <DialogTitle>{m.links_title({ album: album.name })}</DialogTitle>
         <DialogDescription>
-          {m.links_description()} {m.links_edited()}
+          {m.links_description()} {m.links_edited()} {album.memberCount > 0 && m.links_shared()}
         </DialogDescription>
       </DialogHeader>
       {content}

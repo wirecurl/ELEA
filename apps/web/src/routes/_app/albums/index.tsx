@@ -94,7 +94,7 @@ function AlbumCard({ album }: { album: Album }) {
   const shared = sharedLine(album)
   return (
     <>
-      <AlbumContextMenu album={album} actions={actions} render={<li className="group relative" {...drop.handlers} />}>
+      <AlbumContextMenu actions={actions} render={<li className="group relative" {...drop.handlers} />}>
         <Link
           to="/albums/$albumId"
           params={{ albumId: album.id }}

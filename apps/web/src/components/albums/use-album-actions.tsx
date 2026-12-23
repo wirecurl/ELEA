@@ -1,7 +1,10 @@
+import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { AlbumLinksDialog } from '@/components/albums/album-links-dialog'
+import { AlbumMembersDialog } from '@/components/albums/album-members-dialog'
+import { LeaveAlbumDialog } from '@/components/albums/leave-album-dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { NameDialog } from '@/components/name-dialog'
 import type { Album } from '@/lib/api/schema.gen'
@@ -11,18 +14,27 @@ import { m } from '@/paraglide/messages'
 export type AlbumActions = ReturnType<typeof useAlbumActions>
 
 /**
- * Renaming an album, sharing it by link and deleting it after asking, with their dialogs; `dialogs` must stay
- * rendered while they are open. `onDeleted` follows the album going away.
+ * Opening an album, renaming it, sharing it with users or by link and deleting it after asking, or leaving one of
+ * somebody else, with their dialogs; `dialogs` must stay rendered while they are open. `onGone` follows the album going
+ * away.
  */
-export function useAlbumActions(album: Album, onDeleted?: () => void) {
+export function useAlbumActions(album: Album, onGone?: () => void) {
   const command = useCommand()
+  const navigate = useNavigate()
   const [renaming, setRenaming] = useState(false)
-  const [sharing, setSharing] = useState(false)
+  const [members, setMembers] = useState(false)
+  const [links, setLinks] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   return {
+    /** Whether the album is the user's; the owner alone renames, shares and deletes it, the others leave it. */
+    owned: album.role === 'owner',
+    open: () => void navigate({ to: '/albums/$albumId', params: { albumId: album.id } }),
     rename: () => setRenaming(true),
-    share: () => setSharing(true),
+    showMembers: () => setMembers(true),
+    shareLink: () => setLinks(true),
     askDelete: () => setDeleting(true),
+    askLeave: () => setLeaving(true),
     dialogs: (
       <>
         <NameDialog
@@ -35,13 +47,17 @@ export function useAlbumActions(album: Album, onDeleted?: () => void) {
             if (name !== album.name) await command.mutateAsync({ type: 'renameAlbum', albumId: album.id, name })
           }}
         />
-        <AlbumLinksDialog album={album} open={sharing} onOpenChange={setSharing} />
+        <AlbumMembersDialog album={album} open={members} onOpenChange={setMembers} />
+        <AlbumLinksDialog album={album} open={links} onOpenChange={setLinks} />
+        <LeaveAlbumDialog album={album} open={leaving} onOpenChange={setLeaving} onLeft={onGone} />
         <ConfirmDialog
           open={deleting}
           onOpenChange={setDeleting}
           confirmation={{
             title: m.album_delete_title({ album: album.name }),
-            description: m.album_delete_description(),
+            description: [m.album_delete_description(), album.memberCount > 0 && m.album_delete_shared()]
+              .filter(Boolean)
+              .join(' '),
             confirm: m.album_delete(),
             destructive: true,
           }}
@@ -53,7 +69,7 @@ export function useAlbumActions(album: Album, onDeleted?: () => void) {
                 onSuccess: () => {
                   setDeleting(false)
                   toast.success(m.album_deleted())
-                  onDeleted?.()
+                  onGone?.()
                 },
               },
             )

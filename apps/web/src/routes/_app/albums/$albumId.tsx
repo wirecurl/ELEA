@@ -8,6 +8,7 @@ import {
   Link2Icon,
   MaximizeIcon,
   SquareLibraryIcon,
+  UsersIcon,
 } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -110,7 +111,7 @@ function AlbumPage() {
             </TooltipTrigger>
             <TooltipContent>{m.album_back()}</TooltipContent>
           </Tooltip>
-          {album && <AlbumHeading album={album} onDeleted={() => void navigate({ to: '/albums' })} />}
+          {album && <AlbumHeading album={album} onGone={() => void navigate({ to: '/albums' })} />}
         </div>
         <MediaUrlsContext value={urls}>{content}</MediaUrlsContext>
       </div>
@@ -120,8 +121,8 @@ function AlbumPage() {
   )
 }
 
-function AlbumHeading({ album, onDeleted }: { album: Album; onDeleted: () => void }) {
-  const actions = useAlbumActions(album, onDeleted)
+function AlbumHeading({ album, onGone }: { album: Album; onGone: () => void }) {
+  const actions = useAlbumActions(album, onGone)
   return (
     <>
       <div className="min-w-0 flex-1">
@@ -132,11 +133,17 @@ function AlbumHeading({ album, onDeleted }: { album: Album; onDeleted: () => voi
             .join(' · ')}
         </p>
       </div>
-      <Button variant="outline" onClick={actions.share}>
-        <Link2Icon data-icon="inline-start" />
-        <span className="max-sm:sr-only">{m.album_share()}</span>
+      <Button variant="outline" onClick={actions.showMembers}>
+        <UsersIcon data-icon="inline-start" />
+        <span className="max-sm:sr-only">{actions.owned ? m.album_members() : m.album_members_show()}</span>
       </Button>
-      <AlbumMenu actions={actions} />
+      {actions.owned && (
+        <Button variant="outline" onClick={actions.shareLink}>
+          <Link2Icon data-icon="inline-start" />
+          <span className="max-sm:sr-only">{m.album_share()}</span>
+        </Button>
+      )}
+      <AlbumMenu actions={actions} opened />
       {actions.dialogs}
     </>
   )

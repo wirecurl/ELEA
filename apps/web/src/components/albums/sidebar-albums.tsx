@@ -120,7 +120,7 @@ function AlbumItem({ album, onNavigate }: { album: Album; onNavigate: () => void
   }, [open])
   return (
     <>
-      <AlbumContextMenu album={album} actions={actions} render={<SidebarMenuItem {...drop.handlers} />}>
+      <AlbumContextMenu actions={actions} render={<SidebarMenuItem {...drop.handlers} />}>
         <SidebarMenuButton
           isActive={open}
           className={cn('px-2', drop.over && 'bg-sidebar-accent ring-2 ring-sidebar-ring')}

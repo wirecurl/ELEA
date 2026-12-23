@@ -158,7 +158,7 @@ describe('the albums in the sidebar', () => {
     const card = (await within(await screen.findByRole('main')).findByText(empty.name)).closest('li')
     if (!card) throw new Error('no card for the empty album')
     await user.click(within(card).getByRole('button', { name: m.album_actions() }))
-    await user.click(await screen.findByRole('menuitem', { name: m.album_delete() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_album_delete() }))
     albums = [summer]
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.album_delete() }))
 

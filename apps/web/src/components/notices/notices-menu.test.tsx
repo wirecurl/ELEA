@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { Alert, AlertSubject, NoticePage, TrashNotice } from '@/lib/api/schema.gen'
+import type { AlbumNotice, Alert, AlertSubject, NoticePage, TrashNotice } from '@/lib/api/schema.gen'
 import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, applied, commandsIn, empty, json, mockApi } from '@/test/api'
@@ -283,6 +283,44 @@ describe('notices', () => {
     await waitFor(async () =>
       expect((await bell()).getAttribute('aria-label')).toBe(m.notices_label_unseen({ shown: '1' })),
     )
+  })
+
+  it('tells of an album somebody shared, counts it until it is seen and leads to it', async () => {
+    const album: AlbumNotice = {
+      id: 's1',
+      albumId: '01890a5d-ac96-774b-bcce-b302099a8101',
+      name: 'Lake',
+      owner: ben,
+      role: 'contributor',
+      createdAt: '2026-12-20T10:00:00Z',
+      seenAt: null,
+    }
+    const calls = noticesApi(() => json(200, { ...page([notice('n1')], 1), albums: [album] }), {
+      'POST /api/me/notices/seen': () => {
+        album.seenAt = '2026-12-21T10:00:00Z'
+        return empty()
+      },
+      [`GET /api/albums/${album.albumId}/assets`]: () => json(200, { items: [], hasMore: false }),
+    })
+    const { router, user } = renderApp('/trash')
+    await waitFor(async () =>
+      expect((await bell()).getAttribute('aria-label')).toBe(m.notices_label_unseen({ shown: '2' })),
+    )
+    const menu = await openMenu(user)
+
+    const title = within(menu).getByText(m.notices_album({ name: ben.name, album: 'Lake' }))
+    const shared = title.closest<HTMLElement>('[role=listitem]')
+    if (!shared) throw new Error('the notice')
+    expect(shared.textContent).toContain(m.notices_album_contributor())
+    await user.click(within(shared).getByRole('button', { name: m.notices_mark_seen() }))
+    await waitFor(async () =>
+      expect((await bell()).getAttribute('aria-label')).toBe(m.notices_label_unseen({ shown: '1' })),
+    )
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ noticeIds: ['s1'] })
+
+    await user.click(within(shared).getByRole('button', { name: m.notices_album_open() }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${album.albumId}`))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('says when there is nothing to tell', async () => {

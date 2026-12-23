@@ -12,7 +12,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/compone
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { noticesQuery, thumbnailUrl } from '@/lib/api/endpoints'
-import type { AssetSummary, TrashNotice } from '@/lib/api/schema.gen'
+import type { AlbumNotice, AssetSummary, TrashNotice } from '@/lib/api/schema.gen'
 import { useCommand } from '@/lib/commands/use-command'
 import { formatCount, formatDateTime, formatList } from '@/lib/format'
 import { thumbhashUrl } from '@/lib/thumbhash'
@@ -22,8 +22,9 @@ import { AlertEntry } from './alert-entry'
 import { Entry } from './entry'
 
 /**
- * The bell in the header: what needs the user's attention, such as a full disk or a phone that stopped backing up, and
- * what others put in the trash of what the user contributed to the shared library, with how many of it are not seen yet.
+ * The bell in the header: what needs the user's attention, such as a full disk or a phone that stopped backing up,
+ * albums others shared with them, and what others put in the trash of what the user contributed to the shared library,
+ * with how many of it are not seen yet.
  */
 export function NoticesMenu() {
   const notices = useInfiniteQuery(noticesQuery)
@@ -32,14 +33,15 @@ export function NoticesMenu() {
 
   const latest = notices.data?.pages[0]
   const alerts = latest?.alerts ?? []
-  const unseen = (latest?.unseen ?? 0) + alerts.filter((alert) => !alert.seenAt).length
+  const albums = latest?.albums ?? []
+  const unseen = (latest?.unseen ?? 0) + [...alerts, ...albums].filter((entry) => !entry.seenAt).length
   const entries = notices.data?.pages.flatMap((page) => page.notices) ?? []
   let content
   if (notices.isError) {
     content = <LoadError error={notices.error} onRetry={() => void notices.refetch()} />
   } else if (!notices.data) {
     content = <Skeleton role="status" aria-label={m.ui_loading()} className="h-24" />
-  } else if (alerts.length + entries.length === 0) {
+  } else if (alerts.length + albums.length + entries.length === 0) {
     content = (
       <div className="flex flex-col gap-1 py-6 text-center">
         <p className="font-medium">{m.notices_empty()}</p>
@@ -52,6 +54,9 @@ export function NoticesMenu() {
         <ItemGroup className="gap-1 px-2">
           {alerts.map((alert) => (
             <AlertEntry key={alert.id} alert={alert} onLeave={() => setOpen(false)} />
+          ))}
+          {albums.map((notice) => (
+            <AlbumEntry key={notice.id} notice={notice} onLeave={() => setOpen(false)} />
           ))}
           {entries.map((notice) => (
             <NoticeEntry key={notice.id} notice={notice} onLeave={() => setOpen(false)} />
@@ -102,6 +107,31 @@ export function NoticesMenu() {
         {content}
       </PopoverContent>
     </Popover>
+  )
+}
+
+function AlbumEntry({ notice, onLeave }: { notice: AlbumNotice; onLeave: () => void }) {
+  return (
+    <Entry
+      id={notice.id}
+      seenAt={notice.seenAt}
+      title={m.notices_album({ name: notice.owner.name, album: notice.name })}
+      description={[
+        formatDateTime(notice.createdAt),
+        notice.role === 'viewer' ? m.notices_album_viewer() : m.notices_album_contributor(),
+      ].join(' · ')}
+      actions={
+        <Button
+          size="sm"
+          variant="outline"
+          nativeButton={false}
+          render={<Link to="/albums/$albumId" params={{ albumId: notice.albumId }} />}
+          onClick={onLeave}
+        >
+          {m.notices_album_open()}
+        </Button>
+      }
+    />
   )
 }
 

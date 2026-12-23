@@ -4,6 +4,7 @@ import { request, sendFile } from './client'
 import type {
   AlbumLinkCreate,
   AlbumLinkUpdate,
+  AlbumMemberRole,
   AssetMove,
   BackupRestoreRequest,
   ContributionRules,
@@ -544,6 +545,24 @@ export const PAGE_SIZE = 200
 
 const nextOffset = (last: { hasMore: boolean }, pages: readonly unknown[]) =>
   last.hasMore ? pages.length * PAGE_SIZE : undefined
+
+/** Whom an album is shared with, and what they may do with it. */
+export const albumSharingQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['albums', id, 'sharing'],
+    queryFn: ({ signal }) => request('get', '/api/albums/{id}/sharing', { params: { id }, signal }),
+  })
+
+export const allowAlbumDownloads = (id: string, allowDownloads: boolean) =>
+  request('put', '/api/albums/{id}/sharing', { params: { id }, body: { allowDownloads } })
+
+/** Shares an album with somebody, or changes what they may do in it. */
+export const putAlbumMember = (id: string, userId: string, role: AlbumMemberRole) =>
+  request('put', '/api/albums/{id}/members/{userId}', { params: { id, userId }, body: { role } })
+
+/** Takes somebody out of an album along with what they added, or leaves it. */
+export const removeAlbumMember = (id: string, userId: string) =>
+  request('delete', '/api/albums/{id}/members/{userId}', { params: { id, userId } })
 
 /** What an album holds, by capture time, oldest first. */
 export const albumItemsQuery = (id: string) =>

@@ -343,7 +343,7 @@
   "role_photo_proxy": "Preview photo",
   "role_sidecar": "Metadata file",
   "albums_empty_title": "No albums yet",
-  "albums_empty_description": "Albums you create will appear here.",
+  "albums_empty_description": "Albums you create and those others share with you will appear here.",
   "favourites_empty_title": "No favourites yet",
   "favourites_empty_description": "Mark photos as favourites to find them here.",
   "duplicates_empty_title": "No duplicates found",
@@ -1137,6 +1137,8 @@
   "album_actions": "Album actions",
   "album_back": "All albums",
   "album_share": "Share link",
+  "album_members": "Share",
+  "album_members_show": "Who is in it",
   "album_shared_by": "Shared by {name}",
   "album_shared_with": [
     {
@@ -1149,7 +1151,56 @@
     }
   ],
   "album_added_by": "Added by {name}",
+  "album_delete_shared": "The people it is shared with lose it too.",
+  "album_leave": "Leave album",
+  "album_leave_title": "Leave “{album}”?",
+  "album_leave_description": "You no longer see it, and what you added leaves it. Your photos and videos stay in your library.",
+  "album_left": "You left the album.",
   "album_empty_shared": "Nobody has added anything to it yet.",
+  "sharing_title": "Share “{album}”",
+  "sharing_members_title": "Who is in “{album}”",
+  "sharing_description": "People you add see what is in this album and when it was taken, as the album changes. They don't see where, who is in the photos, or anything else from your library.",
+  "sharing_empty": "Nobody else sees this album.",
+  "sharing_add_label": "Share with",
+  "sharing_add_search": "Search names",
+  "sharing_add_missing": "Choose somebody.",
+  "sharing_add_nobody": "The album is shared with everybody on this server.",
+  "sharing_add": "Share",
+  "sharing_added": "“{album}” is shared with {name}.",
+  "sharing_owner": "Owner",
+  "sharing_role": "What {name} can do",
+  "sharing_role_new": "What they can do",
+  "sharing_role_viewer": "Can look",
+  "sharing_role_contributor": "Can look and add",
+  "sharing_contributed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Added {shown} item",
+        "category=*": "Added {shown} items"
+      }
+    }
+  ],
+  "sharing_remove": "Remove",
+  "sharing_remove_label": "Stop sharing with {name}",
+  "sharing_remove_title": "Stop sharing with {name}?",
+  "sharing_remove_description": "{name} no longer sees the album.",
+  "sharing_remove_contributed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item they added leaves it too and stays in their library.",
+        "category=*": "{shown} items they added leave it too and stay in their library."
+      }
+    }
+  ],
+  "sharing_removed": "The album is no longer shared with {name}.",
+  "sharing_downloads": "Allow downloads",
+  "sharing_downloads_description": "Members can download originals. Downloaded files keep all their metadata, including where they were taken. This covers what you added and what others add while it is on.",
+  "sharing_downloads_on": "Members can download originals, with all their metadata such as where they were taken. This covers what the owner added and what others add while it is on.",
+  "sharing_downloads_off": "Members can't download originals. If the owner allows it later, that doesn't cover what others added until then.",
   "links_title": "Links to “{album}”",
   "links_description": "People with a link see this album without an account: its photos and videos and when they were taken, as the album changes. Nothing else from your library.",
   "links_empty": "No links yet.",
@@ -1385,7 +1436,7 @@
   "notices_title": "Notifications",
   "notices_label_unseen": "Notifications, {shown} new",
   "notices_empty": "No notifications",
-  "notices_empty_description": "You'll hear here when a phone stops backing up, or someone puts a photo you shared in the trash.",
+  "notices_empty_description": "You'll hear here when a phone stops backing up, someone shares an album with you, or a photo you shared goes to the trash.",
   "notices_trashed": [
     {
       "declarations": ["input count", "input shown", "input names", "local category = count: plural"],
@@ -1399,6 +1450,10 @@
   "notices_new": "New",
   "notices_in_trash": "{shown} still in the trash",
   "notices_deleted": "{shown} deleted permanently",
+  "notices_album": "{name} shared “{album}” with you",
+  "notices_album_viewer": "You can look at it.",
+  "notices_album_contributor": "You can look at it and add photos of yours.",
+  "notices_album_open": "Open album",
   "notices_more_previews": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],
@@ -1919,7 +1974,9 @@
   "menu_trash": "Move to trash…",
   "menu_delete_permanently": "Delete permanently…",
   "menu_album_rename": "Rename…",
-  "menu_album_share": "Share link…",
+  "menu_album_share": "Share a link…",
+  "menu_album_members": "Share with people…",
+  "menu_album_leave": "Leave album…",
   "menu_album_delete": "Delete album…",
   "album_drop_title": "Drop to add to “{album}”",
   "album_drop_description": "Photos and videos go into your library, or the shared one if your rules say so, and into this album.",
@@ -2622,5 +2679,6 @@
   "import_folder_description": "Photos on a disk connected to the server need not be uploaded.",
   "import_folder_unset": "The server has no import folder. Whoever runs it can name one with ELEA_IMPORT_DIR.",
   "import_folder_open": "Everyone may import from it",
-  "import_folder_open_description": "Everyone then sees the names of all folders in it and can bring any photo in it into their own library. Admins always can."
+  "import_folder_open_description": "Everyone then sees the names of all folders in it and can bring any photo in it into their own library. Admins always can.",
+  "links_shared": "What others added to this shared album doesn't show through a link, unless it is in your library too."
 }

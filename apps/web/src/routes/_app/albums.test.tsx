@@ -90,19 +90,47 @@ describe('albums', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Lake' })).toBeTruthy()
   })
 
+  it('offers the same behind the button and in the context menu, and no opening on the album’s own page', async () => {
+    albumsApi()
+    const { router, user } = renderApp('/albums')
+    const entries = async () => (await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)
+    const closeMenu = async () => {
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    }
+    const all = [
+      m.menu_open(),
+      m.menu_album_rename(),
+      m.menu_album_members(),
+      m.menu_album_share(),
+      m.menu_album_delete(),
+    ]
+
+    await user.click(within(await card('Summer')).getByRole('button', { name: m.album_actions() }))
+    expect(await entries()).toEqual(all)
+    await closeMenu()
+    await user.pointer({ keys: '[MouseRight]', target: await card('Summer') })
+    expect(await entries()).toEqual(all)
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_open() }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${summer.id}`))
+    await user.click(await screen.findByRole('button', { name: m.album_actions() }))
+    expect(await entries()).toEqual(all.slice(1))
+  })
+
   it('renames and, once confirmed, deletes an album from its menu', async () => {
     const calls = albumsApi()
     const { user } = renderApp('/albums')
 
     await user.click(within(await card('Summer')).getByRole('button', { name: m.album_actions() }))
-    await user.click(await screen.findByRole('menuitem', { name: m.album_rename() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_album_rename() }))
     const name = within(await dialog()).getByLabelText(m.name())
     await user.clear(name)
     await user.type(name, 'Summer 2024{Enter}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     await user.click(within(await card('Summer')).getByRole('button', { name: m.album_actions() }))
-    await user.click(await screen.findByRole('menuitem', { name: m.album_delete() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_album_delete() }))
     const confirm = await screen.findByRole('alertdialog')
     expect(within(confirm).getByText(m.album_delete_title({ album: 'Summer' }))).toBeTruthy()
     await user.click(within(confirm).getByRole('button', { name: m.album_delete() }))
@@ -150,7 +178,7 @@ describe('albums', () => {
     const { user } = renderApp('/albums')
 
     await user.click(within(await card('Summer')).getByRole('button', { name: m.album_actions() }))
-    await user.click(await screen.findByRole('menuitem', { name: m.album_rename() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_album_rename() }))
     await user.type(within(await dialog()).getByLabelText(m.name()), ' again{Enter}')
 
     expect(await screen.findByText(m.error_album_exists())).toBeTruthy()

@@ -343,7 +343,7 @@
   "role_photo_proxy": "Vorschaufoto",
   "role_sidecar": "Metadatendatei",
   "albums_empty_title": "Noch keine Alben",
-  "albums_empty_description": "Alben, die du anlegst, erscheinen hier.",
+  "albums_empty_description": "Alben, die du anlegst oder die andere mit dir teilen, erscheinen hier.",
   "favourites_empty_title": "Noch keine Favoriten",
   "favourites_empty_description": "Markiere Fotos als Favoriten, um sie hier wiederzufinden.",
   "duplicates_empty_title": "Keine Duplikate gefunden",
@@ -1137,6 +1137,8 @@
   "album_actions": "Albumaktionen",
   "album_back": "Alle Alben",
   "album_share": "Link teilen",
+  "album_members": "Teilen",
+  "album_members_show": "Wer dabei ist",
   "album_shared_by": "Geteilt von {name}",
   "album_shared_with": [
     {
@@ -1149,7 +1151,56 @@
     }
   ],
   "album_added_by": "Hinzugefügt von {name}",
+  "album_delete_shared": "Auch die Personen, mit denen es geteilt ist, verlieren es.",
+  "album_leave": "Album verlassen",
+  "album_leave_title": "„{album}“ verlassen?",
+  "album_leave_description": "Du siehst es nicht mehr, und was du hinzugefügt hast, verschwindet daraus. Deine Fotos und Videos bleiben in deiner Mediathek.",
+  "album_left": "Du hast das Album verlassen.",
   "album_empty_shared": "Noch hat niemand etwas hinzugefügt.",
+  "sharing_title": "„{album}“ teilen",
+  "sharing_members_title": "Wer bei „{album}“ dabei ist",
+  "sharing_description": "Wen du hinzufügst, sieht, was in diesem Album ist und wann es aufgenommen wurde, auch wenn sich das Album ändert. Nicht zu sehen ist, wo das war, wer auf den Fotos ist und alles andere aus deiner Mediathek.",
+  "sharing_empty": "Niemand sonst sieht dieses Album.",
+  "sharing_add_label": "Teilen mit",
+  "sharing_add_search": "Namen suchen",
+  "sharing_add_missing": "Wähle jemanden.",
+  "sharing_add_nobody": "Das Album ist mit allen auf diesem Server geteilt.",
+  "sharing_add": "Teilen",
+  "sharing_added": "„{album}“ ist mit {name} geteilt.",
+  "sharing_owner": "Hat das Album angelegt",
+  "sharing_role": "Was {name} darf",
+  "sharing_role_new": "Was die Person darf",
+  "sharing_role_viewer": "Darf ansehen",
+  "sharing_role_contributor": "Darf ansehen und hinzufügen",
+  "sharing_contributed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt hinzugefügt",
+        "category=*": "{shown} Objekte hinzugefügt"
+      }
+    }
+  ],
+  "sharing_remove": "Entfernen",
+  "sharing_remove_label": "Nicht mehr mit {name} teilen",
+  "sharing_remove_title": "Nicht mehr mit {name} teilen?",
+  "sharing_remove_description": "{name} sieht das Album dann nicht mehr.",
+  "sharing_remove_contributed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} hinzugefügtes Objekt verschwindet ebenfalls daraus und bleibt in der Mediathek dieser Person.",
+        "category=*": "{shown} hinzugefügte Objekte verschwinden ebenfalls daraus und bleiben in der Mediathek dieser Person."
+      }
+    }
+  ],
+  "sharing_removed": "Das Album ist nicht mehr mit {name} geteilt.",
+  "sharing_downloads": "Downloads erlauben",
+  "sharing_downloads_description": "Mitglieder können Originale herunterladen. Heruntergeladene Dateien behalten alle Metadaten, auch den Aufnahmeort. Das gilt für alles, was du hinzugefügt hast, und für das, was andere hinzufügen, während es erlaubt ist.",
+  "sharing_downloads_on": "Mitglieder können Originale herunterladen, mit allen Metadaten wie dem Aufnahmeort. Das gilt für alles, was die Person hinzugefügt hat, der das Album gehört, und für das, was andere hinzufügen, während es erlaubt ist.",
+  "sharing_downloads_off": "Mitglieder können keine Originale herunterladen. Wird es später erlaubt, gilt das nicht für das, was andere bis dahin hinzugefügt haben.",
   "links_title": "Links zu „{album}“",
   "links_description": "Wer einen Link hat, sieht dieses Album ohne Konto: seine Fotos und Videos und wann sie aufgenommen wurden, auch wenn sich das Album ändert. Sonst nichts aus deiner Mediathek.",
   "links_empty": "Noch keine Links.",
@@ -1385,7 +1436,7 @@
   "notices_title": "Benachrichtigungen",
   "notices_label_unseen": "Benachrichtigungen, {shown} neue",
   "notices_empty": "Keine Benachrichtigungen",
-  "notices_empty_description": "Hier erfährst du, wenn ein Handy nicht mehr sichert oder jemand ein Foto, das du geteilt hast, in den Papierkorb legt.",
+  "notices_empty_description": "Hier erfährst du, wenn ein Handy nicht mehr sichert, jemand ein Album mit dir teilt oder ein Foto, das du geteilt hast, in den Papierkorb legt.",
   "notices_trashed": [
     {
       "declarations": [
@@ -1408,6 +1459,10 @@
   "notices_new": "Neu",
   "notices_in_trash": "{shown} noch im Papierkorb",
   "notices_deleted": "{shown} endgültig gelöscht",
+  "notices_album": "{name} hat „{album}“ mit dir geteilt",
+  "notices_album_viewer": "Du kannst es ansehen.",
+  "notices_album_contributor": "Du kannst es ansehen und eigene Fotos hinzufügen.",
+  "notices_album_open": "Album öffnen",
   "notices_more_previews": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],
@@ -1929,6 +1984,8 @@
   "menu_delete_permanently": "Endgültig löschen …",
   "menu_album_rename": "Umbenennen …",
   "menu_album_share": "Link teilen …",
+  "menu_album_members": "Mit Personen teilen …",
+  "menu_album_leave": "Album verlassen …",
   "menu_album_delete": "Album löschen …",
   "album_drop_title": "Zum Hinzufügen zu „{album}“ loslassen",
   "album_drop_description": "Fotos und Videos kommen in deine Mediathek, oder in die geteilte, wenn deine Regeln das sagen, und in dieses Album.",
@@ -2637,5 +2694,6 @@
   "import_folder_description": "Fotos auf einer Festplatte am Server müssen nicht hochgeladen werden.",
   "import_folder_unset": "Der Server hat keinen Importordner. Wer ihn betreibt, kann mit ELEA_IMPORT_DIR einen angeben.",
   "import_folder_open": "Alle dürfen daraus importieren",
-  "import_folder_open_description": "Alle sehen dann die Namen aller Ordner darin und können jedes Foto daraus in ihre eigene Mediathek übernehmen. Admins können das immer."
+  "import_folder_open_description": "Alle sehen dann die Namen aller Ordner darin und können jedes Foto daraus in ihre eigene Mediathek übernehmen. Admins können das immer.",
+  "links_shared": "Was andere zu diesem geteilten Album hinzugefügt haben, ist über einen Link nicht zu sehen, außer es liegt auch in deiner Mediathek."
 }
