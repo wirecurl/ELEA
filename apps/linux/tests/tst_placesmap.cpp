@@ -1,5 +1,6 @@
 #include <QBuffer>
 #include <QDirIterator>
+#include <QGeoCoordinate>
 #include <QImage>
 #include <QNetworkProxyFactory>
 #include <QQmlComponent>
@@ -145,6 +146,65 @@ private slots:
             QTRY_VERIFY(tilesOnDisk() > 0);
     }
 
+    void putsAPinWithTheMouse()
+    {
+        TileServer server;
+        QQuickItem *map = showPin(server.url());
+        const auto pin = [map] { return map->property("pin").value<QGeoCoordinate>(); };
+        const auto center = [map] { return map->property("center").value<QGeoCoordinate>(); };
+        QVERIFY(!pin().isValid());
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, QPoint(300, 200));
+        QVERIFY(pin().isValid());
+        QVERIFY2(pin().longitude() < center().longitude() && pin().latitude() > center().latitude(), "north west of the middle");
+
+        // It shows there with the next frame: the white dot in its middle.
+        QTRY_COMPARE(m_window->grabWindow().pixelColor(300, 200), QColor(Qt::white));
+
+        // Dragging the pin leaves the map where it is.
+        const QGeoCoordinate before = center();
+        const QGeoCoordinate start = pin();
+        drag({300, 200}, {500, 200});
+        QCOMPARE(center(), before);
+        QVERIFY(pin().longitude() > center().longitude());
+        QVERIFY(qAbs(pin().latitude() - start.latitude()) < 0.5);
+
+        // Dragging the map leaves the pin where it is.
+        const QGeoCoordinate dropped = pin();
+        drag({200, 400}, {260, 400});
+        QCOMPARE(pin(), dropped);
+        QVERIFY(center().longitude() < before.longitude());
+    }
+
+    void showsThePinOnTheWholeWorld()
+    {
+        TileServer server;
+        QQuickItem *map = showPin(server.url());
+        map->setProperty("zoomLevel", map->property("minimumZoomLevel"));
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, QPoint(300, 200));
+        QVERIFY(map->property("pin").value<QGeoCoordinate>().isValid());
+        QTRY_COMPARE(m_window->grabWindow().pixelColor(300, 200), QColor(Qt::white));
+    }
+
+    void putsAPinWithTheKeyboard()
+    {
+        TileServer server;
+        QQuickItem *map = showPin(server.url());
+        const auto pin = [map] { return map->property("pin").value<QGeoCoordinate>(); };
+        const qreal zoom = map->property("zoomLevel").toReal();
+        map->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        const QGeoCoordinate middle = pin();
+        QVERIFY(middle.isValid());
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QTest::keyClick(m_window.get(), Qt::Key_Up);
+        QTest::keyClick(m_window.get(), Qt::Key_Enter);
+        QVERIFY(pin().longitude() > middle.longitude() && pin().latitude() > middle.latitude());
+        QTest::keyClick(m_window.get(), '+');
+        QTRY_VERIFY(map->property("zoomLevel").toReal() > zoom + 0.9);
+        QTest::keyClick(m_window.get(), '-');
+        QTRY_VERIFY(map->property("zoomLevel").toReal() < zoom + 0.1);
+    }
+
     void cleanup()
     {
         m_root.reset();
@@ -166,6 +226,38 @@ private:
         m_root->setParentItem(m_window->contentItem());
         m_window->show();
         QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
+    }
+
+    // A map that keeps the pin where it is put, zoomed in enough to have north and south.
+    QQuickItem *showPin(const QString &tiles)
+    {
+        m_engine = std::make_unique<QQmlEngine>();
+        m_window = std::make_unique<QQuickWindow>();
+        m_window->resize(800, 600);
+        QQmlComponent component(m_engine.get());
+        component.setData("import Elea\nPinMap { width: 800; height: 600; zoomLevel: 4; onPlaced: at => pin = at }", {});
+        m_root.reset(qobject_cast<QQuickItem *>(
+            component.createWithInitialProperties({{u"tiles"_s, tiles}, {u"emptyCache"_s, m_cache.filePath(u"map"_s)}})));
+        if (!m_root) {
+            QTest::qFail(qPrintable(component.errorString()), __FILE__, __LINE__);
+            return nullptr;
+        }
+        m_root->setParentItem(m_window->contentItem());
+        m_window->show();
+        if (!QTest::qWaitForWindowExposed(m_window.get()))
+            QTest::qFail("the window does not show", __FILE__, __LINE__);
+        return m_root.get();
+    }
+
+    void drag(QPoint from, QPoint to)
+    {
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, from);
+        for (int step = 1; step <= 10; ++step) {
+            QTest::mouseMove(m_window.get(), from + (to - from) * step / 10);
+            // A drag that rests before the release throws nothing.
+            QTest::qWait(step < 10 ? 10 : 200);
+        }
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, to);
     }
 
     int tilesOnDisk() const

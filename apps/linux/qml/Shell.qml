@@ -78,9 +78,21 @@ FocusScope {
         message.show(text, "", undo !== "" ? qsTr("Undo") : "", () => people.undo(undo))
     }
 
+    // Corrected photos may have moved away, so there is more time to look and take it back.
+    function tellCorrected(text, details, undo) {
+        message.show(text, details, qsTr("Undo"), () => corrections.undo(undo), 12000)
+    }
+
     People {
         id: people
         library: Library
+    }
+
+    Corrections {
+        id: corrections
+        library: Library
+        onUndone: message.show(qsTr("Undone."), "")
+        onFailed: (problem, details) => message.show(Library.describeLive(problem), problem === Library.Problem.Other ? details : "")
     }
 
     MouseBackButton {
@@ -341,11 +353,12 @@ FocusScope {
         property var act: null
         readonly property bool shown: messageTimer.running
 
-        function show(text: string, details: string, action = "", act = null) {
+        function show(text: string, details: string, action = "", act = null, duration = 8000) {
             message.text = text
             message.details = details
             message.action = action
             message.act = act
+            messageTimer.interval = duration
             messageTimer.restart()
         }
 
@@ -419,7 +432,6 @@ FocusScope {
 
         Timer {
             id: messageTimer
-            interval: 8000
         }
 
         Connections {
@@ -446,6 +458,7 @@ FocusScope {
             backdrop: scene
             onOpened: (scope, id, title) => root.open(scope, id, title)
             onTold: (text, undo) => root.tell(text, undo)
+            onCorrected: (text, details, undo) => root.tellCorrected(text, details, undo)
         }
     }
 
@@ -457,6 +470,7 @@ FocusScope {
             onBack: pages.pop()
             onOpened: (scope, id, title) => root.open(scope, id, title)
             onTold: (text, undo) => root.tell(text, undo)
+            onCorrected: (text, details, undo) => root.tellCorrected(text, details, undo)
         }
     }
 

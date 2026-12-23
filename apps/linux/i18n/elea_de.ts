@@ -150,6 +150,18 @@
         <comment>west</comment>
         <translation>W</translation>
     </message>
+    <message>
+        <source>Corrected. In the file: %1</source>
+        <translation>Korrigiert. In der Datei: %1</translation>
+    </message>
+    <message>
+        <source>Corrected. The file has no capture time.</source>
+        <translation>Korrigiert. Die Datei hat keine Aufnahmezeit.</translation>
+    </message>
+    <message>
+        <source>Corrected. The file has no location.</source>
+        <translation>Korrigiert. Die Datei hat keinen Ort.</translation>
+    </message>
 </context>
 <context>
     <name>Assets</name>
@@ -163,6 +175,173 @@
             <numerusform>%1, %2 und %n weiterer Ort</numerusform>
             <numerusform>%1, %2 und %n weitere Orte</numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>BeforeAfter</name>
+    <message>
+        <source>becomes %1</source>
+        <translation>wird zu %1</translation>
+    </message>
+</context>
+<context>
+    <name>CaptureTimeDialog</name>
+    <message>
+        <source>Adjust date and time</source>
+        <translation>Datum und Uhrzeit anpassen</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Set when this was taken, as the clock read there. The file itself stays as it is.</source>
+        <translation>Lege fest, wann das aufgenommen wurde, nach der Uhr vor Ort. Die Datei selbst bleibt, wie sie ist.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Change when %Ln item(s) were taken. The files themselves stay as they are.</source>
+        <translation>
+            <numerusform>Ändere, wann %Ln Objekt aufgenommen wurde. Die Datei selbst bleibt, wie sie ist.</numerusform>
+            <numerusform>Ändere, wann %Ln Objekte aufgenommen wurden. Die Dateien selbst bleiben, wie sie sind.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Shift</source>
+        <translation>Verschieben</translation>
+    </message>
+    <message>
+        <source>Set</source>
+        <translation>Festlegen</translation>
+    </message>
+    <message>
+        <source>Time zone</source>
+        <translation>Zeitzone</translation>
+    </message>
+    <message>
+        <source>For a camera whose clock was wrong. The time between the items stays the same.</source>
+        <translation>Für eine Kamera, deren Uhr falsch ging. Die Abstände zwischen den Objekten bleiben gleich.</translation>
+    </message>
+    <message>
+        <source>All items get this one time, so nothing tells their order any more.</source>
+        <translation>Alle Objekte bekommen diese eine Zeit; ihre Reihenfolge geht dabei verloren.</translation>
+    </message>
+    <message>
+        <source>For a camera that was abroad. The clock times stay; only the time zone changes.</source>
+        <translation>Für eine Kamera, die im Ausland war. Die Uhrzeiten bleiben, nur die Zeitzone ändert sich.</translation>
+    </message>
+    <message>
+        <source>Date</source>
+        <translation>Datum</translation>
+    </message>
+    <message>
+        <source>Choose a date…</source>
+        <translation>Datum wählen …</translation>
+    </message>
+    <message>
+        <source>Time</source>
+        <translation>Uhrzeit</translation>
+    </message>
+    <message>
+        <source>Enter a time such as %1.</source>
+        <translation>Gib eine Uhrzeit wie %1 ein.</translation>
+    </message>
+    <message>
+        <source>Direction</source>
+        <translation>Richtung</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>Später</translation>
+    </message>
+    <message>
+        <source>Earlier</source>
+        <translation>Früher</translation>
+    </message>
+    <message>
+        <source>Days</source>
+        <translation>Tage</translation>
+    </message>
+    <message>
+        <source>Hours</source>
+        <translation>Stunden</translation>
+    </message>
+    <message>
+        <source>Minutes</source>
+        <translation>Minuten</translation>
+    </message>
+    <message>
+        <source>Unknown</source>
+        <translation>Unbekannt</translation>
+    </message>
+    <message>
+        <source>Choose a time zone…</source>
+        <translation>Zeitzone wählen …</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) without a capture time are left out. You can set one for them.</source>
+        <translation>
+            <numerusform>%Ln Objekt ohne Aufnahmezeit bleibt außen vor. Du kannst ihm eine festlegen.</numerusform>
+            <numerusform>%Ln Objekte ohne Aufnahmezeit bleiben außen vor. Du kannst ihnen eine festlegen.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>First</source>
+        <translation>Erstes</translation>
+    </message>
+    <message>
+        <source>Last</source>
+        <translation>Letztes</translation>
+    </message>
+    <message>
+        <source>Before and after</source>
+        <translation>Vorher und nachher</translation>
+    </message>
+    <message>
+        <source>Use the file&apos;s value</source>
+        <translation>Wert der Datei verwenden</translation>
+    </message>
+    <message>
+        <source>Use the times in the files</source>
+        <translation>Zeiten der Dateien verwenden</translation>
+    </message>
+</context>
+<context>
+    <name>CaptureTimes</name>
+    <message>
+        <source>No capture time</source>
+        <translation>Keine Aufnahmezeit</translation>
+    </message>
+</context>
+<context>
+    <name>CorrectionActions</name>
+    <message numerus="yes">
+        <source>Changed the time of %Ln item(s).</source>
+        <translation>
+            <numerusform>Zeit von %Ln Objekt geändert.</numerusform>
+            <numerusform>Zeit von %Ln Objekten geändert.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Back to the time in the file.</source>
+        <translation>Es gilt wieder die Zeit der Datei.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Changed the location of %Ln item(s).</source>
+        <translation>
+            <numerusform>Ort von %Ln Objekt geändert.</numerusform>
+            <numerusform>Ort von %Ln Objekten geändert.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Removed the location of %Ln item(s).</source>
+        <translation>
+            <numerusform>Ort von %Ln Objekt entfernt.</numerusform>
+            <numerusform>Ort von %Ln Objekten entfernt.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Back to the location in the file.</source>
+        <translation>Es gilt wieder der Ort der Datei.</translation>
     </message>
 </context>
 <context>
@@ -356,6 +535,10 @@
         <translation>Als Titelbild verwenden</translation>
     </message>
     <message>
+        <source>Adjust date and time…</source>
+        <translation>Datum und Uhrzeit anpassen …</translation>
+    </message>
+    <message>
         <source>Add a description</source>
         <translation>Beschreibung hinzufügen</translation>
     </message>
@@ -401,6 +584,14 @@
     <message>
         <source>Place</source>
         <translation>Ort</translation>
+    </message>
+    <message>
+        <source>Adjust location…</source>
+        <translation>Ort anpassen …</translation>
+    </message>
+    <message>
+        <source>No location</source>
+        <translation>Kein Ort</translation>
     </message>
     <message>
         <source>Show on Map</source>
@@ -498,6 +689,76 @@
     <message>
         <source>Show Library</source>
         <translation>Mediathek wählen</translation>
+    </message>
+</context>
+<context>
+    <name>LocationDialog</name>
+    <message>
+        <source>Adjust location</source>
+        <translation>Ort anpassen</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Search for a place or put a pin on the map. The file itself stays as it is.</source>
+        <translation>Suche einen Ort oder setze eine Nadel auf die Karte. Die Datei selbst bleibt, wie sie ist.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Set where %Ln item(s) were taken. The files themselves stay as they are.</source>
+        <translation>
+            <numerusform>Lege fest, wo %Ln Objekt aufgenommen wurde. Die Datei selbst bleibt, wie sie ist.</numerusform>
+            <numerusform>Lege fest, wo %Ln Objekte aufgenommen wurden. Die Dateien selbst bleiben, wie sie sind.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>City or town, such as Basel</source>
+        <translation>Stadt oder Gemeinde, etwa Basel</translation>
+    </message>
+    <message>
+        <source>Search for a place</source>
+        <translation>Ort suchen</translation>
+    </message>
+    <message>
+        <source>No place found</source>
+        <translation>Kein Ort gefunden</translation>
+    </message>
+    <message>
+        <source>Searching…</source>
+        <translation>Suche …</translation>
+    </message>
+    <message>
+        <source>Put the pin in the middle of the map</source>
+        <translation>Nadel in die Mitte der Karte setzen</translation>
+    </message>
+    <message>
+        <source>Before and after</source>
+        <translation>Vorher und nachher</translation>
+    </message>
+    <message>
+        <source>As it is now</source>
+        <translation>Wie bisher</translation>
+    </message>
+    <message>
+        <source>No location</source>
+        <translation>Kein Ort</translation>
+    </message>
+    <message>
+        <source>Use the file&apos;s value</source>
+        <translation>Wert der Datei verwenden</translation>
+    </message>
+    <message>
+        <source>Use the locations in the files</source>
+        <translation>Orte der Dateien verwenden</translation>
+    </message>
+    <message>
+        <source>Remove location</source>
+        <translation>Ort entfernen</translation>
+    </message>
+    <message>
+        <source>Remove locations</source>
+        <translation>Orte entfernen</translation>
     </message>
 </context>
 <context>
@@ -1022,6 +1283,13 @@
     </message>
 </context>
 <context>
+    <name>PinMap</name>
+    <message>
+        <source>Map for the pin. Click where it was taken, or move the map with the arrow keys, zoom with plus and minus, and put the pin in the middle with Enter.</source>
+        <translation>Karte für die Nadel. Klicke auf den Aufnahmeort oder verschiebe die Karte mit den Pfeiltasten, zoome mit Plus und Minus und setze die Nadel mit der Eingabetaste in die Mitte.</translation>
+    </message>
+</context>
+<context>
     <name>PlaceNamesCredit</name>
     <message>
         <source>Place names: GeoNames, CC BY 4.0</source>
@@ -1275,6 +1543,10 @@
     <message>
         <source>Search</source>
         <translation>Suchen</translation>
+    </message>
+    <message>
+        <source>Undone.</source>
+        <translation>Rückgängig gemacht.</translation>
     </message>
     <message>
         <source>%1 invited you into the shared library.</source>
@@ -1770,6 +2042,14 @@
         <translation>Archivieren</translation>
     </message>
     <message>
+        <source>Adjust time…</source>
+        <translation>Zeit anpassen …</translation>
+    </message>
+    <message>
+        <source>Adjust location…</source>
+        <translation>Ort anpassen …</translation>
+    </message>
+    <message>
         <source>Move to Library</source>
         <translation>In Mediathek verschieben</translation>
     </message>
@@ -1791,6 +2071,10 @@
     <message>
         <source>Open</source>
         <translation>Öffnen</translation>
+    </message>
+    <message>
+        <source>Adjust date and time…</source>
+        <translation>Datum und Uhrzeit anpassen …</translation>
     </message>
     <message>
         <source>Select All</source>

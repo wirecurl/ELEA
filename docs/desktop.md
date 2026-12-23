@@ -213,6 +213,25 @@ The people of an Elea account can be named, merged, hidden and corrected, by any
 - **No faces looked for.** An empty page then says so. Administrators read where the web app turns it on; the app
   does not, since that takes accepting the licence of the models.
 
+## Corrections
+
+The capture time and the location of one or many photos of an Elea account can be corrected (see
+[Concept](concept.md#assets-and-resources)), as on the web: from the context menu, the bar for picked photos and the info panel,
+with T and L. A tile stands for its whole stack; in the viewer only the photo shown is corrected.
+
+- **They need the server and are not queued.** What a correction comes to is only known there: what the files say when
+  one is reset, which place lies at a location, whether every photo has a time to shift and whether the new one is
+  taken. A shift is relative as well, so one queued behind the change of another device would end up elsewhere than the
+  timeline showed. Offline the dialogs say so and keep what was entered.
+- **One way into the store.** A correction is sent at once and shows with the refresh that follows, so the timeline
+  never shows a time the server did not take. More than 1,000 photos go in several commands; when a later one fails,
+  the message tells how many were corrected and why the rest were not.
+- **Before and after.** The dialog asks the server for the earliest and the latest photo and shows what becomes of both
+  before anything is saved. Those without a capture time are left out of a shift and of a change of the time zone.
+- **Undo** follows every correction, for twelve seconds, and takes back exactly the commands that were sent.
+- **The map** of the places also takes the pin, by a click, by dragging it or with the keyboard. Places are searched on
+  the server; nothing goes to anybody else.
+
 ## Notices
 
 On an Elea account the app shows the user's notices (see [Concept](concept.md#libraries)); Immich has none.

@@ -10,11 +10,16 @@ Dialog {
     property bool acceptable: true
     // For what cannot be taken back.
     property bool destructive: false
+    // The button only asks for it, with applied(); the dialog stays open until it is done.
+    property bool waits: false
+    // Something was asked for and is on its way, which closing the dialog would not stop.
+    property bool busy: false
 
     parent: Overlay.overlay
     anchors.centerIn: parent
     modal: true
     focus: true
+    closePolicy: root.busy ? Popup.NoAutoClose : Popup.CloseOnEscape
     padding: 24
     topPadding: 14
     bottomPadding: 8
@@ -50,6 +55,7 @@ Dialog {
 
         IconButton {
             text: qsTr("Cancel")
+            enabled: !root.busy
             fill: Theme.control
             DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
         }
@@ -58,7 +64,7 @@ Dialog {
             enabled: root.acceptable
             fill: !root.acceptable ? Theme.control : root.destructive ? Theme.danger : Theme.accent
             hoverFill: Qt.lighter(fill, 1.15)
-            DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            DialogButtonBox.buttonRole: root.waits ? DialogButtonBox.ApplyRole : DialogButtonBox.AcceptRole
         }
     }
 }

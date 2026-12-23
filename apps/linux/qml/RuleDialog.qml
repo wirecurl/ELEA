@@ -10,23 +10,16 @@ AppDialog {
     // The rule to change; past the last one it is a new one.
     property int index: 0
     // The day to share from as an ISO date, or empty.
-    readonly property string start: {
-        const pad = (number, digits) => String(number).padStart(digits, "0")
-        return since.checked ? pad(day.year, 4) + "-" + pad(day.month + 1, 2) + "-" + pad(day.day, 2) : ""
-    }
+    readonly property string start: since.checked ? day.isoDate : ""
 
     // `rule` as Household.rules holds it, or null for a new one.
     function edit(index: int, rule: var) {
         root.index = index
         camera.checked = rule !== null && rule.cameraOnly
-        const start = rule !== null && rule.start !== "" ? rule.start.split("-").map(Number) : null
-        always.checked = start === null
-        since.checked = start !== null
-        const today = new Date()
-        if (start !== null)
-            day.choose(start[0], start[1] - 1, start[2])
-        else
-            day.choose(today.getFullYear(), today.getMonth(), today.getDate())
+        const start = rule !== null ? rule.start : ""
+        always.checked = start === ""
+        since.checked = start !== ""
+        day.chooseIso(start !== "" ? start : Qt.formatDate(new Date(), Qt.ISODate))
         open()
     }
 

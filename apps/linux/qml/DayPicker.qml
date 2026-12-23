@@ -11,6 +11,16 @@ Column {
     property int year: 2000
     property int month: 0
     property int day: 1
+    // The chosen day as an ISO date.
+    readonly property string isoDate: {
+        const pad = (number, digits) => String(number).padStart(digits, "0")
+        return pad(root.year, 4) + "-" + pad(root.month + 1, 2) + "-" + pad(root.day, 2)
+    }
+
+    function chooseIso(date: string) {
+        const [year, month, day] = date.split("-").map(Number)
+        root.choose(year, month - 1, day)
+    }
 
     // Moves the chosen day; a month without that day takes its last one.
     function choose(year: int, month: int, day: int) {

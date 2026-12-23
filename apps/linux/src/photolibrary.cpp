@@ -26,17 +26,6 @@ namespace {
 
 PhotoLibrary *s_instance = nullptr;
 
-// qint64 and std::int64_t are distinct types of the same size, so the keys are copied.
-std::vector<std::int64_t> toKeys(const QList<qint64> &keys)
-{
-    return {keys.begin(), keys.end()};
-}
-
-rust::Slice<const std::int64_t> toRust(const std::vector<std::int64_t> &keys)
-{
-    return {keys.data(), keys.size()};
-}
-
 QVariantList toList(const rust::Vec<std::int64_t> &keys)
 {
     QVariantList list;
@@ -173,6 +162,16 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
 rust::Str toRust(const QByteArray &utf8)
 {
     return {utf8.constData(), size_t(utf8.size())};
+}
+
+std::vector<std::int64_t> toKeys(const QList<qint64> &keys)
+{
+    return {keys.begin(), keys.end()};
+}
+
+rust::Slice<const std::int64_t> toRust(const std::vector<std::int64_t> &keys)
+{
+    return {keys.data(), keys.size()};
 }
 
 QString toQString(rust::Str text)

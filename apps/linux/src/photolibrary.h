@@ -10,14 +10,19 @@
 #include <QThreadPool>
 #include <QtQml/qqmlregistration.h>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
+#include <vector>
 
 class QJSEngine;
 class QQmlEngine;
 
 QString toQString(rust::Str text);
 rust::Str toRust(const QByteArray &utf8);
+// qint64 and std::int64_t are distinct types of the same size, so the keys are copied.
+std::vector<std::int64_t> toKeys(const QList<qint64> &keys);
+rust::Slice<const std::int64_t> toRust(const std::vector<std::int64_t> &keys);
 QString toQString(const rust::String &text);
 // Copies the pixels; a null image when the bridge returned none.
 QImage toQImage(const elea::bridge::Image &image);

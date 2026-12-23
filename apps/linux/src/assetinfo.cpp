@@ -1,6 +1,7 @@
 #include "assetinfo.h"
 
 #include "countries.h"
+#include "datetexts.h"
 
 #include <QFileInfo>
 #include <QLocale>
@@ -48,7 +49,7 @@ QString exposureTime(const QString &text)
     return (ok ? number(seconds) : text) + u" s"_s;
 }
 
-QString coordinate(double value, const QString &positive, const QString &negative)
+QString degrees(double value, const QString &positive, const QString &negative)
 {
     return QLocale().toString(std::abs(value), 'f', 4) + u"° "_s + (value < 0 ? negative : positive);
 }
@@ -283,12 +284,44 @@ QString AssetInfo::location() const
     return parts.join(u", "_s);
 }
 
+QGeoCoordinate AssetInfo::coordinate() const
+{
+    return m_details.has_location ? QGeoCoordinate(m_details.latitude, m_details.longitude) : QGeoCoordinate();
+}
+
 QString AssetInfo::coordinates() const
 {
-    if (!m_details.has_location)
+    return coordinatesText(coordinate());
+}
+
+QString AssetInfo::coordinatesText(const QGeoCoordinate &coordinate)
+{
+    if (!coordinate.isValid())
         return {};
-    return coordinate(m_details.latitude, tr("N", "north"), tr("S", "south")) + u", "_s
-           + coordinate(m_details.longitude, tr("E", "east"), tr("W", "west"));
+    return degrees(coordinate.latitude(), tr("N", "north"), tr("S", "south")) + u", "_s
+           + degrees(coordinate.longitude(), tr("E", "east"), tr("W", "west"));
+}
+
+QString AssetInfo::timeCorrection(const std::optional<elea::bridge::Moment> &original)
+{
+    return original ? tr("Corrected. In the file: %1").arg(momentText(*original))
+                    : tr("Corrected. The file has no capture time.");
+}
+
+QString AssetInfo::correctedTime() const
+{
+    if (!m_details.time_corrected)
+        return {};
+    return timeCorrection(m_details.has_original_time ? std::optional(m_details.original_time) : std::nullopt);
+}
+
+QString AssetInfo::correctedLocation() const
+{
+    if (!m_details.location_corrected)
+        return {};
+    return m_details.has_original_location
+        ? tr("Corrected. In the file: %1").arg(coordinatesText({m_details.original_latitude, m_details.original_longitude}))
+        : tr("Corrected. The file has no location.");
 }
 
 QUrl AssetInfo::mapUrl() const

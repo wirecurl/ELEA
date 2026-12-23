@@ -2,12 +2,15 @@
 
 #include "photolibrary.h"
 
+#include <QGeoCoordinate>
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
+
+#include <optional>
 
 // What the server knows about one asset beyond the timeline, formatted for the info panel.
 // Fetched in the background whenever the asset or the library changes; texts are empty where
@@ -36,7 +39,12 @@ class AssetInfo : public QObject
     Q_PROPERTY(QString iso READ iso NOTIFY changed)
     Q_PROPERTY(QString focalLength READ focalLength NOTIFY changed)
     Q_PROPERTY(QString location READ location NOTIFY changed)
+    // Invalid without one.
+    Q_PROPERTY(QGeoCoordinate coordinate READ coordinate NOTIFY changed)
     Q_PROPERTY(QString coordinates READ coordinates NOTIFY changed)
+    // That the user corrected the time or the location and what the file says; empty when they did not.
+    Q_PROPERTY(QString correctedTime READ correctedTime NOTIFY changed)
+    Q_PROPERTY(QString correctedLocation READ correctedLocation NOTIFY changed)
     // The place on OpenStreetMap; empty without coordinates.
     Q_PROPERTY(QUrl mapUrl READ mapUrl NOTIFY changed)
     // The library the asset is in on an Elea server; empty on Immich.
@@ -75,12 +83,20 @@ public:
     QString iso() const;
     QString focalLength() const;
     QString location() const;
+    QGeoCoordinate coordinate() const;
     QString coordinates() const;
+    QString correctedTime() const;
+    QString correctedLocation() const;
     QUrl mapUrl() const;
     QString libraryName() const;
     QString contributor() const;
     QVariantList people() const;
     QVariantList faces() const;
+
+    // Such as "48,7758° N, 9,1829° O"; empty when it is not valid.
+    Q_INVOKABLE static QString coordinatesText(const QGeoCoordinate &coordinate);
+    // That a time was corrected, and what the file says when it has one.
+    static QString timeCorrection(const std::optional<elea::bridge::Moment> &original);
 
     // Shows what the library returned; fetching ends here.
     void setResult(const elea::bridge::DetailsResult &result);

@@ -36,8 +36,11 @@ qt_add_qml_module(eleaui
     SOURCES
         src/assetinfo.cpp src/assetinfo.h
         src/assets.cpp src/assets.h
+        src/capturetimes.cpp src/capturetimes.h
         src/contentsearch.cpp src/contentsearch.h
+        src/corrections.cpp src/corrections.h
         src/countries.cpp src/countries.h
+        src/datetexts.cpp src/datetexts.h
         src/exporter.cpp src/exporter.h
         src/household.cpp src/household.h
         src/imageprovider.cpp src/imageprovider.h
@@ -47,6 +50,7 @@ qt_add_qml_module(eleaui
         src/people.cpp src/people.h
         src/photolibrary.cpp src/photolibrary.h
         src/placeclusters.cpp src/placeclusters.h
+        src/placesearch.cpp src/placesearch.h
         src/scrollmotion.cpp src/scrollmotion.h
         src/selection.cpp src/selection.h
         src/smoothscroll.cpp src/smoothscroll.h
@@ -69,6 +73,7 @@ qt_add_qml_module(eleaui
         qml/PlaceNamesCredit.qml
         qml/PlacesMap.qml
         qml/TileMap.qml
+        qml/PinMap.qml
         qml/RoundedImage.qml
         qml/MemoriesPage.qml
         qml/PeriodsView.qml
@@ -78,6 +83,10 @@ qt_add_qml_module(eleaui
         qml/InfoPanel.qml
         qml/Face.qml
         qml/FaceButton.qml
+        qml/CorrectionActions.qml
+        qml/CaptureTimeDialog.qml
+        qml/LocationDialog.qml
+        qml/BeforeAfter.qml
         qml/PersonActions.qml
         qml/PersonDelegate.qml
         qml/PersonDialog.qml

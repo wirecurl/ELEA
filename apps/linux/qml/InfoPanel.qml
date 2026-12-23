@@ -23,8 +23,13 @@ Frost {
     // The height that shows everything without scrolling.
     readonly property real contentHeight: content.implicitHeight + 2 * scroll.anchors.margins
 
+    // Whether the time and the location can be corrected.
+    property bool canCorrect: false
+
     // Opens a part of the library as a timeline.
     signal opened(int scope, string id, string title)
+    signal timeRequested()
+    signal locationRequested()
 
     radius: 22
 
@@ -120,17 +125,36 @@ Frost {
                 Layout.bottomMargin: 0
                 spacing: 2
 
-                Label {
+                RowLayout {
                     Layout.fillWidth: true
-                    text: root.hasPhoto ? root.assets.longDateText(root.index) : ""
-                    color: Theme.text
-                    wrapMode: Text.Wrap
-                    font.pixelSize: 17
-                    font.weight: Font.Bold
+                    spacing: 4
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: root.hasPhoto ? root.assets.longDateText(root.index) : ""
+                        color: Theme.text
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 17
+                        font.weight: Font.Bold
+                    }
+                    IconButton {
+                        Layout.alignment: Qt.AlignTop
+                        visible: root.canCorrect
+                        implicitHeight: 32
+                        iconName: "clock"
+                        fill: Theme.control
+                        tip: qsTr("Adjust date and time…")
+                        onClicked: root.timeRequested()
+                    }
                 }
                 Label {
                     Layout.fillWidth: true
                     text: root.hasPhoto ? root.assets.timeText(root.index) : ""
+                    color: Theme.secondaryText
+                    font.pixelSize: 13
+                }
+                Value {
+                    text: info.correctedTime
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
@@ -428,20 +452,46 @@ Frost {
             }
 
             Group {
-                visible: location.text !== ""
+                id: whereabouts
+                readonly property string place: info.location !== "" ? info.location : root.storedPlace
+                visible: whereabouts.place !== "" || root.canCorrect
 
-                Heading { text: qsTr("Place") }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Heading {
+                        Layout.fillWidth: true
+                        text: qsTr("Place")
+                    }
+                    IconButton {
+                        visible: root.canCorrect
+                        implicitHeight: 32
+                        iconName: "pin"
+                        fill: Theme.control
+                        tip: qsTr("Adjust location…")
+                        onClicked: root.locationRequested()
+                    }
+                }
 
                 Value {
-                    id: location
-                    Layout.topMargin: 4
-                    text: info.location !== "" ? info.location : root.storedPlace
+                    text: whereabouts.place
+                }
+                Value {
+                    visible: info.status === AssetInfo.Ready && info.coordinates === "" && whereabouts.place === ""
+                    text: qsTr("No location")
+                    color: Theme.secondaryText
                 }
                 Value {
                     text: info.coordinates
                     color: Theme.secondaryText
                     font.pixelSize: 13
                     font.features: { "tnum": 1 }
+                }
+                Value {
+                    text: info.correctedLocation
+                    color: Theme.secondaryText
+                    font.pixelSize: 13
                 }
                 Button {
                     Layout.topMargin: 6

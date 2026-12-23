@@ -1,10 +1,10 @@
 #include "assets.h"
 
+#include "datetexts.h"
 #include "photolibrary.h"
 
 #include <QDateTime>
 #include <QLocale>
-#include <QRegularExpression>
 #include <QTimeZone>
 #include <QVariantMap>
 
@@ -27,17 +27,6 @@ constexpr unsigned kDecoderThreads = 4;
 QDateTime wallClock(qint64 seconds)
 {
     return QDateTime::fromSecsSinceEpoch(seconds, QTimeZone::UTC);
-}
-
-// The locale's long date without the weekday, and without the year unless asked for.
-QString dateFormat(const QLocale &locale, bool year)
-{
-    static const QRegularExpression weekday(u"dddd[,\\s]*"_s);
-    static const QRegularExpression years(u"[,\\s]*y+"_s);
-    QString format = locale.dateFormat(QLocale::LongFormat).remove(weekday);
-    if (!year)
-        format.remove(years);
-    return format.trimmed();
 }
 
 elea::bridge::ImageSize bridgeSize(ThumbnailSize size)
@@ -177,8 +166,7 @@ QList<qint64> Assets::withStacks(const QList<qint64> &keys) const
     if (!m_library || !stacked)
         return keys;
     try {
-        const std::vector<std::int64_t> asked(keys.begin(), keys.end());
-        const auto all = m_library->bridge().with_stacks(bridgeScope(), {asked.data(), asked.size()});
+        const auto all = m_library->bridge().with_stacks(bridgeScope(), toRust(toKeys(keys)));
         return {all.begin(), all.end()};
     } catch (const rust::Error &) {
         // As above; what changes the assets fails and says why.
@@ -336,7 +324,7 @@ QString Assets::dateText(int index, Span span) const
         break;
     }
     const QLocale locale;
-    return locale.toString(date, dateFormat(locale, true));
+    return locale.toString(date, dateFormat(locale));
 }
 
 QString Assets::longDateText(int index) const

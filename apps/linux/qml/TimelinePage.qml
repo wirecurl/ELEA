@@ -58,6 +58,7 @@ LibraryPage {
     readonly property bool inNotice: root.scope === Assets.Notice
     // From the trash nothing moves.
     readonly property bool canMove: Library.hasSharedLibrary && root.canChange && !root.inTrash
+    readonly property bool canCorrect: correctionActions.offered && !root.inTrash
     readonly property bool inArchive: root.scope === Assets.Archive
     readonly property bool inAlbum: root.scope === Assets.Album
     // Albums, people and searches show what they hold, whichever library it is in.
@@ -155,6 +156,15 @@ LibraryPage {
         root.finish(target)
     }
 
+    // Of a stack all photos that are shown, as they were taken together.
+    function correctTime(target = root.target()) {
+        correctionActions.askTime(root.whole(target).keys, () => root.finish(target))
+    }
+
+    function correctLocation(target = root.target()) {
+        correctionActions.askLocation(root.whole(target).keys, () => root.finish(target))
+    }
+
     function readPerson() {
         root.person = root.ofPerson ? personActions.people.find(root.scopeId) ?? null : null
         if (root.person !== null)
@@ -216,6 +226,11 @@ LibraryPage {
             if (root.ofPerson && root.scopeId === id)
                 root.scopeId = into
         }
+    }
+
+    CorrectionActions {
+        id: correctionActions
+        onCorrected: (text, details, undo) => root.corrected(text, details, undo)
     }
 
     Assets {
@@ -957,8 +972,16 @@ LibraryPage {
     Frost {
         id: actionBar
         objectName: "actionBar"
-        // Below this width the actions show only their icons.
-        readonly property bool compact: root.width < 1000
+        // The room all actions take with their labels; where there is less they show only their icons.
+        readonly property real unfolded: {
+            let width = 16
+            for (const child of actionRow.children) {
+                if (child.visible)
+                    width += ((child as Action)?.unfolded ?? child.width) + actionRow.spacing
+            }
+            return width
+        }
+        readonly property bool compact: root.width < unfolded + 2 * Theme.margin
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 26
@@ -972,11 +995,20 @@ LibraryPage {
         Behavior on opacity { NumberAnimation { duration: 220 } }
 
         component Action: IconButton {
+            id: action
             property string label
+            // With the paddings an IconButton has around a label.
+            readonly property real unfolded: labelMetrics.advanceWidth + icon.width + spacing + 30
             height: 44
             enabled: root.canChange && picked.count > 0
             text: actionBar.compact ? "" : label
             tip: actionBar.compact ? label : ""
+
+            TextMetrics {
+                id: labelMetrics
+                font: action.font
+                text: action.label
+            }
         }
 
         Row {
@@ -1041,6 +1073,18 @@ LibraryPage {
                 onClicked: root.toggleArchived()
             }
             Action {
+                visible: root.canCorrect
+                iconName: "clock"
+                label: qsTr("Adjust time…")
+                onClicked: root.correctTime()
+            }
+            Action {
+                visible: root.canCorrect
+                iconName: "pin"
+                label: qsTr("Adjust location…")
+                onClicked: root.correctLocation()
+            }
+            Action {
                 visible: root.canMove
                 iconName: "people"
                 label: qsTr("Move to Library")
@@ -1072,6 +1116,8 @@ LibraryPage {
     // of them.
     AppMenu {
         id: photoMenu
+        // For the longest row in German with its key.
+        width: 284
         // Untyped for the same reason as target().
         property var target: ({ keys: [], picked: false })
         property int index: -1
@@ -1141,6 +1187,18 @@ LibraryPage {
             text: root.inArchive ? qsTr("Unarchive") : qsTr("Archive")
             onTriggered: root.toggleArchived(photoMenu.target)
         }
+        AppMenuItem {
+            visible: root.canCorrect
+            text: qsTr("Adjust date and time…")
+            hint: timeKey.nativeText
+            onTriggered: root.correctTime(photoMenu.target)
+        }
+        AppMenuItem {
+            visible: root.canCorrect
+            text: qsTr("Adjust location…")
+            hint: locationKey.nativeText
+            onTriggered: root.correctLocation(photoMenu.target)
+        }
         MoveMenu {
             offered: root.canMove
             keys: () => root.whole(photoMenu.target).keys
@@ -1197,11 +1255,14 @@ LibraryPage {
         assets: viewer.shown
         index: viewer.shownIndex
         actions: personActions
+        canCorrect: root.canCorrect
         opacity: root.infoShown && viewer.active ? 1 : 0
         visible: opacity > 0
         transform: Translate { x: (1 - infoPanel.opacity) * 40 }
         Behavior on opacity { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutCubic } }
         onOpened: (scope, id, title) => root.opened(scope, id, title)
+        onTimeRequested: root.correctTime()
+        onLocationRequested: root.correctLocation()
     }
 
     Frost {
@@ -1241,6 +1302,8 @@ LibraryPage {
     // As in Apple Photos.
     Shortcut { id: favoriteKey; sequence: "."; enabled: root.current && root.canChange && !root.inTrash && (viewer.active || picked.count > 0); onActivated: root.toggleFavorite() }
     Shortcut { id: moveKey; sequence: "M"; enabled: root.current && root.canMove && (viewer.active || picked.count > 0); onActivated: viewer.active ? viewerMoveMenu.open() : pickedMoveMenu.open() }
+    Shortcut { id: timeKey; sequence: "T"; enabled: root.current && root.canCorrect && (viewer.active || picked.count > 0); onActivated: root.correctTime() }
+    Shortcut { id: locationKey; sequence: "L"; enabled: root.current && root.canCorrect && (viewer.active || picked.count > 0); onActivated: root.correctLocation() }
     // As in the grid, the space bar opens and closes a photo; a video it plays and pauses.
     Shortcut { sequence: "Space"; enabled: root.current && viewer.active; onActivated: viewer.video ? viewer.togglePlayback() : viewer.close() }
     Shortcut { sequences: ["I", "Ctrl+I"]; enabled: root.current && viewer.active; onActivated: root.infoShown = !root.infoShown }

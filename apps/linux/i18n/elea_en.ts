@@ -53,12 +53,63 @@
     </message>
 </context>
 <context>
+    <name>CaptureTimeDialog</name>
+    <message numerus="yes">
+        <source>Change when %Ln item(s) were taken. The files themselves stay as they are.</source>
+        <translation>
+            <numerusform>Change when %Ln item was taken. The file itself stays as it is.</numerusform>
+            <numerusform>Change when %Ln items were taken. The files themselves stay as they are.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) without a capture time are left out. You can set one for them.</source>
+        <translation>
+            <numerusform>%Ln item without a capture time is left out. You can set one for it.</numerusform>
+            <numerusform>%Ln items without a capture time are left out. You can set one for them.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>CorrectionActions</name>
+    <message numerus="yes">
+        <source>Changed the time of %Ln item(s).</source>
+        <translation>
+            <numerusform>Changed the time of %Ln item.</numerusform>
+            <numerusform>Changed the time of %Ln items.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Changed the location of %Ln item(s).</source>
+        <translation>
+            <numerusform>Changed the location of %Ln item.</numerusform>
+            <numerusform>Changed the location of %Ln items.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Removed the location of %Ln item(s).</source>
+        <translation>
+            <numerusform>Removed the location of %Ln item.</numerusform>
+            <numerusform>Removed the location of %Ln items.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>InfoPanel</name>
     <message numerus="yes">
         <source>%Ln more face(s)</source>
         <translation>
             <numerusform>%Ln more face</numerusform>
             <numerusform>%Ln more faces</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>LocationDialog</name>
+    <message numerus="yes">
+        <source>Set where %Ln item(s) were taken. The files themselves stay as they are.</source>
+        <translation>
+            <numerusform>Set where %Ln item was taken. The file itself stays as it is.</numerusform>
+            <numerusform>Set where %Ln items were taken. The files themselves stay as they are.</numerusform>
         </translation>
     </message>
 </context>

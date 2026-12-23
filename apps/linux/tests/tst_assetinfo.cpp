@@ -136,6 +136,30 @@ private slots:
         QCOMPARE(info.coordinates(), u"48,7400° N, 9,3075° W"_s);
     }
 
+    void saysWhatTheFileSaysOfWhatWasCorrected()
+    {
+        AssetInfo info;
+        auto details = photo();
+        info.setResult(found(details));
+        QCOMPARE(info.correctedTime(), QString());
+        QCOMPARE(info.correctedLocation(), QString());
+
+        details.time_corrected = true;
+        details.location_corrected = true;
+        info.setResult(found(details));
+        QCOMPARE(info.correctedTime(), u"Corrected. The file has no capture time."_s);
+        QCOMPARE(info.correctedLocation(), u"Corrected. The file has no location."_s);
+
+        details.has_original_time = true;
+        details.original_time = {1'714'572'300, 0, true, 7200};
+        details.has_original_location = true;
+        details.original_latitude = -33.9249;
+        details.original_longitude = 18.4241;
+        info.setResult(found(details));
+        QCOMPARE(info.correctedTime(), u"Corrected. In the file: 1 May 2024, 14:05 · UTC+02:00"_s);
+        QCOMPARE(info.correctedLocation(), u"Corrected. In the file: 33.9249° S, 18.4241° E"_s);
+    }
+
     void namesTheCountryOfAnEleaPlaceInTheUsersLanguage()
     {
         AssetInfo info;
