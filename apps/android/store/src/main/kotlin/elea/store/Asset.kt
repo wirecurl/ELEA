@@ -71,7 +71,10 @@ public data class Asset(
     val place: Place?,
     val isShared: Boolean,
     val libraryName: String?,
+    /** Who added it. */
     val contributor: String?,
+    /** Whether that was the user. */
+    val isOwn: Boolean,
     /** What the asset shows. */
     val shown: Resource,
     val resources: List<Resource>,
@@ -138,7 +141,8 @@ internal fun readAsset(
         .query(
             """
             SELECT a.is_video, a.taken_at, a.offset_seconds, a.capture_source, a.width, a.height, a.caption, a.city,
-                a.region, a.country_code, l.kind = 'shared', l.name, u.name, a.display = 'raw', a.primary_resource_id
+                a.region, a.country_code, l.kind = 'shared', l.name, u.name, a.display = 'raw', a.primary_resource_id,
+                a.contributor_id IS ($OWNER)
             FROM assets a LEFT JOIN libraries l ON l.id = a.library_id LEFT JOIN users u ON u.id = a.contributor_id
             WHERE a.key = ?
             """,
@@ -161,6 +165,7 @@ internal fun readAsset(
                 isShared = row.longOrNull(10) == 1L,
                 libraryName = row.textOrNull(11),
                 contributor = row.textOrNull(12),
+                isOwn = row.getLong(15) == 1L,
                 shown = shownOf(resources, isVideo, row.getLong(13) == 1L, row.getText(14)) ?: return@query null,
                 resources = resources,
             )

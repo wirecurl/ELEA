@@ -49,6 +49,12 @@ class AssetTest {
     }
 
     @Test
+    fun `tells the user's own from what someone else added`() {
+        assertEquals(true, stored(asset(1))?.isOwn)
+        assertEquals(false, stored(asset(1, contributor = BEN))?.isOwn)
+    }
+
+    @Test
     fun `without a time it says so`() {
         val asset = checkNotNull(stored(asset(1, taken = null)))
 

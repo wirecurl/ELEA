@@ -63,6 +63,7 @@
     <string name="info_location">Ort</string>
     <string name="info_library">Mediathek</string>
     <string name="info_contributor">Hinzugefügt von %1$s</string>
+    <string name="info_contributor_you">Von dir hinzugefügt</string>
     <string name="info_files">Dateien</string>
     <string name="library_personal">Persönliche Mediathek</string>
     <string name="library_shared">Geteilte Mediathek</string>

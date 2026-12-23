@@ -133,7 +133,12 @@ private fun LibraryEntry(asset: Asset) {
                 else -> asset.libraryName ?: stringResource(R.string.library_shared)
             },
         )
-        asset.contributor?.let { Detail(stringResource(R.string.info_contributor, it)) }
+        // Of the user's own photos in their own library it goes without saying.
+        if (asset.isShared && asset.isOwn) {
+            Detail(stringResource(R.string.info_contributor_you))
+        } else if (!asset.isOwn) {
+            asset.contributor?.let { Detail(stringResource(R.string.info_contributor, it)) }
+        }
     }
 }
 

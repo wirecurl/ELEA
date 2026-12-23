@@ -63,6 +63,7 @@
     <string name="info_location">Location</string>
     <string name="info_library">Library</string>
     <string name="info_contributor">Added by %1$s</string>
+    <string name="info_contributor_you">Added by you</string>
     <string name="info_files">Files</string>
     <string name="library_personal">Personal library</string>
     <string name="library_shared">Shared library</string>
