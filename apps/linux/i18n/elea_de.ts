@@ -1037,10 +1037,6 @@
             <numerusform>%1 und %Ln weitere</numerusform>
         </translation>
     </message>
-    <message>
-        <source>© OpenStreetMap contributors</source>
-        <translation>© OpenStreetMap-Mitwirkende</translation>
-    </message>
 </context>
 <context>
     <name>PlacesPage</name>
@@ -1501,6 +1497,13 @@
     <message>
         <source>Make Key Photo (%1)</source>
         <translation>Als Schlüsselfoto festlegen (%1)</translation>
+    </message>
+</context>
+<context>
+    <name>TileMap</name>
+    <message>
+        <source>© OpenStreetMap contributors</source>
+        <translation>© OpenStreetMap-Mitwirkende</translation>
     </message>
 </context>
 <context>
