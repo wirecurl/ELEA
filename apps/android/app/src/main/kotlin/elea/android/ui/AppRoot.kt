@@ -56,6 +56,7 @@ import elea.android.ui.household.rememberReceived
 import elea.android.ui.household.rememberUnseen
 import elea.android.ui.library.LibraryPage
 import elea.android.ui.photos.CollectionPage
+import elea.android.ui.photos.MemoryPage
 import elea.android.ui.photos.PhotosTab
 import elea.android.ui.photos.StoreTrouble
 import elea.android.ui.photos.rememberPhotos
@@ -173,7 +174,7 @@ private fun SignedInApp(
     }
 
     // Here, so that they stay in memory while another tab is open.
-    val photos = rememberPhotos(library, TimelineView.LIBRARY)
+    val photos = rememberPhotos(library, TimelineView.LIBRARY, remembers = true)
     val albums = rememberAlbums(library)
     val search = rememberSearch(library)
     val invitations by rememberReceived(library)
@@ -206,6 +207,7 @@ private fun SignedInApp(
                 }
                 composable<PlacesRoute> { PlacesPage(library, nav) }
                 composable<PlaceRoute> { PlacePage(library, it.toRoute<PlaceRoute>(), nav::back) }
+                composable<MemoryRoute> { MemoryPage(library, it.toRoute<MemoryRoute>(), nav::back) }
                 composable<SharedLibraryRoute> { SharedLibraryPage(library, nav) }
                 composable<ContributionRulesRoute> { ContributionRulesPage(library, nav) }
                 composable<NoticesRoute> { NoticesPage(library, nav) }

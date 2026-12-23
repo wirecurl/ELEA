@@ -55,8 +55,12 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import elea.android.R
+import elea.android.ui.MemoryRoute
 import elea.android.ui.Nav
 import elea.android.ui.PhotosRoute
 import elea.android.ui.SharedLibraryRoute
@@ -78,13 +82,20 @@ import elea.store.Timeline
 import elea.store.TimelineView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 /** What a [PhotosPage] shows and what the user does with it; outlasts the end of the process. */
 @Stable
@@ -177,6 +188,10 @@ internal class Photos(
     private val place: Long?,
     /** The id of the notice that tells of them, of what is in the trash; null for all. */
     private val notice: String?,
+    /** The memory they belong to; null for all. */
+    private val memory: MemoryOf?,
+    /** Whether [memories] are wanted. */
+    private val remembers: Boolean,
 ) : PhotoSource,
     RetainObserver {
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -187,6 +202,13 @@ internal class Photos(
     /** The libraries they are from. */
     var scope: Scope by mutableStateOf(scope)
 
+    /** The day it is, whose [memories] are shown. */
+    var today: LocalDate by mutableStateOf(LocalDate.now())
+
+    /** The first ones come together with the [timeline], so that nothing moves down for them. */
+    var memories: Memories? by mutableStateOf(null)
+        private set
+
     override val marksShared: Boolean get() = scope != Scope.SHARED
 
     override val absence: Absence
@@ -194,12 +216,26 @@ internal class Photos(
 
     override fun onRetained() {
         work.launch {
-            snapshotFlow { scope }.collectLatest {
-                val photos = notice?.let(library.household::trashOf) ?: library.timeline(view, it, place)
-                photos.collect { new -> timeline = new }
+            snapshotFlow { scope }.collectLatest { scope ->
+                combine(timelines(scope), if (remembers) memories(scope) else flowOf(null), ::Pair)
+                    .collect { (newTimeline, newMemories) ->
+                        timeline = newTimeline
+                        memories = newMemories
+                    }
             }
         }
     }
+
+    private fun timelines(scope: Scope): Flow<Timeline> =
+        when {
+            notice != null -> library.household.trashOf(notice)
+            memory != null -> library.memory(memory.day, memory.year, scope)
+            else -> library.timeline(view, scope, place)
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun memories(scope: Scope): Flow<Memories> =
+        snapshotFlow { today }.flatMapLatest { day -> library.memories(day, scope).map { Memories(day, scope, it) } }
 
     override fun onEnteredComposition() = Unit
 
@@ -217,9 +253,13 @@ internal fun rememberPhotos(
     scope: Scope = Scope.ALL,
     place: Long? = null,
     notice: String? = null,
+    memory: MemoryOf? = null,
+    remembers: Boolean = false,
 ): Photos {
     val context = LocalContext.current.applicationContext
-    return retain(library, view, scope, place, notice) { Photos(context, library, view, scope, place, notice) }
+    return retain(library, view, scope, place, notice, memory, remembers) {
+        Photos(context, library, view, scope, place, notice, memory, remembers)
+    }
 }
 
 private val NothingShared =
@@ -243,6 +283,17 @@ internal fun PhotosTab(
     val invitations by rememberReceived(photos.library)
     // Without a shared library there is nothing to choose, and what was chosen would hide photos for good.
     LaunchedEffect(photos, shared) { if (shared == false) photos.scope = Scope.ALL }
+    val context = LocalContext.current.applicationContext
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(photos, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            days(clockChanges(context)).collect { photos.today = it }
+        }
+    }
+    val covers = rememberCovers(photos.library)
+    val status by photos.library.status.collectAsStateWithLifecycle()
+    LaunchedEffect(covers, photos.memories, status.problem) { if (status.problem == null) covers.retry() }
+    val labels = rememberLabels()
     val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
     PhotosPage(
         photos,
@@ -253,6 +304,11 @@ internal fun PhotosTab(
             PhoneOffer()
             InvitationRow(invitations, Modifier.windowInsetsPadding(sides).padding(bottom = 16.dp)) {
                 nav.open(SharedLibraryRoute)
+            }
+        },
+        lead = {
+            MemoriesRow(photos.memories, covers, labels) { memories, memory ->
+                nav.open(MemoryRoute(memories.day.toString(), memory.year, memories.scope.key))
             }
         },
     )
@@ -270,7 +326,8 @@ fun CollectionPage(
 
 /**
  * Photos and videos from edge to edge, and the one that is open above everything. The page's [header] scrolls away with
- * its title. What stands [instead] of the photos scrolls with [PhotosState.empty], and the [notice] floats over them.
+ * its title, and the [lead] with the photos it stands above. What stands [instead] of the photos scrolls with
+ * [PhotosState.empty], and the [notice] floats over them.
  */
 @Composable
 internal fun PhotosPage(
@@ -280,6 +337,7 @@ internal fun PhotosPage(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     header: @Composable () -> Unit = {},
+    lead: @Composable () -> Unit = {},
     instead: (@Composable (PaddingValues) -> Unit)? = null,
     notice: Notice? = null,
     onRefresh: suspend () -> Unit = photos.library::refresh,
@@ -319,7 +377,7 @@ internal fun PhotosPage(
             inView = rememberMonthsInView(grid, labels),
             header = header,
         ) { covered ->
-            Timeline(photos, state, status, labels, covered.withRoomForBar(), instead, notice, onRefresh) { key ->
+            Timeline(photos, state, status, labels, covered.withRoomForBar(), lead, instead, notice, onRefresh) { key ->
                 val timeline = grid.timeline
                 val index = timeline?.indexOf(key) ?: -1
                 if (timeline != null && index >= 0) scope.launch { state.viewer.open(timeline, index) }
@@ -443,6 +501,7 @@ private fun Timeline(
     status: SyncStatus,
     labels: Labels,
     contentPadding: PaddingValues,
+    lead: @Composable () -> Unit,
     instead: (@Composable (PaddingValues) -> Unit)?,
     notice: Notice?,
     onRefresh: suspend () -> Unit,
@@ -469,6 +528,7 @@ private fun Timeline(
                     Modifier.fillMaxSize(),
                     contentPadding,
                     pageBarBottom(),
+                    lead,
                 )
             }
         }

@@ -125,6 +125,13 @@
     <string name="phone_offer_title">Auch die Fotos auf diesem Gerät sehen</string>
     <string name="phone_offer_text">Neue Fotos erscheinen dann sofort hier, auch bevor sie gesichert sind.</string>
     <string name="phone_offer_all">Wähle „Alle zulassen“, damit auch neue dabei sind.</string>
+    <string name="memory_card">Rückblick: %1$s, %2$s, %3$s</string>
+    <string name="memory_empty_title">Nichts mehr in diesem Rückblick</string>
+    <string name="memory_empty_text">Von diesem Tag gibt es hier keine Fotos oder Videos mehr.</string>
+    <plurals name="memory_years_ago">
+        <item quantity="one">Vor %1$s Jahr</item>
+        <item quantity="other">Vor %1$s Jahren</item>
+    </plurals>
     <plurals name="timeline_count">
         <item quantity="one">%1$s Objekt</item>
         <item quantity="other">%1$s Objekte</item>

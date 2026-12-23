@@ -42,6 +42,14 @@ data class PlaceRoute(
     val countryCode: String,
 ) : Route
 
+/** The memory of a [day], as ISO writes it, in an earlier [year] and the libraries of a scope, by its key. */
+@Serializable
+data class MemoryRoute(
+    val day: String,
+    val year: Int,
+    val scope: String,
+) : Route
+
 @Serializable
 data class AlbumRoute(
     val id: String,

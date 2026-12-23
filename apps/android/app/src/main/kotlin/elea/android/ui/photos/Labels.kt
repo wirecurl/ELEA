@@ -38,6 +38,7 @@ internal class Labels(
     private val numbers = NumberFormat.getIntegerInstance(locale)
     private val months = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "LLLLyyyy"), locale)
     private val spans = DateIntervalFormat.getInstance("yMMM", locale).apply { timeZone = TimeZone.GMT_ZONE }
+    private val daySpans = DateIntervalFormat.getInstance("yMMMMd", locale).apply { timeZone = TimeZone.GMT_ZONE }
     private val moments = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.SHORT).withLocale(locale)
 
     private val days = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)
@@ -112,6 +113,23 @@ internal class Labels(
         val (from, to) = listOf(one, other).sorted().map { it.atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC) }
         return spans.format(DateInterval(from.toEpochMilli(), to.toEpochMilli()))
     }
+
+    /** The days from [first] to [last], such as "28 – 29 February 2024". */
+    fun days(
+        first: LocalDate,
+        last: LocalDate,
+    ): String {
+        if (first == last) return day(first)
+        val (from, to) = listOf(first, last).map { it.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli() }
+        return daySpans.format(DateInterval(from, to))
+    }
+
+    /** The days on which what [timeline] shows was taken; the newest comes first. */
+    fun days(timeline: Timeline): String =
+        days(clock(timeline.takenAt(timeline.size - 1)).toLocalDate(), clock(timeline.takenAt(0)).toLocalDate())
+
+    /** How long ago a memory is, such as "3 years ago". */
+    fun yearsAgo(years: Int): String = count(R.plurals.memory_years_ago, years)
 
     /** A text with the number [value] in it and whatever [more] it asks for after that. */
     fun count(

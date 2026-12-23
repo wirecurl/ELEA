@@ -125,6 +125,13 @@
     <string name="phone_offer_title">See the photos on this phone too</string>
     <string name="phone_offer_text">New photos then appear here at once, even before they are backed up.</string>
     <string name="phone_offer_all">Choose “Allow all” so that new ones are among them.</string>
+    <string name="memory_card">Memory: %1$s, %2$s, %3$s</string>
+    <string name="memory_empty_title">Nothing left of this memory</string>
+    <string name="memory_empty_text">There are no photos or videos from this day here any more.</string>
+    <plurals name="memory_years_ago">
+        <item quantity="one">%1$s year ago</item>
+        <item quantity="other">%1$s years ago</item>
+    </plurals>
     <plurals name="timeline_count">
         <item quantity="one">%1$s item</item>
         <item quantity="other">%1$s items</item>

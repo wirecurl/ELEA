@@ -39,8 +39,8 @@ private val BLURRED_FROM = 40.dp
 private val MARKED_FROM = 56.dp
 
 /** What lies over a photo is dark with white on it in both themes, since it is the photo it has to stand out from. */
-private val Scrim = Color.Black.copy(alpha = 0.55f)
-private val OnScrim = Color.White
+internal val Scrim = Color.Black.copy(alpha = 0.55f)
+internal val OnScrim = Color.White
 
 /**
  * Draws the grid straight onto a canvas. A library shows hundreds of tiles at once at the dense levels, too many for
