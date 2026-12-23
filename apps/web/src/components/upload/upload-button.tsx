@@ -1,8 +1,15 @@
-import { FilesIcon, FolderUpIcon, UploadIcon } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { FilesIcon, FolderUpIcon, ImportIcon, UploadIcon } from 'lucide-react'
 import { useRef } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { uploads } from '@/lib/upload'
 import { ACCEPTED_FILES, mediaOf } from '@/lib/upload/dropped'
 import { m } from '@/paraglide/messages'
@@ -28,6 +35,11 @@ export function UploadButton() {
           <DropdownMenuItem onClick={() => folder.current?.click()}>
             <FolderUpIcon />
             {m.upload_choose_folder()}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem render={<Link to="/import" />}>
+            <ImportIcon />
+            {m.upload_import()}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

@@ -111,6 +111,7 @@ describe('administration', () => {
     'GET /api/admin/restore': () => json(200, idle),
     'GET /api/admin/integrity': () => json(200, { originals: 0, checked: 0, lastCheckedAt: null, problems: [] }),
     'GET /api/admin/immich-sources': () => json(200, []),
+    'GET /api/admin/import-folder': () => json(200, { configured: false, open: false }),
   }
   const adminLinks = () => [
     m.nav_users(),

@@ -70,6 +70,7 @@ async function openImmich(handlers: Handlers = {}) {
     ...shellApi(),
     'GET /api/admin/users': () => json(200, [self, ben, cleo, dora]),
     'GET /api/admin/immich-sources': () => json(200, [annas, neverRun]),
+    'GET /api/admin/import-folder': () => json(200, { configured: false, open: false }),
     ...handlers,
   })
   const rendered = renderApp('/admin/immich')
@@ -133,6 +134,7 @@ describe('Immich sources', () => {
       'GET /api/admin/users': () => json(200, [self]),
       'GET /api/admin/invitations': () => json(200, []),
       'GET /api/admin/immich-sources': () => json(200, []),
+      'GET /api/admin/import-folder': () => json(200, { configured: false, open: false }),
     })
     const { user, router } = renderApp('/admin/users')
 
@@ -434,5 +436,37 @@ describe('running a source', () => {
     await new Promise((resolve) => setTimeout(resolve, POLL_MS + 500))
 
     expect(rendered.calls.filter((call) => call.path === '/api/admin/immich-sources')).toHaveLength(1)
+  })
+})
+
+describe('the import folder', () => {
+  const opened = () => screen.findByRole('switch', { name: m.import_folder_open() })
+
+  it('says how to name one when the server has none', async () => {
+    await openImmich()
+    expect(await screen.findByText(m.import_folder_unset())).toBeTruthy()
+    expect(screen.queryByRole('switch', { name: m.import_folder_open() })).toBeNull()
+  })
+
+  it('is opened to everyone', async () => {
+    const { calls, user } = await openImmich({
+      'GET /api/admin/import-folder': () => json(200, { configured: true, open: false }),
+      'PATCH /api/admin/import-folder': () => json(200, { configured: true, open: true }),
+    })
+    const open = await opened()
+    expect(open.getAttribute('aria-checked')).toBe('false')
+    await user.click(open)
+    await waitFor(() => expect(open.getAttribute('aria-checked')).toBe('true'))
+    expect(calls.find(({ method }) => method === 'PATCH')?.body).toEqual({ open: true })
+  })
+
+  it('stays as it was when the server refuses', async () => {
+    const { user } = await openImmich({
+      'GET /api/admin/import-folder': () => json(200, { configured: true, open: true }),
+      'PATCH /api/admin/import-folder': () => apiError(500, 'internal'),
+    })
+    await user.click(await opened())
+    expect(await screen.findByText(m.error_internal())).toBeTruthy()
+    expect((await opened()).getAttribute('aria-checked')).toBe('true')
   })
 })

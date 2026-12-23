@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 
+import { importUploads, useImportUpload } from '@/lib/import'
 import { savedUploads, uploads, useUploads } from '@/lib/upload'
 import { isActive } from '@/lib/upload/queue'
 
@@ -9,15 +10,19 @@ const REFRESH_DELAY_MS = 1_000
 
 /**
  * Shows new uploads in the timeline, asks before the tab closes while uploads still run, and keeps the user's
- * unfinished uploads apart from those of others who use the browser.
+ * unfinished uploads apart from those of others who use the browser. The files of an import count as well.
  */
 export function UploadSync({ user }: { user: string }) {
   const queryClient = useQueryClient()
-  const active = useUploads().some(isActive)
+  const importing = useImportUpload()?.active === true
+  const active = useUploads().some(isActive) || importing
 
   useEffect(() => {
     savedUploads.setUser(user)
-    return () => savedUploads.setUser(undefined)
+    return () => {
+      savedUploads.setUser(undefined)
+      importUploads.stop()
+    }
   }, [user])
 
   useEffect(() => {

@@ -19,6 +19,7 @@ import { Route as AppAdminRouteImport } from './routes/_app/admin'
 import { Route as AppArchiveRouteImport } from './routes/_app/archive'
 import { Route as AppDuplicatesRouteImport } from './routes/_app/duplicates'
 import { Route as AppFavouritesRouteImport } from './routes/_app/favourites'
+import { Route as AppImportRouteImport } from './routes/_app/import'
 import { Route as AppSearchRouteImport } from './routes/_app/search'
 import { Route as AppTrashRouteImport } from './routes/_app/trash'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
@@ -102,6 +103,11 @@ const AppDuplicatesRoute = AppDuplicatesRouteImport.update({
 const AppFavouritesRoute = AppFavouritesRouteImport.update({
   id: '/favourites',
   path: '/favourites',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppImportRoute = AppImportRouteImport.update({
+  id: '/import',
+  path: '/import',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSearchRoute = AppSearchRouteImport.update({
@@ -297,6 +303,7 @@ export interface FileRoutesByFullPath {
   '/archive': typeof AppArchiveRouteWithChildren
   '/duplicates': typeof AppDuplicatesRoute
   '/favourites': typeof AppFavouritesRouteWithChildren
+  '/import': typeof AppImportRoute
   '/search': typeof AppSearchRouteWithChildren
   '/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
@@ -340,6 +347,7 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/account': typeof AppAccountRoute
   '/duplicates': typeof AppDuplicatesRoute
+  '/import': typeof AppImportRoute
   '/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
   '/s/$token': typeof STokenRouteWithChildren
@@ -387,6 +395,7 @@ export interface FileRoutesById {
   '/_app/archive': typeof AppArchiveRouteWithChildren
   '/_app/duplicates': typeof AppDuplicatesRoute
   '/_app/favourites': typeof AppFavouritesRouteWithChildren
+  '/_app/import': typeof AppImportRoute
   '/_app/search': typeof AppSearchRouteWithChildren
   '/_app/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
@@ -436,6 +445,7 @@ export interface FileRouteTypes {
     | '/archive'
     | '/duplicates'
     | '/favourites'
+    | '/import'
     | '/search'
     | '/trash'
     | '/invite/$token'
@@ -479,6 +489,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/account'
     | '/duplicates'
+    | '/import'
     | '/trash'
     | '/invite/$token'
     | '/s/$token'
@@ -525,6 +536,7 @@ export interface FileRouteTypes {
     | '/_app/archive'
     | '/_app/duplicates'
     | '/_app/favourites'
+    | '/_app/import'
     | '/_app/search'
     | '/_app/trash'
     | '/invite/$token'
@@ -642,6 +654,13 @@ declare module '@tanstack/react-router' {
       path: '/favourites'
       fullPath: '/favourites'
       preLoaderRoute: typeof AppFavouritesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/import': {
+      id: '/_app/import'
+      path: '/import'
+      fullPath: '/import'
+      preLoaderRoute: typeof AppImportRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/search': {
@@ -1038,6 +1057,7 @@ interface AppRouteChildren {
   AppArchiveRoute: typeof AppArchiveRouteWithChildren
   AppDuplicatesRoute: typeof AppDuplicatesRoute
   AppFavouritesRoute: typeof AppFavouritesRouteWithChildren
+  AppImportRoute: typeof AppImportRoute
   AppSearchRoute: typeof AppSearchRouteWithChildren
   AppTrashRoute: typeof AppTrashRoute
   AppAlbumsAlbumIdRoute: typeof AppAlbumsAlbumIdRouteWithChildren
@@ -1057,6 +1077,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppArchiveRoute: AppArchiveRouteWithChildren,
   AppDuplicatesRoute: AppDuplicatesRoute,
   AppFavouritesRoute: AppFavouritesRouteWithChildren,
+  AppImportRoute: AppImportRoute,
   AppSearchRoute: AppSearchRouteWithChildren,
   AppTrashRoute: AppTrashRoute,
   AppAlbumsAlbumIdRoute: AppAlbumsAlbumIdRouteWithChildren,

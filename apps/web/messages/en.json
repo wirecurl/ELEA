@@ -994,7 +994,7 @@
   "video_preparing": "Preparing video…",
   "viewer_live": "Live",
   "viewer_live_play": "Play the Live Photo",
-  "nav_immich": "Immich import",
+  "nav_immich": "Import",
   "immich_title": "Immich accounts",
   "immich_description": "Every night the server copies new photos, videos and albums of each Immich account into the personal library of one person here. Immich is only read, never changed.",
   "immich_add": "Add an account",
@@ -2239,5 +2239,354 @@
   "error_import_too_many_files": "That is too many files for one import. Pack them into a ZIP archive, or import them in several steps.",
   "error_import_files_missing": "There are no files yet, or some are still being uploaded.",
   "error_import_folder_not_found": "This folder on the server cannot be opened. The disk may not be connected.",
-  "error_import_folder_not_allowed": "Only admins may import from the server's folder."
+  "error_import_folder_not_allowed": "Only admins may import from the server's folder.",
+  "error_import_incomplete": "The server could not bring in some of the files. Let it try again, or end the import without them.",
+  "error_import_expired": "The import was left alone for too long and was ended.",
+  "nav_import": "Import",
+  "upload_import": "From Google Photos or a disk…",
+  "import_title": "Bring your photos along",
+  "import_description": "From Google Photos, an old hard disk, an iCloud export or any other folder.",
+  "import_pick_description": "Choose all archives Google gave you at once, just as they are, or a folder with photos. You can also drop them here.",
+  "import_nothing_yet": "First you see what is in them. Nothing is added to your library before you say so.",
+  "import_choose_archives": "Choose archives",
+  "import_choose_folder": "Choose folder",
+  "import_choose_server_folder": "Folder on the server",
+  "import_nothing_picked": "There are no photos, videos or archives in what you chose.",
+  "import_left_behind": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} other file is not uploaded.",
+        "category=*": "{shown} other files are not uploaded."
+      }
+    }
+  ],
+  "import_guide_google": "How to get your photos from Google",
+  "import_guide_open": "Sign in to Google Takeout and choose “Deselect all”:",
+  "import_guide_select": "Tick only “Google Photos”. Leave all albums and years selected.",
+  "import_guide_format": "Go on, choose to export once, the file type .zip and the largest size, 50 GB. Smaller sizes work as well, they only make more files.",
+  "import_guide_wait": "Google sends you an email when the export is ready. That takes hours, sometimes days.",
+  "import_guide_download": "Download every part and do not unpack them. Then choose all of them here.",
+  "import_guide_notes": "The language of your Google account does not matter. Google hands out photos in the quality it stored them in. Names of people and comments do not come along.",
+  "import_guide_others": "iCloud, hard disks and other folders",
+  "import_guide_others_text": "Choose the folder with your photos, or ZIP archives of such folders. Date and place come from the photos themselves. If you like, every folder becomes an album. Photos you have in Elea already are recognised and not added again.",
+  "import_server_title": "Folder on the server",
+  "import_server_description": "Choose the folder to look through, with all folders in it. The files in it are only read.",
+  "import_server_root": "Whole import folder",
+  "import_server_up": "Up",
+  "import_server_files": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} file directly in this folder",
+        "category=*": "{shown} files directly in this folder"
+      }
+    }
+  ],
+  "import_server_choose": "Look through this folder",
+  "import_uploading_title": "Uploading your files",
+  "import_uploading_description": "Keep this tab open. You can go on using Elea in it meanwhile. If it closes, choose the same files again and the upload goes on where it stopped.",
+  "import_uploading_progress": "{sent} of {size}, {done} of {total} files",
+  "import_upload_stop": "Stop uploading",
+  "import_collecting_title": "Your files are not all there yet",
+  "import_collecting_description": "The upload was interrupted. What arrived is kept.",
+  "import_upload_failed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} file could not be uploaded:",
+        "category=*": "{shown} files could not be uploaded:"
+      }
+    }
+  ],
+  "import_arrived": "{done} of {total} files are on the server, {size} so far.",
+  "import_pick_again": "Choose the same files again to go on. What is on the server already is not sent twice. You can add others as well.",
+  "import_look_through": "Look through the files",
+  "import_go_on_without": "Go on without the missing files",
+  "import_expires": "Without you the import ends on {date} and its files are removed from the server.",
+  "import_expires_folder": "Without you the import ends on {date}. The folder stays as it is.",
+  "import_discard": "Discard",
+  "import_discard_title": "Discard this import?",
+  "import_discard_description": "The uploaded files are removed from the server. Your library stays as it is.",
+  "import_discard_folder_description": "The folder on the server and your library stay as they are.",
+  "import_scanning_title": "Looking through your files",
+  "import_scanning_description": "With many photos this takes a while. You can close this page and come back later.",
+  "import_scanning_files": "{done} of {total} files looked through",
+  "import_scanning_found": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo or video found so far",
+        "category=*": "{shown} photos and videos found so far"
+      }
+    }
+  ],
+  "import_waiting": "The server is busy with another import. Yours goes on as soon as that is through.",
+  "import_not_read_title": "The files could not be looked through",
+  "import_preview_title": "This is what we found",
+  "import_preview_description": "Nothing has been added to your library yet. Choose what you want to bring along.",
+  "import_photos": "Photos",
+  "import_videos": "Videos",
+  "import_albums": "Albums",
+  "import_folders": "Folders",
+  "import_new_bytes": "New files",
+  "import_incomplete_title": "Something may be missing",
+  "import_missing_parts": "These parts of the export are not here: {names}.",
+  "import_broken_archives": "These archives are damaged and can only be read in part, or not at all: {names}.",
+  "import_without_file": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Google describes {shown} photo that is in none of the files.",
+        "category=*": "Google describes {shown} photos that are in none of the files."
+      }
+    }
+  ],
+  "import_incomplete_advice": "You can start anyway and bring the missing parts with another import later. Nothing is added twice.",
+  "import_detail_already_there": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} of them is in Elea already. It only gains what it lacks, such as its album or caption.",
+        "category=*": "{shown} of them are in Elea already. They only gain what they lack, such as their album or caption."
+      }
+    }
+  ],
+  "import_detail_without_date": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} of them seems to have no date. It appears on the day its file was last changed.",
+        "category=*": "{shown} of them seem to have no date. They appear on the day their file was last changed."
+      }
+    }
+  ],
+  "import_detail_without_date_google": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} of them seems to have no date. It appears on the day of the import.",
+        "category=*": "{shown} of them seem to have no date. They appear on the day of the import."
+      }
+    }
+  ],
+  "import_detail_without_data": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} of them comes without a description from Google. Its own date and place still count.",
+        "category=*": "{shown} of them come without a description from Google. Their own dates and places still count."
+      }
+    }
+  ],
+  "import_detail_deleted_before": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} of them was deleted in Elea before, or is in the trash. It stays out.",
+        "category=*": "{shown} of them were deleted in Elea before, or are in the trash. They stay out."
+      }
+    }
+  ],
+  "import_detail_trashed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} more is in the trash of Google Photos and stays out.",
+        "category=*": "{shown} more are in the trash of Google Photos and stay out."
+      }
+    }
+  ],
+  "import_detail_locked": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} more is from the locked folder of Google Photos and stays out.",
+        "category=*": "{shown} more are from the locked folder of Google Photos and stay out."
+      }
+    }
+  ],
+  "import_detail_unreadable": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": { "category=one": "{shown} file cannot be read.", "category=*": "{shown} files cannot be read." }
+    }
+  ],
+  "import_detail_other_files": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} other file is neither a photo nor a video and stays out.",
+        "category=*": "{shown} other files are neither photos nor videos and stay out."
+      }
+    }
+  ],
+  "import_option_albums": "Bring the albums",
+  "import_option_albums_description": "They become albums of yours, with the photos they had.",
+  "import_option_folders": "Make an album of every folder",
+  "import_option_folders_description": "An album has the name of its folder.",
+  "import_option_archived": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Bring {shown} archived photo or video",
+        "category=*": "Bring {shown} archived photos and videos"
+      }
+    }
+  ],
+  "import_option_archived_description": "They stay in the archive and do not show among your photos.",
+  "import_option_others": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Bring {shown} photo or video of other people",
+        "category=*": "Bring {shown} photos and videos of other people"
+      }
+    }
+  ],
+  "import_option_others_description": "They are from shared albums and partner sharing.",
+  "import_library": "Where new photos go",
+  "import_library_rules": "As my rules say",
+  "import_library_personal": "My own library",
+  "import_library_shared": "The shared library",
+  "import_library_description": "Your rules for the shared library are on the account page. Without any, new photos go into your own.",
+  "import_start": "Start import",
+  "import_running_title": "Your photos are coming in",
+  "import_running_description": "This goes on by itself, even if you close this page.",
+  "import_paused_title": "The import is paused",
+  "import_failed_title": "The import could not finish",
+  "import_progress": "{done} of {total} files",
+  "import_counts": "{created} new, {present} already there, {left} left out",
+  "import_pause": "Pause",
+  "import_resume": "Go on",
+  "import_cancel": "End import",
+  "import_cancel_title": "End this import now?",
+  "import_cancel_description": "What has come in so far stays, and you can take it back afterwards. The rest is not imported, and uploaded files are removed from the server.",
+  "import_cancelled": "Import ended.",
+  "import_undoing_title": "Taking the import back",
+  "import_undoing_description": "What it brought goes to the trash.",
+  "import_past_title": "Earlier imports",
+  "import_past_description": "Kept for 90 days, so that you can look up what was left out or take one back.",
+  "import_past_of": "Import of {date}",
+  "import_state_cancelled": "Ended early",
+  "import_state_undone": "Taken back",
+  "import_past_created": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": { "category=one": "{shown} new photo or video", "category=*": "{shown} new photos and videos" }
+    }
+  ],
+  "import_past_extended": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} file that belongs to a photo, such as an edited version",
+        "category=*": "{shown} files that belong to a photo, such as edited versions"
+      }
+    }
+  ],
+  "import_past_present": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": { "category=one": "{shown} was in Elea already", "category=*": "{shown} were in Elea already" }
+    }
+  ],
+  "import_past_repeated": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} further copy in an album or folder, not added twice",
+        "category=*": "{shown} further copies in albums and folders, not added twice"
+      }
+    }
+  ],
+  "import_past_undone": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": { "category=one": "{shown} file went to the trash", "category=*": "{shown} files went to the trash" }
+    }
+  ],
+  "import_past_kept": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} stayed because a phone or Immich has it too",
+        "category=*": "{shown} stayed because a phone or Immich has them too"
+      }
+    }
+  ],
+  "import_past_left": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": { "category=one": "{shown} file was left out", "category=*": "{shown} files were left out" }
+    }
+  ],
+  "import_past_freed": "The uploaded files were removed from the server, which freed {size}",
+  "import_undo": "Take back",
+  "import_undo_of": "Take back the import of {date}",
+  "import_undo_title": "Take this import back?",
+  "import_undo_description": "The {shown} photos and videos it brought go to the trash and can be restored from there. Its albums go unless something else is in them. Photos that were in Elea before stay and keep what the import added to them, such as captions and dates. Photos a phone has backed up as well stay too.",
+  "import_report": "Report",
+  "import_report_of": "Report on the import of {date}",
+  "import_report_title": "What to know about this import",
+  "import_report_description": "Files that did not come in and why, and those that did with something to note.",
+  "import_report_empty": "Everything came in.",
+  "import_report_more": "Show more",
+  "import_report_download": "Download as a table",
+  "import_report_path": "File",
+  "import_report_file": "Archive",
+  "import_report_outcome": "Result",
+  "import_report_reason": "Reason",
+  "import_outcome_imported": "Imported",
+  "import_outcome_skipped": "Left out",
+  "import_outcome_failed": "Failed",
+  "import_reason_not_media": "It is neither a photo nor a video.",
+  "import_reason_archive_inside": "Archives inside others or deep in a folder are not opened. Import it by itself.",
+  "import_reason_other_service": "It belongs to another Google service.",
+  "import_reason_empty": "The file is empty.",
+  "import_reason_broken": "The file is damaged.",
+  "import_reason_encrypted": "The file is protected with a password.",
+  "import_reason_unsupported_compression": "The archive is packed in a way Elea cannot read. Pack it as an ordinary ZIP.",
+  "import_reason_unsafe_path": "Its name points outside the archive.",
+  "import_reason_link": "It is a link to another file. Links are not followed.",
+  "import_reason_too_large": "The file is too large.",
+  "import_reason_unsupported_media": "Elea cannot read this kind of photo or video.",
+  "import_reason_google_trash": "It is in the trash of Google Photos.",
+  "import_reason_google_locked": "It is from the locked folder of Google Photos.",
+  "import_reason_archived_left_out": "You chose to leave out archived photos.",
+  "import_reason_others_left_out": "You chose to leave out photos of other people.",
+  "import_reason_deleted_before": "You deleted it for good in Elea before.",
+  "import_reason_in_trash": "It is in the trash of Elea. Restore it there if you want it back.",
+  "import_reason_motion_included": "The photo has its moving part already.",
+  "import_reason_internal": "The server could not bring it in. Another try may help.",
+  "import_reason_date_differs": "Google has another date for it. The one in the file counts.",
+  "import_reason_caption_cut": "Its caption was too long and was shortened.",
+  "import_folder_title": "Import from a folder on the server",
+  "import_folder_description": "Photos on a disk connected to the server need not be uploaded.",
+  "import_folder_unset": "The server has no import folder. Whoever runs it can name one with ELEA_IMPORT_DIR.",
+  "import_folder_open": "Everyone may import from it",
+  "import_folder_open_description": "Everyone then sees the names of all folders in it and can bring any photo in it into their own library. Admins always can."
 }

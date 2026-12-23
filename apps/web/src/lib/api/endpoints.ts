@@ -6,24 +6,29 @@ import type {
   AlbumLinkUpdate,
   AssetMove,
   BackupRestoreRequest,
+  ContributionRules,
+  DeviceUse,
   DownloadRequest,
   ExportCreate,
-  ContributionRules,
   FaceRecognitionUpdate,
   ImmichSourceCreate,
   ImmichSourceUpdate,
+  ImportCreate,
+  ImportFolderUpdate,
+  ImportOptions,
+  ImportRemark,
+  ImportReport,
   InvitationAccept,
   InvitationCreate,
   LeaveKeep,
-  DeviceUse,
   NoticeSettings,
   OidcConfirmationStart,
   OidcInvitationAccept,
   OidcProviderCreate,
   OidcProviderUpdate,
   OidcSignIn,
-  PasskeyCreate,
   PasskeyConfirmation,
+  PasskeyCreate,
   PasskeySignIn,
   PasswordChange,
   PresetCreate,
@@ -692,3 +697,62 @@ export const editHistoryQuery = (assetId: string) =>
     queryKey: ['assets', assetId, 'edits'],
     queryFn: ({ signal }) => request('get', '/api/assets/{id}/edits', { params: { id: assetId }, signal }),
   })
+
+/** The user's imports, newest first. */
+export const importsQuery = queryOptions({
+  queryKey: ['imports'],
+  queryFn: ({ signal }) => request('get', '/api/imports', { signal }),
+})
+
+/** Opens an import of uploaded files, or has a folder on the server looked through. */
+export const createImport = (body: ImportCreate) => request('post', '/api/imports', { body })
+
+export const deleteImport = (id: string) => request('delete', '/api/imports/{id}', { params: { id } })
+
+export const scanImport = (id: string) => request('post', '/api/imports/{id}/scan', { params: { id } })
+
+export const startImport = (id: string, options: ImportOptions) =>
+  request('post', '/api/imports/{id}/start', { params: { id }, body: options })
+
+export const pauseImport = (id: string) => request('post', '/api/imports/{id}/pause', { params: { id } })
+
+export const resumeImport = (id: string) => request('post', '/api/imports/{id}/resume', { params: { id } })
+
+export const cancelImport = (id: string) => request('post', '/api/imports/{id}/cancel', { params: { id } })
+
+export const undoImport = (id: string) => request('post', '/api/imports/{id}/undo', { params: { id } })
+
+/** What an import left out and why. */
+export const importReportQuery = (id: string) =>
+  infiniteQueryOptions({
+    queryKey: ['imports', id, 'report'],
+    queryFn: ({ pageParam, signal }) =>
+      request('get', '/api/imports/{id}/report', { params: { id }, query: { after: pageParam }, signal }),
+    initialPageParam: 0,
+    getNextPageParam: (last) => last.next ?? undefined,
+  })
+
+export async function wholeImportReport(id: string): Promise<ImportRemark[]> {
+  const remarks: ImportRemark[] = []
+  let after: number | null | undefined = 0
+  while (typeof after === 'number') {
+    const page: ImportReport = await request('get', '/api/imports/{id}/report', { params: { id }, query: { after } })
+    remarks.push(...page.remarks)
+    after = page.next
+  }
+  return remarks
+}
+
+/** The folders in `path` below the folder the server offers for imports. */
+export const importFoldersQuery = (path: string) =>
+  queryOptions({
+    queryKey: ['import-folders', path],
+    queryFn: ({ signal }) => request('get', '/api/imports/folders', { query: { path }, signal }),
+  })
+
+export const importFolderQuery = queryOptions({
+  queryKey: ['admin', 'import-folder'],
+  queryFn: ({ signal }) => request('get', '/api/admin/import-folder', { signal }),
+})
+
+export const updateImportFolder = (body: ImportFolderUpdate) => request('patch', '/api/admin/import-folder', { body })

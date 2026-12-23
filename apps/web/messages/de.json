@@ -994,7 +994,7 @@
   "video_preparing": "Video wird vorbereitet …",
   "viewer_live": "Live",
   "viewer_live_play": "Live Photo abspielen",
-  "nav_immich": "Immich-Import",
+  "nav_immich": "Import",
   "immich_title": "Immich-Konten",
   "immich_description": "Jede Nacht kopiert der Server neue Fotos, Videos und Alben jedes Immich-Kontos in die persönliche Mediathek einer Person hier. Immich wird nur gelesen, nie verändert.",
   "immich_add": "Konto hinzufügen",
@@ -2248,5 +2248,360 @@
   "error_import_too_many_files": "Das sind zu viele Dateien für einen Import. Packe sie in ein ZIP-Archiv oder importiere sie in mehreren Schritten.",
   "error_import_files_missing": "Es sind noch keine Dateien da, oder einige werden noch hochgeladen.",
   "error_import_folder_not_found": "Dieser Ordner auf dem Server lässt sich nicht öffnen. Vielleicht ist die Festplatte nicht angeschlossen.",
-  "error_import_folder_not_allowed": "Nur Admins dürfen aus dem Ordner des Servers importieren."
+  "error_import_folder_not_allowed": "Nur Admins dürfen aus dem Ordner des Servers importieren.",
+  "error_import_incomplete": "Der Server konnte einige Dateien nicht übernehmen. Lass es ihn noch einmal versuchen oder beende den Import ohne sie.",
+  "error_import_expired": "Der Import lag zu lange still und wurde beendet.",
+  "nav_import": "Importieren",
+  "upload_import": "Aus Google Fotos oder von einer Festplatte …",
+  "import_title": "Fotos mitbringen",
+  "import_description": "Aus Google Fotos, von einer alten Festplatte, aus einem iCloud-Export oder jedem anderen Ordner.",
+  "import_pick_description": "Wähle alle Archive, die du von Google bekommen hast, auf einmal aus, so wie sie sind, oder einen Ordner mit Fotos. Du kannst sie auch hierher ziehen.",
+  "import_nothing_yet": "Zuerst siehst du, was darin ist. In deine Mediathek kommt nichts, bevor du zustimmst.",
+  "import_choose_archives": "Archive auswählen",
+  "import_choose_folder": "Ordner auswählen",
+  "import_choose_server_folder": "Ordner auf dem Server",
+  "import_nothing_picked": "In deiner Auswahl sind keine Fotos, Videos oder Archive.",
+  "import_left_behind": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} andere Datei wird nicht hochgeladen.",
+        "category=*": "{shown} andere Dateien werden nicht hochgeladen."
+      }
+    }
+  ],
+  "import_guide_google": "So bekommst du deine Fotos von Google",
+  "import_guide_open": "Melde dich bei Google Takeout an und wähle „Auswahl aufheben“:",
+  "import_guide_select": "Setze nur bei „Google Fotos“ einen Haken. Lass alle Alben und Jahre ausgewählt.",
+  "import_guide_format": "Gehe weiter und wähle einmaligen Export, den Dateityp .zip und die größte Größe, 50 GB. Kleinere gehen auch, es werden nur mehr Dateien.",
+  "import_guide_wait": "Google schickt dir eine E-Mail, wenn der Export fertig ist. Das dauert Stunden, manchmal Tage.",
+  "import_guide_download": "Lade alle Teile herunter und entpacke sie nicht. Wähle sie dann hier alle aus.",
+  "import_guide_notes": "Die Sprache deines Google-Kontos spielt keine Rolle. Google gibt Fotos in der Qualität heraus, in der es sie gespeichert hat. Namen von Personen und Kommentare kommen nicht mit.",
+  "import_guide_others": "iCloud, Festplatten und andere Ordner",
+  "import_guide_others_text": "Wähle den Ordner mit deinen Fotos oder ZIP-Archive solcher Ordner. Datum und Ort kommen aus den Fotos selbst. Wenn du möchtest, wird aus jedem Ordner ein Album. Fotos, die schon in Elea sind, werden erkannt und nicht noch einmal hinzugefügt.",
+  "import_server_title": "Ordner auf dem Server",
+  "import_server_description": "Wähle den Ordner, der durchgesehen werden soll, mit allen Ordnern darin. Die Dateien darin werden nur gelesen.",
+  "import_server_root": "Ganzer Importordner",
+  "import_server_up": "Nach oben",
+  "import_server_files": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Datei direkt in diesem Ordner",
+        "category=*": "{shown} Dateien direkt in diesem Ordner"
+      }
+    }
+  ],
+  "import_server_choose": "Diesen Ordner durchsehen",
+  "import_uploading_title": "Deine Dateien werden hochgeladen",
+  "import_uploading_description": "Lass diesen Tab offen. Du kannst Elea darin weiter benutzen. Falls er sich schließt, wähle dieselben Dateien noch einmal aus, dann geht es dort weiter, wo es aufgehört hat.",
+  "import_uploading_progress": "{sent} von {size}, {done} von {total} Dateien",
+  "import_upload_stop": "Hochladen anhalten",
+  "import_collecting_title": "Deine Dateien sind noch nicht vollständig",
+  "import_collecting_description": "Das Hochladen wurde unterbrochen. Was angekommen ist, bleibt erhalten.",
+  "import_upload_failed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Datei konnte nicht hochgeladen werden:",
+        "category=*": "{shown} Dateien konnten nicht hochgeladen werden:"
+      }
+    }
+  ],
+  "import_arrived": "{done} von {total} Dateien sind auf dem Server, bisher {size}.",
+  "import_pick_again": "Wähle dieselben Dateien noch einmal aus, um weiterzumachen. Was schon auf dem Server ist, wird nicht doppelt gesendet. Du kannst auch weitere hinzufügen.",
+  "import_look_through": "Dateien durchsehen",
+  "import_go_on_without": "Ohne fehlende Dateien weiter",
+  "import_expires": "Ohne dich endet der Import am {date}, und seine Dateien werden vom Server entfernt.",
+  "import_expires_folder": "Ohne dich endet der Import am {date}. Der Ordner bleibt, wie er ist.",
+  "import_discard": "Verwerfen",
+  "import_discard_title": "Diesen Import verwerfen?",
+  "import_discard_description": "Die hochgeladenen Dateien werden vom Server entfernt. Deine Mediathek bleibt, wie sie ist.",
+  "import_discard_folder_description": "Der Ordner auf dem Server und deine Mediathek bleiben, wie sie sind.",
+  "import_scanning_title": "Deine Dateien werden durchgesehen",
+  "import_scanning_description": "Bei vielen Fotos dauert das eine Weile. Du kannst diese Seite schließen und später wiederkommen.",
+  "import_scanning_files": "{done} von {total} Dateien durchgesehen",
+  "import_scanning_found": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Bisher {shown} Foto oder Video gefunden",
+        "category=*": "Bisher {shown} Fotos und Videos gefunden"
+      }
+    }
+  ],
+  "import_waiting": "Der Server ist mit einem anderen Import beschäftigt. Deiner geht weiter, sobald der fertig ist.",
+  "import_not_read_title": "Die Dateien konnten nicht durchgesehen werden",
+  "import_preview_title": "Das haben wir gefunden",
+  "import_preview_description": "Noch wurde nichts in deine Mediathek übernommen. Wähle, was du mitbringen möchtest.",
+  "import_photos": "Fotos",
+  "import_videos": "Videos",
+  "import_albums": "Alben",
+  "import_folders": "Ordner",
+  "import_new_bytes": "Neue Dateien",
+  "import_incomplete_title": "Vielleicht fehlt etwas",
+  "import_missing_parts": "Diese Teile des Exports fehlen: {names}.",
+  "import_broken_archives": "Diese Archive sind beschädigt und lassen sich nur teilweise oder gar nicht lesen: {names}.",
+  "import_without_file": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Google beschreibt {shown} Foto, das in keiner der Dateien ist.",
+        "category=*": "Google beschreibt {shown} Fotos, die in keiner der Dateien sind."
+      }
+    }
+  ],
+  "import_incomplete_advice": "Du kannst trotzdem beginnen und die fehlenden Teile später mit einem weiteren Import nachholen. Nichts wird doppelt hinzugefügt.",
+  "import_detail_already_there": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} davon ist schon in Elea. Ergänzt wird nur, was fehlt, etwa das Album oder die Bildunterschrift.",
+        "category=*": "{shown} davon sind schon in Elea. Ergänzt wird nur, was fehlt, etwa das Album oder die Bildunterschrift."
+      }
+    }
+  ],
+  "import_detail_without_date": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} davon hat anscheinend kein Datum. Es erscheint am Tag, an dem die Datei zuletzt geändert wurde.",
+        "category=*": "{shown} davon haben anscheinend kein Datum. Sie erscheinen am Tag, an dem die Datei zuletzt geändert wurde."
+      }
+    }
+  ],
+  "import_detail_without_date_google": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} davon hat anscheinend kein Datum. Es erscheint am Tag des Imports.",
+        "category=*": "{shown} davon haben anscheinend kein Datum. Sie erscheinen am Tag des Imports."
+      }
+    }
+  ],
+  "import_detail_without_data": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} davon kommt ohne Beschreibung von Google. Datum und Ort aus der Datei gelten trotzdem.",
+        "category=*": "{shown} davon kommen ohne Beschreibung von Google. Datum und Ort aus den Dateien gelten trotzdem."
+      }
+    }
+  ],
+  "import_detail_deleted_before": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} davon hast du in Elea schon einmal gelöscht, oder es liegt im Papierkorb. Es bleibt draußen.",
+        "category=*": "{shown} davon hast du in Elea schon einmal gelöscht, oder sie liegen im Papierkorb. Sie bleiben draußen."
+      }
+    }
+  ],
+  "import_detail_trashed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} weiteres liegt im Papierkorb von Google Fotos und bleibt draußen.",
+        "category=*": "{shown} weitere liegen im Papierkorb von Google Fotos und bleiben draußen."
+      }
+    }
+  ],
+  "import_detail_locked": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} weiteres stammt aus dem gesperrten Ordner von Google Fotos und bleibt draußen.",
+        "category=*": "{shown} weitere stammen aus dem gesperrten Ordner von Google Fotos und bleiben draußen."
+      }
+    }
+  ],
+  "import_detail_unreadable": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": { "category=one": "{shown} Datei ist nicht lesbar.", "category=*": "{shown} Dateien sind nicht lesbar." }
+    }
+  ],
+  "import_detail_other_files": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} andere Datei ist weder Foto noch Video und bleibt draußen.",
+        "category=*": "{shown} andere Dateien sind weder Fotos noch Videos und bleiben draußen."
+      }
+    }
+  ],
+  "import_option_albums": "Alben mitbringen",
+  "import_option_albums_description": "Sie werden zu deinen Alben, mit den Fotos, die darin waren.",
+  "import_option_folders": "Aus jedem Ordner ein Album machen",
+  "import_option_folders_description": "Ein Album heißt wie sein Ordner.",
+  "import_option_archived": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} archiviertes Foto oder Video mitbringen",
+        "category=*": "{shown} archivierte Fotos und Videos mitbringen"
+      }
+    }
+  ],
+  "import_option_archived_description": "Sie bleiben im Archiv und erscheinen nicht unter deinen Fotos.",
+  "import_option_others": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto oder Video anderer Personen mitbringen",
+        "category=*": "{shown} Fotos und Videos anderer Personen mitbringen"
+      }
+    }
+  ],
+  "import_option_others_description": "Sie stammen aus geteilten Alben und der Partnerfreigabe.",
+  "import_library": "Wohin neue Fotos kommen",
+  "import_library_rules": "Wie es meine Regeln sagen",
+  "import_library_personal": "Meine eigene Mediathek",
+  "import_library_shared": "Die geteilte Mediathek",
+  "import_library_description": "Deine Regeln für die geteilte Mediathek stehen auf der Kontoseite. Ohne Regeln kommen neue Fotos in deine eigene.",
+  "import_start": "Import starten",
+  "import_running_title": "Deine Fotos kommen an",
+  "import_running_description": "Das läuft von selbst weiter, auch wenn du diese Seite schließt.",
+  "import_paused_title": "Der Import pausiert",
+  "import_failed_title": "Der Import wurde nicht fertig",
+  "import_progress": "{done} von {total} Dateien",
+  "import_counts": "{created} neu, {present} schon vorhanden, {left} ausgelassen",
+  "import_pause": "Pausieren",
+  "import_resume": "Weitermachen",
+  "import_cancel": "Import beenden",
+  "import_cancel_title": "Diesen Import jetzt beenden?",
+  "import_cancel_description": "Was schon angekommen ist, bleibt, und du kannst es danach zurücknehmen. Der Rest wird nicht importiert, und hochgeladene Dateien werden vom Server entfernt.",
+  "import_cancelled": "Import beendet.",
+  "import_undoing_title": "Der Import wird zurückgenommen",
+  "import_undoing_description": "Was er gebracht hat, kommt in den Papierkorb.",
+  "import_past_title": "Frühere Importe",
+  "import_past_description": "90 Tage aufbewahrt, damit du nachsehen kannst, was ausgelassen wurde, oder einen Import zurücknehmen kannst.",
+  "import_past_of": "Import vom {date}",
+  "import_state_cancelled": "Vorzeitig beendet",
+  "import_state_undone": "Zurückgenommen",
+  "import_past_created": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": { "category=one": "{shown} neues Foto oder Video", "category=*": "{shown} neue Fotos und Videos" }
+    }
+  ],
+  "import_past_extended": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Datei, die zu einem Foto gehört, etwa eine bearbeitete Fassung",
+        "category=*": "{shown} Dateien, die zu einem Foto gehören, etwa bearbeitete Fassungen"
+      }
+    }
+  ],
+  "import_past_present": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": { "category=one": "{shown} war schon in Elea", "category=*": "{shown} waren schon in Elea" }
+    }
+  ],
+  "import_past_repeated": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} weitere Kopie in einem Album oder Ordner, nicht doppelt hinzugefügt",
+        "category=*": "{shown} weitere Kopien in Alben und Ordnern, nicht doppelt hinzugefügt"
+      }
+    }
+  ],
+  "import_past_undone": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Datei kam in den Papierkorb",
+        "category=*": "{shown} Dateien kamen in den Papierkorb"
+      }
+    }
+  ],
+  "import_past_kept": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} blieb, weil auch ein Handy oder Immich das Foto hat",
+        "category=*": "{shown} blieben, weil auch ein Handy oder Immich sie hat"
+      }
+    }
+  ],
+  "import_past_left": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Datei wurde ausgelassen",
+        "category=*": "{shown} Dateien wurden ausgelassen"
+      }
+    }
+  ],
+  "import_past_freed": "Die hochgeladenen Dateien wurden vom Server entfernt, das hat {size} frei gemacht",
+  "import_undo": "Zurücknehmen",
+  "import_undo_of": "Import vom {date} zurücknehmen",
+  "import_undo_title": "Diesen Import zurücknehmen?",
+  "import_undo_description": "Die {shown} Fotos und Videos, die er gebracht hat, kommen in den Papierkorb und lassen sich von dort wiederherstellen. Seine Alben verschwinden, außer es ist noch etwas anderes darin. Fotos, die schon vorher in Elea waren, bleiben und behalten, was der Import ergänzt hat, etwa Bildunterschrift und Datum. Auch Fotos, die ein Handy ebenfalls gesichert hat, bleiben.",
+  "import_report": "Bericht",
+  "import_report_of": "Bericht zum Import vom {date}",
+  "import_report_title": "Was du über diesen Import wissen solltest",
+  "import_report_description": "Dateien, die nicht übernommen wurden, mit dem Grund, und übernommene, bei denen etwas zu beachten ist.",
+  "import_report_empty": "Alles wurde übernommen.",
+  "import_report_more": "Mehr anzeigen",
+  "import_report_download": "Als Tabelle herunterladen",
+  "import_report_path": "Datei",
+  "import_report_file": "Archiv",
+  "import_report_outcome": "Ergebnis",
+  "import_report_reason": "Grund",
+  "import_outcome_imported": "Übernommen",
+  "import_outcome_skipped": "Ausgelassen",
+  "import_outcome_failed": "Fehlgeschlagen",
+  "import_reason_not_media": "Es ist weder ein Foto noch ein Video.",
+  "import_reason_archive_inside": "Archive in anderen Archiven oder tief in einem Ordner werden nicht geöffnet. Importiere es einzeln.",
+  "import_reason_other_service": "Es gehört zu einem anderen Google-Dienst.",
+  "import_reason_empty": "Die Datei ist leer.",
+  "import_reason_broken": "Die Datei ist beschädigt.",
+  "import_reason_encrypted": "Die Datei ist mit einem Passwort geschützt.",
+  "import_reason_unsupported_compression": "Das Archiv ist auf eine Weise gepackt, die Elea nicht lesen kann. Packe es als gewöhnliches ZIP.",
+  "import_reason_unsafe_path": "Der Name zeigt aus dem Archiv heraus.",
+  "import_reason_link": "Es ist eine Verknüpfung zu einer anderen Datei. Verknüpfungen wird nicht gefolgt.",
+  "import_reason_too_large": "Die Datei ist zu groß.",
+  "import_reason_unsupported_media": "Diese Art von Foto oder Video kann Elea nicht lesen.",
+  "import_reason_google_trash": "Es liegt im Papierkorb von Google Fotos.",
+  "import_reason_google_locked": "Es stammt aus dem gesperrten Ordner von Google Fotos.",
+  "import_reason_archived_left_out": "Du wolltest archivierte Fotos auslassen.",
+  "import_reason_others_left_out": "Du wolltest Fotos anderer Personen auslassen.",
+  "import_reason_deleted_before": "Du hast es in Elea schon einmal endgültig gelöscht.",
+  "import_reason_in_trash": "Es liegt im Papierkorb von Elea. Stelle es dort wieder her, wenn du es zurückhaben möchtest.",
+  "import_reason_motion_included": "Das Foto hat seinen bewegten Teil schon.",
+  "import_reason_internal": "Der Server konnte es nicht übernehmen. Ein weiterer Versuch kann helfen.",
+  "import_reason_date_differs": "Google nennt ein anderes Datum. Es gilt das aus der Datei.",
+  "import_reason_caption_cut": "Die Bildunterschrift war zu lang und wurde gekürzt.",
+  "import_folder_title": "Import aus einem Ordner auf dem Server",
+  "import_folder_description": "Fotos auf einer Festplatte am Server müssen nicht hochgeladen werden.",
+  "import_folder_unset": "Der Server hat keinen Importordner. Wer ihn betreibt, kann mit ELEA_IMPORT_DIR einen angeben.",
+  "import_folder_open": "Alle dürfen daraus importieren",
+  "import_folder_open_description": "Alle sehen dann die Namen aller Ordner darin und können jedes Foto daraus in ihre eigene Mediathek übernehmen. Admins können das immer."
 }
