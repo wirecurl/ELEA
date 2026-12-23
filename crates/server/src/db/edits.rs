@@ -137,9 +137,11 @@ pub fn adjust(
     wanted: &PhotosAdjustment,
     fitted: &HashMap<Uuid, Fitted>,
 ) -> Result<Vec<Uuid>, Error> {
-    let PhotosAdjustment { asset_ids, adjustments, strength, mode, exact, name } = wanted;
+    let PhotosAdjustment { asset_ids, adjustments, strength, mode, exact, style: copied, name } = wanted;
     check_photos(conn, asset_ids)?;
-    check_look(conn, by.user, adjustments)?;
+    for adjustments in [adjustments].into_iter().chain(copied.iter().flat_map(EditStyle::all)) {
+        check_look(conn, by.user, adjustments)?;
+    }
     let action = match mode {
         AdjustmentMode::Replace => EditAction::Copied,
         AdjustmentMode::Style => EditAction::Styled,
@@ -149,7 +151,10 @@ pub fn adjust(
         let fitted = match mode {
             AdjustmentMode::Replace => {
                 let adjustments = adjustments.clone().at_strength(*strength);
-                return Ok(Some(Shown { settings: PhotoEdit { adjustments, ..shown.settings }, style: None }));
+                return Ok(Some(Shown {
+                    settings: PhotoEdit { adjustments, ..shown.settings },
+                    style: copied.clone(),
+                }));
             }
             AdjustmentMode::Style if *exact => adjustments.clone().styled(100.0, own),
             AdjustmentMode::Style => match fitted.get(&asset) {

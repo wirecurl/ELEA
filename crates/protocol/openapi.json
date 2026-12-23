@@ -23059,6 +23059,17 @@
             "type": "number",
             "format": "double",
             "description": "How much of them, 0 to 100 percent."
+          },
+          "style": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditStyle",
+                "description": "The style that is in them, when all light and colour of a photo are given to others."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false

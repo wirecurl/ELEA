@@ -253,6 +253,12 @@ fn normalize(command: Command) -> Result<Command, Error> {
             if change.exact && change.mode == AdjustmentMode::Style && change.adjustments.is_neutral() {
                 return Err(Error::bad_request("invalid_edit", "a style that sets nothing can only be fitted"));
             }
+            if let Some(style) = &change.style
+                && (change.mode != AdjustmentMode::Replace
+                    || !style.is_valid(&change.adjustments.clone().at_strength(change.strength)))
+            {
+                return Err(Error::bad_request("invalid_edit", "the style is not in the settings"));
+            }
             change.asset_ids = asset_ids_of(change.asset_ids)?;
             change.name = preset_name_of(change.name.as_deref())?;
             Command::AdjustPhotos(change)

@@ -5396,6 +5396,7 @@ export interface components {
              * @description How much of them, 0 to 100 percent.
              */
             strength: number;
+            style?: components["schemas"]["EditStyle"] | null;
         };
         /**
          * @description Whether a search looked at what the photos show.

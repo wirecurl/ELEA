@@ -211,6 +211,38 @@ async fn turning_and_cropping_keep_a_style_and_other_light_and_colour_end_it() {
 }
 
 #[tokio::test]
+async fn light_and_colour_are_copied_with_the_style_in_them() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let (from, to) = (scene(&app, &anna, 0.3).await, scene(&app, &anna, 0.9).await);
+    applied(&app, &anna, &lay(&[from], &look("ember"), 60.0)).await;
+    let source = edit(&app, &anna, from).await;
+    let copy = |mode: &str| {
+        json!({
+            "type": "adjustPhotos", "assetIds": [to], "adjustments": source["settings"]["adjustments"],
+            "strength": 100, "mode": mode, "style": source["style"],
+        })
+    };
+
+    applied(&app, &anna, &copy("replace")).await;
+
+    let copied = edit(&app, &anna, to).await;
+    assert_eq!(copied["settings"]["adjustments"], source["settings"]["adjustments"], "not fitted again");
+    assert_eq!(copied["style"], source["style"]);
+    let entry = &history(&app, &anna, to).await[0];
+    assert_eq!((&entry["action"], &entry["style"]), (&json!("copied"), &source["style"]));
+
+    let mut elsewhere = copy("replace");
+    elsewhere["style"]["strength"] = json!(90.0);
+    let mut unknown = copy("replace");
+    unknown["style"]["adjustments"] = look("none");
+    for (change, code) in [(copy("style"), "invalid_edit"), (elsewhere, "invalid_edit"), (unknown, "unknown_look")] {
+        let refused = command(&app, &anna, &change).await;
+        assert_eq!(error(&refused), (StatusCode::BAD_REQUEST, code.to_owned()));
+    }
+}
+
+#[tokio::test]
 async fn a_photo_takes_its_style_along() {
     let app = TestApp::new();
     let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
@@ -266,6 +298,7 @@ async fn a_photo_edited_while_a_style_was_fitted_is_refused() {
         strength: 100.0,
         mode: AdjustmentMode::Style,
         exact: false,
+        style: None,
         name: None,
     };
     let found = move |exposure: f64| {

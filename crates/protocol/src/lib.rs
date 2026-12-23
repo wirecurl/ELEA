@@ -3151,6 +3151,9 @@ pub struct PhotosAdjustment {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schema(required = false)]
     pub exact: bool,
+    /// The style that is in them, when all light and colour of a photo are given to others.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "edit::strict_style")]
+    pub style: Option<EditStyle>,
     /// The preset they come from, for the history of the photos.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
