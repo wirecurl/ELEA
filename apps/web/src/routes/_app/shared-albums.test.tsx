@@ -172,7 +172,11 @@ describe('shared albums', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull()
     await user.pointer({ keys: '[MouseRight]', target: foreign })
     const entries = await screen.findAllByRole('menuitem')
-    expect(entries.map((entry) => entry.textContent)).toEqual([m.menu_open(), m.album_remove(), m.viewer_download_menu()])
+    expect(entries.map((entry) => entry.textContent)).toEqual([
+      m.menu_open(),
+      m.album_remove(),
+      m.viewer_download_menu(),
+    ])
     await user.keyboard('{Escape}')
 
     await pick(user, 'a')
