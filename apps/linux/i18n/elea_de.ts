@@ -151,6 +151,13 @@
     </message>
 </context>
 <context>
+    <name>Household</name>
+    <message>
+        <source>This needs the server, which can’t be reached right now.</source>
+        <translation>Dafür braucht es den Server, der gerade nicht erreichbar ist.</translation>
+    </message>
+</context>
+<context>
     <name>InfoPanel</name>
     <message>
         <source>Add a description</source>
@@ -456,6 +463,26 @@
     <message>
         <source>You are not in the shared library any more.</source>
         <translation>Du bist nicht mehr in der geteilten Mediathek.</translation>
+    </message>
+    <message>
+        <source>This server has a shared library already. Ask a member to invite you.</source>
+        <translation>Auf diesem Server gibt es schon eine geteilte Mediathek. Bitte ein Mitglied, dich einzuladen.</translation>
+    </message>
+    <message>
+        <source>This person is already a member.</source>
+        <translation>Diese Person ist schon Mitglied.</translation>
+    </message>
+    <message>
+        <source>This person is already invited.</source>
+        <translation>Diese Person ist schon eingeladen.</translation>
+    </message>
+    <message>
+        <source>This account no longer exists.</source>
+        <translation>Dieses Konto gibt es nicht mehr.</translation>
+    </message>
+    <message>
+        <source>This invitation is no longer open.</source>
+        <translation>Diese Einladung ist nicht mehr offen.</translation>
     </message>
     <message>
         <source>This server doesn’t offer that.</source>

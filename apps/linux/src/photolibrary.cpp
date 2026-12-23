@@ -23,11 +23,6 @@ namespace {
 
 PhotoLibrary *s_instance = nullptr;
 
-rust::Str toRust(const QByteArray &utf8)
-{
-    return {utf8.constData(), size_t(utf8.size())};
-}
-
 // qint64 and std::int64_t are distinct types of the same size, so the keys are copied.
 std::vector<std::int64_t> toKeys(const QList<qint64> &keys)
 {
@@ -143,6 +138,16 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::Unmovable;
     case ErrorKind::NotMember:
         return PhotoLibrary::Problem::NotMember;
+    case ErrorKind::SharedLibraryExists:
+        return PhotoLibrary::Problem::SharedLibraryExists;
+    case ErrorKind::AlreadyMember:
+        return PhotoLibrary::Problem::AlreadyMember;
+    case ErrorKind::AlreadyInvited:
+        return PhotoLibrary::Problem::AlreadyInvited;
+    case ErrorKind::UnknownUser:
+        return PhotoLibrary::Problem::UnknownUser;
+    case ErrorKind::InvitationGone:
+        return PhotoLibrary::Problem::InvitationGone;
     case ErrorKind::Unsupported:
         return PhotoLibrary::Problem::Unsupported;
     case elea::bridge::ErrorKind::Cancelled:
@@ -155,6 +160,11 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         break;
     }
     return PhotoLibrary::Problem::Other;
+}
+
+rust::Str toRust(const QByteArray &utf8)
+{
+    return {utf8.constData(), size_t(utf8.size())};
 }
 
 QString toQString(rust::Str text)
@@ -792,6 +802,16 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("Nothing was moved: some of it is in the trash, gone, or was added to the shared library by someone else.");
     case Problem::NotMember:
         return tr("You are not in the shared library any more.");
+    case Problem::SharedLibraryExists:
+        return tr("This server has a shared library already. Ask a member to invite you.");
+    case Problem::AlreadyMember:
+        return tr("This person is already a member.");
+    case Problem::AlreadyInvited:
+        return tr("This person is already invited.");
+    case Problem::UnknownUser:
+        return tr("This account no longer exists.");
+    case Problem::InvitationGone:
+        return tr("This invitation is no longer open.");
     case Problem::Unsupported:
         return tr("This server doesn’t offer that.");
     case Problem::Cancelled:
@@ -840,6 +860,9 @@ void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind
         break;
     case EventKind::NoticesChanged:
         readNotices();
+        break;
+    case EventKind::SharingChanged:
+        emit sharingChanged();
         break;
     }
 }

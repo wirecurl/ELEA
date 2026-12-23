@@ -39,6 +39,7 @@ qt_add_qml_module(eleaui
         src/contentsearch.cpp src/contentsearch.h
         src/countries.cpp src/countries.h
         src/exporter.cpp src/exporter.h
+        src/household.cpp src/household.h
         src/imageprovider.cpp src/imageprovider.h
         src/mapflight.cpp src/mapflight.h
         src/mousebackbutton.cpp src/mousebackbutton.h

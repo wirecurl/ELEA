@@ -75,6 +75,55 @@ mod ffi {
         others: bool,
     }
 
+    struct Member {
+        name: String,
+        is_user: bool,
+    }
+
+    /// An invitation of `user` into the shared library.
+    struct Invitation {
+        id: String,
+        user: String,
+        invited_by: String,
+        /// Seconds since 1970.
+        created_at: i64,
+    }
+
+    /// New photos and videos of the user that match go into the shared library.
+    #[derive(Clone, Copy)]
+    struct SharingRule {
+        has_start: bool,
+        /// Only what was taken on or after this Julian day; meaningful only when `has_start` is set.
+        start_day: i32,
+        camera_only: bool,
+    }
+
+    /// The shared library and the user's part in it.
+    struct Household {
+        /// Without it `name` and `members` are empty.
+        member: bool,
+        name: String,
+        members: Vec<Member>,
+        /// Invitations to the user, and those of others that wait for their answer.
+        received: Vec<Invitation>,
+        sent: Vec<Invitation>,
+        /// Whether the server said yet which rules there are.
+        rules_known: bool,
+        rules: Vec<SharingRule>,
+    }
+
+    struct Person {
+        id: String,
+        name: String,
+    }
+
+    /// The people are meaningful only when `error` is `None`.
+    struct PeopleResult {
+        error: ErrorKind,
+        message: String,
+        people: Vec<Person>,
+    }
+
     enum ScopeKind {
         Library,
         Favorites,
@@ -196,6 +245,11 @@ mod ffi {
         NotContributor,
         Unmovable,
         NotMember,
+        SharedLibraryExists,
+        AlreadyMember,
+        AlreadyInvited,
+        UnknownUser,
+        InvitationGone,
         Unsupported,
         Cancelled,
         TimedOut,
@@ -290,6 +344,8 @@ mod ffi {
         QueueChanged,
         ChangeFailed,
         NoticesChanged,
+        /// The invitations into the shared library or the rules for sharing.
+        SharingChanged,
     }
 
     unsafe extern "C++" {
@@ -366,6 +422,16 @@ mod ffi {
         fn mark_notice_seen(self: &Library, id: &str) -> Outcome;
         /// Blocks on the network.
         fn set_trash_notices(self: &Library, on: bool) -> Outcome;
+        fn household(self: &Library) -> Result<Household>;
+        /// Who has an account and is neither a member of the shared library nor invited. Blocks.
+        fn invitable(self: &Library) -> PeopleResult;
+        /// These change the shared library on the server and return once the library shows it; they block.
+        fn create_shared_library(self: &Library, name: &str) -> Outcome;
+        fn rename_shared_library(self: &Library, name: &str) -> Outcome;
+        fn invite(self: &Library, user: &str) -> Outcome;
+        fn answer_invitation(self: &Library, invitation: &str, accept: bool) -> Outcome;
+        fn leave_shared_library(self: &Library, keep_everything: bool) -> Outcome;
+        fn set_sharing_rules(self: &Library, rules: &[SharingRule]) -> Outcome;
         // The changes apply to the local library at once and reach the server in the background;
         // the outcome says whether the change was queued.
         fn set_favorite(self: &Library, keys: &[i64], favorite: bool) -> Outcome;
@@ -414,6 +480,7 @@ fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -
                 (ffi::EventKind::ChangeFailed, error_kind(*kind), message.as_str())
             }
             elea_library::Event::NoticesChanged => (ffi::EventKind::NoticesChanged, ffi::ErrorKind::None, ""),
+            elea_library::Event::SharingChanged => (ffi::EventKind::SharingChanged, ffi::ErrorKind::None, ""),
         };
         sink.deliver(kind, error, message);
     });
@@ -657,6 +724,62 @@ impl Library {
         outcome(self.0.set_trash_notices(on))
     }
 
+    fn household(&self) -> elea_library::Result<ffi::Household> {
+        let household = self.0.household()?;
+        let member = household.library.is_some();
+        let (name, members) = household.library.map(|library| (library.name, library.members)).unwrap_or_default();
+        Ok(ffi::Household {
+            member,
+            name,
+            members: members
+                .into_iter()
+                .map(|member| ffi::Member { name: member.name, is_user: member.is_user })
+                .collect(),
+            received: household.received.into_iter().map(Into::into).collect(),
+            sent: household.sent.into_iter().map(Into::into).collect(),
+            rules_known: household.rules.is_some(),
+            rules: household.rules.unwrap_or_default().into_iter().map(Into::into).collect(),
+        })
+    }
+
+    fn invitable(&self) -> ffi::PeopleResult {
+        match self.0.invitable() {
+            Ok(people) => ffi::PeopleResult {
+                error: ffi::ErrorKind::None,
+                message: String::new(),
+                people: people.into_iter().map(|person| ffi::Person { id: person.id, name: person.name }).collect(),
+            },
+            Err(error) => {
+                ffi::PeopleResult { error: error_kind(error.kind()), message: error.to_string(), people: Vec::new() }
+            }
+        }
+    }
+
+    fn create_shared_library(&self, name: &str) -> ffi::Outcome {
+        outcome(self.0.create_shared_library(name))
+    }
+
+    fn rename_shared_library(&self, name: &str) -> ffi::Outcome {
+        outcome(self.0.rename_shared_library(name))
+    }
+
+    fn invite(&self, user: &str) -> ffi::Outcome {
+        outcome(self.0.invite(user))
+    }
+
+    fn answer_invitation(&self, invitation: &str, accept: bool) -> ffi::Outcome {
+        outcome(self.0.answer_invitation(invitation, accept))
+    }
+
+    fn leave_shared_library(&self, keep_everything: bool) -> ffi::Outcome {
+        outcome(self.0.leave_shared_library(keep_everything))
+    }
+
+    fn set_sharing_rules(&self, rules: &[ffi::SharingRule]) -> ffi::Outcome {
+        let rules: Vec<elea_library::SharingRule> = rules.iter().copied().map(Into::into).collect();
+        outcome(self.0.set_sharing_rules(&rules))
+    }
+
     fn set_favorite(&self, keys: &[i64], favorite: bool) -> ffi::Outcome {
         outcome(self.0.set_favorite(keys, favorite))
     }
@@ -748,6 +871,33 @@ impl Library {
         };
         let rendition = self.0.image(key, size)?;
         Ok(ffi::Rendition { image: image(rendition.image), version: rendition.version })
+    }
+}
+
+impl From<elea_library::Invitation> for ffi::Invitation {
+    fn from(invitation: elea_library::Invitation) -> Self {
+        Self {
+            id: invitation.id,
+            user: invitation.user,
+            invited_by: invitation.invited_by,
+            created_at: invitation.created_at,
+        }
+    }
+}
+
+impl From<elea_library::SharingRule> for ffi::SharingRule {
+    fn from(rule: elea_library::SharingRule) -> Self {
+        Self {
+            has_start: rule.start_day.is_some(),
+            start_day: rule.start_day.unwrap_or_default(),
+            camera_only: rule.camera_only,
+        }
+    }
+}
+
+impl From<ffi::SharingRule> for elea_library::SharingRule {
+    fn from(rule: ffi::SharingRule) -> Self {
+        Self { start_day: rule.has_start.then_some(rule.start_day), camera_only: rule.camera_only }
     }
 }
 
@@ -866,6 +1016,11 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::NotContributor => ffi::ErrorKind::NotContributor,
         elea_library::ErrorKind::Unmovable => ffi::ErrorKind::Unmovable,
         elea_library::ErrorKind::NotMember => ffi::ErrorKind::NotMember,
+        elea_library::ErrorKind::SharedLibraryExists => ffi::ErrorKind::SharedLibraryExists,
+        elea_library::ErrorKind::AlreadyMember => ffi::ErrorKind::AlreadyMember,
+        elea_library::ErrorKind::AlreadyInvited => ffi::ErrorKind::AlreadyInvited,
+        elea_library::ErrorKind::UnknownUser => ffi::ErrorKind::UnknownUser,
+        elea_library::ErrorKind::InvitationGone => ffi::ErrorKind::InvitationGone,
         elea_library::ErrorKind::Unsupported => ffi::ErrorKind::Unsupported,
         elea_library::ErrorKind::Cancelled => ffi::ErrorKind::Cancelled,
         elea_library::ErrorKind::TimedOut => ffi::ErrorKind::TimedOut,

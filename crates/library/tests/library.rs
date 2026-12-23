@@ -636,7 +636,7 @@ fn details_show_a_description_on_its_way_to_the_server() {
 }
 
 #[test]
-fn an_immich_account_has_no_library_to_move_to() {
+fn an_immich_account_has_no_libraries() {
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let server = runtime.block_on(server());
     let directory = tempfile::tempdir().expect("temp dir");
@@ -646,5 +646,8 @@ fn an_immich_account_has_no_library_to_move_to() {
     let refused = library.move_to_library(&[key], true).expect_err("no libraries");
     assert_eq!(refused.kind(), elea_library::ErrorKind::Unsupported);
     assert_eq!(library.whereabouts(&[key]).expect("whereabouts"), elea_library::Whereabouts::default());
+    assert_eq!(library.household().expect("household"), elea_library::Household::default());
+    let refused = library.create_shared_library("Family").expect_err("no libraries");
+    assert_eq!(refused.kind(), elea_library::ErrorKind::Unsupported);
     assert_eq!(library.queue().expect("queue").pending, 0);
 }

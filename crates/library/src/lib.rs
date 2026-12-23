@@ -10,6 +10,7 @@ mod changes;
 mod elea;
 mod error;
 mod export;
+mod household;
 mod media;
 mod model;
 mod runtime;
@@ -33,8 +34,9 @@ pub use elea::browser::BrowserPages;
 pub use elea_immich::AssetDetails;
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
-    Account, AlbumSummary, AssetOrigin, AssetRow, Image, ImageSize, LibraryFilter, MemoryKind, MemorySummary, Moved,
-    Notice, Notices, PersonSummary, PlaceSummary, Queue, Rendition, Scope, ServerKind, Whereabouts, flags,
+    Account, AlbumSummary, AssetOrigin, AssetRow, Household, Image, ImageSize, Invitation, LibraryFilter, Member,
+    MemoryKind, MemorySummary, Moved, Notice, Notices, Person, PersonSummary, PlaceSummary, Queue, Rendition, Scope,
+    ServerKind, SharedLibrary, SharingRule, Whereabouts, flags,
 };
 
 use account::AccountFile;
@@ -85,6 +87,9 @@ pub enum Event {
     ChangeFailed(ErrorKind, String),
     /// The notices or their settings changed; see [`Library::notices`].
     NoticesChanged,
+    /// The invitations into the shared library or the rules for sharing changed; see [`Library::household`]. Its
+    /// members come with [`Event::Changed`].
+    SharingChanged,
 }
 
 /// Receives [`Event`]s on one of the library's threads.
@@ -157,6 +162,8 @@ struct Inner {
     events: Events,
     session: RwLock<Option<Session>>,
     refreshing: Mutex<Refreshing>,
+    /// How many refreshes have ended.
+    refreshed: tokio::sync::watch::Sender<u64>,
     /// Which libraries timelines show.
     filter: Mutex<LibraryFilter>,
     /// The codecs the app's player decodes, comma-separated as the Elea API names them.
@@ -173,12 +180,20 @@ struct Inner {
     notices: Mutex<HeldNotices>,
 }
 
-/// The notices of the Elea account, once fetched.
+/// What the Elea server keeps for the user outside the sync, once fetched.
 #[derive(Debug, Default)]
 struct HeldNotices {
     current: Option<elea::notices::Notices>,
-    /// Moves on with each change the user makes, so notices read before it cannot undo it.
+    sharing: Option<elea::sharing::Sharing>,
+    /// Moves on with each change the user makes, so what was read before it cannot undo it.
     epoch: u64,
+}
+
+impl HeldNotices {
+    /// Whether what was fetched for `account` since `epoch` is still right.
+    fn takes(&self, inner: &Inner, account: &str, epoch: u64) -> bool {
+        self.epoch == epoch && inner.session().is_some_and(|session| session.file.secret_name() == account)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -212,6 +227,7 @@ impl Library {
             events: Events(RwLock::new(Some(events))),
             session: RwLock::new(session),
             refreshing: Mutex::default(),
+            refreshed: tokio::sync::watch::Sender::new(0),
             filter: Mutex::new(LibraryFilter::All),
             codecs: Mutex::new(DEFAULT_CODECS.to_owned()),
             follower: Mutex::new(None),
@@ -851,13 +867,17 @@ fn elea_details(asset: elea_protocol::Asset) -> AssetDetails {
 }
 
 /// Reads the library from the server in the background, unless nobody is signed in or the server signed the install
-/// out. Asked while a refresh runs, it runs again afterwards.
-fn refresh(inner: &Arc<Inner>) {
+/// out. Asked while a refresh runs, it runs again afterwards. Returns how many refreshes have ended once one that began
+/// after the call has.
+fn refresh(inner: &Arc<Inner>) -> Option<u64> {
     let begun = inner.store.begin_refresh();
-    let Some(session) = inner.live_session() else { return };
-    if !lock(&inner.refreshing).ask() {
-        return;
+    let session = inner.live_session()?;
+    let mut refreshing = lock(&inner.refreshing);
+    let ended = *inner.refreshed.borrow();
+    if !refreshing.ask() {
+        return Some(ended + 2);
     }
+    drop(refreshing);
     let task = Arc::clone(inner);
     inner.runtime.spawn(async move {
         let inner = task;
@@ -878,8 +898,10 @@ fn refresh(inner: &Arc<Inner>) {
                     update_account(&inner, &account, |file| file.update_elea(me))?;
                     // Read before the sync and kept after it, so the store already shows what they name in the trash.
                     let epoch = lock(&inner.notices).epoch;
-                    let notices = elea::notices::fetch(client).await?;
+                    let (notices, sharing) =
+                        tokio::try_join!(elea::notices::fetch(client), elea::sharing::fetch(client))?;
                     elea::sync::run(client, &inner.store, begun, elea::sync::PAGE_ROWS).await?;
+                    keep_sharing(&inner, &account, epoch, sharing);
                     keep_notices(&inner, &account, epoch, notices);
                     Ok::<_, Error>(())
                 }
@@ -887,7 +909,10 @@ fn refresh(inner: &Arc<Inner>) {
                 inner.noting(client, synced)
             }
         };
-        let again = lock(&inner.refreshing).end();
+        let mut refreshing = lock(&inner.refreshing);
+        let again = refreshing.end();
+        inner.refreshed.send_modify(|ended| *ended += 1);
+        drop(refreshing);
         match result {
             Ok(()) => {
                 inner.events.send(Event::Changed);
@@ -901,6 +926,7 @@ fn refresh(inner: &Arc<Inner>) {
             refresh(&inner);
         }
     });
+    Some(ended + 1)
 }
 
 /// Follows the change events of an Elea server for as long as the session lasts, refreshing on each; replaces the
@@ -1114,15 +1140,23 @@ fn update_account(inner: &Inner, account: &str, update: impl FnOnce(&mut Account
 fn keep_notices(inner: &Inner, account: &str, epoch: u64, notices: elea::notices::Notices) {
     // Taken before the session, as signing out takes the session before it forgets the notices.
     let mut held = lock(&inner.notices);
-    if held.epoch != epoch
-        || inner.session().is_none_or(|session| session.file.secret_name() != account)
-        || held.current.as_ref() == Some(&notices)
-    {
+    if !held.takes(inner, account, epoch) || held.current.as_ref() == Some(&notices) {
         return;
     }
     held.current = Some(notices);
     drop(held);
     inner.events.send(Event::NoticesChanged);
+}
+
+/// Like [`keep_notices`], for the invitations and the rules.
+fn keep_sharing(inner: &Inner, account: &str, epoch: u64, sharing: elea::sharing::Sharing) {
+    let mut held = lock(&inner.notices);
+    if !held.takes(inner, account, epoch) || held.sharing.as_ref() == Some(&sharing) {
+        return;
+    }
+    held.sharing = Some(sharing);
+    drop(held);
+    inner.events.send(Event::SharingChanged);
 }
 
 /// Starts a new epoch of the notices and returns it.
@@ -1135,9 +1169,13 @@ fn advance_notices(inner: &Inner) -> u64 {
 fn forget_notices(inner: &Inner) {
     let mut held = lock(&inner.notices);
     held.epoch += 1;
-    if held.current.take().is_some() {
-        drop(held);
+    let (notices, sharing) = (held.current.take().is_some(), held.sharing.take().is_some());
+    drop(held);
+    if notices {
         inner.events.send(Event::NoticesChanged);
+    }
+    if sharing {
+        inner.events.send(Event::SharingChanged);
     }
 }
 

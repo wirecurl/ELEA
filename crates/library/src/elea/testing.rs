@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use elea_protocol::{
-    AssetSummary, Command, CommandRequest, LibraryKind, Me, NoticePage, NoticeSettings, SharedLibraryInvitation,
-    SyncPage,
+    AssetSummary, Command, CommandRequest, ContributionRule, ContributionRules, LibraryKind, Me, NoticePage,
+    NoticeSettings, SharedLibraryInvitation, SyncPage,
 };
 use reqwest::header::{CONTENT_TYPE, COOKIE, ORIGIN, SET_COOKIE};
 use serde_json::{Value, json};
@@ -239,8 +239,7 @@ impl TestServer {
         .expect("library");
         for member in members {
             let invitation = self.invite(owner, member);
-            let path = format!("libraries/shared/invitations/{invitation}/accept");
-            self.call(member, reqwest::Method::POST, &path, None);
+            self.answer_invitation(member, invitation, true);
         }
         assert_eq!(library.kind, LibraryKind::Shared);
         library
@@ -257,6 +256,22 @@ impl TestServer {
         ))
         .expect("invitation");
         invitation.id
+    }
+
+    pub fn answer_invitation(&self, user: &User, invitation: Uuid, accept: bool) {
+        let answer = if accept { "accept" } else { "decline" };
+        self.call(user, reqwest::Method::POST, &format!("libraries/shared/invitations/{invitation}/{answer}"), None);
+    }
+
+    pub fn contribution_rules(&self, user: &User) -> Vec<ContributionRule> {
+        let answer = self.call(user, reqwest::Method::GET, "me/contribution-rules", None);
+        serde_json::from_value::<ContributionRules>(answer).expect("rules").rules
+    }
+
+    /// Changes the user's rules as the web app does.
+    pub fn set_contribution_rules(&self, user: &User, rules: Vec<ContributionRule>) {
+        let body = serde_json::to_value(ContributionRules { rules }).expect("json");
+        self.call(user, reqwest::Method::PUT, "me/contribution-rules", Some(body));
     }
 
     pub fn move_to(&self, user: &User, assets: &[Uuid], target: LibraryKind) {

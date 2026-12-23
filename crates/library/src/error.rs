@@ -21,6 +21,12 @@ pub enum Error {
     Unmovable,
     #[error("the user is not in a shared library")]
     NotMember,
+    #[error("the user is not on the server any more")]
+    UnknownUser,
+    #[error("the invitation is not open any more")]
+    UnknownInvitation,
+    #[error("the day is out of range")]
+    InvalidDay,
     #[error("the notice is not there any more")]
     UnknownNotice,
     #[error("the user has no profile picture")]
@@ -61,6 +67,14 @@ pub enum ErrorKind {
     Unmovable,
     /// The user is not in a shared library, or not any more.
     NotMember,
+    /// The server has a shared library, which the user is not in; there is at most one.
+    SharedLibraryExists,
+    AlreadyMember,
+    AlreadyInvited,
+    /// The user to invite has no account on the server any more.
+    UnknownUser,
+    /// The invitation was answered or its library is gone.
+    InvitationGone,
     /// The server does not offer this.
     Unsupported,
     /// The sign-in through the browser was cancelled there or in the app.
@@ -93,6 +107,11 @@ impl Error {
                 Some(code::DELETE_FORBIDDEN) => ErrorKind::NotContributor,
                 Some(code::MOVE_FORBIDDEN) => ErrorKind::Unmovable,
                 Some(code::NOT_A_MEMBER | code::SHARED_LIBRARY_NOT_FOUND) => ErrorKind::NotMember,
+                Some(code::SHARED_LIBRARY_EXISTS) => ErrorKind::SharedLibraryExists,
+                Some(code::ALREADY_MEMBER) => ErrorKind::AlreadyMember,
+                Some(code::ALREADY_INVITED) => ErrorKind::AlreadyInvited,
+                Some(code::USER_NOT_FOUND) => ErrorKind::UnknownUser,
+                Some(code::LIBRARY_INVITATION_NOT_FOUND) => ErrorKind::InvitationGone,
                 Some(code::SEARCH_DISABLED | code::SEARCH_NOT_READY | code::SEARCH_UNAVAILABLE) => {
                     ErrorKind::SearchUnavailable
                 }
@@ -102,6 +121,8 @@ impl Error {
             Self::Keyring(_) => ErrorKind::Keyring,
             Self::Unmovable => ErrorKind::Unmovable,
             Self::NotMember => ErrorKind::NotMember,
+            Self::UnknownUser => ErrorKind::UnknownUser,
+            Self::UnknownInvitation => ErrorKind::InvitationGone,
             Self::Unsupported => ErrorKind::Unsupported,
             Self::SignInCancelled => ErrorKind::Cancelled,
             Self::SignInTimedOut => ErrorKind::TimedOut,
@@ -149,6 +170,8 @@ mod tests {
         assert_eq!(Error::SignedOut.kind(), ErrorKind::Other);
         assert_eq!(Error::Unmovable.kind(), ErrorKind::Unmovable);
         assert_eq!(Error::NotMember.kind(), ErrorKind::NotMember);
+        assert_eq!(Error::UnknownUser.kind(), ErrorKind::UnknownUser);
+        assert_eq!(Error::UnknownInvitation.kind(), ErrorKind::InvitationGone);
         assert_eq!(Error::SignInCancelled.kind(), ErrorKind::Cancelled);
         assert_eq!(Error::SignInTimedOut.kind(), ErrorKind::TimedOut);
     }
@@ -165,6 +188,11 @@ mod tests {
         assert_eq!(api(403, code::MOVE_FORBIDDEN).kind(), ErrorKind::Unmovable);
         assert_eq!(api(403, code::NOT_A_MEMBER).kind(), ErrorKind::NotMember);
         assert_eq!(api(404, code::SHARED_LIBRARY_NOT_FOUND).kind(), ErrorKind::NotMember);
+        assert_eq!(api(409, code::SHARED_LIBRARY_EXISTS).kind(), ErrorKind::SharedLibraryExists);
+        assert_eq!(api(409, code::ALREADY_MEMBER).kind(), ErrorKind::AlreadyMember);
+        assert_eq!(api(409, code::ALREADY_INVITED).kind(), ErrorKind::AlreadyInvited);
+        assert_eq!(api(404, code::USER_NOT_FOUND).kind(), ErrorKind::UnknownUser);
+        assert_eq!(api(404, code::LIBRARY_INVITATION_NOT_FOUND).kind(), ErrorKind::InvitationGone);
         assert_eq!(api(409, code::SEARCH_DISABLED).kind(), ErrorKind::SearchUnavailable);
         assert_eq!(api(409, code::SEARCH_NOT_READY).kind(), ErrorKind::SearchUnavailable);
         // Not offline: the server is there, its model is not.

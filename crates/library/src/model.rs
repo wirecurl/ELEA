@@ -198,6 +198,58 @@ pub struct Notices {
     pub trashed: Option<bool>,
 }
 
+/// The shared library of the household and the user's part in it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Household {
+    /// `None` while the user is not a member.
+    pub library: Option<SharedLibrary>,
+    /// Invitations to the user; empty until the server said.
+    pub received: Vec<Invitation>,
+    /// Invitations of others that wait for their answer, for members to see.
+    pub sent: Vec<Invitation>,
+    /// `None` until the server said.
+    pub rules: Option<Vec<SharingRule>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedLibrary {
+    pub name: String,
+    /// In the order they joined.
+    pub members: Vec<Member>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Member {
+    pub name: String,
+    /// The signed-in user.
+    pub is_user: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invitation {
+    pub id: String,
+    /// The name of who is invited.
+    pub user: String,
+    pub invited_by: String,
+    /// Seconds since 1970.
+    pub created_at: i64,
+}
+
+/// Someone with an account on the server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Person {
+    pub id: String,
+    pub name: String,
+}
+
+/// New photos and videos of the user that match a rule go into the shared library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SharingRule {
+    /// Only what was taken on or after this day, as a Julian day number.
+    pub start_day: Option<i32>,
+    pub camera_only: bool,
+}
+
 /// Changes on their way to the server.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Queue {

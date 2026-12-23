@@ -4,9 +4,10 @@
 use std::time::Duration;
 
 use elea_protocol::{
-    AppSignInStart, AppSignInStarted, Asset, AssetMove, CommandRequest, CommandResult, DeviceCodeExchange,
-    DeviceCreate, DeviceCreated, DevicePlatform, ErrorBody, Me, NoticePage, NoticeSettings, NoticesSeen, SearchQuery,
-    SearchResults, SyncPage, TimelineScope,
+    AppSignInStart, AppSignInStarted, Asset, AssetMove, CommandRequest, CommandResult, ContributionRule,
+    ContributionRules, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, ErrorBody, LeaveKeep, Library,
+    LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, SearchQuery, SearchResults, SharedLibraryInvitation,
+    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, SyncPage, TimelineScope,
 };
 use reqwest::header::{AUTHORIZATION, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
@@ -18,6 +19,7 @@ pub(crate) mod events;
 pub(crate) mod notices;
 #[cfg(test)]
 mod server_tests;
+pub(crate) mod sharing;
 pub(crate) mod sync;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -32,6 +34,11 @@ pub(crate) mod code {
     pub const MOVE_FORBIDDEN: &str = "move_forbidden";
     pub const NOT_A_MEMBER: &str = "not_a_member";
     pub const SHARED_LIBRARY_NOT_FOUND: &str = "shared_library_not_found";
+    pub const SHARED_LIBRARY_EXISTS: &str = "shared_library_exists";
+    pub const ALREADY_MEMBER: &str = "already_member";
+    pub const ALREADY_INVITED: &str = "already_invited";
+    pub const USER_NOT_FOUND: &str = "user_not_found";
+    pub const LIBRARY_INVITATION_NOT_FOUND: &str = "library_invitation_not_found";
     pub const SEARCH_DISABLED: &str = "search_disabled";
     pub const SEARCH_NOT_READY: &str = "search_not_ready";
     pub const SEARCH_UNAVAILABLE: &str = "search_unavailable";
@@ -181,6 +188,59 @@ impl Client {
     /// Answers with the settings now in force.
     pub async fn set_notice_settings(&self, settings: NoticeSettings) -> Result<NoticeSettings> {
         json(self.send(self.request(Method::PUT, "me/notice-settings").json(&settings)).await?).await
+    }
+
+    /// The users of the server.
+    pub async fn users(&self) -> Result<Vec<LibraryMember>> {
+        json(self.send(self.request(Method::GET, "users")).await?).await
+    }
+
+    /// The libraries the user is in.
+    pub async fn libraries(&self) -> Result<Vec<Library>> {
+        json(self.send(self.request(Method::GET, "libraries")).await?).await
+    }
+
+    pub async fn create_shared_library(&self, name: &str) -> Result<()> {
+        let body = SharedLibraryName { name: name.to_owned() };
+        self.send(self.request(Method::POST, "libraries/shared").json(&body)).await.map(drop)
+    }
+
+    pub async fn rename_shared_library(&self, name: &str) -> Result<()> {
+        let body = SharedLibraryName { name: name.to_owned() };
+        self.send(self.request(Method::PATCH, "libraries/shared").json(&body)).await.map(drop)
+    }
+
+    /// Those the user received and, for a member, all that wait for an answer.
+    pub async fn shared_library_invitations(&self) -> Result<Vec<SharedLibraryInvitation>> {
+        json(self.send(self.request(Method::GET, "libraries/shared/invitations")).await?).await
+    }
+
+    pub async fn invite(&self, user_id: Uuid) -> Result<()> {
+        let body = SharedLibraryInvitationCreate { user_id };
+        self.send(self.request(Method::POST, "libraries/shared/invitations").json(&body)).await.map(drop)
+    }
+
+    pub async fn answer_invitation(&self, id: Uuid, accept: bool) -> Result<()> {
+        let answer = if accept { "accept" } else { "decline" };
+        let path = format!("libraries/shared/invitations/{id}/{answer}");
+        self.send(self.request(Method::POST, &path)).await.map(drop)
+    }
+
+    pub async fn leave_shared_library(&self, keep: LeaveKeep) -> Result<()> {
+        let body = SharedLibraryLeave { keep };
+        self.send(self.request(Method::POST, "libraries/shared/leave").json(&body)).await.map(drop)
+    }
+
+    pub async fn contribution_rules(&self) -> Result<Vec<ContributionRule>> {
+        let answer: ContributionRules =
+            json(self.send(self.request(Method::GET, "me/contribution-rules")).await?).await?;
+        Ok(answer.rules)
+    }
+
+    /// Replaces them all.
+    pub async fn set_contribution_rules(&self, rules: Vec<ContributionRule>) -> Result<()> {
+        let body = ContributionRules { rules };
+        self.send(self.request(Method::PUT, "me/contribution-rules").json(&body)).await.map(drop)
     }
 
     /// The best matches of a description in both libraries, the best first.

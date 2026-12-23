@@ -17,6 +17,7 @@ class QJSEngine;
 class QQmlEngine;
 
 QString toQString(rust::Str text);
+rust::Str toRust(const QByteArray &utf8);
 QString toQString(const rust::String &text);
 // Copies the pixels; a null image when the bridge returned none.
 QImage toQImage(const elea::bridge::Image &image);
@@ -99,6 +100,11 @@ public:
         NotContributor,
         Unmovable,
         NotMember,
+        SharedLibraryExists,
+        AlreadyMember,
+        AlreadyInvited,
+        UnknownUser,
+        InvitationGone,
         Unsupported,
         Cancelled,
         TimedOut,
@@ -221,6 +227,8 @@ signals:
     void moved(const QVariantList &keys, bool shared, bool reversible);
     void noticesChanged();
     void savingNoticesChanged();
+    // The invitations into the shared library or the rules for sharing.
+    void sharingChanged();
 
 private:
     class Events;

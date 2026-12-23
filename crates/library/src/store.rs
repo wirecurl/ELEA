@@ -11,8 +11,8 @@ use uuid::Uuid;
 use crate::changes::{Change, Undo};
 use crate::error::{Error, Result};
 use crate::model::{
-    AlbumSummary, AssetOrigin, AssetRow, LibraryFilter, MemoryKind, MemorySummary, Moved, PersonSummary, PlaceSummary,
-    Scope, Whereabouts, flags,
+    AlbumSummary, AssetOrigin, AssetRow, LibraryFilter, Member, MemoryKind, MemorySummary, Moved, PersonSummary,
+    PlaceSummary, Scope, SharedLibrary, Whereabouts, flags,
 };
 
 mod mirror;
@@ -454,6 +454,24 @@ impl Store {
     pub fn has_shared_library(&self) -> Result<bool> {
         let connection = lock(&self.reader);
         shared_library_exists(&connection)
+    }
+
+    /// The shared library `user` is a member of.
+    pub fn shared_library(&self, user: &str) -> Result<Option<SharedLibrary>> {
+        let connection = lock(&self.reader);
+        let library: Option<(String, Option<String>)> = connection
+            .prepare_cached("SELECT id, name FROM libraries WHERE kind = 'shared'")?
+            .query_row([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        let Some((id, name)) = library else { return Ok(None) };
+        let members = connection
+            .prepare_cached(
+                "SELECT u.name, m.user_id = ?2 FROM library_members m JOIN users u ON u.id = m.user_id
+                 WHERE m.library_id = ?1 ORDER BY m.position",
+            )?
+            .query_map([&id, user], |row| Ok(Member { name: row.get(0)?, is_user: row.get(1)? }))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(Some(SharedLibrary { name: name.unwrap_or_default(), members }))
     }
 
     /// Which library an asset is in and who added it; `None` for an Immich asset.
