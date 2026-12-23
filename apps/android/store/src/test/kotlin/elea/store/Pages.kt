@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 // Sync pages as the server writes them.
 
 internal const val ME = "0190a000-0000-7000-8000-0000000000aa"
+internal const val BEN = "0190a000-0000-7000-8000-0000000000ab"
 internal const val PERSONAL = "0190a000-0000-7000-8000-0000000000b1"
 internal const val SHARED = "0190a000-0000-7000-8000-0000000000b2"
 
@@ -53,9 +54,10 @@ internal fun asset(
     stack: Int? = null,
     createdAt: String = "2024-06-01T00:00:00Z",
     display: String = "processed",
+    contributor: String = ME,
     resources: List<String> = listOf(resource(number + 0x1000, sha256 = sha256)),
 ) = """
-    {"id":"${id(number)}","libraryId":"$library","contributorId":"$ME","kind":"$kind","cameraPhoto":true,
+    {"id":"${id(number)}","libraryId":"$library","contributorId":"$contributor","kind":"$kind","cameraPhoto":true,
      "favourite":$favourite,"archived":$archived,"display":"$display","primaryResourceId":"${id(number + 0x1000)}",
      "createdAt":"$createdAt","trashedAt":${quoted(trashedAt)},"thumbhash":${quoted(thumbhash)},
      "width":${size?.first},"height":${size?.second},"durationMs":$durationMs,"stackId":${quoted(stack?.let(::id))},

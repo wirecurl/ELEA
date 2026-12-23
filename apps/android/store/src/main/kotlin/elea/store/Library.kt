@@ -342,17 +342,16 @@ public class Library private constructor(
         }
 
     /**
-     * Changes the assets with these keys: at once in the store, and on the server as soon as it can be reached, in the
-     * order changes were made, also after the app was closed.
+     * Changes the assets with these keys, all or none: at once in the store, and on the server as soon as it can be
+     * reached, in the order changes were made, also after the app was closed. Says whether that was possible, else
+     * [refused] says why not.
      */
     public suspend fun change(
         change: Change,
         keys: LongArray,
-    ) {
-        enqueue { changes.enqueue(change, keys) }
-    }
+    ): Boolean = enqueue { changes.enqueue(change, keys) }
 
-    /** Changes albums, all or none, as [change] does assets. Says whether the phone could keep it, else [refused] does. */
+    /** Changes albums, all or none, as [change] does assets. */
     public suspend fun change(albumChanges: List<AlbumChange>): Boolean = enqueue { changes.enqueue(albumChanges) }
 
     /** Runs [change], which says whether it changed anything, to its end, also when whoever asked for it is gone. */
@@ -365,6 +364,9 @@ public class Library private constructor(
                         outbox.trySend(Unit)
                     }
                     true
+                } catch (e: Unmovable) {
+                    refusals.send(RefusedChange(e.code))
+                    false
                 } catch (_: SQLiteException) {
                     refusals.send(RefusedChange(code = null))
                     false
@@ -397,13 +399,17 @@ public class Library private constructor(
 
     /** Sends a change; throws when it cannot get through now. */
     private suspend fun send(next: QueuedChange) {
-        val request =
-            buildJsonObject {
-                put("id", next.commandId)
-                put("command", next.command())
-            }
         try {
-            api.send<JsonObject, JsonObject>("POST", "api/commands", request)
+            if (next.field == Field.SHARED) {
+                api.tell("POST", "api/assets/move", next.move())
+            } else {
+                val request =
+                    buildJsonObject {
+                        put("id", next.commandId)
+                        put("command", next.command())
+                    }
+                api.send<JsonObject, JsonObject>("POST", "api/commands", request)
+            }
             changes.sent(next.id)
             mutableStatus.update { it.copy(waiting = changes.waiting()) }
         } catch (e: ApiException) {

@@ -26,6 +26,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -225,6 +226,184 @@ class ChangesTest {
     }
 }
 
+/** Moving between the libraries, as the queue shows it and against what the server says meanwhile. */
+class MovingTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private lateinit var database: Database
+    private lateinit var mirror: Mirror
+    private lateinit var changes: Changes
+    private val trashed = "2024-06-02T00:00:00Z"
+
+    @Before
+    fun open() {
+        database = Database(folder.root.resolve("library.sqlite"))
+        mirror = Mirror(database)
+        changes = Changes(database)
+        join()
+    }
+
+    @After
+    fun close() = database.close()
+
+    private fun join() = apply(page(libraries = listOf(library(), library(SHARED, "shared"))))
+
+    private fun apply(
+        page: String,
+        number: Long = changes.beginSync(),
+    ) = mirror.apply(parsed(page), number)
+
+    private fun key(number: Int) =
+        database.look { it.query("SELECT key FROM assets WHERE id = ?", id(number)) { row -> row.getLong(0) } }.single()
+
+    private fun move(
+        change: Change,
+        vararg numbers: Int,
+    ) = changes.enqueue(change, numbers.map(::key).toLongArray())
+
+    private fun shared() =
+        database.look {
+            it.query("SELECT id FROM assets WHERE library_id = ? ORDER BY id", SHARED) { row ->
+                row.getText(0).takeLast(4).toInt(16)
+            }
+        }
+
+    private fun refusal(move: () -> Unit) = assertThrows(Unmovable::class.java) { move() }.code
+
+    private fun sent() = changes.sent(checkNotNull(changes.next()).id)
+
+    @Test
+    fun `a move shows at once and goes out without what is there already`() {
+        apply(page(assets = listOf(asset(1), asset(2, library = SHARED), asset(3))))
+
+        assertTrue(move(Change.SHARE, 1, 2))
+
+        assertEquals(listOf(1, 2), shared())
+        assertEquals(
+            """{"target":"shared","assetIds":["${id(1)}"]}""",
+            checkNotNull(changes.next()).move().toString(),
+        )
+        assertFalse("there already", move(Change.SHARE, 2))
+        assertTrue(move(Change.UNSHARE, 1))
+        assertEquals(listOf(2), shared())
+        sent()
+        assertEquals(
+            """{"target":"personal","assetIds":["${id(1)}"]}""",
+            checkNotNull(changes.next()).move().toString(),
+        )
+    }
+
+    @Test
+    fun `only who added a photo moves it back, and one that cannot holds back all`() {
+        apply(page(assets = listOf(asset(1, library = SHARED), asset(2, library = SHARED, contributor = BEN))))
+
+        assertEquals("move_forbidden", refusal { move(Change.UNSHARE, 1, 2) })
+        assertEquals(listOf(1, 2), shared())
+        assertNull(changes.next())
+
+        assertTrue(move(Change.UNSHARE, 1))
+        assertEquals(listOf(2), shared())
+    }
+
+    @Test
+    fun `what someone else added can be shared by whoever has it`() {
+        apply(page(assets = listOf(asset(1, contributor = BEN))))
+        assertTrue(move(Change.SHARE, 1))
+        assertEquals("move_forbidden", refusal { move(Change.UNSHARE, 1) })
+    }
+
+    @Test
+    fun `nothing moves out of the trash, also when it was only just put there`() {
+        apply(page(assets = listOf(asset(1, trashedAt = trashed), asset(2, library = SHARED), asset(3))))
+        changes.enqueue(Change.TRASH, longArrayOf(key(2)))
+
+        assertEquals("move_forbidden", refusal { move(Change.SHARE, 1, 3) })
+        assertEquals("move_forbidden", refusal { move(Change.UNSHARE, 2) })
+        assertFalse("where it is it may stay", move(Change.SHARE, 2))
+
+        changes.enqueue(Change.RESTORE, longArrayOf(key(1)))
+        assertTrue(move(Change.SHARE, 1, 3))
+    }
+
+    @Test
+    fun `without a shared library nothing moves there`() {
+        apply(page(assets = listOf(asset(1)), tombstones = listOf(gone("library", SHARED))))
+        assertEquals("shared_library_not_found", refusal { move(Change.SHARE, 1) })
+    }
+
+    @Test
+    fun `a refused move goes back to where the server has the photo now`() {
+        apply(page(assets = listOf(asset(1), asset(2, library = SHARED))))
+        move(Change.SHARE, 1)
+        move(Change.UNSHARE, 2)
+
+        checkNotNull(changes.refused(checkNotNull(changes.next()), "move_forbidden", listOf(id(1))))
+        assertEquals(emptyList<Int>(), shared())
+        assertEquals("nothing is sent again without the photo", id(2), checkNotNull(changes.next()).assetIds.single())
+        checkNotNull(changes.refused(checkNotNull(changes.next()), "move_forbidden", listOf(id(2))))
+        assertEquals(listOf(2), shared())
+        assertNull(changes.next())
+    }
+
+    @Test
+    fun `a page from before the move does not take it back, the one that brings it keeps the photo's key`() {
+        apply(
+            page(assets = listOf(asset(1)), albums = listOf(album(9)), albumAssets = listOf(entry(9, 1))),
+        )
+        val key = key(1)
+        move(Change.SHARE, 1)
+        val under = changes.beginSync()
+        sent()
+        apply(page(assets = listOf(asset(1))), under)
+        assertEquals(listOf(1), shared())
+
+        apply(page(assets = listOf(asset(1, library = SHARED)), tombstones = listOf(gone("asset", id(1)))))
+        assertEquals(listOf(1), shared())
+        assertEquals("a viewer that shows it stays on it", key, key(1))
+        assertEquals(1, database.look(::readAlbums).single().count)
+
+        // Someone took it back on another device since.
+        apply(page(assets = listOf(asset(1)), tombstones = listOf(gone("asset", id(1)))))
+        assertEquals(emptyList<Int>(), shared())
+    }
+
+    @Test
+    fun `leaving the shared library shows what was to move there where it still is`() {
+        apply(page(assets = listOf(asset(1), asset(2, library = SHARED), asset(3, library = SHARED))))
+        move(Change.SHARE, 1)
+        move(Change.UNSHARE, 2)
+
+        apply(page(tombstones = listOf(gone("library", SHARED))))
+
+        assertEquals(emptyList<Int>(), shared())
+        val left = database.look { it.query("SELECT id, library_id FROM assets") { r -> r.getText(0) to r.getText(1) } }
+        assertEquals("the server took along what it still had there", listOf(id(1) to PERSONAL), left)
+    }
+
+    @Test
+    fun `joining another shared library shows what waits to be moved in that one`() {
+        apply(page(assets = listOf(asset(1))))
+        move(Change.SHARE, 1)
+        val other = id(77)
+        apply(page(libraries = listOf(library(other, "shared")), tombstones = listOf(gone("library", SHARED))))
+        val now = database.look { it.query("SELECT library_id FROM assets") { row -> row.getText(0) } }
+        assertEquals(listOf(other), now)
+    }
+
+    @Test
+    fun `many photos move in parts the server takes, unless one of them cannot`() {
+        val assets = (1..1500).map { asset(it) }
+        apply(page(assets = assets + asset(1501, trashedAt = trashed)))
+        assertEquals("move_forbidden", refusal { move(Change.SHARE, *(1..1501).toList().toIntArray()) })
+        assertEquals(emptyList<Int>(), shared())
+
+        move(Change.SHARE, *(1..1500).toList().toIntArray())
+        assertEquals(1500, shared().size)
+        assertEquals(1000, checkNotNull(changes.next()).assetIds.size)
+    }
+}
+
 /** The queue on its way to a server. */
 class SendingTest {
     @get:Rule
@@ -237,6 +416,7 @@ class SendingTest {
 
     @Volatile
     private var assets = listOf(asset(1), asset(2))
+    private val libraries = listOf(library(), library(SHARED, "shared"))
 
     @Volatile
     private var answer: () -> MockResponse = { MockResponse.Builder().body("{}").build() }
@@ -246,11 +426,15 @@ class SendingTest {
         server.dispatcher =
             object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse =
-                    if (request.url.encodedPath == "/api/commands") {
-                        received += Json.parseToJsonElement(request.body?.utf8().orEmpty()).jsonObject
-                        answer()
-                    } else {
-                        MockResponse.Builder().body(page(assets = assets)).build()
+                    when (request.url.encodedPath) {
+                        "/api/commands", "/api/assets/move" -> {
+                            received += Json.parseToJsonElement(request.body?.utf8().orEmpty()).jsonObject
+                            answer()
+                        }
+
+                        else -> {
+                            MockResponse.Builder().body(page(assets = assets, libraries = libraries)).build()
+                        }
                     }
             }
         server.start()
@@ -292,7 +476,7 @@ class SendingTest {
         test { library ->
             library.refresh()
             val keys = library.all().copyOf(1)
-            Change.entries.forEach { library.change(it, keys) }
+            Change.entries.filter { it.field != Field.SHARED }.forEach { library.change(it, keys) }
             library.sent()
 
             val commands = received.map { it.getValue("command").jsonObject }
@@ -363,6 +547,72 @@ class SendingTest {
             assertEquals(0, library.favourites())
             assertEquals(0, library.status.value.waiting)
             assertEquals(1, received.size)
+        }
+
+    private suspend fun Library.shared() = timeline(TimelineView.LIBRARY, Scope.SHARED).first().size
+
+    @Test
+    fun `a move made offline goes out once the server is back, after what was changed before it`() {
+        test { library ->
+            library.refresh()
+            answer = { MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build() }
+            library.change(Change.FAVOURITE, library.all())
+            assertTrue(library.change(Change.SHARE, library.all()))
+            library.status.first { it.problem == Problem.OFFLINE }
+            assertEquals(2, library.shared())
+        }
+        received.clear()
+        val done = MockResponse.Builder().code(204).build()
+        answer = { if (received.last().containsKey("target")) done else MockResponse.Builder().body("{}").build() }
+        test { library ->
+            assertEquals(2, library.shared())
+            library.sent()
+        }
+        assertEquals(listOf(null, "shared"), received.map { it["target"]?.jsonPrimitive?.content })
+        assertEquals(
+            setOf(id(1), id(2)),
+            received[1]
+                .getValue("assetIds")
+                .jsonArray
+                .map { it.jsonPrimitive.content }
+                .toSet(),
+        )
+    }
+
+    @Test
+    fun `a move someone got ahead of is undone as a whole and says why`() =
+        test { library ->
+            library.refresh()
+            answer = refusal(403, "move_forbidden")
+            library.change(Change.SHARE, library.all())
+
+            assertEquals("move_forbidden", library.refused.first().code)
+            assertEquals(0, library.shared())
+            assertEquals(1, received.size)
+        }
+
+    @Test
+    fun `a hotel's sign-in page has not moved anything`() =
+        test { library ->
+            library.refresh()
+            answer = { MockResponse.Builder().body("<html>").build() }
+            library.change(Change.SHARE, library.all())
+            library.status.first { it.problem == Problem.SERVER }
+            assertEquals(1, library.status.value.waiting)
+            assertEquals(2, library.shared())
+        }
+
+    @Test
+    fun `a move that cannot be is not even queued`() =
+        test { library ->
+            assets = listOf(asset(1, library = SHARED), asset(2, library = SHARED, contributor = BEN))
+            library.refresh()
+
+            assertFalse(library.change(Change.UNSHARE, library.all()))
+
+            assertEquals("move_forbidden", library.refused.first().code)
+            assertEquals(2, library.shared())
+            assertEquals(0, library.status.value.waiting)
         }
 
     @Test

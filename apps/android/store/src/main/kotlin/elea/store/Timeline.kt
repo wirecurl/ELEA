@@ -54,7 +54,7 @@ public class Timeline(
     private val keys: LongArray,
     private val takenAt: LongArray,
     private val ratios: FloatArray,
-    /** [VIDEO], [FAVOURITE], [SHARED] and [ARCHIVED], added up. */
+    /** [VIDEO], [FAVOURITE], [SHARED], [ARCHIVED] and [FOREIGN], added up. */
     private val flags: ByteArray,
     /** Milliseconds; less than none where unknown. */
     private val durations: IntArray,
@@ -97,6 +97,9 @@ public class Timeline(
 
     public fun isArchived(index: Int): Boolean = flags[index].toInt() and ARCHIVED != 0
 
+    /** Whether someone else added it, who alone can take it out of the shared library. */
+    public fun isForeign(index: Int): Boolean = flags[index].toInt() and FOREIGN != 0
+
     /** How long a video plays, when the server knows. */
     public fun durationMs(index: Int): Int? = durations[index].takeIf { it >= 0 }
 
@@ -118,6 +121,7 @@ public class Timeline(
         public const val FAVOURITE: Int = 2
         public const val SHARED: Int = 4
         public const val ARCHIVED: Int = 8
+        public const val FOREIGN: Int = 16
     }
 }
 
@@ -138,19 +142,25 @@ private const val NAMED_PLACES = 2
 internal fun sharedLibrary(connection: SQLiteConnection): String? =
     connection.query("SELECT id FROM libraries WHERE kind = 'shared'") { it.getText(0) }.firstOrNull()
 
+/** The user whose store this is, in SQL: the one member of the personal library. */
+internal const val OWNER =
+    """
+    SELECT m.user_id FROM library_members m JOIN libraries p ON p.id = m.library_id WHERE p.kind = 'personal'
+    """
+
+/** The condition for being in [scope]; `?1` is the shared library, null without one. */
+internal fun within(scope: Scope): String =
+    when (scope) {
+        Scope.ALL -> ""
+        Scope.PERSONAL -> "AND a.library_id IS NOT ?1"
+        Scope.SHARED -> "AND a.library_id = ?1"
+    }
+
 /** The condition for what [view] shows of [scope]; `?1` is the shared library, null without one, `?2` an album. */
 internal fun shownIn(
     view: TimelineView,
     scope: Scope,
-): String {
-    val libraries =
-        when (scope) {
-            Scope.PERSONAL -> "AND a.library_id IS NOT ?1"
-            Scope.SHARED -> "AND a.library_id = ?1"
-            Scope.ALL -> if (view.once) ONCE else ""
-        }
-    return "${view.shown} $libraries"
-}
+): String = "${view.shown} ${if (scope == Scope.ALL && view.once) ONCE else within(scope)}"
 
 /** Shown once: a personal asset steps back while the shared library shows its file. */
 private const val ONCE =
@@ -165,7 +175,8 @@ internal const val TIMELINE_COLUMNS =
     """
     a.key, a.taken_at, a.width, a.height,
     a.is_video * ${Timeline.VIDEO} + a.favourite * ${Timeline.FAVOURITE}
-        + (a.library_id IS ?1) * ${Timeline.SHARED} + a.archived * ${Timeline.ARCHIVED},
+        + (a.library_id IS ?1) * ${Timeline.SHARED} + a.archived * ${Timeline.ARCHIVED}
+        + (a.contributor_id IS NOT ($OWNER)) * ${Timeline.FOREIGN},
     ifnull(a.duration_ms, -1), a.thumbhash, ifnull(a.place_id, -1)
     """
 

@@ -73,6 +73,20 @@ public class ApiClient(
         return json(request(method, path, bytes), answer)
     }
 
+    /** Sends [body] as JSON to be answered without a body. */
+    public suspend inline fun <reified B> tell(
+        method: String,
+        path: String,
+        body: B,
+    ): Unit = tell(method, path, body, serializer<B>())
+
+    public suspend fun <B> tell(
+        method: String,
+        path: String,
+        body: B,
+        content: SerializationStrategy<B>,
+    ): Unit = send(method, path, JSON.encodeToString(content, body).encodeToByteArray().toRequestBody(JSON_TYPE))
+
     /** Sends a request whose answer has no body. */
     public suspend fun send(
         method: String,

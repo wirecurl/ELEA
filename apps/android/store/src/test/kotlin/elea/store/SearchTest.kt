@@ -99,6 +99,30 @@ class SearchTest {
     }
 
     @Test
+    fun `leaves out what moved out of the library it searched`() {
+        Mirror(database).apply(
+            parsed(
+                page(
+                    libraries = listOf(library(), library(SHARED, "shared")),
+                    assets = listOf(asset(1), asset(2, library = SHARED)),
+                ),
+            ),
+            sync = 1,
+        )
+
+        fun found(scope: Scope) = found(1, 2, query = SearchQuery("x", scope)).ids()
+        assertEquals(listOf(id(1), id(2)), found(Scope.ALL))
+        assertEquals(listOf(id(1)), found(Scope.PERSONAL))
+        assertEquals(listOf(id(2)), found(Scope.SHARED))
+
+        val key =
+            database.look { it.query("SELECT key FROM assets WHERE id = ?", id(1)) { r -> r.getLong(0) } }.single()
+        Changes(database).enqueue(Change.SHARE, longArrayOf(key))
+        assertEquals(emptyList<String>(), found(Scope.PERSONAL))
+        assertEquals(listOf(id(1), id(2)), found(Scope.SHARED))
+    }
+
+    @Test
     fun `asks the server for no more than what is set`() {
         assertEquals(
             """{"text":"sunset","scope":"all","favourites":false,"archived":false,"offset":0,"limit":100}""",

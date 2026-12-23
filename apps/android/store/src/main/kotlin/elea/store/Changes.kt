@@ -14,10 +14,15 @@ import kotlin.uuid.Uuid
 /** What a change sets: something of assets, of an album, or whether assets are in an album. */
 internal enum class Field(
     val text: String,
+    /** What an asset shows of it, in SQL. */
+    val shown: String = text,
 ) {
     FAVOURITE("favourite"),
     ARCHIVED("archived"),
     TRASHED("trashed"),
+
+    /** Whether it is in the shared library instead of the personal one. */
+    SHARED("shared", "(library_id = (SELECT id FROM libraries WHERE kind = 'shared'))"),
 
     /** Whether there is an album at all. */
     ALBUM("album"),
@@ -36,6 +41,12 @@ public enum class Change(
     UNARCHIVE(Field.ARCHIVED, false),
     TRASH(Field.TRASHED, true),
     RESTORE(Field.TRASHED, false),
+
+    /** Moves them from the personal library to the shared one. */
+    SHARE(Field.SHARED, true),
+
+    /** Moves them back, which only who added them can. */
+    UNSHARE(Field.SHARED, false),
 }
 
 /** What a user does to the one of their albums with the id [album]. Names have 1 to 100 characters. */
@@ -96,6 +107,11 @@ public data class LeftOut(
     val count: Int,
 )
 
+/** The assets cannot move as asked, for the reason with the server's [code]. */
+internal class Unmovable(
+    val code: String,
+) : Exception(code)
+
 /** A change that waits for the server. */
 internal class QueuedChange(
     val id: Long,
@@ -107,7 +123,14 @@ internal class QueuedChange(
     val name: String?,
     val assetIds: List<String>,
 ) {
-    /** The change as the command `POST /api/commands` takes. */
+    /** The change as `POST /api/assets/move` takes it. It has no id, since what is there already just stays. */
+    fun move(): JsonObject =
+        buildJsonObject {
+            put("target", (if (value) Scope.SHARED else Scope.PERSONAL).key)
+            putJsonArray("assetIds") { assetIds.forEach { add(it) } }
+        }
+
+    /** Any other change as the command `POST /api/commands` takes. */
     fun command(): JsonObject =
         buildJsonObject {
             put("type", type)
@@ -126,6 +149,7 @@ internal class QueuedChange(
                 Field.ALBUM -> if (value) "createAlbum" else "deleteAlbum"
                 Field.ALBUM_NAME -> "renameAlbum"
                 Field.ALBUM_ENTRY -> if (value) "addToAlbum" else "removeFromAlbum"
+                Field.SHARED -> error("a move is not a command")
             }
 }
 
@@ -150,15 +174,16 @@ internal class Changes(
     /**
      * Shows [change] on the assets with these keys and queues it for the server, all or none. Assets that are so
      * already or left the library are left out, since the server refuses to restore what is not in the trash.
-     * Says whether anything changed.
+     * Says whether anything changed; fails with [Unmovable] when they are to move and one of them cannot.
      */
     fun enqueue(
         change: Change,
         keys: LongArray,
     ): Boolean =
         database.write { connection ->
+            if (change.field == Field.SHARED) checkMovable(connection, change, keys)
             val ids =
-                connection.prepare("SELECT id FROM assets WHERE key = ? AND ${change.field.text} <> ?").use { find ->
+                connection.prepare("SELECT id FROM assets WHERE key = ? AND ${change.field.shown} <> ?").use { find ->
                     keys.distinct().mapNotNull { key ->
                         find.reset()
                         if (find.bind(key, change.value).step()) find.getText(0) else null
@@ -168,6 +193,24 @@ internal class Changes(
             apply(connection, ids)
             ids.isNotEmpty()
         }
+
+    /** As the server will: only with a shared library, not from the trash, and back only by who added them. */
+    private fun checkMovable(
+        connection: SQLiteConnection,
+        change: Change,
+        keys: LongArray,
+    ) {
+        if (sharedLibrary(connection) == null) throw Unmovable("shared_library_not_found")
+        val stays = if (change.value) "trashed = 1" else "(trashed = 1 OR contributor_id IS NOT ($OWNER))"
+        connection
+            .prepare("SELECT 1 FROM assets WHERE key = ? AND ${change.field.shown} <> ? AND $stays")
+            .use { find ->
+                keys.forEach { key ->
+                    find.reset()
+                    if (find.bind(key, change.value).step()) throw Unmovable("move_forbidden")
+                }
+            }
+    }
 
     /**
      * Shows [changes] to albums and queues them for the server, all or none. What changes nothing is left out: an album
@@ -381,6 +424,16 @@ internal fun forgetSent(
     return brought.isNotEmpty()
 }
 
+/** Shows the assets on their way to another library where they belong now that the user's libraries changed. */
+internal fun applyMoves(connection: SQLiteConnection) =
+    apply(
+        connection,
+        connection.query(
+            "SELECT DISTINCT asset_id FROM change_assets a JOIN changes c ON c.id = a.change_id WHERE c.field = ?",
+            Field.SHARED.text,
+        ) { it.getText(0) },
+    )
+
 private fun apply(
     connection: SQLiteConnection,
     assets: Collection<String>,
@@ -393,15 +446,24 @@ internal class Overlay(
     private val statement =
         connection.prepare(
             "UPDATE assets SET " +
-                listOf(Field.FAVOURITE, Field.ARCHIVED, Field.TRASHED).map { it.text }.joinToString {
-                    """
-                    $it = coalesce(
-                        (SELECT c.value FROM change_assets a JOIN changes c ON c.id = a.change_id
-                         WHERE a.asset_id = assets.id AND c.field = '$it' ORDER BY c.id DESC LIMIT 1),
-                        server_$it)
-                    """
-                } + " WHERE id = ?",
+                listOf(Field.FAVOURITE, Field.ARCHIVED, Field.TRASHED).joinToString {
+                    "${it.text} = coalesce(${latest(it)}, server_${it.text})"
+                } +
+                """
+                , library_id = coalesce(
+                    (SELECT id FROM libraries
+                     WHERE kind = CASE ${latest(Field.SHARED)} WHEN 1 THEN 'shared' WHEN 0 THEN 'personal' END),
+                    server_library_id)
+                WHERE id = ?
+                """,
         )
+
+    /** What the last queued change of a [field] sets for the asset; null without one. */
+    private fun latest(field: Field) =
+        """
+        (SELECT c.value FROM change_assets a JOIN changes c ON c.id = a.change_id
+         WHERE a.asset_id = assets.id AND c.field = '${field.text}' ORDER BY c.id DESC LIMIT 1)
+        """
 
     fun apply(assetId: String) = statement.again(assetId)
 

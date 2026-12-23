@@ -99,7 +99,8 @@ internal fun readFound(
     ids: List<String>,
     query: SearchQuery,
 ): Found {
-    val shown = if (query.favourites) "${query.view.shown} AND a.favourite = 1" else query.view.shown
+    val favourite = if (query.favourites) "AND a.favourite = 1" else ""
+    val shown = "${query.view.shown} $favourite ${within(query.scope)}"
     val rows = TimelineRows(ids.size)
     val ranks = ArrayList<Int>(ids.size)
     var unknown = 0

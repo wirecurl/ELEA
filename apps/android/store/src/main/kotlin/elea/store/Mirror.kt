@@ -32,11 +32,16 @@ internal class Mirror(
     ): Boolean =
         database.write { connection ->
             val generation = connection.query("SELECT generation FROM sync_state") { it.getLong(0) }.single()
-            page.tombstones.forEach { bury(connection, it) }
+            // An asset that moved left one library and is in the other: it is still the same one here.
+            val arrived = page.assets.mapTo(HashSet()) { it.id }
+            page.tombstones.filterNot { it.kind == "asset" && it.id in arrived }.forEach { bury(connection, it) }
             Rows(connection, generation).use { it.put(page) }
             connection.run("UPDATE sync_state SET cursor = ?", page.cursor)
             val removed = !page.hasMore && finish(connection)
             val settled = !page.hasMore && forgetSent(connection, sync)
+            if (removed || page.libraries.isNotEmpty() || page.tombstones.any { it.kind == "library" }) {
+                applyMoves(connection)
+            }
             page.hasRows || removed || settled
         }
 
@@ -47,10 +52,10 @@ internal class Mirror(
         when (gone.kind) {
             "library" -> {
                 connection.run(
-                    "DELETE FROM album_assets WHERE asset_id IN (SELECT id FROM assets WHERE library_id = ?)",
+                    "DELETE FROM album_assets WHERE asset_id IN (SELECT id FROM assets WHERE server_library_id = ?)",
                     gone.id,
                 )
-                connection.run("DELETE FROM assets WHERE library_id = ?", gone.id)
+                connection.run("DELETE FROM assets WHERE server_library_id = ?", gone.id)
                 connection.run("DELETE FROM stacks WHERE library_id = ?", gone.id)
                 connection.run("DELETE FROM libraries WHERE id = ?", gone.id)
             }
@@ -103,9 +108,9 @@ private class Rows(
             """
             INSERT INTO assets (id, library_id, contributor_id, is_video, taken_at, offset_seconds, capture_source,
                 created_at, width, height, duration_ms, caption, display, thumbhash, stack_id, primary_resource_id,
-                place_id, city, region, country_code, latitude, longitude, server_favourite, server_archived,
-                server_trashed, trashed_at, trashed_by, generation)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                place_id, city, region, country_code, latitude, longitude, server_library_id, server_favourite,
+                server_archived, server_trashed, trashed_at, trashed_by, generation)
+            VALUES (?1, ?2, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?2, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET library_id = excluded.library_id, contributor_id = excluded.contributor_id,
                 is_video = excluded.is_video, taken_at = excluded.taken_at, offset_seconds = excluded.offset_seconds,
                 capture_source = excluded.capture_source, created_at = excluded.created_at, width = excluded.width,
@@ -114,6 +119,7 @@ private class Rows(
                 primary_resource_id = excluded.primary_resource_id, place_id = excluded.place_id,
                 city = excluded.city, region = excluded.region, country_code = excluded.country_code,
                 latitude = excluded.latitude, longitude = excluded.longitude,
+                server_library_id = excluded.server_library_id,
                 server_favourite = excluded.server_favourite, server_archived = excluded.server_archived,
                 server_trashed = excluded.server_trashed, trashed_at = excluded.trashed_at,
                 trashed_by = excluded.trashed_by, generation = excluded.generation

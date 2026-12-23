@@ -126,6 +126,14 @@ class ApiClientTest {
         }
 
     @Test
+    fun `sends a body to be answered without one`() =
+        runBlocking {
+            answer(204, "")
+            client().tell("PUT", "api/me/notice-settings", Named("Bo"))
+            assertEquals("""{"name":"Bo"}""", server.takeRequest().body?.utf8())
+        }
+
+    @Test
     fun `does not take a page for the answer without a body`() {
         answer(200, "<html>Sign in to the Wi-Fi</html>")
         failure<ApiException.Unexpected> { client().send("DELETE", "api/devices/1") }

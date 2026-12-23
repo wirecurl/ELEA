@@ -5,9 +5,9 @@ package elea.store
  *
  * Assets have a key of the store's own, which everything above the store uses, so that photos on the phone that the
  * server does not have can join the timeline later. `generation` tells the rows a resync brought from those it left
- * out. An album entry may arrive before its asset, so it refers to it by id only. Of the fields a user changes, assets
- * keep what the server said (`server_…`) and what is shown: that with the queued changes on top. Albums and their entries
- * are only what the server said; whoever reads them puts the changes on top.
+ * out. An album entry may arrive before its asset, so it refers to it by id only. Of the fields a user changes, among
+ * them the library, assets keep what the server said (`server_…`) and what is shown: that with the queued changes on top.
+ * Albums and their entries are only what the server said; whoever reads them puts the changes on top.
  */
 internal val MIGRATIONS =
     listOf(
@@ -141,5 +141,9 @@ internal val MIGRATIONS =
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             text TEXT NOT NULL UNIQUE COLLATE NOCASE
         ) STRICT
+        """,
+        """
+        ALTER TABLE assets ADD COLUMN server_library_id TEXT NOT NULL DEFAULT '';
+        UPDATE assets SET server_library_id = library_id
         """,
     )

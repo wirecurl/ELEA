@@ -116,6 +116,14 @@ class TimelineTest {
     }
 
     @Test
+    fun `tells which photos someone else added`() {
+        apply(asset(1), asset(2, library = SHARED), asset(3, library = SHARED, contributor = BEN))
+        val timeline = timeline()
+        assertEquals(listOf(true, false, false), (0..2).map(timeline::isForeign))
+        assertEquals(listOf(true, true, false), (0..2).map(timeline::isShared))
+    }
+
+    @Test
     fun `a photo in both libraries is shown once, while the shared one is shown`() {
         val file = "ab".repeat(32)
         apply(asset(1, sha256 = file), asset(2, sha256 = file, library = SHARED), asset(3))

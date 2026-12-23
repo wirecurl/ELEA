@@ -1,9 +1,11 @@
 package elea.store
 
+import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteException
 import androidx.sqlite.execSQL
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -14,6 +16,22 @@ class DatabaseTest {
     val folder = TemporaryFolder()
 
     private val file by lazy { folder.root.resolve("library.sqlite") }
+
+    /** As every version so far could; the mirror writes only the latest. */
+    private fun SQLiteConnection.insertAsset(
+        number: Int,
+        library: String,
+    ) = run(
+        """
+        INSERT INTO assets (id, library_id, contributor_id, is_video, taken_at, created_at, display,
+            primary_resource_id, favourite, archived, trashed, server_favourite, server_archived, server_trashed,
+            generation)
+        VALUES (?, ?, ?, 0, 0, 0, 'processed', 'r', 0, 0, 0, 0, 0, 0, 0)
+        """,
+        id(number),
+        library,
+        ME,
+    )
 
     private fun numbers(database: Database) =
         database.look { it.query("SELECT n FROM numbers ORDER BY n") { row -> row.getLong(0) } }
@@ -34,11 +52,10 @@ class DatabaseTest {
     @Test
     fun `a store from before albums could be changed keeps its rows and its queue`() {
         Database(file, MIGRATIONS.take(1)).use { old ->
-            Mirror(old).apply(
-                parsed(page(assets = listOf(asset(1)), albums = listOf(album(9)), albumAssets = listOf(entry(9, 1)))),
-                sync = 1,
-            )
             old.write {
+                it.insertAsset(1, PERSONAL)
+                it.execSQL("INSERT INTO albums VALUES ('${id(9)}', 'Trip', 0, 0)")
+                it.execSQL("INSERT INTO album_assets VALUES ('${id(9)}', '${id(1)}', 0, 0)")
                 it.execSQL("INSERT INTO changes (command_id, field, value) VALUES ('c1', 'favourite', 1)")
                 it.run("INSERT INTO change_assets VALUES (?, 1)", id(1))
                 it.execSQL("UPDATE assets SET favourite = 1")
@@ -59,6 +76,40 @@ class DatabaseTest {
             changes.enqueue(listOf(AlbumChange.Rename(id(9), "Lisbon")))
             changes.sent(waiting.id)
             assertEquals("Lisbon", checkNotNull(changes.next()).name)
+        }
+    }
+
+    @Test
+    fun `a store from before photos could be moved keeps them in their libraries, with what waits`() {
+        val libraries = listOf(library(), library(SHARED, "shared"))
+        Database(file, MIGRATIONS.take(3)).use { old ->
+            old.write {
+                it
+                    .execSQL(
+                        "INSERT INTO libraries VALUES ('$PERSONAL', 'personal', NULL, 0), ('$SHARED', 'shared', 'Home', 0)",
+                    )
+                it.execSQL("INSERT INTO library_members VALUES ('$PERSONAL', 0, '$ME'), ('$SHARED', 0, '$ME')")
+                it.insertAsset(1, PERSONAL)
+                it.insertAsset(2, SHARED)
+                it.execSQL("INSERT INTO changes (command_id, field, value) VALUES ('c1', 'favourite', 1)")
+                it.run("INSERT INTO change_assets VALUES (?, 1)", id(1))
+            }
+        }
+
+        Database(file).use { database ->
+            fun libraries() =
+                database.look { it.query("SELECT library_id FROM assets ORDER BY id") { row -> row.getText(0) } }
+            assertEquals(listOf(PERSONAL, SHARED), libraries())
+            val changes = Changes(database)
+            assertEquals("c1", checkNotNull(changes.next()).commandId)
+
+            val timeline = database.scan { readTimeline(it, TimelineView.LIBRARY, Scope.PERSONAL) }
+            assertTrue(changes.enqueue(Change.SHARE, longArrayOf(timeline.key(0))))
+            assertEquals(listOf(SHARED, SHARED), libraries())
+            Mirror(database).apply(parsed(page(libraries = libraries.take(1))), changes.beginSync())
+            changes.refused(checkNotNull(changes.next()), "x")
+            changes.refused(checkNotNull(changes.next()), "move_forbidden")
+            assertEquals("back where the server has it", listOf(PERSONAL, SHARED), libraries())
         }
     }
 
