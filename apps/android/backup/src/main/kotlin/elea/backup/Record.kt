@@ -4,6 +4,7 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.execSQL
+import elea.media.FileHash
 import elea.media.Hashed
 import elea.media.MediaItem
 import elea.media.MediaKey
@@ -379,12 +380,17 @@ internal class Record(
             }
         }
 
-    fun files(volume: String): List<BackedFile> =
+    /** The files on [volume], or only the one with this media store [id]. */
+    fun files(
+        volume: String,
+        id: Long? = null,
+    ): List<BackedFile> =
         read {
             query(
                 "SELECT media_id, local_id, sha256, uploaded, asset_id, failure FROM files " +
-                    "WHERE volume = ? AND media_id > 0",
+                    "WHERE volume = ?1 AND media_id > 0 AND (?2 IS NULL OR media_id = ?2)",
                 volume,
+                id,
             ) {
                 val uploaded = it.textOrNull(3)
                 BackedFile(
@@ -397,6 +403,28 @@ internal class Record(
                     },
                     uploaded,
                     it.textOrNull(4),
+                )
+            }
+        }
+
+    /**
+     * What was read of files at [sinceMillis] or later, or ever if that is 0. Of a file the server has without its
+     * position, that version's hash, since it is the same picture.
+     */
+    fun hashes(sinceMillis: Long): List<FileHash> =
+        read {
+            query(
+                "SELECT volume, media_id, size, modified, " +
+                    "CASE stripped WHEN 1 THEN uploaded ELSE sha256 END AS hash, ifnull(hashed_at, 0) AS at " +
+                    "FROM files WHERE media_id > 0 AND hash IS NOT NULL AND at >= ?",
+                sinceMillis,
+            ) {
+                FileHash(
+                    MediaKey(it.getText(0), it.getLong(1)),
+                    it.getLong(2),
+                    it.getLong(3),
+                    it.getText(4),
+                    it.getLong(5),
                 )
             }
         }

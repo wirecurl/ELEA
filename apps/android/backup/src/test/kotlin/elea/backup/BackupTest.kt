@@ -262,7 +262,7 @@ class BackupTest {
 
         waiting { jobs.asked.first { it.isEmpty() } }
         waiting { backup.settings.first { !it.on } }
-        assertEquals(emptyList<BackedFile>(), waiting { backup.files(PRIMARY) })
+        assertEquals(emptyList<BackedFile>(), record.files(PRIMARY))
         assertNull(record.user)
         assertEquals(BackupSettings(), record.settings)
     }
@@ -281,7 +281,7 @@ class BackupTest {
         waiting { backup.settings.first { !it.on } }
         assertEquals("the job ends as any other", Waiting.TURN, waiting { run.await() })
 
-        assertEquals(emptyList<BackedFile>(), waiting { backup.files(PRIMARY) })
+        assertEquals(emptyList<BackedFile>(), record.files(PRIMARY))
     }
 
     @Test
@@ -294,7 +294,7 @@ class BackupTest {
 
         waiting { backup.settings.first { !it.on } }
         handedOver("other device")
-        assertEquals(emptyList<BackedFile>(), waiting { backup.files(PRIMARY) })
+        assertEquals(emptyList<BackedFile>(), record.files(PRIMARY))
         assertNull(job(Occasion.ROUTINE))
         assertEquals(1, server.sent().size)
     }
@@ -422,7 +422,8 @@ class BackupTest {
         backup.retry(key)
         waiting { jobs.asked.first { Occasion.LEFT in it } }
         assertNull(job(Occasion.LEFT))
-        assertEquals(FileState.BACKED_UP, waiting { backup.files(PRIMARY) }.single().state)
+        assertEquals(FileState.BACKED_UP, waiting { backup.file(key).first() }?.state)
+        assertNull(waiting { backup.file(MediaKey(PRIMARY, 99)).first() })
     }
 
     @Test

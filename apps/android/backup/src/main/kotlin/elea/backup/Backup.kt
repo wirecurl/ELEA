@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import elea.core.SessionState
 import elea.media.CAMERA_FOLDER
+import elea.media.FileHash
 import elea.media.Folder
 import elea.media.MediaAccess
 import elea.media.MediaIndex
@@ -120,7 +121,7 @@ public class Backup internal constructor(
 
     public val settings: StateFlow<BackupSettings> = chosen.asStateFlow()
 
-    /** Counts up whenever [files] or [failed] may answer differently. */
+    /** Counts up whenever [file], [hashes] or [failed] may answer differently. */
     public val revision: StateFlow<Long> = record.revision
 
     public val status: Flow<BackupStatus> =
@@ -208,8 +209,16 @@ public class Backup internal constructor(
                 .sortedWith(compareBy({ it.path != CAMERA_FOLDER }, { -(it.photos + it.videos) }, { it.path }))
         }
 
-    /** What the backup knows about the items of a media store volume, such as `external_primary`. */
-    public suspend fun files(volume: String): List<BackedFile> = withContext(io) { record.files(volume) }
+    /** What the backup knows about an item of the media store, null when it has not looked at it. */
+    public fun file(key: MediaKey): Flow<BackedFile?> =
+        record.revision
+            .map { record.files(key.volume, key.id).firstOrNull() }
+            .conflate()
+            .distinctUntilChanged()
+            .flowOn(io)
+
+    /** What it has read of files at [sinceMillis] or later, which others need not read again. */
+    public suspend fun hashes(sinceMillis: Long): List<FileHash> = withContext(io) { record.hashes(sinceMillis) }
 
     /** Brings the record in line with who is signed in and returns whether anything is to be done anew. */
     private suspend fun handOver(state: SessionState): Boolean {

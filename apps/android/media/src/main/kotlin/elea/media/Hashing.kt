@@ -3,6 +3,16 @@ package elea.media
 import java.io.InputStream
 import java.security.MessageDigest
 
+/** The SHA-256 of an item of the media store as it was with this size and time. */
+public class FileHash(
+    public val key: MediaKey,
+    public val size: Long,
+    public val modifiedSeconds: Long,
+    /** Lower-case hex. */
+    public val sha256: String,
+    public val readAtMillis: Long,
+)
+
 /** The SHA-256 of a file, as lower-case hex, and its bytes. */
 public class Hashed(
     public val sha256: String,

@@ -4,6 +4,7 @@ import elea.core.SessionState
 import elea.media.Access
 import elea.media.Clock
 import elea.media.FakePhone
+import elea.media.FileHash
 import elea.media.MediaAccess
 import elea.media.MediaKey
 import elea.media.MediaKind
@@ -74,6 +75,8 @@ class EngineTest {
 
     private fun state(key: MediaKey) = record.files(key.volume).single { it.key == key }
 
+    private fun hashOf(key: MediaKey) = record.hashes(0).single { it.key == key }.sha256
+
     private fun RecordedRequest.uploads(name: String) =
         method == "POST" && url.encodedPath.endsWith("/uploads") && headers["Elea-Filename"] == name
 
@@ -103,6 +106,23 @@ class EngineTest {
         assertNull(run())
         assertEquals(asked, server.requests.size)
         assertEquals(emptyList<MediaKey>(), phone.opened)
+    }
+
+    @Test
+    fun `tells what it has read since a time`() {
+        val first = phone.add("a.jpg")
+        assertEquals(emptyList<FileHash>(), record.hashes(0))
+        run()
+        val read = record.hashes(0).single()
+        assertEquals(first, read.key)
+        assertEquals(sha256("a.jpg".encodeToByteArray()), read.sha256)
+        assertEquals(5L to phone.modifiedSeconds(first), read.size to read.modifiedSeconds)
+
+        clock.millis += 60_000
+        val second = phone.add("b.jpg")
+        run()
+        assertEquals(listOf(second), record.hashes(read.readAtMillis + 1).map { it.key })
+        assertEquals(2, record.hashes(read.readAtMillis).size)
     }
 
     @Test
@@ -548,7 +568,10 @@ class EngineTest {
         assertEquals(sha256(FakePhone.blanked("GPS and pixels".encodeToByteArray())), state(key).sha256)
 
         phone.access = phone.access.copy(locations = true)
+        record.redoStripped()
+        assertEquals("still the picture the server has", state(key).sha256, hashOf(key))
         assertNull(run())
+        assertEquals(sha256("GPS and pixels".encodeToByteArray()), hashOf(key))
         assertEquals(sha256("GPS and pixels".encodeToByteArray()), state(key).sha256)
         assertEquals(
             "the original is no edit",
