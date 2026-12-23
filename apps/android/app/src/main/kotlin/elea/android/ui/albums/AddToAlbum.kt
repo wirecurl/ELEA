@@ -67,7 +67,7 @@ internal fun AddToAlbum(
     // They may be gone meanwhile, or were too many to be kept while the app was closed.
     if (keys.isEmpty()) return LaunchedEffect(Unit) { onDismiss() }
     val read by remember(library) { library.albums() }.collectAsStateWithLifecycle(null)
-    val albums = read ?: return
+    val albums = read?.filter(Album::takesPhotos) ?: return
     val resources = LocalResources.current
     AlbumPicker(
         albums,
@@ -244,7 +244,7 @@ private fun AlbumRow(
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
-                labels.count(R.plurals.timeline_count, album.count),
+                (listOf(labels.count(R.plurals.timeline_count, album.count)) + labels.about(album)).joinToString(" · "),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )

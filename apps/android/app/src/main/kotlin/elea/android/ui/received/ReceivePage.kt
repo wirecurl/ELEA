@@ -326,7 +326,7 @@ private fun AlbumsRow(
     val stored by remember(library) { library.albums() }.collectAsStateWithLifecycle(null)
     val read = stored ?: return
     val made = receiving.made.map { Album(it.album, it.name, count = 0, cover = null) }
-    val albums = made + read
+    val albums = made + read.filter(Album::takesPhotos)
     val chosen = albums.filter { it.id in receiving.albums }
     GroupRow(
         stringResource(R.string.albums),

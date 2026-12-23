@@ -57,6 +57,7 @@ import elea.store.Asset
 import elea.store.Change
 import elea.store.Library
 import elea.store.PhoneFile
+import elea.store.SharedPicture
 import elea.store.Stack
 import elea.store.Timeline
 import elea.store.TimelineView
@@ -269,6 +270,11 @@ internal sealed interface Subject {
         val key: Long,
         val file: PhoneFile,
     ) : Subject
+
+    /** Seen through an album of others alone. */
+    data class InAlbum(
+        val picture: SharedPicture,
+    ) : Subject
 }
 
 /** What the photo with this [key] is, also while a file becomes an asset of the server. */
@@ -278,8 +284,10 @@ private fun rememberSubject(
     key: Long,
 ): Subject? {
     val subject by remember(library, key) {
-        combine(library.asset(key), library.phone.file(key)) { asset, file ->
-            asset?.let(Subject::OnServer) ?: file?.let { Subject.OnPhone(key, it) }
+        combine(library.asset(key), library.phone.file(key), library.sharedPicture(key)) { asset, file, picture ->
+            asset?.let(Subject::OnServer)
+                ?: file?.let { Subject.OnPhone(key, it) }
+                ?: picture?.let(Subject::InAlbum)
         }.filterNotNull()
     }.collectAsState(null)
     // The one before may still be there for a moment.
@@ -288,6 +296,7 @@ private fun rememberSubject(
             when (it) {
                 is Subject.OnServer -> it.asset.key
                 is Subject.OnPhone -> it.key
+                is Subject.InAlbum -> it.picture.key
             }
     }
 }

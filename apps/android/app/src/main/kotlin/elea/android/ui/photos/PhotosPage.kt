@@ -221,6 +221,9 @@ internal interface PhotoSource {
     /** Whether to mark those in the shared library, which says nothing where all are. */
     val marksShared: Boolean get() = true
 
+    /** Whether they can be taken out of what they are shown in, which is an album somebody fills by hand. */
+    val takesOut: Boolean get() = view is TimelineView.Album
+
     /** What to say when there are none. */
     val absence: Absence get() = view.absence
 
@@ -743,7 +746,14 @@ private fun BoxScope.Selected(
             Column(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                 val unsaved = shown.onlyOnPhone.takeIf { it > 0 }
                 Pill(unsaved?.let { labels.count(R.plurals.unsaved_picked, it) }, isLocal = true)
-                val offers = actionsFor(photos.view, shown, isMember, ofPerson = photos.person != null)
+                val offers =
+                    actionsFor(
+                        photos.view,
+                        shown,
+                        isMember,
+                        ofPerson = photos.person != null,
+                        takenOut = photos.takesOut,
+                    )
                 SelectionBar(shown, offers, labels, onClear = selection::clear, onAction = {
                     if (it == Action.TRASH) trashing = true else act(it)
                 })

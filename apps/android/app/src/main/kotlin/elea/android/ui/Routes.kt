@@ -72,6 +72,12 @@ data class AlbumRoute(
     val id: String,
 ) : Route
 
+/** Whom the album is shared with. */
+@Serializable
+data class AlbumMembersRoute(
+    val album: String,
+) : Route
+
 @Serializable
 data class AlbumLinksRoute(
     val album: String,

@@ -58,6 +58,7 @@ import elea.store.Metadata
 import elea.store.PhoneFile
 import elea.store.Resource
 import elea.store.Role
+import elea.store.SharedPicture
 
 /**
  * What is known of the photo or video shown. With [corrections] the user can change when and where it was taken, and with
@@ -102,6 +103,10 @@ internal fun InfoSheet(
 
                     is Subject.OnPhone -> {
                         FileInfo(subject.file, labels)
+                    }
+
+                    is Subject.InAlbum -> {
+                        SharedInfo(subject.picture, labels)
                     }
                 }
             }
@@ -168,6 +173,23 @@ private fun FileInfo(
         Text(file.name)
         Detail(listOf(file.folder.trimEnd('/'), labels.bytes(file.size)).joinToString(" · "))
     }
+}
+
+/** The little there is to know of a [picture] somebody else shows through an album. */
+@Composable
+private fun SharedInfo(
+    picture: SharedPicture,
+    labels: Labels,
+) {
+    Entry(R.string.info_taken) {
+        Text(picture.takenAt?.let(labels::moment) ?: stringResource(R.string.info_no_capture_time))
+        picture.entry.addedBy?.let { Detail(stringResource(R.string.info_contributor, it)) }
+    }
+    Dimensions(picture.width, picture.height)
+    if (picture.isVideo) {
+        picture.durationMs?.let { Entry(R.string.info_duration) { Text(formatDuration(it)) } }
+    }
+    Detail(stringResource(R.string.info_shared))
 }
 
 private val PhotoDetails.coordinates: Coordinates?

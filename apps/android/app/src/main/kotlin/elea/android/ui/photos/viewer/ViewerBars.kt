@@ -187,6 +187,7 @@ internal fun BoxScope.ViewerBars(
                         ofPerson = photos.person != null,
                         alone = true,
                         isEdited = asset?.edit != null,
+                        takenOut = photos.takesOut,
                     )
                 ActionButtons(offers, MOST_BUTTONS) { action ->
                     if (action == Action.TRASH) trashes = true else onAction(action)
@@ -258,6 +259,7 @@ private fun Title(
                 stringResource(R.string.tile_raw).takeIf { asset?.shown?.isRaw == true },
                 stringResource(R.string.viewer_edited).takeIf { asset?.edit != null },
                 asset?.place?.city,
+                timeline.entry(index)?.addedBy?.let { stringResource(R.string.info_contributor, it) },
             ).joinToString(" · "),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,

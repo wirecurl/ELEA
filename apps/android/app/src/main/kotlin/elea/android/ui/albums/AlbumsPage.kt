@@ -41,7 +41,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
-import elea.android.ui.AlbumLinksRoute
 import elea.android.ui.AlbumRoute
 import elea.android.ui.AlbumsRoute
 import elea.android.ui.Nav
@@ -137,10 +136,12 @@ fun AlbumsPage(
         AlbumDialog(
             question,
             album,
+            library,
             onChange = {
                 asked = null
                 scope.launch { library.change(listOf(it)) }
             },
+            onLeft = { asked = null },
             onDismiss = { asked = null },
         )
     }
@@ -218,15 +219,29 @@ private fun AlbumTile(
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleMedium,
             )
-            Text(
-                labels.count(R.plurals.timeline_count, album.count),
-                Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Column(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp)) {
+                (listOf(labels.count(R.plurals.timeline_count, album.count)) + labels.about(album)).forEach {
+                    Text(
+                        it,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                if (album.lacksCriteria) CriteriaGone()
+            }
         }
-        AlbumMenu(asks, onDismiss = { asks = false }, onShare = { nav.open(AlbumLinksRoute(album.id)) }, onAsk)
+        AlbumMenu(album, asks, onDismiss = { asks = false }, nav, onAsk)
     }
+}
+
+/** Says of a smart album that it may lack photos. */
+@Composable
+internal fun CriteriaGone() {
+    Text(
+        stringResource(R.string.smart_criteria_gone),
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodyMedium,
+    )
 }
 
 /** What stands for an empty album. */

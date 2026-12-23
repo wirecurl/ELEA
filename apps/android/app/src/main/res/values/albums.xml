@@ -12,7 +12,7 @@
     <string name="album_share">Share link</string>
     <string name="album_actions">Album actions</string>
     <string name="album_not_found_title">Album not found</string>
-    <string name="album_not_found_text">It may have been deleted.</string>
+    <string name="album_not_found_text">It may have been deleted, or is no longer shared with you.</string>
     <string name="album_empty_title">This album is empty</string>
     <string name="album_empty_text">Select photos in the library and add them to this album.</string>
     <string name="album_add_title">Add to album</string>

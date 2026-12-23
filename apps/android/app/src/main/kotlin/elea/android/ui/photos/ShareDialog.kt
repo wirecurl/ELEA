@@ -101,17 +101,22 @@ private fun Fetching(
         title = { Text(stringResource(R.string.share_fetching)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                LinearProgressIndicator(
-                    progress = { if (state.total == 0L) 0f else state.bytes.toFloat() / state.total },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                val total = state.total
+                if (total == null) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else {
+                    LinearProgressIndicator(
+                        progress = { if (total == 0L) 0f else state.bytes.toFloat() / total },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Text(
                     stringResource(
-                        R.string.share_fetching_progress,
+                        if (total == null) R.string.share_fetching_unknown else R.string.share_fetching_progress,
                         labels.number(state.item),
                         labels.number(state.items),
                         labels.bytes(state.bytes),
-                        labels.bytes(state.total),
+                        total?.let(labels::bytes).orEmpty(),
                     ),
                 )
             }
@@ -135,8 +140,9 @@ private fun Failed(
             Sharing.Problem.STORAGE -> stringResource(R.string.share_failed_storage)
             Sharing.Problem.GONE -> stringResource(R.string.share_failed_gone)
             Sharing.Problem.NOT_DRAWN -> stringResource(R.string.share_failed_not_drawn)
+            Sharing.Problem.NOT_ALLOWED -> stringResource(R.string.share_failed_downloads)
         }
-    val mayHelp = problem != Sharing.Problem.TOO_MANY && problem != Sharing.Problem.GONE
+    val mayHelp = problem !in setOf(Sharing.Problem.TOO_MANY, Sharing.Problem.GONE, Sharing.Problem.NOT_ALLOWED)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.share_failed)) },

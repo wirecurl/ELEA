@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="album_shared_by">Shared by %1$s</string>
+    <string name="album_smart">Smart album</string>
+    <string name="album_members">Share</string>
+    <string name="album_members_show">Who is in it</string>
+    <string name="album_leave">Leave album</string>
+    <string name="album_leave_title">Leave “%1$s”?</string>
+    <string name="album_leave_text">You no longer see it, and what you added leaves it. Your photos and videos stay in your library.</string>
+    <string name="album_delete_shared">The people it is shared with lose it too.</string>
+    <string name="album_not_loaded_title">Not loaded yet</string>
+    <string name="album_not_loaded_text">What is in this album comes from your server, which can’t be reached right now.</string>
+    <string name="album_loading">Loading the album</string>
+    <string name="album_loading_text">What is in it comes from your server.</string>
+    <string name="album_read_failed">The album may not be up to date.</string>
+    <string name="album_empty_shared">Photos and videos appear here once somebody adds them.</string>
+    <string name="album_remove_forbidden">Only who added them or whose album it is can take these out.</string>
+    <string name="album_downloads_forbidden">This album doesn’t allow downloads of what others added.</string>
+    <string name="smart_criteria_gone">Check the criteria</string>
+    <string name="smart_criteria_gone_text">A person, place or album that it looks for no longer exists or is no longer yours to see, so photos may be missing. You can change the criteria in the browser.</string>
+    <string name="smart_empty_title">Nothing matches yet</string>
+    <string name="smart_empty_text">Photos and videos that meet the criteria appear here by themselves.</string>
+    <string name="smart_empty_shared">Photos and videos appear here by themselves.</string>
+    <string name="smart_share_title">This album fills itself</string>
+    <string name="smart_share_text">Whoever you share it with also sees every photo that matches later, without you looking at it first. That includes what others add to the shared library.</string>
+    <string name="smart_blocked_title">This album can’t be shared</string>
+    <string name="smart_blocked_text">It leaves people or places out. If a face is not recognised or a place is missing, others would see the very photos you want to keep back.</string>
+    <string name="smart_confirm_title">Share photos you haven’t seen yet?</string>
+    <string name="smart_confirm_member">%1$s sees what the album shows now, and every photo that matches later, without anybody asking you. People and places are recognised automatically, and that can go wrong.</string>
+    <string name="smart_downloads_text">Members can download originals of everything the album shows. Downloaded files keep all their metadata, including where they were taken.</string>
+    <string name="sharing_title">Share “%1$s”</string>
+    <string name="sharing_members_title">Who is in “%1$s”</string>
+    <string name="sharing_text">People you add see what is in this album and when it was taken, as the album changes. They don’t see where, who is in the photos, or anything else from your library.</string>
+    <string name="sharing_empty">Nobody else sees this album.</string>
+    <string name="sharing_people">People</string>
+    <string name="sharing_add">Share with somebody</string>
+    <string name="sharing_add_submit">Share</string>
+    <string name="sharing_add_nobody">The album is shared with everybody on this server.</string>
+    <string name="sharing_added">The album is shared with %1$s.</string>
+    <string name="sharing_owner">Owner</string>
+    <string name="sharing_role">What they can do</string>
+    <string name="sharing_role_viewer">Can look</string>
+    <string name="sharing_role_contributor">Can look and add</string>
+    <string name="sharing_change">Save</string>
+    <string name="sharing_remove">Stop sharing</string>
+    <string name="sharing_remove_label">Stop sharing with %1$s</string>
+    <string name="sharing_remove_title">Stop sharing with %1$s?</string>
+    <string name="sharing_remove_text">%1$s no longer sees the album.</string>
+    <string name="sharing_removed">The album is no longer shared with %1$s.</string>
+    <string name="sharing_downloads">Allow downloads</string>
+    <string name="sharing_downloads_text">Members can download originals. Downloaded files keep all their metadata, including where they were taken. This covers what you added and what others add while it is on.</string>
+    <string name="sharing_downloads_on">Members can download originals, with all their metadata such as where they were taken. This covers what the owner added and what others add while it is on.</string>
+    <string name="sharing_downloads_off">Members can’t download originals. If the owner allows it later, that doesn’t cover what others added until then.</string>
+    <string name="sharing_no_such_member">The album is not shared with this person any more.</string>
+    <string name="sharing_smart">Nobody can add to an album that fills itself.</string>
+    <string name="info_shared">You see this through the album alone. Where and with what it was taken stays with whoever added it.</string>
+    <string name="refused_album_forbidden">Not changed: only whose album it is can do that.</string>
+    <string name="refused_album_entry">Not removed: only who added a photo or whose album it is can take it out.</string>
+    <string name="refused_album_smart">Not changed: the album fills itself.</string>
+    <string name="share_failed_downloads">The album doesn’t allow downloads of all of these any more.</string>
+    <string name="share_fetching_unknown">%1$s of %2$s · %3$s</string>
+
+    <plurals name="album_shared_with">
+        <item quantity="one">Shared with %1$s person</item>
+        <item quantity="other">Shared with %1$s people</item>
+    </plurals>
+    <plurals name="sharing_contributed">
+        <item quantity="one">Added %1$s item</item>
+        <item quantity="other">Added %1$s items</item>
+    </plurals>
+    <plurals name="sharing_remove_contributed">
+        <item quantity="one">%1$s item they added leaves it too and stays in their library.</item>
+        <item quantity="other">%1$s items they added leave it too and stay in their library.</item>
+    </plurals>
+</resources>

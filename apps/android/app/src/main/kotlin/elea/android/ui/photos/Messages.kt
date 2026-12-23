@@ -66,6 +66,9 @@ private fun RefusedChange.text(
             "asset_trashed" -> R.string.refused_trashed
             "assets_not_found", "asset_not_found" -> R.string.refused_gone
             "album_not_found" -> R.string.refused_album_gone
+            "album_forbidden" -> R.string.refused_album_forbidden
+            "album_entry_forbidden" -> R.string.refused_album_entry
+            "smart_album" -> R.string.refused_album_smart
             "asset_not_stacked" -> R.string.refused_not_stacked
             "no_raw" -> R.string.refused_no_raw
             "move_forbidden" -> R.string.refused_move

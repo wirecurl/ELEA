@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="album_shared_by">Geteilt von %1$s</string>
+    <string name="album_smart">Intelligentes Album</string>
+    <string name="album_members">Teilen</string>
+    <string name="album_members_show">Wer dabei ist</string>
+    <string name="album_leave">Album verlassen</string>
+    <string name="album_leave_title">„%1$s“ verlassen?</string>
+    <string name="album_leave_text">Du siehst es nicht mehr, und was du hinzugefügt hast, verschwindet daraus. Deine Fotos und Videos bleiben in deiner Mediathek.</string>
+    <string name="album_delete_shared">Auch die Personen, mit denen es geteilt ist, verlieren es.</string>
+    <string name="album_not_loaded_title">Noch nicht geladen</string>
+    <string name="album_not_loaded_text">Was in diesem Album ist, kommt vom Server, und der ist gerade nicht erreichbar.</string>
+    <string name="album_loading">Album wird geladen</string>
+    <string name="album_loading_text">Was darin ist, kommt vom Server.</string>
+    <string name="album_read_failed">Das Album ist vielleicht nicht aktuell.</string>
+    <string name="album_empty_shared">Fotos und Videos erscheinen hier, sobald jemand sie hinzufügt.</string>
+    <string name="album_remove_forbidden">Nur wer sie hinzugefügt hat oder wem das Album gehört, kann diese herausnehmen.</string>
+    <string name="album_downloads_forbidden">Dieses Album erlaubt keine Downloads von dem, was andere hinzugefügt haben.</string>
+    <string name="smart_criteria_gone">Kriterien prüfen</string>
+    <string name="smart_criteria_gone_text">Eine Person, einen Ort oder ein Album, nach dem es sucht, gibt es nicht mehr oder du siehst es nicht mehr. Deshalb können Fotos fehlen. Ändern kannst du die Kriterien im Browser.</string>
+    <string name="smart_empty_title">Noch passt nichts</string>
+    <string name="smart_empty_text">Fotos und Videos, die die Kriterien erfüllen, erscheinen hier von selbst.</string>
+    <string name="smart_empty_shared">Fotos und Videos erscheinen hier von selbst.</string>
+    <string name="smart_share_title">Dieses Album füllt sich selbst</string>
+    <string name="smart_share_text">Alle, mit denen du es teilst, sehen auch jedes Foto, das später passt, ohne dass du es vorher ansiehst. Das gilt auch für das, was andere zur geteilten Mediathek hinzufügen.</string>
+    <string name="smart_blocked_title">Dieses Album lässt sich nicht teilen</string>
+    <string name="smart_blocked_text">Es schließt Personen oder Orte aus. Wird ein Gesicht nicht erkannt oder fehlt ein Ort, sähen andere genau die Fotos, die du zurückhalten willst.</string>
+    <string name="smart_confirm_title">Auch Fotos teilen, die du noch nicht gesehen hast?</string>
+    <string name="smart_confirm_member">%1$s sieht, was das Album jetzt zeigt, und jedes Foto, das später passt, ohne dass dich jemand fragt. Personen und Orte werden automatisch erkannt, und das kann danebengehen.</string>
+    <string name="smart_downloads_text">Mitglieder können die Originale von allem herunterladen, was das Album zeigt. Heruntergeladene Dateien behalten alle Metadaten, auch den Aufnahmeort.</string>
+    <string name="sharing_title">„%1$s“ teilen</string>
+    <string name="sharing_members_title">Wer bei „%1$s“ dabei ist</string>
+    <string name="sharing_text">Wen du hinzufügst, sieht, was in diesem Album ist und wann es aufgenommen wurde, auch wenn sich das Album ändert. Nicht zu sehen ist, wo das war, wer auf den Fotos ist und alles andere aus deiner Mediathek.</string>
+    <string name="sharing_empty">Niemand sonst sieht dieses Album.</string>
+    <string name="sharing_people">Personen</string>
+    <string name="sharing_add">Mit jemandem teilen</string>
+    <string name="sharing_add_submit">Teilen</string>
+    <string name="sharing_add_nobody">Das Album ist mit allen auf diesem Server geteilt.</string>
+    <string name="sharing_added">Das Album ist mit %1$s geteilt.</string>
+    <string name="sharing_owner">Hat das Album angelegt</string>
+    <string name="sharing_role">Was die Person darf</string>
+    <string name="sharing_role_viewer">Darf ansehen</string>
+    <string name="sharing_role_contributor">Darf ansehen und hinzufügen</string>
+    <string name="sharing_change">Speichern</string>
+    <string name="sharing_remove">Nicht mehr teilen</string>
+    <string name="sharing_remove_label">Nicht mehr mit %1$s teilen</string>
+    <string name="sharing_remove_title">Nicht mehr mit %1$s teilen?</string>
+    <string name="sharing_remove_text">%1$s sieht das Album dann nicht mehr.</string>
+    <string name="sharing_removed">Das Album ist nicht mehr mit %1$s geteilt.</string>
+    <string name="sharing_downloads">Downloads erlauben</string>
+    <string name="sharing_downloads_text">Mitglieder können Originale herunterladen. Heruntergeladene Dateien behalten alle Metadaten, auch den Aufnahmeort. Das gilt für alles, was du hinzugefügt hast, und für das, was andere hinzufügen, während es erlaubt ist.</string>
+    <string name="sharing_downloads_on">Mitglieder können Originale herunterladen, mit allen Metadaten wie dem Aufnahmeort. Das gilt für alles, was die Person hinzugefügt hat, der das Album gehört, und für das, was andere hinzufügen, während es erlaubt ist.</string>
+    <string name="sharing_downloads_off">Mitglieder können keine Originale herunterladen. Wird es später erlaubt, gilt das nicht für das, was andere bis dahin hinzugefügt haben.</string>
+    <string name="sharing_no_such_member">Das Album ist mit dieser Person nicht mehr geteilt.</string>
+    <string name="sharing_smart">Zu einem Album, das sich selbst füllt, kann niemand etwas hinzufügen.</string>
+    <string name="info_shared">Du siehst das nur über das Album. Wo und womit es aufgenommen wurde, bleibt bei der Person, die es hinzugefügt hat.</string>
+    <string name="refused_album_forbidden">Nicht geändert: Das kann nur die Person, der das Album gehört.</string>
+    <string name="refused_album_entry">Nicht entfernt: Das kann nur, wer das Foto hinzugefügt hat oder wem das Album gehört.</string>
+    <string name="refused_album_smart">Nicht geändert: Das Album füllt sich selbst.</string>
+    <string name="share_failed_downloads">Das Album erlaubt nicht mehr, all das herunterzuladen.</string>
+    <string name="share_fetching_unknown">%1$s von %2$s · %3$s</string>
+
+    <plurals name="album_shared_with">
+        <item quantity="one">Mit %1$s Person geteilt</item>
+        <item quantity="other">Mit %1$s Personen geteilt</item>
+    </plurals>
+    <plurals name="sharing_contributed">
+        <item quantity="one">%1$s Objekt hinzugefügt</item>
+        <item quantity="other">%1$s Objekte hinzugefügt</item>
+    </plurals>
+    <plurals name="sharing_remove_contributed">
+        <item quantity="one">%1$s hinzugefügtes Objekt verschwindet ebenfalls daraus und bleibt in der Mediathek dieser Person.</item>
+        <item quantity="other">%1$s hinzugefügte Objekte verschwinden ebenfalls daraus und bleiben in der Mediathek dieser Person.</item>
+    </plurals>
+</resources>

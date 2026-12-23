@@ -11,6 +11,7 @@ import elea.store.Asset
 import elea.store.Library
 import elea.store.NoRoom
 import elea.store.PhoneFile
+import elea.store.SavedFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,6 +48,16 @@ internal interface Originals {
         target: File,
         onBytes: (Long) -> Unit,
     ): Boolean
+
+    /** Whether it is seen through an album of others alone. */
+    suspend fun isInAlbum(key: Long): Boolean
+
+    /** Null when the album no longer shows it. */
+    suspend fun saveShared(
+        key: Long,
+        directory: File,
+        onBytes: (Long) -> Unit,
+    ): SavedFile?
 }
 
 internal fun originalsOf(library: Library) =
@@ -60,6 +71,14 @@ internal fun originalsOf(library: Library) =
             target: File,
             onBytes: (Long) -> Unit,
         ) = library.save(asset, target, onBytes)
+
+        override suspend fun isInAlbum(key: Long) = library.sharedPicture(key).first() != null
+
+        override suspend fun saveShared(
+            key: Long,
+            directory: File,
+            onBytes: (Long) -> Unit,
+        ) = library.saveShared(key, directory, onBytes)
     }
 
 /** Gets the files of photos ready for another app: the phone's own at once, the others from the server first. */
@@ -71,14 +90,17 @@ internal class Sharing(
     private val directory: File,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    enum class Problem { TOO_MANY, OFFLINE, SERVER, STORAGE, GONE, NOT_DRAWN }
+    enum class Problem { TOO_MANY, OFFLINE, SERVER, STORAGE, GONE, NOT_DRAWN, NOT_ALLOWED }
 
     sealed interface State {
-        /** The originals come from the server: the one numbered [item] of [items], and how much of all is there. */
+        /**
+         * The originals come from the server: the one numbered [item] of [items], and how much of all is there, of
+         * the [total] if it is known.
+         */
         @Stable
         class Fetching(
             val items: Int,
-            val total: Long,
+            val total: Long?,
         ) : State {
             var item by mutableIntStateOf(1)
                 internal set
@@ -104,6 +126,11 @@ internal class Sharing(
     private var job: Job? = null
     private var keys = emptyList<Long>()
 
+    init {
+        // Not only when something is shared again: the photo may be from an album that is no longer shared.
+        scope.launch { deleteOld() }
+    }
+
     fun start(keys: List<Long>) {
         this.keys = keys
         job?.cancel()
@@ -128,14 +155,15 @@ internal class Sharing(
         val target = directory.resolve(UUID.randomUUID().toString())
         var ready = false
         try {
-            withContext(Dispatchers.IO) { deleteOld() }
+            deleteOld()
             val files = files(keys, target)
             ready = files.isNotEmpty()
             return if (ready) State.Ready(files) else State.Failed(Problem.GONE)
         } catch (_: ApiException.Unreachable) {
             return State.Failed(Problem.OFFLINE)
-        } catch (_: ApiException) {
-            return State.Failed(Problem.SERVER)
+        } catch (e: ApiException) {
+            val isForbidden = e is ApiException.Refused && e.code == "downloads_not_allowed"
+            return State.Failed(if (isForbidden) Problem.NOT_ALLOWED else Problem.SERVER)
         } catch (_: NotDrawn) {
             return State.Failed(Problem.NOT_DRAWN)
         } catch (_: NoRoom) {
@@ -154,35 +182,62 @@ internal class Sharing(
             keys.map { key ->
                 originals.onPhone(key)?.let(Source::Phone)
                     ?: originals.onServer(key)?.let(Source::Server)
+                    ?: Source.Album(key).takeIf { originals.isInAlbum(key) }
                     ?: return emptyList()
             }
         val assets = sources.filterIsInstance<Source.Server>().map { it.asset }
         // The server's file still shows what an edit is to take away.
         if (assets.any { it.isRedrawn }) throw NotDrawn()
-        val fetching = State.Fetching(assets.size, assets.sumOf { it.shown.size })
-        if (assets.isNotEmpty()) state = fetching
+        val fetched = sources.filter { it !is Source.Phone }
+        val total = if (assets.size == fetched.size) assets.sumOf { it.shown.size } else null
+        val fetching = State.Fetching(fetched.size, total)
+        if (fetched.isNotEmpty()) state = fetching
         var before = 0L
-        val saved =
-            assets.mapIndexed { index, asset ->
-                fetching.item = index + 1
-                val file = target.resolve("$index").resolve(fileName(asset))
-                withContext(Dispatchers.IO) { file.parentFile?.mkdirs() }
-                if (!originals.save(asset, file) { fetching.bytes = before + it }) return emptyList()
-                before += asset.shown.size
-                Handed.Saved(file, asset.shown.mimeType ?: if (asset.isVideo) "video/*" else "image/*")
-            }
-        val next = saved.iterator()
-        return sources.map { if (it is Source.Phone) Handed.Own(it.file) else next.next() }
+        var item = 0
+        return sources.map { source ->
+            if (source is Source.Phone) return@map Handed.Own(source.file)
+            val directory = target.resolve("${item++}")
+            fetching.item = item
+            withContext(Dispatchers.IO) { directory.mkdirs() }
+            val saved = save(source, directory) { fetching.bytes = before + it } ?: return emptyList()
+            before = fetching.bytes
+            saved
+        }
     }
 
-    private fun deleteOld() {
-        val old = now() - 1.days.inWholeMilliseconds
-        directory
-            .listFiles()
-            .orEmpty()
-            .filter { it.lastModified() < old }
-            .forEach { it.deleteRecursively() }
-    }
+    private suspend fun save(
+        source: Source,
+        directory: File,
+        onBytes: (Long) -> Unit,
+    ): Handed? =
+        when (source) {
+            is Source.Phone -> {
+                Handed.Own(source.file)
+            }
+
+            is Source.Server -> {
+                val asset = source.asset
+                val file = directory.resolve(fileName(asset))
+                val type = asset.shown.mimeType ?: if (asset.isVideo) "video/*" else "image/*"
+                if (originals.save(asset, file, onBytes)) Handed.Saved(file, type) else null
+            }
+
+            is Source.Album -> {
+                originals.saveShared(source.key, directory, onBytes)?.let {
+                    Handed.Saved(it.file, it.mimeType ?: "*/*")
+                }
+            }
+        }
+
+    private suspend fun deleteOld() =
+        withContext(Dispatchers.IO) {
+            val old = now() - 1.days.inWholeMilliseconds
+            directory
+                .listFiles()
+                .orEmpty()
+                .filter { it.lastModified() < old }
+                .forEach { it.deleteRecursively() }
+        }
 
     private class NotDrawn : Exception()
 
@@ -193,6 +248,10 @@ internal class Sharing(
 
         class Server(
             val asset: Asset,
+        ) : Source
+
+        class Album(
+            val key: Long,
         ) : Source
     }
 

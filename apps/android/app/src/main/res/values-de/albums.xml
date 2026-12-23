@@ -12,7 +12,7 @@
     <string name="album_share">Link teilen</string>
     <string name="album_actions">Albumaktionen</string>
     <string name="album_not_found_title">Album nicht gefunden</string>
-    <string name="album_not_found_text">Es wurde vielleicht gelöscht.</string>
+    <string name="album_not_found_text">Es wurde vielleicht gelöscht oder ist nicht mehr mit dir geteilt.</string>
     <string name="album_empty_title">Dieses Album ist leer</string>
     <string name="album_empty_text">Wähle Fotos in der Mediathek aus und füge sie diesem Album hinzu.</string>
     <string name="album_add_title">Zu Album hinzufügen</string>

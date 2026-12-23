@@ -377,11 +377,11 @@ Clients keep a full local store and read only from it; the server is the source 
   edit: an asset in the trash refuses edits with `409 asset_trashed` until it is restored, while
   taking it out of an album, restoring and deleting it for good still work.
 - **Shared albums** are not mirrored. Sync delivers a user's own albums with the entries whose assets are in their
-  libraries, so an app that does not know shared albums shows its user no album of somebody else and none of the photos
-  others added to theirs. To offer them, an app reads `GET /api/albums` and `GET /api/albums/{id}/assets` online, as the
-  web app does: each album says whose it is and what the user may do, each entry whether its asset is in the user's
-  libraries. Pictures of the others come from below `/api/albums/{id}/assets`. To show them offline, sync needs kinds of
-  rows and tombstones of its own for them.
+  libraries, so an app that does not know shared albums shows its user no album of somebody else and none of the
+  photos others added to theirs. To offer them, an app reads `GET /api/albums` and `GET /api/albums/{id}/assets`
+  online, as the web app and the [Android app](#shared-and-smart-albums-on-android) do: each album says whose it is
+  and what the user may do, each entry whether its asset is in the user's libraries. Pictures of the others come from
+  below `/api/albums/{id}/assets`. To show them offline, sync needs kinds of rows and tombstones of its own for them.
 - **Smart albums** are not mirrored either, so an app that does not know them shows none and breaks nothing. To offer
   them, an app reads them online like shared albums; `smart` marks them and `criteriaGone` says that a criterion no
   longer holds. `GET /api/albums/{id}/criteria` answers the owner with the rule as it stands and what in it is gone,
@@ -952,6 +952,25 @@ and changes that wait for the server are kept.
 - **Pictures of faces** are in the app's cache of images, which the server's cut-outs fill, and in no backup of the
   phone. Until the server has heard of a frame, the app cuts the face out of the photo itself. Each goes with its face, all of them when the server deletes the faces of a library or the user signs out.
   Nothing about people is written to the log or a notification.
+
+### Shared and smart albums on Android
+
+Albums somebody shares with the user and albums that fill themselves stand among the others, and say whose they are,
+with how many people they are shared, and that they are smart. The app reads them from the server, since the sync does
+not bring them, and keeps the list and the albums opened before for offline.
+
+- **What the album alone leads to** shows when it was taken and who added it, never where or with what. It can be saved
+  or shared when the server allows it, and taken out by who added it and by the owner; nothing else is offered. A photo
+  that is in one of the user's libraries as well is an ordinary one.
+- **Up to date:** an open album is read again whenever the server tells of a change. The others follow when they are
+  opened, or at once when they were read before.
+- **Once sharing ends,** the entries, their thumbhashes and all pictures the app fetched for them are deleted as soon as
+  the phone hears of it, also while a picture is still on its way. A phone that is offline hears of it when it reaches
+  the server again. What another app was given before that is that app's; the copy the app made for it goes after
+  a day.
+- **Offline:** adding photos to an album and taking them out wait like other changes; a refusal is taken back and said.
+  Sharing, roles, downloads and leaving need the server, so nobody believes an album is private while that waits.
+- The criteria of a smart album are made and changed in the web app. The app says when one no longer holds.
 
 ### Corrections on Android
 
@@ -1578,6 +1597,11 @@ Choices made when building stage 1, with the reason for each.
   stack gets another key photo; when it goes away, the next one of its stack takes its place.
 - **Android captions, RAW and trash:** a caption, the file a pair shows and a key photo wait in the queue and are laid
   over the assets when they are read. How many days the trash keeps things comes with every page of the sync.
+- **Android albums beyond the sync:** what the server tells of shared and smart albums is in tables of its own, one row
+  per entry, so a sync from the start leaves it alone and a photo of somebody else never is an asset. A row of a photo
+  that is in the user's libraries only refers to it. Others get keys from 2^62 on, which no function for assets
+  finds. Their pictures are in a directory apart from those of the libraries. An album is read in pages; an entry that
+  was not in any of them goes once the last has arrived, so an attempt that breaks off removes nothing.
 - **Android corrections:** a correction waits in the queue with its parameters, and the queue is folded over the values
   of the server in order. The values shown are written into the assets, with those of the server beside them, so
   reading the timeline costs no more than without corrections. The undo of a change the server took keeps the value

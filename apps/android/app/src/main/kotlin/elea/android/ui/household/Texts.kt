@@ -31,6 +31,11 @@ internal fun ApiException.text(resources: Resources): String =
                     "user_not_found" -> R.string.household_no_such_person
                     "library_invitation_not_found" -> R.string.household_no_invitation
                     "notice_not_found" -> R.string.household_no_notice
+                    "album_not_found" -> R.string.links_album_unknown
+                    "album_forbidden" -> R.string.refused_album_forbidden
+                    "album_member_not_found" -> R.string.sharing_no_such_member
+                    "album_not_shareable" -> R.string.smart_blocked_text
+                    "smart_album" -> R.string.sharing_smart
                     else -> R.string.problem_server_failed
                 }
             }

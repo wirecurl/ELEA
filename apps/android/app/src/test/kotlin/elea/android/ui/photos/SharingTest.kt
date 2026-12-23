@@ -7,6 +7,7 @@ import elea.store.Asset
 import elea.store.NoRoom
 import elea.store.PhoneFile
 import elea.store.Resource
+import elea.store.SavedFile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -30,6 +31,9 @@ class SharingTest {
     private val phone = mutableMapOf<Long, PhoneFile>()
     private val server = mutableMapOf<Long, Asset>()
 
+    /** What albums of others show, and what saves it. */
+    private val shared = mutableMapOf<Long, (File) -> SavedFile?>()
+
     private var save: suspend (Asset, File, (Long) -> Unit) -> Boolean = { asset, target, onBytes ->
         target.writeText("original ${asset.key}")
         onBytes(asset.shown.size)
@@ -46,6 +50,14 @@ class SharingTest {
                 target: File,
                 onBytes: (Long) -> Unit,
             ) = this@SharingTest.save(asset, target, onBytes)
+
+            override suspend fun isInAlbum(key: Long) = key in shared
+
+            override suspend fun saveShared(
+                key: Long,
+                directory: File,
+                onBytes: (Long) -> Unit,
+            ) = shared.getValue(key)(directory).also { onBytes(70) }
         }
 
     private fun test(block: suspend (Sharing) -> Unit) =
@@ -139,7 +151,7 @@ class SharingTest {
             val late = CompletableDeferred<(Long) -> Unit>()
             save = { asset, target, onBytes ->
                 target.writeText("part")
-                onBytes(50)
+                onBytes(if (asset.key == 2L) 50 else asset.shown.size)
                 if (asset.key == 2L) {
                     late.complete(onBytes)
                     CompletableDeferred<Unit>().await()
@@ -150,10 +162,8 @@ class SharingTest {
             val tell = late.await()
 
             val state = sharing.reach<Sharing.State.Fetching>()
-            assertEquals(
-                listOf(2L, 2L, 150L, 400L),
-                listOf(state.item, state.items, state.bytes, state.total).map(Number::toLong),
-            )
+            assertEquals(2 to 2, state.item to state.items)
+            assertEquals(150L to 400L, state.bytes to state.total)
             sharing.dismiss()
             tell(200)
             assertNull("the thread that writes may be late", sharing.state)
@@ -237,6 +247,44 @@ class SharingTest {
         }
 
     @Test
+    fun `what an album of others shows comes as the server names it, of a size nobody knows before`() =
+        test { sharing ->
+            server[1] = asset(1, "a.jpg", size = 100)
+            shared[7] = { SavedFile(it.resolve("7.heic").apply { writeText("shared") }, "image/heic") }
+            shared[8] = { SavedFile(it.resolve("8").apply { writeText("shared too") }, null) }
+            val states = mutableListOf<Sharing.State.Fetching>()
+            val saves = save
+            save = { asset, target, onBytes ->
+                states += sharing.state as Sharing.State.Fetching
+                saves(asset, target, onBytes)
+            }
+
+            sharing.start(listOf(7, 1, 8))
+
+            val files = sharing.reach<Sharing.State.Ready>().files.map { it as Handed.Saved }
+            assertEquals(listOf("shared", "original 1", "shared too"), files.map { it.file.readText() })
+            assertEquals(listOf("image/heic", "image/heic", "*/*"), files.map { it.mimeType })
+            val fetching = states.single()
+            assertNull("how much there is in all", fetching.total)
+            assertEquals(
+                listOf(3L, 3L, 240L),
+                listOf(fetching.item, fetching.items, fetching.bytes).map(Number::toLong),
+            )
+        }
+
+    @Test
+    fun `says when an album allows no downloads any more, or shows a photo no longer`() =
+        test { sharing ->
+            shared[7] = { throw ApiException.Refused(403, "downloads_not_allowed", emptyList(), null, "no") }
+            sharing.start(listOf(7))
+            assertEquals(Sharing.Problem.NOT_ALLOWED, sharing.reach<Sharing.State.Failed>().problem)
+
+            shared[7] = { null }
+            sharing.retry()
+            assertEquals(Sharing.Problem.GONE, sharing.reach<Sharing.State.Failed>().problem)
+        }
+
+    @Test
     fun `lets go of files after a day`() =
         test { sharing ->
             val old = folder.newFolder("old").apply { resolve("a.jpg").writeText("a") }
@@ -248,6 +296,14 @@ class SharingTest {
             assertFalse(old.exists())
             assertTrue(recent.exists())
         }
+
+    @Test
+    fun `lets go of old files even if nothing is shared again`() {
+        val old = folder.newFolder("old")
+        old.setLastModified(System.currentTimeMillis() - 2.days.inWholeMilliseconds)
+        test { }
+        assertFalse(old.exists())
+    }
 
     @Test
     fun `no name from the server leads elsewhere`() {

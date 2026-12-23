@@ -36,6 +36,7 @@ import elea.android.EleaApp
 import elea.android.R
 import elea.android.session.rememberLocalNetworkAccess
 import elea.android.ui.albums.AlbumLinksPage
+import elea.android.ui.albums.AlbumMembersPage
 import elea.android.ui.albums.AlbumPage
 import elea.android.ui.albums.AlbumsPage
 import elea.android.ui.albums.NewAlbumLinkPage
@@ -213,6 +214,7 @@ private fun SignedInApp(
                 composable<PhotosRoute> { PhotosTab(photos, nav, onCover = { covered = it }) }
                 composable<AlbumsRoute> { AlbumsPage(albums, nav) }
                 composable<AlbumRoute> { AlbumPage(albums, it.toRoute<AlbumRoute>().id, nav) }
+                composable<AlbumMembersRoute> { AlbumMembersPage(albums, it.toRoute<AlbumMembersRoute>().album, nav) }
                 composable<AlbumLinksRoute> { AlbumLinksPage(albums, it.toRoute<AlbumLinksRoute>().album, nav) }
                 composable<NewAlbumLinkRoute> {
                     NewAlbumLinkPage(library, it.toRoute<NewAlbumLinkRoute>().album, nav)

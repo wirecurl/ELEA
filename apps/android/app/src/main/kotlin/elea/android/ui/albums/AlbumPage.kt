@@ -1,26 +1,56 @@
 package elea.android.ui.albums
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import elea.android.R
-import elea.android.ui.AlbumLinksRoute
 import elea.android.ui.Nav
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.Page
 import elea.android.ui.components.pageScroll
-import elea.android.ui.photos.CollectionPage
+import elea.android.ui.photos.Absence
+import elea.android.ui.photos.Notice
+import elea.android.ui.photos.PhotoSource
+import elea.android.ui.photos.Photos
+import elea.android.ui.photos.PhotosPage
+import elea.android.ui.photos.PhotosState
 import elea.android.ui.photos.Statement
+import elea.android.ui.photos.rememberLabels
+import elea.android.ui.photos.rememberPhotos
+import elea.android.ui.photos.rememberPhotosState
+import elea.core.ApiException
+import elea.store.Album
 import elea.store.AlbumChange
+import elea.store.AlbumRole
+import elea.store.Library
 import elea.store.TimelineView
 import kotlinx.coroutines.launch
 
@@ -33,11 +63,12 @@ fun AlbumPage(
 ) {
     val all by albums.all.collectAsStateWithLifecycle()
     val found = all?.firstOrNull { it.id == id }
-    // An album the user deletes here stays while its page moves out.
+    var asked by rememberSaveable { mutableStateOf<AlbumQuestion?>(null) }
+    // An album the user deletes or leaves here stays while its page moves out.
     var last by remember { mutableStateOf(found) }
-    var deleted by remember { mutableStateOf(false) }
+    var closes by remember { mutableStateOf(false) }
     if (found != null) last = found
-    val album = found ?: last.takeIf { deleted }
+    val album = found ?: last.takeIf { closes || asked == AlbumQuestion.LEAVE }
     if (album == null) {
         if (all != null) MissingAlbum(nav::back)
         return
@@ -45,30 +76,144 @@ fun AlbumPage(
 
     val library = albums.library
     val scope = rememberCoroutineScope()
-    var asked by rememberSaveable { mutableStateOf<AlbumQuestion?>(null) }
-    var asks by remember { mutableStateOf(false) }
-    CollectionPage(library, TimelineView.Album(id), album.name, nav::back) {
-        Box {
-            IconButton({ asks = true }) {
-                EleaIcon(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.album_actions))
-            }
-            AlbumMenu(asks, onDismiss = { asks = false }, onShare = { nav.open(AlbumLinksRoute(id)) }) { asked = it }
+    val close = {
+        if (!closes) {
+            closes = true
+            nav.back()
         }
     }
+    var asks by remember { mutableStateOf(false) }
+    val problem by rememberReading(library, id)
+    val status by library.status.collectAsStateWithLifecycle()
+    val photos = rememberPhotos(library, TimelineView.Album(id))
+    val shown = remember(photos, album.isSmart, album.role) { AlbumPhotos(photos, album.isSmart, album.role) }
+    val state = rememberPhotosState()
+    val refresh: () -> Unit = { scope.launch { library.refresh() } }
+    PhotosPage(
+        shown,
+        album.name,
+        state,
+        nav::back,
+        actions = {
+            Box {
+                IconButton({ asks = true }) {
+                    EleaIcon(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.album_actions))
+                }
+                AlbumMenu(album, asks, onDismiss = { asks = false }, nav) { asked = it }
+            }
+        },
+        header = { AboutAlbum(album) },
+        instead =
+            if (album.isRead || photos.timeline?.size != 0) {
+                null
+            } else {
+                { covered -> Unread(hasFailed = problem != null || status.problem != null, state, covered, refresh) }
+            },
+        // What keeps all of the library from being up to date is told anyway.
+        notice = Notice(R.string.album_read_failed, refresh).takeIf { problem != null && status.problem == null },
+    )
+    LaunchedEffect(found == null) { if (found == null) close() }
     asked?.let { question ->
         AlbumDialog(
             question,
             album,
+            library,
             onChange = {
                 asked = null
                 scope.launch { library.change(listOf(it)) }
-                if (it is AlbumChange.Delete) {
-                    deleted = true
-                    nav.back()
-                }
+                if (it is AlbumChange.Delete) close()
+            },
+            onLeft = {
+                asked = null
+                close()
             },
             onDismiss = { asked = null },
         )
+    }
+}
+
+/** The photos of an album, which can only be taken out of one that somebody fills by hand. */
+private class AlbumPhotos(
+    photos: Photos,
+    isSmart: Boolean,
+    role: AlbumRole,
+) : PhotoSource by photos {
+    override val takesOut = !isSmart
+    override val absence =
+        when {
+            isSmart -> {
+                val text = if (role == AlbumRole.OWNER) R.string.smart_empty_text else R.string.smart_empty_shared
+                Absence(R.drawable.lucide_sparkles, R.string.smart_empty_title, text)
+            }
+
+            role == AlbumRole.VIEWER -> {
+                Absence(R.drawable.lucide_images, R.string.album_empty_title, R.string.album_empty_shared)
+            }
+
+            else -> {
+                photos.absence
+            }
+        }
+}
+
+/** Keeps the album with this [id] up to date while its page is seen, and tells what keeps it from that. */
+@Composable
+private fun rememberReading(
+    library: Library,
+    id: String,
+): State<ApiException?> {
+    val problem = remember(library, id) { mutableStateOf<ApiException?>(null) }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(library, id, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { library.reading(id).collect { problem.value = it } }
+    }
+    return problem
+}
+
+/** Whose the [album] is, who else sees it, and that it fills itself. */
+@Composable
+private fun AboutAlbum(album: Album) {
+    val about = rememberLabels().about(album)
+    if (about.isEmpty() && !album.lacksCriteria) return
+    Column(
+        Modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+        Arrangement.spacedBy(8.dp),
+    ) {
+        if (about.isNotEmpty()) {
+            Text(
+                about.joinToString(" · "),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        if (album.lacksCriteria) {
+            CriteriaGone()
+            Text(stringResource(R.string.smart_criteria_gone_text), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** Stands for the photos of an album that has yet to be read for the first time. */
+@Composable
+private fun Unread(
+    hasFailed: Boolean,
+    state: PhotosState,
+    covered: PaddingValues,
+    onRetry: () -> Unit,
+) {
+    if (!hasFailed) {
+        return Statement(null, R.string.album_loading, R.string.album_loading_text, state.empty, covered)
+    }
+    Statement(
+        R.drawable.lucide_cloud_off,
+        R.string.album_not_loaded_title,
+        R.string.album_not_loaded_text,
+        state.empty,
+        covered,
+    ) {
+        OutlinedButton(onRetry) { Text(stringResource(R.string.try_again)) }
     }
 }
 

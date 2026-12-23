@@ -64,6 +64,10 @@ internal data class Picked(
     val anyForeign: Boolean,
     val onlyOnPhone: Int,
     val videos: Int = 0,
+    /** How many the user sees through an album of others alone, which can do nothing else with them. */
+    val onlyInAlbum: Int = 0,
+    val allRemovable: Boolean = true,
+    val allSavable: Boolean = true,
 )
 
 /** Sums up the photos of [timeline], or of a [range] of it, that [has] tells of; null without any. */
@@ -80,6 +84,9 @@ internal inline fun pickedOf(
     var foreign = false
     var onlyOnPhone = 0
     var videos = 0
+    var onlyInAlbum = 0
+    var allRemovable = true
+    var allSavable = true
     for (index in range) {
         if (!has(index)) continue
         count += 1
@@ -92,6 +99,11 @@ internal inline fun pickedOf(
         }
         if (timeline.isOnlyOnPhone(index)) onlyOnPhone += 1
         if (timeline.isVideo(index)) videos += 1
+        if (timeline.isOnlyInAlbum(index)) onlyInAlbum += 1
+        timeline.entry(index)?.let {
+            allRemovable = allRemovable && it.canRemove
+            allSavable = allSavable && it.canSave
+        }
     }
     if (count == 0) return null
     return Picked(
@@ -104,6 +116,9 @@ internal inline fun pickedOf(
         anyForeign = foreign,
         onlyOnPhone = onlyOnPhone,
         videos = videos,
+        onlyInAlbum = onlyInAlbum,
+        allRemovable = allRemovable,
+        allSavable = allSavable,
     )
 }
 
@@ -162,7 +177,8 @@ internal data class Offer(
  * What can be done with [picked] photos in [view], in the order of the bar; [isMember] of the shared library, and
  * [ofPerson] when all of them are there for showing one. The server does not know what is only on the phone, so with any
  * of that among them there is only what works without it. When the photo is open [alone], its information has what
- * corrects it, and one that [isEdited] can go back to its original.
+ * corrects it, and one that [isEdited] can go back to its original. Of an album photos can be [takenOut] unless it fills
+ * itself.
  */
 internal fun actionsFor(
     view: TimelineView,
@@ -172,8 +188,18 @@ internal fun actionsFor(
     ofPerson: Boolean = false,
     alone: Boolean = false,
     isEdited: Boolean = false,
+    takenOut: Boolean = view is TimelineView.Album,
 ): List<Offer> {
     if (view == TimelineView.TRASH) return listOf(Offer(Action.RESTORE))
+    val removal =
+        Offer(Action.REMOVE_FROM_ALBUM, R.string.album_remove_forbidden.takeUnless { picked.allRemovable })
+            .takeIf { takenOut }
+    if (picked.onlyInAlbum > 0) {
+        return listOfNotNull(
+            Offer(Action.SEND, R.string.album_downloads_forbidden.takeUnless { picked.allSavable }),
+            removal,
+        )
+    }
     // Videos among photos are left as they are.
     val onlyVideos = picked.videos == picked.count
     if (picked.onlyOnPhone > 0) {
@@ -195,7 +221,7 @@ internal fun actionsFor(
         Offer(Action.SEND),
         Offer(Action.EDIT).takeIf { alone && !onlyVideos },
         Offer(Action.ADD_TO_ALBUM),
-        Offer(Action.REMOVE_FROM_ALBUM).takeIf { view is TimelineView.Album },
+        removal,
         Offer(if (picked.allArchived) Action.UNARCHIVE else Action.ARCHIVE),
         Offer(Action.TRASH),
         Offer(Action.SOMEBODY_ELSE).takeIf { ofPerson },

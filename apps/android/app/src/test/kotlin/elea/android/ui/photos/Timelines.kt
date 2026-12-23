@@ -1,5 +1,6 @@
 package elea.android.ui.photos
 
+import elea.store.AlbumEntry
 import elea.store.Month
 import elea.store.Timeline
 import java.time.LocalDate
@@ -16,6 +17,8 @@ internal fun timelineOf(
     oldestFirst: Boolean = false,
     /** The places among the results of a search, which have no months. */
     ranks: IntArray? = null,
+    /** What there is to say of each in an album that others see or that fills itself. */
+    entries: List<AlbumEntry>? = null,
 ): Timeline {
     val months =
         photos.withIndex().groupBy { YearMonth.from(it.value.second) }.map { (month, all) ->
@@ -33,6 +36,7 @@ internal fun timelineOf(
         months = if (ranks == null) months else emptyList(),
         oldestFirst = oldestFirst,
         ranks = ranks,
+        entries = entries,
     )
 }
 

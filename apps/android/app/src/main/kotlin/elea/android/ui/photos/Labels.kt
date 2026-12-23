@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import elea.android.R
 import elea.android.ui.corrections.formatOffset
+import elea.store.Album
 import elea.store.Expiry
 import elea.store.Moment
 import elea.store.Month
@@ -196,6 +197,7 @@ internal class Labels(
             if (timeline.isShared(index)) resources.getString(R.string.tile_shared) else null,
             if (timeline.isOnlyOnPhone(index)) resources.getString(R.string.tile_only_on_phone) else null,
             raw.takeIf { timeline.isRaw(index) },
+            timeline.entry(index)?.addedBy?.let { resources.getString(R.string.info_contributor, it) },
             timeline.photos(index).takeIf { it > 1 }?.let { count(R.plurals.tile_stack, it) },
             *timeline
                 .expiry(index)
@@ -203,6 +205,14 @@ internal class Labels(
                 .orEmpty()
                 .toTypedArray(),
         ).joinToString()
+
+    /** Whose an [album] is, whom it is shared with and that it fills itself, as far as that is so. */
+    fun about(album: Album): List<String> =
+        listOfNotNull(
+            album.owner?.let { resources.getString(R.string.album_shared_by, it) },
+            album.members.takeIf { it > 0 && album.owner == null }?.let { count(R.plurals.album_shared_with, it) },
+            if (album.isSmart) resources.getString(R.string.album_smart) else null,
+        )
 
     /** How long the trash keeps something, and who put it there, such as "12 days left" and "Deleted by Ben". */
     fun expiry(expiry: Expiry): List<String> =

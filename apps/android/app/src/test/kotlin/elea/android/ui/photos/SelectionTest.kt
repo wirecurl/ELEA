@@ -3,6 +3,7 @@ package elea.android.ui.photos
 import androidx.compose.foundation.ScrollState
 import elea.android.R
 import elea.android.ui.photos.viewer.ViewerState
+import elea.store.AlbumEntry
 import elea.store.Change
 import elea.store.Timeline
 import elea.store.TimelineView
@@ -164,6 +165,53 @@ class SelectionTest {
             offered(album, picked(2)),
         )
         assertEquals(Action.UNARCHIVE, offered(album, picked(1, archived = true))[4])
+    }
+
+    @Test
+    fun `what is only seen through an album can at most be saved and taken out of it`() {
+        fun entry(
+            removes: Boolean = true,
+            saves: Boolean = true,
+        ) = AlbumEntry("Kim", canRemove = removes, canSave = saves)
+        val beyond = 1L shl 62
+        val timeline =
+            timelineOf(
+                *daily(listOf(1L, beyond, beyond + 1)),
+                entries = listOf(entry(), entry(removes = false), entry(saves = false)),
+            )
+        val album = TimelineView.Album("a")
+
+        fun offers(
+            vararg indices: Int,
+            takenOut: Boolean = true,
+        ) = pickedOf(timeline) { it in indices }?.let { actionsFor(album, it, isMember = true, takenOut = takenOut) }
+
+        assertEquals(
+            listOf(Offer(Action.SEND), Offer(Action.REMOVE_FROM_ALBUM, R.string.album_remove_forbidden)),
+            offers(1),
+        )
+        assertEquals(
+            "with one of the user's own as well",
+            listOf(Offer(Action.SEND, R.string.album_downloads_forbidden), Offer(Action.REMOVE_FROM_ALBUM)),
+            offers(0, 2),
+        )
+        assertEquals("one that fills itself", listOf(Offer(Action.SEND)), offers(1, takenOut = false))
+        assertTrue("the user's own", offers(0).orEmpty().map { it.action }.contains(Action.FAVOURITE))
+    }
+
+    @Test
+    fun `a photo of the user's own that others put into an album stays there`() {
+        val picked = picked(1).copy(allRemovable = false)
+        val offers = actionsFor(TimelineView.Album("a"), picked, isMember = false)
+        assertEquals(
+            Offer(Action.REMOVE_FROM_ALBUM, R.string.album_remove_forbidden),
+            offers.single { it.action == Action.REMOVE_FROM_ALBUM },
+        )
+        assertFalse(
+            "one that fills itself has none to take out",
+            actionsFor(TimelineView.Album("a"), picked, isMember = false, takenOut = false)
+                .any { it.action == Action.REMOVE_FROM_ALBUM },
+        )
     }
 
     @Test
