@@ -2,9 +2,18 @@
 <!--
     Plain HTTP is allowed only to hosts on the local network, which no pattern here can name. parseServerAddress in core
     decides it for every address before the app connects, and redirects are not followed.
+
+    A server at home may have a certificate of the household's own authority, which its members install on the phone.
 -->
 <network-security-config xmlns:tools="http://schemas.android.com/tools">
     <base-config
         cleartextTrafficPermitted="true"
-        tools:ignore="InsecureBaseConfiguration" />
+        tools:ignore="InsecureBaseConfiguration">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates
+                src="user"
+                tools:ignore="AcceptsUserCertificates" />
+        </trust-anchors>
+    </base-config>
 </network-security-config>

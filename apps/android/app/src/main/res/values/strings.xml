@@ -54,7 +54,7 @@
 
     <string name="problem_unreachable">The server can’t be reached. Check the address and your connection, and that the server is running.</string>
     <string name="problem_local_network">%1$s isn’t allowed to connect to your local network, where this server is. Allow “Nearby devices” for the app in Android’s settings.</string>
-    <string name="problem_certificate">The server’s certificate isn’t trusted: it’s expired, made for another address or from an unknown issuer.</string>
+    <string name="problem_certificate">The server’s certificate isn’t trusted: it’s expired, made for another address or from an unknown issuer. If you run your own certificate authority, install its certificate in the settings of this device.</string>
     <string name="problem_no_https">No secure connection to the server came about. It probably doesn’t use HTTPS at this address. If it’s on your local network, put http:// in front.</string>
     <string name="problem_redirected">This address leads on to another one. Enter the one your browser ends up at.</string>
     <string name="problem_not_elea">There is no %1$s server at this address.</string>

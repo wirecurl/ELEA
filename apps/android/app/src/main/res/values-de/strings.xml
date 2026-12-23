@@ -52,7 +52,7 @@
 
     <string name="problem_unreachable">Der Server ist nicht erreichbar. Prüfe die Adresse, deine Verbindung und ob der Server läuft.</string>
     <string name="problem_local_network">%1$s darf sich nicht mit deinem lokalen Netzwerk verbinden, in dem dieser Server steht. Erlaube der App in den Android-Einstellungen „Geräte in der Nähe“.</string>
-    <string name="problem_certificate">Dem Zertifikat des Servers wird nicht vertraut: Es ist abgelaufen, für eine andere Adresse ausgestellt oder von einem unbekannten Aussteller.</string>
+    <string name="problem_certificate">Dem Zertifikat des Servers wird nicht vertraut: Es ist abgelaufen, für eine andere Adresse ausgestellt oder von einem unbekannten Aussteller. Wenn du eine eigene Zertifizierungsstelle hast, installiere ihr Zertifikat in den Einstellungen dieses Geräts.</string>
     <string name="problem_no_https">Es kam keine sichere Verbindung zum Server zustande. Wahrscheinlich verwendet er unter dieser Adresse kein HTTPS. Steht er in deinem lokalen Netzwerk, setze http:// davor.</string>
     <string name="problem_redirected">Diese Adresse leitet auf eine andere weiter. Gib die ein, bei der dein Browser landet.</string>
     <string name="problem_not_elea">Unter dieser Adresse gibt es keinen %1$s-Server.</string>

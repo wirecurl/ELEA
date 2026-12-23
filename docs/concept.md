@@ -379,8 +379,9 @@ Planned for stage 5: simple, non-destructive editing with looks.
     server, which revokes the token. A device the server signed out keeps its data until the same person signs in
     again, another one does or the account is removed.
   - Plain HTTP is allowed for hosts on the local network only. Android's network configuration cannot say that, so the
-    address is checked in the app, which follows no redirects. From Android 17 on, the app asks for access to the local
-    network when the server is there.
+    address is checked in the app, which follows no redirects. Over HTTPS the app also trusts the certificate
+    authorities the user has installed on the device, since a server at home may have a certificate of its own. From
+    Android 17 on, the app asks for access to the local network when the server is there.
   - Photos, albums, search and library are tabs in a bar that floats over the content; everything else opens as a page
     above them.
 - **Web:** React with shadcn/ui and Base UI, served by the server as static files. Administration is a view of its
