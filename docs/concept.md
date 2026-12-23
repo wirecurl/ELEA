@@ -757,6 +757,8 @@ the personal or the shared library and, if they like, to which albums, also a ne
   in the viewer favourite, edit, album, trash and info.
 - **The same by every way:** a right click, a long press, the menu key or Shift+F10 and "…" open the same entries.
   Nothing is behind a right click or a key alone. In text and in fields the menu of the browser stays.
+- **Emptying the trash** counts first and says how much goes for good. What others added to the shared library stays, and
+  so does what arrives in the trash while the question is open.
 - **The same keys everywhere:** they act on the photo in the viewer, on a selection and, without one, on the focused
   tile. `?` lists those of the place one is in. A key that can turn, copy or paste nothing says why.
 - **Light and colour** are copied with C and pasted with V, or with Ctrl or Cmd as text is, which keeps its keys while

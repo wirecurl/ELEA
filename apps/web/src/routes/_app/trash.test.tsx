@@ -67,6 +67,25 @@ describe('trash', () => {
     ).toBeTruthy()
   })
 
+  it('is emptied after saying how much goes and what stays', async () => {
+    const calls = trashApi([mine, due, bens])
+    const { user } = renderApp('/trash')
+
+    await user.click(await screen.findByRole('button', { name: m.trash_clear() }))
+    const dialog = await screen.findByRole('alertdialog', { name: m.trash_clear_title() })
+    const text = [
+      m.trash_clear_description({ count: 2, shown: '2' }),
+      m.trash_clear_kept({ count: 1, shown: '1' }),
+    ].join(' ')
+    expect(await within(dialog).findByText(text)).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([])
+    await user.click(within(dialog).getByRole('button', { name: m.trash_delete() }))
+
+    expect(await screen.findByText(m.trash_deleted({ count: 2, shown: '2' }))).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([{ type: 'deletePermanently', assetIds: ['mine', 'due'] }])
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  })
+
   it('restores picked assets', async () => {
     const calls = trashApi([mine, due])
     const { user } = renderApp('/trash')

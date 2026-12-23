@@ -9,6 +9,7 @@ import { AssetGrid } from '@/components/grid/asset-grid'
 import { LoadError } from '@/components/load-error'
 import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
 import { PagePlaceholder } from '@/components/page-placeholder'
+import { useEmptyTrash } from '@/components/use-empty-trash'
 import { ActionButton } from '@/components/selection/action-button'
 import { SelectionBar } from '@/components/selection/selection-bar'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
@@ -35,6 +36,7 @@ function Trash() {
   const { notice } = Route.useSearch()
   const trash = useInfiniteQuery(trashQuery(notice))
   const access = useAccess()
+  const emptying = useEmptyTrash()
 
   let content
   if (trash.isError) {
@@ -54,7 +56,15 @@ function Trash() {
   } else {
     content = (
       <>
-        <p className="text-sm text-muted-foreground">{m.trash_note()}</p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p className="min-w-48 flex-1 text-sm text-pretty text-muted-foreground">{m.trash_note()}</p>
+          {!notice && (
+            <Button variant="outline" onClick={emptying.entry.run}>
+              <Trash2Icon data-icon="inline-start" />
+              {emptying.entry.label}
+            </Button>
+          )}
+        </div>
         <TrashGrid
           entries={trash.data.pages.flatMap((page) => page.assets)}
           viewer={access}
@@ -79,6 +89,7 @@ function Trash() {
         </Alert>
       )}
       {content}
+      {emptying.dialog}
     </div>
   )
 }

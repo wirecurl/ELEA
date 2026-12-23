@@ -27,12 +27,15 @@ export function ConfirmDialog({
   onOpenChange,
   confirmation,
   pending,
+  waiting = false,
   onConfirm,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   confirmation: Confirmation | undefined
   pending: boolean
+  /** Whether it is still being found out what is asked about; the question can only be dropped until then. */
+  waiting?: boolean
   onConfirm: () => void
 }) {
   return (
@@ -46,10 +49,10 @@ export function ConfirmDialog({
           <AlertDialogCancel disabled={pending}>{m.ui_cancel()}</AlertDialogCancel>
           <AlertDialogAction
             variant={confirmation?.destructive ? 'destructive' : 'default'}
-            disabled={pending}
+            disabled={pending || waiting}
             onClick={onConfirm}
           >
-            {pending && <Spinner data-icon="inline-start" />}
+            {(pending || waiting) && <Spinner data-icon="inline-start" />}
             {confirmation?.confirm}
           </AlertDialogAction>
         </AlertDialogFooter>

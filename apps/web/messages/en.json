@@ -1339,6 +1339,29 @@
       }
     }
   ],
+  "trash_clear": "Empty trash…",
+  "trash_clear_title": "Empty the trash?",
+  "trash_clear_counting": "Counting what is in the trash…",
+  "trash_clear_description": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item is deleted for good. This can't be undone.",
+        "category=*": "{shown} items are deleted for good. This can't be undone."
+      }
+    }
+  ],
+  "trash_clear_kept": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item somebody else added to the shared library stays.",
+        "category=*": "{shown} items others added to the shared library stay."
+      }
+    }
+  ],
   "trash_delete_forbidden": "Only the person who added a photo to the shared library can delete it permanently.",
   "ui_save": "Save",
   "caption_add": "Add a caption",

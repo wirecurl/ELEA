@@ -1339,6 +1339,29 @@
       }
     }
   ],
+  "trash_clear": "Papierkorb leeren …",
+  "trash_clear_title": "Papierkorb leeren?",
+  "trash_clear_counting": "Der Inhalt des Papierkorbs wird gezählt …",
+  "trash_clear_description": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.",
+        "category=*": "{shown} Objekte werden endgültig gelöscht. Das lässt sich nicht rückgängig machen."
+      }
+    }
+  ],
+  "trash_clear_kept": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt, das jemand anderes zur geteilten Mediathek hinzugefügt hat, bleibt.",
+        "category=*": "{shown} Objekte, die andere zur geteilten Mediathek hinzugefügt haben, bleiben."
+      }
+    }
+  ],
   "trash_delete_forbidden": "Nur wer ein Foto zur geteilten Mediathek hinzugefügt hat, kann es endgültig löschen.",
   "ui_save": "Speichern",
   "caption_add": "Bildunterschrift hinzufügen",
