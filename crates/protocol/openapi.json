@@ -6165,6 +6165,177 @@
         ]
       }
     },
+    "/api/memories": {
+      "get": {
+        "tags": [
+          "memories"
+        ],
+        "operationId": "list_memories",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineScope"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "description": "The day to remember, `YYYY-MM-DD`: today where the client is.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The earlier years with assets taken on the day that the library timeline of the scope shows, the latest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Memory"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/memories/{year}": {
+      "get": {
+        "tags": [
+          "memories"
+        ],
+        "operationId": "memory_assets",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "path",
+            "description": "A year before the day's",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineScope"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "description": "The day to remember, `YYYY-MM-DD`: today where the client is.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many assets to skip; none when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 500; 100 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The assets taken on the day in that year, newest first; none when it has no memory",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryAssets"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/places": {
       "get": {
         "tags": [
@@ -10477,6 +10648,65 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "Memory": {
+        "type": "object",
+        "description": "An earlier year in which assets were taken on a calendar day.",
+        "required": [
+          "year",
+          "count",
+          "firstDay",
+          "lastDay",
+          "cover"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many assets it holds; a stack counts once.",
+            "minimum": 0
+          },
+          "cover": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineAsset"
+            },
+            "description": "Up to three of the assets to show for it: favourites first, then the newest."
+          },
+          "firstDay": {
+            "type": "string",
+            "format": "date",
+            "description": "The local days its earliest and its latest asset were taken on. They are the same day, except that the memories\nof 28 February in a common year hold 29 February too."
+          },
+          "lastDay": {
+            "type": "string",
+            "format": "date"
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "MemoryAssets": {
+        "type": "object",
+        "description": "Assets of a memory, newest first like the timeline.",
+        "required": [
+          "assets",
+          "hasMore"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineAsset"
+            }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "More follow after this page."
           }
         }
       },

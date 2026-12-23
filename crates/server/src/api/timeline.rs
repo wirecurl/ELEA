@@ -227,7 +227,7 @@ pub(super) mod tests {
         ids_of(&get(app, session, uri).await)
     }
 
-    fn ids_of(assets: &Value) -> Vec<Uuid> {
+    pub(crate) fn ids_of(assets: &Value) -> Vec<Uuid> {
         assets
             .as_array()
             .expect("a list")

@@ -49,11 +49,11 @@ impl Libraries {
         self.personal.into_iter().chain(self.shared).collect()
     }
 
-    fn personal(self) -> Option<String> {
+    pub(super) fn personal(self) -> Option<String> {
         self.personal.map(|id| id.to_string())
     }
 
-    fn shared(self) -> Option<String> {
+    pub(super) fn shared(self) -> Option<String> {
         self.shared.map(|id| id.to_string())
     }
 }
@@ -81,7 +81,7 @@ impl Filter {
 
 /// When an asset is placed in the timeline: its local capture time, else when it arrived. The index
 /// `assets_timeline` is on this expression.
-const PLACED: &str = "coalesce(a.captured_local, a.created_at)";
+pub(super) const PLACED: &str = "coalesce(a.captured_local, a.created_at)";
 
 /// Whether `filter` takes asset `x` in, apart from the trash and its library. Takes `:place`.
 fn in_view(x: &str, filter: Filter) -> String {
@@ -114,7 +114,7 @@ fn stack_order(x: &str) -> String {
 }
 
 /// Whether the timeline shows asset `a`: it is eligible, and no other eligible asset of its stack comes first.
-fn shown(filter: Filter) -> String {
+pub(super) fn shown(filter: Filter) -> String {
     format!(
         "{a} AND (a.stack_id IS NULL OR NOT EXISTS (\
            SELECT 1 FROM assets o JOIN stacks k ON k.id = o.stack_id \
@@ -155,7 +155,7 @@ pub fn buckets(conn: &Connection, libraries: Libraries, filter: Filter) -> rusql
 }
 
 /// The order of a month's assets: newest first.
-const MONTH_ORDER: &str =
+pub(super) const MONTH_ORDER: &str =
     "coalesce(a.captured_local, a.created_at) DESC, coalesce(a.captured_nanos, 0) DESC, a.id DESC";
 
 /// A month of [`buckets`] while its assets are read.
@@ -352,7 +352,7 @@ pub fn matching(
 }
 
 /// The columns [`timeline_asset`] reads, for asset `a` with `filter`.
-fn columns(filter: Filter) -> String {
+pub(super) fn columns(filter: Filter) -> String {
     format!(
         "a.id, a.library_id, a.contributor_id, a.kind, a.width, a.height, a.thumbhash, a.captured_local, \
          a.captured_nanos, a.captured_offset, a.capture_source, a.duration_ms, a.favourite, \
@@ -364,7 +364,7 @@ fn columns(filter: Filter) -> String {
     )
 }
 
-fn timeline_asset(row: &Row<'_>) -> rusqlite::Result<TimelineAsset> {
+pub(super) fn timeline_asset(row: &Row<'_>) -> rusqlite::Result<TimelineAsset> {
     let width: Option<u32> = row.get(4)?;
     let height: Option<u32> = row.get(5)?;
     let thumbhash: Option<Vec<u8>> = row.get(6)?;

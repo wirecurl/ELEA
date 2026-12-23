@@ -1124,6 +1124,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/memories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_memories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/memories/{year}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["memory_assets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/places": {
         parameters: {
             query?: never;
@@ -2264,6 +2296,32 @@ export interface components {
             personalLibraryId: string;
             username: string;
         };
+        /** @description An earlier year in which assets were taken on a calendar day. */
+        Memory: {
+            /**
+             * Format: int32
+             * @description How many assets it holds; a stack counts once.
+             */
+            count: number;
+            /** @description Up to three of the assets to show for it: favourites first, then the newest. */
+            cover: components["schemas"]["TimelineAsset"][];
+            /**
+             * Format: date
+             * @description The local days its earliest and its latest asset were taken on. They are the same day, except that the memories
+             *     of 28 February in a common year hold 29 February too.
+             */
+            firstDay: string;
+            /** Format: date */
+            lastDay: string;
+            /** Format: int32 */
+            year: number;
+        };
+        /** @description Assets of a memory, newest first like the timeline. */
+        MemoryAssets: {
+            assets: components["schemas"]["TimelineAsset"][];
+            /** @description More follow after this page. */
+            hasMore: boolean;
+        };
         ModelDownload: {
             /**
              * Format: int64
@@ -3187,6 +3245,8 @@ export type LibraryKind = components['schemas']['LibraryKind'];
 export type LibraryMember = components['schemas']['LibraryMember'];
 export type LinkUnlock = components['schemas']['LinkUnlock'];
 export type Me = components['schemas']['Me'];
+export type Memory = components['schemas']['Memory'];
+export type MemoryAssets = components['schemas']['MemoryAssets'];
 export type ModelDownload = components['schemas']['ModelDownload'];
 export type ModelFailure = components['schemas']['ModelFailure'];
 export type ModelState = components['schemas']['ModelState'];
@@ -8015,6 +8075,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SignInMethods"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_memories: {
+        parameters: {
+            query: {
+                scope: components["schemas"]["TimelineScope"];
+                /** @description The day to remember, `YYYY-MM-DD`: today where the client is. */
+                date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The earlier years with assets taken on the day that the library timeline of the scope shows, the latest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"][];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    memory_assets: {
+        parameters: {
+            query: {
+                scope: components["schemas"]["TimelineScope"];
+                /** @description The day to remember, `YYYY-MM-DD`: today where the client is. */
+                date: string;
+                /** @description How many assets to skip; none when left out. */
+                offset?: number;
+                /** @description 1 to 500; 100 when left out. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description A year before the day's */
+                year: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The assets taken on the day in that year, newest first; none when it has no memory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryAssets"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description `unauthenticated` */

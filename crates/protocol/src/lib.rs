@@ -1287,6 +1287,30 @@ pub struct TimelineAsset {
     pub stack: Option<TimelineStack>,
 }
 
+/// An earlier year in which assets were taken on a calendar day.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Memory {
+    pub year: i32,
+    /// How many assets it holds; a stack counts once.
+    pub count: u32,
+    /// The local days its earliest and its latest asset were taken on. They are the same day, except that the memories
+    /// of 28 February in a common year hold 29 February too.
+    pub first_day: Date,
+    pub last_day: Date,
+    /// Up to three of the assets to show for it: favourites first, then the newest.
+    pub cover: Vec<TimelineAsset>,
+}
+
+/// Assets of a memory, newest first like the timeline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryAssets {
+    pub assets: Vec<TimelineAsset>,
+    /// More follow after this page.
+    pub has_more: bool,
+}
+
 /// A search of the assets a user sees by what they show. The filters narrow it like the timeline's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -35,6 +35,7 @@ mod libraries;
 mod log;
 mod map;
 mod me;
+mod memories;
 mod notices;
 mod oidc;
 mod passkeys;
@@ -172,6 +173,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(timeline::buckets))
         .routes(routes!(timeline::month))
         .routes(routes!(timeline::stack))
+        .routes(routes!(memories::list))
+        .routes(routes!(memories::assets))
         .routes(routes!(places::list))
         .routes(routes!(map::tile))
         .routes(routes!(search::search))

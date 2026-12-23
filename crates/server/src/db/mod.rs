@@ -19,6 +19,7 @@ pub mod invitations;
 pub mod jobs;
 pub mod keys;
 pub mod libraries;
+pub mod memories;
 pub mod nightly;
 pub mod notices;
 pub mod oidc;

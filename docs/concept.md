@@ -609,6 +609,17 @@ Choices made when building stage 1, with the reason for each.
   four at a time at most, and keeps it in the derived directory for a week, the policy's minimum, before asking again
   with `If-Modified-Since`; while OpenStreetMap cannot be reached, a stale copy is served. The cache holds at most 256
   MiB and forgets the least recently shown tiles first. The tile server is one constant, not configuration.
+- **Memories:** the memories of a day are the earlier years in which assets were taken on that day of the same month,
+  one memory per year, the latest first. The day of an asset is the local day of its capture time, as the timeline
+  groups it, not the day in UTC. A memory holds what the library view of the timeline shows for its scope and in the
+  same order: a stack counts once, on the day of the asset it is shown as, and trashed and archived assets are left
+  out. Assets without a capture time are left out too, as the day they arrived says nothing about the day they were
+  taken. In a common year the memories of 28 February also hold what was taken on 29 February, so those photos come up
+  every year; in a leap year each of the two days has its own, and on 29 February only leap years have a memory.
+  The cover is up to three assets, favourites first, then the newest. The client sends the day it is where the user
+  is; the server never takes it from its own clock. `GET /api/memories` answers with year, count and cover,
+  `GET /api/memories/{year}` with the assets in pages. Nothing is stored: each year is one range of the timeline's
+  index, about 10 ms for a day in 25 years of 200,000 assets on a desktop computer.
 - **Smart search model:** SigLIP 2 ViT-B/16 at 224 px (Apache-2.0), whose text tower reads German as well as
   English, so a query needs no translation. `scripts/siglip2-model.py` exports both towers from pinned weights to
   ONNX and quantises them to int8, except the MLP output projections, which int8 breaks (cosine 0.85 against f32);
