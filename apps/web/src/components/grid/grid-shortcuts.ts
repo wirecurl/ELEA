@@ -1,0 +1,29 @@
+import { assetShortcuts } from '@/components/selection/asset-keys'
+import type { ShortcutSection } from '@/hooks/use-shortcuts'
+import { m } from '@/paraglide/messages'
+
+const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']
+
+const tiles = (...more: ShortcutSection['items']): ShortcutSection => ({
+  title: m.shortcuts_grid(),
+  items: [
+    { keys: ARROWS, label: m.shortcuts_move() },
+    { keys: ['Space'], label: m.shortcuts_pick() },
+    { keys: ['Shift+Space', 'Shift+ArrowRight'], label: m.shortcuts_pick_range() },
+    { keys: ['Escape'], label: m.selection_clear() },
+    ...more,
+  ],
+})
+const open = () => ({ keys: ['Enter'], label: m.shortcuts_open() })
+
+/** The shortcuts of a grid whose tiles can only be picked, as in the trash. */
+export const tileShortcuts = () => [tiles()]
+
+/** Those of a grid whose photos and videos open and take actions. */
+export const assetGridShortcuts = () => [tiles(open()), assetShortcuts()]
+
+/** Those of a timeline, whose tiles also grow and shrink. */
+export const timelineShortcuts = () => [
+  tiles(open(), { keys: ['+', '-'], label: m.shortcuts_tile_size() }),
+  assetShortcuts(),
+]

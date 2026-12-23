@@ -3,11 +3,14 @@ import { type ReactNode, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import type { Asset } from '@/lib/api/schema.gen'
+import type { ActionEntry } from '@/lib/entries'
 import { m } from '@/paraglide/messages'
 
 import { AddPerson, MoveFrame } from './face-placing'
 import { FaceHints, FaceTags, type ShownPhoto } from './face-tags'
-import { GLASS, ToolbarButton } from './toolbar-button'
+import { GLASS } from './toolbar-button'
+
+export const FACE_KEYS = { names: 'N', add: 'P' }
 
 /**
  * Who is who on the photo in the viewer: names on it once asked for, until the viewer closes, and frames drawn
@@ -25,7 +28,6 @@ export function useFaceTools(
   const editable = photo && photo.trashedAt == null && !compared ? photo : undefined
   const begin = (moving?: string) => editable && setBegun({ assetId: editable.id, moving })
   const end = () => setBegun(undefined)
-  const toggle = () => setNamed(!named)
 
   const current = begun && editable?.id === begun.assetId ? { asset: editable, moving: begun.moving } : undefined
   const moving = current?.asset.faces.find((face) => face.id === current.moving)
@@ -54,21 +56,34 @@ export function useFaceTools(
     end,
     /** Starts adding somebody, or moving the frame of a face; absent where that cannot be done. */
     begin: editable && begin,
-    button: image && (
-      <ToolbarButton
-        label={m.viewer_names()}
-        shortcut={{ key: 'N', hint: 'N' }}
-        pressed={named}
-        onClick={toggle}
-        className={`${GLASS} aria-pressed:bg-primary aria-pressed:text-primary-foreground`}
-      >
-        <ScanFaceIcon />
-      </ToolbarButton>
-    ),
+    /** Shows and hides the names. */
+    names: (image
+      ? [
+          {
+            key: 'names',
+            label: named ? m.viewer_names_hide() : m.viewer_names_show(),
+            icon: ScanFaceIcon,
+            shortcut: FACE_KEYS.names,
+            run: () => setNamed(!named),
+          },
+        ]
+      : []) satisfies ActionEntry[],
+    /** Adds somebody to the photo. */
+    people: (editable
+      ? [
+          {
+            key: 'add-person',
+            label: m.face_add(),
+            icon: UserPlusIcon,
+            shortcut: FACE_KEYS.add,
+            run: () => begin(),
+          },
+        ]
+      : []) satisfies ActionEntry[],
     add: named && editable && (
       <Button
         variant="ghost"
-        aria-keyshortcuts="P"
+        aria-keyshortcuts={FACE_KEYS.add}
         className={`${GLASS} rounded-full text-foreground`}
         onClick={() => begin()}
       >
@@ -76,12 +91,5 @@ export function useFaceTools(
         {m.face_add()}
       </Button>
     ),
-    /** Says whether it took the key. */
-    onKey: (key: string) => {
-      if (key === 'n' && image) toggle()
-      else if (key === 'p' && editable) begin()
-      else return false
-      return true
-    },
   }
 }

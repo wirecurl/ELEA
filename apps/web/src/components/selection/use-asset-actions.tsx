@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
@@ -9,22 +9,24 @@ import { CaptureTimeDialog } from '@/components/corrections/capture-time-dialog'
 import { LocationDialog } from '@/components/corrections/location-dialog'
 import { PhotoEditor } from '@/components/photo-edit/photo-editor'
 import { StyleDialog } from '@/components/photo-edit/style-dialog'
+import { useCopyColour } from '@/components/photo-edit/use-copy-colour'
 import { usePhotoEdits } from '@/components/photo-edit/use-photo-edits'
 import { useAccess } from '@/hooks/use-access'
-import { isNeutral } from '@/lib/adjustments'
 import { assetQuery, moveAssets } from '@/lib/api/endpoints'
 import type { Album, LibraryKind } from '@/lib/api/schema.gen'
 import type { Dated } from '@/lib/capture-time'
 import { sendInBatches } from '@/lib/commands/batches'
 import { reportPartial, useBatchedCommand } from '@/lib/commands/use-batched-command'
-import { copyColour, useCopiedColour } from '@/lib/copied-colour'
+import { useCopiedColour } from '@/lib/copied-colour'
 import { formatCount } from '@/lib/format'
 import { type MoveBlock, moveBlock } from '@/lib/permissions'
+import { shortcutLabel } from '@/lib/shortcuts'
 import type { TimelineOf } from '@/lib/timeline/views'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
 
-import type { ActionAsset, AssetChange } from './asset-actions'
+import type { ActionAsset, AssetChange } from './action-asset'
+import { ASSET_KEYS } from './asset-keys'
 import { standsForStack, withStacks } from './stacks'
 
 const BLOCKS: Record<MoveBlock, () => string> = {
@@ -47,10 +49,13 @@ const idsOf = (assets: readonly { id: string }[]) => assets.map((asset) => asset
 export function useAssetActions({
   assets,
   stacks,
+  asksEdit = false,
   onDone,
 }: {
   assets: readonly ActionAsset[]
   stacks?: TimelineOf
+  /** Asks the server whether a single photo is edited, where its list does not say. */
+  asksEdit?: boolean
   onDone: (change: AssetChange) => void
 }) {
   const queryClient = useQueryClient()
@@ -73,9 +78,15 @@ export function useAssetActions({
   // The photos a look is chosen for, kept while the dialog is open.
   const [styling, setStyling] = useState<{ open: boolean; ids: readonly string[] }>({ open: false, ids: [] })
   const copied = useCopiedColour()
+  const copyColour = useCopyColour()
   const ids = idsOf(assets)
   const photos = idsOf(assets.filter((asset) => asset.kind === 'image'))
   const count = assets.length
+  const [photo] = count === 1 && photos.length === 1 ? assets : []
+  // The timeline does not say whether a photo is edited.
+  const unknown = photo?.edit === undefined ? photo?.id : undefined
+  const detail = useQuery({ ...assetQuery(unknown ?? ''), enabled: unknown !== undefined && asksEdit })
+  const edited = (photo?.edit ?? detail.data?.edit) != null
   const isStack = (asset: ActionAsset) => stacks !== undefined && standsForStack(asset)
   const expand = async (list: readonly ActionAsset[]): Promise<Dated[]> =>
     stacks ? withStacks(queryClient, stacks, list) : [...list]
@@ -171,10 +182,9 @@ export function useAssetActions({
       if (count > 0) forStacks(assets, (list) => setLocation({ open: true, ids: idsOf(list) }))
     },
     /** Opens the editor, with `history` that of the photo in it, when it is a single photo. */
-    edit:
-      count === 1 && photos.length === 1
-        ? (history = false) => setEditing({ open: true, history, id: photos[0] })
-        : undefined,
+    edit: photo && ((history = false) => setEditing({ open: true, history, id: photo.id })),
+    /** Takes the edit off, when it is a single photo with one. */
+    reset: photo && edited ? () => edits.reset(photo.id) : undefined,
     /** Whether there is a photo to turn. */
     turnable: photos.length > 0,
     /** Turns the photos among the assets, of a stack the one shown. */
@@ -185,26 +195,27 @@ export function useAssetActions({
     askStyle: () => {
       if (photos.length > 0) setStyling({ open: true, ids: photos })
     },
-    /** Copies the light and colour, when it is a single photo. */
-    copyColour:
-      count === 1 && photos.length === 1
-        ? async () => {
-            try {
-              const { edit } = await queryClient.fetchQuery(assetQuery(photos[0]))
-              const adjustments = edit?.settings.adjustments
-              if (isNeutral(adjustments)) {
-                toast.info(m.colour_copy_none())
-              } else {
-                copyColour(adjustments)
-                toast.success(m.colour_copied())
-              }
-            } catch (error) {
-              toastError(error)
-            }
-          }
-        : undefined,
-    /** Gives the photos among the assets the light and colour copied last, if any was. */
-    pasteColour: copied && photos.length > 0 ? () => void edits.paste(photos, copied) : undefined,
+    copyColour: {
+      blocked: photo ? undefined : photos.length === 0 && count > 0 ? m.colour_only_photos() : m.colour_copy_several(),
+      run: () => {
+        if (!photo) return
+        queryClient
+          .fetchQuery(assetQuery(photo.id))
+          .then(({ edit }) => copyColour(photo.id, edit?.settings.adjustments), toastError)
+      },
+    },
+    /** Gives the photos among the assets the light and colour copied last. */
+    pasteColour: {
+      blocked:
+        photos.length === 0
+          ? m.colour_only_photos()
+          : copied
+            ? undefined
+            : m.colour_paste_none({ key: shortcutLabel(ASSET_KEYS.copyColour) }),
+      run: () => {
+        if (copied && photos.length > 0) void edits.paste(photos, copied)
+      },
+    },
     /** Moving between the libraries, when the user has a shared one. */
     move:
       access?.sharedLibraryId === undefined

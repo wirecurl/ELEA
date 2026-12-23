@@ -164,6 +164,12 @@ export function useSwipe(
   }
 
   return {
+    /** Lets go of the photo, as when a held finger opened a menu. */
+    cancel: () => {
+      if (!drag.current) return
+      drag.current = undefined
+      release()
+    },
     onPointerDown: (event: PointerEvent) => {
       if (drag.current) {
         // A second finger is no swipe.

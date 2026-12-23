@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import cases from '../../../../crates/protocol/style-cases.json'
-import { atStrength, isNeutral, sameAdjustments, styled, tidy } from './adjustments'
+import { atStrength, isAdjustments, isNeutral, sameAdjustments, styled, tidy } from './adjustments'
 
 describe('settings', () => {
   it('leave out what is neutral', () => {
@@ -31,6 +31,40 @@ describe('settings', () => {
     expect(sameAdjustments({ tint: 1 }, { tint: 1.5 })).toBe(false)
     expect(sameAdjustments(undefined, {})).toBe(true)
     expect(sameAdjustments({ look: { name: 'deep', strength: 0 } }, {})).toBe(false)
+  })
+
+  it('are told from anything else', () => {
+    const ends = [
+      { x: 0, y: 5 },
+      { x: 255, y: 250 },
+    ]
+    const everything = {
+      exposure: -5,
+      saturation: 100,
+      curves: { master: ends },
+      ranges: { aqua: { hue: -100, luminance: 3 } },
+      grading: { shadows: { hue: 360, saturation: 100 }, blending: 0, balance: -100 },
+      look: { name: 'deep', strength: 0 },
+    }
+    expect(isAdjustments({})).toBe(true)
+    expect(isAdjustments(everything)).toBe(true)
+    for (const wrong of [
+      null,
+      [],
+      'deep',
+      { exposure: 5.1 },
+      { contrast: '20' },
+      { contrast: NaN },
+      { toString: 1 },
+      { ranges: { pink: {} } },
+      { grading: { shadows: { saturation: -1 } } },
+      { curves: { red: ends.slice(1) } },
+      { curves: { red: ends.toReversed() } },
+      { curves: { red: [{ x: 0 }, { x: 255, y: 255 }] } },
+      { look: { name: 'deep' } },
+      { look: null },
+    ])
+      expect(isAdjustments(wrong), JSON.stringify(wrong)).toBe(false)
   })
 
   it('are all there at full strength and gone without', () => {

@@ -4,8 +4,10 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import type { RevealRequest } from '@/components/timeline/reveal'
 import { Tile, type TileOpen } from '@/components/timeline/tile'
 import { useSelection } from '@/hooks/use-selection'
+import { useShortcutsOf } from '@/hooks/use-shortcuts'
 import { flatLayout, type GridAsset, metricsFor } from '@/lib/timeline/layout'
 
+import { assetGridShortcuts, tileShortcuts } from './grid-shortcuts'
 import { type MenuTarget, TileContextMenu } from './tile-context-menu'
 import { useTileDrag } from './use-tile-drag'
 import { useGridKeys } from './use-grid-keys'
@@ -40,6 +42,7 @@ export function AssetGrid<A extends GridAsset>({
   reveal?: RevealRequest
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
+  useShortcutsOf(open ? assetGridShortcuts : tileShortcuts)
   const [geometry, setGeometry] = useState({ width: 0, top: 0 })
   useLayoutEffect(() => {
     const container = containerRef.current

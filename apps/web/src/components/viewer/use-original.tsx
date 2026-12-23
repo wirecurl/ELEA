@@ -56,6 +56,8 @@ export function useOriginal(assetId: string, asset: Asset | undefined) {
     on: on && !noting,
     shown: shown !== undefined,
     peek,
+    /** Switches to it and back, as its entry in the menus does. */
+    toggle: () => setOn(!on),
     /** Says whether it took the key: a video has no other picture. */
     onKey: (event: Parameters<typeof peek.onKey>[0]) => photo !== undefined && peek.onKey(event),
     /** How it lies in the photo beside the edited picture, once it has loaded. */

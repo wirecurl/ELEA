@@ -18,15 +18,16 @@ import { useAlbumActions } from '@/components/albums/use-album-actions'
 import { AssetGrid } from '@/components/grid/asset-grid'
 import { LoadError } from '@/components/load-error'
 import { MediaUrlsContext } from '@/components/media-urls'
+import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
 import { PagePlaceholder } from '@/components/page-placeholder'
-import { ActionButton } from '@/components/selection/action-button'
 import { AssetMenu } from '@/components/selection/asset-menu'
+import { EntryButton } from '@/components/selection/entry-buttons'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
 import { SelectionBar } from '@/components/selection/selection-bar'
 import { RevealContext, type RevealRequest } from '@/components/timeline/reveal'
 import { tileLink } from '@/components/timeline/tile-link'
 import { Button } from '@/components/ui/button'
-import { ContextMenuContent, ContextMenuItem } from '@/components/ui/context-menu'
+import { ContextMenuContent } from '@/components/ui/context-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { FileDropZone } from '@/components/upload/drop-zone'
@@ -37,6 +38,7 @@ import type { Album, AlbumItem, AssetSummary } from '@/lib/api/schema.gen'
 import { itemTileOf } from '@/lib/assets'
 import { useAlbumUndo } from '@/lib/commands/use-album-undo'
 import { useBatchedCommand } from '@/lib/commands/use-batched-command'
+import type { ActionEntry } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
@@ -189,6 +191,12 @@ function AlbumGrid({
     }
     if (failed.length === 0) onRemoved()
   }
+  const removalOf = (ids: readonly string[], onRemoved: () => void): ActionEntry => ({
+    key: 'remove-from-album',
+    label: m.album_remove(),
+    icon: ImageMinusIcon,
+    run: () => void remove(ids, onRemoved),
+  })
   const open = { albumId: album.id }
   const removalBlock = (picked: readonly AlbumItem[]) =>
     picked.every((item) => item.canRemove) ? undefined : m.error_album_entry_forbidden()
@@ -205,23 +213,14 @@ function AlbumGrid({
           ? (ids, clear) => {
               const picked = itemsOf(ids)
               const own = summariesOf(picked)
-              const removal = (
-                <ActionButton
-                  label={m.album_remove()}
-                  icon={ImageMinusIcon}
-                  blocked={removalBlock(picked)}
-                  onClick={() => void remove(ids, clear)}
-                />
-              )
+              const removal = { ...removalOf(ids, clear), blocked: removalBlock(picked) }
               // What is not in the user's library can only be taken out of the album.
               return own.length < picked.length ? (
                 <SelectionBar count={picked.length} onClear={clear}>
-                  {removal}
+                  <EntryButton entry={removal} />
                 </SelectionBar>
               ) : (
-                <GridSelectionBar assets={own} onClear={clear}>
-                  {removal}
-                </GridSelectionBar>
+                <GridSelectionBar assets={own} onClear={clear} here={[removal]} />
               )
             }
           : undefined
@@ -232,38 +231,36 @@ function AlbumGrid({
         const own = summariesOf(picked)
         const [only] = picked
         const onOpen = () => void navigate(tileLink(open, target.id))
-        const removal = removalBlock(picked) === undefined && (
-          <ContextMenuItem
-            onClick={() =>
-              void remove(target.ids, () => {
-                if (target.selection) clear()
-              })
-            }
-          >
-            <ImageMinusIcon />
-            {m.album_remove()}
-          </ContextMenuItem>
-        )
-        if (own.length === picked.length) {
-          return (
-            <AssetMenu target={target} assets={own} onOpen={onOpen} onClear={clear}>
-              {removal}
-            </AssetMenu>
-          )
-        }
+        const removals =
+          removalBlock(picked) === undefined
+            ? [
+                removalOf(target.ids, () => {
+                  if (target.selection) clear()
+                }),
+              ]
+            : []
+        if (own.length === picked.length)
+          return <AssetMenu target={target} assets={own} onOpen={onOpen} onClear={clear} here={removals} />
+        const downloads =
+          picked.length === 1 && only?.asset.source === 'album' && only.asset.canDownload
+            ? [
+                {
+                  key: 'download',
+                  label: m.viewer_download_menu(),
+                  icon: DownloadIcon,
+                  href: albumOriginalUrl(album.id, target.id),
+                },
+              ]
+            : []
         return (
-          <ContextMenuContent className="w-64">
-            <ContextMenuItem onClick={onOpen}>
-              <MaximizeIcon />
-              {m.menu_open()}
-            </ContextMenuItem>
-            {removal}
-            {picked.length === 1 && only?.asset.source === 'album' && only.asset.canDownload && (
-              <ContextMenuItem render={<a href={albumOriginalUrl(album.id, target.id)} download />}>
-                <DownloadIcon />
-                {m.viewer_download_menu()}
-              </ContextMenuItem>
-            )}
+          <ContextMenuContent className={MENU_WIDTH}>
+            <MenuEntries
+              kind="context"
+              groups={[
+                [{ key: 'open', label: m.menu_open(), icon: MaximizeIcon, run: onOpen }],
+                [...removals, ...downloads],
+              ]}
+            />
           </ContextMenuContent>
         )
       }}

@@ -19,19 +19,21 @@ import { toast } from 'sonner'
 import { Media } from '@/components/viewer/media'
 import { Stage } from '@/components/viewer/stage'
 import { ToolbarButton } from '@/components/viewer/toolbar-button'
+import { ShortcutsDialog } from '@/components/shortcuts'
 import { MediaBadge } from '@/components/media-badge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useIsMobile } from '@/hooks/use-media-query'
+import type { ShortcutSection } from '@/hooks/use-shortcuts'
 import { librariesQuery, uneditedThumbnailUrl } from '@/lib/api/endpoints'
 import type { DuplicateAsset, DuplicateGroup } from '@/lib/api/schema.gen'
 import { facts, formatName } from '@/lib/duplicates/facts'
 import { type Action, actionOf, stepCompared } from '@/lib/duplicates/keys'
+import { HELP_KEY } from '@/lib/shortcuts'
 import { FIT, type Frame, STEP, type View, actualScale, zoomBy } from '@/lib/zoom'
 import { formatWallClock } from '@/lib/format'
 import { m } from '@/paraglide/messages'
@@ -175,7 +177,7 @@ export function CompareView({
         if (!decision.pending) decision.dismiss()
         return
       case 'help':
-        setHelp((open) => !open)
+        setHelp(true)
         return
     }
   }
@@ -231,7 +233,7 @@ export function CompareView({
             </div>
             <ToolbarButton
               label={m.duplicates_previous_group()}
-              shortcut={{ key: 'ArrowLeft', hint: '←' }}
+              shortcut="ArrowLeft"
               disabled={!onPrevious}
               onClick={() => onPrevious?.()}
             >
@@ -239,7 +241,7 @@ export function CompareView({
             </ToolbarButton>
             <ToolbarButton
               label={m.duplicates_next_group()}
-              shortcut={{ key: 'ArrowRight', hint: '→' }}
+              shortcut="ArrowRight"
               disabled={!onNext}
               onClick={() => onNext?.()}
             >
@@ -270,7 +272,7 @@ export function CompareView({
               <div className="flex items-center max-sm:hidden" role="group" aria-label={m.duplicates_zoom()}>
                 <ToolbarButton
                   label={m.duplicates_zoom_out()}
-                  shortcut={{ key: '-', hint: '−' }}
+                  shortcut="-"
                   disabled={view.scale <= 1}
                   onClick={() => zoom(1 / STEP)}
                 >
@@ -286,24 +288,25 @@ export function CompareView({
                 >
                   {view.scale <= 1 ? m.duplicates_zoom_fit() : `${Math.round((view.scale / actual) * 100)} %`}
                 </Button>
-                <ToolbarButton
-                  label={m.duplicates_zoom_in()}
-                  shortcut={{ key: '+', hint: '+' }}
-                  onClick={() => zoom(STEP)}
-                >
+                <ToolbarButton label={m.duplicates_zoom_in()} shortcut="+" onClick={() => zoom(STEP)}>
                   <PlusIcon />
                 </ToolbarButton>
               </div>
             )}
-            <ToolbarButton
-              label={m.duplicates_facts_toggle()}
-              shortcut={{ key: 'I', hint: 'I' }}
-              pressed={factsShown}
-              onClick={toggleFacts}
-            >
+            <ToolbarButton label={m.duplicates_facts_toggle()} shortcut="I" pressed={factsShown} onClick={toggleFacts}>
               <PanelBottomIcon />
             </ToolbarButton>
-            <Shortcuts open={help} onOpenChange={setHelp} />
+            <div className="max-sm:hidden">
+              <ToolbarButton label={m.shortcuts_title()} shortcut={HELP_KEY} onClick={() => setHelp(true)}>
+                <KeyboardIcon />
+              </ToolbarButton>
+            </div>
+            <ShortcutsDialog
+              open={help}
+              onOpenChange={setHelp}
+              sections={[shortcuts()]}
+              note={m.duplicates_shortcuts_mouse()}
+            />
           </header>
 
           <ResizablePanelGroup
@@ -560,52 +563,19 @@ function Pick({
   )
 }
 
-const SHORTCUTS: [string, () => string][] = [
-  ['← →', m.duplicates_key_groups],
-  ['↑ ↓', m.duplicates_key_compared],
-  ['1–9', m.duplicates_key_keep],
-  ['Space', m.duplicates_key_flip],
-  ['F', m.duplicates_key_mode],
-  ['+ − 0', m.duplicates_key_zoom],
-  ['I', m.duplicates_key_facts],
-  ['M', m.duplicates_merge],
-  ['D', m.duplicates_dismiss],
-  ['Esc', m.ui_close],
-]
-
-/** The keys of the comparison, behind a button and the `?` key. */
-function Shortcuts({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            aria-label={m.duplicates_shortcuts()}
-            aria-keyshortcuts="?"
-            className="max-sm:hidden"
-          />
-        }
-      >
-        <KeyboardIcon />
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-80">
-        <p className="font-medium">{m.duplicates_shortcuts()}</p>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
-          {SHORTCUTS.map(([keys, text]) => (
-            <div key={keys} className="contents">
-              <dt>
-                <kbd className="rounded-md bg-muted px-1.5 py-0.5 font-sans text-xs whitespace-nowrap">
-                  {keys === 'Space' ? m.duplicates_key_space() : keys}
-                </kbd>
-              </dt>
-              <dd className="text-muted-foreground">{text()}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="text-xs text-muted-foreground">{m.duplicates_shortcuts_mouse()}</p>
-      </PopoverContent>
-    </Popover>
-  )
-}
+/** The shortcuts of the comparison, for their overview. */
+const shortcuts = (): ShortcutSection => ({
+  title: m.duplicates_compare(),
+  items: [
+    { keys: ['ArrowLeft', 'ArrowRight'], label: m.duplicates_key_groups() },
+    { keys: ['ArrowUp', 'ArrowDown'], label: m.duplicates_key_compared() },
+    { keys: ['1–9'], label: m.duplicates_key_keep() },
+    { keys: ['Space'], label: m.duplicates_key_flip() },
+    { keys: ['F'], label: m.duplicates_key_mode() },
+    { keys: ['+', '-', '0'], label: m.duplicates_key_zoom() },
+    { keys: ['I'], label: m.duplicates_key_facts() },
+    { keys: ['M'], label: m.duplicates_merge() },
+    { keys: ['D'], label: m.duplicates_dismiss() },
+    { keys: ['Escape'], label: m.ui_close() },
+  ],
+})

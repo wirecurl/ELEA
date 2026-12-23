@@ -4,7 +4,7 @@ import { timelineStackQuery } from '@/lib/api/endpoints'
 import type { Dated } from '@/lib/capture-time'
 import type { TimelineOf } from '@/lib/timeline/views'
 
-import type { ActionAsset } from './asset-actions'
+import type { ActionAsset } from './action-asset'
 
 /** Whether an asset stands for more than itself in a timeline. */
 export const standsForStack = (asset: ActionAsset): boolean => asset.stack != null && asset.stack.size > 1

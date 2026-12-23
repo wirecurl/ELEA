@@ -120,7 +120,7 @@ describe('an album link', () => {
     const viewer = await screen.findByRole('dialog')
     expect(within(viewer).queryByRole('link', { name: m.viewer_download() })).toBeNull()
     // Who is in a photo is not for visitors.
-    expect(within(viewer).queryByRole('button', { name: m.viewer_names() })).toBeNull()
+    expect(within(viewer).queryByRole('button', { name: m.menu_more() })).toBeNull()
     expect(within(viewer).queryByRole('button', { name: m.face_add() })).toBeNull()
     expect(viewer.querySelector('[data-viewer-stage] > div > div img')?.getAttribute('src')).toBe(
       `${BASE}/assets/b/thumbnail`,

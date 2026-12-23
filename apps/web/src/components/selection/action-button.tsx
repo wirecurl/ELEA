@@ -3,7 +3,7 @@ import type { LucideIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { m } from '@/paraglide/messages'
+import { shortcutLabel } from '@/lib/shortcuts'
 
 /**
  * An icon button of a toolbar with its label as tooltip. While `blocked` says why it cannot be used, it stays
@@ -31,7 +31,7 @@ export function ActionButton({
   className?: string
   onClick: () => void
 }) {
-  const hint = shortcut ? `${label} (${shortcut === 'Delete' ? m.key_delete() : shortcut})` : label
+  const hint = shortcut ? `${label} (${shortcutLabel(shortcut)})` : label
   return (
     <Tooltip>
       <TooltipTrigger

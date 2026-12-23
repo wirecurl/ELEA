@@ -1,9 +1,9 @@
 import { ApertureIcon, ImageIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { ActionButton } from '@/components/selection/action-button'
 import type { Asset, AssetResource } from '@/lib/api/schema.gen'
 import { useCommand } from '@/lib/commands/use-command'
+import type { ActionEntry } from '@/lib/entries'
 import { m } from '@/paraglide/messages'
 
 // The server shows only a RAW it could read, and only read files carry a MIME type.
@@ -22,24 +22,23 @@ function processedFormat(asset: Asset): string | undefined {
 /** Whether the asset is a RAW pair, so it can show either file. */
 const isRawPair = (asset: Asset) => asset.resources.some(isRaw) && asset.resources.some(isProcessed)
 
-/** Switches a RAW pair between showing its RAW and its processed file. */
-export function DisplaySwitch({ asset, className }: { asset: Asset; className?: string }) {
+/** Switches a RAW pair between showing its RAW and its processed file; for other assets there is nothing to switch. */
+export function useDisplaySwitch(asset: Asset | undefined): ActionEntry[] {
   const command = useCommand()
-  if (!isRawPair(asset)) return null
+  if (!asset || !isRawPair(asset)) return []
   const format = processedFormat(asset)
   const processed = format ? m.viewer_show_format({ format }) : m.viewer_show_processed()
   const showsRaw = asset.display === 'raw'
-  return (
-    <ActionButton
-      label={showsRaw ? processed : m.viewer_show_raw()}
-      icon={showsRaw ? ImageIcon : ApertureIcon}
-      className={className}
-      onClick={() =>
+  return [
+    {
+      key: 'display',
+      label: showsRaw ? processed : m.viewer_show_raw(),
+      icon: showsRaw ? ImageIcon : ApertureIcon,
+      run: () =>
         command.mutate(
           { type: 'setDisplay', assetIds: [asset.id], display: showsRaw ? 'processed' : 'raw' },
           { onSuccess: () => toast.success(showsRaw ? m.viewer_showing_processed() : m.viewer_showing_raw()) },
-        )
-      }
-    />
-  )
+        ),
+    },
+  ]
 }

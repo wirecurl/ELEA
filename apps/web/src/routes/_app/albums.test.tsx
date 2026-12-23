@@ -204,7 +204,9 @@ describe('an album', () => {
   })
 
   it('removes the asset of a tile from the album through its context menu', async () => {
-    const calls = albumsApi()
+    const calls = albumsApi(
+      Object.fromEntries(entries.map((asset) => [`GET /api/assets/${asset.id}`, () => json(200, detail(asset))])),
+    )
     const { user } = renderApp(`/albums/${summer.id}`)
     const tile = await waitFor(() => document.querySelector<HTMLElement>('[data-asset-id="c"]') ?? Promise.reject())
 
@@ -262,7 +264,8 @@ describe('an album', () => {
       expect(screen.getByRole('button', { name: m.viewer_previous() }).hasAttribute('disabled')).toBe(false),
     )
 
-    await user.click(await screen.findByRole('button', { name: m.action_archive() }))
+    await user.click(await screen.findByRole('button', { name: m.menu_more() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.action_archive() }))
     await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
     expect(router.state.location.pathname).toBe(`/albums/${summer.id}/c`)
 

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { shortcutLabel } from '@/lib/shortcuts'
 
 /** A surface floating over a photo, legible on any of them. */
 export const GLASS = 'border border-glass-border bg-glass shadow-lg backdrop-blur-xl backdrop-saturate-150'
@@ -18,8 +19,8 @@ export function ToolbarButton({
   ...props
 }: {
   label: string
-  /** The key as `aria-keyshortcuts` names it, and as the tooltip shows it. */
-  shortcut?: { key: string; hint: string }
+  /** The key as `aria-keyshortcuts` names it. */
+  shortcut?: string
   pressed?: boolean
   disabled?: boolean
   onClick: () => void
@@ -34,7 +35,7 @@ export function ToolbarButton({
             variant="ghost"
             size="icon-lg"
             aria-label={label}
-            aria-keyshortcuts={shortcut?.key}
+            aria-keyshortcuts={shortcut}
             aria-pressed={pressed}
             className={cn(TOOLBAR_BUTTON, className)}
             {...props}
@@ -43,7 +44,7 @@ export function ToolbarButton({
       >
         {children}
       </TooltipTrigger>
-      <TooltipContent>{shortcut ? `${label} (${shortcut.hint})` : label}</TooltipContent>
+      <TooltipContent>{shortcut ? `${label} (${shortcutLabel(shortcut)})` : label}</TooltipContent>
     </Tooltip>
   )
 }

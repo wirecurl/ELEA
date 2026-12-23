@@ -1,44 +1,41 @@
 import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
-import { DownloadIcon, InfoIcon } from 'lucide-react'
+import { EyeIcon, ImageIcon, InfoIcon, KeyboardIcon } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 
 import { LoadError } from '@/components/load-error'
 import { useMediaUrls } from '@/components/media-urls'
 import { EditBadge } from '@/components/photo-edit/edit-badge'
-import { type AssetActionsHandle, type AssetChange, AssetActions } from '@/components/selection/asset-actions'
+import { PEEK_KEY } from '@/components/photo-edit/use-peek'
+import type { AssetChange } from '@/components/selection/action-asset'
+import { ActionButton } from '@/components/selection/action-button'
+import { EntryButton, MoreButton } from '@/components/selection/entry-buttons'
+import { useAssetEntries } from '@/components/selection/use-asset-entries'
+import { ShortcutsDialog } from '@/components/shortcuts'
 import { Badge } from '@/components/ui/badge'
-import { Button, buttonVariants } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { isApiError } from '@/lib/api/client'
-import { assetQuery, originalUrl } from '@/lib/api/endpoints'
+import { assetQuery } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { Asset, TimelineAsset } from '@/lib/api/schema.gen'
+import { type EntryGroups, runShortcut } from '@/lib/entries'
 import { formatWallClock } from '@/lib/format'
+import { asksForShortcuts, HELP_KEY, isShortcut } from '@/lib/shortcuts'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import { m } from '@/paraglide/messages'
 
-import { DisplaySwitch } from './display-switch'
 import { InfoPanel } from './info-panel'
 import { LiveBadge, Media } from './media'
-import { resourceName, zoomOriginal } from './resource'
+import { downloadOf, zoomOriginal } from './resource'
 import { Stage } from './stage'
 import { StackStrip } from './stack-strip'
 import { type Neighbour, ViewerSurface } from './surface'
-import { GLASS, ToolbarButton } from './toolbar-button'
+import { GLASS } from './toolbar-button'
+import { useDisplaySwitch } from './use-display-switch'
 import { useFaceTools } from './use-face-tools'
 import { useLivePhoto } from './use-live-photo'
 import { useOriginal } from './use-original'
 import { type StackOf, useStack } from './use-stack'
+import { INFO_KEY, viewerShortcuts } from './viewer-shortcuts'
 
 const actionAsset = (asset: Asset) => ({
   id: asset.id,
@@ -48,7 +45,11 @@ const actionAsset = (asset: Asset) => ({
   favourite: asset.favourite,
   archived: asset.archived,
   capture: asset.capture,
+  edit: asset.edit ?? null,
 })
+
+/** Large enough for a finger on phones, where the bar is at the foot. */
+const BUTTON = 'rounded-full max-sm:size-11'
 
 /** An asset of the user's libraries in the viewer, with what can be done to it and its info. */
 export function ViewerFrame({
@@ -78,6 +79,7 @@ export function ViewerFrame({
   onClose: () => void
 }) {
   const [infoOpen, setInfoOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const asset = useQuery(assetQuery(assetId))
   const urls = useMediaUrls()
   const stacked = useStack(stack, assetId)
@@ -93,6 +95,8 @@ export function ViewerFrame({
     compared: original.shown,
   })
 
+  const display = useDisplaySwitch(asset.data)
+
   // The neighbours while the asset was in the grid: an archived asset leaves it before the change is confirmed.
   const placed = useRef({ previous, next })
   useEffect(() => {
@@ -103,21 +107,56 @@ export function ViewerFrame({
     if (target) onShow(target.id)
     else onClose()
   }
-  const actions = useRef<AssetActionsHandle>(null)
+
+  const showOriginal = () => {
+    original.toggle()
+    live?.stop()
+  }
+  const { actions, entries, groups, keys, dialogs } = useAssetEntries({
+    assets: asset.data ? [actionAsset(asset.data)] : [],
+    onDone: (change) => leaveAfter.includes(change) && leave(),
+    people: faces.people,
+    look: [
+      ...(original.exists
+        ? [
+            {
+              key: 'original',
+              label: original.on ? m.viewer_edited_show() : m.edit_compare(),
+              icon: ImageIcon,
+              shortcut: PEEK_KEY,
+              run: showOriginal,
+            },
+          ]
+        : []),
+      {
+        key: 'view',
+        label: m.menu_view(),
+        icon: EyeIcon,
+        groups: [
+          [...faces.names, ...display],
+          [
+            {
+              key: 'shortcuts',
+              label: m.shortcuts_title(),
+              icon: KeyboardIcon,
+              shortcut: HELP_KEY,
+              run: () => setHelpOpen(true),
+            },
+          ],
+        ],
+      },
+    ],
+    download: asset.data && downloadOf(asset.data),
+  })
+  // While it loads, there is nothing to do with it yet.
+  const menu: EntryGroups = asset.data ? groups : [faces.names]
 
   const onKey = (event: KeyboardEvent) => {
+    // Held, it shows the original only for that long, so it comes before its entry in the menu.
     if (original.onKey(event)) live?.stop()
-    else if (event.key === 'i') setInfoOpen((open) => !open)
-    else if (event.key === 'f') actions.current?.toggleFavourite()
-    else if (event.key === 'e') actions.current?.edit()
-    else if (event.key === 'r') actions.current?.turn(1)
-    else if (event.key === 'R') actions.current?.turn(3)
-    else if (event.key === 'c') actions.current?.copyColour()
-    else if (event.key === 'v') actions.current?.pasteColour()
-    else if (event.key === 't') actions.current?.askCaptureTime()
-    else if (event.key === 'l') actions.current?.askLocation()
-    else if (event.key === 'Delete') actions.current?.askTrash()
-    else return faces.onKey(event.key)
+    else if (isShortcut(event, INFO_KEY)) setInfoOpen((open) => !open)
+    else if (asksForShortcuts(event)) setHelpOpen(true)
+    else return runShortcut(asset.data ? keys : menu, event)
     return true
   }
 
@@ -161,33 +200,28 @@ export function ViewerFrame({
         )
       }
       actions={
-        asset.data && (
-          <div className={`${GLASS} flex items-center gap-0.5 rounded-full p-0.5`}>
-            <AssetActions
-              ref={actions}
-              assets={[actionAsset(asset.data)]}
-              onDone={(change) => leaveAfter.includes(change) && leave()}
-              buttonClassName="rounded-full max-sm:size-9"
-            />
-            <DisplaySwitch asset={asset.data} className="rounded-full max-sm:size-9" />
-            <Download asset={asset.data} />
-          </div>
-        )
-      }
-      info={
-        <div className="flex gap-2">
-          {faces.button}
-          <ToolbarButton
+        <div className={`${GLASS} flex items-center gap-0.5 rounded-full p-0.5`}>
+          {asset.data && (
+            <>
+              {[entries.favourite, entries.editor, entries.album, entries.trash].map(
+                (entry) => entry && <EntryButton key={entry.key} entry={entry} className={BUTTON} />,
+              )}
+              <MoreButton groups={menu} className={BUTTON} />
+            </>
+          )}
+          <ActionButton
             label={m.viewer_info()}
-            shortcut={{ key: 'I', hint: 'I' }}
+            shortcut={INFO_KEY}
+            icon={InfoIcon}
             pressed={infoOpen}
+            className={BUTTON}
             onClick={() => setInfoOpen((open) => !open)}
-            className={GLASS}
-          >
-            <InfoIcon />
-          </ToolbarButton>
+          />
+          {dialogs}
+          <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} sections={viewerShortcuts()} />
         </div>
       }
+      menu={menu}
       footer={
         <div className="flex max-w-full min-w-0 flex-col items-center gap-2">
           {faces.add}
@@ -199,10 +233,10 @@ export function ViewerFrame({
       panel={
         <InfoPanel
           asset={asset.data}
-          onEdit={() => actions.current?.edit()}
-          onHistory={() => actions.current?.edit(true)}
-          onCorrectTime={() => actions.current?.askCaptureTime()}
-          onCorrectLocation={() => actions.current?.askLocation()}
+          onEdit={() => actions.edit?.()}
+          onHistory={() => actions.edit?.(true)}
+          onCorrectTime={actions.askCaptureTime}
+          onCorrectLocation={actions.askLocation}
           onPlaceFace={faces.begin}
           onMarkFace={faces.mark}
           onClose={() => setInfoOpen(false)}
@@ -241,69 +275,5 @@ export function ViewerFrame({
         />
       )}
     </ViewerSurface>
-  )
-}
-
-/**
- * Downloads an original, directly when the asset has one file and no edit. From several, a menu chooses, which says
- * which is the edited picture and which are originals.
- */
-function Download({ asset }: { asset: Asset }) {
-  const [only] = asset.resources
-  const edited = asset.edit?.rendering
-  if (asset.resources.length === 1 && only && !edited) {
-    return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <a
-              href={originalUrl(asset.id, only.id)}
-              download
-              aria-label={m.viewer_download()}
-              className={cn(buttonVariants({ variant: 'ghost', size: 'icon-lg' }), 'rounded-full max-sm:size-9')}
-            />
-          }
-        >
-          <DownloadIcon />
-        </TooltipTrigger>
-        <TooltipContent>{m.viewer_download()}</TooltipContent>
-      </Tooltip>
-    )
-  }
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            aria-label={edited ? m.viewer_download_menu() : m.viewer_download()}
-            className="rounded-full max-sm:size-9"
-          />
-        }
-      >
-        <DownloadIcon />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
-        {edited && (
-          <>
-            <DropdownMenuItem render={<a href={originalUrl(asset.id, edited.id)} download />}>
-              <DownloadIcon />
-              {m.viewer_download_edited()}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-          </>
-        )}
-        <DropdownMenuGroup>
-          {edited && <DropdownMenuLabel>{m.viewer_download_originals()}</DropdownMenuLabel>}
-          {asset.resources.map((resource) => (
-            <DropdownMenuItem key={resource.id} render={<a href={originalUrl(asset.id, resource.id)} download />}>
-              <DownloadIcon />
-              <span className="truncate">{resourceName(resource)}</span>
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
   )
 }

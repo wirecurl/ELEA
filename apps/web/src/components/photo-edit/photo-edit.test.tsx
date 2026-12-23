@@ -398,12 +398,18 @@ describe('the photo editor', () => {
 })
 
 describe('an edited photo in the viewer', () => {
+  /** Opens the files behind the button for more, and gives their menu. */
+  const openDownload = async (user: User, name: string) => {
+    await user.click(await within(await viewer()).findByRole('button', { name: m.menu_more() }))
+    await user.click(await screen.findByRole('menuitem', { name }))
+    await waitFor(() => expect(screen.getAllByRole('menu')).toHaveLength(2))
+    return screen.getAllByRole('menu')[1] ?? document.body
+  }
+
   it('offers the edited picture and the originals to download, each by its name', async () => {
     api(edited())
     const { user } = renderApp('/photos/a')
-    await user.click(within(await viewer()).getByRole('button', { name: m.viewer_download_menu() }))
-
-    const menu = await screen.findByRole('menu')
+    const menu = await openDownload(user, m.viewer_download_menu())
     expect(within(menu).getByText(m.viewer_download_originals())).toBeTruthy()
     const targets = within(menu)
       .getAllByRole('menuitem')
@@ -426,7 +432,8 @@ describe('an edited photo in the viewer', () => {
     await user.keyboard('i')
     expect(await screen.findByText(text)).toBeTruthy()
     // Nothing is drawn yet, so there is only the original to download.
-    expect(within(dialog).getByRole('link', { name: m.viewer_download() }).getAttribute('href')).toBe(
+    await user.click(within(dialog).getByRole('button', { name: m.menu_more() }))
+    expect((await screen.findByRole('menuitem', { name: m.viewer_download() })).getAttribute('href')).toBe(
       '/api/assets/a/resources/a-r/original',
     )
   })
@@ -486,7 +493,10 @@ describe('turning photos of the grid', () => {
     await select(user, 'v')
     const bar = await screen.findByRole('toolbar', { name: m.selection_label() })
 
-    await user.click(within(bar).getByRole('button', { name: m.action_turn_left() }))
+    await user.click(within(bar).getByRole('button', { name: m.menu_more() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.action_edit() }))
+    // The way of the mouse into a submenu needs a layout, which happy-dom has none of.
+    fireEvent.click(await screen.findByRole('menuitem', { name: m.action_turn_left() }))
     await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'turnPhotos', assetIds: ['a'], quarterTurns: 3 }]))
     expect(await screen.findByText(m.edit_turned({ count: 1, shown: '1' }))).toBeTruthy()
 
@@ -498,12 +508,10 @@ describe('turning photos of the grid', () => {
     const calls = api()
     const { user } = await ready()
     await select(user, 'v')
-    const bar = await screen.findByRole('toolbar', { name: m.selection_label() })
-    const turn = within(bar).getByRole('button', { name: m.action_turn_right() })
+    await screen.findByRole('toolbar', { name: m.selection_label() })
 
-    expect(turn.getAttribute('aria-disabled')).toBe('true')
-    expect(turn.getAttribute('aria-description')).toBe(m.turn_only_photos())
     await user.keyboard('r')
+    expect(await screen.findByText(m.turn_only_photos())).toBeTruthy()
     expect(commandsIn(calls)).toEqual([])
   })
 
@@ -511,19 +519,20 @@ describe('turning photos of the grid', () => {
     const calls = api()
     const { user } = await ready()
     await user.pointer({ keys: '[MouseRight]', target: tile('a') })
-    await user.click(await screen.findByRole('menuitem', { name: m.action_turn_right() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.action_edit() }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: m.action_turn_right() }))
     await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'turnPhotos', assetIds: ['a'], quarterTurns: 1 }]))
 
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
     await user.pointer({ keys: '[MouseRight]', target: tile('v') })
     const menu = await screen.findByRole('menu')
     expect(within(menu).queryByRole('menuitem', { name: m.action_edit() })).toBeNull()
-    expect(within(menu).queryByRole('menuitem', { name: m.action_turn_left() })).toBeNull()
     await user.keyboard('{Escape}')
 
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
     await user.pointer({ keys: '[MouseRight]', target: tile('a') })
     await user.click(await screen.findByRole('menuitem', { name: m.action_edit() }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: m.menu_editor() }))
     expect(await findEditor()).toBeTruthy()
   })
 })

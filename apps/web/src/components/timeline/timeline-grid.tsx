@@ -18,16 +18,17 @@ import { createPortal } from 'react-dom'
 
 import { useHeaderSlots } from '@/components/header-slots'
 import { focusTile } from '@/components/grid/focus-tile'
+import { timelineShortcuts } from '@/components/grid/grid-shortcuts'
 import { TileContextMenu } from '@/components/grid/tile-context-menu'
 import { useTileDrag } from '@/components/grid/use-tile-drag'
 import { usePersonPhotos } from '@/components/people/use-person-photos'
-import { ActionButton } from '@/components/selection/action-button'
 import { AssetMenu } from '@/components/selection/asset-menu'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { ContextMenuItem } from '@/components/ui/context-menu'
+
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useShortcutsOf } from '@/hooks/use-shortcuts'
 import { useSelection } from '@/hooks/use-selection'
 import { timelineMonthQuery } from '@/lib/api/endpoints'
 import type { TimelineAsset, TimelineBucket } from '@/lib/api/schema.gen'
@@ -380,6 +381,7 @@ export function TimelineGrid({
   }, [router, view, scope, place, person])
   const open = (id: string) => void navigate(tileLink({ timeline: of }, id))
   const corrections = usePersonPhotos(of)
+  useShortcutsOf(timelineShortcuts)
 
   // The keyboard: one tile is reached with Tab, the arrow keys move between tiles and scroll them into view.
   const [focusIndex, setFocusIndex] = useState<number>()
@@ -661,21 +663,10 @@ export function TimelineGrid({
           stacks={of}
           onOpen={() => open(target.id)}
           onClear={clearSelection}
-        >
-          {corrections.actions.map(({ key, label, icon: Icon, run }) => (
-            <ContextMenuItem
-              key={key}
-              onClick={() =>
-                run(actionAssets(target.ids), () => {
-                  if (target.selection) clearSelection()
-                })
-              }
-            >
-              <Icon />
-              {label}
-            </ContextMenuItem>
-          ))}
-        </AssetMenu>
+          here={corrections.entries(actionAssets(target.ids), () => {
+            if (target.selection) clearSelection()
+          })}
+        />
       )}
     >
       <div
@@ -709,11 +700,12 @@ export function TimelineGrid({
           </div>
         )}
         {selected.length > 0 && (
-          <GridSelectionBar assets={selected} stacks={of} onClear={clearSelection}>
-            {corrections.actions.map(({ key, label, icon, run }) => (
-              <ActionButton key={key} label={label} icon={icon} onClick={() => run(selected, clearSelection)} />
-            ))}
-          </GridSelectionBar>
+          <GridSelectionBar
+            assets={selected}
+            stacks={of}
+            onClear={clearSelection}
+            here={corrections.entries(selected, clearSelection)}
+          />
         )}
         {width > 0 && (
           <div className="absolute inset-0 [contain:layout_style]">

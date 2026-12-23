@@ -170,7 +170,7 @@ describe('viewer', () => {
     viewerApi()
     const { user } = renderApp('/photos/c')
     await dialog()
-    await waitFor(() => expect(screen.getByRole('button', { name: m.viewer_download() })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: m.menu_more() })).toBeTruthy())
 
     await user.keyboard('i')
     const info = await screen.findByRole('complementary', { name: m.viewer_info() })
@@ -577,9 +577,9 @@ describe('the controls over the photo', () => {
     viewerApi()
     const { user } = renderApp('/photos/b')
     const viewer = await dialog()
-    const move = await screen.findByRole('button', { name: m.action_move() })
-    await user.click(move)
-    await waitFor(() => expect(move.getAttribute('aria-expanded')).toBe('true'))
+    const more = await screen.findByRole('button', { name: m.menu_more() })
+    await user.click(more)
+    await waitFor(() => expect(more.getAttribute('aria-expanded')).toBe('true'))
     vi.useFakeTimers()
     try {
       fireEvent.pointerMove(viewer, { pointerType: 'mouse' })
@@ -847,7 +847,7 @@ describe('zooming', () => {
     viewer.querySelector<HTMLElement>('[data-viewer-stage] [style*="scale("]')?.style.transform
   const original = (viewer: HTMLElement) => viewer.querySelector('img[src$="/original"]')?.getAttribute('src')
   const ready = async (viewer: HTMLElement) => {
-    await waitFor(() => expect(within(viewer).getByRole('link', { name: m.viewer_download() })).toBeTruthy())
+    await waitFor(() => expect(within(viewer).getByRole('button', { name: m.menu_more() })).toBeTruthy())
   }
 
   it('zooms in and out at the centre with the keys and back to fitting with 0', async () => {
@@ -1128,6 +1128,12 @@ describe('a stack in the viewer', () => {
 
 describe('viewer actions', () => {
   const button = (name: string) => screen.findByRole('button', { name })
+  const item = (name: string) => screen.findByRole('menuitem', { name })
+  const openView = async (user: ReturnType<typeof renderApp>['user']) => {
+    await user.click(await button(m.menu_more()))
+    await user.click(await item(m.menu_view()))
+    await item(m.shortcuts_title())
+  }
 
   it('favourites the shown asset with f', async () => {
     const calls = viewerApi({ 'POST /api/commands': applied })
@@ -1184,7 +1190,8 @@ describe('viewer actions', () => {
       expect(screen.getByRole('button', { name: m.viewer_previous() }).hasAttribute('disabled')).toBe(false),
     )
 
-    await user.click(await button(m.action_archive()))
+    await user.click(await button(m.menu_more()))
+    await user.click(await item(m.action_archive()))
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/photos/b'))
     expect(commandsIn(calls)).toEqual([{ type: 'setArchived', assetIds: ['c'], archived: true }])
@@ -1296,23 +1303,36 @@ describe('viewer actions', () => {
     })
     const { user } = renderApp('/photos/c')
 
-    await user.click(await button(m.viewer_show_raw()))
+    await openView(user)
+    // The way of the mouse into a submenu needs a layout, which happy-dom has none of.
+    fireEvent.click(await item(m.viewer_show_raw()))
 
-    expect(await button(m.viewer_show_format({ format: 'JPEG' }))).toBeTruthy()
     expect(await screen.findByText(m.viewer_showing_raw())).toBeTruthy()
     expect(commandsIn(calls)).toEqual([{ type: 'setDisplay', assetIds: ['c'], display: 'raw' }])
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await openView(user)
+    expect(await item(m.viewer_show_format({ format: 'JPEG' }))).toBeTruthy()
   })
 
   it('offers no RAW for a photo without one, and says so when the server has none', async () => {
     viewerApi({ 'POST /api/commands': () => apiError(409, 'no_raw') })
     const { router, user } = renderApp('/photos/b')
-    await button(m.action_favourite())
-    expect(screen.queryByRole('button', { name: m.viewer_show_raw() })).toBeNull()
+    await openView(user)
+    expect(screen.queryByRole('menuitem', { name: m.viewer_show_raw() })).toBeNull()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.getAllByRole('menu')).toHaveLength(1))
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(router.state.location.pathname).toBe('/photos/b')
 
     await router.navigate({ to: '/photos/$assetId', params: { assetId: 'c' } })
-    await user.click(await button(m.viewer_show_raw()))
+    await waitFor(() => expect(document.querySelector('[data-viewer-stage] img[src*="/assets/c/"]')).not.toBeNull())
+    await openView(user)
+    fireEvent.click(await item(m.viewer_show_raw()))
 
     expect(await screen.findByText(m.error_no_raw())).toBeTruthy()
-    expect(screen.getByRole('button', { name: m.viewer_show_raw() })).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await openView(user)
+    expect(await item(m.viewer_show_raw())).toBeTruthy()
   })
 })

@@ -1,76 +1,51 @@
-import { CalendarClockIcon, MapPinIcon, RotateCcwSquareIcon, RotateCwSquareIcon } from 'lucide-react'
-import { type ReactNode, useCallback, useRef } from 'react'
+import { useState } from 'react'
 
+import { type ActionEntry, runShortcut } from '@/lib/entries'
 import type { TimelineOf } from '@/lib/timeline/views'
-import { m } from '@/paraglide/messages'
 
-import { ActionButton } from './action-button'
-import { type ActionAsset, AssetActions, type AssetActionsHandle } from './asset-actions'
-import { DownloadAction } from './download-action'
+import type { ActionAsset } from './action-asset'
+import { EntryButton, MoreButton } from './entry-buttons'
 import { SelectionBar } from './selection-bar'
+import { useAssetEntries } from './use-asset-entries'
 
 /**
- * The selection bar of a grid, with the shortcuts F to favourite, E to edit one photo, R and Shift+R to turn, C and V to
- * copy and paste light and colour, T for the capture time, L for the location and Delete to trash, and a download of all.
+ * The selection bar of a grid: what is done often with many photos as buttons, everything behind the last one, and
+ * the keys of all of it.
  */
 export function GridSelectionBar({
   assets,
   stacks,
   onClear,
-  children,
+  here = [],
 }: {
   assets: readonly ActionAsset[]
   /** The timeline whose stacks the assets stand for. */
   stacks?: TimelineOf
   onClear: () => void
-  children?: ReactNode
+  /** What only this grid offers, such as removing from an album. */
+  here?: readonly ActionEntry[]
 }) {
-  const actions = useRef<AssetActionsHandle>(null)
-  const onKey = useCallback((event: KeyboardEvent) => {
-    if (event.key === 'f') actions.current?.toggleFavourite()
-    else if (event.key === 't') actions.current?.askCaptureTime()
-    else if (event.key === 'e') actions.current?.edit()
-    else if (event.key === 'r') actions.current?.turn(1)
-    else if (event.key === 'R') actions.current?.turn(3)
-    else if (event.key === 'c') actions.current?.copyColour()
-    else if (event.key === 'v') actions.current?.pasteColour()
-    else if (event.key === 'l') actions.current?.askLocation()
-    else if (event.key === 'Delete') actions.current?.askTrash()
-    else return
-    event.preventDefault()
-  }, [])
-  const turnBlocked = assets.some(({ kind }) => kind === 'image') ? undefined : m.turn_only_photos()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const { entries, groups, keys, dialogs } = useAssetEntries({
+    assets,
+    stacks,
+    asksEdit: menuOpen,
+    onDone: onClear,
+    here,
+  })
   return (
-    <SelectionBar count={assets.length} onClear={onClear} onKey={onKey}>
-      {children}
-      <DownloadAction assetIds={assets.map((asset) => asset.id)} />
-      <ActionButton
-        label={m.action_turn_left()}
-        shortcut="Shift+R"
-        icon={RotateCcwSquareIcon}
-        blocked={turnBlocked}
-        onClick={() => actions.current?.turn(3)}
-      />
-      <ActionButton
-        label={m.action_turn_right()}
-        shortcut="R"
-        icon={RotateCwSquareIcon}
-        blocked={turnBlocked}
-        onClick={() => actions.current?.turn(1)}
-      />
-      <ActionButton
-        label={m.action_correct_time()}
-        shortcut="T"
-        icon={CalendarClockIcon}
-        onClick={() => actions.current?.askCaptureTime()}
-      />
-      <ActionButton
-        label={m.action_correct_location()}
-        shortcut="L"
-        icon={MapPinIcon}
-        onClick={() => actions.current?.askLocation()}
-      />
-      <AssetActions ref={actions} assets={assets} stacks={stacks} onDone={onClear} />
+    <SelectionBar
+      count={assets.length}
+      onClear={onClear}
+      onKey={(event) => {
+        if (runShortcut(keys, event)) event.preventDefault()
+      }}
+    >
+      {[entries.favourite, entries.album, ...here, entries.archived, entries.zip, entries.trash].map((entry) => (
+        <EntryButton key={entry.key} entry={entry} />
+      ))}
+      <MoreButton groups={groups} onOpenChange={setMenuOpen} />
+      {dialogs}
     </SelectionBar>
   )
 }

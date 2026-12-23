@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PRODUCT_NAME } from '@/lib/product'
 import { THEME_STORAGE_KEY } from '@/lib/theme'
+import { COPIED_COLOUR_KEY, copyColour } from '@/lib/copied-colour'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
@@ -296,6 +297,7 @@ describe('user menu', () => {
         return empty()
       },
     })
+    copyColour({ exposure: 1 })
     const { router, user } = renderApp('/albums')
 
     const menu = await openMenu(user)
@@ -304,6 +306,7 @@ describe('user menu', () => {
     expect(await screen.findByRole('heading', { name: m.sign_in_title() })).toBeTruthy()
     expect(router.state.location.pathname).toBe('/sign-in')
     expect(router.options.context.queryClient.getQueryData(['me'])).toBeUndefined()
+    expect(localStorage.getItem(COPIED_COLOUR_KEY)).toBeNull()
     expect(calls.some((call) => call.method === 'DELETE')).toBe(true)
   })
 

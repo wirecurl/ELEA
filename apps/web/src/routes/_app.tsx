@@ -9,6 +9,7 @@ import { HeaderSlotsContext } from '@/components/header-slots'
 import { NoticesMenu } from '@/components/notices/notices-menu'
 import { SearchField } from '@/components/search/search-field'
 import { InvitationNotice } from '@/components/shared-library/invitation-notice'
+import { ShortcutsProvider } from '@/components/shortcuts'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { AlbumUploads } from '@/components/upload/album-uploads'
 import { UploadButton } from '@/components/upload/upload-button'
@@ -56,47 +57,49 @@ function AppShell() {
   const slots = useMemo(() => ({ header, title: titleSlot, actions: actionsSlot }), [header, titleSlot, actionsSlot])
 
   return (
-    <SidebarProvider defaultOpen={sidebarWasOpen()}>
-      <a
-        href="#main"
-        className="sr-only rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50"
-      >
-        {m.skip_to_content()}
-      </a>
-      <UploadSync user={me.id} />
-      <AlbumUploads />
-      <AppSidebar isAdmin={me.isAdmin} />
-      <SidebarInset id="main" tabIndex={-1} className="outline-none">
-        <header
-          ref={setHeader}
-          className="group/header sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 bg-frosted px-3 backdrop-blur-xl backdrop-saturate-150 md:px-6"
+    <ShortcutsProvider>
+      <SidebarProvider defaultOpen={sidebarWasOpen()}>
+        <a
+          href="#main"
+          className="sr-only rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50"
         >
-          <SidebarTrigger className="md:hidden" />
-          <div className="relative flex min-w-0 flex-1 items-center self-stretch">
-            <h1
-              className={cn(
-                'truncate text-headline transition-opacity group-has-[[data-header-title]]/header:opacity-0',
-                titleHidden && 'sr-only',
-              )}
-            >
-              {title}
-            </h1>
-            <div ref={setTitleSlot} className="absolute inset-0 flex items-center" />
+          {m.skip_to_content()}
+        </a>
+        <UploadSync user={me.id} />
+        <AlbumUploads />
+        <AppSidebar isAdmin={me.isAdmin} />
+        <SidebarInset id="main" tabIndex={-1} className="outline-none">
+          <header
+            ref={setHeader}
+            className="group/header sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 bg-frosted px-3 backdrop-blur-xl backdrop-saturate-150 md:px-6"
+          >
+            <SidebarTrigger className="md:hidden" />
+            <div className="relative flex min-w-0 flex-1 items-center self-stretch">
+              <h1
+                className={cn(
+                  'truncate text-headline transition-opacity group-has-[[data-header-title]]/header:opacity-0',
+                  titleHidden && 'sr-only',
+                )}
+              >
+                {title}
+              </h1>
+              <div ref={setTitleSlot} className="absolute inset-0 flex items-center" />
+            </div>
+            <div ref={setActionsSlot} className="contents" />
+            <SearchField />
+            {takesUploads && <UploadButton />}
+            <UploadPanel />
+            <NoticesMenu />
+            <UserMenu me={me} />
+          </header>
+          <div className="flex flex-1 flex-col px-4 pb-12 md:px-6">
+            <InvitationNotice />
+            <HeaderSlotsContext value={slots}>
+              <Outlet />
+            </HeaderSlotsContext>
           </div>
-          <div ref={setActionsSlot} className="contents" />
-          <SearchField />
-          {takesUploads && <UploadButton />}
-          <UploadPanel />
-          <NoticesMenu />
-          <UserMenu me={me} />
-        </header>
-        <div className="flex flex-1 flex-col px-4 pb-12 md:px-6">
-          <InvitationNotice />
-          <HeaderSlotsContext value={slots}>
-            <Outlet />
-          </HeaderSlotsContext>
-        </div>
-      </SidebarInset>
-    </SidebarProvider>
+        </SidebarInset>
+      </SidebarProvider>
+    </ShortcutsProvider>
   )
 }

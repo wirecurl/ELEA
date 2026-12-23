@@ -35,7 +35,7 @@ function gridApi(overrides: Parameters<typeof mockApi>[0] = {}) {
     'GET /api/albums': () => json(200, [lake]),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 3)]),
     'GET /api/timeline?scope=all&month=2024-06': () => json(200, june),
-    'GET /api/assets/b': () => json(200, detail(june[1] ?? entry('b', '2024-06'))),
+    ...Object.fromEntries(june.map((asset) => [`GET /api/assets/${asset.id}`, () => json(200, detail(asset))])),
     'POST /api/commands': applied,
     ...overrides,
   })
@@ -158,6 +158,25 @@ describe('the context menu of a tile', () => {
     tile('b').focus()
     await user.keyboard('{Shift>}{F10}{/Shift}')
     expect(await item(m.menu_open())).toBeTruthy()
+  })
+
+  it('has its keys on the focused tile, until something is picked', async () => {
+    const calls = gridApi()
+    const { user } = await ready()
+
+    tile('b').focus()
+    await user.keyboard('f')
+    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'setFavourite', assetIds: ['b'], favourite: true }]))
+    expect(screen.queryByRole('menu')).toBeNull()
+    await user.keyboard('{Delete}')
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.ui_cancel() }))
+    await waitFor(() => expect(document.activeElement).toBe(tile('b')))
+
+    await user.click(circle('a'))
+    tile('b').focus()
+    await user.keyboard('f')
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(2))
+    expect(commandsIn(calls)[1]).toEqual({ type: 'setFavourite', assetIds: ['a'], favourite: true })
   })
 
   it('opens one menu on a long press, also where the browser sends its own context menu, and keeps the lift from opening the asset', async () => {

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AlbumSharing } from '@/lib/api/schema.gen'
@@ -153,6 +153,36 @@ describe('shared albums', () => {
     await user.pointer({ keys: '[MouseRight]', target: await tile('x') })
     const download = await screen.findByRole('menuitem', { name: m.viewer_download_menu() })
     expect(download.getAttribute('href')).toBe(`/api/albums/${bens.id}/assets/x/original`)
+  })
+
+  it('offers no key for what a photo seen through the album alone has no entry for', async () => {
+    const calls = albumsApi({
+      [`GET /api/albums/${bens.id}/assets`]: () =>
+        json(200, {
+          items: [ownItem(summary(own)), sharedItem('x', ben, { canDownload: true, canRemove: true })],
+          hasMore: false,
+        }),
+    })
+    const { user } = renderApp(`/albums/${bens.id}`)
+    const foreign = await tile('x')
+
+    act(() => foreign.focus())
+    await user.keyboard('ferRcvtl{Delete}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await user.pointer({ keys: '[MouseRight]', target: foreign })
+    const entries = await screen.findAllByRole('menuitem')
+    expect(entries.map((entry) => entry.textContent)).toEqual([m.menu_open(), m.album_remove(), m.viewer_download_menu()])
+    await user.keyboard('{Escape}')
+
+    await pick(user, 'a')
+    await pick(user, 'x')
+    await user.keyboard('fcv{Delete}')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(commandsIn(calls)).toEqual([])
+    await user.click(within(await toolbar()).getByRole('button', { name: m.album_remove() }))
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
+    expect(commandsIn(calls)[0]).toEqual({ type: 'removeFromAlbum', albumId: bens.id, assetIds: ['a', 'x'] })
   })
 
   it('takes a removal back from its toast', async () => {

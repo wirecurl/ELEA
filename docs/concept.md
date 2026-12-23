@@ -375,7 +375,8 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   draws the pictures again. The Immich import takes originals only.
 - **The web app** edits from the viewer and the context menu (E), in the parts Crop, Light, Colour and Looks, and turns
   a selection without the editor (R and Shift+R). Over a selection it also lays a look or preset, and the light and
-  colour copied from one photo. It draws the edit itself while it is made; the server's picture is the reference.
+  colour copied from one photo (C and V). It draws the edit itself while it is made; the server's picture is the
+  reference.
 - **The original is a key away:** O, or the badge of an edited photo, switches the viewer to the original and back, and
   shows it for as long as it is held, at the same spot as large as before. The editor has the same key. The original is
   the untouched file where a photo arrived with an edit of a phone, otherwise the file the photo shows without the edit
@@ -711,16 +712,32 @@ the personal or the shared library and, if they like, to which albums, also a ne
 - **Places:** Android leaves the position out of photos of its media store unless the app may read it. The page says so
   and asks for that access. What other apps strip themselves is gone.
 
+### Menus and shortcuts of the web app
+
+- **One definition** says what can be done with photos, in which order and with which key. The menu of a tile, that of
+  the photo in the viewer, the "…" of the viewer and of the selection bar and the buttons beside them are all made from
+  it. What makes no sense for the photos is left out; what the user may not do says why.
+- **Groups:** open; favourite and album; edit and correct; ways to look at it; archive, library and download; trash,
+  last and apart. What is needed less often lies one level down. Only what is used all the time is a button as well:
+  in the viewer favourite, edit, album, trash and info.
+- **The same by every way:** a right click, a long press, the menu key or Shift+F10 and "…" open the same entries.
+  Nothing is behind a right click or a key alone. In text and in fields the menu of the browser stays.
+- **The same keys everywhere:** they act on the photo in the viewer, on a selection and, without one, on the focused
+  tile. `?` lists those of the place one is in. A key that can turn, copy or paste nothing says why.
+- **Light and colour** are copied with C and pasted with V, or with Ctrl or Cmd as text is, which keeps its keys while
+  some is selected. The editor copies what it shows and pastes as one step. What was copied stays in the storage of the
+  browser, for all tabs, until the user signs out. Turn and crop belong to one photo and are never copied.
+
 ### Names on a photo
 
 The viewers of the web app and the desktop app show who is who on the photo itself. A photo opens without any of it: the
 mouse over a face brings up its frame and a tag with the name, which opens the same actions as the list of people in the
-info, and pointing at somebody in that list shows where they are. A button (N) shows all of them until the viewer
-closes. A tag goes next to its face, clear of the other faces and tags; in a crowd the faces without room for one are
-buttons themselves on the web and show their name when pointed at on the desktop. Album links show neither names nor
-frames. Whoever the crop of an edited photo leaves out has no frame, but stays in the photo for the People pages and in
-the info, which says so. On the web, holding the photo to compare it with its original hides the frames, as the faces
-are elsewhere in that picture.
+info, and pointing at somebody in that list shows where they are. N shows all of them until the viewer closes, as do the
+menu on the web and a button on the desktop. A tag goes next to its face, clear of the other faces and tags; in a crowd
+the faces without room for one are buttons themselves on the web and show their name when pointed at on the desktop.
+Album links show neither names nor frames. Whoever the crop of an edited photo leaves out has no frame, but stays in the
+photo for the People pages and in the info, which says so. On the web, holding the photo to compare it with its original
+hides the frames, as the faces are elsewhere in that picture.
 
 The other apps get marked faces through the sync as they are and need no change to show who is in a photo. To offer the
 same they need:

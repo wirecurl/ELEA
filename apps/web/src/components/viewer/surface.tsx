@@ -2,6 +2,7 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { cn } from 'cn'
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from 'lucide-react'
 import {
+  type ComponentProps,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
@@ -14,9 +15,13 @@ import {
 } from 'react'
 
 import { useMediaUrls } from '@/components/media-urls'
+import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { RevealContext } from '@/components/timeline/reveal'
 import { useSize } from '@/hooks/use-size'
 import type { TimelineAsset } from '@/lib/api/schema.gen'
+import { isMenuKey, openContextMenu } from '@/lib/context-menu'
+import type { EntryGroups } from '@/lib/entries'
 import { type Cut, viewBetween } from '@/lib/picture-cut'
 import { FIT, needsOriginal, placement, zoomTransform } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
@@ -76,7 +81,7 @@ export function ViewerSurface({
   onKey,
   badges,
   actions,
-  info,
+  menu,
   footer,
   note,
   panel,
@@ -113,8 +118,8 @@ export function ViewerSurface({
   badges?: ReactNode
   /** The actions on the asset: at the top on wide screens, at the foot on phones. */
   actions?: ReactNode
-  /** The button that shows the info panel. */
-  info?: ReactNode
+  /** The context menu of the photo; without it, the browser's own menu stays. */
+  menu?: EntryGroups
   /** Above the foot, such as the strip of a stack. */
   footer?: ReactNode
   /** Which picture of the photo shows; it stays while the controls hide. */
@@ -276,9 +281,14 @@ export function ViewerSurface({
   )
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.altKey) return
     // Keys in a dialog or menu over the viewer reach it through React's portals; they are not the viewer's.
     if (!(event.target instanceof Node) || !popup.current?.contains(event.target)) return
+    if (event.ctrlKey || event.metaKey) {
+      const field = event.target instanceof Element && event.target.closest('[role="menu"], input, textarea')
+      if (!working && !field && onKey?.(event)) event.preventDefault()
+      return
+    }
     controls.report('key')
     if (working) {
       if (zoom.onKey(event)) event.preventDefault()
@@ -288,6 +298,11 @@ export function ViewerSurface({
     if (event.target instanceof HTMLMediaElement) return
     // Keys in an open menu or a field belong to it, and the stack's strip moves between its assets.
     if (event.target instanceof Element && event.target.closest('[role="menu"], input, textarea')) return
+    if (menu && !event.defaultPrevented && isMenuKey(event)) {
+      event.preventDefault()
+      if (photo.current) openContextMenu(photo.current)
+      return
+    }
     if (
       event.target instanceof Element &&
       event.target.closest('[data-stack-strip], [data-face-tags]') &&
@@ -325,8 +340,12 @@ export function ViewerSurface({
           <Ground ref={groundLayer} image={ground} />
           <DialogPrimitive.Title className="sr-only">{label}</DialogPrimitive.Title>
           <div className="relative min-h-0 min-w-0 flex-1">
-            <div
+            <StageArea
               ref={stage}
+              menu={menu}
+              menuDisabled={working}
+              viewer={popup}
+              onMenuOpen={swipe.cancel}
               data-viewer-stage
               data-zoomed={zoom.zoomed ? '' : undefined}
               className="group/stage absolute inset-0 touch-none select-none data-[sliding]:overflow-hidden data-[zoomed]:cursor-grab data-[zoomed]:overflow-hidden data-[zoomed]:active:cursor-grabbing"
@@ -402,7 +421,7 @@ export function ViewerSurface({
                 {next && <Beside asset={next} offset={1} />}
               </div>
               {working && tool(shown)}
-            </div>
+            </StageArea>
             {note && (
               <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center px-3 md:group-data-[panel=open]/viewer:pr-86 lg:group-data-[panel=open]/viewer:pr-102">
                 {note}
@@ -413,7 +432,7 @@ export function ViewerSurface({
               ref={overlay}
               inert={working}
               onFocus={(event) => event.target.matches(':focus-visible') && controls.report('focus')}
-              className="pointer-events-none absolute inset-0 grid inert:invisible grid-cols-[auto_1fr_auto] grid-rows-[auto_1fr_auto_auto] gap-2 p-3 md:group-data-[panel=open]/viewer:pr-86 lg:group-data-[panel=open]/viewer:pr-102 [grid-template-areas:'close_badges_info'_'previous_._next'_'footer_footer_footer'_'actions_actions_actions'] sm:grid-cols-[auto_1fr_auto_auto] sm:[grid-template-areas:'close_badges_actions_info'_'previous_._._next'_'footer_footer_footer_footer'_'._._._.']"
+              className="pointer-events-none absolute inset-0 grid inert:invisible grid-cols-[auto_1fr_auto] grid-rows-[auto_1fr_auto_auto] gap-2 p-3 md:group-data-[panel=open]/viewer:pr-86 lg:group-data-[panel=open]/viewer:pr-102 [grid-template-areas:'close_badges_badges'_'previous_._next'_'footer_footer_footer'_'actions_actions_actions'] sm:[grid-template-areas:'close_badges_actions'_'previous_._next'_'footer_footer_footer'_'._._.']"
             >
               <div data-viewer-control className={`${CONTROL} flex [grid-area:close]`}>
                 <ToolbarButton label={m.ui_close()} onClick={() => void close()} className={GLASS}>
@@ -435,15 +454,10 @@ export function ViewerSurface({
               >
                 {actions}
               </div>
-              {info && (
-                <div data-viewer-control className={`${CONTROL} flex [grid-area:info]`}>
-                  {info}
-                </div>
-              )}
               <div data-viewer-control className={`${CONTROL} ${SWIPED} flex self-center [grid-area:previous]`}>
                 <ToolbarButton
                   label={m.viewer_previous()}
-                  shortcut={{ key: 'ArrowLeft', hint: '←' }}
+                  shortcut="ArrowLeft"
                   disabled={!previous}
                   onClick={() => step('previous')}
                   className={`${GLASS} disabled:opacity-0`}
@@ -454,7 +468,7 @@ export function ViewerSurface({
               <div data-viewer-control className={`${CONTROL} ${SWIPED} flex self-center [grid-area:next]`}>
                 <ToolbarButton
                   label={m.viewer_next()}
-                  shortcut={{ key: 'ArrowRight', hint: '→' }}
+                  shortcut="ArrowRight"
                   disabled={!next}
                   onClick={() => step('next')}
                   className={`${GLASS} disabled:opacity-0`}
@@ -482,6 +496,37 @@ export function ViewerSurface({
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
+  )
+}
+
+/** The area of the photo; a right click or a long press on it opens `menu`. */
+function StageArea({
+  menu,
+  menuDisabled,
+  onMenuOpen,
+  viewer,
+  ...props
+}: ComponentProps<'div'> & {
+  menu: EntryGroups | undefined
+  menuDisabled: boolean
+  onMenuOpen: () => void
+  /** Takes the focus back once the menu closes, so the keys go on. */
+  viewer: RefObject<HTMLElement | null>
+}) {
+  if (menu === undefined) return <div {...props} />
+  // To the viewer itself, for its keys: Base UI would take the first button in it. A dialog the menu opened keeps it.
+  const returnFocus = () => {
+    const focused = document.activeElement
+    if (!focused || focused === document.body || focused.closest('[role="menu"]')) viewer.current?.focus()
+    return false
+  }
+  return (
+    <ContextMenu disabled={menuDisabled} onOpenChange={(open) => open && onMenuOpen()}>
+      <ContextMenuTrigger render={<div {...props} />} />
+      <ContextMenuContent className={MENU_WIDTH} finalFocus={returnFocus}>
+        <MenuEntries kind="context" groups={menu} />
+      </ContextMenuContent>
+    </ContextMenu>
   )
 }
 

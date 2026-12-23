@@ -1,0 +1,28 @@
+import { PEEK_KEY } from '@/components/photo-edit/use-peek'
+import { assetShortcuts } from '@/components/selection/asset-keys'
+import type { ShortcutSection } from '@/hooks/use-shortcuts'
+import { HELP_KEY } from '@/lib/shortcuts'
+import { m } from '@/paraglide/messages'
+
+import { FACE_KEYS } from './use-face-tools'
+
+export const INFO_KEY = 'I'
+
+/** The shortcuts of the viewer, for their overview. */
+export const viewerShortcuts = (): ShortcutSection[] => [
+  {
+    title: m.shortcuts_viewer(),
+    items: [
+      { keys: ['ArrowLeft', 'ArrowRight'], label: m.shortcuts_step() },
+      { keys: [PEEK_KEY], label: m.shortcuts_original() },
+      { keys: ['+', '-', '0'], label: m.duplicates_key_zoom() },
+      { keys: [INFO_KEY], label: m.viewer_info() },
+      { keys: [FACE_KEYS.names], label: m.viewer_names() },
+      { keys: [FACE_KEYS.add], label: m.face_add() },
+      { keys: ['Shift+F10'], label: m.shortcuts_menu() },
+      { keys: [HELP_KEY], label: m.shortcuts_title() },
+      { keys: ['Escape'], label: m.ui_close() },
+    ],
+  },
+  assetShortcuts(),
+]

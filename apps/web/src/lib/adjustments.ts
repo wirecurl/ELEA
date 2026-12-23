@@ -126,6 +126,53 @@ export function styled(settings: Adjustments, strength: number, current: Adjustm
   return tidy({ ...style, exposure, temperature, tint })
 }
 
+type Check = (value: unknown) => boolean
+
+const between =
+  (least: number, most: number): Check =>
+  (value) =>
+    typeof value === 'number' && value >= least && value <= most
+
+const text: Check = (value) => typeof value === 'string'
+
+/** An object with none but these fields, each of them as it has to be or, unless it is needed, missing. */
+const fields =
+  (checks: Readonly<Record<string, Check>>, needed: readonly string[] = []): Check =>
+  (value) =>
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    needed.every((name) => Object.hasOwn(value, name)) &&
+    Object.entries(value).every(([name, field]) => Object.hasOwn(checks, name) && checks[name](field))
+
+const all = (names: readonly string[], check: Check) => Object.fromEntries(names.map((name) => [name, check]))
+
+const amount = between(-MAX_AMOUNT, MAX_AMOUNT)
+const onCurve = between(0, CURVE_END)
+const point = fields({ x: onCurve, y: onCurve }, ['x', 'y'])
+const isPoint = (value: unknown): value is CurvePoint => point(value)
+const curvePoints: Check = (value) =>
+  Array.isArray(value) &&
+  value.length >= 2 &&
+  value.length <= MAX_CURVE_POINTS &&
+  value.every(isPoint) &&
+  value.every(({ x }, index) => index === 0 || x - value[index - 1].x >= 1)
+const settingsFields = fields({
+  ...all([...LIGHT, ...COLOUR], amount),
+  exposure: between(-MAX_EXPOSURE, MAX_EXPOSURE),
+  curves: fields(all(CURVES, curvePoints)),
+  ranges: fields(all(RANGES, fields(all(['hue', 'saturation', 'luminance'], amount)))),
+  grading: fields({
+    ...all(TONES, fields({ hue: between(0, 360), saturation: between(0, MAX_AMOUNT), luminance: amount })),
+    balance: amount,
+    blending: between(0, MAX_AMOUNT),
+  }),
+  look: fields({ name: text, lut: text, strength: between(0, MAX_AMOUNT) }, ['name', 'strength']),
+})
+
+/** Whether a value from outside are settings as {@link tidy} leaves them. */
+export const isAdjustments = (value: unknown): value is Adjustments => settingsFields(value)
+
 /** The settings with another look, or none. */
 export const withLook = (settings: Adjustments, look: Look | undefined): Adjustments => tidy({ ...settings, look })
 

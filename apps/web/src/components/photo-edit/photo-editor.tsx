@@ -2,11 +2,14 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { HistoryIcon, Redo2Icon, RotateCcwIcon, SquareSplitHorizontalIcon, Undo2Icon, XIcon } from 'lucide-react'
 import { type KeyboardEvent, type RefObject, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { LoadError } from '@/components/load-error'
 import { ActionButton } from '@/components/selection/action-button'
+import { ASSET_KEYS } from '@/components/selection/asset-keys'
 import { Button } from '@/components/ui/button'
+import { ShortcutsDialog } from '@/components/shortcuts'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -18,6 +21,7 @@ import { isNeutral } from '@/lib/adjustments'
 import { assetQuery } from '@/lib/api/endpoints'
 import type { Adjustments } from '@/lib/api/schema.gen'
 import { smallPicture } from '@/lib/color/painter'
+import { useCopiedColour } from '@/lib/copied-colour'
 import {
   begin,
   canRedo,
@@ -45,15 +49,18 @@ import {
   turnedSize,
   UNEDITED,
 } from '@/lib/photo-edit'
+import { asksForShortcuts, isForText, isShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { m } from '@/paraglide/messages'
 
 import { ColourControls } from './colour-controls'
 import { CropControls } from './crop-controls'
 import { EditHistory } from './edit-history'
 import { EditorCanvas } from './editor-canvas'
+import { EDITOR_KEYS, editorShortcuts } from './editor-shortcuts'
 import { Histogram } from './histogram'
 import { LightControls } from './light-controls'
 import { LookControls } from './look-controls'
+import { useCopyColour } from './use-copy-colour'
 import { PEEK_KEY, usePeek } from './use-peek'
 import { useLut } from './use-lut'
 import { usePhotoEdits } from './use-photo-edits'
@@ -152,9 +159,12 @@ function Editor({
   const [session, setSession] = useState<Session>()
   const [part, setPart] = useState<Part>('crop')
   const [compares, setComparing] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const [showsHistory, setShowsHistory] = useState(history)
   const wide = useMediaQuery('(min-width: 1280px)')
   const edits = usePhotoEdits()
+  const copied = useCopiedColour()
+  const copyColour = useCopyColour()
 
   const ready = asset.data && preview && preview !== 'failed' ? { asset: asset.data, preview } : undefined
   const size = ready && photoSize(shownResource(ready.asset), ready.preview)
@@ -196,6 +206,15 @@ function Editor({
   const undo = () => now && update(undone(now))
   const redo = () => now && update(redone(now))
 
+  const copy = () => settings && copyColour(assetId, adjustments)
+  const paste = () => {
+    if (copied) change((held) => ({ ...held, adjustments: copied }))
+    else
+      toast.info(m.action_colour_paste(), {
+        description: m.colour_paste_none({ key: shortcutLabel(ASSET_KEYS.copyColour) }),
+      })
+  }
+
   const save = async () => {
     if (!now || !size || !settings || edits.pending) return
     // Saved again, an edit that could not be drawn is tried once more.
@@ -207,16 +226,16 @@ function Editor({
     // From a dialog over the editor.
     if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return
     if (event.target instanceof HTMLInputElement && event.target.type !== 'range') return
-    const command = event.ctrlKey || event.metaKey
-    if (event.altKey) return
-    if (command && event.key.toLowerCase() === 'z') (event.shiftKey ? redo : undo)()
-    else if (command && event.key === 'y') redo()
-    else if (command) return
-    else if (peek.onKey(event)) return
-    else if (event.key === 'r') change((held) => turn(held, 1))
-    else if (event.key === 'R') change((held) => turn(held, 3))
-    else if (event.key === 'm') change(mirror)
-    else if (event.key === 'h') setShowsHistory((shown) => !shown)
+    if (peek.onKey(event)) return
+    if (isShortcut(event, EDITOR_KEYS.undo)) undo()
+    else if (isShortcut(event, EDITOR_KEYS.redo)) redo()
+    else if (isShortcut(event, ASSET_KEYS.copyColour) && !isForText(event)) copy()
+    else if (isShortcut(event, ASSET_KEYS.pasteColour) && !isForText(event)) paste()
+    else if (asksForShortcuts(event)) setHelpOpen(true)
+    else if (isShortcut(event, EDITOR_KEYS.turnRight)) change((held) => turn(held, 1))
+    else if (isShortcut(event, EDITOR_KEYS.turnLeft)) change((held) => turn(held, 3))
+    else if (isShortcut(event, EDITOR_KEYS.mirror)) change(mirror)
+    else if (isShortcut(event, EDITOR_KEYS.history)) setShowsHistory((shown) => !shown)
     else return
     event.preventDefault()
   }
@@ -250,21 +269,21 @@ function Editor({
         <span className="flex-1 sm:hidden" />
         <ActionButton
           label={m.history_title()}
-          shortcut="H"
+          shortcut={EDITOR_KEYS.history}
           icon={HistoryIcon}
           pressed={showsHistory}
           onClick={() => setShowsHistory((shown) => !shown)}
         />
         <ActionButton
           label={m.edit_undo()}
-          shortcut="Control+Z"
+          shortcut={EDITOR_KEYS.undo}
           icon={Undo2Icon}
           inactive={!now || !canUndo(now)}
           onClick={undo}
         />
         <ActionButton
           label={m.edit_redo()}
-          shortcut="Control+Shift+Z"
+          shortcut={EDITOR_KEYS.redo}
           icon={Redo2Icon}
           inactive={!now || !canRedo(now)}
           onClick={redo}
@@ -279,6 +298,7 @@ function Editor({
           icon={RotateCcwIcon}
           onClick={() => change((_, whole) => draftOf(UNEDITED, whole))}
         />
+        <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} sections={[editorShortcuts()]} />
         <Button onClick={() => void save()} disabled={!settings || edits.pending}>
           {edits.pending && <Spinner data-icon="inline-start" />}
           {m.ui_save()}

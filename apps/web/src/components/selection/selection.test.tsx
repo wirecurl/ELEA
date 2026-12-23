@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { formatMonth } from '@/lib/format'
@@ -6,7 +6,7 @@ import { m } from '@/paraglide/messages'
 import { albumOf } from '@/test/albums'
 import { apiError, applied, commandOf, commandsIn, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
-import { ben, bucket, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
+import { ben, bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
 
@@ -34,6 +34,7 @@ function gridApi(overrides: Record<string, Parameters<typeof mockApi>[0][string]
     'GET /api/libraries': () => json(200, [personal, shared]),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 4)]),
     'GET /api/timeline?scope=all&month=2024-06': () => json(200, june),
+    'GET /api/assets/b': () => json(200, detail(entry('b', '2024-06', 10))),
     'POST /api/commands': applied,
     ...overrides,
   })
@@ -46,6 +47,12 @@ const circle = (id: string) =>
   })
 const bar = () => screen.findByRole('toolbar', { name: m.selection_label() })
 const count = (shown: number) => m.selection_count({ shown: String(shown) })
+
+/** The targets of a move, which are behind the last button of the bar. */
+async function openMove(user: ReturnType<typeof renderApp>['user']) {
+  await user.click(within(await bar()).getByRole('button', { name: m.menu_more() }))
+  await user.click(await screen.findByRole('menuitem', { name: m.action_move() }))
+}
 
 async function ready() {
   await waitFor(() => expect(document.querySelector('[data-asset-id="d"]')).toBeTruthy())
@@ -200,18 +207,19 @@ describe('selection', () => {
     await user.click(circle('c'))
     await user.click(tile('d'))
 
-    await user.click(within(await bar()).getByRole('button', { name: m.action_move() }))
+    await openMove(user)
     const back = await screen.findByRole('menuitem', { name: new RegExp(m.move_to_personal()) })
     expect(back.getAttribute('aria-disabled')).toBe('true')
     expect(within(back).getByText(m.move_not_contributor())).toBeTruthy()
     const there = screen.getByRole('menuitem', { name: new RegExp(m.move_to_shared()) })
     expect(within(there).getByText(m.move_already_there())).toBeTruthy()
 
-    await user.keyboard('{Escape}')
+    await user.keyboard('{Escape}{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
     await user.click(tile('d'))
     await user.click(tile('b'))
-    await user.click(within(await bar()).getByRole('button', { name: m.action_move() }))
-    await user.click(await screen.findByRole('menuitem', { name: m.move_to_shared() }))
+    await openMove(user)
+    fireEvent.click(await screen.findByRole('menuitem', { name: m.move_to_shared() }))
 
     expect(await screen.findByText(m.error_move_forbidden())).toBeTruthy()
     expect(calls.find((call) => call.path === '/api/assets/move')?.body).toEqual({
@@ -226,8 +234,8 @@ describe('selection', () => {
     await ready()
     await user.click(circle('b'))
 
-    await user.click(within(await bar()).getByRole('button', { name: m.action_move() }))
-    await user.click(await screen.findByRole('menuitem', { name: m.move_to_shared() }))
+    await openMove(user)
+    fireEvent.click(await screen.findByRole('menuitem', { name: m.move_to_shared() }))
 
     expect(await screen.findByText(m.move_done_shared({ count: 1, shown: '1' }))).toBeTruthy()
     expect(calls.find((call) => call.path === '/api/assets/move')?.body).toEqual({ assetIds: ['b'], target: 'shared' })
@@ -319,13 +327,20 @@ describe('selection', () => {
 
   it('adds to an album, or to a new one under an id it made, whatever keys its name takes', async () => {
     const calls = gridApi({
-      'GET /api/albums': () => json(200, [albumOf({ id: 'summer', name: 'Summer', assetCount: 3 })]),
+      'GET /api/albums': () =>
+        json(
+          200,
+          ['One', 'Two', 'Three', 'Four', 'Five', 'Summer'].map((name) =>
+            albumOf({ id: name.toLowerCase(), name, assetCount: 3 }),
+          ),
+        ),
     })
     const { user } = renderApp('/')
     await ready()
     await user.click(circle('a'))
 
     await user.click(within(await bar()).getByRole('button', { name: m.action_add_to_album() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_album_other() }))
     let dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: m.album_add() }))
     expect(within(dialog).getByText(m.album_choose_missing())).toBeTruthy()
@@ -338,8 +353,8 @@ describe('selection', () => {
 
     await user.click(circle('b'))
     await user.click(within(await bar()).getByRole('button', { name: m.action_add_to_album() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_album_new() }))
     dialog = await screen.findByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: m.album_new() }))
     await user.click(within(dialog).getByRole('button', { name: m.album_create_and_add() }))
     expect(within(dialog).getByText(m.name_missing())).toBeTruthy()
     await user.type(within(dialog).getByLabelText(m.album_new_name()), '  Lake-side +2  ')

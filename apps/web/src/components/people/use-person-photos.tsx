@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { type LucideIcon, UserPenIcon, UserXIcon } from 'lucide-react'
+import { UserPenIcon, UserXIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 
-import type { ActionAsset } from '@/components/selection/asset-actions'
+import type { ActionAsset } from '@/components/selection/action-asset'
 import { withStacks } from '@/components/selection/stacks'
 import { personQuery } from '@/lib/api/endpoints'
 import type { Command, FaceSelection } from '@/lib/api/schema.gen'
+import type { ActionEntry } from '@/lib/entries'
 import { inBatches } from '@/lib/commands/send'
 import { usePeopleEdit } from '@/lib/commands/use-people-edit'
 import { formatCount } from '@/lib/format'
@@ -17,20 +18,16 @@ import { m } from '@/paraglide/messages'
 
 import { PersonDialog } from './person-dialog'
 
-export interface PhotoAction {
-  key: string
-  label: string
-  icon: LucideIcon
-  /** `onDone` follows once the photos no longer show the person. */
-  run: (assets: readonly ActionAsset[], onDone: () => void) => void
-}
-
 /**
  * Corrections of the photos in the timeline of a person: they show somebody else, or a certain other person. An asset
  * that stands for a stack stands for all of it. `dialogs` must stay rendered while they are open. In other timelines
  * there is nothing to correct.
  */
-export function usePersonPhotos(of: TimelineOf): { actions: PhotoAction[]; dialogs: ReactNode } {
+export function usePersonPhotos(of: TimelineOf): {
+  /** The corrections of these assets; `onDone` follows once they no longer show the person. */
+  entries: (assets: readonly ActionAsset[], onDone: () => void) => ActionEntry[]
+  dialogs: ReactNode
+} {
   const queryClient = useQueryClient()
   const personId = of.person
   const person = useQuery({ ...personQuery(personId ?? ''), enabled: personId !== undefined }).data
@@ -39,7 +36,7 @@ export function usePersonPhotos(of: TimelineOf): { actions: PhotoAction[]; dialo
   const expand = (assets: readonly ActionAsset[], next: (assetIds: string[]) => void) =>
     void withStacks(queryClient, of, assets).then((list) => next(list.map((asset) => asset.id)), toastError)
   const [asked, setAsked] = useState<{ open: boolean; assetIds: readonly string[]; onDone: () => void }>()
-  if (!person) return { actions: [], dialogs: null }
+  if (!person) return { entries: () => [], dialogs: null }
 
   /** The person's faces in the photos, in runs one command each can take. */
   const facesIn = (assetIds: readonly string[]): FaceSelection[] =>
@@ -56,12 +53,12 @@ export function usePersonPhotos(of: TimelineOf): { actions: PhotoAction[]; dialo
   }
 
   return {
-    actions: [
+    entries: (assets, onDone) => [
       {
         key: 'reject',
         label: person.name == null ? m.person_not_them() : m.person_not_named({ name: person.name }),
         icon: UserXIcon,
-        run: (assets, onDone) =>
+        run: () =>
           expand(assets, (assetIds) => {
             void edit
               .run(
@@ -77,7 +74,7 @@ export function usePersonPhotos(of: TimelineOf): { actions: PhotoAction[]; dialo
         key: 'other',
         label: m.person_somebody_else(),
         icon: UserPenIcon,
-        run: (assets, onDone) => expand(assets, (assetIds) => setAsked({ open: true, assetIds, onDone })),
+        run: () => expand(assets, (assetIds) => setAsked({ open: true, assetIds, onDone })),
       },
     ],
     dialogs: (

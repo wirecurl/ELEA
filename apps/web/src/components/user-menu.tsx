@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { CircleUserIcon, ImportIcon, LogOutIcon, SettingsIcon } from 'lucide-react'
+import { CircleUserIcon, ImportIcon, KeyboardIcon, LogOutIcon, SettingsIcon } from 'lucide-react'
 
 import { PreferencesGroups } from '@/components/preferences'
 import { Button } from '@/components/ui/button'
@@ -11,22 +11,28 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useShortcutsDialog } from '@/hooks/use-shortcuts'
 import { signOut } from '@/lib/api/endpoints'
 import type { Me } from '@/lib/api/schema.gen'
+import { forgetCopiedColour } from '@/lib/copied-colour'
 import { initials } from '@/lib/initials'
+import { HELP_KEY } from '@/lib/shortcuts'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
 
 export function UserMenu({ me }: { me: Me }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const showShortcuts = useShortcutsDialog()
   const mutation = useMutation({
     mutationFn: signOut,
     onSuccess: async () => {
       await navigate({ to: '/sign-in' })
       queryClient.clear()
+      forgetCopiedColour()
     },
     onError: toastError,
   })
@@ -68,6 +74,11 @@ export function UserMenu({ me }: { me: Me }) {
         <DropdownMenuSeparator />
         <PreferencesGroups />
         <DropdownMenuSeparator />
+        <DropdownMenuItem aria-keyshortcuts={HELP_KEY} onClick={showShortcuts}>
+          <KeyboardIcon />
+          {m.shortcuts_title()}
+          <DropdownMenuShortcut aria-hidden>{HELP_KEY}</DropdownMenuShortcut>
+        </DropdownMenuItem>
         <DropdownMenuItem disabled={mutation.isPending} onClick={() => mutation.mutate()}>
           <LogOutIcon />
           {m.sign_out()}

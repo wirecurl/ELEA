@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useRef } from 'react'
 
-import { isPlainKey } from '@/lib/shortcuts'
+import { isShortcut } from '@/lib/shortcuts'
 
 /** How long a press lasts to count as holding rather than as a tap. */
 export const HOLD_MS = 350
@@ -35,7 +35,7 @@ export function usePeek(on: boolean, setOn: (on: boolean) => void) {
 
   return {
     onKey: (event: KeyboardEvent) => {
-      if (!isPlainKey(event, PEEK_KEY)) return false
+      if (!isShortcut(event, PEEK_KEY)) return false
       if (event.repeat) return true
       press()
       // The key may come up over something else, or never when the window loses it.

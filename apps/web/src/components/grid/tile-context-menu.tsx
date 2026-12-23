@@ -1,7 +1,10 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { inPopup, isMenuKey, openContextMenu } from '@/lib/context-menu'
+
+import { type MenuKeys, MenuKeysContext } from './menu-keys'
 
 /** What a tile's context menu acts on. */
 export interface MenuTarget {
@@ -13,6 +16,10 @@ export interface MenuTarget {
   selection: boolean
 }
 
+/** The keys that may be a shortcut of a tile's menu; the others are the grid's or the browser's. */
+const mayBeShortcut = (event: KeyboardEvent) =>
+  !event.altKey && (event.ctrlKey || event.metaKey ? /^[cv]$/i.test(event.key) : /^([a-z]|delete)$/i.test(event.key))
+
 /** The tile a menu was opened on, with the order of the tiles then, to find a neighbour once it is gone. */
 interface Anchor {
   id: string
@@ -22,7 +29,8 @@ interface Anchor {
 /**
  * One context menu for all tiles of a grid, opened by a right click, a long press or the keyboard on a tile. Anywhere
  * else in the grid the browser's own menu stays. `menu` renders the menu's content for a target; it stays mounted
- * after the menu closes, so the dialogs it opens outlive it.
+ * after the menu closes, so the dialogs it opens outlive it. While nothing is picked, the menu's shortcuts act on the
+ * focused tile.
  *
  * When the menu, a dialog it opened or the tile itself goes away and leaves the focus nowhere, the focus returns to
  * the tile, or to the next one still there, or the one before, so the keyboard goes on where it was.
@@ -42,6 +50,7 @@ export function TileContextMenu({
   const [target, setTarget] = useState<MenuTarget>()
   const [anchor, setAnchor] = useState<Anchor>()
   const trigger = useRef<HTMLDivElement>(null)
+  const keys = useRef<MenuKeys>(null)
   const touching = useRef(false)
   const pressed = useRef(false)
   const assetAt = (element: EventTarget | null) => (element instanceof Element ? assetOf(element) : undefined)
@@ -96,6 +105,12 @@ export function TileContextMenu({
     }
   }, [])
 
+  const aim = (id: string) => {
+    setTarget(picked.includes(id) ? { id, ids: picked, selection: true } : { id, ids: [id], selection: false })
+    const tiles = trigger.current?.querySelectorAll<HTMLElement>('[data-asset-id]') ?? []
+    setAnchor({ id, order: [...tiles].flatMap((tile) => tile.dataset.assetId ?? []) })
+  }
+
   return (
     <ContextMenu
       onOpenChange={(open, details) => {
@@ -106,9 +121,7 @@ export function TileContextMenu({
           return
         }
         pressed.current = touching.current
-        setTarget(picked.includes(id) ? { id, ids: picked, selection: true } : { id, ids: [id], selection: false })
-        const tiles = trigger.current?.querySelectorAll<HTMLElement>('[data-asset-id]') ?? []
-        setAnchor({ id, order: [...tiles].flatMap((tile) => tile.dataset.assetId ?? []) })
+        aim(id)
       }}
     >
       <ContextMenuTrigger
@@ -132,14 +145,21 @@ export function TileContextMenu({
           touching.current = false
         }}
         onKeyDown={(event) => {
-          if (!isMenuKey(event) || !(event.target instanceof Element) || assetAt(event.target) === undefined) return
-          event.preventDefault()
-          openContextMenu(event.target)
+          const id = assetAt(event.target)
+          if (id === undefined || !(event.target instanceof Element)) return
+          if (isMenuKey(event)) {
+            event.preventDefault()
+            openContextMenu(event.target)
+          } else if (picked.length === 0 && mayBeShortcut(event)) {
+            // The menu knows its shortcuts once it is made for this tile.
+            flushSync(() => aim(id))
+            if (keys.current?.(event)) event.preventDefault()
+          }
         }}
       >
         {children}
       </ContextMenuTrigger>
-      {target && menu(target)}
+      <MenuKeysContext value={keys}>{target && menu(target)}</MenuKeysContext>
     </ContextMenu>
   )
 }

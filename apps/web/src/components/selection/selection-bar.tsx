@@ -4,12 +4,8 @@ import { type ReactNode, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatCount } from '@/lib/format'
+import { ownsKeys, shortcutLabel } from '@/lib/shortcuts'
 import { m } from '@/paraglide/messages'
-
-/** Keys typed into a field, a dialog or a menu belong to it. */
-const isOwnedElsewhere = (target: EventTarget | null) =>
-  target instanceof Element &&
-  target.closest('input, textarea, [contenteditable], [role="dialog"], [role="alertdialog"], [role="menu"]') !== null
 
 /**
  * The bar over a grid while assets are picked: how many, a way to put them all back (Escape), and the actions for
@@ -28,9 +24,8 @@ export function SelectionBar({
 }) {
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isOwnedElsewhere(event.target))
-        return
-      if (event.key === 'Escape') {
+      if (event.defaultPrevented || event.altKey || ownsKeys(event.target)) return
+      if (event.key === 'Escape' && !event.ctrlKey && !event.metaKey) {
         event.preventDefault()
         onClear()
       } else {
@@ -65,7 +60,7 @@ export function SelectionBar({
           >
             <XIcon />
           </TooltipTrigger>
-          <TooltipContent>{`${m.selection_clear()} (${m.key_escape()})`}</TooltipContent>
+          <TooltipContent>{`${m.selection_clear()} (${shortcutLabel('Escape')})`}</TooltipContent>
         </Tooltip>
         <span aria-live="polite" className="shrink-0 px-2 text-sm font-medium tabular-nums">
           <span className="max-sm:sr-only">{m.selection_count({ shown: formatCount(count) })}</span>

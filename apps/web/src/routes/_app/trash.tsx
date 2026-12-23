@@ -7,19 +7,13 @@ import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { AssetGrid } from '@/components/grid/asset-grid'
 import { LoadError } from '@/components/load-error'
+import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { ActionButton } from '@/components/selection/action-button'
-import { Blocked } from '@/components/selection/asset-menu'
 import { SelectionBar } from '@/components/selection/selection-bar'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import {
-  ContextMenuContent,
-  ContextMenuGroup,
-  ContextMenuItem,
-  ContextMenuLabel,
-  ContextMenuSeparator,
-} from '@/components/ui/context-menu'
+import { ContextMenuContent, ContextMenuGroup, ContextMenuLabel } from '@/components/ui/context-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAccess } from '@/hooks/use-access'
 import { trashQuery } from '@/lib/api/endpoints'
@@ -175,27 +169,36 @@ function TrashGrid({
           const done = () => {
             if (target.selection) clear()
           }
-          const blocked = deletable(target.ids) ? undefined : m.trash_delete_forbidden()
           return (
-            <ContextMenuContent className="w-64">
+            <ContextMenuContent className={MENU_WIDTH}>
               {target.selection && target.ids.length > 1 && (
                 <ContextMenuGroup>
                   <ContextMenuLabel>{m.selection_count({ shown: formatCount(target.ids.length) })}</ContextMenuLabel>
                 </ContextMenuGroup>
               )}
-              <ContextMenuItem onClick={() => void restore(target.ids, done)}>
-                <RotateCcwIcon />
-                {m.trash_restore()}
-              </ContextMenuItem>
-              <ContextMenuSeparator />
-              <ContextMenuItem
-                variant="destructive"
-                disabled={blocked !== undefined}
-                onClick={() => askDelete(target.ids, done)}
-              >
-                <Trash2Icon />
-                <Blocked label={m.menu_delete_permanently()} reason={blocked} />
-              </ContextMenuItem>
+              <MenuEntries
+                kind="context"
+                groups={[
+                  [
+                    {
+                      key: 'restore',
+                      label: m.trash_restore(),
+                      icon: RotateCcwIcon,
+                      run: () => void restore(target.ids, done),
+                    },
+                  ],
+                  [
+                    {
+                      key: 'delete',
+                      label: m.menu_delete_permanently(),
+                      icon: Trash2Icon,
+                      destructive: true,
+                      blocked: deletable(target.ids) ? undefined : m.trash_delete_forbidden(),
+                      run: () => askDelete(target.ids, done),
+                    },
+                  ],
+                ]}
+              />
             </ContextMenuContent>
           )
         }}

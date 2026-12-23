@@ -52,9 +52,7 @@ async function open(faces: AssetFace[], extra: Partial<Asset> = {}, answer = app
   })
   const { user, router } = renderApp('/photos/a')
   const viewer = await screen.findByRole('dialog')
-  await (extra.edit
-    ? within(viewer).findByRole('button', { name: m.viewer_download_menu() })
-    : within(viewer).findByRole('link', { name: m.viewer_download() }))
+  await within(viewer).findByRole('button', { name: m.menu_more() })
   return {
     calls,
     user,
@@ -78,7 +76,7 @@ const drag = (element: Element, from: [number, number], to: [number, number]) =>
 }
 
 describe('names on a photo', () => {
-  it('come and go with n and the button, and stay for the next photos', async () => {
+  it('come and go with n and the menu, and stay for the next photos', async () => {
     const { user, router } = await open([
       face(1, { ...place(0.1, 0.3), person: refTo(anna) }),
       face(2, { ...place(0.4, 0.3), suggestion: refTo(ben) }),
@@ -92,13 +90,15 @@ describe('names on a photo', () => {
         .getAllByRole('button')
         .map((tag) => tag.getAttribute('aria-label')),
     ).toEqual(['Anna', m.people_is_this({ name: 'Ben' }), m.face_tag_unnamed({ position: '3', count: '3' })])
-    expect(screen.getByRole('button', { name: m.viewer_names() }).getAttribute('aria-pressed')).toBe('true')
 
     await user.keyboard('{ArrowRight}')
     await waitFor(() => expect(router.state.location.pathname).toBe('/photos/b'))
     expect(await screen.findByRole('button', { name: 'Ben' })).toBeTruthy()
 
-    await user.click(screen.getByRole('button', { name: m.viewer_names() }))
+    await user.click(await screen.findByRole('button', { name: m.menu_more() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_view() }))
+    // The way of the mouse into a submenu needs a layout, which happy-dom has none of.
+    fireEvent.click(await screen.findByRole('menuitem', { name: m.viewer_names_hide() }))
     expect(screen.queryByRole('toolbar', { name: m.face_tags() })).toBeNull()
   })
 
@@ -304,7 +304,7 @@ describe('names on a photo', () => {
     const { user } = await open([], { kind: 'video' })
     // The timeline still lists it as a photo until the asset is there.
     await user.keyboard('n')
-    expect(screen.queryByRole('button', { name: m.viewer_names() })).toBeNull()
+    expect(screen.queryByRole('toolbar', { name: m.face_tags() })).toBeNull()
     expect(screen.queryByRole('button', { name: m.face_add() })).toBeNull()
   })
 
