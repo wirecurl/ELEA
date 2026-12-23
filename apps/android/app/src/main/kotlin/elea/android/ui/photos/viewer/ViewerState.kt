@@ -118,6 +118,11 @@ internal class ViewerState(
         zoom = Zoom()
     }
 
+    /** Stays with a photo whose entry has another key in the timeline that is about to show. */
+    fun follow(successors: Map<Long, Long>) {
+        key = successors[key] ?: key
+    }
+
     /** Stops what moves on its own, since a finger is on it. */
     suspend fun hold() = moves.mutate {}
 

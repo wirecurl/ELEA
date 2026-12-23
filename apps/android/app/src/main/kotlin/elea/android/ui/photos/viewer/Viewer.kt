@@ -103,7 +103,9 @@ internal fun Viewer(
         },
     ) {
         Box(Modifier.glassSource(depth = 1f)) {
-            Ground(state, timeline, pager, placeholders)
+            Ground(state, timeline, pager) { page ->
+                placeholders.orBlurred(timeline, page, thumbnails.arrivals.let { _ -> thumbnails[timeline.key(page)] })
+            }
             HorizontalPager(
                 pager,
                 Modifier.fillMaxSize().flies(state, tile),
@@ -179,7 +181,7 @@ private fun Ground(
     state: ViewerState,
     timeline: Timeline,
     pager: PagerState,
-    placeholders: Placeholders,
+    glowOf: (Int) -> Bitmap?,
 ) {
     val colour = MaterialTheme.colorScheme.background
     Spacer(
@@ -193,7 +195,7 @@ private fun Ground(
                 share: Float,
             ) {
                 if (page !in 0 until timeline.size || share == 0f) return
-                val image = placeholders[timeline, page] ?: return
+                val image = glowOf(page) ?: return
                 smooth.alpha = (share * alpha * GLOW * 255).roundToInt()
                 drawContext.canvas.nativeCanvas.drawBitmap(image, null, target, smooth)
             }

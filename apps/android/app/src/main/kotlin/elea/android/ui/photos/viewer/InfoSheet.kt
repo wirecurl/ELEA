@@ -16,39 +16,40 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import elea.android.R
+import elea.android.ui.backup.LocalBackup
+import elea.android.ui.backup.unsavedText
 import elea.android.ui.photos.Labels
+import elea.android.ui.photos.formatDuration
 import elea.core.ApiException
+import elea.media.MediaKind
+import elea.media.MediaStoreIndex
+import elea.media.PhotoDetails
 import elea.store.Asset
 import elea.store.Camera
 import elea.store.CaptureSource
+import elea.store.Coordinates
 import elea.store.Library
 import elea.store.Metadata
+import elea.store.PhoneFile
+import elea.store.Place
 import elea.store.Resource
 import elea.store.Role
 
-/** When, where and with what an asset was taken, which library it is in, and its files. */
+/** What is known of the photo or video shown. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun InfoSheet(
-    asset: Asset,
+    subject: Subject,
     library: Library,
     labels: Labels,
     onDismiss: () -> Unit,
 ) {
-    // Only the server knows these; without it the rest is there all the same.
-    val metadata by produceState<Metadata?>(null, library, asset.key) {
-        value =
-            try {
-                library.metadata(asset.key)
-            } catch (_: ApiException) {
-                null
-            }
-    }
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp),
@@ -59,16 +60,66 @@ internal fun InfoSheet(
                 Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleLarge,
             )
-            asset.caption?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
-            Taken(asset, labels)
-            metadata?.camera?.let { CameraEntry(it) }
-            Dimensions(asset)
-            Location(asset, metadata, labels)
-            LibraryEntry(asset)
-            Entry(R.string.info_files) { asset.resources.forEach { File(it, labels) } }
+            when (subject) {
+                is Subject.OnServer -> AssetInfo(subject.asset, library, labels)
+                is Subject.OnPhone -> FileInfo(subject.file, labels)
+            }
         }
     }
 }
+
+/** When, where and with what an asset was taken, which library it is in, and its files. */
+@Composable
+private fun AssetInfo(
+    asset: Asset,
+    library: Library,
+    labels: Labels,
+) {
+    // Only the server knows these; without it the rest is there all the same.
+    val metadata by produceState<Metadata?>(null, library, asset.key) {
+        value =
+            try {
+                library.metadata(asset.key)
+            } catch (_: ApiException) {
+                null
+            }
+    }
+    asset.caption?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+    Taken(asset, labels)
+    metadata?.camera?.let { CameraEntry(it) }
+    Dimensions(asset.width, asset.height)
+    Location(asset.place, metadata?.location, labels)
+    LibraryEntry(asset)
+    Entry(R.string.info_files) { asset.resources.forEach { File(it, labels) } }
+}
+
+/** The same of a file that is only on the phone, from the file itself. */
+@Composable
+private fun FileInfo(
+    file: PhoneFile,
+    labels: Labels,
+) {
+    val context = LocalContext.current.applicationContext
+    val details by produceState<PhotoDetails?>(null, file) {
+        if (file.kind == MediaKind.PHOTO) value = MediaStoreIndex(context).details(file.media)
+    }
+    Text(unsavedText(LocalBackup.current, file.media), style = MaterialTheme.typography.bodyLarge)
+    Entry(R.string.info_taken) { Text(labels.moment(file.takenAt)) }
+    details?.let { CameraEntry(Camera(it.make, it.model, it.lens)) }
+    Dimensions(file.width, file.height)
+    file.durationMs?.let { Entry(R.string.info_duration) { Text(formatDuration(it)) } }
+    Location(place = null, details?.coordinates, labels)
+    Entry(R.string.info_file) {
+        Text(file.name)
+        Detail(listOf(file.folder.trimEnd('/'), labels.bytes(file.size)).joinToString(" · "))
+    }
+}
+
+private val PhotoDetails.coordinates: Coordinates?
+    get() {
+        val (latitude, longitude) = (latitude ?: return null) to (longitude ?: return null)
+        return Coordinates(latitude, longitude)
+    }
 
 @Composable
 private fun Taken(
@@ -105,21 +156,24 @@ private fun CameraEntry(camera: Camera) {
 }
 
 @Composable
-private fun Dimensions(asset: Asset) {
-    val pixels = pixels(asset.width, asset.height) ?: return
+private fun Dimensions(
+    width: Int?,
+    height: Int?,
+) {
+    val pixels = pixels(width, height) ?: return
     Entry(R.string.info_dimensions) { Text(pixels) }
 }
 
 @Composable
 private fun Location(
-    asset: Asset,
-    metadata: Metadata?,
+    place: Place?,
+    position: Coordinates?,
     labels: Labels,
 ) {
-    val coordinates = metadata?.location?.let { labels.coordinates(it.latitude, it.longitude) }
-    if (asset.place == null && coordinates == null) return
+    val coordinates = position?.let { labels.coordinates(it.latitude, it.longitude) }
+    if (place == null && coordinates == null) return
     Entry(R.string.info_location) {
-        asset.place?.let { Text(labels.place(it)) }
+        place?.let { Text(labels.place(it)) }
         coordinates?.let { Detail(it) }
     }
 }

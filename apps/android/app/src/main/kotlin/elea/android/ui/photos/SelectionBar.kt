@@ -60,6 +60,7 @@ internal data class Picked(
     val allShared: Boolean,
     /** One of the shared ones is someone else's, who alone can take it out of the shared library. */
     val anyForeign: Boolean,
+    val onlyOnPhone: Int,
 )
 
 /** Sums up the photos of [timeline], or of a [range] of it, that [has] tells of; null without any. */
@@ -73,6 +74,7 @@ internal inline fun pickedOf(
     var archived = 0
     var shared = 0
     var foreign = false
+    var onlyOnPhone = 0
     for (index in range) {
         if (!has(index)) continue
         count += 1
@@ -82,9 +84,10 @@ internal inline fun pickedOf(
             shared += 1
             foreign = foreign || timeline.isForeign(index)
         }
+        if (timeline.isOnlyOnPhone(index)) onlyOnPhone += 1
     }
     if (count == 0) return null
-    return Picked(count, favourites == count, archived == count, shared > 0, shared == count, foreign)
+    return Picked(count, favourites == count, archived == count, shared > 0, shared == count, foreign, onlyOnPhone)
 }
 
 /** What a user can do with photos: a [change] of them, or of which albums they are in. */
@@ -113,13 +116,21 @@ internal data class Offer(
     @StringRes val obstacle: Int? = null,
 )
 
-/** What can be done with [picked] photos in [view], in the order of the bar; [isMember] of the shared library. */
+/**
+ * What can be done with [picked] photos in [view], in the order of the bar; [isMember] of the shared library. The server
+ * does not know what is only on the phone, so with any of that among them there is only what works without it.
+ */
 internal fun actionsFor(
     view: TimelineView,
     picked: Picked,
     isMember: Boolean,
 ): List<Offer> {
     if (view == TimelineView.TRASH) return listOf(Offer(Action.RESTORE))
+    if (picked.onlyOnPhone > 0) {
+        return listOfNotNull(
+            Offer(Action.SHARE, R.string.move_not_backed_up).takeIf { isMember && !picked.allShared },
+        )
+    }
     return listOfNotNull(
         Offer(if (picked.allFavourites) Action.UNFAVOURITE else Action.FAVOURITE),
         Offer(Action.ADD_TO_ALBUM),

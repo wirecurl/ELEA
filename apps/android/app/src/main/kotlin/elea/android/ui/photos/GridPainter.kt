@@ -60,6 +60,8 @@ internal class GridPainter(
 
     private val heart = icon(context, R.drawable.lucide_heart_filled, 16, OnScrim)
     private val heartShadow = icon(context, R.drawable.lucide_heart_filled, 16, Scrim)
+    private val local = icon(context, R.drawable.lucide_cloud_off, 16, OnScrim)
+    private val localShadow = icon(context, R.drawable.lucide_cloud_off, 16, Scrim)
     private val check = icon(context, R.drawable.lucide_check, 16, colours.onPrimary)
 
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -182,12 +184,9 @@ internal class GridPainter(
         index: Int,
     ) {
         val inset = 6.dp.toPx()
-        if (timeline.isFavourite(index)) {
-            val canvas = drawContext.canvas.nativeCanvas
-            val top = rect.bottom - inset - heart.height
-            canvas.drawBitmap(heartShadow, rect.left + inset, top + 1.dp.toPx(), null)
-            canvas.drawBitmap(heart, rect.left + inset, top, null)
-        }
+        // What is only on the phone is nobody's favourite yet, so one corner serves both.
+        if (timeline.isFavourite(index)) mark(rect, inset, heart, heartShadow)
+        if (timeline.isOnlyOnPhone(index)) mark(rect, inset, local, localShadow)
         val duration = timeline.durationMs(index)
         if (duration == null || !timeline.isVideo(index)) return
         val text = text(formatDuration(duration.toLong()), badge)
@@ -195,6 +194,18 @@ internal class GridPainter(
         val topLeft = Offset(rect.right - inset - size.width, rect.bottom - inset - size.height)
         drawRoundRect(Scrim, topLeft, size, CornerRadius(4.dp.toPx()))
         drawText(text, topLeft = topLeft + Offset(4.dp.toPx(), 1.dp.toPx()))
+    }
+
+    private fun DrawScope.mark(
+        rect: Rect,
+        inset: Float,
+        icon: Bitmap,
+        shadow: Bitmap,
+    ) {
+        val canvas = drawContext.canvas.nativeCanvas
+        val top = rect.bottom - inset - icon.height
+        canvas.drawBitmap(shadow, rect.left + inset, top + 1.dp.toPx(), null)
+        canvas.drawBitmap(icon, rect.left + inset, top, null)
     }
 
     private fun DrawScope.headings(

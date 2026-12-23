@@ -1,9 +1,12 @@
 package elea.android.ui.photos
 
+import androidx.compose.foundation.ScrollState
 import elea.android.R
+import elea.android.ui.photos.viewer.ViewerState
 import elea.store.Change
 import elea.store.Timeline
 import elea.store.TimelineView
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -81,7 +84,7 @@ class SelectionTest {
     fun `sums up what is picked`() {
         val timeline =
             timelineOf(
-                *daily(1L..5L),
+                *daily(1L..6L),
                 flags =
                     mapOf(
                         1L to Timeline.FAVOURITE,
@@ -89,6 +92,7 @@ class SelectionTest {
                         3L to Timeline.SHARED + Timeline.FOREIGN,
                         4L to Timeline.ARCHIVED,
                         5L to Timeline.FOREIGN,
+                        6L to Timeline.PHONE,
                     ),
             )
         assertEquals(picked(2, favourites = true, anyShared = true), pickedOf(timeline) { it < 2 })
@@ -97,8 +101,9 @@ class SelectionTest {
             pickedOf(timeline) { it in 1..2 },
         )
         assertEquals(picked(1, archived = true), pickedOf(timeline) { it == 3 })
-        assertEquals("only shared ones have to stay where they are", picked(2), pickedOf(timeline) { it >= 3 })
+        assertEquals("only shared ones have to stay where they are", picked(2), pickedOf(timeline) { it in 3..4 })
         assertEquals(picked(1, archived = true), pickedOf(timeline, 3..3) { true })
+        assertEquals(picked(2, onlyOnPhone = 1), pickedOf(timeline) { it >= 4 })
         assertNull(pickedOf(timeline) { false })
     }
 
@@ -109,7 +114,8 @@ class SelectionTest {
         anyShared: Boolean = false,
         allShared: Boolean = false,
         foreign: Boolean = false,
-    ) = Picked(count, favourites, archived, anyShared, allShared, foreign)
+        onlyOnPhone: Int = 0,
+    ) = Picked(count, favourites, archived, anyShared, allShared, foreign, onlyOnPhone)
 
     private fun offered(
         view: TimelineView,
@@ -206,4 +212,33 @@ class SelectionTest {
         assertEquals("left over from a library that was dissolved", listOf(1L, 4L) to false, move(Change.SHARE, 1, 4))
         assertEquals(listOf(2L) to true, move(Change.UNSHARE, 1, 2))
     }
+
+    @Test
+    fun `nothing is done with what the server does not have`() {
+        fun offered(isMember: Boolean) = actionsFor(TimelineView.LIBRARY, picked(3, onlyOnPhone = 1), isMember)
+        assertEquals(emptyList<Offer>(), offered(isMember = false))
+        assertEquals(
+            "a member is told what a move waits for",
+            listOf(Offer(Action.SHARE, R.string.move_not_backed_up)),
+            offered(isMember = true),
+        )
+    }
+
+    @Test
+    fun `a photo with a new key stays picked and open`() =
+        runTest {
+            val state = PhotosState(GridState(), selection, ViewerState(key = -2, order = 0), ScrollState(0))
+            state.show(timelineOf(*daily(listOf(-1L, -2L, -3L)))) { error("nothing is gone") }
+            listOf(-1L, -2L, -3L).forEach(selection::toggle)
+            val asked = mutableListOf<Long>()
+
+            state.show(timelineOf(*daily(listOf(-1L, 7L)))) { key ->
+                asked += key
+                7L.takeIf { key == -2L }
+            }
+
+            assertEquals(setOf(-2L, -3L), asked.toSet())
+            assertEquals(setOf(-1L, 7L), selection.keys)
+            assertEquals(7L, state.viewer.key)
+        }
 }

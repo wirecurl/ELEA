@@ -24,10 +24,13 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import elea.core.ApiException
+import elea.media.MediaKind
+import elea.media.MediaStoreIndex
 import elea.store.Library
 import elea.store.VideoCodec
 import kotlinx.coroutines.delay
@@ -63,14 +66,19 @@ internal class Playback(
     var tries by mutableIntStateOf(0)
         private set
 
+    /** Whether the phone's own copy did not play, so that only the server's is left. */
+    private var ownFails = false
+    private var playsOwn = false
+
     /** What the server may send; less after the phone could not play what it said it could. */
     private var codecs = phoneCodecs()
 
     private val player =
         ExoPlayer
             .Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(library.calls)))
-            .setAudioAttributes(AudioAttributes.DEFAULT, true)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(DefaultDataSource.Factory(context, OkHttpDataSource.Factory(library.calls))),
+            ).setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
 
@@ -96,6 +104,11 @@ internal class Playback(
     }
 
     private fun failed(error: PlaybackException) {
+        if (playsOwn) {
+            ownFails = true
+            tries += 1
+            return
+        }
         // From 3000 on the errors are about the file or decoding it, not about getting it.
         if (error.errorCode >= PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED && codecs != EVERY_PHONE) {
             codecs = EVERY_PHONE
@@ -107,23 +120,30 @@ internal class Playback(
     }
 
     fun retry() {
+        ownFails = false
         tries += 1
     }
 
-    /** Asks the server for the video and begins to play it. */
+    /** Begins to play the phone's own copy or else asks the server for the video. */
     suspend fun load() {
         phase = Phase.LOADING
+        val own = if (ownFails) null else library.phone.picture(key)?.takeIf { it.kind == MediaKind.VIDEO }
+        playsOwn = own != null
         val address =
-            try {
-                library.video(key, codecs, onPreparing = { phase = Phase.PREPARING })
-            } catch (_: ApiException) {
-                null
+            if (own != null) {
+                MediaStoreIndex.uriOf(own.media, own.kind).toString()
+            } else {
+                try {
+                    library.video(key, codecs, onPreparing = { phase = Phase.PREPARING })?.toString()
+                } catch (_: ApiException) {
+                    null
+                }
             }
         if (address == null) {
             phase = Phase.FAILED
             return
         }
-        player.setMediaItem(MediaItem.fromUri(address.toString()), position)
+        player.setMediaItem(MediaItem.fromUri(address), position)
         player.prepare()
         phase = Phase.READY
     }

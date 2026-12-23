@@ -258,16 +258,26 @@ internal class GridState(
         }
     }
 
-    /** Shows another state of the timeline; the same photos stay at the top. */
-    suspend fun show(timeline: Timeline) {
-        if (timeline === this.timeline) return
+    /**
+     * Shows another state of the timeline; the same photos stay at the top. [along] is done right before, for what has
+     * to change in the same frame.
+     */
+    suspend fun show(
+        timeline: Timeline,
+        along: () -> Unit = {},
+    ) {
+        if (timeline === this.timeline) return along()
         val viewport = viewport
         val level = level
         // The first one at once, so that no empty frame comes before it.
-        if (this.timeline == null || viewport.gridWidth <= 0) return place(timeline)
+        if (this.timeline == null || viewport.gridWidth <= 0) {
+            along()
+            return place(timeline)
+        }
         val grid = withContext(Dispatchers.Default) { layout(timeline, viewport, level) }
         // The fingers hold a tile by its index, which means another photo in another timeline.
         snapshotFlow { morph }.first { it == null }
+        along()
         place(timeline, if (viewport.lays == this.viewport.lays) mapOf(level to grid) else emptyMap())
     }
 

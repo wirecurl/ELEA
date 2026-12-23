@@ -41,6 +41,7 @@
     <string name="action_share">Move to the shared library</string>
     <string name="action_unshare">Move to your personal library</string>
     <string name="move_not_contributor">Only the person who added a photo to the shared library can move it back.</string>
+    <string name="move_not_backed_up">Only what is backed up can be moved.</string>
     <string name="undo">Undo</string>
     <string name="trash_confirm_personal">Items in the trash can be restored until they are deleted for good.</string>
     <string name="trash_confirm_shared">Items of the shared library disappear for every member. Any member can restore what is in the trash until it is deleted for good.</string>
@@ -95,6 +96,13 @@
     <string name="role_adjustment_base_paired_video">Live Photo video before editing</string>
     <string name="role_photo_proxy">Preview photo</string>
     <string name="role_sidecar">Metadata file</string>
+    <string name="tile_only_on_phone">not backed up yet</string>
+    <string name="unsaved">Not backed up yet</string>
+    <string name="unsaved_off">Backup is off</string>
+    <string name="unsaved_sending">Being uploaded</string>
+    <string name="unsaved_gone">Your server had this, but it isn’t in your library</string>
+    <string name="info_duration">Length</string>
+    <string name="info_file">File on this phone</string>
     <plurals name="timeline_count">
         <item quantity="one">%1$s item</item>
         <item quantity="other">%1$s items</item>
@@ -122,5 +130,9 @@
     <plurals name="move_done_personal">
         <item quantity="one">%1$s item moved to your personal library.</item>
         <item quantity="other">%1$s items moved to your personal library.</item>
+    </plurals>
+    <plurals name="unsaved_picked">
+        <item quantity="one">%1$s item isn’t backed up yet. You can do more with it once it is.</item>
+        <item quantity="other">%1$s items aren’t backed up yet. You can do more with them once they are.</item>
     </plurals>
 </resources>

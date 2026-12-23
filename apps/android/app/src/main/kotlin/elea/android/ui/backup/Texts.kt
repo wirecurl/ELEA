@@ -22,21 +22,24 @@ import java.util.Date
 internal fun headline(
     status: BackupStatus,
     settings: BackupSettings,
-): Int =
-    when (status.waiting) {
-        Waiting.SIGNED_OUT -> R.string.backup_waiting_signed_out
-        Waiting.MEDIA_ACCESS -> R.string.backup_waiting_media
-        Waiting.LOCATION_ACCESS -> R.string.backup_waiting_location
-        Waiting.LOCAL_NETWORK -> R.string.backup_waiting_local_network
-        Waiting.NETWORK -> R.string.backup_waiting_network
-        Waiting.WIFI -> R.string.backup_waiting_wifi
-        Waiting.ROAMING -> R.string.backup_waiting_roaming
-        Waiting.CHARGING -> R.string.backup_waiting_charging
-        Waiting.BATTERY_SAVER -> R.string.backup_waiting_battery_saver
-        Waiting.SERVER -> R.string.backup_waiting_server
-        Waiting.TURN -> R.string.backup_waiting_turn
-        null -> restingHeadline(status, settings)
-    }
+): Int = status.waiting?.label ?: restingHeadline(status, settings)
+
+internal val Waiting.label: Int
+    @StringRes
+    get() =
+        when (this) {
+            Waiting.SIGNED_OUT -> R.string.backup_waiting_signed_out
+            Waiting.MEDIA_ACCESS -> R.string.backup_waiting_media
+            Waiting.LOCATION_ACCESS -> R.string.backup_waiting_location
+            Waiting.LOCAL_NETWORK -> R.string.backup_waiting_local_network
+            Waiting.NETWORK -> R.string.backup_waiting_network
+            Waiting.WIFI -> R.string.backup_waiting_wifi
+            Waiting.ROAMING -> R.string.backup_waiting_roaming
+            Waiting.CHARGING -> R.string.backup_waiting_charging
+            Waiting.BATTERY_SAVER -> R.string.backup_waiting_battery_saver
+            Waiting.SERVER -> R.string.backup_waiting_server
+            Waiting.TURN -> R.string.backup_waiting_turn
+        }
 
 @StringRes
 private fun restingHeadline(
@@ -119,3 +122,12 @@ internal fun moment(
     context: Context,
     millis: Long,
 ): String = DateUtils.getRelativeTimeSpanString(context, millis, true).toString()
+
+/** Why the server refused a file, by the [code] it gave. */
+@Composable
+internal fun reason(code: String): String =
+    when (code) {
+        "payload_too_large", "http_413" -> stringResource(R.string.backup_failed_too_large)
+        "unsupported_media" -> stringResource(R.string.backup_failed_unsupported)
+        else -> stringResource(R.string.backup_failed_other, code)
+    }

@@ -16,10 +16,10 @@ import kotlin.math.ceil
 import kotlin.math.sqrt
 
 /** Decoding many images at once must leave room for the threads that draw. */
-private val decoding = Dispatchers.Default.limitedParallelism(4)
+internal val decoding = Dispatchers.Default.limitedParallelism(4)
 
 /** Smaller images are drawn faster, and in greater numbers than the graphics chip likes to have open. */
-private const val HARDWARE_FROM = 128
+internal const val HARDWARE_FROM = 128
 
 /** Thumbnails of the library's assets, as bitmaps, up to [most] bytes of them or what suits the phone. */
 internal fun thumbnails(
@@ -31,16 +31,19 @@ internal fun thumbnails(
     val memory = ActivityManager.MemoryInfo()
     context.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
     val limit = (memory.totalMem / 32).coerceIn(64L shl 20, most)
-    return ImageLoader(scope, ThumbnailSource(library), limit) { it.allocationByteCount }
+    return ImageLoader(scope, ThumbnailSource(library, PhoneImages(context, library.phone)), limit) {
+        it.allocationByteCount
+    }
 }
 
 private class ThumbnailSource(
     private val library: Library,
+    private val phone: PhoneImages,
 ) : ImageSource<Bitmap> {
     override suspend fun find(
         key: Long,
         pixels: Int,
-    ) = load(key, pixels, fetch = false)
+    ) = load(key, pixels, fetch = false) ?: phone.thumbnail(key, pixels)
 
     override suspend fun fetch(
         key: Long,
@@ -67,11 +70,7 @@ internal suspend fun decode(
 ): Bitmap? =
     withContext(decoding) {
         try {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
-                val sample = (minOf(info.size.width, info.size.height) / pixels).coerceAtLeast(1)
-                decoder.setTargetSampleSize(sample)
-                if (pixels < HARDWARE_FROM) decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            }
+            decode(ImageDecoder.createSource(file), pixels)
         } catch (_: IOException) {
             // A damaged file would be damaged the next time as well.
             file.delete()
@@ -79,16 +78,26 @@ internal suspend fun decode(
         }
     }
 
+internal fun decode(
+    source: ImageDecoder.Source,
+    pixels: Int,
+): Bitmap =
+    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        val sample = (minOf(info.size.width, info.size.height) / pixels).coerceAtLeast(1)
+        decoder.setTargetSampleSize(sample)
+        if (pixels < HARDWARE_FROM) decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+    }
+
 /** Reads an image into at most [bytes], smaller than it is if need be; null if the phone cannot read it. */
 internal suspend fun decodeWithin(
-    file: File,
+    source: ImageDecoder.Source,
     bytes: Int,
 ): Bitmap? =
     withContext(decoding) {
         try {
             // Photos with more than 8 bits a channel take twice as much, which shows only afterwards.
             generateSequence(4) { it * 2 }
-                .map { perPixel -> decode(file, bytes / perPixel.toDouble()) }
+                .map { perPixel -> decode(source, bytes / perPixel.toDouble()) }
                 .first { it.allocationByteCount <= bytes }
         } catch (_: IOException) {
             null
@@ -96,10 +105,10 @@ internal suspend fun decodeWithin(
     }
 
 private fun decode(
-    file: File,
+    source: ImageDecoder.Source,
     pixels: Double,
 ): Bitmap =
-    ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
         val size = info.size.width.toDouble() * info.size.height
         decoder.setTargetSampleSize(ceil(sqrt(size / pixels)).toInt().coerceAtLeast(1))
     }

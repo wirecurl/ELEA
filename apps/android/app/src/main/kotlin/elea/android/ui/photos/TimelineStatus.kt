@@ -99,15 +99,16 @@ internal fun StatusPill(
             }
         }
     val fails = if (notice != null) notice.onRetry != null else trouble != null
-    Pill(texts.joinToString(" · ").ifEmpty { null }, modifier, fails, notice?.onRetry)
+    Pill(texts.joinToString(" · ").ifEmpty { null }, modifier, fails, onRetry = notice?.onRetry)
 }
 
-/** Shows [text] while there is some; [fails] when it tells of something that failed. */
+/** Shows [text] while there is some; [fails] when it tells of something that failed, [isLocal] of what is only here. */
 @Composable
 internal fun Pill(
     text: String?,
     modifier: Modifier = Modifier,
     fails: Boolean = false,
+    isLocal: Boolean = false,
     onRetry: (() -> Unit)? = null,
 ) {
     // Keeps its last text while it fades.
@@ -125,7 +126,7 @@ internal fun Pill(
                 Arrangement.spacedBy(8.dp),
                 Alignment.CenterVertically,
             ) {
-                if (fails) EleaIcon(R.drawable.lucide_cloud_off, null, size = 16.dp)
+                if (fails || isLocal) EleaIcon(R.drawable.lucide_cloud_off, null, size = 16.dp)
                 Text(
                     last,
                     Modifier.weight(1f, fill = false).padding(vertical = 8.dp),

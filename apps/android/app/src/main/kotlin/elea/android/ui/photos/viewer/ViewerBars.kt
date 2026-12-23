@@ -41,23 +41,51 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import elea.android.R
+import elea.android.ui.backup.LocalBackup
+import elea.android.ui.backup.unsavedText
 import elea.android.ui.photos.Action
 import elea.android.ui.photos.ActionButtons
 import elea.android.ui.photos.BarButton
 import elea.android.ui.photos.FloatingBar
 import elea.android.ui.photos.Labels
+import elea.android.ui.photos.Pill
 import elea.android.ui.photos.TrashDialog
 import elea.android.ui.photos.actionsFor
 import elea.android.ui.photos.formatDuration
 import elea.android.ui.photos.pickedOf
 import elea.store.Asset
 import elea.store.Library
+import elea.store.PhoneFile
 import elea.store.Timeline
 import elea.store.TimelineView
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 /** Buttons the bar has room for on a phone, next to the one for the information. */
 private const val MOST_BUTTONS = 5
+
+/** What the viewer shows, as far as it is known. */
+internal sealed interface Subject {
+    data class OnServer(
+        val asset: Asset,
+    ) : Subject
+
+    data class OnPhone(
+        val key: Long,
+        val file: PhoneFile,
+    ) : Subject
+}
+
+/** Has something at any time, also while a file becomes an asset of the server. */
+private fun subject(
+    library: Library,
+    key: Long,
+): Flow<Subject> =
+    combine(library.asset(key), library.phone.file(key)) { asset, file ->
+        asset?.let(Subject::OnServer) ?: file?.let { Subject.OnPhone(key, it) }
+    }.filterNotNull()
 
 /** The bars that float over the photo at [index]; a tap on it hides them, and the system's with them. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -75,7 +103,9 @@ internal fun BoxScope.ViewerBars(
     val key = timeline.key(index)
     val shown = pickedOf(timeline, index..index) { true } ?: return
     val isMember by library.hasSharedLibrary.collectAsState(false)
-    val asset by remember(library, key) { library.asset(key) }.collectAsState(null)
+    val subject by remember(library, key) { subject(library, key) }.collectAsState(null)
+    val asset = (subject as? Subject.OnServer)?.asset
+    val file = (subject as? Subject.OnPhone)?.takeIf { it.key == key }?.file
     val scope = rememberCoroutineScope()
     var informs by rememberSaveable { mutableStateOf(false) }
     var trashes by remember(key) { mutableStateOf(false) }
@@ -93,9 +123,12 @@ internal fun BoxScope.ViewerBars(
         enter = fadeIn(),
         exit = fadeOut(),
     ) {
-        FloatingBar {
-            BarButton(R.drawable.lucide_x, stringResource(R.string.viewer_close)) { scope.launch { state.close() } }
-            Title(timeline, index, asset, labels, Modifier.weight(1f).padding(end = 16.dp))
+        Column(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+            FloatingBar {
+                BarButton(R.drawable.lucide_x, stringResource(R.string.viewer_close)) { scope.launch { state.close() } }
+                Title(timeline, index, asset, labels, Modifier.weight(1f).padding(end = 16.dp))
+            }
+            Pill(file?.let { unsavedText(LocalBackup.current, it.media) }, isLocal = true)
         }
     }
     AnimatedVisibility(
@@ -129,7 +162,7 @@ internal fun BoxScope.ViewerBars(
             onDismiss = { trashes = false },
         )
     }
-    if (informs) asset?.let { InfoSheet(it, library, labels, onDismiss = { informs = false }) }
+    if (informs) subject?.let { InfoSheet(it, library, labels, onDismiss = { informs = false }) }
 }
 
 @Composable

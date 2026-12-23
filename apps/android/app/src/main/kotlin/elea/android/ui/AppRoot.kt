@@ -44,6 +44,7 @@ import elea.android.ui.backup.BackupFailedPage
 import elea.android.ui.backup.BackupFoldersPage
 import elea.android.ui.backup.BackupPage
 import elea.android.ui.backup.BackupSetup
+import elea.android.ui.backup.LocalBackup
 import elea.android.ui.components.GlassGround
 import elea.android.ui.components.LocalTabBarHeight
 import elea.android.ui.components.TabItem
@@ -68,9 +69,12 @@ import elea.android.ui.settings.SettingsPage
 import elea.android.ui.signin.SignInFlow
 import elea.android.ui.theme.Motion
 import elea.core.SessionState
+import elea.media.MediaStoreIndex
+import elea.media.mediaChanges
 import elea.store.Library
 import elea.store.TimelineView
 import elea.store.networks
+import kotlinx.coroutines.flow.map
 
 /** Shows the library to who is signed in and the sign-in to everyone else. */
 @Composable
@@ -159,6 +163,15 @@ private fun SignedInApp(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { library.follow(networks(app)) }
     }
 
+    // Only while it is in front: the user may have changed what it may see meanwhile, which a new look finds.
+    LaunchedEffect(library, lifecycle) {
+        val media = MediaStoreIndex(app)
+        val folders = app.backup.settings.map { it.folders }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            library.phone.follow(media, folders, mediaChanges(app), app.backup.revision, app.backup::hashes)
+        }
+    }
+
     // Here, so that they stay in memory while another tab is open.
     val photos = rememberPhotos(library, TimelineView.LIBRARY)
     val albums = rememberAlbums(library)
@@ -171,7 +184,7 @@ private fun SignedInApp(
     var barHeight by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
     Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalTabBarHeight provides barHeight) {
+        CompositionLocalProvider(LocalTabBarHeight provides barHeight, LocalBackup provides app.backup) {
             PageHost(controller, PhotosRoute, Tab.entries.map { it.route::class }) {
                 composable<PhotosRoute> { PhotosTab(photos, nav, onCover = { covered = it }) }
                 composable<AlbumsRoute> { AlbumsPage(albums, nav) }

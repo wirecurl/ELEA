@@ -145,6 +145,7 @@ internal class Labels(
             moment(timeline.takenAt(index)),
             timeline.durationMs(index)?.takeIf { timeline.isVideo(index) }?.let { formatDuration(it.toLong()) },
             if (timeline.isFavourite(index)) resources.getString(R.string.tile_favourite) else null,
+            if (timeline.isOnlyOnPhone(index)) resources.getString(R.string.tile_only_on_phone) else null,
         ).joinToString()
 }
 

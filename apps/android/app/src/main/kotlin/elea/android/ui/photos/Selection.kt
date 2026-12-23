@@ -92,9 +92,13 @@ internal class Selection(
         sweep = null
     }
 
-    /** Drops what is no longer in the timeline. */
-    fun retain(timeline: Timeline) {
+    /** Drops what is no longer in the timeline, unless it is there with another key, one of the [successors]. */
+    fun retain(
+        timeline: Timeline,
+        successors: Map<Long, Long> = emptyMap(),
+    ) {
         if (picked.isEmpty()) return
+        if (successors.isNotEmpty()) picked = picked.mapTo(HashSet()) { successors[it] ?: it }
         val left = HashSet<Long>()
         for (index in 0 until timeline.size) {
             val key = timeline.key(index)

@@ -9,8 +9,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -82,6 +84,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What a [PhotosPage] shows and what the user does with it; outlasts the end of the process. */
 @Stable
@@ -106,6 +109,35 @@ internal class PhotosState(
             val open = grid.timeline?.let(viewer::indexIn) ?: -1
             return maxOf(open, grid.stage()?.tiles()?.last ?: -1)
         }
+
+    /** Shows [timeline], in which what is open or picked may stand under another key; [successor] knows that. */
+    suspend fun show(
+        timeline: Timeline,
+        successor: suspend (Long) -> Long?,
+    ) {
+        val held = selection.keys + setOfNotNull(viewer.key)
+        val successors =
+            if (held.isEmpty()) {
+                emptyMap()
+            } else {
+                withContext(Dispatchers.Default) { missingFrom(timeline, held) }
+                    .mapNotNull { key -> successor(key)?.let { key to it } }
+                    .toMap()
+            }
+        grid.show(timeline) {
+            viewer.follow(successors)
+            selection.retain(timeline, successors)
+        }
+    }
+
+    private fun missingFrom(
+        timeline: Timeline,
+        keys: Set<Long>,
+    ): Set<Long> {
+        val missing = keys.toHashSet()
+        for (index in 0 until timeline.size) missing -= timeline.key(index)
+        return missing
+    }
 }
 
 @Composable
@@ -260,8 +292,7 @@ internal fun PhotosPage(
     if (grid.timeline == null) photos.timeline?.let { grid.place(it) }
     LaunchedEffect(grid, photos) {
         snapshotFlow { photos.timeline }.filterNotNull().collectLatest {
-            state.selection.retain(it)
-            grid.show(it)
+            state.show(it, library.phone::successor)
             photos.images.retry()
         }
     }
@@ -492,9 +523,13 @@ private fun BoxScope.Selected(
         exit = fadeOut(Motion.control()) + slideOutVertically(Motion.control()) { it / 2 },
     ) {
         last?.let { shown ->
-            SelectionBar(shown, actionsFor(view, shown, isMember), labels, onClear = selection::clear, onAction = {
-                if (it == Action.TRASH) trashing = true else act(it)
-            })
+            Column(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+                val unsaved = shown.onlyOnPhone.takeIf { it > 0 }
+                Pill(unsaved?.let { labels.count(R.plurals.unsaved_picked, it) }, isLocal = true)
+                SelectionBar(shown, actionsFor(view, shown, isMember), labels, onClear = selection::clear, onAction = {
+                    if (it == Action.TRASH) trashing = true else act(it)
+                })
+            }
         }
     }
     if (trashing && picked != null) {
