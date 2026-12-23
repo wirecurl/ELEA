@@ -120,6 +120,7 @@ fun SignInFlow(
                     onChangeServer = {
                         if (!controller.popBackStack<ServerRoute>(inclusive = false)) controller.navigate(ServerRoute)
                     },
+                    countUnsent = { app.libraries.unsent(it.me.id) },
                     onForget = { scope.launch { app.session.forget() } },
                     onBack = rememberBack(controller),
                 )

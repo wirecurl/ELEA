@@ -184,6 +184,27 @@ class LibrariesTest {
         }
     }
 
+    @Test
+    fun `what was never sent is counted while the sign-in is expired`() =
+        test { libraries ->
+            assertEquals(0, libraries.unsent(ME))
+            assertEquals("asking leaves nothing behind", setOf<String>(), stored().first())
+            val first = signedIn(ME)
+            session.value = first
+            libraries.of(ME).change(listOf(AlbumChange.Create("Porto"), AlbumChange.Create("Lisbon")))
+            session.value = SessionState.Expired(url, first.me)
+            libraries.closed()
+            assertEquals(2, libraries.unsent(ME))
+            assertEquals(0, libraries.unsent(id(9)))
+        }
+
+    @Test
+    fun `a damaged store has nothing to send`() {
+        val directory = files.resolve("libraries/$ME").apply { mkdirs() }
+        directory.resolve("library.sqlite").writeBytes(ByteArray(8192) { 7 })
+        test { assertEquals(0, it.unsent(ME)) }
+    }
+
     private suspend fun eventually(holds: () -> Boolean) {
         while (!holds()) delay(5)
     }

@@ -39,6 +39,10 @@
     <string name="forget_title">Konto entfernen?</string>
     <string name="forget_text">Die App vergisst das Konto von %1$s und alles, was sie dafür auf diesem Gerät gespeichert hat. Deine Mediathek auf dem Server bleibt, wie sie ist.</string>
     <string name="forget_confirm">Entfernen</string>
+    <plurals name="forget_unsent">
+        <item quantity="one">%1$d Änderung, die du auf diesem Gerät gemacht hast, ist noch nicht auf dem Server und geht verloren. Melde dich neu an, um sie zu behalten.</item>
+        <item quantity="other">%1$d Änderungen, die du auf diesem Gerät gemacht hast, sind noch nicht auf dem Server und gehen verloren. Melde dich neu an, um sie zu behalten.</item>
+    </plurals>
 
     <string name="browser_title">Weiter im Browser</string>
     <string name="browser_text">Melde dich dort an und erlaube %1$s auf diesem Gerät. Danach macht die App von selbst weiter.</string>

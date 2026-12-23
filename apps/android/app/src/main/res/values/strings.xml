@@ -41,6 +41,10 @@
     <string name="forget_title">Remove account?</string>
     <string name="forget_text">The app forgets the account of %1$s and what it has stored for it on this device. Your library on the server stays as it is.</string>
     <string name="forget_confirm">Remove</string>
+    <plurals name="forget_unsent">
+        <item quantity="one">%1$d change you made on this device hasn’t reached the server and will be lost. Sign in again to keep it.</item>
+        <item quantity="other">%1$d changes you made on this device haven’t reached the server and will be lost. Sign in again to keep them.</item>
+    </plurals>
 
     <string name="browser_title">Continue in your browser</string>
     <string name="browser_text">Sign in there and allow %1$s on this device. The app then continues by itself.</string>

@@ -1,6 +1,8 @@
 package elea.android.ui.signin
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -21,12 +23,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
@@ -104,6 +108,7 @@ internal fun CredentialsPage(
     onSignIn: (username: String) -> Unit,
     onBrowser: () -> Unit,
     onChangeServer: () -> Unit,
+    countUnsent: suspend (SessionState.Expired) -> Int,
     onForget: () -> Unit,
     onBack: (() -> Unit)?,
 ) {
@@ -161,7 +166,7 @@ internal fun CredentialsPage(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )
-        if (expired != null) ForgetButton(expired, idle, onForget)
+        if (expired != null) ForgetButton(expired, idle, countUnsent, onForget)
     }
 }
 
@@ -170,17 +175,32 @@ internal fun CredentialsPage(
 private fun ForgetButton(
     expired: SessionState.Expired,
     enabled: Boolean,
+    countUnsent: suspend (SessionState.Expired) -> Int,
     onForget: () -> Unit,
 ) {
     var asking by rememberSaveable { mutableStateOf(false) }
     TextButton({ asking = true }, Modifier.fillMaxWidth(), enabled) { Text(stringResource(R.string.forget)) }
     if (asking) {
+        val unsent by produceState<Int?>(null, expired) { value = countUnsent(expired) }
         AlertDialog(
             onDismissRequest = { asking = false },
-            confirmButton = { TextButton(onForget) { Text(stringResource(R.string.forget_confirm)) } },
+            confirmButton = {
+                // Nobody should agree before it is known what goes.
+                TextButton(onForget, enabled = unsent != null) { Text(stringResource(R.string.forget_confirm)) }
+            },
             dismissButton = { TextButton({ asking = false }) { Text(stringResource(R.string.cancel)) } },
             title = { Text(stringResource(R.string.forget_title)) },
-            text = { Text(stringResource(R.string.forget_text, expired.me.name)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.forget_text, expired.me.name))
+                    unsent?.takeIf { it > 0 }?.let {
+                        Text(
+                            pluralStringResource(R.plurals.forget_unsent, it, it),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
         )
     }
 }

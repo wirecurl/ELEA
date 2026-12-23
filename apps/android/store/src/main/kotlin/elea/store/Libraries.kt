@@ -53,6 +53,9 @@ public class Libraries internal constructor(
             }
     }
 
+    /** How many changes of the user [userId] would be lost with what the phone keeps, for whoever is not signed in. */
+    public suspend fun unsent(userId: String): Int = Library.unsent(files, userId)
+
     private suspend fun open(state: SessionState.SignedIn) {
         while (true) {
             try {

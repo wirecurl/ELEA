@@ -974,7 +974,7 @@ public class Library private constructor(
             }
 
         private fun openDatabase(directory: File): Database {
-            val file = directory.resolve("library.sqlite")
+            val file = storeIn(directory)
             return try {
                 directory.mkdirs()
                 Database(file)
@@ -989,6 +989,23 @@ public class Library private constructor(
 
         /** SQLite's codes for a file that is corrupt or not a database. */
         private val DAMAGED = listOf(11, 26)
+
+        /** How many changes the user [userId] made that the server does not have; none in a store nobody can read. */
+        internal suspend fun unsent(
+            files: File,
+            userId: String,
+        ): Int =
+            withContext(Dispatchers.IO) {
+                val file = storeIn(directories(files).resolve(directoryOf(userId)))
+                if (!file.exists()) return@withContext 0
+                try {
+                    Database(file).use { Changes(it).waiting() }
+                } catch (_: SQLiteException) {
+                    0
+                }
+            }
+
+        private fun storeIn(directory: File) = directory.resolve("library.sqlite")
 
         /** Deletes what the phone keeps for anyone but the user [userId], or for everyone if that is null. */
         internal suspend fun deleteAllBut(
