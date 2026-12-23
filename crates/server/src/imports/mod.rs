@@ -1,8 +1,9 @@
 //! Imports of Google Takeouts, folders and archives, apart from HTTP.
 //!
 //! Uploaded files wait in a directory of their import, which only the server reads. It goes once the import is over
-//! or was left alone for too long. Other imports read a folder on the server, which stays as it is. [`scan`] looks through them and [`matching`] brings together what it found, which
-//! the user sees as a preview. Once they start it, [`run`] brings the photos and videos in; [`undo`] takes them back.
+//! or was left alone for too long. Other imports read a folder on the server, which stays as it is. [`scan`] looks
+//! through them and [`matching`] brings together what it found, which the user sees as a preview. Once they start it,
+//! [`run`] brings the photos and videos in; [`undo`] takes them back.
 
 use std::io;
 use std::sync::{Mutex, PoisonError};

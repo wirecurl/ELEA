@@ -78,6 +78,8 @@ volumes:
   [docs/backup.md](docs/backup.md). `/derived` holds thumbnails, transcodes, map tiles and the models and can
   be deleted.
 - The server runs as UID and GID 10001. A host directory mounted instead of a volume must be writable for it.
+- To import from a disk on the server, mount it read-only and name it: `- /mnt/old-disk:/import:ro` under `volumes` and
+  `ELEA_IMPORT_DIR: /import` under `environment`. UID 10001 must be able to read it.
 - Elea is made to run in 4 GB of memory; `mem_limit` (or `docker run --memory 4g`) holds it to that.
 - The port is published on localhost only; put TLS in front, with a reverse proxy or Tailscale.
 - `TZ` sets the time zone the nightly jobs follow (`ELEA_NIGHTLY_AT`). The image holds the time zone database; without
@@ -156,6 +158,17 @@ their password, one of their passkeys, or by signing in again at a provider thei
 
 The desktop app signs in with a password, or through the browser with any way the person has: it opens a page of
 the web app, where they sign in, confirm it is them and allow the app.
+
+## Moving in from Google Photos
+
+1. At [takeout.google.com](https://takeout.google.com), deselect all, select only Google Photos with all albums, and
+   export once as `.zip` with the largest size. Google sends a link when the export is ready.
+2. Download every part and leave them packed.
+3. In the web app, open Import in the menu of your account and choose all parts at once. Elea shows what is in them
+   and imports only once you agree. Until then the server needs free space for the whole export.
+
+Parts already on the server's disk need no upload; see `ELEA_IMPORT_DIR` in the [configuration](#configuration). Old
+disks, ZIP archives of folders and iCloud exports come in the same way. An import can be taken back for 90 days.
 
 ## Smart search
 

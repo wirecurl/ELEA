@@ -127,7 +127,7 @@ choice above is ours.
 ### Pairs and stacks
 
 One exposure is shown once, however many files it came as. This is matched on the server, so it
-holds for every way in: phone, folder import on the desktop, the Immich import.
+holds for every way in: phone, folder import on the desktop, the imports from Immich, a Takeout or a folder.
 
 - **Pairs** are files of the same exposure: RAW and JPEG or HEIC from a camera, a photo and its
   Live Photo video, an original and its edited rendition. They become one asset with several
@@ -424,7 +424,7 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
 - An admin sets up the sources: one Immich account per Elea user, with an API key that only needs
   to read. The server checks address and key against Immich before it saves them, stores the key
   encrypted and never returns it. A key may be replaced only by one of the same Immich account.
-  Deleting a source keeps what it imported. The admin's Immich page shows each source's last run
+  Deleting a source keeps what it imported. The import page of administration shows each source's last run
   with its counts and last error, and starts a run on request and follows it until it ends.
 - A run lists every asset of the account, since Immich does not mark an asset as changed when only
   its description changes. It takes the account's own assets on the timeline or in the archive;
@@ -441,6 +441,37 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   An Immich album whose name Elea does not take (empty, over 100 characters) waits until it has one.
 - An asset or album that fails is recorded and tried again in the next run; the run goes on. Admins
   see the last run's counts and error and can start a run; one source never runs twice at once.
+
+## Import from Google Photos and folders
+
+- For who leaves Google Photos: the archives Google Takeout delivers, all parts together, with photos, videos, albums,
+  dates, places, captions, favourites and archive. The same way in takes any folder and ZIP or TGZ archives of
+  folders, such as old disks and iCloud exports. Everyone imports for themselves, one import at a time.
+- **Two sources.** The web app uploads archives as they are, or the files of a folder. Or the server reads a folder
+  below `ELEA_IMPORT_DIR`, which the operator mounts, and only reads it. That folder may hold anybody's photos, so
+  admins pick from it, and everyone once an admin allows it.
+- **Staging on the server** rather than reading archives in the browser: one parser in Rust for both sources, a
+  resumable upload, and everything after it goes on with the tab closed. It costs disk space for a while, up to that
+  of the export; each archive is removed as soon as everything in it is through.
+- **Nothing changes before the user agrees.** The server first looks through everything and shows what it found:
+  photos, videos and albums, what is in Elea already, was deleted before, has no date, is from others, archived, in
+  Google's trash, unreadable, and which parts are missing. The user decides on albums, archived photos, those of
+  others and, in the shared library, where new photos go; without a choice the contribution rules decide.
+- **The file wins over Google** about time and place where it is sound. Google's data fills what is missing, as
+  corrections in the database; the file stays as it is. Google gives a moment in UTC, so its local time is that of the
+  position, or of the server without one. Where the days differ, the report says so.
+- **What is there gains, never loses.** Files are found by the matching of every upload. A photo Elea has already joins
+  its album and takes a caption, a favourite, a time or a place only where it has none. What an import filled once it
+  does not fill again, so what the user cleared or took out of an album stays that way, however often it runs. A file
+  the user deleted for good stays out, as with Immich, and the report names it.
+- **Albums:** a Takeout's albums have the title from their metadata; two of the same title stay two. The folders of
+  other sources become albums only on request. A photo in a year's folder and in albums is one asset.
+- **Left out:** Google's trash and locked folder, names of people, comments, and whatever is neither photo nor video.
+  The report lists every file that did not come in with the reason, on the page and as a CSV file.
+- **Taking an import back** moves what it brought to the trash and deletes the albums it made, unless something else
+  is in them. Photos that were there before stay, with what they gained, and so does one a phone or Immich has as well,
+  since those rely on it. The next import brings back what was taken back.
+- An import left alone for 14 days ends and its files go. A finished one can be looked up and taken back for 90 days.
 
 ## Accounts and access
 
@@ -774,6 +805,18 @@ Choices made when building stage 1, with the reason for each.
   are kept. The newest request for an upload stops an older one still writing. An upload belongs
   to its user and device, holds the answer of its import for repeats, and is removed a day after
   its last request by a job that looks again when it was used meanwhile.
+- **Imports of archives and folders:** uploaded files wait in `imports/<import>/<file>` beside the originals, through
+  the resumable upload; the names are only rows. `import_entries` has a row per file found, with its outcome, which
+  is written in the transaction that places the file. A run goes over what has no outcome yet, so it is the same after
+  a pause, a crash or a full disk. One import works at a time on the whole server, the others wait.
+- **Reading a Takeout:** JSON files are told by what is in them, since their names are translated and cut to 46 or 51
+  characters. They join their photo by title, then by the forms Google cuts and numbers names in, across all parts;
+  an edited version joins its original by the known suffixes of the languages, and only where the original exists.
+- **Archives are not trusted.** No path from one reaches the file system: it is text for matching and display, and
+  one that leads outside is refused. Links are not followed, in archives or in the folder on the server, which is
+  opened step by step without following any. An archive may hold 200,000 entries and unpack to 200 times its size
+  (plus 1 GiB), a stream ends where its entry said, and archives in archives stay closed. ZIP64, Deflate64 and names in
+  old encodings are read; an encrypted or damaged entry is reported and the rest comes in.
 - **Jobs:** rows in a table with kind, typed payload, priority and attempts; the same work is queued
   once. Uploads come first, the backlog (the copies a leaving member keeps) after; backlog work a
   client waits for moves up. A failed job is retried after 30 seconds, four times as long each
@@ -862,7 +905,7 @@ Choices made when building stage 1, with the reason for each.
   Of the volume with the data it keeps a reserve free of 2 GiB and the size of the database, the room the journal and
   the nightly snapshot need. Work stops in an order: 3 GiB above the reserve the derived files wait (thumbnails,
   transcodes, models, search index, faces, map tiles), at the reserve uploads (`507 insufficient_storage`, before a
-  byte is read when the length is known) and Immich imports, while exports beside the data stop there too and a
+  byte is read when the length is known) and imports, while exports beside the data stop there too and a
   snapshot is still made as long as 1 GiB remains after it. Long work looks again every 64 MiB. Waiting jobs spend no
   attempt and go on by themselves within a minute of space being free. A derived directory on a volume of its own has
   its own 2 GiB and never stops an upload. A file system that does not tell its free space stops nothing.
@@ -909,7 +952,7 @@ Choices made when building stage 1, with the reason for each.
   last asset, so a file backup taken within a day of a database snapshot holds every original the
   snapshot refers to.
 - **Files deleted for good** are remembered by hash, so that a second phone or a new sign-in does not bring them back:
-  the upload check answers `deleted`, and the Immich import skips them. The record is kept per user, not per library,
+  the upload check answers `deleted`, and the imports skip them. The record is kept per user, not per library,
   and belongs to who decided: who deleted the asset for good, or who put it in the trash until its time was up. In the
   shared library one member's deletion therefore never keeps another's phone from backing up its own copy. A file that
   any library the user sees still holds is found as before. Uploading a file by hand forgets it, and the account page
@@ -1258,7 +1301,7 @@ Choices made when building stage 1, with the reason for each.
 | Path | Content |
 |---|---|
 | `crates/protocol` | `elea-protocol`: API and sync types shared by the server and the Rust clients |
-| `crates/server` | `elea-server`: HTTP, store, storage, uploads, sync, jobs, Immich import |
+| `crates/server` | `elea-server`: HTTP, store, storage, uploads, sync, jobs, imports |
 | `crates/color` | `elea-color`: what light and colour settings do to a pixel, looks and tables |
 | `crates/ml` | `elea-ml`: runs the models of search and faces on ONNX Runtime in a process beside the server |
 | `crates/ml-protocol` | `elea-ml-protocol`: the messages between the server and `elea-ml` |
@@ -1280,7 +1323,7 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
    import, the Docker image, and the desktop client on the new server. The Immich mobile apps keep
    backing up during this stage and the import carries their uploads across.
 2. **Web app** (done): browsing and managing the library in the browser, album links for people without an
-   account, passkeys and OIDC.
+   account, passkeys, OIDC and the import from Google Photos and folders.
 3. **Mobile apps:** iOS and Android, gallery and background upload (see Clients). From here on Immich is no
    longer needed for backups.
 4. **Search and faces:** smart search with SigLIP 2 through ONNX Runtime, and places from an offline geocoding
