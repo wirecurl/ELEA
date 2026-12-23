@@ -2,7 +2,9 @@
 
 How a client adds files to Elea. Each file of an asset (photo, video, the video of a Live Photo, an
 edit) is one upload; files of one asset may arrive in any order and are grouped by the device's
-local id. The OpenAPI document at `/api/openapi.json` has every field and error code.
+local id. A motion photo of an Android camera, which holds its video itself, is one upload as
+`photo`; the server finds the video inside. The OpenAPI document at `/api/openapi.json` has every
+field and error code.
 
 All requests need a session cookie (web) or a device token (`Authorization: Bearer`, apps). The
 device is always taken from the token, never from a header.

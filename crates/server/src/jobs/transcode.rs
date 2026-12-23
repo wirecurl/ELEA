@@ -22,9 +22,9 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
         return Ok(());
     }
     let original = state.storage().original_path(source.sha256);
-    let probe = state.probes().get(state.media(), source.sha256, &original).await?;
+    let probe = state.probes().get(state.media(), source.sha256, &original, source.clip).await?;
     tokio::fs::create_dir_all(state.derived().asset_dir(asset)).await?;
-    state.media().transcode(&original, None, &probe, &destination).await?;
+    state.media().transcode(&original, source.clip, &probe, &destination).await?;
     state.derived().remove_other_transcodes(asset, &destination).await?;
     if state.store().write(move |tx| trash::remove_derived_if_gone(tx, asset)).await? {
         state.jobs_queued();
@@ -104,6 +104,27 @@ mod tests {
             .expect("hash");
         let probe = app.state().media().probe(&app.state().derived().transcode_path(asset, sha256), None).await;
         assert_eq!(probe.expect("transcode").video_codec, elea_media::VideoCodec::H264);
+    }
+
+    #[tokio::test]
+    async fn transcodes_the_clip_inside_a_motion_photo() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let (path, _) = fixtures::motion_photo(dir.path(), "a.jpg", 0);
+        let asset = app.upload(&anna, "photo", &path).await;
+
+        run(app.state(), asset).await.expect("transcode");
+
+        let response = app
+            .send(request(Method::GET, &format!("/api/assets/{asset}/video?codecs=vp9")).session(&anna).empty())
+            .await;
+        assert_eq!(response.status, StatusCode::OK);
+        let played = dir.path().join("played.mp4");
+        std::fs::write(&played, &response.body).expect("played");
+        let probe = app.state().media().probe(&played, None).await.expect("a video");
+        assert_eq!((probe.width, probe.height), (320, 240));
+        assert_eq!(probe.duration.expect("a duration").as_secs(), 2);
     }
 
     #[tokio::test]

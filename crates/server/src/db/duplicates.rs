@@ -499,6 +499,7 @@ impl Read {
 pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(Vec<Member>, KeepReason)> {
     let shown_first = super::assets::SHOWN_FIRST;
     let place = super::assets::place_columns!();
+    let live_photo = super::assets::LIVE_PHOTO;
     let mut statement = conn.prepare(&format!(
         "SELECT a.id, a.library_id, l.kind = 'shared', a.kind, a.width, a.height, a.duration_ms, a.captured_local, \
            a.captured_nanos, a.captured_offset, a.capture_source, a.caption, a.favourite, a.thumbhash, a.latitude, \
@@ -507,8 +508,7 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
            (SELECT count(*) FROM album_assets e JOIN albums al ON al.id = e.album_id \
              WHERE e.asset_id = a.id AND al.user_id = ?1), \
            u.id, u.name, p.original_filename, a.stack_id, \
-           a.kind = 'image' AND EXISTS (SELECT 1 FROM resources r WHERE r.asset_id = a.id \
-             AND r.role IN ('paired_video', 'full_size_paired_video')), \
+           {live_photo}, \
            s.id, s.mime_type, s.width, s.height, {place} \
          FROM duplicate_members d JOIN duplicate_groups g ON g.id = d.group_id \
          JOIN assets a ON a.id = d.asset_id JOIN libraries l ON l.id = a.library_id \

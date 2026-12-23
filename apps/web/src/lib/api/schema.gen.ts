@@ -1592,6 +1592,8 @@ export interface components {
             kind: components["schemas"]["AssetKind"];
             /** Format: uuid */
             libraryId: string;
+            /** @description A photo with a motion video, in a file of its own or inside the photo, which plays from the video address. */
+            livePhoto: boolean;
             location?: components["schemas"]["Coordinates"] | null;
             place?: components["schemas"]["Place"] | null;
             /**
@@ -1692,6 +1694,8 @@ export interface components {
             kind: components["schemas"]["AssetKind"];
             /** Format: uuid */
             libraryId: string;
+            /** @description A photo with a motion video, in a file of its own or inside the photo, which plays from the video address. */
+            livePhoto: boolean;
             place?: components["schemas"]["Place"] | null;
             /** Format: uuid */
             primaryResourceId: string;
@@ -5176,6 +5180,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The video is the one the client has */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description `invalid_request` */
             400: {
                 headers: {
@@ -5194,7 +5205,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `asset_not_found`; `video_not_found` when the asset shows a photo that is no Live Photo; `rendition_unavailable` when the video cannot be read or transcoded */
+            /** @description `asset_not_found`; `video_not_found` when the asset shows a photo without motion; `rendition_unavailable` when the video cannot be read or transcoded */
             404: {
                 headers: {
                     [name: string]: unknown;

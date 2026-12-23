@@ -8,7 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use elea_media::{Media, Probe};
+use elea_media::{Clip, Media, Probe};
 use uuid::Uuid;
 
 use crate::storage::Sha256;
@@ -98,11 +98,18 @@ pub struct Probes {
 }
 
 impl Probes {
-    pub async fn get(&self, media: &Media, sha256: Sha256, path: &Path) -> Result<Arc<Probe>, elea_media::Error> {
+    /// `clip` is the video inside the motion photo at `path`, whose hash then stands for the clip.
+    pub async fn get(
+        &self,
+        media: &Media,
+        sha256: Sha256,
+        path: &Path,
+        clip: Option<Clip>,
+    ) -> Result<Arc<Probe>, elea_media::Error> {
         if let Some(probe) = self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&sha256) {
             return Ok(Arc::clone(probe));
         }
-        let probe = Arc::new(media.probe(path, None).await?);
+        let probe = Arc::new(media.probe(path, clip).await?);
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
         if known.len() >= MAX_PROBES {
             known.clear();
@@ -142,12 +149,12 @@ mod tests {
         let sha256 = Sha256::of(b"video");
         let probes = super::Probes::default();
 
-        let first = probes.get(app.state().media(), sha256, &video).await.expect("probe");
+        let first = probes.get(app.state().media(), sha256, &video, None).await.expect("probe");
         std::fs::write(&video, b"no longer a video").expect("overwritten");
-        let again = probes.get(app.state().media(), sha256, &video).await.expect("remembered");
+        let again = probes.get(app.state().media(), sha256, &video, None).await.expect("remembered");
 
         assert!(std::sync::Arc::ptr_eq(&first, &again));
-        assert!(probes.get(app.state().media(), Sha256::of(b"other"), &video).await.is_err());
+        assert!(probes.get(app.state().media(), Sha256::of(b"other"), &video, None).await.is_err());
     }
 
     #[tokio::test]

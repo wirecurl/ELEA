@@ -939,6 +939,7 @@ pub struct PlaceSummary {
 /// An asset with its files.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts of the asset")]
 pub struct Asset {
     pub id: Uuid,
     pub library_id: Uuid,
@@ -955,6 +956,8 @@ pub struct Asset {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
+    /// A photo with a motion video, in a file of its own or inside the photo, which plays from the video address.
+    pub live_photo: bool,
     /// Taken with a camera, as opposed to a screenshot or a saved image.
     pub camera_photo: bool,
     pub favourite: bool,
@@ -1425,6 +1428,7 @@ pub struct UploadChecked {
 /// An asset as lists and sync carry it: its files, who trashed it and its thumbhash, but no keys.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts of the asset")]
 pub struct AssetSummary {
     pub id: Uuid,
     pub library_id: Uuid,
@@ -1437,6 +1441,8 @@ pub struct AssetSummary {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
+    /// A photo with a motion video, in a file of its own or inside the photo, which plays from the video address.
+    pub live_photo: bool,
     pub camera_photo: bool,
     pub favourite: bool,
     pub archived: bool,

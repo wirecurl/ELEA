@@ -3,7 +3,7 @@
 //! [`ingest`] stores the bytes once, reads the metadata and then, in one write transaction, finds the asset the file
 //! belongs to or creates one (see [`place`] for the order of the checks).
 
-use elea_media::{CaptureTimeSource, Metadata};
+use elea_media::{CaptureTimeSource, Clip, Metadata};
 use elea_protocol::ResourceRole;
 use jiff::tz::Offset;
 use time::OffsetDateTime;
@@ -98,7 +98,8 @@ pub async fn ingest(
             }
             error => Error::internal(error),
         })?;
-        let media = media_facts(metadata)?;
+        let clip = state.media().find_clip(staged.path(), &metadata.raw).await.map_err(Error::internal)?;
+        let media = media_facts(metadata, clip)?;
         if expected_kind(facts.role) != Some(media.kind) {
             return Err(Error::bad_request("role_mismatch", "the file's kind does not fit its resource role"));
         }
@@ -203,7 +204,7 @@ fn expected_kind(role: ResourceRole) -> Option<elea_media::MediaKind> {
     }
 }
 
-fn media_facts(metadata: Metadata) -> Result<MediaFacts, Error> {
+fn media_facts(metadata: Metadata, clip: Option<Clip>) -> Result<MediaFacts, Error> {
     let Metadata { raw, parsed } = metadata;
     let duration_ms = parsed
         .video
@@ -226,6 +227,7 @@ fn media_facts(metadata: Metadata) -> Result<MediaFacts, Error> {
         burst_id: parsed.burst_id,
         camera_raw: parsed.camera_raw,
         mime_type: parsed.mime_type,
+        clip,
     })
 }
 

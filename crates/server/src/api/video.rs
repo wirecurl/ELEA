@@ -1,5 +1,5 @@
 //! Video playback: the original when the client decodes it, else a transcode made on first request. An asset plays
-//! the video it shows, or the motion video of a Live Photo.
+//! the video it shows, or the motion video of a Live Photo, which may lie inside the photo's own file.
 
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -11,6 +11,7 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::assets::{media_type, serve};
+use super::clip;
 use crate::auth::Auth;
 use crate::db;
 use crate::db::jobs::Status;
@@ -35,10 +36,11 @@ const RETRY_AFTER_SECONDS: &str = "5";
     responses(
         (status = OK, description = "The video the asset shows, or the motion video of a Live Photo: the original, when it is MP4 or QuickTime and the client decodes its codecs, else an H.264 and AAC transcode in MP4. `Range` and conditional requests are supported", content_type = "video/mp4"),
         (status = PARTIAL_CONTENT, description = "The requested range"),
+        (status = NOT_MODIFIED, description = "The video is the one the client has"),
         (status = ACCEPTED, description = "The transcode is being made; ask again after `Retry-After` seconds. The body is empty"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = NOT_FOUND, description = "`asset_not_found`; `video_not_found` when the asset shows a photo that is no Live Photo; `rendition_unavailable` when the video cannot be read or transcoded", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`; `video_not_found` when the asset shows a photo without motion; `rendition_unavailable` when the video cannot be read or transcoded", body = ErrorBody),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
     )
 )]
@@ -69,13 +71,17 @@ pub(super) async fn play(
         })
         .await?;
     let original = state.storage().original_path(source.sha256);
-    let probe = state.probes().get(state.media(), source.sha256, &original).await.map_err(unreadable)?;
+    let probe = state.probes().get(state.media(), source.sha256, &original, source.clip).await.map_err(unreadable)?;
     if !elea_media::needs_transcode(&probe, &playback) {
-        let Some(mut response) = serve(&original, request).await else {
+        let (response, mime_type) = match source.clip {
+            Some(clip) => (clip::serve(&original, source.sha256, clip, request.headers()).await, Some("video/mp4")),
+            None => (serve(&original, request).await, source.mime_type.as_deref()),
+        };
+        let Some(mut response) = response else {
             return Err(Error::internal(format!("the original {} is missing", source.sha256)));
         };
         let headers = response.headers_mut();
-        headers.insert(header::CONTENT_TYPE, media_type(source.mime_type.as_deref()));
+        headers.insert(header::CONTENT_TYPE, media_type(mime_type));
         headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
         headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
         return Ok(revalidated(response));
@@ -272,6 +278,108 @@ mod tests {
         let played = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=h264")).await;
 
         assert_eq!((played.status, &played.body[..]), (StatusCode::OK, &std::fs::read(&path).expect("edit")[..]));
+    }
+
+    #[tokio::test]
+    async fn a_motion_photo_plays_the_clip_inside_its_file() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let (path, offset) = fixtures::motion_photo(dir.path(), "a.jpg", 0);
+        let clip = std::fs::read(&path).expect("photo")[offset..].to_vec();
+        let asset = app.upload(&anna, "photo", &path).await;
+        let uri = format!("/api/assets/{asset}/video?codecs=h264");
+        let ask = |headers: &[(header::HeaderName, &str)]| {
+            let get = request(Method::GET, &uri).session(&anna);
+            app.send(headers.iter().fold(get, |get, (name, value)| get.header(name.clone(), value)).empty())
+        };
+
+        let whole = ask(&[]).await;
+        assert_eq!((whole.status, &whole.body[..]), (StatusCode::OK, &clip[..]));
+        assert_eq!(whole.headers[header::CONTENT_TYPE], "video/mp4");
+        assert_eq!(whole.headers[header::CONTENT_LENGTH], clip.len().to_string());
+        assert_eq!(whole.headers[header::ACCEPT_RANGES], "bytes");
+        assert_eq!(whole.headers[header::CACHE_CONTROL], "private, no-cache");
+        assert_eq!(whole.headers[header::CONTENT_SECURITY_POLICY], "default-src 'none'; sandbox");
+        assert_eq!(whole.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+
+        let size = clip.len();
+        for (range, first, last) in [
+            ("bytes=0-".to_owned(), 0, size - 1),
+            ("bytes=4-7".to_owned(), 4, 7),
+            ("bytes=-9".to_owned(), size - 9, size - 1),
+            (format!("bytes=100-{}", size + 100), 100, size - 1),
+        ] {
+            let part = ask(&[(header::RANGE, &range)]).await;
+            assert_eq!((part.status, &part.body[..]), (StatusCode::PARTIAL_CONTENT, &clip[first..=last]), "{range}");
+            assert_eq!(part.headers[header::CONTENT_RANGE], format!("bytes {first}-{last}/{size}"));
+            assert_eq!(part.headers[header::CONTENT_LENGTH], (last - first + 1).to_string());
+        }
+        for range in [format!("bytes={size}-"), "bytes=7-4".to_owned(), "bytes=0-1,3-4".to_owned(), "x".to_owned()] {
+            let refused = ask(&[(header::RANGE, &range)]).await;
+            assert_eq!((refused.status, refused.body.len()), (StatusCode::RANGE_NOT_SATISFIABLE, 0), "{range}");
+            assert_eq!(refused.headers[header::CONTENT_RANGE], format!("bytes */{size}"));
+        }
+
+        let etag = whole.headers[header::ETAG].to_str().expect("an ETag").to_owned();
+        let same = ask(&[(header::IF_NONE_MATCH, &format!("\"x\", W/{etag}"))]).await;
+        assert_eq!((same.status, same.body.len()), (StatusCode::NOT_MODIFIED, 0));
+        assert_eq!(ask(&[(header::IF_NONE_MATCH, "\"x\"")]).await.status, StatusCode::OK);
+        let part = ask(&[(header::RANGE, "bytes=0-1"), (header::IF_RANGE, &etag)]).await;
+        assert_eq!((part.status, part.body.len()), (StatusCode::PARTIAL_CONTENT, 2));
+        let other = ask(&[(header::RANGE, "bytes=0-1"), (header::IF_RANGE, "\"x\"")]).await;
+        assert_eq!((other.status, other.body.len()), (StatusCode::OK, size));
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'transcode'", []).await, 0);
+        assert_eq!(ask(&[]).await.status, StatusCode::OK);
+        let codecs = format!("/api/assets/{asset}/video?codecs=vp9");
+        assert_eq!(get(&app, &anna, &codecs).await.status, StatusCode::ACCEPTED);
+    }
+
+    #[tokio::test]
+    async fn only_the_photo_an_asset_shows_gives_it_motion() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (_, token) = app.device("anna").await;
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let (path, _) = fixtures::motion_photo(dir.path(), "a.jpg", 0);
+        let asset = app.upload_from_app(&token, "photo", "L1/001", &path).await;
+        let live = async || {
+            let detail = get(&app, &anna, &format!("/api/assets/{asset}")).await.json()["livePhoto"].clone();
+            let synced = get(&app, &anna, "/api/sync").await.json()["assets"][0]["livePhoto"].clone();
+            let plays = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=h264")).await.status;
+            assert_eq!(detail, synced);
+            assert_eq!(detail == true, plays == StatusCode::OK);
+            detail == true
+        };
+        assert!(live().await);
+
+        let edit = fixtures::picture(dir.path(), "edit.jpg", 40);
+        app.upload_from_app(&token, "fullSizePhoto", "L1/001", &edit).await;
+        assert!(!live().await, "the edit lost the clip");
+
+        let (edit, _) = fixtures::motion_photo(dir.path(), "moving.jpg", 80);
+        app.upload_from_app(&token, "fullSizePhoto", "L1/001", &edit).await;
+        assert!(live().await, "a newer edit kept it");
+    }
+
+    #[tokio::test]
+    async fn a_photo_that_lies_about_its_clip_has_no_motion() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let (path, offset) = fixtures::motion_photo(dir.path(), "a.jpg", 0);
+        let photo = std::fs::read(&path).expect("photo");
+        for (index, bytes) in [&photo[..offset], &photo[..photo.len() - 1], &photo[..offset + 100]].iter().enumerate() {
+            let path = dir.path().join(format!("{index}.jpg"));
+            std::fs::write(&path, bytes).expect("photo");
+            let asset = app.upload(&anna, "photo", &path).await;
+
+            let detail = get(&app, &anna, &format!("/api/assets/{asset}")).await.json();
+            let played = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=h264")).await;
+
+            assert_eq!(detail["livePhoto"], false, "{index}");
+            assert_eq!(error(&played), (StatusCode::NOT_FOUND, "video_not_found".to_owned()));
+        }
     }
 
     #[tokio::test]

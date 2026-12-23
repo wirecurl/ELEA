@@ -20,6 +20,7 @@ use crate::error::Error;
 use crate::state::AppState;
 use crate::{scrub, snapshots};
 
+mod clips;
 mod derive;
 mod duplicates;
 mod expire_upload;
@@ -68,6 +69,8 @@ pub enum Job {
     FindDuplicates,
     /// Look up the place of the assets whose position may have changed since it was looked up.
     FindPlaces,
+    /// Look for the video inside the photos stored before the server did so on arrival.
+    FindClips,
     /// Download the files of the search model that are missing or damaged.
     DownloadModels,
     /// Embed the thumbnails of the assets that have no embedding of the search model.
@@ -92,8 +95,8 @@ pub struct ImmichImport {
 struct Empty {}
 
 /// Maintenance that runs regularly, at backlog priority.
-const MAINTENANCE: [Job; 6] =
-    [Job::Prune, Job::PurgeTrash, Job::RemoveFiles, Job::FindDuplicates, Job::FindPlaces, Job::Embed];
+const MAINTENANCE: [Job; 7] =
+    [Job::Prune, Job::PurgeTrash, Job::RemoveFiles, Job::FindDuplicates, Job::FindPlaces, Job::FindClips, Job::Embed];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -121,6 +124,7 @@ impl Job {
             Self::Scrub => "scrub",
             Self::FindDuplicates => "find_duplicates",
             Self::FindPlaces => "find_places",
+            Self::FindClips => "find_clips",
             Self::DownloadModels => "download_models",
             Self::Embed => "embed",
         }
@@ -139,6 +143,7 @@ impl Job {
             | Self::Scrub
             | Self::FindDuplicates
             | Self::FindPlaces
+            | Self::FindClips
             | Self::DownloadModels
             | Self::Embed => serde_json::to_string(&Empty {}),
         }
@@ -158,6 +163,7 @@ impl Job {
             "scrub" => unit(Self::Scrub),
             "find_duplicates" => unit(Self::FindDuplicates),
             "find_places" => unit(Self::FindPlaces),
+            "find_clips" => unit(Self::FindClips),
             "download_models" => unit(Self::DownloadModels),
             "embed" => unit(Self::Embed),
             _ => Err(format!("unknown job kind {kind}").into()),
@@ -251,6 +257,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::Scrub => Ok(scrub::run(&state).await?),
         Job::FindDuplicates => duplicates::run(&state).await,
         Job::FindPlaces => places::run(&state).await,
+        Job::FindClips => clips::run(&state).await,
         Job::DownloadModels => search::download(&state).await,
         Job::Embed => search::embed(&state).await,
     }
@@ -479,6 +486,7 @@ mod tests {
             | Job::Scrub
             | Job::FindDuplicates
             | Job::FindPlaces
+            | Job::FindClips
             | Job::DownloadModels
             | Job::Embed => {
                 panic!("only derive jobs are queued here")
@@ -495,6 +503,7 @@ mod tests {
             Job::RemoveFiles,
             Job::FindDuplicates,
             Job::FindPlaces,
+            Job::FindClips,
             Job::DownloadModels,
             Job::Embed,
         ] {

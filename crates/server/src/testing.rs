@@ -444,6 +444,23 @@ pub mod fixtures {
         path
     }
 
+    /// A motion photo as Google's cameras write it: a JPEG with an MP4 behind it, whose length the XMP names. Returns
+    /// where the MP4 begins.
+    pub fn motion_photo(dir: &Path, name: &str, seed: u32) -> (PathBuf, usize) {
+        let clip = std::fs::read(video(dir, &format!("{name}.mp4"))).expect("clip");
+        let path = picture(dir, name, seed);
+        let items = format!(
+            "[{{Item={{Mime=image/jpeg,Semantic=Primary}}}},{{Item={{Mime=video/mp4,Semantic=MotionPhoto,Length={}}}}}]",
+            clip.len()
+        );
+        tag(&path, &["-XMP-GCamera:MotionPhoto=1", &format!("-XMP-GContainer:ContainerDirectory={items}")]);
+        let mut photo = std::fs::read(&path).expect("photo");
+        let offset = photo.len();
+        photo.extend(clip);
+        std::fs::write(&path, photo).expect("motion photo");
+        (path, offset)
+    }
+
     /// Writes metadata tags in exiftool's `-Tag=value` form.
     pub fn tag(path: &Path, tags: &[&str]) {
         let args = ["-q", "-overwrite_original"].iter().map(OsStr::new).chain(tags.iter().map(OsStr::new));

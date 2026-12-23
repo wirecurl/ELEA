@@ -379,7 +379,7 @@ mod tests {
     use crate::api::commands::tests::command;
     use crate::api::libraries::tests::shared_with;
     use crate::derived::Rendition;
-    use crate::testing::{Session, TestApp, TestResponse, request};
+    use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
     async fn get(app: &TestApp, uri: &str) -> TestResponse {
         app.send(request(Method::GET, uri).empty()).await
@@ -706,10 +706,12 @@ mod tests {
         let anna = app.sign_up("anna", false).await;
         let (_, device) = app.device("anna").await;
         let dir = tempfile::tempdir().expect("temporary directory");
-        let video = app.upload(&anna, "video", &crate::testing::fixtures::video(dir.path(), "a.mp4")).await;
+        let video = app.upload(&anna, "video", &fixtures::video(dir.path(), "a.mp4")).await;
         let live = app.live_photo(&device).await;
+        let motion = fixtures::motion_photo(dir.path(), "b.jpg", 9).0;
+        let motion = app.upload(&anna, "photo", &motion).await;
         let still = asset(&app, &anna).await;
-        let annas = album(&app, &anna, &[video, live, still]).await;
+        let annas = album(&app, &anna, &[video, live, motion, still]).await;
         let (_, token) = link(&app, &anna, annas, &json!({})).await;
 
         let page = get(&app, &format!("/api/public/links/{token}/assets")).await.json();
@@ -718,8 +720,8 @@ mod tests {
                 ["livePhoto"]
                 .clone()
         };
-        assert_eq!((live_photo(video), live_photo(live), live_photo(still)), (json!(false), json!(true), json!(false)));
-        for playing in [video, live] {
+        assert_eq!([video, live, motion, still].map(live_photo), [false, true, true, false].map(|live| json!(live)));
+        for playing in [video, live, motion] {
             let response = get(&app, &format!("/api/public/links/{token}/assets/{playing}/video?codecs=h264")).await;
             assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
             assert_eq!(response.headers[header::CACHE_CONTROL], "private, no-cache");

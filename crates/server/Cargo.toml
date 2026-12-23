@@ -20,6 +20,7 @@ elea-protocol.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
 half.workspace = true
+http-range-header.workspace = true
 ipnet.workspace = true
 jiff.workspace = true
 jsonwebtoken.workspace = true

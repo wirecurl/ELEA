@@ -36,6 +36,7 @@ half = { version = "2.7", default-features = false }
 http = "1.4"
 http-body = "1.1"
 http-body-util = "0.1"
+http-range-header = "0.4"
 hyper = { version = "1.9", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "webp"] }

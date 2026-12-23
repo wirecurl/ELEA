@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use super::albums::shown;
-use super::assets::{asset_kind, capture, optional_unsigned};
+use super::assets::{LIVE_PHOTO, asset_kind, capture, optional_unsigned};
 use super::{next_seq, time, uuid};
 use crate::auth::token::TokenHash;
 
@@ -233,8 +233,7 @@ pub fn assets(conn: &Connection, link: &Live, offset: u32, limit: u16) -> rusqli
     let mut statement = conn.prepare(&format!(
         "SELECT a.id, a.kind, a.captured_local, a.captured_nanos, a.captured_offset, a.capture_source, a.width, \
            a.height, a.duration_ms, a.thumbhash, \
-           a.kind = 'image' AND EXISTS (SELECT 1 FROM resources r WHERE r.asset_id = a.id AND r.kind = 'video' \
-             AND r.metadata IS NOT NULL AND r.role IN ('paired_video', 'full_size_paired_video')) \
+           {LIVE_PHOTO} \
          FROM {} \
          ORDER BY a.captured_local IS NULL, a.captured_local, a.captured_nanos, a.id LIMIT ?3 OFFSET ?4",
         shown("?2")

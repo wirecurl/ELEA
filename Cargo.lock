@@ -1144,6 +1144,7 @@ dependencies = [
  "half",
  "http-body",
  "http-body-util",
+ "http-range-header",
  "ipnet",
  "jiff 1.1.1",
  "jsonwebtoken",

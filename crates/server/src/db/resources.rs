@@ -1,4 +1,4 @@
-use elea_media::MediaKind;
+use elea_media::{Clip, MediaKind};
 use elea_protocol::ResourceRole;
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
@@ -39,6 +39,8 @@ pub struct MediaFacts {
     pub content_id: Option<String>,
     pub burst_id: Option<String>,
     pub camera_raw: bool,
+    /// The video inside a motion photo.
+    pub clip: Option<Clip>,
 }
 
 /// A capture time as stored: the wall clock in seconds as if it were UTC, its nanoseconds, the UTC offset when known.
@@ -82,13 +84,14 @@ pub fn insert(
     let id = Uuid::now_v7();
     let media = facts.media.as_ref();
     let capture = media.and_then(|media| media.capture);
+    let clip = media.and_then(|media| media.clip).map(clip_columns).transpose()?;
     conn.execute(
         "INSERT INTO resources (id, asset_id, blob_sha256, role, original_filename, client_created_at, camera_report, \
          metadata, metadata_version, kind, mime_type, width, height, duration_ms, captured_local, captured_nanos, \
          captured_offset, capture_source, camera_make, camera_model, camera_serial, image_number, image_unique_id, \
-         content_id, burst_id, camera_raw, created_at) \
+         content_id, burst_id, camera_raw, clip_offset, clip_length, created_at) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, \
-         ?23, ?24, ?25, ?26, ?27)",
+         ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
         rusqlite::params![
             id.to_string(),
             asset.to_string(),
@@ -116,10 +119,19 @@ pub fn insert(
             media.and_then(|media| media.content_id.as_ref()),
             media.and_then(|media| media.burst_id.as_ref()),
             media.is_some_and(|media| media.camera_raw),
+            clip.map(|(offset, _)| offset),
+            clip.map(|(_, length)| length),
             now,
         ],
     )?;
     Ok(id)
+}
+
+/// A clip's offset and length as they are stored.
+pub fn clip_columns(clip: Clip) -> rusqlite::Result<(i64, i64)> {
+    let column =
+        |bytes: u64| i64::try_from(bytes).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()));
+    Ok((column(clip.offset)?, column(clip.length)?))
 }
 
 /// Whether `asset` has a resource with these bytes.

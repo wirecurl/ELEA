@@ -32,6 +32,7 @@ fn image() -> MediaFacts {
         content_id: None,
         burst_id: None,
         camera_raw: false,
+        clip: None,
     }
 }
 

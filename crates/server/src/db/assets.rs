@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use axum::http::StatusCode;
 use base64ct::{Base64, Encoding};
-use elea_media::MediaKind;
+use elea_media::{Clip, MediaKind};
 use elea_protocol::{
     Asset, AssetDisplay, AssetKind, AssetResource, AssetSummary, Camera, Capture, CaptureSource, Coordinates,
     LibraryMember, Place,
@@ -26,6 +26,30 @@ macro_rules! place_columns {
     };
 }
 pub(crate) use place_columns;
+
+/// Orders the resources `r` of asset `a` as [`display_source`] chooses among them.
+macro_rules! shown_first {
+    () => {
+        "CASE WHEN a.display = 'raw' AND r.camera_raw = 1 AND r.role IN ('photo', 'alternate_photo') THEN 0 \
+         WHEN r.camera_raw = 0 AND r.kind = a.kind AND r.role IN ('full_size_photo', 'full_size_video') THEN 1 \
+         WHEN r.camera_raw = 0 AND r.kind = a.kind AND r.role IN ('photo', 'video') THEN 2 \
+         WHEN r.id = a.primary_resource_id THEN 3 ELSE 4 END, r.id DESC"
+    };
+}
+
+/// Whether asset `a` is a photo that [`video_source`] finds a video for.
+macro_rules! live_photo {
+    () => {
+        concat!(
+            "(a.kind = 'image' AND (EXISTS (SELECT 1 FROM resources r WHERE r.asset_id = a.id AND r.kind = 'video' \
+               AND r.metadata IS NOT NULL AND r.role IN ('paired_video', 'full_size_paired_video')) \
+             OR coalesce((SELECT r.clip_length IS NOT NULL FROM resources r \
+               WHERE r.asset_id = a.id AND r.metadata IS NOT NULL ORDER BY ",
+            shown_first!(),
+            " LIMIT 1), 0)))"
+        )
+    };
+}
 
 /// Creates an empty asset; [`refresh`] fills it from its resources.
 pub fn create(
@@ -303,11 +327,12 @@ pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, no
             "INSERT INTO resources (id, asset_id, blob_sha256, role, original_filename, client_created_at, \
                camera_report, metadata, metadata_version, kind, mime_type, width, height, duration_ms, captured_local, \
                captured_nanos, captured_offset, capture_source, camera_make, camera_model, camera_serial, \
-               image_number, image_unique_id, content_id, burst_id, camera_raw, created_at) \
+               image_number, image_unique_id, content_id, burst_id, camera_raw, clip_offset, clip_length, clip_pending, \
+               created_at) \
              SELECT ?1, ?2, blob_sha256, role, original_filename, client_created_at, camera_report, metadata, \
                metadata_version, kind, mime_type, width, height, duration_ms, captured_local, captured_nanos, \
                captured_offset, capture_source, camera_make, camera_model, camera_serial, image_number, \
-               image_unique_id, content_id, burst_id, camera_raw, created_at \
+               image_unique_id, content_id, burst_id, camera_raw, clip_offset, clip_length, clip_pending, created_at \
              FROM resources WHERE id = ?3",
             (&id, copy.to_string(), &resource),
         )?;
@@ -359,13 +384,8 @@ pub fn display_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option
     .optional()
 }
 
-/// Orders the resources `r` of asset `a` as [`display_source`] chooses among them.
-pub(super) const SHOWN_FIRST: &str = "CASE \
-      WHEN a.display = 'raw' AND r.camera_raw = 1 AND r.role IN ('photo', 'alternate_photo') THEN 0 \
-      WHEN r.camera_raw = 0 AND r.kind = a.kind AND r.role IN ('full_size_photo', 'full_size_video') THEN 1 \
-      WHEN r.camera_raw = 0 AND r.kind = a.kind AND r.role IN ('photo', 'video') THEN 2 \
-      WHEN r.id = a.primary_resource_id THEN 3 \
-      ELSE 4 END, r.id DESC";
+pub(super) const SHOWN_FIRST: &str = shown_first!();
+pub(super) const LIVE_PHOTO: &str = live_photo!();
 
 /// The original file behind what an asset shows, to hand out as it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -405,24 +425,100 @@ pub fn shown_original(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option
     .optional()
 }
 
+/// The video an asset plays: a file, or the clip inside the photo it shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoSource {
+    pub sha256: Sha256,
+    pub mime_type: Option<String>,
+    pub clip: Option<Clip>,
+}
+
 /// The video a visible asset plays: the one it shows, else the motion video of a Live Photo, its newest edited
-/// rendition before its newest original.
-pub fn video_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<DisplaySource>> {
-    match display_source(conn, asset)? {
-        Some(source) if source.kind == MediaKind::Video => return Ok(Some(source)),
-        Some(_) => {}
-        None => return Ok(None),
+/// rendition before its newest original, else the clip of the motion photo it shows.
+pub fn video_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<VideoSource>> {
+    let shown = conn
+        .query_row(
+            &format!(
+                "SELECT r.blob_sha256, r.mime_type, r.clip_offset, r.clip_length, r.kind \
+                 FROM assets a JOIN resources r ON r.asset_id = a.id \
+                 WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL AND r.metadata IS NOT NULL \
+                 ORDER BY {SHOWN_FIRST} LIMIT 1"
+            ),
+            [asset.to_string()],
+            |row| Ok((video_row(row)?, kind(row, 4)?)),
+        )
+        .optional()?;
+    let Some((shown, kind)) = shown else { return Ok(None) };
+    if kind == MediaKind::Video {
+        return Ok(Some(shown));
     }
-    conn.query_row(
-        "SELECT blob_sha256, kind, metadata, mime_type, original_filename FROM resources \
-         WHERE asset_id = ?1 AND metadata IS NOT NULL AND kind = 'video' \
-           AND role IN ('full_size_paired_video', 'paired_video') \
-         ORDER BY role = 'paired_video', id DESC \
-         LIMIT 1",
-        [asset.to_string()],
-        display_row,
-    )
-    .optional()
+    let paired = conn
+        .query_row(
+            "SELECT blob_sha256, mime_type, clip_offset, clip_length FROM resources \
+             WHERE asset_id = ?1 AND metadata IS NOT NULL AND kind = 'video' \
+               AND role IN ('full_size_paired_video', 'paired_video') \
+             ORDER BY role = 'paired_video', id DESC \
+             LIMIT 1",
+            [asset.to_string()],
+            video_row,
+        )
+        .optional()?;
+    Ok(paired.or_else(|| shown.clip.is_some().then_some(shown)))
+}
+
+fn video_row(row: &Row<'_>) -> rusqlite::Result<VideoSource> {
+    let clip = match (optional_unsigned(row, 2)?, optional_unsigned(row, 3)?) {
+        (Some(offset), Some(length)) => Some(Clip { offset, length }),
+        _ => None,
+    };
+    Ok(VideoSource { sha256: sha256(row, 0)?, mime_type: row.get(1)?, clip })
+}
+
+/// A photo whose file was not looked through for a clip yet.
+#[derive(Debug, Clone)]
+pub struct ClipPending {
+    pub resource: String,
+    pub asset: Uuid,
+    pub sha256: Sha256,
+    /// exiftool's JSON object.
+    pub metadata: String,
+}
+
+/// The next `limit` photos to look through, newest first; those that could not be read come last.
+pub fn clips_pending(conn: &Connection, limit: u32) -> rusqlite::Result<Vec<ClipPending>> {
+    let mut statement = conn.prepare(
+        "SELECT id, asset_id, blob_sha256, metadata FROM resources WHERE clip_pending > 0 \
+         ORDER BY clip_pending, id DESC LIMIT ?1",
+    )?;
+    statement
+        .query_map([limit], |row| {
+            Ok(ClipPending {
+                resource: row.get(0)?,
+                asset: uuid(row, 1)?,
+                sha256: sha256(row, 2)?,
+                metadata: row.get(3)?,
+            })
+        })?
+        .collect()
+}
+
+/// Records what a photo's file holds; one with a clip changes its asset.
+pub fn record_clip(conn: &Connection, pending: &ClipPending, clip: Option<Clip>) -> rusqlite::Result<()> {
+    let (offset, length) = clip.map(super::resources::clip_columns).transpose()?.unzip();
+    let changed = conn.execute(
+        "UPDATE resources SET clip_offset = ?1, clip_length = ?2, clip_pending = 0 WHERE id = ?3",
+        (offset, length, &pending.resource),
+    )?;
+    if clip.is_some() && changed > 0 { touch(conn, pending.asset) } else { Ok(()) }
+}
+
+/// Puts a photo that could not be read behind the others.
+pub fn postpone_clip(conn: &Connection, pending: &ClipPending) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE resources SET clip_pending = clip_pending + 1 WHERE id = ?1 AND clip_pending > 0",
+        [&pending.resource],
+    )?;
+    Ok(())
 }
 
 fn display_row(row: &Row<'_>) -> rusqlite::Result<DisplaySource> {
@@ -445,6 +541,8 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                    a.favourite, a.archived, a.caption, a.trashed_at, a.display, a.primary_resource_id, a.stack_id, \
                    a.created_at, p.metadata, a.latitude, a.longitude, a.altitude, ",
                 place_columns!(),
+                ", ",
+                live_photo!(),
                 " FROM assets a JOIN users u ON u.id = a.contributor_id \
                  JOIN resources p ON p.id = a.primary_resource_id \
                  JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?2 \
@@ -465,6 +563,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                     width: row.get(8)?,
                     height: row.get(9)?,
                     duration_ms: optional_unsigned(row, 10)?,
+                    live_photo: row.get(30)?,
                     camera_photo: row.get(11)?,
                     favourite: row.get(12)?,
                     archived: row.get(13)?,
@@ -494,9 +593,11 @@ pub const SUMMARY: &str = concat!(
      a.capture_source, a.width, a.height, a.duration_ms, a.camera_photo, a.favourite, a.archived, a.caption, \
      a.trashed_at, a.trashed_by, a.display, a.primary_resource_id, a.stack_id, a.thumbhash, a.created_at, ",
     place_columns!(),
+    ", ",
+    live_photo!(),
 );
 /// How many columns [`SUMMARY`] names; a query's further columns follow them.
-pub const SUMMARY_COLUMNS: usize = 28;
+pub const SUMMARY_COLUMNS: usize = 29;
 
 /// The place from the six columns of `place_columns!` starting at `index`.
 pub(crate) fn place(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Place>> {
@@ -524,6 +625,7 @@ pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
         width: row.get(8)?,
         height: row.get(9)?,
         duration_ms: optional_unsigned(row, 10)?,
+        live_photo: row.get(28)?,
         camera_photo: row.get(11)?,
         favourite: row.get(12)?,
         archived: row.get(13)?,

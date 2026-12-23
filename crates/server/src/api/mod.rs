@@ -23,6 +23,7 @@ mod album_links;
 mod albums;
 mod app_sign_in;
 mod assets;
+mod clip;
 mod commands;
 mod contribution_rules;
 mod devices;

@@ -398,7 +398,7 @@ mod tests {
             json!({
                 "id": id, "libraryId": if shared { self.shared } else { self.personal }, "contributorId": contributor,
                 "kind": "image", "capture": null, "place": null, "width": 4, "height": 3, "durationMs": null,
-                "cameraPhoto": true, "favourite": false, "archived": false, "caption": null, "trashedAt": null,
+                "livePhoto": false, "cameraPhoto": true, "favourite": false, "archived": false, "caption": null, "trashedAt": null,
                 "trashedBy": null, "display": "processed", "primaryResourceId": resource, "stackId": null,
                 "thumbhash": null, "createdAt": "2026-12-20T10:00:00Z", "resources": [],
             })

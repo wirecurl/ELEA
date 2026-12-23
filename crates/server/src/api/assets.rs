@@ -648,6 +648,7 @@ pub(crate) mod tests {
                 "width": 4032,
                 "height": 3024,
                 "durationMs": null,
+                "livePhoto": false,
                 "cameraPhoto": true,
                 "favourite": true,
                 "archived": false,

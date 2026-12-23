@@ -101,6 +101,10 @@ choice above is ours.
   processed original, else its primary resource. Thumbnails and previews are made from that file.
 - Metadata read from the files (EXIF, QuickTime, XMP) is kept raw next to the parsed fields, so a
   better parser later can rerun without the originals leaving the disk.
+- A photo **with motion** is one with a paired video, or one whose shown file holds a video itself. Android
+  cameras write such motion photos: an MP4 behind the JPEG or in a box of the HEIC, found through the XMP
+  (Motion Photo, the older MicroVideo) or Samsung's trailer. The API calls both a Live Photo. An edit that lost
+  the video has no motion, nor has the RAW of a pair.
 
 ### Pairs and stacks
 
@@ -484,6 +488,12 @@ Choices made when building stage 1, with the reason for each.
   `Retry-After` while the transcode is made: on a Raspberry Pi that takes minutes, longer than a
   request should wait. Probes are kept in memory by hash, so range requests do not rerun ffprobe. An asset
   that shows a photo plays the motion video of its Live Photo, an edited one before the original.
+- **Motion photos:** the server keeps only where the clip lies, its offset and length, and serves that range of
+  the original: a second copy of a clip of several megabytes per photo would buy nothing, and the original never
+  changes. ffmpeg reads the same range through its `subfile` protocol for probes and transcodes. No offset is
+  trusted: an MP4 must begin there and end within the file, with its index and media data. A job looks through the
+  photos stored before the server knew motion photos. It reads the kept metadata and opens only files that
+  speak of a video; one it cannot read is tried again an hour later.
 - **Storage:** an incoming file is staged in `tmp/` beside the originals, hashed while it streams
   and `fsync`ed; `tmp/` is emptied at start-up. Moving into place never replaces a file, and every
   decision of an import runs in the one write transaction, so two uploads of the same file at
@@ -574,7 +584,8 @@ Choices made when building stage 1, with the reason for each.
   the files again does not undo it; a location it takes over is stored on the asset and wins over
   the GPS in the metadata, also in an export.
 - **Maintenance** is queued hourly at backlog priority: forgetting old commands, tombstones and
-  seen notices, purging the trash, removing files, looking for duplicates and naming places.
+  seen notices, purging the trash, removing files, looking for duplicates, naming places and looking
+  for the videos inside photos stored before.
 - **Places:** the populated places of GeoNames (`cities500` with the regions of `admin1CodesASCII`, CC BY 4.0,
   credited in the README and wherever clients list places) are embedded in the server, about 227,000 in a 4.9 MB
   file that `scripts/places-dataset.py` builds and that records the date of its download. Parts of a city and places
