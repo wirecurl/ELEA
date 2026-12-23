@@ -25,7 +25,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub use capture_time::{CaptureTime, CaptureTimeSource};
+pub use capture_time::{CaptureTime, CaptureTimeSource, local_time_at};
 pub use edit::{EditedFiles, EditedPicture};
 pub use error::{Error, Tool};
 pub use facts::Facts;

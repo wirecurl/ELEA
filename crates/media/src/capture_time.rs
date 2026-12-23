@@ -2,6 +2,7 @@
 
 use std::sync::LazyLock;
 
+use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
 use tzf_rs::EmbeddedFinder;
@@ -88,14 +89,7 @@ fn resolve(stamp: Stamp, utc: bool, gps: Option<&Gps>) -> Option<CaptureTime> {
     if utc {
         let timestamp = TimeZone::UTC.to_timestamp(stamp.local).ok()?;
         return Some(match zone {
-            Some(zone) => {
-                let offset = zone.to_offset(timestamp);
-                CaptureTime {
-                    local: offset.to_datetime(timestamp),
-                    offset: Some(offset),
-                    source: CaptureTimeSource::Gps,
-                }
-            }
+            Some(zone) => at_offset(timestamp, zone.to_offset(timestamp)),
             None => CaptureTime { local: stamp.local, offset: Some(Offset::UTC), source: CaptureTimeSource::Offset },
         });
     }
@@ -111,6 +105,16 @@ fn resolve(stamp: Stamp, utc: bool, gps: Option<&Gps>) -> Option<CaptureTime> {
         }
         None => CaptureTime { local: stamp.local, offset: None, source: CaptureTimeSource::Local },
     })
+}
+
+/// What the clocks at `gps` showed at `moment`; `None` where no time zone is known.
+#[must_use]
+pub fn local_time_at(moment: Timestamp, gps: &Gps) -> Option<CaptureTime> {
+    Some(at_offset(moment, time_zone_at(gps)?.to_offset(moment)))
+}
+
+fn at_offset(moment: Timestamp, offset: Offset) -> CaptureTime {
+    CaptureTime { local: offset.to_datetime(moment), offset: Some(offset), source: CaptureTimeSource::Gps }
 }
 
 fn time_zone_at(gps: &Gps) -> Option<TimeZone> {
@@ -233,6 +237,21 @@ mod tests {
 
     fn offset(hours: i32, minutes: i32) -> Offset {
         Offset::from_seconds(hours * 3600 + minutes * 60).expect("the offset is in range")
+    }
+
+    #[test]
+    fn a_moment_shows_the_local_time_of_its_position() {
+        let moment = |text: &str| text.parse::<Timestamp>().expect("a timestamp");
+        let at = |latitude, longitude| Gps { latitude, longitude, altitude: None };
+
+        let berlin = at(52.52, 13.405);
+        let summer = local_time_at(moment("2019-07-01T22:30:00Z"), &berlin).expect("a time zone");
+        assert_eq!((summer.local, summer.offset), (date(2019, 7, 2).at(0, 30, 0, 0), Some(offset(2, 0))));
+        assert_eq!(summer.source, CaptureTimeSource::Gps);
+        let winter = local_time_at(moment("2019-01-01T22:30:00Z"), &berlin).expect("a time zone");
+        assert_eq!((winter.local, winter.offset), (date(2019, 1, 1).at(23, 30, 0, 0), Some(offset(1, 0))));
+        let kathmandu = local_time_at(moment("2019-01-01T00:00:00Z"), &at(27.7172, 85.324)).expect("a time zone");
+        assert_eq!(kathmandu.offset, Some(offset(5, 45)));
     }
 
     #[test]
