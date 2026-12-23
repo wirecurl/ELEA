@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { DownloadIcon, PencilIcon, Undo2Icon, XIcon } from 'lucide-react'
+import { DownloadIcon, type LucideIcon, PencilIcon, Undo2Icon, UserPlusIcon, XIcon } from 'lucide-react'
 
 import { usePhotoEdits } from '@/components/photo-edit/use-photo-edits'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -41,12 +41,15 @@ export function InfoPanel({
   onEdit,
   onCorrectTime,
   onCorrectLocation,
+  onPlaceFace,
   onClose,
 }: {
   asset: Asset | undefined
   onEdit: () => void
   onCorrectTime: () => void
   onCorrectLocation: () => void
+  /** Starts adding somebody to the photo, or moving the frame of a face; absent where that cannot be done. */
+  onPlaceFace?: (faceId?: string) => void
   onClose: () => void
 }) {
   return (
@@ -62,7 +65,13 @@ export function InfoPanel({
         </Button>
       </div>
       {asset ? (
-        <Details asset={asset} onEdit={onEdit} onCorrectTime={onCorrectTime} onCorrectLocation={onCorrectLocation} />
+        <Details
+          asset={asset}
+          onEdit={onEdit}
+          onCorrectTime={onCorrectTime}
+          onCorrectLocation={onCorrectLocation}
+          onPlaceFace={onPlaceFace}
+        />
       ) : (
         <div className="flex flex-col gap-3 px-5 py-3">
           <Skeleton className="h-10" />
@@ -79,11 +88,13 @@ function Details({
   onEdit,
   onCorrectTime,
   onCorrectLocation,
+  onPlaceFace,
 }: {
   asset: Asset
   onEdit: () => void
   onCorrectTime: () => void
   onCorrectLocation: () => void
+  onPlaceFace?: (faceId?: string) => void
 }) {
   const libraries = useQuery(librariesQuery)
   const library = libraries.data?.find((entry) => entry.id === asset.libraryId)
@@ -95,9 +106,20 @@ function Details({
     <div className="flex flex-col gap-4 px-5 pt-2 pb-6 text-sm">
       <Caption asset={asset} />
       <dl className="flex flex-col gap-4">
-        {asset.faces.length > 0 && (
-          <Entry term={m.info_people()}>
-            <Faces key={asset.id} asset={asset} />
+        {(asset.faces.length > 0 || onPlaceFace) && (
+          <Entry
+            term={m.info_people()}
+            action={
+              onPlaceFace && (
+                <EditButton label={m.face_add()} shortcut="P" icon={UserPlusIcon} onClick={() => onPlaceFace()} />
+              )
+            }
+          >
+            {asset.faces.length > 0 ? (
+              <Faces key={asset.id} asset={asset} onMove={(faceId) => onPlaceFace?.(faceId)} />
+            ) : (
+              <Detail>{m.info_people_none()}</Detail>
+            )}
           </Entry>
         )}
         <Entry
@@ -267,7 +289,17 @@ function Entry({ term, action, children }: { term: string; action?: React.ReactN
   )
 }
 
-function EditButton({ label, shortcut, onClick }: { label: string; shortcut: string; onClick: () => void }) {
+function EditButton({
+  label,
+  shortcut,
+  icon: Icon = PencilIcon,
+  onClick,
+}: {
+  label: string
+  shortcut: string
+  icon?: LucideIcon
+  onClick: () => void
+}) {
   return (
     <Tooltip>
       <TooltipTrigger
@@ -282,7 +314,7 @@ function EditButton({ label, shortcut, onClick }: { label: string; shortcut: str
           />
         }
       >
-        <PencilIcon />
+        <Icon />
       </TooltipTrigger>
       <TooltipContent>{`${label} (${shortcut})`}</TooltipContent>
     </Tooltip>

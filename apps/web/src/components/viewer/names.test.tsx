@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Asset, AssetFace } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
-import { type ApiCall, applied, commandsIn, json, mockApi } from '@/test/api'
+import { type ApiCall, apiError, applied, commandOf, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { withResizeObserver, withWindowLayout } from '@/test/layout'
 import { face, faceId, person } from '@/test/people'
@@ -60,7 +60,14 @@ async function open(faces: AssetFace[], extra: Partial<Asset> = {}, answer = app
 
 const stageOf = (viewer: HTMLElement) => viewer.querySelector<HTMLElement>('[data-viewer-stage]') ?? viewer
 const tags = () => within(screen.getByRole('toolbar', { name: m.face_tags() }))
+const editor = () => screen.findByRole('application', { name: m.face_editor() })
 const sent = (calls: ApiCall[]) => commandsIn(calls)
+const mouse = { pointerType: 'mouse', isPrimary: true, pointerId: 1, button: 0 }
+const drag = (element: Element, from: [number, number], to: [number, number]) => {
+  fireEvent.pointerDown(element, { ...mouse, clientX: from[0], clientY: from[1] })
+  fireEvent.pointerMove(element, { ...mouse, clientX: to[0], clientY: to[1] })
+  fireEvent.pointerUp(element, { ...mouse, clientX: to[0], clientY: to[1] })
+}
 
 describe('names on a photo', () => {
   it('come and go with n and the button, and stay for the next photos', async () => {
@@ -196,6 +203,7 @@ describe('names on a photo', () => {
     // The timeline still lists it as a photo until the asset is there.
     await user.keyboard('n')
     expect(screen.queryByRole('button', { name: m.viewer_names() })).toBeNull()
+    expect(screen.queryByRole('button', { name: m.face_add() })).toBeNull()
   })
 
   it('leave a tap to the tag, and a pinch over it to the photo', async () => {
@@ -218,5 +226,169 @@ describe('names on a photo', () => {
     fireEvent.pointerDown(stageOf(viewer), { ...finger(2), clientX: 600, clientY: 400 })
     fireEvent.pointerMove(stageOf(viewer), { ...finger(2), clientX: 800, clientY: 400 })
     expect(viewer.querySelector<HTMLElement>('[data-viewer-zoom]')?.style.transform).toMatch(/scale\(2\)$/)
+  })
+})
+
+describe('adding a person', () => {
+  it('puts a frame where the photo is tapped and asks who it is', async () => {
+    const { calls, user } = await open([])
+    await user.keyboard('p')
+    const area = await editor()
+    const go = screen.getByRole<HTMLButtonElement>('button', { name: m.face_editor_continue() })
+    expect(go.disabled).toBe(true)
+
+    drag(area, [500, 400], [502, 401])
+    expect(go.disabled).toBe(false)
+    await user.click(go)
+    const dialog = await screen.findByRole('dialog', { name: m.person_name_title() })
+    await user.type(within(dialog).getByRole('combobox'), 'Carla{Enter}')
+
+    expect(await screen.findByText(m.face_added())).toBeTruthy()
+    const [added, named] = sent(calls)
+    if (added?.type !== 'addFace' || named?.type !== 'createPerson') throw new Error('other commands')
+    expect(added.assetId).toBe('a')
+    expect(added.place.left + added.place.width / 2).toBeCloseTo(0.5)
+    expect(added.place.top + added.place.height / 2).toBeCloseTo(0.5)
+    expect(named).toMatchObject({ faces: { by: 'ids', faceIds: [added.faceId] }, name: 'Carla' })
+    await waitFor(() => expect(screen.queryByRole('application')).toBeNull())
+
+    await user.click(screen.getByRole('button', { name: m.action_undo() }))
+    await waitFor(() =>
+      expect(
+        sent(calls)
+          .slice(2)
+          .map(({ type }) => type),
+      ).toEqual(['undoPeopleEdit', 'undoPeopleEdit']),
+    )
+  })
+
+  it('takes the drawn frame, moved and resized, for somebody known', async () => {
+    const { calls, user } = await open([])
+    await user.keyboard('i')
+    await user.click(await screen.findByRole('button', { name: m.face_add() }))
+    const area = await editor()
+    // Two tenths across and three down, the photo being 1000 by 667 from 67.
+    drag(area, [100, 200], [300, 400])
+    const frame = area.querySelector('[data-face-frame]')
+    const corner = area.querySelector('[data-corner="bottom-right"]')
+    if (!frame || !corner) throw new Error('no frame')
+    drag(frame, [200, 300], [300, 300])
+    drag(corner, [400, 400], [500, 400])
+    await user.click(screen.getByRole('button', { name: m.face_editor_continue() }))
+    const dialog = await screen.findByRole('dialog', { name: m.person_name_title() })
+    await user.type(within(dialog).getByRole('combobox'), 'Be')
+    await user.click(await screen.findByRole('option', { name: /Ben/ }))
+    await user.click(within(dialog).getByRole('button', { name: m.ui_save() }))
+    await waitFor(() => expect(sent(calls)).toHaveLength(2))
+    const [added, given] = sent(calls)
+    if (added?.type !== 'addFace') throw new Error('another command')
+    expect(added.place.left).toBeCloseTo(0.2)
+    expect(added.place.top).toBeCloseTo(0.2)
+    expect(added.place.width).toBeCloseTo(0.3)
+    expect(added.place.height).toBeCloseTo(0.3)
+    expect(given).toMatchObject({ type: 'assignFaces', personId: ben.id })
+  })
+
+  it('works with the keyboard alone, and Escape leaves it but not the viewer', async () => {
+    const { calls, user, viewer } = await open([])
+    await user.keyboard('p')
+    const area = await editor()
+    await waitFor(() => expect(document.activeElement).toBe(area))
+    await user.keyboard('{Enter}')
+    const announced = () =>
+      within(viewer)
+        .getAllByRole('status')
+        .map((status) => status.textContent)
+    expect(announced()).toContain(m.face_editor_place({ left: 46, top: 42, width: 9, height: 17 }))
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowDown}{Shift>}{ArrowUp}{/Shift}')
+    expect(announced()).toContain(m.face_editor_place({ left: 47, top: 44, width: 9, height: 15 }))
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('dialog', { name: m.person_name_title() })).toBeTruthy()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: m.person_name_title() })).toBeNull())
+    act(() => area.focus())
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('application')).toBeNull())
+    expect(document.activeElement).toBe(viewer)
+    expect(sent(calls)).toEqual([])
+    await user.keyboard('n')
+    expect(screen.getByRole('button', { name: m.face_add() })).toBeTruthy()
+  })
+
+  it('takes back what one finger drew once a second one zooms', async () => {
+    const { user, viewer } = await open([])
+    await user.keyboard('p')
+    const area = await editor()
+    const finger = (pointerId: number) => ({ pointerType: 'touch', isPrimary: pointerId === 1, pointerId })
+    fireEvent.pointerDown(area, { ...finger(1), clientX: 400, clientY: 400 })
+    fireEvent.pointerMove(area, { ...finger(1), clientX: 440, clientY: 440 })
+    expect(area.querySelector('[data-face-frame]')).not.toBeNull()
+    fireEvent.pointerDown(area, { ...finger(2), clientX: 600, clientY: 440 })
+    expect(area.querySelector('[data-face-frame]')).toBeNull()
+    fireEvent.pointerMove(area, { ...finger(2), clientX: 760, clientY: 440 })
+    fireEvent.pointerUp(area, { ...finger(1), clientX: 440, clientY: 440 })
+    fireEvent.pointerUp(area, { ...finger(2), clientX: 760, clientY: 440 })
+    expect(area.querySelector('[data-face-frame]')).toBeNull()
+    expect(viewer.querySelector<HTMLElement>('[data-viewer-zoom]')?.style.transform).toMatch(/scale\(2\)$/)
+  })
+
+  it('only names a frame that went through before its name was refused', async () => {
+    let refuse = true
+    let showAdded: ((faces: AssetFace[]) => void) | undefined
+    const answer: typeof applied = (call) => {
+      const { command } = commandOf(call)
+      // From here on the photo has the frame, as the page asks for it again.
+      if (command.type === 'addFace') showAdded?.([face(5, { id: command.faceId, ...command.place, drawn: true })])
+      return refuse && command.type !== 'addFace' ? apiError(409, 'command_conflict') : applied(call)
+    }
+    const { calls, user, show } = await open([], {}, answer)
+    await user.keyboard('p')
+    await editor()
+    await user.keyboard('{Enter}{Enter}')
+    const dialog = await screen.findByRole('dialog', { name: m.person_name_title() })
+    await user.type(within(dialog).getByRole('combobox'), 'Carla')
+    showAdded = show
+    await user.keyboard('{Enter}')
+    const save = within(dialog).getByRole<HTMLButtonElement>('button', { name: m.ui_save() })
+    await waitFor(() => expect(sent(calls)).toHaveLength(2))
+    await waitFor(() => expect(save.disabled).toBe(false))
+    expect(screen.queryByRole('application', { hidden: true })).not.toBeNull()
+
+    refuse = false
+    await user.click(save)
+    await waitFor(() => expect(screen.queryByRole('application', { hidden: true })).toBeNull())
+    expect(sent(calls).map(({ type }) => type)).toEqual(['addFace', 'createPerson', 'createPerson'])
+  })
+})
+
+describe('a frame somebody drew', () => {
+  it('is moved and removed from its menu, unlike a face the server found', async () => {
+    const { calls, user, viewer, show } = await open([
+      face(1, { ...place(0.4, 0.4, 0.1, 0.2), person: refTo(anna), drawn: true }),
+    ])
+    await user.keyboard('n')
+    const choose = async (item: string) => {
+      await user.click(tags().getByRole('button', { name: 'Anna' }))
+      await user.click(await screen.findByRole('menuitem', { name: item }))
+    }
+    await choose(m.face_frame_move())
+    const area = await editor()
+    await waitFor(() => expect(document.activeElement).toBe(area))
+    await user.keyboard('{ArrowRight}{Enter}')
+    expect(await screen.findByText(m.face_frame_moved())).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('application')).toBeNull())
+    show([])
+    await choose(m.face_frame_remove())
+    expect(await screen.findByText(m.face_frame_removed())).toBeTruthy()
+    // The tag that had the focus is gone; the keys still work.
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: m.face_tags() })).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(viewer))
+    const [moved, removed] = sent(calls)
+    if (moved?.type !== 'moveFace') throw new Error('another command')
+    expect(moved.faceId).toBe(faceId(1))
+    expect(moved.place.left).toBeCloseTo(0.408)
+    expect(moved.place.top).toBeCloseTo(0.4)
+    expect(removed).toEqual({ type: 'dismissFace', faceId: faceId(1) })
   })
 })

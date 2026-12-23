@@ -5,6 +5,7 @@ import {
   ImageIcon,
   ImagesIcon,
   PencilIcon,
+  SquareDashedIcon,
   Trash2Icon,
   UserPenIcon,
   UserXIcon,
@@ -21,14 +22,16 @@ import { m } from '@/paraglide/messages'
 
 import { type FaceActions, useFaceActions } from './use-face-actions'
 
-/** The menu of a face; `onAsk` opens its {@link FaceDialog}. */
+/** The menu of a face; `onAsk` opens its {@link FaceDialog}, `onMove` starts moving a frame somebody drew. */
 export function FaceMenu({
   actions: { face, name, suggestion, assign, reject, setCover, dismiss },
   onAsk,
+  onMove,
   ...props
 }: {
   actions: FaceActions
   onAsk: () => void
+  onMove: (faceId: string) => void
 } & Parameters<typeof DropdownMenuContent>[0]) {
   const { person } = face
   const unknown = name === undefined && !suggestion
@@ -69,6 +72,12 @@ export function FaceMenu({
         </>
       )}
       <DropdownMenuSeparator />
+      {face.drawn && (
+        <DropdownMenuItem onClick={() => onMove(face.id)}>
+          <SquareDashedIcon />
+          {m.face_frame_move()}
+        </DropdownMenuItem>
+      )}
       <DropdownMenuItem onClick={dismiss}>
         {face.drawn ? <Trash2Icon /> : <BanIcon />}
         {face.drawn ? m.face_frame_remove() : m.face_not_a_face()}

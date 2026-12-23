@@ -22,13 +22,15 @@ interface Zoom {
  * The zoom of a photo in the stage: the wheel zooms at the pointer, a pinch with two fingers or on a trackpad too, a
  * double click or tap goes close up and back, a drag pans while zoomed, and `+`, `-` and `0` zoom at the centre and
  * back to fitting. Each asset starts fitting; `frame` is the stage and the photo's proportions, `undefined` while
- * they are unknown or the asset cannot zoom. The stage is there once `present`.
+ * they are unknown or the asset cannot zoom. The stage is there once `present`. While something `drawsOn` the photo,
+ * a single pointer is its own, and only two fingers move the photo.
  */
 export function useZoom(
   stage: RefObject<HTMLElement | null>,
   present: boolean,
   assetId: string,
   frame: Frame | undefined,
+  drawsOn = false,
 ) {
   const [zoom, setZoom] = useState<Zoom>({ assetId, view: FIT, eased: false })
   const view = zoom.assetId === assetId && frame ? zoom.view : FIT
@@ -107,7 +109,7 @@ export function useZoom(
       const onButton = event.target instanceof Element && event.target.closest('button, a') !== null
       if (onButton && event.pointerType !== 'touch') return
       // Held, its end comes to the stage, even once what it went down on is gone.
-      if (!onButton) event.currentTarget.setPointerCapture(event.pointerId)
+      if (!onButton && !drawsOn) event.currentTarget.setPointerCapture(event.pointerId)
       pointers.current.set(event.pointerId, at(event))
     },
     onPointerMove: (event: PointerEvent) => {
@@ -132,7 +134,7 @@ export function useZoom(
               ),
             false,
           )
-      } else if (view.scale > 1) {
+      } else if (view.scale > 1 && !drawsOn) {
         change((current, frame) => pan(current, frame, point.x - previous.x, point.y - previous.y), false)
       }
     },

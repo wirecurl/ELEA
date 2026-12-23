@@ -18,7 +18,7 @@ import { faceActionsLabel, useFaceActions } from './use-face-actions'
 const UNKNOWN_SHOWN = 3
 
 /** The people an asset shows, for naming, correcting and answering who somebody may be. */
-export function Faces({ asset }: { asset: Asset }) {
+export function Faces({ asset, onMove }: { asset: Asset; onMove: (faceId: string) => void }) {
   const [all, setAll] = useState(false)
   const positions = inReadingOrder(asset.faces)
   const known = asset.faces.filter((face) => face.person?.name != null || face.suggestion != null)
@@ -36,6 +36,7 @@ export function Faces({ asset }: { asset: Asset }) {
               position: formatCount(positions.indexOf(face) + 1),
               count: formatCount(positions.length),
             }}
+            onMove={onMove}
           />
         ))}
       </ul>
@@ -55,10 +56,12 @@ function FaceRow({
   face,
   libraryId,
   position,
+  onMove,
 }: {
   face: AssetFace
   libraryId: string
   position: { position: string; count: string }
+  onMove: (faceId: string) => void
 }) {
   const actions = useFaceActions(face)
   const { name, suggestion, pending, assign, reject } = actions
@@ -112,7 +115,7 @@ function FaceRow({
         >
           <EllipsisIcon />
         </DropdownMenuTrigger>
-        <FaceMenu actions={actions} onAsk={() => setAsking(true)} align="end" />
+        <FaceMenu actions={actions} onAsk={() => setAsking(true)} onMove={onMove} align="end" />
       </DropdownMenu>
       <FaceDialog face={face} libraryId={libraryId} open={asking} onOpenChange={setAsking} />
     </li>

@@ -68,6 +68,8 @@ export function ViewerSurface({
   panel,
   panelOpen = false,
   marks,
+  tool,
+  onToolCancel,
   children,
 }: {
   label: string
@@ -104,6 +106,9 @@ export function ViewerSurface({
   panelOpen?: boolean
   /** Over the photo and moving with it, such as the names of those in it. */
   marks?: (shown: ShownPhoto) => ReactNode
+  /** Takes the stage for itself, such as to draw on the photo; the controls make room, and Escape cancels it. */
+  tool?: (shown: ShownPhoto) => ReactNode
+  onToolCancel?: () => void
   children: ReactNode
 }) {
   const reveal = useContext(RevealContext)
@@ -131,14 +136,15 @@ export function ViewerSurface({
   const shape = aspect ?? loaded
   const photoBox = shape && room ? boxOf(placement(FIT, { ...room, aspect: shape })) : undefined
   const zoomFrame = zoomable && shape && box ? { ...box, aspect: shape } : undefined
-  const zoom = useZoom(stage, present, assetId, zoomFrame)
+  const zoom = useZoom(stage, present, assetId, zoomFrame, tool !== undefined)
   const zoomed = zoomFrame && zoomTransform(zoom.view, zoomFrame)
   const shown: ShownPhoto | undefined = zoomFrame && {
     photo: placement(zoom.view, zoomFrame),
     stage: { width: zoomFrame.width, height: zoomFrame.height },
     eased: zoom.eased,
   }
-  // What had the focus may go, as the name of a face that is none does; the keys are the viewer's again.
+  const working = tool !== undefined && shown !== undefined
+  // What had the focus may go, as a tool does or the name of a face that is none; the keys are the viewer's again.
   useEffect(() => {
     if (document.activeElement === document.body) popup.current?.focus()
   })
@@ -236,6 +242,10 @@ export function ViewerSurface({
     // Keys in a dialog or menu over the viewer reach it through React's portals; they are not the viewer's.
     if (!(event.target instanceof Node) || !popup.current?.contains(event.target)) return
     controls.report('key')
+    if (working) {
+      if (zoom.onKey(event)) event.preventDefault()
+      return
+    }
     // A focused video takes the arrow keys and space for itself.
     if (event.target instanceof HTMLMediaElement) return
     // Keys in an open menu or a field belong to it, and the stack's strip moves between its assets.
@@ -253,7 +263,14 @@ export function ViewerSurface({
   }
 
   return (
-    <DialogPrimitive.Root open onOpenChange={(open) => !open && void close()}>
+    <DialogPrimitive.Root
+      open
+      onOpenChange={(open) => {
+        if (open) return
+        if (working) onToolCancel?.()
+        else void close()
+      }}
+    >
       <DialogPrimitive.Portal>
         <DialogPrimitive.Popup
           ref={popupRef}
@@ -279,7 +296,7 @@ export function ViewerSurface({
                 // Those in a menu or dialog of the marks reach the stage through React's portals.
                 if (!(event.target instanceof Node) || !stage.current?.contains(event.target)) return
                 zoom.onPointerDown(event)
-                swipe.onPointerDown(event)
+                if (!working) swipe.onPointerDown(event)
               }}
               onPointerMove={(event) => {
                 zoom.onPointerMove(event)
@@ -295,7 +312,8 @@ export function ViewerSurface({
               }}
               onLostPointerCapture={zoom.onPointerEnd}
               onDoubleClick={(event) => {
-                if (event.target instanceof Element && isPhoto(stage.current, event.target)) zoom.onDoubleClick(event)
+                if (!working && event.target instanceof Element && isPhoto(stage.current, event.target))
+                  zoom.onDoubleClick(event)
               }}
             >
               <div ref={track} className="absolute inset-0">
@@ -336,12 +354,14 @@ export function ViewerSurface({
                 </div>
                 {next && <Beside asset={next} offset={1} />}
               </div>
+              {working && tool(shown)}
             </div>
             {/* From md up the info floats over the photo at its side; the controls keep clear of its width and insets. */}
             <div
               ref={overlay}
+              inert={working}
               onFocus={(event) => event.target.matches(':focus-visible') && controls.report('focus')}
-              className="pointer-events-none absolute inset-0 grid grid-cols-[auto_1fr_auto] grid-rows-[auto_1fr_auto_auto] gap-2 p-3 md:group-data-[panel=open]/viewer:pr-86 lg:group-data-[panel=open]/viewer:pr-102 [grid-template-areas:'close_badges_info'_'previous_._next'_'footer_footer_footer'_'actions_actions_actions'] sm:grid-cols-[auto_1fr_auto_auto] sm:[grid-template-areas:'close_badges_actions_info'_'previous_._._next'_'footer_footer_footer_footer'_'._._._.']"
+              className="pointer-events-none absolute inset-0 grid inert:invisible grid-cols-[auto_1fr_auto] grid-rows-[auto_1fr_auto_auto] gap-2 p-3 md:group-data-[panel=open]/viewer:pr-86 lg:group-data-[panel=open]/viewer:pr-102 [grid-template-areas:'close_badges_info'_'previous_._next'_'footer_footer_footer'_'actions_actions_actions'] sm:grid-cols-[auto_1fr_auto_auto] sm:[grid-template-areas:'close_badges_actions_info'_'previous_._._next'_'footer_footer_footer_footer'_'._._._.']"
             >
               <div data-viewer-control className={`${CONTROL} flex [grid-area:close]`}>
                 <ToolbarButton label={m.ui_close()} onClick={() => void close()} className={GLASS}>

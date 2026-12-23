@@ -194,8 +194,12 @@ export function ViewerFrame({
         </div>
       }
       footer={
-        stacked.data &&
-        stacked.data.assets.length > 1 && <StackStrip stack={stacked.data} assetId={assetId} onShow={onShow} />
+        <div className="flex max-w-full min-w-0 flex-col items-center gap-2">
+          {faces.add}
+          {stacked.data && stacked.data.assets.length > 1 && (
+            <StackStrip stack={stacked.data} assetId={assetId} onShow={onShow} />
+          )}
+        </div>
       }
       panel={
         <InfoPanel
@@ -203,11 +207,14 @@ export function ViewerFrame({
           onEdit={() => actions.current?.edit()}
           onCorrectTime={() => actions.current?.askCaptureTime()}
           onCorrectLocation={() => actions.current?.askLocation()}
+          onPlaceFace={faces.begin}
           onClose={() => setInfoOpen(false)}
         />
       }
-      panelOpen={infoOpen}
+      panelOpen={infoOpen && !faces.tool}
       marks={faces.marks}
+      tool={faces.tool}
+      onToolCancel={faces.end}
     >
       {asset.isError ? (
         <div className="flex size-full items-center justify-center p-4">

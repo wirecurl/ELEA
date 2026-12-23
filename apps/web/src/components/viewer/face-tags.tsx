@@ -99,7 +99,15 @@ const useMeasured = (id: string, onSize: (id: string, size: Size) => void): RefC
   )
 
 /** Who is where in the photo: a frame around each face with a tag that opens what can be done about it. */
-export function FaceTags({ asset, shown }: { asset: Asset; shown: ShownPhoto }) {
+export function FaceTags({
+  asset,
+  shown,
+  onMove,
+}: {
+  asset: Asset
+  shown: ShownPhoto
+  onMove: (faceId: string) => void
+}) {
   const { sizes, onSize } = useTagSizes()
   const [asked, setAsked] = useState<{ id: string; open: boolean }>()
   const faces = useMemo(() => inReadingOrder(asset.faces), [asset.faces])
@@ -141,6 +149,7 @@ export function FaceTags({ asset, shown }: { asset: Asset; shown: ShownPhoto }) 
             eased={shown.eased}
             onSize={onSize}
             onAsk={() => setAsked({ id: face.id, open: true })}
+            onMove={onMove}
           />
         ))}
       </Toolbar.Root>
@@ -169,6 +178,7 @@ function Tag({
   eased,
   onSize,
   onAsk,
+  onMove,
 }: {
   face: AssetFace
   position: { position: string; count: string }
@@ -180,6 +190,7 @@ function Tag({
   eased: boolean
   onSize: (id: string, size: Size) => void
   onAsk: () => void
+  onMove: (faceId: string) => void
 }) {
   const actions = useFaceActions(face)
   const measured = useMeasured(face.id, onSize)
@@ -213,7 +224,7 @@ function Tag({
           {text}
         </span>
       </Toolbar.Button>
-      <FaceMenu actions={actions} onAsk={onAsk} align="center" />
+      <FaceMenu actions={actions} onAsk={onAsk} onMove={onMove} align="center" />
     </DropdownMenu>
   )
 }
