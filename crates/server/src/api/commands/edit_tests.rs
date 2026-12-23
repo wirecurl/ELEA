@@ -412,6 +412,24 @@ async fn an_edit_that_cannot_be_drawn_says_so_keeps_the_picture_and_can_be_tried
 }
 
 #[tokio::test]
+async fn a_damaged_original_does_not_replace_the_picture() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    let sha256 = app.query_text("SELECT sha256 FROM blobs").await.parse().expect("a hash");
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let readable = fixtures::picture(dir.path(), "other.jpg", 1);
+    std::fs::copy(readable, app.state().storage().original_path(sha256)).expect("damaged");
+    applied(&app, &anna, &set(asset, &turned(1))).await;
+    app.sql("DELETE FROM jobs", []).await;
+
+    assert!(run_now(app.state(), Job::DrawEdit(DrawEdit { asset })).await.is_err());
+
+    let edit = shown(&app, &anna, asset).await["edit"].clone();
+    assert_eq!((&edit["state"], &edit["rendering"]), (&json!("failed"), &Value::Null));
+}
+
+#[tokio::test]
 async fn lost_pictures_are_drawn_again_when_somebody_asks_for_them() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;

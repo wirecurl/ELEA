@@ -1,5 +1,7 @@
 //! Drawing edited photos, always from the file as it arrived.
 
+use std::io;
+
 use elea_media::{EditedFiles, Metadata, Renditions};
 use uuid::Uuid;
 
@@ -51,6 +53,11 @@ async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<
     );
     let files = EditedFiles { full: &full, renditions: Renditions { thumbnail: &thumbnail, preview: &preview } };
     let original = state.storage().original_path(source.sha256);
+    // Decoders read something into nearly any bytes, which would take the place of a good picture.
+    let (stored, expected) = (original.clone(), source.sha256);
+    if tokio::task::spawn_blocking(move || Storage::hash_file(&stored)).await?? != expected {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "the stored original is damaged").into());
+    }
     let drawn = state.media().render_edit(&original, &Metadata { raw, parsed }, settings, files).await?;
     let size = tokio::fs::metadata(&full).await?.len();
     let sha256 = tokio::task::spawn_blocking(move || Storage::hash_file(&full)).await??;
