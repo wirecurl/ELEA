@@ -3,8 +3,8 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Elea
 
-// The bell for members of the shared library: how many notices the user has not seen, and the notices themselves,
-// which tell what others put in the trash of what the user added.
+// The bell: how many notices the user has not seen, and the notices themselves. They tell what needs attention, such as
+// a phone that stopped backing up, and what others put in the trash of what the user added to the shared library.
 IconButton {
     id: root
 
@@ -20,6 +20,7 @@ IconButton {
     required property color tint
 
     signal markSeen(string id)
+    signal retireDevice(string id, string name)
     // Untyped: QML has no type for the 64-bit keys.
     signal restore(var keys)
     signal showInTrash(string id)
@@ -118,7 +119,7 @@ IconButton {
                     width: parent.width - 32
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    text: qsTr("When someone else puts a photo you added to the shared library in the trash, you’ll see it here.")
+                    text: qsTr("You’ll hear here when a phone stops backing up, or someone puts a photo you shared in the trash.")
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
@@ -141,8 +142,11 @@ IconButton {
                     required property var modelData
                     required property int index
                     readonly property bool attention: !modelData.seen
-                    readonly property int inTrash: modelData.keys.length
-                    readonly property int more: inTrash - modelData.previews.length
+                    // It says what needs attention; otherwise it is about photos in the trash.
+                    readonly property bool alert: modelData.title !== undefined
+                    readonly property var previews: modelData.previews ?? []
+                    readonly property int inTrash: modelData.keys?.length ?? 0
+                    readonly property int more: inTrash - previews.length
 
                     width: ListView.view.width
                     height: body.implicitHeight + 20
@@ -175,7 +179,8 @@ IconButton {
                         Label {
                             width: parent.width
                             wrapMode: Text.Wrap
-                            text: entry.modelData.people > 1
+                            text: entry.alert ? entry.modelData.title
+                                  : entry.modelData.people > 1
                                   ? qsTr("%1 put %Ln of your photo(s) in the trash", "several people", entry.modelData.count).arg(entry.modelData.names)
                                   : qsTr("%1 put %Ln of your photo(s) in the trash", "", entry.modelData.count).arg(entry.modelData.names)
                             color: Theme.text
@@ -200,12 +205,21 @@ IconButton {
                             font.pixelSize: 12
                         }
 
+                        Label {
+                            width: parent.width
+                            visible: entry.alert
+                            wrapMode: Text.Wrap
+                            text: entry.alert ? entry.modelData.text + " " + entry.modelData.page : ""
+                            color: Theme.secondaryText
+                            font.pixelSize: 13
+                        }
+
                         Row {
                             visible: entry.inTrash > 0
                             spacing: 6
 
                             Repeater {
-                                model: entry.modelData.previews
+                                model: entry.previews
 
                                 RoundedImage {
                                     required property var modelData
@@ -257,6 +271,19 @@ IconButton {
                                 onClicked: {
                                     popup.close()
                                     root.showInTrash(entry.modelData.id)
+                                }
+                            }
+                            IconButton {
+                                height: 32
+                                visible: (entry.modelData.deviceId ?? "") !== ""
+                                enabled: !root.saving
+                                text: qsTr("No Longer Used")
+                                fill: Theme.control
+                                font.pixelSize: 13
+                                onClicked: {
+                                    // The answer shows beneath the panel.
+                                    popup.close()
+                                    root.retireDevice(entry.modelData.deviceId, entry.modelData.device)
                                 }
                             }
                             IconButton {

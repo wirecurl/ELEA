@@ -363,8 +363,45 @@ mod ffi {
         previews: Vec<i64>,
     }
 
+    enum AlertKind {
+        /// A disk of the server fills up.
+        Space,
+        SnapshotFailed,
+        SnapshotOverdue,
+        /// Originals are missing or damaged.
+        Damage,
+        /// A device of the user that backed up regularly has not been heard from for a while.
+        SilentDevice,
+    }
+
+    /// What waits for space on a disk of the server.
+    enum Shortage {
+        Low,
+        DerivedWaits,
+        Full,
+    }
+
+    /// Something that needs the user's attention.
+    struct Alert {
+        id: String,
+        /// Seconds since 1970.
+        created_at: i64,
+        seen: bool,
+        kind: AlertKind,
+        /// For `Space`, with whether the disk holds the originals.
+        shortage: Shortage,
+        holds_originals: bool,
+        /// How many, for `Damage`.
+        damaged: u32,
+        /// Those of `SilentDevice`, the time in seconds since 1970.
+        device_id: String,
+        device: String,
+        last_seen_at: i64,
+    }
+
     /// `trashed` is meaningful only when `settings_known`.
     struct Notices {
+        alerts: Vec<Alert>,
         entries: Vec<Notice>,
         unseen: u32,
         settings_known: bool,
@@ -616,6 +653,8 @@ mod ffi {
         fn notices(self: &Library) -> Result<Notices>;
         /// Blocks on the network.
         fn mark_notice_seen(self: &Library, id: &str) -> Outcome;
+        /// Says that a device of the user is no longer used for backups. Blocks on the network.
+        fn retire_device(self: &Library, id: &str) -> Outcome;
         /// Blocks on the network.
         fn set_trash_notices(self: &Library, on: bool) -> Outcome;
         fn household(self: &Library) -> Result<Household>;
@@ -984,6 +1023,7 @@ impl Library {
     fn notices(&self) -> elea_library::Result<ffi::Notices> {
         let notices = self.0.notices()?;
         Ok(ffi::Notices {
+            alerts: notices.alerts.into_iter().map(alert).collect(),
             entries: notices
                 .entries
                 .into_iter()
@@ -1006,6 +1046,10 @@ impl Library {
 
     fn mark_notice_seen(&self, id: &str) -> ffi::Outcome {
         outcome(self.0.mark_notice_seen(id))
+    }
+
+    fn retire_device(&self, id: &str) -> ffi::Outcome {
+        outcome(self.0.retire_device(id))
     }
 
     fn set_trash_notices(&self, on: bool) -> ffi::Outcome {
@@ -1451,6 +1495,45 @@ fn sign_in_result(result: elea_library::Result<elea_library::Account>) -> ffi::S
             account: self::account(None),
         },
     }
+}
+
+fn alert(alert: elea_library::Alert) -> ffi::Alert {
+    use elea_library::AlertSubject as Subject;
+    let mut shown = ffi::Alert {
+        id: alert.id,
+        created_at: alert.created_at,
+        seen: alert.seen,
+        kind: ffi::AlertKind::Space,
+        shortage: ffi::Shortage::Low,
+        holds_originals: false,
+        damaged: 0,
+        device_id: String::new(),
+        device: String::new(),
+        last_seen_at: 0,
+    };
+    match alert.about {
+        Subject::Space { shortage, originals } => {
+            shown.shortage = match shortage {
+                elea_library::Shortage::Low => ffi::Shortage::Low,
+                elea_library::Shortage::DerivedWaits => ffi::Shortage::DerivedWaits,
+                elea_library::Shortage::Full => ffi::Shortage::Full,
+            };
+            shown.holds_originals = originals;
+        }
+        Subject::SnapshotFailed => shown.kind = ffi::AlertKind::SnapshotFailed,
+        Subject::SnapshotOverdue => shown.kind = ffi::AlertKind::SnapshotOverdue,
+        Subject::Damage { originals } => {
+            shown.kind = ffi::AlertKind::Damage;
+            shown.damaged = originals;
+        }
+        Subject::SilentDevice { device_id, name, last_seen_at } => {
+            shown.kind = ffi::AlertKind::SilentDevice;
+            shown.device_id = device_id;
+            shown.device = name;
+            shown.last_seen_at = last_seen_at;
+        }
+    }
+    shown
 }
 
 fn outcome(result: elea_library::Result<()>) -> ffi::Outcome {

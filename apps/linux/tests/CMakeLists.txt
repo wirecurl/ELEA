@@ -6,6 +6,7 @@ function(elea_test name)
     set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()
 
+elea_test(tst_alerts)
 elea_test(tst_assetinfo)
 elea_test(tst_assets)
 elea_test(tst_bench)

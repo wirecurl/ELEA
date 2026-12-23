@@ -110,6 +110,76 @@
     </message>
 </context>
 <context>
+    <name>Alerts</name>
+    <message>
+        <source>The server is running out of disk space</source>
+        <translation>Dem Server geht der Speicherplatz aus</translation>
+    </message>
+    <message>
+        <source>The disk with the previews is filling up</source>
+        <translation>Der Datenträger mit den Vorschauen wird voll</translation>
+    </message>
+    <message>
+        <source>Uploads, phone backups and imports wait until there is room, then go on by themselves. Nothing is lost.</source>
+        <translation>Uploads, Sicherungen der Handys und Importe warten, bis wieder Platz ist, und gehen dann von selbst weiter. Nichts geht verloren.</translation>
+    </message>
+    <message>
+        <source>Files are still taken, but new photos get no thumbnails, search or faces, and videos are not converted until there is room. It goes on by itself then.</source>
+        <translation>Dateien werden noch angenommen, aber neue Fotos bekommen keine Vorschau, Suche und Gesichter, und Videos werden nicht umgewandelt, bis wieder Platz ist. Danach geht es von selbst weiter.</translation>
+    </message>
+    <message>
+        <source>Everything still works. Make room soon, or move the library to a larger disk.</source>
+        <translation>Noch läuft alles. Schaffe bald Platz oder ziehe auf einen größeren Datenträger um.</translation>
+    </message>
+    <message>
+        <source>You can look into it in the web app, under Administration → Storage.</source>
+        <translation>Mehr dazu findest du in der Web-App unter Verwaltung → Speicher.</translation>
+    </message>
+    <message>
+        <source>The nightly snapshot of the database failed</source>
+        <translation>Der nächtliche Snapshot der Datenbank ist fehlgeschlagen</translation>
+    </message>
+    <message>
+        <source>No snapshot of the database for two days</source>
+        <translation>Seit zwei Tagen kein Snapshot der Datenbank</translation>
+    </message>
+    <message>
+        <source>Snapshots are what albums, people and accounts are restored from. Make one by hand to see what is wrong.</source>
+        <translation>Aus Snapshots werden Alben, Personen und Konten wiederhergestellt. Erstelle einen von Hand, um zu sehen, was los ist.</translation>
+    </message>
+    <message>
+        <source>You can do so in the web app, under Administration → Backups.</source>
+        <translation>Das geht in der Web-App unter Verwaltung → Sicherungen.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln original(s) are damaged or missing</source>
+        <translation>
+            <numerusform>%Ln Original ist beschädigt oder fehlt</numerusform>
+            <numerusform>%Ln Originale sind beschädigt oder fehlen</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The integrity check found it. Bring the files back from your backup while it still has them intact.</source>
+        <translation>Das hat die Integritätsprüfung gefunden. Hole die Dateien aus deinem Backup zurück, solange es sie noch unversehrt hat.</translation>
+    </message>
+    <message>
+        <source>Which ones they are is in the web app, under Administration → Integrity.</source>
+        <translation>Welche es sind, steht in der Web-App unter Verwaltung → Integrität.</translation>
+    </message>
+    <message>
+        <source>Nothing heard from %1 since %2</source>
+        <translation>%1 hat sich seit %2 nicht gemeldet</translation>
+    </message>
+    <message>
+        <source>It used to back up regularly. Open Elea on it to see whether its photos are safe.</source>
+        <translation>Das Gerät hat regelmäßig gesichert. Öffne Elea darauf und sieh nach, ob seine Fotos sicher sind.</translation>
+    </message>
+    <message>
+        <source>All your devices are in the web app, under Account.</source>
+        <translation>Alle deine Geräte stehen in der Web-App unter Konto.</translation>
+    </message>
+</context>
+<context>
     <name>AppDialog</name>
     <message>
         <source>Cancel</source>
@@ -848,8 +918,8 @@
         <translation>Keine Benachrichtigungen</translation>
     </message>
     <message>
-        <source>When someone else puts a photo you added to the shared library in the trash, you’ll see it here.</source>
-        <translation>Wenn jemand anderes ein Foto, das du zur geteilten Mediathek hinzugefügt hast, in den Papierkorb legt, siehst du es hier.</translation>
+        <source>You’ll hear here when a phone stops backing up, or someone puts a photo you shared in the trash.</source>
+        <translation>Hier erfährst du, wenn ein Handy nicht mehr sichert oder jemand ein Foto, das du geteilt hast, in den Papierkorb legt.</translation>
     </message>
     <message numerus="yes">
         <source>%1 put %Ln of your photo(s) in the trash</source>
@@ -902,6 +972,10 @@
     <message>
         <source>Show in Trash</source>
         <translation>Im Papierkorb zeigen</translation>
+    </message>
+    <message>
+        <source>No Longer Used</source>
+        <translation>Nicht mehr in Gebrauch</translation>
     </message>
     <message>
         <source>Mark as Seen</source>
@@ -1621,6 +1695,10 @@
     <message>
         <source>Undo</source>
         <translation>Rückgängig</translation>
+    </message>
+    <message>
+        <source>You won’t be told when %1 stops backing up.</source>
+        <translation>Du wirst nicht mehr benachrichtigt, wenn %1 nicht mehr sichert.</translation>
     </message>
     <message>
         <source>The change was not saved.</source>

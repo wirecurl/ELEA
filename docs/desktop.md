@@ -234,7 +234,8 @@ with T and L. A tile stands for its whole stack; in the viewer only the photo sh
 
 ## Notices
 
-On an Elea account the app shows the user's notices (see [Concept](concept.md#libraries)); Immich has none.
+On an Elea account the app shows the user's notices (see [Concept](concept.md#libraries)) and what needs their
+attention (the alerts in [Implementation](concept.md#implementation)); Immich has neither.
 
 - **In memory, not in the store.** Notices are account data outside the sync, so the library fetches every page of
   `GET /api/me/notices` and the setting with each refresh and keeps them until the next one, sign-out or a change
@@ -242,10 +243,14 @@ On an Elea account the app shows the user's notices (see [Concept](concept.md#li
 - **Fetched before the sync, kept after it.** A notice then never names an asset the store does not show in the
   trash yet. A fetch that began before the user marked a notice seen or changed the setting is dropped, so the
   notice does not come back unseen.
-- **Bell.** Members of the shared library get a bell beside the account button that counts unseen notices. It
-  opens a list: who put how many of the user's assets in the trash, when, how many are still there and how many
-  were deleted for good. A notice restores what is still in the trash, shows it in the trash view, or is marked
-  seen with `POST /api/me/notices/seen`.
+- **Bell.** Elea accounts have it beside the account button; it counts what the user has not seen. Its list begins with
+  the alerts: what is wrong, what follows from it and where to look. The app has none of those pages and says where
+  they are in the web app instead of linking there. An alert goes by itself once it is solved; a phone that fell silent
+  can be said to be no longer used (`PUT /api/devices/{id}/use`).
+- **Trash notices** follow: who put how many of the user's assets in the trash, when, how many are still there and how
+  many were deleted for good. One restores what is still in the trash or shows it in the trash view.
+- **Seen.** Alerts and trash notices alike are marked with `POST /api/me/notices/seen`. An alert solved in the
+  meantime just goes.
 - **Trash view of a notice.** It shows what the notice names that is still in the trash, whatever the library
   filter says, and offers the whole trash.
 - **Setting.** The account menu turns trash notices off and on (`PUT /api/me/notice-settings`) for every client of

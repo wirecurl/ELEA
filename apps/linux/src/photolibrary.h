@@ -83,8 +83,10 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(int pendingChanges READ pendingChanges NOTIFY queueChanged)
     // What holds them up; None while nothing does.
     Q_PROPERTY(Problem queueProblem READ queueProblem NOTIFY queueChanged)
-    // What others put in the trash of what the user added to the shared library, the newest first:
-    // [{id, names, people, updatedAt, seen, count, deleted, keys, previews}]. names lists who did, people counts them;
+    // What needs the user's attention, then what others put in the trash of what the user added to the shared library,
+    // each the newest first. The former are [{id, title, text, page, updatedAt, seen, deviceId, device}]: page says
+    // where in the web app to look, and only a phone or tablet that stopped backing up has an id. The latter are
+    // [{id, names, people, updatedAt, seen, count, deleted, keys, previews}]: names lists who did, people counts them;
     // keys are the assets the library shows in the trash, previews the latest few of them. Empty on Immich.
     Q_PROPERTY(QVariantList notices READ notices NOTIFY noticesChanged)
     Q_PROPERTY(int unseenNotices READ unseenNotices NOTIFY noticesChanged)
@@ -232,6 +234,8 @@ public:
     Q_INVOKABLE QVariantMap whereabouts(const QList<qint64> &keys) const;
     // On the server, in the background; a failure ends in changeFailed.
     Q_INVOKABLE void markNoticeSeen(const QString &id);
+    // The user does not back up from this device any more, so its silence is no news; ends in deviceRetired or changeFailed.
+    Q_INVOKABLE void retireDevice(const QString &id, const QString &name);
     Q_INVOKABLE void setTrashNotices(bool on);
 
 signals:
@@ -257,6 +261,7 @@ signals:
     // keys are the assets that were not there already, as qint64; reversible when the user can move all of them back.
     void moved(const QVariantList &keys, bool shared, bool reversible);
     void noticesChanged();
+    void deviceRetired(const QString &name);
     void savingNoticesChanged();
     // The invitations into the shared library or the rules for sharing.
     void sharingChanged();
@@ -273,8 +278,8 @@ private:
     void readQueue();
     void readPeople();
     void readNotices();
-    // Runs a call about notices on the workers, then reads them again.
-    void saveNotices(std::function<elea::bridge::Outcome()> call);
+    // Runs a call about notices on the workers, then reads them again; done runs when it succeeded.
+    void saveNotices(std::function<elea::bridge::Outcome()> call, std::function<void()> done = [] {});
     void startSignIn(std::function<elea::bridge::SignInResult()> call);
     void setBrowserPage(const QUrl &page);
 

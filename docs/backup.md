@@ -25,7 +25,8 @@ with the faces the models found. After an admin deleted those, snapshots and bac
 Every night at `ELEA_NIGHTLY_AT` (03:00 by default, in the server's time zone) the server writes a snapshot with
 SQLite's online backup, which does not interrupt it, unless *Nightly database snapshots* is turned off on the Backups
 page of administration. Admins can list snapshots and make one right away with `GET` and `POST /api/admin/snapshots`.
-When a snapshot fails, or there was none for two days, every admin sees it at the bell in the web app.
+When a snapshot fails, or there was none for two days, every admin sees it at the bell of the web app and
+the desktop app.
 
 Run the file backup after the snapshot and within a day of it, for example an hour later. A snapshot only refers to
 originals that existed when it was written, and an original that is deleted for good stays on disk for a day after

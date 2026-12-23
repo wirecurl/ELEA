@@ -379,12 +379,56 @@ pub struct Notice {
     pub previews: Vec<i64>,
 }
 
+/// Something that needs the user's attention. It goes by itself once it is solved; when it gets worse, a new one that is
+/// not seen yet takes its place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Alert {
+    pub id: String,
+    /// Seconds since 1970.
+    pub created_at: i64,
+    pub seen: bool,
+    pub about: AlertSubject,
+}
+
+/// All but `SilentDevice` are for the admins of the server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AlertSubject {
+    /// A disk of the server fills up: the one with the originals, or one with nothing but what is made from them.
+    Space { shortage: Shortage, originals: bool },
+    /// The nightly snapshot of the server's database failed.
+    SnapshotFailed,
+    /// The server made no snapshot of its database for two days.
+    SnapshotOverdue,
+    /// Originals are missing or damaged.
+    Damage { originals: u32 },
+    /// A device of the user that backed up regularly has not been heard from for a while.
+    SilentDevice {
+        device_id: String,
+        name: String,
+        /// Seconds since 1970.
+        last_seen_at: i64,
+    },
+}
+
+/// What waits for space on a disk of the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shortage {
+    /// Nothing yet.
+    Low,
+    /// Thumbnails, videos in other formats, search and faces of new photos.
+    DerivedWaits,
+    /// Uploads as well.
+    Full,
+}
+
 /// The notices of an Elea account, as the server last sent them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Notices {
     /// The newest first.
+    pub alerts: Vec<Alert>,
+    /// The newest first.
     pub entries: Vec<Notice>,
-    /// How many are not seen.
+    /// How many of both are not seen.
     pub unseen: u32,
     /// Whether the user is told when others put their assets in the trash; `None` until the server said.
     pub trashed: Option<bool>,

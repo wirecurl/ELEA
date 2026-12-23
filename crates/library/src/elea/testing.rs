@@ -19,6 +19,7 @@ use reqwest::header::{CONTENT_TYPE, COOKIE, ORIGIN, SET_COOKIE};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::Client;
 use crate::{Event, Library, Paths, Queue, Secrets};
 
 pub(crate) const PASSWORD: &str = "a long enough password";
@@ -266,6 +267,35 @@ impl TestServer {
             )
             .and_then(|_| connection.execute("INSERT INTO people_alike VALUES (?1, ?2, 0.6)", (one, two)))
             .expect("suggestions");
+    }
+
+    /// Has the server find that the user's device of this name, which it signs in, stopped backing up; returns its id.
+    /// The server looks again a minute after its start and takes the alert back.
+    pub fn silence_device(&self, user: &User, name: &str) -> Uuid {
+        let base = elea_immich::parse_server_address(&self.url).expect("address");
+        let device =
+            self.runtime.block_on(Client::create_device(&base, &user.username, PASSWORD, name)).expect("a device");
+        let id = device.device_id;
+        let connection = self.database();
+        connection
+            .execute(
+                "INSERT INTO device_backups (device_id, first_at, last_at, active_days) VALUES (?1, 0, 0, 1)",
+                [id.to_string()],
+            )
+            .and_then(|_| {
+                connection.execute(
+                    "INSERT INTO alerts (id, kind, subject, user_id, level, told_level, created_at)
+                     SELECT ?1, 'silent_device', id, user_id, 1, 1, 1797760800 FROM devices WHERE id = ?2",
+                    (Uuid::now_v7().to_string(), id.to_string()),
+                )
+            })
+            .expect("an alert");
+        id
+    }
+
+    /// Has the server find that the alert about the device was for nothing.
+    pub fn solve_alerts(&self) {
+        self.database().execute("DELETE FROM alerts", []).expect("solved");
     }
 
     fn database(&self) -> rusqlite::Connection {

@@ -1,5 +1,6 @@
 #include "photolibrary.h"
 
+#include "alerts.h"
 #include "bridge/events.h"
 #include "countries.h"
 #include "memorydays.h"
@@ -652,22 +653,30 @@ void PhotoLibrary::markNoticeSeen(const QString &id)
     saveNotices([this, id = id.toUtf8()] { return m_bridge->mark_notice_seen(toRust(id)); });
 }
 
+void PhotoLibrary::retireDevice(const QString &id, const QString &name)
+{
+    saveNotices([this, id = id.toUtf8()] { return m_bridge->retire_device(toRust(id)); },
+                [this, name] { emit deviceRetired(name); });
+}
+
 void PhotoLibrary::setTrashNotices(bool on)
 {
     saveNotices([this, on] { return m_bridge->set_trash_notices(on); });
 }
 
-void PhotoLibrary::saveNotices(std::function<elea::bridge::Outcome()> call)
+void PhotoLibrary::saveNotices(std::function<elea::bridge::Outcome()> call, std::function<void()> done)
 {
     if (m_noticeCalls++ == 0)
         emit savingNoticesChanged();
-    m_pool.start([this, call = std::move(call)] {
+    m_pool.start([this, call = std::move(call), done = std::move(done)] {
         auto outcome = call();
-        QMetaObject::invokeMethod(this, [this, outcome = std::move(outcome)] {
+        QMetaObject::invokeMethod(this, [this, done, outcome = std::move(outcome)] {
             if (--m_noticeCalls == 0)
                 emit savingNoticesChanged();
-            report(outcome);
+            const bool saved = report(outcome);
             readNotices();
+            if (saved)
+                done();
         }, Qt::QueuedConnection);
     });
 }
@@ -681,6 +690,8 @@ void PhotoLibrary::readNotices()
     try {
         const auto read = m_bridge->notices();
         const QLocale locale;
+        for (const auto &alert : read.alerts)
+            notices.append(Alerts::entry(alert));
         for (const auto &notice : read.entries) {
             QStringList names;
             for (const auto &name : notice.trashed_by)

@@ -196,7 +196,7 @@ FocusScope {
         Behavior on opacity { NumberAnimation { duration: Theme.fast } }
 
         NoticesButton {
-            visible: Library.hasSharedLibrary
+            visible: Library.backend === Library.Backend.Elea
             backdrop: scene
             blur: blurredScene
             tint: root.frostTint
@@ -205,6 +205,7 @@ FocusScope {
             saving: Library.savingNotices
             canChange: !Library.readOnly && !Library.expired
             onMarkSeen: id => Library.markNoticeSeen(id)
+            onRetireDevice: (id, name) => Library.retireDevice(id, name)
             onRestore: keys => Library.restore(keys)
             onShowInTrash: id => root.open(Assets.Notice, id, qsTr("Trash"))
         }
@@ -440,6 +441,9 @@ FocusScope {
                 message.show(shared ? qsTr("%Ln item(s) moved to the shared library.", "", keys.length)
                                     : qsTr("%Ln item(s) moved to your personal library.", "", keys.length),
                              "", reversible ? qsTr("Undo") : "", () => Library.moveToLibrary(keys, !shared))
+            }
+            function onDeviceRetired(name) {
+                message.show(qsTr("You won’t be told when %1 stops backing up.").arg(name), "")
             }
             function onChangeFailed(problem, details) {
                 message.fail(qsTr("The change was not saved."), problem, details)

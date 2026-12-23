@@ -38,11 +38,11 @@ pub use elea::browser::BrowserPages;
 pub use elea_immich::{AssetDetails, Location};
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
-    Account, AlbumSummary, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, Corrected, Correction, Details, Face,
-    FaceChoice, FacePerson, FaceSuggestion, FoundPlace, Household, Image, ImageSize, Invitation, LibraryFilter, Member,
-    MemoryKind, MemorySummary, Moment, Moved, Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary,
-    PlaceSummary, Queue, Rendition, Scope, ServerKind, SharedLibrary, SharingRule, StackMember, SuggestedFaces,
-    Whereabouts, flags,
+    Account, AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, Corrected,
+    Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FoundPlace, Household, Image, ImageSize,
+    Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, Notice, Notices, PeopleStatus,
+    PeopleSuggestions, Person, PersonSummary, PlaceSummary, Queue, Rendition, Scope, ServerKind, SharedLibrary,
+    SharingRule, Shortage, StackMember, SuggestedFaces, Whereabouts, flags,
 };
 
 pub use people::PeopleUndo;
@@ -485,25 +485,59 @@ impl Library {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let unseen = entries.iter().filter(|notice| !notice.seen).count();
-        Ok(Notices { unseen: u32::try_from(unseen).unwrap_or(u32::MAX), entries, trashed: Some(held.trashed) })
+        let seen = entries.iter().map(|notice| notice.seen).chain(held.alerts.iter().map(|alert| alert.seen));
+        let unseen = u32::try_from(seen.filter(|seen| !seen).count()).unwrap_or(u32::MAX);
+        Ok(Notices { alerts: held.alerts, unseen, entries, trashed: Some(held.trashed) })
     }
 
-    /// Marks a notice as seen on the server. Blocks; call it from a worker thread.
+    /// Marks a notice or an alert as seen on the server. Blocks; call it from a worker thread.
     pub fn mark_notice_seen(&self, id: &str) -> Result<()> {
         let Backend::Elea(client) = self.backend()? else { return Err(Error::Unsupported) };
         let id = Uuid::parse_str(id).map_err(|_| Error::UnknownNotice)?;
         let marked = self.inner.runtime.block_on(client.mark_notices_seen(&[id]));
-        self.inner.noting(&client, marked)?;
+        let shown = id.to_string();
+        // An alert goes by itself, perhaps just before this.
+        let solved = marked.as_ref().is_err_and(|error| error.code() == Some(elea::code::NOTICE_NOT_FOUND))
+            && lock(&self.inner.notices)
+                .current
+                .as_ref()
+                .is_some_and(|held| held.alerts.iter().any(|alert| alert.id == shown));
+        if !solved {
+            self.inner.noting(&client, marked)?;
+        }
         let mut held = lock(&self.inner.notices);
         held.epoch += 1;
-        if let Some(notice) =
-            held.current.as_mut().and_then(|held| held.entries.iter_mut().find(|notice| notice.id == id))
-        {
-            notice.seen = true;
+        if let Some(current) = held.current.as_mut() {
+            if solved {
+                current.alerts.retain(|alert| alert.id != shown);
+            } else if let Some(alert) = current.alerts.iter_mut().find(|alert| alert.id == shown) {
+                alert.seen = true;
+            } else if let Some(notice) = current.entries.iter_mut().find(|notice| notice.id == id) {
+                notice.seen = true;
+            }
         }
         drop(held);
         self.inner.events.send(Event::NoticesChanged);
+        Ok(())
+    }
+
+    /// Says that a device of the user is no longer used for backups, which ends the alert that it is silent. Blocks; call
+    /// it from a worker thread.
+    pub fn retire_device(&self, id: &str) -> Result<()> {
+        let session = self.live_session()?;
+        let Backend::Elea(client) = &session.backend else { return Err(Error::Unsupported) };
+        let id = Uuid::parse_str(id).map_err(|_| Error::UnknownNotice)?;
+        let fetched = self.inner.runtime.block_on(async {
+            match client.set_device_use(id, elea_protocol::DeviceUse { unused: true }).await {
+                // Signed out meanwhile, which ends the alert as well.
+                Err(error) if error.code() == Some(elea::code::DEVICE_NOT_FOUND) => {}
+                told => told?,
+            }
+            let epoch = advance_notices(&self.inner);
+            Ok::<_, elea::Error>((epoch, elea::notices::fetch(client).await?))
+        });
+        let (epoch, notices) = self.inner.noting(client, fetched)?;
+        keep_notices(&self.inner, &session.stay, epoch, notices);
         Ok(())
     }
 

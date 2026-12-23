@@ -119,9 +119,12 @@ private slots:
         QVERIFY(!library.noticeSettingsKnown());
 
         library.markNoticeSeen(u"01a29d1d-c1f0-77f3-921e-35c81bc51624"_s);
+        QSignalSpy retired(&library, &PhotoLibrary::deviceRetired);
+        library.retireDevice(u"01a29d1d-c1f0-77f3-921e-35c81bc51624"_s, u"Pixel"_s);
         library.setTrashNotices(false);
         QVERIFY(library.savingNotices());
-        QTRY_COMPARE(failed.count(), 2);
+        QTRY_COMPARE(failed.count(), 3);
+        QCOMPARE(retired.count(), 0);
         QVERIFY(!library.savingNotices());
         QCOMPARE(saving.count(), 2);
         QVERIFY(failed.first().last().toString().contains(u"signed in"_s));

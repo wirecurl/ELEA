@@ -43,6 +43,16 @@
     </message>
 </context>
 <context>
+    <name>Alerts</name>
+    <message numerus="yes">
+        <source>%Ln original(s) are damaged or missing</source>
+        <translation>
+            <numerusform>%Ln original is damaged or missing</numerusform>
+            <numerusform>%Ln originals are damaged or missing</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>Assets</name>
     <message numerus="yes">
         <source>%1, %2 and %n more</source>

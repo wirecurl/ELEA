@@ -1,14 +1,16 @@
-//! The user's notices: what other members put in the trash of what the user contributed to the shared library.
+//! The user's notices: what other members put in the trash of what the user contributed to the shared library, and what
+//! needs the user's attention, such as a full disk or a phone that stopped backing up.
 //!
 //! They are account data the server keeps apart from the sync, so the library holds them in memory and fetches them
 //! again with every refresh, which every change event of the server starts. Offline there are none to show.
 
 use std::collections::HashSet;
 
-use elea_protocol::TrashNotice;
+use elea_protocol::{SpaceLevel, TrashNotice};
 use uuid::Uuid;
 
 use super::{Client, Result};
+use crate::model::{Alert, AlertSubject, Shortage};
 
 /// Notices per request; most users have a handful.
 const PAGE: u32 = 100;
@@ -45,21 +47,58 @@ impl From<TrashNotice> for Notice {
     }
 }
 
-/// Every notice of the user, newest first, and whether they are told about trashed assets.
+impl From<elea_protocol::Alert> for Alert {
+    fn from(alert: elea_protocol::Alert) -> Self {
+        Self {
+            id: alert.id.to_string(),
+            created_at: alert.created_at.unix_timestamp(),
+            seen: alert.seen_at.is_some(),
+            about: alert.about.into(),
+        }
+    }
+}
+
+impl From<elea_protocol::AlertSubject> for AlertSubject {
+    fn from(about: elea_protocol::AlertSubject) -> Self {
+        use elea_protocol::AlertSubject as Subject;
+        match about {
+            Subject::Space { level, originals } => Self::Space {
+                shortage: match level {
+                    // The server sends none about a disk with enough.
+                    SpaceLevel::Enough | SpaceLevel::Low => Shortage::Low,
+                    SpaceLevel::DerivedWaits => Shortage::DerivedWaits,
+                    SpaceLevel::Full => Shortage::Full,
+                },
+                originals,
+            },
+            Subject::SnapshotFailed => Self::SnapshotFailed,
+            Subject::SnapshotOverdue => Self::SnapshotOverdue,
+            Subject::Damage { originals } => Self::Damage { originals },
+            Subject::SilentDevice { device_id, name, last_seen_at, .. } => Self::SilentDevice {
+                device_id: device_id.to_string(),
+                name,
+                last_seen_at: last_seen_at.unix_timestamp(),
+            },
+        }
+    }
+}
+
+/// Every notice and alert of the user, newest first, and whether they are told about trashed assets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Notices {
+    pub alerts: Vec<Alert>,
     pub entries: Vec<Notice>,
     pub trashed: bool,
 }
 
 pub(crate) async fn fetch(client: &Client) -> Result<Notices> {
-    let (notices, settings) = tokio::try_join!(all(client), client.notice_settings())?;
-    Ok(Notices { entries: notices, trashed: settings.trashed })
+    let ((alerts, notices), settings) = tokio::try_join!(all(client), client.notice_settings())?;
+    Ok(Notices { alerts, entries: notices, trashed: settings.trashed })
 }
 
 /// Reads every page. A notice that moved up while the pages were read shows once; one the server reorders past the
 /// pages read is fetched with the refresh its change starts.
-async fn all(client: &Client) -> Result<Vec<Notice>> {
+async fn all(client: &Client) -> Result<(Vec<Alert>, Vec<Notice>)> {
     let mut notices: Vec<Notice> = Vec::new();
     let mut ids = HashSet::new();
     let mut offset = 0;
@@ -69,7 +108,8 @@ async fn all(client: &Client) -> Result<Vec<Notice>> {
         let last = !page.has_more || page.notices.is_empty();
         notices.extend(page.notices.into_iter().filter(|notice| ids.insert(notice.id)).map(Notice::from));
         if last {
-            return Ok(notices);
+            // Every page has them all.
+            return Ok((page.alerts.into_iter().map(Alert::from).collect(), notices));
         }
         offset = offset.saturating_add(PAGE);
     }
@@ -150,6 +190,48 @@ mod tests {
         notices_at(0).respond_with(page(&[], true)).expect(1).mount(&server).await;
 
         assert_eq!(fetch(&client).await.expect("notices").entries, Vec::new());
+    }
+
+    #[tokio::test]
+    async fn reads_what_needs_attention() {
+        let (server, client) = server().await;
+        let (alert, device) = (Uuid::now_v7(), Uuid::now_v7());
+        let subjects = [
+            json!({ "type": "space", "level": "derivedWaits", "originals": false }),
+            json!({ "type": "snapshotFailed" }),
+            json!({ "type": "snapshotOverdue" }),
+            json!({ "type": "damage", "originals": 3 }),
+            json!({
+                "type": "silentDevice",
+                "deviceId": device,
+                "name": "Pixel",
+                "platform": "android",
+                "lastSeenAt": "2026-12-20T10:00:00Z",
+            }),
+        ];
+        let alerts = subjects.map(|about| {
+            json!({ "id": alert, "createdAt": "2026-12-21T10:00:00Z", "seenAt": "2026-12-21T10:01:00Z", "about": about })
+        });
+        let body = json!({ "notices": [], "unseen": 0, "alerts": alerts, "hasMore": false });
+        notices_at(0).respond_with(ResponseTemplate::new(200).set_body_json(body)).mount(&server).await;
+
+        let fetched = fetch(&client).await.expect("notices").alerts;
+
+        let of = |about| Alert { id: alert.to_string(), created_at: 1_797_847_200, seen: true, about };
+        assert_eq!(
+            fetched,
+            [
+                of(AlertSubject::Space { shortage: Shortage::DerivedWaits, originals: false }),
+                of(AlertSubject::SnapshotFailed),
+                of(AlertSubject::SnapshotOverdue),
+                of(AlertSubject::Damage { originals: 3 }),
+                of(AlertSubject::SilentDevice {
+                    device_id: device.to_string(),
+                    name: "Pixel".to_owned(),
+                    last_seen_at: 1_797_760_800,
+                }),
+            ]
+        );
     }
 
     #[tokio::test]

@@ -34,6 +34,7 @@ qt_add_qml_module(eleaui
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Elea
     DEPENDENCIES QtPositioning
     SOURCES
+        src/alerts.cpp src/alerts.h
         src/assetinfo.cpp src/assetinfo.h
         src/assets.cpp src/assets.h
         src/capturetimes.cpp src/capturetimes.h

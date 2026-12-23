@@ -13,7 +13,7 @@ FocusScope {
     // The timeline the dock zooms, if the page has one.
     property Timeline timeline: null
     // Room the shell's controls take at the right end of the header; the bell shows for members of a shared library.
-    readonly property real accountSpace: Theme.accountSpace + (Library.hasSharedLibrary ? Theme.noticesSpace : 0)
+    readonly property real accountSpace: Theme.accountSpace + (Library.backend === Library.Backend.Elea ? Theme.noticesSpace : 0)
     // Only the page on top takes keys; one below keeps its state, such as an open photo, and the
     // same shortcut in two pages would fire in neither.
     readonly property bool current: StackView.status === StackView.Active

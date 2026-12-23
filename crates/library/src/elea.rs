@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use elea_protocol::{
     AppSignInStart, AppSignInStarted, Asset, AssetMove, CommandRequest, CommandResult, ContributionRule,
-    ContributionRules, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, ErrorBody, LeaveKeep, Library,
-    LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, Place, SearchQuery,
-    SearchResults, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName,
-    SyncPage, TimelineScope,
+    ContributionRules, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody,
+    LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions,
+    Place, SearchQuery, SearchResults, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave,
+    SharedLibraryName, SyncPage, TimelineScope,
 };
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
@@ -43,6 +43,8 @@ pub(crate) mod code {
     pub const ALREADY_INVITED: &str = "already_invited";
     pub const USER_NOT_FOUND: &str = "user_not_found";
     pub const LIBRARY_INVITATION_NOT_FOUND: &str = "library_invitation_not_found";
+    pub const NOTICE_NOT_FOUND: &str = "notice_not_found";
+    pub const DEVICE_NOT_FOUND: &str = "device_not_found";
     pub const PERSON_NOT_FOUND: &str = "person_not_found";
     pub const FACES_NOT_FOUND: &str = "faces_not_found";
     pub const FACE_NOT_FOUND: &str = "face_not_found";
@@ -195,6 +197,11 @@ impl Client {
 
     pub async fn notice_settings(&self) -> Result<NoticeSettings> {
         json(self.send(self.request(Method::GET, "me/notice-settings")).await?).await
+    }
+
+    /// Says whether a device of the user is still used for backups.
+    pub async fn set_device_use(&self, id: Uuid, used: DeviceUse) -> Result<()> {
+        self.send(self.request(Method::PUT, &format!("devices/{id}/use")).json(&used)).await.map(drop)
     }
 
     /// Answers with the settings now in force.

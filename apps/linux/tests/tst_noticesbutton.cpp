@@ -124,6 +124,33 @@ private slots:
         QVERIFY(button(u"Mark as Seen"_s)->isVisible());
     }
 
+    void tellsWhatNeedsAttention()
+    {
+        m_button->setProperty("notices", QVariantList{alert(u"d"_s, u"1f"_s), alert(u"e"_s, {}), notice(u"a"_s, true, {}, 3)});
+        open();
+        const QStringList shown = visibleTexts();
+        QCOMPARE(shown.count(u"Something is wrong"_s), 2);
+        QCOMPARE(shown.count(u"This is why. Look there."_s), 2);
+        QVERIFY2(shown.contains(u"Ben put 3 of your photo(s) in the trash"_s), qPrintable(shown.join(u'|')));
+        QCOMPARE(shown.count(u"Restore"_s) + shown.count(u"Show in Trash"_s), 0);
+        QCOMPARE(shown.count(u"No Longer Used"_s), 1);
+        QCOMPARE(shown.count(u"Mark as Seen"_s), 2);
+
+        QSignalSpy marked(m_button, SIGNAL(markSeen(QString)));
+        click(button(u"Mark as Seen"_s));
+        QCOMPARE(marked.size(), 1);
+        QCOMPARE(marked.first().first().toString(), u"d"_s);
+
+        m_button->setProperty("saving", true);
+        QVERIFY(!button(u"No Longer Used"_s)->isEnabled());
+        m_button->setProperty("saving", false);
+        QSignalSpy retired(m_button, SIGNAL(retireDevice(QString,QString)));
+        click(button(u"No Longer Used"_s));
+        QCOMPARE(retired.size(), 1);
+        QCOMPARE(retired.first(), (QVariantList{u"1f"_s, u"Pixel"_s}));
+        QTRY_VERIFY(!popup()->property("visible").toBool());
+    }
+
     void waitsWhileANoticeIsSavedOrTheLibraryIsReadOnly()
     {
         m_button->setProperty("notices", QVariantList{notice(u"a"_s, false, {1}, 0)});
@@ -158,6 +185,20 @@ private slots:
     }
 
 private:
+    static QVariantMap alert(const QString &id, const QString &device)
+    {
+        return {
+            {u"id"_s, id},
+            {u"title"_s, u"Something is wrong"_s},
+            {u"text"_s, u"This is why."_s},
+            {u"page"_s, u"Look there."_s},
+            {u"updatedAt"_s, QDateTime(QDate(2026, 12, 20), QTime(10, 0))},
+            {u"seen"_s, false},
+            {u"deviceId"_s, device},
+            {u"device"_s, device.isEmpty() ? QString() : u"Pixel"_s},
+        };
+    }
+
     static QVariantMap notice(const QString &id, bool seen, const QVariantList &keys, int deleted)
     {
         return {

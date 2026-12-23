@@ -959,6 +959,11 @@ fn trash(server: &TestServer, user: &User, ids: &[Uuid]) {
     assert_eq!(server.command(user, Command::Trash(AssetSelection { asset_ids: ids.to_vec() })), 200);
 }
 
+/// How many notices of others are not seen. Alerts are left out: the disk the tests run on may be one.
+fn unseen(library: &Library) -> usize {
+    notices(library).entries.iter().filter(|notice| !notice.seen).count()
+}
+
 fn notices(library: &Library) -> crate::Notices {
     library.notices().expect("notices")
 }
@@ -980,7 +985,7 @@ fn tells_the_contributor_when_another_member_trashes_their_photos() {
 
     trash(&server, &bob, &annas[..2]);
 
-    wait_until(&events, || notices(&library).unseen == 1);
+    wait_until(&events, || unseen(&library) == 1);
     let notice = notices(&library).entries.pop().expect("a notice");
     assert_eq!(notice.trashed_by, ["BOB"]);
     assert_eq!((notice.count, notice.deleted, notice.seen), (2, 0, false));
@@ -996,12 +1001,12 @@ fn tells_the_contributor_when_another_member_trashes_their_photos() {
     wait_until(&events, || server.notices(&anna).notices[0].asset_ids == annas[1..2]);
 
     library.mark_notice_seen(&notice.id).expect("seen");
-    assert_eq!(notices(&library).unseen, 0);
+    assert_eq!(unseen(&library), 0);
     assert!(notices(&library).entries[0].seen);
     assert!(server.notices(&anna).notices[0].seen_at.is_some());
 
     trash(&server, &bob, &annas[2..]);
-    wait_until(&events, || notices(&library).unseen == 1);
+    wait_until(&events, || unseen(&library) == 1);
     let both = notices(&library).entries;
     assert_eq!(both.len(), 2, "a seen notice takes no more");
     assert_eq!(ids_of(&library, &both[0].trashed), set(&annas[2..]));
@@ -1024,6 +1029,55 @@ fn marking_a_notice_seen_needs_one_of_the_users_notices() {
     assert!(refused.to_string().contains("notice_not_found"), "{refused}");
 }
 
+/// The alert that the device is silent.
+fn silence_of(library: &Library, device: Uuid) -> Option<crate::Alert> {
+    let of_device = |alert: &crate::Alert| matches!(&alert.about, crate::AlertSubject::SilentDevice { device_id, .. } if *device_id == device.to_string());
+    notices(library).alerts.into_iter().find(of_device)
+}
+
+#[test]
+fn tells_of_a_device_that_stopped_backing_up_until_it_is_no_longer_used() {
+    let server = TestServer::start();
+    let bob = server.add_user("bob");
+    server.upload(&bob, 1);
+    let phone = server.silence_device(&bob, "Pixel");
+    let (library, events, _directory, _secrets) = signed_in(&server, &bob, 1);
+    wait_until(&events, || silence_of(&library, phone).is_some());
+
+    let alert = silence_of(&library, phone).expect("an alert");
+    assert_eq!((alert.created_at, alert.seen, notices(&library).unseen), (1_797_760_800, false, 1));
+    library.mark_notice_seen(&alert.id).expect("seen");
+    assert_eq!(notices(&library).unseen, 0);
+    assert!(silence_of(&library, phone).expect("still silent").seen);
+    library.refresh();
+    settle(&events);
+    assert!(silence_of(&library, phone).expect("still silent").seen, "the server knows");
+
+    library.retire_device(&phone.to_string()).expect("no longer used");
+    assert_eq!(notices(&library).alerts, []);
+    assert!(matches!(library.retire_device("not a device"), Err(Error::UnknownNotice)));
+}
+
+#[test]
+fn an_alert_solved_meanwhile_goes_when_the_user_answers_it() {
+    let server = TestServer::start();
+    let bob = server.add_user("bob");
+    server.upload(&bob, 1);
+    let phone = server.silence_device(&bob, "Pixel");
+    let (library, events, _directory, _secrets) = signed_in(&server, &bob, 1);
+    wait_until(&events, || silence_of(&library, phone).is_some());
+    settle(&events);
+    let alert = silence_of(&library, phone).expect("an alert");
+
+    server.solve_alerts();
+    library.mark_notice_seen(&alert.id).expect("nothing left to see");
+    assert_eq!(notices(&library).alerts, []);
+    assert_eq!(library.mark_notice_seen(&alert.id).expect_err("unknown by now").kind(), ErrorKind::Other);
+
+    // It was signed out on another device.
+    library.retire_device(&Uuid::now_v7().to_string()).expect("not used either way");
+}
+
 #[test]
 fn turns_trash_notices_off_and_on_for_every_client_of_the_user() {
     let server = TestServer::start();
@@ -1033,12 +1087,12 @@ fn turns_trash_notices_off_and_on_for_every_client_of_the_user() {
     let annas = contributed(&server, &anna, 1..4);
     let (library, events, _directory, _secrets) = signed_in(&server, &anna, 3);
     trash(&server, &bob, &annas[..1]);
-    wait_until(&events, || notices(&library).unseen == 1);
+    wait_until(&events, || unseen(&library) == 1);
 
     library.set_trash_notices(false).expect("off");
 
     let off = notices(&library);
-    assert_eq!((off.trashed, off.unseen), (Some(false), 0), "off marks the open one seen");
+    assert_eq!((off.trashed, unseen(&library)), (Some(false), 0), "off marks the open one seen");
     assert!(server.notices(&anna).notices[0].seen_at.is_some());
     trash(&server, &bob, &annas[1..2]);
     settle(&events);
@@ -1047,7 +1101,7 @@ fn turns_trash_notices_off_and_on_for_every_client_of_the_user() {
     server.set_notice_settings(&anna, elea_protocol::NoticeSettings { trashed: true });
     wait_until(&events, || notices(&library).trashed == Some(true));
     trash(&server, &bob, &annas[2..]);
-    wait_until(&events, || notices(&library).unseen == 1);
+    wait_until(&events, || unseen(&library) == 1);
     assert_eq!(ids_of(&library, &notices(&library).entries[0].trashed), set(&annas[2..]));
 
     library.sign_out().expect("sign out");
