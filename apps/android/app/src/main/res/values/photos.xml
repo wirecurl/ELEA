@@ -26,6 +26,7 @@
     <string name="timeline_select_month">Select all of %1$s</string>
     <string name="timeline_deselect_month">Deselect all of %1$s</string>
     <string name="tile_photo">Photo</string>
+    <string name="tile_live_photo">Live Photo</string>
     <string name="tile_video">Video</string>
     <string name="tile_favourite">favourite</string>
     <string name="tile_select">Select</string>

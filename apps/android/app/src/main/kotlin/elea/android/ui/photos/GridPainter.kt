@@ -62,6 +62,8 @@ internal class GridPainter(
     private val heartShadow = icon(context, R.drawable.lucide_heart_filled, 16, Scrim)
     private val local = icon(context, R.drawable.lucide_cloud_off, 16, OnScrim)
     private val localShadow = icon(context, R.drawable.lucide_cloud_off, 16, Scrim)
+    private val live = icon(context, R.drawable.lucide_circle_dot_dashed, 16, OnScrim)
+    private val liveShadow = icon(context, R.drawable.lucide_circle_dot_dashed, 16, Scrim)
     private val check = icon(context, R.drawable.lucide_check, 16, colours.onPrimary)
 
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -185,8 +187,9 @@ internal class GridPainter(
     ) {
         val inset = 6.dp.toPx()
         // What is only on the phone is nobody's favourite yet, so one corner serves both.
-        if (timeline.isFavourite(index)) mark(rect, inset, heart, heartShadow)
-        if (timeline.isOnlyOnPhone(index)) mark(rect, inset, local, localShadow)
+        if (timeline.isFavourite(index)) mark(rect.left + inset, rect.bottom - inset, heart, heartShadow)
+        if (timeline.isOnlyOnPhone(index)) mark(rect.left + inset, rect.bottom - inset, local, localShadow)
+        if (timeline.isLive(index)) mark(rect.right - inset - live.width, rect.bottom - inset, live, liveShadow)
         val duration = timeline.durationMs(index)
         if (duration == null || !timeline.isVideo(index)) return
         val text = text(formatDuration(duration.toLong()), badge)
@@ -197,15 +200,15 @@ internal class GridPainter(
     }
 
     private fun DrawScope.mark(
-        rect: Rect,
-        inset: Float,
+        left: Float,
+        bottom: Float,
         icon: Bitmap,
         shadow: Bitmap,
     ) {
         val canvas = drawContext.canvas.nativeCanvas
-        val top = rect.bottom - inset - icon.height
-        canvas.drawBitmap(shadow, rect.left + inset, top + 1.dp.toPx(), null)
-        canvas.drawBitmap(icon, rect.left + inset, top, null)
+        val top = bottom - icon.height
+        canvas.drawBitmap(shadow, left, top + 1.dp.toPx(), null)
+        canvas.drawBitmap(icon, left, top, null)
     }
 
     private fun DrawScope.headings(

@@ -141,7 +141,13 @@ internal class Labels(
         index: Int,
     ): String =
         listOfNotNull(
-            resources.getString(if (timeline.isVideo(index)) R.string.tile_video else R.string.tile_photo),
+            resources.getString(
+                when {
+                    timeline.isVideo(index) -> R.string.tile_video
+                    timeline.isLive(index) -> R.string.tile_live_photo
+                    else -> R.string.tile_photo
+                },
+            ),
             moment(timeline.takenAt(index)),
             timeline.durationMs(index)?.takeIf { timeline.isVideo(index) }?.let { formatDuration(it.toLong()) },
             if (timeline.isFavourite(index)) resources.getString(R.string.tile_favourite) else null,
