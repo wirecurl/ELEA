@@ -41,6 +41,12 @@ class LinkDraftTest {
     }
 
     @Test
+    fun `accepts photos nobody has looked at only when told so`() {
+        assertFalse(draft().link(berlin).acceptsFuturePhotos)
+        assertTrue(draft().link(berlin, acceptsFuturePhotos = true).acceptsFuturePhotos)
+    }
+
+    @Test
     fun `needs a day that is not over`() {
         assertEquals(LinkErrors(lastDay = R.string.link_expiry_missing), draft(expires = true).errors(today))
         assertTrue(draft(lastDay = today).errors(today).none)

@@ -36,12 +36,16 @@ internal class LinkDraft(
         )
 
     /** The link as the server makes it, from a draft without errors. */
-    fun link(zone: ZoneId): NewAlbumLink =
+    fun link(
+        zone: ZoneId,
+        acceptsFuturePhotos: Boolean = false,
+    ): NewAlbumLink =
         NewAlbumLink(
             label = nameOf(label).ifEmpty { null },
             expiresAt = if (expires) lastDay?.let { endOf(it, zone) } else null,
             password = if (protects) password.toString() else null,
             allowDownloads = allowDownloads,
+            acceptsFuturePhotos = acceptsFuturePhotos,
         )
 }
 

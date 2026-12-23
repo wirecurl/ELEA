@@ -27,6 +27,7 @@
     <string name="smart_blocked_text">It leaves people or places out. If a face is not recognised or a place is missing, others would see the very photos you want to keep back.</string>
     <string name="smart_confirm_title">Share photos you haven’t seen yet?</string>
     <string name="smart_confirm_member">%1$s sees what the album shows now, and every photo that matches later, without anybody asking you. People and places are recognised automatically, and that can go wrong.</string>
+    <string name="smart_confirm_link">Everybody with the link sees what the album shows now, and every photo that matches later, without anybody asking you. People and places are recognised automatically, and that can go wrong.</string>
     <string name="smart_downloads_text">Members can download originals of everything the album shows. Downloaded files keep all their metadata, including where they were taken.</string>
     <string name="sharing_title">Share “%1$s”</string>
     <string name="sharing_members_title">Who is in “%1$s”</string>
@@ -53,6 +54,7 @@
     <string name="sharing_downloads_off">Members can’t download originals. If the owner allows it later, that doesn’t cover what others added until then.</string>
     <string name="sharing_no_such_member">The album is not shared with this person any more.</string>
     <string name="sharing_smart">Nobody can add to an album that fills itself.</string>
+    <string name="links_shared">What others added to this shared album doesn’t show through a link, unless it is in your library too.</string>
     <string name="info_shared">You see this through the album alone. Where and with what it was taken stays with whoever added it.</string>
     <string name="refused_album_forbidden">Not changed: only whose album it is can do that.</string>
     <string name="refused_album_entry">Not removed: only who added a photo or whose album it is can take it out.</string>

@@ -63,7 +63,9 @@ fun AlbumLinksPage(
     val model =
         viewModel { AlbumLinksModel({ library.albumLinks(album) }, { library.revokeAlbumLink(album, it) }) }
     val all by albums.all.collectAsStateWithLifecycle()
-    val name = all?.firstOrNull { it.id == album }?.name
+    val shown = all?.firstOrNull { it.id == album }
+    val name = shown?.name
+    val isBlocked = rememberSharingBlocked(library, album, shown?.isSmart == true)
     val messages = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
@@ -81,6 +83,10 @@ fun AlbumLinksPage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyLarge,
             )
+            if (shown?.isSmart == true) SmartSharingNote(isBlocked)
+            if (shown?.isSmart == false && shown.members > 0) {
+                Text(stringResource(R.string.links_shared), style = MaterialTheme.typography.bodyLarge)
+            }
             val links = model.links
             val failure = model.failure
             if (failure != null) {
@@ -100,7 +106,8 @@ fun AlbumLinksPage(
                     }
                 }
             }
-            if (links != null) MainButton(stringResource(R.string.link_new)) { nav.open(NewAlbumLinkRoute(album)) }
+            val canMake = links != null && !isBlocked
+            if (canMake) MainButton(stringResource(R.string.link_new)) { nav.open(NewAlbumLinkRoute(album)) }
         }
         Messages(library, messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
     }
@@ -192,6 +199,8 @@ internal fun LinkProblem(failure: ApiException) {
             failure.isAbout("album_not_found") -> stringResource(R.string.links_album_unknown)
 
             failure.isAbout("invalid_link_expiry") -> stringResource(R.string.link_expiry_past)
+
+            failure.isAbout("album_not_shareable") -> stringResource(R.string.smart_blocked_text)
 
             else -> problemText(failure.problem())
         },

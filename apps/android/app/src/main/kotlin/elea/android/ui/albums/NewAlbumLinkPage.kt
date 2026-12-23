@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import elea.android.R
 import elea.android.ui.Nav
@@ -57,7 +58,6 @@ import elea.android.ui.components.MainButton
 import elea.android.ui.components.announced
 import elea.android.ui.components.toEpochMillis
 import elea.android.ui.photos.rememberLabels
-import elea.store.Library
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
@@ -65,18 +65,22 @@ import java.time.ZoneId
 /** Makes a link to the album with this id, and shows its address, which nobody can look up later. */
 @Composable
 fun NewAlbumLinkPage(
-    library: Library,
+    albums: Albums,
     album: String,
     nav: Nav,
 ) {
+    val library = albums.library
     val model = viewModel { NewAlbumLinkModel { library.createAlbumLink(album, it) } }
+    val all by albums.all.collectAsStateWithLifecycle()
+    val isSmart = all?.firstOrNull { it.id == album }?.isSmart == true
     val address = model.address
-    if (address == null) LinkForm(model, nav) else CreatedLink(address, nav)
+    if (address == null) LinkForm(model, isSmart, nav) else CreatedLink(address, nav)
 }
 
 @Composable
 private fun LinkForm(
     model: NewAlbumLinkModel,
+    isSmart: Boolean,
     nav: Nav,
 ) {
     val label = rememberTextFieldState()
@@ -86,12 +90,34 @@ private fun LinkForm(
     var allowsDownloads by rememberSaveable { mutableStateOf(false) }
     // Nothing is wrong yet before the user is done.
     var tried by rememberSaveable { mutableStateOf(false) }
+    var confirms by rememberSaveable { mutableStateOf(false) }
 
     val draft = LinkDraft(label.text, expires, lastDay, protects, model.password.text, allowsDownloads)
     val errors = if (tried) draft.errors(LocalDate.now()) else LinkErrors()
     val submit = {
         tried = true
-        if (draft.errors(LocalDate.now()).none) model.create(draft.link(ZoneId.systemDefault()))
+        when {
+            !draft.errors(LocalDate.now()).none -> {}
+
+            isSmart -> {
+                confirms = true
+            }
+
+            else -> {
+                model.create(draft.link(ZoneId.systemDefault()))
+            }
+        }
+    }
+    if (confirms) {
+        FuturePhotosDialog(
+            stringResource(R.string.smart_confirm_link),
+            stringResource(R.string.link_create),
+            onConfirm = {
+                confirms = false
+                model.create(draft.link(ZoneId.systemDefault(), acceptsFuturePhotos = true))
+            },
+            onDismiss = { confirms = false },
+        )
     }
     Form(stringResource(R.string.link_new), nav::back) {
         OutlinedTextField(

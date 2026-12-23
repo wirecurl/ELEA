@@ -27,6 +27,7 @@
     <string name="smart_blocked_text">Es schließt Personen oder Orte aus. Wird ein Gesicht nicht erkannt oder fehlt ein Ort, sähen andere genau die Fotos, die du zurückhalten willst.</string>
     <string name="smart_confirm_title">Auch Fotos teilen, die du noch nicht gesehen hast?</string>
     <string name="smart_confirm_member">%1$s sieht, was das Album jetzt zeigt, und jedes Foto, das später passt, ohne dass dich jemand fragt. Personen und Orte werden automatisch erkannt, und das kann danebengehen.</string>
+    <string name="smart_confirm_link">Alle mit dem Link sehen, was das Album jetzt zeigt, und jedes Foto, das später passt, ohne dass dich jemand fragt. Personen und Orte werden automatisch erkannt, und das kann danebengehen.</string>
     <string name="smart_downloads_text">Mitglieder können die Originale von allem herunterladen, was das Album zeigt. Heruntergeladene Dateien behalten alle Metadaten, auch den Aufnahmeort.</string>
     <string name="sharing_title">„%1$s“ teilen</string>
     <string name="sharing_members_title">Wer bei „%1$s“ dabei ist</string>
@@ -53,6 +54,7 @@
     <string name="sharing_downloads_off">Mitglieder können keine Originale herunterladen. Wird es später erlaubt, gilt das nicht für das, was andere bis dahin hinzugefügt haben.</string>
     <string name="sharing_no_such_member">Das Album ist mit dieser Person nicht mehr geteilt.</string>
     <string name="sharing_smart">Zu einem Album, das sich selbst füllt, kann niemand etwas hinzufügen.</string>
+    <string name="links_shared">Was andere zu diesem geteilten Album hinzugefügt haben, ist über einen Link nicht zu sehen, außer es liegt auch in deiner Mediathek.</string>
     <string name="info_shared">Du siehst das nur über das Album. Wo und womit es aufgenommen wurde, bleibt bei der Person, die es hinzugefügt hat.</string>
     <string name="refused_album_forbidden">Nicht geändert: Das kann nur die Person, der das Album gehört.</string>
     <string name="refused_album_entry">Nicht entfernt: Das kann nur, wer das Foto hinzugefügt hat oder wem das Album gehört.</string>

@@ -217,7 +217,7 @@ private fun SignedInApp(
                 composable<AlbumMembersRoute> { AlbumMembersPage(albums, it.toRoute<AlbumMembersRoute>().album, nav) }
                 composable<AlbumLinksRoute> { AlbumLinksPage(albums, it.toRoute<AlbumLinksRoute>().album, nav) }
                 composable<NewAlbumLinkRoute> {
-                    NewAlbumLinkPage(library, it.toRoute<NewAlbumLinkRoute>().album, nav)
+                    NewAlbumLinkPage(albums, it.toRoute<NewAlbumLinkRoute>().album, nav)
                 }
                 composable<SearchRoute> { SearchTab(search, nav, onCover = { covered = it }) }
                 composable<LibraryRoute> { LibraryPage(library, account, nav) }
