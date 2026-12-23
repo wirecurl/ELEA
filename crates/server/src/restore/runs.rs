@@ -10,7 +10,8 @@ use rusqlite::{Connection, TransactionBehavior};
 use time::OffsetDateTime;
 
 use super::back::{self, Input};
-use super::{Copy, RestoreError, blocking, check_originals, open_read_only};
+use super::{Copy, RestoreError, blocking, check_originals, check_secret_key, is_unused, open_read_only};
+use crate::auth::token::TokenHash;
 use crate::db;
 use crate::error::Error;
 use crate::snapshots::{self, Snapshot};
@@ -24,13 +25,15 @@ pub struct Restores(Arc<Mutex<Inner>>);
 #[derive(Debug)]
 struct Inner {
     last: Restore,
+    /// The invitation a fresh server's restore was started with. The restored database does not know it.
+    invitation: Option<TokenHash>,
     /// What the snapshots hold, by name and size. A snapshot never changes.
     contents: HashMap<(String, u64), Option<SnapshotContents>>,
 }
 
 impl Default for Inner {
     fn default() -> Self {
-        Self { last: fresh(RestoreState::Idle, None), contents: HashMap::new() }
+        Self { last: fresh(RestoreState::Idle, None), invitation: None, contents: HashMap::new() }
     }
 }
 
@@ -54,13 +57,19 @@ impl Restores {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).last.clone()
     }
 
+    /// Whether the restore that runs, or ran last, was started with this invitation.
+    pub(crate) fn is_of(&self, invitation: TokenHash) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).invitation == Some(invitation)
+    }
+
     /// Takes the place of the one restore that may run.
-    fn begin(&self, snapshot: &str) -> Result<(), Error> {
+    fn begin(&self, snapshot: &str, invitation: Option<TokenHash>) -> Result<(), Error> {
         let mut inner = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if !matches!(inner.last.state, RestoreState::Idle | RestoreState::Done | RestoreState::Failed) {
             return Err(Error::conflict("restore_running", "a snapshot is being restored already"));
         }
         inner.last = fresh(RestoreState::Reading, Some(snapshot.to_owned()));
+        inner.invitation = invitation;
         Ok(())
     }
 
@@ -180,7 +189,7 @@ pub(crate) async fn compare(state: &AppState, name: &str) -> Result<SnapshotChan
 /// `album_name`. Fails at once when there is no such snapshot or another is being restored.
 pub(crate) async fn go_back(state: &AppState, name: &str, album_name: String) -> Result<Restore, Error> {
     let (snapshot, path) = find(state, name).await?;
-    state.restores().begin(name)?;
+    state.restores().begin(name, None)?;
     let running = state.clone();
     tokio::spawn(async move {
         let result = run_back(&running, snapshot, path, album_name).await;
@@ -244,6 +253,71 @@ fn back_internal(error: Error) -> RestoreError {
         Error::InsufficientStorage => RestoreError::Full,
         error => RestoreError::Other(error.into()),
     }
+}
+
+/// Starts restoring the snapshot called `name` on a server without accounts, for whoever holds `invitation`.
+pub(crate) async fn restore_backup(
+    state: &AppState,
+    name: &str,
+    without_missing: bool,
+    invitation: TokenHash,
+) -> Result<Restore, Error> {
+    let (snapshot, path) = find(state, name).await?;
+    state.restores().begin(name, Some(invitation))?;
+    let running = state.clone();
+    tokio::spawn(async move {
+        let result = run_backup(&running, snapshot, path, without_missing).await;
+        running.restores().finish(result);
+    });
+    Ok(state.restores().last())
+}
+
+async fn run_backup(
+    state: &AppState,
+    snapshot: Snapshot,
+    path: PathBuf,
+    without_missing: bool,
+) -> Result<(), RestoreError> {
+    let restores = state.restores();
+    let (space, data_dir) = (state.space().clone(), state.config().data_dir.clone());
+    let copy = blocking(move || {
+        if !space.fits_restore(snapshot.size) {
+            return Err(RestoreError::Full);
+        }
+        Copy::of(&path, &data_dir)
+    })
+    .await?;
+
+    restores.enter(RestoreState::Checking);
+    let (checking, storage) = (state.clone(), state.storage().clone());
+    let (copy, checked) = blocking(move || {
+        let checked = copy.check(&storage, without_missing, &mut |at| report(&checking, at))?;
+        copy.start_over(&checked.damaged)?;
+        Ok((copy, checked))
+    })
+    .await?;
+    restores.update(|restore| restore.missing = count(checked.damaged.len()));
+
+    restores.enter(RestoreState::Switching);
+    let store = state.store().clone();
+    blocking(move || {
+        store.exclusively(|conn| {
+            // An account may have been created while the originals were read.
+            if !is_unused(conn)? {
+                return Err(RestoreError::NotEmpty);
+            }
+            store::replace(conn, &open_read_only(&copy.path)?)?;
+            shrink_journal(conn);
+            Ok(())
+        })
+    })
+    .await?;
+    let sealed = check_secret_key(state.store(), state.config().secret_key_file.clone()).await?;
+    restores.update(|restore| restore.secrets_sealed = !sealed.is_empty());
+    tracing::info!(snapshot = snapshot.name, originals = checked.originals, "restored a snapshot");
+    crate::jobs::prepare(state).await;
+    announce(state).await;
+    Ok(())
 }
 
 fn report(state: &AppState, at: super::Progress) -> ControlFlow<()> {

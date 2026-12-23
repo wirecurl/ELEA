@@ -4794,6 +4794,166 @@
         }
       }
     },
+    "/api/invitations/{token}/backup": {
+      "get": {
+        "tags": [
+          "invitations"
+        ],
+        "operationId": "show_backup",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The token from the link of an admin's invitation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the server can be restored from, and how far a restore started with this invitation is; the snapshots are empty from its start until it fails",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Backup"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: the invitation is not an admin's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`invitation_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`server_in_use`: somebody has an account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`invitation_expired` or `invitation_used`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "invitations"
+        ],
+        "operationId": "restore_backup",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The token from the link of an admin's invitation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupRestoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "The restore started; the `GET` says how far it is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Restore"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: the invitation is not an admin's; or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`invitation_not_found` or `snapshot_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`server_in_use`: somebody has an account; or `restore_running`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`invitation_expired` or `invitation_used`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/invitations/{token}/oidc": {
       "post": {
         "tags": [
@@ -10698,6 +10858,26 @@
           }
         }
       },
+      "Backup": {
+        "type": "object",
+        "description": "What a server without accounts can be restored from.",
+        "required": [
+          "snapshots",
+          "restore"
+        ],
+        "properties": {
+          "restore": {
+            "$ref": "#/components/schemas/Restore"
+          },
+          "snapshots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Snapshot"
+            },
+            "description": "The snapshots in the data directory, newest first."
+          }
+        }
+      },
       "BackupReport": {
         "type": "object",
         "description": "The state of a device's backup, as the device sees it.",
@@ -10741,6 +10921,24 @@
             "description": "When the user last asked to have files they deleted for good backed up again. A device that did not know this\ntime asks again about the files it left out."
           }
         }
+      },
+      "BackupRestoreRequest": {
+        "type": "object",
+        "description": "Restores a snapshot on a server without accounts.",
+        "required": [
+          "snapshot"
+        ],
+        "properties": {
+          "snapshot": {
+            "type": "string",
+            "description": "The file name of one of the snapshots in the data directory."
+          },
+          "withoutMissing": {
+            "type": "boolean",
+            "description": "Restore even when originals are missing or damaged. Their photos stay without a file until it is put back or\narrives again."
+          }
+        },
+        "additionalProperties": false
       },
       "Camera": {
         "type": "object",
@@ -13306,12 +13504,17 @@
         "type": "object",
         "description": "What an invitation link grants, shown before it is accepted.",
         "required": [
-          "admin"
+          "admin",
+          "first"
         ],
         "properties": {
           "admin": {
             "type": "boolean",
             "description": "The account will be an admin."
+          },
+          "first": {
+            "type": "boolean",
+            "description": "Nobody has an account yet, so an admin's invitation also lets a backup be restored."
           }
         }
       },

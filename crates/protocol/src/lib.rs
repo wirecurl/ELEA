@@ -63,6 +63,8 @@ pub struct Me {
 pub struct InvitationInfo {
     /// The account will be an admin.
     pub admin: bool,
+    /// Nobody has an account yet, so an admin's invitation also lets a backup be restored.
+    pub first: bool,
 }
 
 /// Accepting an invitation: the new account's sign-in and display name.
@@ -783,6 +785,27 @@ pub struct Restore {
 pub struct RestoreRequest {
     /// The name of the album each contributor gets with their photos that arrived after the snapshot.
     pub album_name: String,
+}
+
+/// Restores a snapshot on a server without accounts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BackupRestoreRequest {
+    /// The file name of one of the snapshots in the data directory.
+    pub snapshot: String,
+    /// Restore even when originals are missing or damaged. Their photos stay without a file until it is put back or
+    /// arrives again.
+    #[serde(default)]
+    pub without_missing: bool,
+}
+
+/// What a server without accounts can be restored from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Backup {
+    /// The snapshots in the data directory, newest first.
+    pub snapshots: Vec<Snapshot>,
+    pub restore: Restore,
 }
 
 /// What the scrub found wrong with a stored original.

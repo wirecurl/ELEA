@@ -136,7 +136,7 @@ mod tests {
         let token = url.strip_prefix("https://photos.example.org/invite/").expect("the link's prefix");
         assert_eq!(hours_from_now(&created["expiresAt"]), 168);
         let shown = app.send(request(Method::GET, &format!("/api/invitations/{token}")).empty()).await;
-        assert_eq!(shown.json(), json!({ "admin": false }));
+        assert_eq!(shown.json(), json!({ "admin": false, "first": false }));
 
         let listed = list(&app, &admin).await.json();
         assert_eq!(listed.as_array().map(Vec::len), Some(1));

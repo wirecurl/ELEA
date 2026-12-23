@@ -900,6 +900,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/invitations/{token}/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_backup"];
+        put?: never;
+        post: operations["restore_backup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/invitations/{token}/oidc": {
         parameters: {
             query?: never;
@@ -2100,6 +2116,12 @@ export interface components {
              */
             width?: number | null;
         };
+        /** @description What a server without accounts can be restored from. */
+        Backup: {
+            restore: components["schemas"]["Restore"];
+            /** @description The snapshots in the data directory, newest first. */
+            snapshots: components["schemas"]["Snapshot"][];
+        };
         /** @description The state of a device's backup, as the device sees it. */
         BackupReport: {
             /**
@@ -2126,6 +2148,16 @@ export interface components {
              *     time asks again about the files it left out.
              */
             deletedFilesForgottenAt?: string | null;
+        };
+        /** @description Restores a snapshot on a server without accounts. */
+        BackupRestoreRequest: {
+            /** @description The file name of one of the snapshots in the data directory. */
+            snapshot: string;
+            /**
+             * @description Restore even when originals are missing or damaged. Their photos stay without a file until it is put back or
+             *     arrives again.
+             */
+            withoutMissing?: boolean;
         };
         /** @description The camera an asset was taken with, as its metadata names it. */
         Camera: {
@@ -2937,6 +2969,8 @@ export interface components {
         InvitationInfo: {
             /** @description The account will be an admin. */
             admin: boolean;
+            /** @description Nobody has an account yet, so an admin's invitation also lets a backup be restored. */
+            first: boolean;
         };
         /**
          * @description Why a group suggests keeping the asset it does, by the first rule that tells it from the next best.
@@ -4319,8 +4353,10 @@ export type AssetPage = components['schemas']['AssetPage'];
 export type AssetResource = components['schemas']['AssetResource'];
 export type AssetSelection = components['schemas']['AssetSelection'];
 export type AssetSummary = components['schemas']['AssetSummary'];
+export type Backup = components['schemas']['Backup'];
 export type BackupReport = components['schemas']['BackupReport'];
 export type BackupReported = components['schemas']['BackupReported'];
+export type BackupRestoreRequest = components['schemas']['BackupRestoreRequest'];
 export type Camera = components['schemas']['Camera'];
 export type CaptionChange = components['schemas']['CaptionChange'];
 export type Capture = components['schemas']['Capture'];
@@ -8184,6 +8220,137 @@ export interface operations {
                 };
             };
             /** @description `username_taken` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invitation_expired` or `invitation_used` */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_backup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The token from the link of an admin's invitation */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the server can be restored from, and how far a restore started with this invitation is; the snapshots are empty from its start until it fails */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Backup"];
+                };
+            };
+            /** @description `forbidden`: the invitation is not an admin's */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invitation_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `server_in_use`: somebody has an account */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invitation_expired` or `invitation_used` */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    restore_backup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The token from the link of an admin's invitation */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupRestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description The restore started; the `GET` says how far it is */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Restore"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden`: the invitation is not an admin's; or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invitation_not_found` or `snapshot_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `server_in_use`: somebody has an account; or `restore_running` */
             409: {
                 headers: {
                     [name: string]: unknown;

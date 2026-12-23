@@ -1,7 +1,11 @@
+mod backup;
+
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use elea_protocol::{ErrorBody, InvitationAccept, InvitationInfo, Me};
 use rusqlite::Connection;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::user_agent;
@@ -12,6 +16,10 @@ use crate::error::Error;
 use crate::extract::{Json, Path};
 use crate::state::AppState;
 use crate::{db, validate};
+
+pub(super) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(show)).routes(routes!(accept)).routes(routes!(backup::show, backup::restore))
+}
 
 #[utoipa::path(
     get,
@@ -25,15 +33,15 @@ use crate::{db, validate};
         (status = GONE, description = "`invitation_expired` or `invitation_used`", body = ErrorBody),
     )
 )]
-pub(super) async fn show(
-    State(state): State<AppState>,
-    Path(token): Path<String>,
-) -> Result<axum::Json<InvitationInfo>, Error> {
+async fn show(State(state): State<AppState>, Path(token): Path<String>) -> Result<axum::Json<InvitationInfo>, Error> {
     let hash = parse(&token)?.hash();
     let now = db::now();
-    let found = state.store().read(move |conn| Ok::<_, Error>(db::invitations::find(conn, hash, now)?)).await?;
-    let (_, is_admin) = open(found)?;
-    Ok(axum::Json(InvitationInfo { admin: is_admin }))
+    let (found, first) = state
+        .store()
+        .read(move |conn| Ok::<_, Error>((db::invitations::find(conn, hash, now)?, !db::users::any(conn)?)))
+        .await?;
+    let (_, admin) = open(found)?;
+    Ok(axum::Json(InvitationInfo { admin, first }))
 }
 
 #[utoipa::path(
@@ -52,7 +60,7 @@ pub(super) async fn show(
         (status = GONE, description = "`invitation_expired` or `invitation_used`", body = ErrorBody),
     )
 )]
-pub(super) async fn accept(
+async fn accept(
     State(state): State<AppState>,
     Path(token): Path<String>,
     headers: HeaderMap,
@@ -139,10 +147,10 @@ mod tests {
         let app = TestApp::new();
 
         let admin = show(&app, &app.invite(true).await).await;
-        assert_eq!((admin.status, admin.json()), (StatusCode::OK, json!({ "admin": true })));
+        assert_eq!((admin.status, admin.json()), (StatusCode::OK, json!({ "admin": true, "first": true })));
 
         let member = show(&app, &app.invite(false).await).await;
-        assert_eq!(member.json(), json!({ "admin": false }));
+        assert_eq!(member.json(), json!({ "admin": false, "first": true }));
     }
 
     #[tokio::test]

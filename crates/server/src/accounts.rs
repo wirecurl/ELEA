@@ -59,7 +59,7 @@ mod tests {
 
         let token = link.strip_prefix("https://photos.example.org/invite/").expect("the link's prefix");
         let response = app.send(request(Method::GET, &format!("/api/invitations/{token}")).empty()).await;
-        assert_eq!((response.status, response.json()), (StatusCode::OK, json!({ "admin": true })));
+        assert_eq!((response.status, response.json()), (StatusCode::OK, json!({ "admin": true, "first": true })));
         assert_eq!(
             app.query_i64("SELECT expires_at - created_at FROM invitations WHERE created_by IS NULL", []).await,
             7 * 86400
