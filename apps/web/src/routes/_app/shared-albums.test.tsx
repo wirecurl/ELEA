@@ -143,6 +143,18 @@ describe('shared albums', () => {
     expect(commandsIn(calls)).toEqual([])
   })
 
+  it('downloads what is somebody else’s as a single file', async () => {
+    albumsApi({
+      [`GET /api/albums/${bens.id}/assets`]: () =>
+        json(200, { items: [sharedItem('x', ben, { canDownload: true })], hasMore: false }),
+    })
+    const { user } = renderApp(`/albums/${bens.id}`)
+
+    await user.pointer({ keys: '[MouseRight]', target: await tile('x') })
+    const download = await screen.findByRole('menuitem', { name: m.viewer_download_menu() })
+    expect(download.getAttribute('href')).toBe(`/api/albums/${bens.id}/assets/x/original`)
+  })
+
   it('takes a removal back from its toast', async () => {
     const calls = albumsApi()
     const { user } = renderApp(`/albums/${mine.id}`)

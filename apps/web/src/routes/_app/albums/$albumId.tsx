@@ -261,7 +261,7 @@ function AlbumGrid({
             {picked.length === 1 && only?.asset.source === 'album' && only.asset.canDownload && (
               <ContextMenuItem render={<a href={albumOriginalUrl(album.id, target.id)} download />}>
                 <DownloadIcon />
-                {m.action_download()}
+                {m.viewer_download_menu()}
               </ContextMenuItem>
             )}
           </ContextMenuContent>
