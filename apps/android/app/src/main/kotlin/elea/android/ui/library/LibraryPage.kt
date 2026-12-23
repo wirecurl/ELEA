@@ -61,6 +61,7 @@ fun LibraryPage(
     val list = rememberLazyListState()
     val shared by library.household.sharedLibrary.collectAsStateWithLifecycle(null)
     val invitations by rememberReceived(library)
+    val notices by library.household.notices.collectAsStateWithLifecycle(null)
     val unseen by rememberUnseen(library)
     LaunchedEffect(nav, list) {
         nav.reselected.filter { it == LibraryRoute }.collect { list.animateScrollToItem(0) }
@@ -92,7 +93,8 @@ fun LibraryPage(
                                 pluralStringResource(R.plurals.shared_member_count, members, members)
                             },
                     ) { nav.open(SharedLibraryRoute) }
-                    if (shared != null) {
+                    // Without a shared library there is nothing to tell but of albums.
+                    if (shared != null || notices?.albums?.isNotEmpty() == true) {
                         GroupRow(
                             stringResource(R.string.notices),
                             icon = R.drawable.lucide_bell,

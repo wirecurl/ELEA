@@ -56,6 +56,11 @@
     <string name="sharing_smart">Zu einem Album, das sich selbst füllt, kann niemand etwas hinzufügen.</string>
     <string name="links_shared">Was andere zu diesem geteilten Album hinzugefügt haben, ist über einen Link nicht zu sehen, außer es liegt auch in deiner Mediathek.</string>
     <string name="info_shared">Du siehst das nur über das Album. Wo und womit es aufgenommen wurde, bleibt bei der Person, die es hinzugefügt hat.</string>
+    <string name="notices_album">%1$s hat „%2$s“ mit dir geteilt</string>
+    <string name="notices_album_viewer">Du kannst es ansehen.</string>
+    <string name="notices_album_contributor">Du kannst es ansehen und eigene Fotos hinzufügen.</string>
+    <string name="notices_album_open">Album öffnen</string>
+    <string name="notices_none">Keine Benachrichtigungen. Wenn jemand ein Album mit dir teilt, siehst du es hier.</string>
     <string name="refused_album_forbidden">Nicht geändert: Das kann nur die Person, der das Album gehört.</string>
     <string name="refused_album_entry">Nicht entfernt: Das kann nur, wer das Foto hinzugefügt hat oder wem das Album gehört.</string>
     <string name="refused_album_smart">Nicht geändert: Das Album füllt sich selbst.</string>

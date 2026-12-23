@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import elea.android.R
+import elea.android.ui.AlbumRoute
 import elea.android.ui.Nav
 import elea.android.ui.NoticeTrashRoute
 import elea.android.ui.TrashRoute
@@ -64,26 +66,29 @@ import elea.android.ui.photos.rememberLabels
 import elea.android.ui.photos.rememberPhotos
 import elea.android.ui.photos.rememberPhotosState
 import elea.android.ui.photos.wantCovers
+import elea.store.AlbumNotice
 import elea.store.Change
 import elea.store.Library
 import elea.store.Notice
+import elea.store.Notices
 import elea.store.Problem
 import elea.store.TimelineView
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-/** How many notices ask for attention. They are about the shared library, so only its members see them. */
+/** How many notices ask for attention. Those about the trash are for members of the shared library alone. */
 @Composable
 internal fun rememberUnseen(library: Library): State<Int> =
     remember(library) {
         library.household.notices.combine(library.hasSharedLibrary) { notices, isMember ->
-            if (isMember) notices?.unseen ?: 0 else 0
+            notices?.let { if (isMember) it.unseen else it.copy(entries = emptyList()).unseen } ?: 0
         }
     }.collectAsStateWithLifecycle(0)
 
 private val PreviewSize = 64.dp
 
-/** What others did to the user's photos in the shared library, and whether the user wants to know. */
+/** The albums others shared with the user, what they did to the user's photos in the shared library, and whether the
+ * user wants to know of that. */
 @Composable
 internal fun NoticesPage(
     library: Library,
@@ -91,6 +96,7 @@ internal fun NoticesPage(
 ) {
     val household = library.household
     val notices by household.notices.collectAsStateWithLifecycle(null)
+    val isMember by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
     val status by library.status.collectAsStateWithLifecycle()
     val dealings = viewModel { Dealings<Unit>() }
     val covers = rememberCovers(library)
@@ -115,36 +121,141 @@ internal fun NoticesPage(
                     }
                     return@Rows
                 }
-                if (shown.entries.isEmpty()) item { Paragraph(stringResource(R.string.notices_empty)) }
-                items(shown.entries, { it.id }) { notice ->
-                    NoticeCard(
-                        notice,
-                        covers,
-                        labels,
-                        onRestore = {
-                            val count = notice.inTrash.size
-                            scope.launch {
-                                if (!library.change(Change.RESTORE, notice.inTrash.toLongArray())) return@launch
-                                messages.showSnackbar(labels.count(R.plurals.notice_restored, count))
-                            }
-                        },
-                        onShow = { nav.open(NoticeTrashRoute(notice.id)) },
-                        onSeen = { dealings.send { household.markSeen(notice.id) } },
-                        Modifier.animateItem(),
-                    )
+                val told = told(shown, isMember)
+                if (told.isEmpty()) {
+                    item { Paragraph(stringResource(if (isMember) R.string.notices_empty else R.string.notices_none)) }
                 }
-                item {
-                    RowGroup(label = stringResource(R.string.notices_setting)) {
-                        SwitchRow(
-                            stringResource(R.string.notices_trashed),
-                            shown.enabled,
-                            summary = stringResource(R.string.notices_trashed_text),
-                        ) { dealings.send { household.setNoticesEnabled(it) } }
+                items(told, Told::id) {
+                    when (it) {
+                        is Told.OfAlbum -> {
+                            val notice = it.notice
+                            val seen = { dealings.send { household.markSeen(notice.id) } }
+                            AlbumNoticeCard(
+                                notice,
+                                labels,
+                                onOpen = {
+                                    if (!notice.isSeen) seen()
+                                    nav.open(AlbumRoute(notice.album))
+                                },
+                                onSeen = seen,
+                                Modifier.animateItem(),
+                            )
+                        }
+
+                        is Told.OfTrash -> {
+                            val notice = it.notice
+                            NoticeCard(
+                                notice,
+                                covers,
+                                labels,
+                                onRestore = {
+                                    val count = notice.inTrash.size
+                                    scope.launch {
+                                        val keys = notice.inTrash.toLongArray()
+                                        if (!library.change(Change.RESTORE, keys)) return@launch
+                                        messages.showSnackbar(labels.count(R.plurals.notice_restored, count))
+                                    }
+                                },
+                                onShow = { nav.open(NoticeTrashRoute(notice.id)) },
+                                onSeen = { dealings.send { household.markSeen(notice.id) } },
+                                Modifier.animateItem(),
+                            )
+                        }
+                    }
+                }
+                if (isMember) {
+                    item {
+                        RowGroup(label = stringResource(R.string.notices_setting)) {
+                            SwitchRow(
+                                stringResource(R.string.notices_trashed),
+                                shown.enabled,
+                                summary = stringResource(R.string.notices_trashed_text),
+                            ) { dealings.send { household.setNoticesEnabled(it) } }
+                        }
                     }
                 }
             }
         }
         Messages(library, messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
+    }
+}
+
+/** A notice of either kind. */
+internal sealed interface Told {
+    val id: String
+
+    class OfTrash(
+        val notice: Notice,
+    ) : Told {
+        override val id: String get() = notice.id
+    }
+
+    class OfAlbum(
+        val notice: AlbumNotice,
+    ) : Told {
+        override val id: String get() = notice.id
+    }
+}
+
+/** The [notices] of both kinds, the newest first; only a member of the shared library is told of the trash. */
+internal fun told(
+    notices: Notices,
+    isMember: Boolean,
+): List<Told> {
+    val trash = notices.entries.filter { isMember }.map { it.updatedAt to Told.OfTrash(it) }
+    val albums = notices.albums.map { it.createdAt to Told.OfAlbum(it) }
+    return (trash + albums).sortedByDescending { it.first }.map { it.second }
+}
+
+@Composable
+private fun AlbumNoticeCard(
+    notice: AlbumNotice,
+    labels: Labels,
+    onOpen: () -> Unit,
+    onSeen: () -> Unit,
+    modifier: Modifier = Modifier,
+) = NoticeFrame(modifier) {
+    val may = if (notice.canAdd) R.string.notices_album_contributor else R.string.notices_album_viewer
+    NoticeText(
+        notice.isSeen,
+        stringResource(R.string.notices_album, notice.owner, notice.name),
+        listOf(labels.momentHere(notice.createdAt), stringResource(may)),
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onOpen) { Text(stringResource(R.string.notices_album_open)) }
+        if (!notice.isSeen) TextButton(onSeen) { Text(stringResource(R.string.notice_mark_seen)) }
+    }
+}
+
+@Composable
+private fun NoticeFrame(
+    modifier: Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Readable(modifier) {
+        Surface(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) { Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp), content = content) }
+    }
+}
+
+/** Read out as one. */
+@Composable
+private fun NoticeText(
+    isSeen: Boolean,
+    title: String,
+    details: List<String>,
+) {
+    Column(Modifier.semantics(mergeDescendants = true) { heading() }, Arrangement.spacedBy(4.dp)) {
+        if (!isSeen) Badge { Text(stringResource(R.string.notice_new)) }
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            details.joinToString(" · "),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
@@ -157,45 +268,30 @@ private fun NoticeCard(
     onShow: () -> Unit,
     onSeen: () -> Unit,
     modifier: Modifier = Modifier,
-) {
-    Readable(modifier) {
-        Surface(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-        ) {
-            Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp)) {
-                // Read out as one.
-                Column(Modifier.semantics(mergeDescendants = true) { heading() }, Arrangement.spacedBy(4.dp)) {
-                    if (!notice.isSeen) Badge { Text(stringResource(R.string.notice_new)) }
-                    Text(noticeText(notice, labels), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        listOfNotNull(
-                            labels.momentHere(notice.updatedAt),
-                            outcome(R.string.notice_in_trash, notice.inTrash.size, labels),
-                            outcome(R.string.notice_deleted, notice.deleted, labels),
-                        ).joinToString(" · "),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                if (notice.previews.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        notice.previews.forEach {
-                            val tile = Modifier.weight(1f, fill = false).size(PreviewSize)
-                            CoverImage(it, covers, tile.clip(MaterialTheme.shapes.medium))
-                        }
-                    }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (notice.inTrash.isNotEmpty()) {
-                        Button(onRestore) { Text(stringResource(R.string.action_restore)) }
-                        OutlinedButton(onShow) { Text(stringResource(R.string.notice_show)) }
-                    }
-                    if (!notice.isSeen) TextButton(onSeen) { Text(stringResource(R.string.notice_mark_seen)) }
-                }
+) = NoticeFrame(modifier) {
+    NoticeText(
+        notice.isSeen,
+        noticeText(notice, labels),
+        listOfNotNull(
+            labels.momentHere(notice.updatedAt),
+            outcome(R.string.notice_in_trash, notice.inTrash.size, labels),
+            outcome(R.string.notice_deleted, notice.deleted, labels),
+        ),
+    )
+    if (notice.previews.isNotEmpty()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            notice.previews.forEach {
+                val tile = Modifier.weight(1f, fill = false).size(PreviewSize)
+                CoverImage(it, covers, tile.clip(MaterialTheme.shapes.medium))
             }
         }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (notice.inTrash.isNotEmpty()) {
+            Button(onRestore) { Text(stringResource(R.string.action_restore)) }
+            OutlinedButton(onShow) { Text(stringResource(R.string.notice_show)) }
+        }
+        if (!notice.isSeen) TextButton(onSeen) { Text(stringResource(R.string.notice_mark_seen)) }
     }
 }
 

@@ -56,6 +56,11 @@
     <string name="sharing_smart">Nobody can add to an album that fills itself.</string>
     <string name="links_shared">What others added to this shared album doesn’t show through a link, unless it is in your library too.</string>
     <string name="info_shared">You see this through the album alone. Where and with what it was taken stays with whoever added it.</string>
+    <string name="notices_album">%1$s shared “%2$s” with you</string>
+    <string name="notices_album_viewer">You can look at it.</string>
+    <string name="notices_album_contributor">You can look at it and add photos of yours.</string>
+    <string name="notices_album_open">Open album</string>
+    <string name="notices_none">No notifications. When somebody shares an album with you, you’ll see it here.</string>
     <string name="refused_album_forbidden">Not changed: only whose album it is can do that.</string>
     <string name="refused_album_entry">Not removed: only who added a photo or whose album it is can take it out.</string>
     <string name="refused_album_smart">Not changed: the album fills itself.</string>
