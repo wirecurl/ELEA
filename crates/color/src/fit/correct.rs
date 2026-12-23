@@ -27,7 +27,7 @@ pub(super) fn light(scene: &Scene) -> Adjustments {
         let missing = 3.0 * (enough / scene.light.max(0.05)).log2();
         let sure = 0.7 + 0.3 * smooth((scene.light - 0.15) / 0.2);
         wanted.exposure =
-            (missing * (0.1 + 0.6 * lacking) * sure).min(scene.headroom * 0.8).min(scene.lamps + 0.3).min(MOST_LIGHT);
+            (missing * (0.1 + 0.6 * lacking) * sure).min(scene.headroom * 0.8).min(scene.lamps).min(MOST_LIGHT);
         // Dark in front of something bright that covers much of the photo, not of a few lamps.
         let backlit = smooth((scene.bright - 0.12) / 0.2) * smooth((scene.dark - 0.2) / 0.25);
         wanted.shadows = 45.0 * backlit + 10.0 * smooth((scene.dark - 0.4) / 0.4);

@@ -177,6 +177,15 @@ fn night_stays_night() {
 }
 
 #[test]
+fn the_moon_keeps_its_face() {
+    // The disc covers a hundredth of the photo, and reaches white with one stop more.
+    let mut colors = [[7, 8, 12], [10, 11, 16], [14, 15, 20], [20, 21, 26], [28, 28, 32]].repeat(20);
+    colors.push([188, 186, 178]);
+    let settings = auto(&photo(&colors, |light| light));
+    assert!(settings.exposure > 0.3 && settings.exposure <= 1.0, "{settings:?}");
+}
+
+#[test]
 fn snow_stays_white_and_fog_soft() {
     let snow =
         photo(&[[238, 240, 244], [228, 232, 238], [246, 247, 249], [214, 220, 230], [60, 62, 66]], |light| light);
