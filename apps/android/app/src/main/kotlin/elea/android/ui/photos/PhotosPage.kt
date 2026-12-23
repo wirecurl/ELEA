@@ -288,6 +288,7 @@ internal fun PhotosPage(
     val resources = LocalResources.current
     val isMember by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
     var adds by rememberSaveable { mutableStateOf(false) }
+    val sharing = rememberSharing(library)
 
     // The timeline that outlasted a rotation is there in the first frame.
     if (grid.timeline == null) photos.timeline?.let { grid.place(it) }
@@ -336,6 +337,10 @@ internal fun PhotosPage(
                     adds = true
                 }
 
+                action == Action.SEND -> {
+                    sharing.start(shown?.let { inOrder(it, keys) } ?: keys.toList())
+                }
+
                 view is TimelineView.Album -> {
                     scope.launch { library.change(listOf(AlbumChange.Remove(view.id, keys))) }
                 }
@@ -356,6 +361,7 @@ internal fun PhotosPage(
                 onAction = { action, key -> act(action, longArrayOf(key)) },
             )
         }
+        ShareDialog(sharing, labels, onShared = state.selection::clear)
         if (adds) {
             AddToAlbum(
                 library,
@@ -377,6 +383,14 @@ internal fun PhotosPage(
             Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = BarRoom),
         )
     }
+}
+
+private fun inOrder(
+    timeline: Timeline,
+    keys: LongArray,
+): List<Long> {
+    val wanted = keys.toHashSet()
+    return (0 until timeline.size).map(timeline::key).filter { it in wanted }
 }
 
 /** Names the months in view; only another month, not every pixel, makes it work. */
@@ -504,8 +518,8 @@ private fun BoxScope.Selected(
     var trashing by remember { mutableStateOf(false) }
     val act = { action: Action ->
         onAction(action, keys.toLongArray())
-        // Which albums they go to is still to be chosen.
-        if (action != Action.ADD_TO_ALBUM) selection.clear()
+        // The others may still be called off, or fail.
+        if (action !in setOf(Action.ADD_TO_ALBUM, Action.SEND)) selection.clear()
     }
 
     BackHandler(enabled = picked != null) { selection.clear() }

@@ -126,11 +126,11 @@ class SelectionTest {
     @Test
     fun `offers what each view allows`() {
         assertEquals(
-            listOf(Action.FAVOURITE, Action.ADD_TO_ALBUM, Action.ARCHIVE, Action.TRASH),
+            listOf(Action.FAVOURITE, Action.SEND, Action.ADD_TO_ALBUM, Action.ARCHIVE, Action.TRASH),
             offered(TimelineView.LIBRARY, picked(1)),
         )
         assertEquals(
-            listOf(Action.UNFAVOURITE, Action.ADD_TO_ALBUM, Action.UNARCHIVE, Action.TRASH),
+            listOf(Action.UNFAVOURITE, Action.SEND, Action.ADD_TO_ALBUM, Action.UNARCHIVE, Action.TRASH),
             offered(TimelineView.ARCHIVE, picked(1, favourites = true, archived = true)),
         )
         assertEquals(
@@ -143,10 +143,17 @@ class SelectionTest {
     fun `an album also lets its photos go, and has archived ones`() {
         val album = TimelineView.Album("a")
         assertEquals(
-            listOf(Action.FAVOURITE, Action.ADD_TO_ALBUM, Action.REMOVE_FROM_ALBUM, Action.ARCHIVE, Action.TRASH),
+            listOf(
+                Action.FAVOURITE,
+                Action.SEND,
+                Action.ADD_TO_ALBUM,
+                Action.REMOVE_FROM_ALBUM,
+                Action.ARCHIVE,
+                Action.TRASH,
+            ),
             offered(album, picked(2)),
         )
-        assertEquals(Action.UNARCHIVE, offered(album, picked(1, archived = true))[3])
+        assertEquals(Action.UNARCHIVE, offered(album, picked(1, archived = true))[4])
     }
 
     @Test
@@ -214,12 +221,12 @@ class SelectionTest {
     }
 
     @Test
-    fun `nothing is done with what the server does not have`() {
+    fun `what the server does not have is only shared`() {
         fun offered(isMember: Boolean) = actionsFor(TimelineView.LIBRARY, picked(3, onlyOnPhone = 1), isMember)
-        assertEquals(emptyList<Offer>(), offered(isMember = false))
+        assertEquals(listOf(Offer(Action.SEND)), offered(isMember = false))
         assertEquals(
             "a member is told what a move waits for",
-            listOf(Offer(Action.SHARE, R.string.move_not_backed_up)),
+            listOf(Offer(Action.SEND), Offer(Action.SHARE, R.string.move_not_backed_up)),
             offered(isMember = true),
         )
     }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Where `Libraries` keeps what is handed to other apps. -->
+    <cache-path
+        name="shared"
+        path="shared/" />
+</paths>

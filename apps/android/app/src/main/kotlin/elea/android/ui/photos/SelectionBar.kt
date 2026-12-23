@@ -90,7 +90,7 @@ internal inline fun pickedOf(
     return Picked(count, favourites == count, archived == count, shared > 0, shared == count, foreign, onlyOnPhone)
 }
 
-/** What a user can do with photos: a [change] of them, or of which albums they are in. */
+/** What a user can do with photos: a [change] of them, one of which albums they are in, or something with the files. */
 internal enum class Action(
     @DrawableRes val icon: Int,
     @StringRes val label: Int,
@@ -100,6 +100,7 @@ internal enum class Action(
 ) {
     FAVOURITE(R.drawable.lucide_heart, R.string.action_favourite, Change.FAVOURITE),
     UNFAVOURITE(R.drawable.lucide_heart_off, R.string.action_unfavourite, Change.UNFAVOURITE),
+    SEND(R.drawable.lucide_share_2, R.string.action_send),
     ADD_TO_ALBUM(R.drawable.lucide_square_plus, R.string.album_add_title),
     REMOVE_FROM_ALBUM(R.drawable.lucide_image_minus, R.string.album_remove),
     ARCHIVE(R.drawable.lucide_archive, R.string.action_archive, Change.ARCHIVE),
@@ -128,11 +129,13 @@ internal fun actionsFor(
     if (view == TimelineView.TRASH) return listOf(Offer(Action.RESTORE))
     if (picked.onlyOnPhone > 0) {
         return listOfNotNull(
+            Offer(Action.SEND),
             Offer(Action.SHARE, R.string.move_not_backed_up).takeIf { isMember && !picked.allShared },
         )
     }
     return listOfNotNull(
         Offer(if (picked.allFavourites) Action.UNFAVOURITE else Action.FAVOURITE),
+        Offer(Action.SEND),
         Offer(Action.ADD_TO_ALBUM),
         Offer(Action.REMOVE_FROM_ALBUM).takeIf { view is TimelineView.Album },
         Offer(if (picked.allArchived) Action.UNARCHIVE else Action.ARCHIVE),
