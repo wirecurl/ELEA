@@ -355,6 +355,45 @@ impl Adjustments {
         };
         Self { exposure, temperature, tint, ..style }
     }
+
+    /// The settings `strength` percent of the way to `fitted`, which are these with a style and what the photo needs for
+    /// it. At 0 they are these. Curves, grading and a look that take the place of others do so at once and only then
+    /// grow, since there is nothing between two of them.
+    #[must_use]
+    pub fn towards(&self, fitted: &Self, strength: f64) -> Self {
+        let part = (strength / 100.0).clamp(0.0, 1.0);
+        if part == 0.0 {
+            return self.clone();
+        }
+        let mix = |from: f64, to: f64| from + (to - from) * part;
+        let mut result = fitted.clone();
+        result.exposure = mix(self.exposure, fitted.exposure);
+        for (value, from) in result.amounts_mut().into_iter().zip(self.clone().amounts_mut()) {
+            *value = mix(*from, *value);
+        }
+        for (range, from) in result.ranges.all_mut().into_iter().zip(self.ranges.all()) {
+            *range = ColorRange {
+                hue: mix(from.hue, range.hue),
+                saturation: mix(from.saturation, range.saturation),
+                luminance: mix(from.luminance, range.luminance),
+            };
+        }
+        let grown = fitted.clone().at_strength(strength);
+        if self.curves != fitted.curves {
+            result.curves = grown.curves;
+        }
+        if self.grading != fitted.grading {
+            result.grading = grown.grading;
+        }
+        result.look = match (&self.look, grown.look) {
+            (Some(from), Some(to)) if from.name == to.name && from.lut == to.lut => {
+                let strength = mix(from.strength, fitted.look.as_ref().map_or(0.0, |look| look.strength));
+                Some(Look { strength, ..to })
+            }
+            (_, look) => look,
+        };
+        result
+    }
 }
 
 /// The same types refusing fields they do not know, which responses may have.
@@ -606,6 +645,42 @@ mod tests {
         assert_eq!(own.clone().styled(100.0, &current), own);
         let look = adjustments(json!({"look": {"name": "ember", "strength": 60.0}}));
         assert_eq!(look.clone().styled(100.0, &current), Adjustments { look: look.look, ..current });
+    }
+
+    #[test]
+    fn the_way_to_fitted_settings_starts_at_those_before() {
+        let own = adjustments(json!({
+            "exposure": 1.0, "contrast": 20.0, "ranges": {"red": {"hue": 10.0}}, "grading": {"global": {"hue": 9.0, "saturation": 8.0}},
+        }));
+        let fitted = adjustments(json!({
+            "exposure": 2.0, "contrast": -10.0, "temperature": 8.0, "ranges": {"red": {"hue": 20.0, "luminance": 6.0}},
+            "curves": {"red": [{"x": 0, "y": 10}, {"x": 255, "y": 255}]},
+            "grading": {"shadows": {"hue": 210.0, "saturation": 20.0}, "blending": 70.0}, "look": {"name": "dusk", "strength": 80.0},
+        }));
+        assert_eq!(own.towards(&fitted, 0.0), own);
+        assert_eq!(own.towards(&fitted, 100.0), fitted);
+        assert_eq!(
+            own.towards(&fitted, 50.0),
+            adjustments(json!({
+                "exposure": 1.5, "contrast": 5.0, "temperature": 4.0, "ranges": {"red": {"hue": 15.0, "luminance": 3.0}},
+                "curves": {"red": [{"x": 0, "y": 5}, {"x": 255, "y": 255}]},
+                "grading": {"shadows": {"hue": 210.0, "saturation": 10.0}, "blending": 70.0}, "look": {"name": "dusk", "strength": 40.0},
+            }))
+        );
+    }
+
+    #[test]
+    fn what_fitted_settings_leave_alone_stays_at_every_strength() {
+        let own = adjustments(json!({
+            "curves": {"master": [{"x": 0, "y": 10}, {"x": 255, "y": 255}]}, "grading": {"global": {"hue": 9.0, "saturation": 8.0}},
+            "look": {"name": "dusk", "strength": 20.0},
+        }));
+        let look = |name: &str, strength: f64| Some(Look { name: name.into(), lut: None, strength });
+        let fitted = Adjustments { look: look("dusk", 100.0), ..own.clone() };
+        assert_eq!(own.towards(&fitted, 50.0), Adjustments { look: look("dusk", 60.0), ..own.clone() });
+        // There is nothing between two looks.
+        let other = Adjustments { look: look("ember", 100.0), ..own.clone() };
+        assert_eq!(own.towards(&other, 50.0), Adjustments { look: look("ember", 50.0), ..own.clone() });
     }
 
     /// The file is for the tests of other clients.
