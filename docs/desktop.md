@@ -156,6 +156,8 @@ On an Elea server the user has a personal library and may be a member of the sha
 - Timelines show both by default. With a shared library the header offers **Both Libraries**, **Personal Library**
   and **Shared Library**, also in Places and Memories; the choice holds for the session. Albums and people show what
   they hold.
+- Favourites leave out the archive, as on the server. On an Immich account they hold archived photos, as Immich
+  shows them.
 - Both together show a personal asset once: it is left out while an asset of the shared library that is not
   archived or in the trash holds a file with the same SHA-256 as the personal asset's primary resource.
 - The info panel names the library and, in the shared library, who added the asset.

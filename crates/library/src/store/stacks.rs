@@ -267,7 +267,11 @@ pub(super) fn condition(scope: &Scope, shown: &str, filter: LibraryFilter, now: 
     Some(match scope {
         Scope::Library => format!("{VISIBLE} {shown}"),
         Scope::Favorites => {
-            format!("a.is_favorite = 1 AND a.is_trashed = 0 AND a.visibility IN ('timeline', 'archive') {shown}")
+            // Immich keeps archived favourites among them; an Elea server does not.
+            format!(
+                "a.is_favorite = 1 AND a.is_trashed = 0
+                    AND (a.visibility = 'timeline' OR a.visibility = 'archive' AND a.library_id IS NULL) {shown}"
+            )
         }
         Scope::Videos => format!("{VISIBLE} AND a.is_video = 1 {shown}"),
         Scope::RecentlyAdded => format!("{VISIBLE} AND a.uploaded_at >= {recent_since} {shown}"),
@@ -288,6 +292,8 @@ pub(super) fn place_of(scope: &Scope) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use serde_json::{Value, json};
     use uuid::Uuid;
 
@@ -578,6 +584,28 @@ mod tests {
         assert_eq!(burst.shown(), [(first, 3)], "the later pick still counts");
         burst.refuse();
         assert_eq!(burst.shown(), [(key, 3)]);
+    }
+
+    #[test]
+    fn the_favourites_leave_out_the_archive() {
+        let home = Household::new();
+        let photo = |shared, favourite, archived| {
+            let id = Uuid::now_v7();
+            let mut asset = home.asset(id, shared, home.anna);
+            asset["favourite"] = json!(favourite);
+            asset["archived"] = json!(archived);
+            home.sync(&json!({ "assets": [asset] }));
+            home.key(id)
+        };
+        let shown = |scope| -> HashSet<i64> {
+            let rows = home.store.timeline(&scope, LibraryFilter::All, 0).expect("timeline");
+            rows.iter().map(|row| row.key).collect()
+        };
+        let [mine, ours] = [false, true].map(|shared| photo(shared, true, false));
+        let archived = [false, true].map(|shared| photo(shared, true, true));
+        photo(false, false, false);
+        assert_eq!(shown(Scope::Favorites), HashSet::from([mine, ours]));
+        assert_eq!(shown(Scope::Archive), HashSet::from(archived));
     }
 
     #[test]
