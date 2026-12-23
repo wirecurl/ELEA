@@ -175,4 +175,6 @@ fn extension(path: &str) -> String {
 #[cfg(test)]
 mod pairs;
 #[cfg(test)]
+mod sheets;
+#[cfg(test)]
 mod tests;

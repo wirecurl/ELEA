@@ -15,7 +15,7 @@ const SIDE: &str = "1024x1024";
 const HUNDREDTHS: f64 = 100.0;
 
 /// The size and the pixels as sRGB of 8 bits per channel.
-fn pixels(photo: &Path) -> (String, Vec<u8>) {
+pub(super) fn pixels(photo: &Path) -> (String, Vec<u8>) {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let written = directory.path().join("small.ppm");
     let vips = Command::new("vipsthumbnail")
@@ -35,7 +35,7 @@ fn pixels(photo: &Path) -> (String, Vec<u8>) {
     (size, lines.flatten().copied().collect())
 }
 
-fn oklab(pixel: [u8; 3]) -> [f64; 3] {
+pub(super) fn oklab(pixel: [u8; 3]) -> [f64; 3] {
     let light = pixel.map(|channel| {
         let encoded = f64::from(channel) / 255.0;
         if encoded <= 0.040_45 { encoded / 12.92 } else { ((encoded + 0.055) / 1.055).powf(2.4) }
