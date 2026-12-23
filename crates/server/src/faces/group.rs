@@ -28,9 +28,10 @@ const SAME: f32 = 0.55;
 const CLOSEST: usize = 3;
 /// A person needs faces from this many moments, so a passer-by in a row of photos does not become one.
 const MOMENTS: usize = 3;
-/// A face is clear, so it may speak for a person, from this many pixels on its shorter side and this clarity.
-pub const CLEAR_PIXELS: u32 = 40;
-pub const CLEAR_CLARITY: u32 = 14;
+/// A face is clear, so it may speak for a person, from this many pixels on its shorter side and this clarity. Blurred
+/// faces are alike whoever they show: with less, the crowd behind a stage becomes a dozen people who do not exist.
+pub const CLEAR_PIXELS: u32 = 50;
+pub const CLEAR_CLARITY: u32 = 18;
 
 /// A face as the grouping sees it.
 #[derive(Debug, Clone)]
