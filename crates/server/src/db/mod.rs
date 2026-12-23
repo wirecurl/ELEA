@@ -22,6 +22,7 @@ pub mod embeddings;
 pub mod faces;
 pub mod immich;
 pub mod import_entries;
+pub mod imported;
 pub mod imports;
 pub mod invitations;
 pub mod jobs;

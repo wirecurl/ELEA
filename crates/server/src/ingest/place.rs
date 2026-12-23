@@ -1,7 +1,7 @@
 //! Finding the asset an incoming file belongs to, inside the write transaction so that concurrent uploads see each
 //! other.
 //!
-//! In order: a known key of an asset the uploader sees (add the file unless the asset has its bytes); the same bytes
+//! In order: the asset the caller names, or a known key of one the uploader sees (add the file unless it has its bytes); the same bytes
 //! in an asset the uploader sees (return it); the other half of a camera pair or Live Photo among the uploader's own
 //! assets (add the file); else a new asset in the library the contribution rules choose. Every key given is recorded
 //! unless it names another asset already.
@@ -25,6 +25,8 @@ pub(super) struct Incoming {
     pub sha256: Sha256,
     pub size: u64,
     pub resource: ResourceFacts,
+    /// The asset the file is for, when that is known already.
+    pub to: Option<Uuid>,
     pub keys: Vec<Key>,
     pub library: Option<LibraryKind>,
     pub priority: Priority,
@@ -45,7 +47,11 @@ pub(super) fn place(conn: &Connection, incoming: &Incoming) -> Result<Placement,
     db::blob_checks::repaired(conn, *sha256, *now)?;
     db::deleted_files::forget(conn, user, *sha256)?;
 
-    if let Some(asset) = by_key(conn, user, keys)? {
+    let known = match incoming.to {
+        Some(asset) => Some(asset),
+        None => by_key(conn, user, keys)?,
+    };
+    if let Some(asset) = known {
         if db::resources::has_blob(conn, asset, *sha256)? {
             return finish(conn, incoming, asset, Outcome::AlreadyPresent);
         }

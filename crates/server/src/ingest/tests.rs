@@ -102,6 +102,7 @@ impl Upload {
                 camera_report: self.camera_report,
                 media: self.media.clone(),
             },
+            to: None,
             keys: self.keys.clone(),
             library: self.library,
             priority: Priority::Upload,

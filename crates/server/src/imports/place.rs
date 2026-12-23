@@ -20,6 +20,11 @@ const LITTER: [&str; 9] = [
 /// The folder every archive of a Google Takeout begins with.
 pub const TAKEOUT: &str = "Takeout";
 
+/// Whether a folder is one of a Google Takeout.
+pub fn is_takeout(directory: &str) -> bool {
+    directory.strip_prefix(TAKEOUT).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {
     At(Location),

@@ -6,6 +6,7 @@
 use elea_media::{CaptureTimeSource, Clip, Metadata};
 use elea_protocol::{LibraryKind, ResourceRole};
 use jiff::tz::Offset;
+use rusqlite::Connection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -85,6 +86,23 @@ pub async fn ingest(
     facts: ClientFacts,
     priority: Priority,
 ) -> Result<Ingested, Error> {
+    ingest_into(state, staged, uploader, facts, None, priority, |_, _| Ok(())).await
+}
+
+/// Like [`ingest`], but adds the file to the asset `to` when one is given, which the caller found to be the
+/// uploader's to change. `record` writes more in the transaction that places the file.
+pub async fn ingest_into<F>(
+    state: &AppState,
+    staged: StagedFile,
+    uploader: Uploader,
+    facts: ClientFacts,
+    to: Option<Uuid>,
+    priority: Priority,
+    record: F,
+) -> Result<Ingested, Error>
+where
+    F: FnOnce(&Connection, Ingested) -> Result<(), Error> + Send + 'static,
+{
     let keys = keys(uploader, &facts)?;
     if let Some(immich) = &facts.immich {
         let source = immich.source;
@@ -120,8 +138,17 @@ pub async fn ingest(
     let placed = state.storage().place(staged).await.map_err(Error::internal)?;
     let original = state.storage().original_path(placed.sha256);
     let now = db::now();
-    let incoming =
-        place::Incoming { uploader, sha256: placed.sha256, size: placed.size, resource, keys, library, priority, now };
+    let incoming = place::Incoming {
+        uploader,
+        sha256: placed.sha256,
+        size: placed.size,
+        resource,
+        to,
+        keys,
+        library,
+        priority,
+        now,
+    };
     let placement = state
         .change(move |tx| {
             // Purged originals are removed in a write transaction once no blob row needs them; if that happened
@@ -129,7 +156,9 @@ pub async fn ingest(
             if !original.is_file() {
                 return Err(Error::internal("the original was removed while the upload was stored"));
             }
-            place::place(tx, &incoming)
+            let placement = place::place(tx, &incoming)?;
+            record(tx, Ingested { asset: placement.asset, outcome: placement.outcome })?;
+            Ok(placement)
         })
         .await?;
     if placement.derive_queued {

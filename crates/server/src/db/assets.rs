@@ -206,6 +206,11 @@ pub struct Location {
     pub trashed: bool,
 }
 
+/// Whether the asset is a photo that moves.
+pub fn moves(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
+    conn.query_row(&format!("SELECT {LIVE_PHOTO} FROM assets a WHERE a.id = ?1"), [asset.to_string()], |row| row.get(0))
+}
+
 /// The location of the asset, when `user` may see it.
 pub fn location(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Option<Location>> {
     conn.query_row(

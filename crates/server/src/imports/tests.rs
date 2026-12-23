@@ -1,10 +1,14 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::archive::tests::{tgz, zip};
+use crate::db;
 use crate::jobs::{self, Job, run_now};
-use crate::testing::{Session, TestApp, TestResponse, request};
+use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
 /// A file of an archive: its path and its bytes.
 type File = (String, Vec<u8>);
@@ -183,7 +187,7 @@ async fn the_preview_counts_a_takeout_across_its_parts() {
         json!({
             "takeout": true, "photos": 4, "albums": 2, "newBytes": sizes, "fromOthers": 1, "archived": 1,
             "trashed": 2, "otherFiles": 1, "withoutFile": 1,
-            "missingParts": ["takeout-2026-1-001.tgz", "takeout-2026-1-002.tgz"],
+            "missingParts": ["takeout-2026-1-002.tgz"],
         })
     );
     assert_eq!(ready["files"]["scanned"], 2);
@@ -279,7 +283,7 @@ async fn what_is_in_elea_or_was_deleted_there_is_recognised() {
     let dir = tempfile::tempdir().expect("a directory");
     let mut bytes = Vec::new();
     for (name, seed, session) in [("there.jpg", 1, &anna), ("trashed.jpg", 2, &anna), ("others.jpg", 3, &ben)] {
-        let path = crate::testing::fixtures::picture(dir.path(), name, seed);
+        let path = fixtures::picture(dir.path(), name, seed);
         bytes.push(std::fs::read(&path).expect("the picture"));
         let asset = app.upload(session, "photo", &path).await;
         if name == "trashed.jpg" {
@@ -406,4 +410,473 @@ async fn imports_take_turns_and_a_failure_is_told_and_tried_again() {
     std::fs::rename(&hidden, &staged).expect("moved back");
     assert_eq!(step(&app, &anna, &id, "scan").await.status, StatusCode::OK);
     assert_eq!(work(&app, &anna, &id).await["state"], "ready");
+}
+
+/// A picture that is not in any other archive of the tests, with these tags.
+fn picture(seed: u32, tags: &[&str]) -> Vec<u8> {
+    let dir = tempfile::tempdir().expect("a directory");
+    let path = fixtures::picture(dir.path(), "picture.jpg", seed);
+    if !tags.is_empty() {
+        fixtures::tag(&path, tags);
+    }
+    std::fs::read(path).expect("the picture")
+}
+
+fn clip() -> Vec<u8> {
+    let dir = tempfile::tempdir().expect("a directory");
+    std::fs::read(fixtures::video(dir.path(), "clip.mp4")).expect("the video")
+}
+
+const ALL: &str = r#"{"albums":true,"archived":true,"others":true,"library":null}"#;
+
+/// Starts the import whose preview is there and lets the server bring everything in.
+async fn brought(app: &TestApp, session: &Session, import: &str, options: &str) -> Value {
+    let options: Value = serde_json::from_str(options).expect("JSON");
+    let started =
+        app.send(request(Method::POST, &format!("/api/imports/{import}/start")).session(session).json(&options)).await;
+    assert_eq!((started.status, started.json()["state"].as_str()), (StatusCode::OK, Some("running")));
+    work(app, session, import).await
+}
+
+fn id_of(import: &Value) -> &str {
+    import["id"].as_str().expect("an id")
+}
+
+/// The progress without what is zero.
+fn progress(import: &Value) -> Value {
+    let Some(progress) = import["progress"].as_object() else { panic!("no progress: {import}") };
+    progress.iter().filter(|(_, count)| **count != json!(0)).map(|(key, count)| (key.clone(), count.clone())).collect()
+}
+
+async fn rows(app: &TestApp, sql: &'static str) -> Vec<String> {
+    app.store()
+        .read(move |conn| {
+            let mut statement = conn.prepare(sql)?;
+            let rows = statement.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+            Ok::<_, crate::error::Error>(rows)
+        })
+        .await
+        .expect("the rows")
+}
+
+async fn report(app: &TestApp, session: &Session, import: &str) -> Vec<(String, String, String)> {
+    let report =
+        app.send(request(Method::GET, &format!("/api/imports/{import}/report")).session(session).empty()).await.json();
+    let text = |remark: &Value, key: &str| remark[key].as_str().expect("text").to_owned();
+    let remarks = report["remarks"].as_array().expect("remarks");
+    remarks.iter().map(|remark| (text(remark, "path"), text(remark, "outcome"), text(remark, "reason"))).collect()
+}
+
+/// The photos of a small Takeout with real pictures, in two parts.
+struct Family {
+    parts: [Vec<File>; 2],
+    beach: Vec<u8>,
+}
+
+fn family() -> Family {
+    let year = "Fotos von 2019";
+    let beach = picture(10, &[]);
+    let dated = picture(
+        20,
+        &[
+            "-ExifIFD:DateTimeOriginal=2019:07:01 14:00:00",
+            "-GPSLatitude=52.52",
+            "-GPSLatitudeRef=N",
+            "-GPSLongitude=13.4",
+            "-GPSLongitudeRef=E",
+        ],
+    );
+    let live = picture(30, &[]);
+    let parts = [
+        vec![
+            file(&format!("{year}/Strand.jpg"), beach.clone()),
+            file(&format!("{year}/Strand-bearbeitet.jpg"), picture(11, &[])),
+            file(&format!("{year}/Datum.jpg"), dated),
+            file(&format!("{year}/Live.HEIC"), live),
+            file("Urlaub/Metadaten.json", album("Urlaub am Meer")),
+            file("Urlaub/Strand.jpg", beach.clone()),
+            file("Urlaub(1)/Metadaten.json", album("Urlaub am Meer")),
+        ],
+        vec![
+            file(
+                &format!("{year}/Strand.jpg.supplemental-metadata.json"),
+                described(
+                    "Strand.jpg",
+                    // 2019-07-01 22:30 UTC, the day after in Binz.
+                    1_562_020_200,
+                    &json!({
+                        "description": "Am Strand", "favorited": true,
+                        "geoData": { "latitude": 54.4, "longitude": 13.6, "altitude": 2.0 },
+                    }),
+                ),
+            ),
+            file(
+                &format!("{year}/Datum.jpg.supplemental-metadata.json"),
+                described(
+                    "Datum.jpg",
+                    1_546_300_800,
+                    &json!({ "archived": true, "geoData": { "latitude": 1.0, "longitude": 1.0, "altitude": 0.0 } }),
+                ),
+            ),
+            file(
+                &format!("{year}/Live.HEIC.json"),
+                described(
+                    "Live.HEIC",
+                    1_561_939_300,
+                    &json!({ "geoData": { "latitude": 51.5, "longitude": -0.12, "altitude": 0.0 } }),
+                ),
+            ),
+            file(&format!("{year}/Live.MP4"), clip()),
+            file("Urlaub(1)/Datum.jpg", Vec::new()),
+            file("Urlaub(1)/Live.HEIC", picture(30, &[])),
+        ],
+    ];
+    Family { parts, beach }
+}
+
+async fn preview_family(app: &TestApp, session: &Session, family: &Family) -> Value {
+    let [first, second] = &family.parts;
+    scanned(app, session, vec![("takeout-001.tgz", gzipped(first)), ("takeout-002.zip", zipped(second))]).await
+}
+
+const ASSETS: &str = "SELECT p.original_filename || '|' || coalesce(a.caption, '') || '|' || a.favourite || a.archived \
+     || '|' || coalesce(strftime('%Y-%m-%dT%H:%M', a.captured_local, 'unixepoch'), '') || coalesce(a.captured_offset, '') || '|' \
+     || coalesce(a.latitude, '') || '|' || (SELECT group_concat(role, ' ') FROM (SELECT role FROM resources \
+       WHERE asset_id = a.id ORDER BY role)) \
+     FROM assets a JOIN resources p ON p.id = a.primary_resource_id ORDER BY 1";
+const ALBUMS: &str = "SELECT l.name || ': ' || (SELECT group_concat(name, ' ') FROM (SELECT p.original_filename AS name \
+       FROM album_assets e JOIN assets a ON a.id = e.asset_id JOIN resources p ON p.id = a.primary_resource_id \
+       WHERE e.album_id = l.id ORDER BY 1)) FROM albums l ORDER BY 1";
+
+#[tokio::test]
+async fn a_takeout_comes_in_with_everything_google_knew() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let family = family();
+    let ready = preview_family(&app, &anna, &family).await;
+    assert_eq!(app.query_i64("SELECT count(*) FROM assets", []).await, 0, "nothing comes in before the start");
+
+    let done = brought(&app, &anna, id_of(&ready), ALL).await;
+
+    assert_eq!((done["state"].as_str(), &done["problem"]), (Some("done"), &Value::Null));
+    assert_eq!(progress(&done), json!({ "total": 8, "created": 3, "extended": 2, "present": 2, "failed": 1 }));
+    assert_eq!(
+        rows(&app, ASSETS).await,
+        [
+            // The file knows better, and Google's other day is told.
+            "Datum.jpg||01|2019-07-01T14:007200||photo",
+            "Live.HEIC||00|2019-07-01T01:013600|51.5|paired_video photo",
+            "Strand.jpg|Am Strand|10|2019-07-02T00:307200|54.4|full_size_photo photo",
+        ]
+    );
+    assert_eq!(rows(&app, ALBUMS).await, ["Urlaub am Meer: Live.HEIC", "Urlaub am Meer: Strand.jpg"]);
+    let year = format!("{PHOTOS}/Fotos von 2019");
+    assert_eq!(
+        report(&app, &anna, id_of(&ready)).await,
+        [
+            (format!("{year}/Datum.jpg"), "imported".to_owned(), "dateDiffers".to_owned()),
+            (format!("{PHOTOS}/Urlaub(1)/Datum.jpg"), "failed".to_owned(), "empty".to_owned()),
+        ]
+    );
+    // The original is what Google had, byte for byte, and the archives are gone.
+    let original = app.state().storage().original_path(crate::storage::Sha256::of(&family.beach));
+    assert_eq!(std::fs::read(original).expect("the original"), family.beach);
+    assert_eq!(done["freedBytes"], done["files"]["bytes"]);
+    assert!(!app.state().storage().imports_dir().join(id_of(&ready)).exists());
+}
+
+#[tokio::test]
+async fn another_import_of_the_same_adds_nothing_and_keeps_what_the_user_changed() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let family = family();
+    let ready = preview_family(&app, &anna, &family).await;
+    brought(&app, &anna, id_of(&ready), ALL).await;
+    app.sql("UPDATE assets SET favourite = 0, caption = NULL, archived = 0", []).await;
+    app.sql("UPDATE assets SET latitude = NULL, longitude = NULL WHERE location_fixed = 1", []).await;
+    app.sql("DELETE FROM album_assets", []).await;
+    let (assets, resources) = (rows(&app, ASSETS).await, app.query_i64("SELECT count(*) FROM resources", []).await);
+
+    let ready = preview_family(&app, &anna, &family).await;
+    let expected = json!({ "takeout": true, "photos": 3, "alreadyThere": 3, "albums": 2, "unreadable": 1 });
+    assert_eq!(found(&ready), expected);
+    let done = brought(&app, &anna, id_of(&ready), ALL).await;
+
+    assert_eq!(progress(&done), json!({ "total": 8, "present": 7, "failed": 1 }));
+    assert_eq!(rows(&app, ASSETS).await, assets);
+    assert_eq!(app.query_i64("SELECT count(*) FROM resources", []).await, resources);
+    assert_eq!(app.query_i64("SELECT count(*) FROM albums", []).await, 2);
+    assert_eq!(app.query_i64("SELECT count(*) FROM album_assets", []).await, 0);
+}
+
+#[tokio::test]
+async fn a_part_that_comes_later_completes_what_the_first_ones_brought() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let family = family();
+    let ready = scanned(&app, &anna, vec![("takeout-001.zip", zipped(&family.parts[0]))]).await;
+    brought(&app, &anna, id_of(&ready), ALL).await;
+    // Without Google's data the edited version is a photo of its own.
+    assert_eq!(app.query_i64("SELECT count(*) FROM assets", []).await, 4);
+
+    let both: Vec<File> = family.parts.concat();
+    let ready = scanned(&app, &anna, vec![("takeout-002.zip", zipped(&both))]).await;
+    let done = brought(&app, &anna, id_of(&ready), ALL).await;
+
+    assert_eq!(
+        progress(&done),
+        json!({ "total": 8, "present": 6, "extended": 1, "failed": 1 }).to_string().parse::<Value>().expect("JSON")
+    );
+    let assets = rows(&app, ASSETS).await;
+    assert_eq!(assets.len(), 4);
+    assert_eq!(assets[1], "Live.HEIC||00|2019-07-01T01:013600|51.5|paired_video photo");
+    assert_eq!(assets[3], "Strand.jpg|Am Strand|10|2019-07-02T00:307200|54.4|photo");
+    assert_eq!(rows(&app, ALBUMS).await, ["Urlaub am Meer: Live.HEIC", "Urlaub am Meer: Strand.jpg"]);
+}
+
+#[tokio::test]
+async fn the_user_decides_what_comes_in_and_where() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let name = json!({ "name": "Familie" });
+    let shared = app.send(request(Method::POST, "/api/libraries/shared").session(&anna).json(&name)).await;
+    assert!(shared.status.is_success(), "{:?}", shared.body);
+    let day = 1_561_939_200;
+    let ready = scanned(
+        &app,
+        &anna,
+        vec![(
+            "takeout-001.zip",
+            zipped(&[
+                file("Alben/Metadaten.json", album("Alben")),
+                file("Alben/a.jpg", picture(1, &[])),
+                file("Alben/a.jpg.json", described("a.jpg", day, &json!({}))),
+                file("Alben/b.jpg", picture(2, &[])),
+                file("Alben/b.jpg.json", described("b.jpg", day, &json!({ "archived": true }))),
+                file("Alben/c.jpg", picture(3, &[])),
+                file(
+                    "Alben/c.jpg.json",
+                    described("c.jpg", day, &json!({ "googlePhotosOrigin": { "fromPartnerSharing": {} } })),
+                ),
+            ]),
+        )],
+    )
+    .await;
+
+    let none = r#"{"albums":false,"archived":false,"others":false,"library":"shared"}"#;
+    let done = brought(&app, &anna, id_of(&ready), none).await;
+
+    assert_eq!(progress(&done), json!({ "total": 3, "created": 1, "skipped": 2 }));
+    let reasons: Vec<_> = report(&app, &anna, id_of(&ready)).await.into_iter().map(|(_, _, reason)| reason).collect();
+    assert_eq!(reasons, ["archivedLeftOut", "othersLeftOut"]);
+    assert_eq!(app.query_i64("SELECT count(*) FROM albums", []).await, 0);
+    let kind = app.query_text("SELECT l.kind FROM assets a JOIN libraries l ON l.id = a.library_id").await;
+    assert_eq!(kind, "shared");
+    assert_eq!(done["options"], serde_json::from_str::<Value>(none).expect("JSON"));
+}
+
+#[tokio::test]
+async fn photos_go_to_the_shared_library_only_for_its_members() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ready = scanned(&app, &anna, vec![("a.jpg", picture(1, &[]))]).await;
+    let options = json!({ "albums": false, "archived": true, "others": true, "library": "shared" });
+    let uri = format!("/api/imports/{}/start", id_of(&ready));
+    let refused = app.send(request(Method::POST, &uri).session(&anna).json(&options)).await;
+    assert_eq!((refused.status, refused.error()), (StatusCode::NOT_FOUND, "shared_library_not_found".to_owned()));
+    assert_eq!(show(&app, &anna, id_of(&ready)).await.json()["state"], "ready");
+}
+
+#[tokio::test]
+async fn what_the_user_deleted_stays_deleted() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ready = scanned(&app, &anna, vec![("a.jpg", picture(1, &[])), ("b.jpg", picture(2, &[]))]).await;
+    brought(&app, &anna, id_of(&ready), ALL).await;
+    let assets = rows(&app, "SELECT id FROM assets ORDER BY id").await;
+    let user = app.query_text("SELECT id FROM users").await.parse().expect("an id");
+    let (gone, all): (Uuid, Vec<Uuid>) =
+        (assets[0].parse().expect("an id"), assets.iter().map(|id| id.parse().expect("an id")).collect());
+    app.store()
+        .write(move |tx| {
+            db::trash::trash(tx, user, &all, db::now())?;
+            db::trash::delete_permanently(tx, user, &[gone], db::now())
+        })
+        .await
+        .expect("deleted");
+
+    let ready = scanned(&app, &anna, vec![("a.jpg", picture(1, &[])), ("b.jpg", picture(2, &[]))]).await;
+    assert_eq!(ready["preview"]["deletedBefore"], 2);
+    let done = brought(&app, &anna, id_of(&ready), ALL).await;
+
+    assert_eq!(progress(&done), json!({ "total": 2, "skipped": 2 }));
+    let mut reasons: Vec<_> =
+        report(&app, &anna, id_of(&ready)).await.into_iter().map(|(_, _, reason)| reason).collect();
+    reasons.sort();
+    assert_eq!(reasons, ["deletedBefore", "inTrash"]);
+    assert_eq!(app.query_i64("SELECT count(*) FROM assets WHERE trashed_at IS NULL", []).await, 0);
+}
+
+#[tokio::test]
+async fn an_import_pauses_goes_on_and_is_cancelled() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let family = family();
+    let ready = preview_family(&app, &anna, &family).await;
+    let id = id_of(&ready);
+    for too_early in ["pause", "resume", "cancel"] {
+        assert_eq!(step(&app, &anna, id, too_early).await.error(), "import_busy", "{too_early}");
+    }
+    let options: Value = serde_json::from_str(ALL).expect("JSON");
+    app.send(request(Method::POST, &format!("/api/imports/{id}/start")).session(&anna).json(&options)).await;
+    assert_eq!(step(&app, &anna, id, "pause").await.json()["state"], "paused");
+    let paused = work(&app, &anna, id).await;
+    assert_eq!((paused["state"].as_str(), progress(&paused)), (Some("paused"), json!({ "total": 8, "failed": 1 })));
+    assert_eq!(
+        app.send(request(Method::DELETE, &format!("/api/imports/{id}")).session(&anna).empty()).await.error(),
+        "import_started"
+    );
+
+    assert_eq!(step(&app, &anna, id, "resume").await.json()["state"], "running");
+    let done = work(&app, &anna, id).await;
+    assert_eq!(done["state"], "done");
+    assert_eq!(app.query_i64("SELECT count(*) FROM assets", []).await, 3);
+    assert_eq!(step(&app, &anna, id, "cancel").await.error(), "import_busy");
+
+    let ready = preview_family(&app, &anna, &family).await;
+    let id = id_of(&ready);
+    app.send(request(Method::POST, &format!("/api/imports/{id}/start")).session(&anna).json(&options)).await;
+    let cancelled = step(&app, &anna, id, "cancel").await.json();
+    assert_eq!((cancelled["state"].as_str(), &cancelled["freedBytes"]), (Some("cancelled"), &ready["files"]["bytes"]));
+    assert!(!app.state().storage().imports_dir().join(id).exists());
+    assert_eq!(work(&app, &anna, id).await["state"], "cancelled");
+    assert_eq!(app.query_i64("SELECT count(*) FROM assets", []).await, 3);
+}
+
+#[tokio::test]
+async fn an_import_that_stopped_in_the_middle_brings_the_rest_once() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ready = preview_family(&app, &anna, &family()).await;
+    app.sql(
+        "CREATE TRIGGER stop AFTER UPDATE OF outcome ON import_entries WHEN new.outcome = 'created' \
+         BEGIN UPDATE imports SET state = 'paused' WHERE state = 'running'; END",
+        [],
+    )
+    .await;
+    let stopped = brought(&app, &anna, id_of(&ready), ALL).await;
+    let created = stopped["progress"]["created"].as_u64().expect("a number");
+    assert!(stopped["state"] == "paused" && (1..3).contains(&created), "{stopped}");
+    app.sql("DROP TRIGGER stop", []).await;
+
+    // As after a restart, the job finds the import running with half its files through.
+    app.sql("UPDATE imports SET state = 'running'", []).await;
+    let done = work(&app, &anna, id_of(&ready)).await;
+
+    assert_eq!(done["state"], "done");
+    assert_eq!(progress(&done), json!({ "total": 8, "created": 3, "extended": 2, "present": 2, "failed": 1 }));
+    assert_eq!(app.query_i64("SELECT count(*) FROM assets", []).await, 3);
+    assert_eq!(rows(&app, ALBUMS).await, ["Urlaub am Meer: Live.HEIC", "Urlaub am Meer: Strand.jpg"]);
+}
+
+#[tokio::test]
+async fn a_full_disk_pauses_the_import_and_nothing_is_lost() {
+    let free = Arc::new(AtomicU64::new(100 << 30));
+    let app = TestApp::with_free_space(Arc::clone(&free));
+    let anna = app.sign_up("anna", false).await;
+    let ready = preview_family(&app, &anna, &family()).await;
+    free.store(1 << 20, Ordering::SeqCst);
+
+    let paused = brought(&app, &anna, id_of(&ready), ALL).await;
+    assert_eq!((paused["state"].as_str(), paused["problem"].as_str()), (Some("paused"), Some("insufficient_storage")));
+    assert!(paused["expiresAt"].is_string());
+
+    free.store(100 << 30, Ordering::SeqCst);
+    step(&app, &anna, id_of(&ready), "resume").await;
+    let done = work(&app, &anna, id_of(&ready)).await;
+    assert_eq!((done["state"].as_str(), &done["problem"]), (Some("done"), &Value::Null));
+    assert_eq!(progress(&done), json!({ "total": 8, "created": 3, "extended": 2, "present": 2, "failed": 1 }));
+}
+
+#[tokio::test]
+async fn files_the_server_failed_at_are_kept_and_tried_again() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ready = scanned(
+        &app,
+        &anna,
+        vec![("a.jpg", picture(1, &[])), ("b.jpg", picture(2, &[])), ("c.jpg", b"<html>no photo".to_vec())],
+    )
+    .await;
+    let id = id_of(&ready);
+    // Originals cannot be stored for the moment.
+    let originals = app.state().storage().original_path(crate::storage::Sha256::of(b"x"));
+    let originals = originals.ancestors().nth(3).expect("the originals").to_owned();
+    std::fs::remove_dir(&originals).expect("still empty");
+    std::fs::write(&originals, b"").expect("in the way");
+
+    let failed = brought(&app, &anna, id, ALL).await;
+    assert_eq!((failed["state"].as_str(), failed["problem"].as_str()), (Some("failed"), Some("import_incomplete")));
+    assert_eq!(progress(&failed), json!({ "total": 3, "failed": 3 }));
+    let left = std::fs::read_dir(app.state().storage().imports_dir().join(id)).expect("the files").count();
+    assert_eq!(left, 2, "what is no photo is not tried again");
+
+    std::fs::remove_file(&originals).expect("out of the way");
+    std::fs::create_dir(&originals).expect("the originals");
+    assert_eq!(step(&app, &anna, id, "resume").await.json()["state"], "running");
+    let done = work(&app, &anna, id).await;
+    assert_eq!(
+        (done["state"].as_str(), progress(&done)),
+        (Some("done"), json!({ "total": 3, "created": 2, "failed": 1 }))
+    );
+    let reasons = report(&app, &anna, id).await;
+    assert_eq!(reasons, [("c.jpg".to_owned(), "failed".to_owned(), "unsupportedMedia".to_owned())]);
+}
+
+#[tokio::test]
+async fn files_that_wait_for_each_other_come_in_on_their_own() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let (one, other) = (picture(1, &[]), picture(2, &[]));
+    let google = |name: &str| described(name, 1_561_939_200, &json!({}));
+    let ready = scanned(
+        &app,
+        &anna,
+        vec![(
+            "takeout-001.zip",
+            zipped(&[
+                file("A/x.jpg", one.clone()),
+                file("A/x.jpg.json", google("x.jpg")),
+                file("A/x-edited.jpg", other.clone()),
+                file("B/x.jpg", other),
+                file("B/x.jpg.json", google("x.jpg")),
+                file("B/x-edited.jpg", one),
+            ]),
+        )],
+    )
+    .await;
+    let done = brought(&app, &anna, id_of(&ready), ALL).await;
+    assert_eq!(done["state"], "done");
+    assert_eq!(
+        app.query_i64("SELECT count(*) FROM import_entries WHERE kind = 'photo' AND outcome IS NULL", []).await,
+        0
+    );
+    assert_eq!(app.query_i64("SELECT count(DISTINCT blob_sha256) FROM resources", []).await, 2);
+}
+
+#[tokio::test]
+async fn an_import_whose_job_was_given_up_can_go_on() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ready = scanned(&app, &anna, vec![("a.jpg", picture(1, &[]))]).await;
+    app.sql("UPDATE imports SET state = 'running', started_at = 1", []).await;
+    super::tidy(app.state()).await.expect("tidied");
+    let failed = show(&app, &anna, id_of(&ready)).await.json();
+    assert_eq!(failed["state"], "running", "the job of the scan is still queued");
+    app.sql("DELETE FROM jobs", []).await;
+    super::tidy(app.state()).await.expect("tidied");
+    let failed = show(&app, &anna, id_of(&ready)).await.json();
+    assert_eq!((failed["state"].as_str(), failed["problem"].as_str()), (Some("failed"), Some("internal")));
+    step(&app, &anna, id_of(&ready), "resume").await;
+    assert_eq!(work(&app, &anna, id_of(&ready)).await["state"], "done");
 }

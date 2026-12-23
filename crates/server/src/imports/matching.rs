@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::Stop;
 use super::folders::{self, Purpose};
 use super::names::{self, Description, Media};
-use super::place::TAKEOUT;
+use super::place::{TAKEOUT, is_takeout};
 use super::sidecar::Facts;
 use crate::db;
 use crate::db::import_entries::{Folder, Found, Match};
@@ -35,7 +35,7 @@ pub async fn run(state: &AppState, import: Uuid, user: Uuid) -> Result<ImportPre
             Ok::<_, Error>((db::import_entries::folders(conn, import)?, names, broken))
         })
         .await?;
-    let takeout = folders.iter().any(|folder| folder.sidecars > 0);
+    let takeout = folders.iter().any(|folder| is_googles(folder) || is_takeout(&folder.directory));
     let mut without_file = 0;
     if takeout {
         without_file = describe(state, import, &folders).await?;
@@ -77,13 +77,16 @@ where
 /// descriptions no file is there for.
 async fn describe(state: &AppState, import: Uuid, folders: &[Folder]) -> Result<u64, Stop> {
     let photos: HashSet<&str> =
-        folders.iter().filter(|folder| folder.sidecars > 0).filter_map(|folder| service(&folder.directory)).collect();
+        folders.iter().filter(|folder| is_googles(folder)).filter_map(|folder| service(&folder.directory)).collect();
     // The same photo is described in each folder it is in, so descriptions are counted by what they say.
     let hasher = RandomState::new();
     let (mut used, mut unused) = (HashSet::new(), HashSet::new());
     for folder in folders {
         let directory = folder.directory.clone();
-        if folder.media > 0 && service(&directory).is_some_and(|service| !photos.contains(service)) {
+        if folder.media > 0
+            && !photos.is_empty()
+            && service(&directory).is_some_and(|service| !photos.contains(service))
+        {
             write(state, import, move |tx| {
                 Ok(db::import_entries::skip_folder(tx, import, &directory, ImportReason::OtherService)?)
             })
@@ -116,6 +119,11 @@ async fn describe(state: &AppState, import: Uuid, folders: &[Folder]) -> Result<
         }
     }
     Ok(unused.difference(&used).count() as u64)
+}
+
+/// Whether Google Photos describes the folder or something in it.
+fn is_googles(folder: &Folder) -> bool {
+    folder.sidecars > 0 || folder.title.is_some()
 }
 
 /// The Google service whose folder this is, as `Takeout/Google Photos`.

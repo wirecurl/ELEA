@@ -2,7 +2,7 @@
 //!
 //! Uploaded files wait in a directory of their import, which only the server reads. It goes once the import is over
 //! or was left alone for too long. [`scan`] looks through them and [`matching`] brings together what it found, which
-//! the user sees as a preview.
+//! the user sees as a preview. Once they start it, [`run`] brings the photos and videos in.
 
 use std::io;
 use std::sync::{Mutex, PoisonError};
@@ -11,21 +11,26 @@ use elea_protocol::ImportState;
 use uuid::Uuid;
 
 use crate::db;
+use crate::db::imports::Over;
 use crate::error::Error;
 use crate::jobs::{self, Job, JobError, Priority};
 use crate::state::AppState;
 
 mod archive;
+mod fill;
 mod folders;
 mod matching;
 pub mod names;
 mod place;
+mod run;
 mod scan;
 pub mod sidecar;
 mod sniff;
 mod tar;
 #[cfg(test)]
 pub mod tests;
+
+pub use place::is_takeout;
 
 /// The largest photo or video an import takes.
 const MAX_ORIGINAL: u64 = 64 << 30;
@@ -90,6 +95,7 @@ pub async fn work(state: &AppState, import: Uuid) -> Result<(), JobError> {
     let current = state.store().read(move |conn| Ok::<_, Error>(db::imports::current(conn, import)?)).await?;
     let worked = match current {
         Some((user, ImportState::Scanning)) => look_through(state, import, user).await,
+        Some((user, ImportState::Running)) => bring_in(state, import, user).await,
         _ => return Ok(()),
     };
     let error = match worked {
@@ -103,7 +109,40 @@ pub async fn work(state: &AppState, import: Uuid) -> Result<(), JobError> {
     };
     tracing::error!(%import, %error, "an import could not go on");
     let now = db::now();
-    state.store().write(move |tx| Ok::<_, Error>(db::imports::fail(tx, import, problem, now)?)).await?;
+    let is_full = matches!(error, Error::InsufficientStorage);
+    state
+        .store()
+        .write(move |tx| {
+            if is_full {
+                db::imports::pause(tx, import, Some(problem), now)?;
+            }
+            // Only a run can pause.
+            Ok::<_, Error>(db::imports::fail(tx, import, problem, now)?)
+        })
+        .await?;
+    Ok(())
+}
+
+async fn bring_in(state: &AppState, import: Uuid, user: Uuid) -> Result<(), Stop> {
+    let all_through = run::run(state, import, user).await?;
+    let now = db::now();
+    let done = state
+        .store()
+        .write(move |tx| {
+            if !db::imports::is(tx, import, ImportState::Running)? {
+                return Ok(false);
+            }
+            if all_through {
+                db::imports::finish(tx, import, Over::Done, now)?;
+            } else {
+                db::imports::fail(tx, import, "import_incomplete", now)?;
+            }
+            Ok::<_, Error>(all_through)
+        })
+        .await?;
+    if done {
+        remove_files(state, import).await?;
+    }
     Ok(())
 }
 
@@ -135,10 +174,22 @@ fn gone(removed: io::Result<()>) -> Result<(), Error> {
     }
 }
 
-/// Forgets imports that expired and removes files no import needs any more.
+/// Forgets imports that expired and removes files no import needs any more. An import whose job was given up, as when
+/// the server crashed over it again and again, fails, so that its user can go on.
 pub async fn tidy(state: &AppState) -> Result<(), Error> {
     let now = db::now();
-    state.store().write(move |tx| Ok::<_, Error>(db::imports::expire(tx, now)?)).await?;
+    state
+        .store()
+        .write(move |tx| {
+            for import in db::imports::working(tx)? {
+                let status = jobs::status(tx, &Job::Import(jobs::Import { import }))?;
+                if matches!(status, db::jobs::Status::Failed | db::jobs::Status::Absent) {
+                    db::imports::fail(tx, import, "internal", now)?;
+                }
+            }
+            Ok::<_, Error>(db::imports::expire(tx, now)?)
+        })
+        .await?;
     let mut entries = tokio::fs::read_dir(state.storage().imports_dir()).await.map_err(Error::internal)?;
     while let Some(entry) = entries.next_entry().await.map_err(Error::internal)? {
         let Some(import) = entry.file_name().to_str().and_then(|name| name.parse().ok()) else {

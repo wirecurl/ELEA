@@ -1,6 +1,8 @@
 //! What the folders of a Google Takeout are: albums, the photos of a year, the archive, the trash. Their names are
 //! in the language of the account.
 
+use std::collections::BTreeMap;
+
 /// The names of the folders that hold the photos of a year, `#` standing for it.
 const YEARS: [&str; 26] = [
     "photos from #",
@@ -112,30 +114,31 @@ fn is_day(name: &str) -> bool {
 /// The names of the archives that are missing between those of `names`: `takeout-…-001.zip` and `-003.zip` lack the
 /// second.
 pub fn missing_parts<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
-    let mut parts: std::collections::BTreeMap<(String, String), std::collections::BTreeSet<u32>> =
-        std::collections::BTreeMap::new();
+    // The numbers of each export, with what follows the number.
+    let mut exports: BTreeMap<&str, BTreeMap<u32, &str>> = BTreeMap::new();
     for name in names {
         let name = name.rsplit('/').next().unwrap_or(name);
         let Some((stem, extension)) = name.split_once('.') else { continue };
         // A browser calls the second download of a file `… (1)`.
         let stem = stem.split_once(" (").map_or(stem, |(stem, _)| stem);
-        let Some((prefix, number)) = stem.rsplit_once('-') else { continue };
-        if !prefix.to_lowercase().starts_with("takeout") || number.len() != 3 {
-            continue;
-        }
-        if let Ok(number) = number.parse() {
-            parts.entry((prefix.to_owned(), extension.to_lowercase())).or_default().insert(number);
+        let Some((export, number)) = stem.rsplit_once('-') else { continue };
+        if export.to_lowercase().starts_with("takeout")
+            && number.len() == 3
+            && let Ok(number) = number.parse()
+        {
+            exports.entry(export).or_default().insert(number, extension);
         }
     }
-    parts
-        .iter()
-        .flat_map(|((prefix, extension), numbers)| {
-            let last = numbers.last().copied().unwrap_or(0);
+    let mut missing = Vec::new();
+    for (export, parts) in exports {
+        let Some((&last, extension)) = parts.last_key_value() else { continue };
+        missing.extend(
             (1..last)
-                .filter(|number| !numbers.contains(number))
-                .map(move |number| format!("{prefix}-{number:03}.{extension}"))
-        })
-        .collect()
+                .filter(|number| !parts.contains_key(number))
+                .map(|number| format!("{export}-{number:03}.{extension}")),
+        );
+    }
+    missing
 }
 
 #[cfg(test)]

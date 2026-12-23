@@ -41,7 +41,7 @@ pub struct Moment {
     pub offset: Option<i32>,
 }
 
-fn plausible(local: i64, now: i64) -> bool {
+pub fn plausible(local: i64, now: i64) -> bool {
     (EARLIEST..=now + AHEAD).contains(&local)
 }
 
@@ -243,6 +243,27 @@ fn moments(conn: &Connection, assets: &[Uuid]) -> Result<Vec<(Uuid, Moment)>, Er
             asset_ids: without,
         })
     }
+}
+
+/// Gives the asset a capture time from elsewhere than its files, as when Google knows it. There is no command to
+/// undo; a reset leads back to the files. Returns whether the time is plausible.
+pub fn fill_capture(conn: &Connection, asset: Uuid, moment: Moment, now: i64) -> rusqlite::Result<bool> {
+    let plausible = plausible(moment.local, now);
+    if plausible {
+        store_capture(conn, asset, moment, next_seq(conn)?)?;
+    }
+    Ok(plausible)
+}
+
+/// Gives the asset a location from elsewhere than its files.
+pub fn fill_location(
+    conn: &Connection,
+    asset: Uuid,
+    latitude: f64,
+    longitude: f64,
+    altitude: Option<f64>,
+) -> rusqlite::Result<()> {
+    store_location(conn, asset, (Some(latitude), Some(longitude), altitude), next_seq(conn)?)
 }
 
 fn store_capture(conn: &Connection, asset: Uuid, moment: Moment, seq: i64) -> rusqlite::Result<()> {

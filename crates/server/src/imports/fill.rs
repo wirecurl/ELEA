@@ -1,0 +1,220 @@
+//! What an arrived photo or video gets besides its bytes: its albums, and what Google says about it where Elea does
+//! not know better.
+//!
+//! The file itself wins over Google about when and where it was taken, as long as what it says is sound. A value the
+//! user set is never touched, and what an import filled once is not filled again, so that something the user cleared
+//! since stays cleared.
+
+use elea_media::{Gps, local_time_at};
+use elea_protocol::ImportReason;
+use jiff::Timestamp;
+use jiff::civil::DateTime;
+use jiff::tz::{Offset, TimeZone};
+use rusqlite::Connection;
+use uuid::Uuid;
+
+use super::sidecar::Facts;
+use crate::db;
+use crate::db::corrections::{self, Moment};
+use crate::db::import_entries::{Entry, Outcome};
+use crate::db::imported::{self, Field};
+use crate::error::Error;
+use crate::jobs::{self, Job, Priority};
+
+/// The longest caption, in characters, as for one the user writes.
+const MAX_CAPTION: usize = 2000;
+const DAY: i64 = 24 * 60 * 60;
+
+/// For whom an import brings files, and whether into albums.
+#[derive(Debug, Clone, Copy)]
+pub struct Bringing {
+    pub import: Uuid,
+    pub user: Uuid,
+    pub albums: bool,
+}
+
+impl Bringing {
+    /// Records that the file is in `asset`, puts that into the album of the file's folder and fills in what it lacks.
+    pub fn arrived(self, conn: &Connection, entry: &Entry, asset: Uuid, outcome: Outcome) -> Result<(), Error> {
+        let now = db::now();
+        let mut remark = None;
+        // The parts of a photo are described by the same words as the photo.
+        if let (Some(facts), None) = (&entry.facts, entry.part_of) {
+            remark = fill(conn, self.user, asset, facts, outcome == Outcome::Created, now)?;
+        }
+        if self.albums {
+            self.add_to_album(conn, &entry.directory, asset, now)?;
+        }
+        Ok(db::import_entries::end(conn, entry.id, outcome, remark, Some(asset))?)
+    }
+
+    fn add_to_album(self, conn: &Connection, directory: &str, asset: Uuid, now: i64) -> Result<(), Error> {
+        let Some(folder) = imported::album_of(conn, self.import, directory)? else {
+            return Ok(());
+        };
+        let album = match folder.album {
+            // The user deleted it while the import went on.
+            Some(album) if db::albums::name(conn, album)?.is_none() => return Ok(()),
+            Some(album) => album,
+            None => {
+                let before = imported::album(conn, self.user, directory, &folder.title)?;
+                let album = before.unwrap_or_else(Uuid::now_v7);
+                if before.is_none() {
+                    db::albums::create(conn, self.user, album, &folder.title, now)?;
+                    imported::record_album(conn, self.user, directory, &folder.title, album)?;
+                }
+                imported::set_album(conn, self.import, directory, album, before.is_none())?;
+                album
+            }
+        };
+        if imported::take_into_album(conn, album, asset)? {
+            db::albums::add(conn, album, &[asset], now)?;
+        }
+        Ok(())
+    }
+}
+
+/// Fills what `asset` lacks from `facts`; returns what the user should know about it.
+fn fill(
+    conn: &Connection,
+    user: Uuid,
+    asset: Uuid,
+    facts: &Facts,
+    is_new: bool,
+    now: i64,
+) -> Result<Option<ImportReason>, Error> {
+    if db::assets::location(conn, user, asset)?.is_none_or(|location| location.trashed) {
+        return Ok(None);
+    }
+    let filled = imported::filled(conn, asset)?;
+    let has = imported::values(conn, asset)?;
+    let open = |field: Field| !filled.contains(&field);
+    let mut remark = None;
+    if facts.favourite && !has.favourite && open(Field::Favourite) {
+        db::assets::set_favourite(conn, &[asset], true)?;
+        imported::fill(conn, asset, Field::Favourite)?;
+    }
+    if facts.archived && is_new && open(Field::Archived) {
+        db::assets::set_archived(conn, &[asset], true)?;
+        imported::fill(conn, asset, Field::Archived)?;
+    }
+    if let Some(caption) = facts.caption.as_deref()
+        && has.caption.is_none()
+        && open(Field::Caption)
+    {
+        let (caption, is_cut) = fitting(caption);
+        if !caption.is_empty() {
+            db::assets::set_caption(conn, asset, Some(&caption))?;
+            imported::fill(conn, asset, Field::Caption)?;
+            remark = is_cut.then_some(ImportReason::CaptionCut);
+        }
+    }
+    if let Some(position) = facts.position
+        && has.position.is_none()
+        && !has.position_fixed
+        && open(Field::Location)
+    {
+        corrections::fill_location(conn, asset, position.latitude, position.longitude, position.altitude)?;
+        imported::fill(conn, asset, Field::Location)?;
+        jobs::enqueue(conn, &Job::FindPlaces, Priority::Backlog)?;
+    }
+    if let Some(taken_at) = facts.taken_at.and_then(|seconds| Timestamp::from_second(seconds).ok())
+        && !has.captured_fixed
+        && open(Field::Capture)
+    {
+        let position =
+            has.position.map(|at| (at.latitude, at.longitude)).or(facts.position.map(|at| (at.latitude, at.longitude)));
+        let moment = moment_of(taken_at, position);
+        match has.captured {
+            Some(captured) if is_sound(captured, moment.local, now) => {
+                if is_new && captured.abs_diff(moment.local) > DAY.unsigned_abs() {
+                    remark = remark.or(Some(ImportReason::DateDiffers));
+                }
+            }
+            _ => {
+                if corrections::fill_capture(conn, asset, moment, now)? {
+                    imported::fill(conn, asset, Field::Capture)?;
+                }
+            }
+        }
+    }
+    Ok(remark)
+}
+
+/// What the clocks showed at `taken_at`: where the photo was taken when that is known, else where the server is.
+fn moment_of(taken_at: Timestamp, position: Option<(f64, f64)>) -> Moment {
+    let there = position
+        .and_then(|(latitude, longitude)| local_time_at(taken_at, &Gps { latitude, longitude, altitude: None }))
+        .map(|time| (time.local, time.offset));
+    let (local, offset) = there.unwrap_or_else(|| {
+        let offset = TimeZone::system().to_offset(taken_at);
+        (offset.to_datetime(taken_at), Some(offset))
+    });
+    Moment { local: seconds(local), nanos: 0, offset: offset.map(Offset::seconds) }
+}
+
+fn seconds(local: DateTime) -> i64 {
+    Offset::UTC.to_timestamp(local).map_or(0, Timestamp::as_second)
+}
+
+/// Whether a file's own capture time can be believed, given Google's. A clock that was never set starts at midnight
+/// of a first of January, and a photo is not taken tomorrow.
+fn is_sound(captured: i64, google: i64, now: i64) -> bool {
+    let Ok(local) = Timestamp::from_second(captured).map(|captured| Offset::UTC.to_datetime(captured)) else {
+        return false;
+    };
+    let reset =
+        local.month() == 1 && local.day() == 1 && (local.hour() == 0 || matches!(local.year(), 1904 | 1970 | 1980));
+    corrections::plausible(captured, now) && !(reset && captured.abs_diff(google) > DAY.unsigned_abs())
+}
+
+/// The caption as Elea takes it, and whether its end is missing.
+fn fitting(caption: &str) -> (String, bool) {
+    let caption: String = caption.chars().filter(|&c| !c.is_control() || c == '\n' || c == '\t').collect();
+    let caption = caption.trim();
+    let end = caption.char_indices().nth(MAX_CAPTION).map(|(end, _)| end);
+    (caption[..end.unwrap_or(caption.len())].trim_end().to_owned(), end.is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::Timestamp;
+
+    use super::{fitting, is_sound, moment_of};
+
+    fn at(text: &str) -> i64 {
+        text.parse::<Timestamp>().expect("a time").as_second()
+    }
+
+    #[test]
+    fn a_camera_whose_clock_was_never_set_is_not_believed() {
+        let (google, now) = (at("2019-07-01T12:00:00Z"), at("2026-01-01T12:00:00Z"));
+        assert!(is_sound(at("2019-07-01T14:00:00Z"), google, now));
+        assert!(is_sound(at("2009-03-01T00:00:00Z"), google, now), "another day, but a real one");
+        for wrong in ["1970-01-01T00:00:00Z", "1980-01-01T03:12:00Z", "2008-01-01T00:01:00Z", "2031-01-05T08:00:00Z"] {
+            assert!(!is_sound(at(wrong), google, now), "{wrong}");
+        }
+        assert!(is_sound(at("2019-01-01T00:10:00Z"), at("2018-12-31T23:10:00Z"), now), "New Year's Eve");
+    }
+
+    #[test]
+    fn a_moment_is_told_in_the_time_of_its_place() {
+        let moment =
+            moment_of(Timestamp::from_second(at("2019-07-01T22:30:00Z")).expect("a time"), Some((52.52, 13.4)));
+        assert_eq!((moment.local, moment.offset), (at("2019-07-02T00:30:00Z"), Some(7200)));
+
+        // Without a place it is the server's.
+        let taken_at = Timestamp::from_second(at("2019-07-01T22:30:00Z")).expect("a time");
+        let offset = jiff::tz::TimeZone::system().to_offset(taken_at).seconds();
+        let moment = moment_of(taken_at, None);
+        assert_eq!((moment.local, moment.offset), (taken_at.as_second() + i64::from(offset), Some(offset)));
+    }
+
+    #[test]
+    fn captions_are_cleaned_and_cut() {
+        assert_eq!(fitting(" Am\r\nStrand\u{7} "), ("Am\nStrand".to_owned(), false));
+        let (cut, is_cut) = fitting(&"ä".repeat(2001));
+        assert_eq!((cut.chars().count(), is_cut), (2000, true));
+        assert!(!fitting(&"ä".repeat(2000)).1);
+    }
+}

@@ -1,12 +1,14 @@
 //! The files an import found in its archives and folders: what each is, what it belongs to and what became of it.
 
-use elea_protocol::{ImportPreview, ImportReason};
+use elea_protocol::{ImportOptions, ImportOutcome, ImportPreview, ImportReason, ImportRemark, ImportReport};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::imports::size;
-use super::unsigned;
+use super::assets::optional_uuid;
+use super::imports::{parsed, size};
+use super::{unsigned, uuid};
+use crate::imports::is_takeout;
 use crate::imports::names::Part;
 use crate::imports::sidecar::Facts;
 use crate::storage::Sha256;
@@ -36,6 +38,12 @@ impl EntryKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
+    /// The first file of a new asset.
+    Created,
+    /// It joined an asset, such as the video of a Live Photo.
+    Extended,
+    /// Elea has these bytes already.
+    Present,
     Skipped,
     Failed,
 }
@@ -43,6 +51,9 @@ pub enum Outcome {
 impl Outcome {
     fn name(self) -> &'static str {
         match self {
+            Self::Created => "created",
+            Self::Extended => "extended",
+            Self::Present => "present",
             Self::Skipped => "skipped",
             Self::Failed => "failed",
         }
@@ -291,15 +302,15 @@ pub fn skip_hidden(conn: &Connection, import: Uuid) -> rusqlite::Result<()> {
 
 /// What Elea knows about bytes an import brings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Known {
-    Present,
+pub enum Known {
+    Present(Uuid),
     /// The user deleted them for good.
     Deleted,
     Trashed,
 }
 
 /// The photos and videos after `after` that stand for themselves, with their hashes.
-fn leaders(conn: &Connection, import: Uuid, after: i64, limit: u32) -> rusqlite::Result<Vec<(i64, String)>> {
+pub fn leaders(conn: &Connection, import: Uuid, after: i64, limit: u32) -> rusqlite::Result<Vec<(i64, String)>> {
     let mut statement = conn.prepare(
         "SELECT id, sha256 FROM import_entries WHERE import_id = ?1 AND outcome IS NULL AND id > ?2 \
            AND kind IN ('photo', 'video') AND same_as IS NULL AND sha256 IS NOT NULL ORDER BY id LIMIT ?3",
@@ -315,7 +326,7 @@ pub fn recognise(conn: &Connection, import: Uuid, user: Uuid, after: i64, limit:
     for (id, sha256) in &leaders {
         if let Some(known) = known(conn, user, sha256)? {
             let known = match known {
-                Known::Present => "present",
+                Known::Present(_) => "present",
                 Known::Deleted => "deleted",
                 Known::Trashed => "trashed",
             };
@@ -325,18 +336,18 @@ pub fn recognise(conn: &Connection, import: Uuid, user: Uuid, after: i64, limit:
     Ok(leaders.last().map(|(id, _)| *id))
 }
 
-fn known(conn: &Connection, user: Uuid, sha256: &str) -> rusqlite::Result<Option<Known>> {
-    let trashed: Option<bool> = conn
+pub fn known(conn: &Connection, user: Uuid, sha256: &str) -> rusqlite::Result<Option<Known>> {
+    let found = conn
         .prepare(
-            "SELECT a.trashed_at IS NOT NULL FROM resources r JOIN assets a ON a.id = r.asset_id \
+            "SELECT a.id, a.trashed_at IS NOT NULL FROM resources r JOIN assets a ON a.id = r.asset_id \
              JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
              WHERE r.blob_sha256 = ?2 ORDER BY a.trashed_at IS NOT NULL LIMIT 1",
         )?
-        .query_row((user.to_string(), sha256), |row| row.get(0))
+        .query_row((user.to_string(), sha256), |row| Ok((uuid(row, 0)?, row.get(1)?)))
         .optional()?;
-    match trashed {
-        Some(true) => Ok(Some(Known::Trashed)),
-        Some(false) => Ok(Some(Known::Present)),
+    match found {
+        Some((_, true)) => Ok(Some(Known::Trashed)),
+        Some((asset, false)) => Ok(Some(Known::Present(asset))),
         None => Ok(conn
             .prepare("SELECT EXISTS (SELECT 1 FROM deleted_files WHERE user_id = ?1 AND sha256 = ?2)")?
             .query_row((user.to_string(), sha256), |row| row.get::<_, bool>(0))?
@@ -407,5 +418,233 @@ pub fn preview(conn: &Connection, import: Uuid, takeout: bool) -> rusqlite::Resu
             unsigned(0, row.get(0)?)
         })?,
         ..counted
+    })
+}
+
+/// A photo or video that is being brought in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub id: i64,
+    pub directory: String,
+    pub name: String,
+    pub video: bool,
+    pub modified_at: Option<i64>,
+    pub facts: Option<Facts>,
+    pub part_of: Option<(Part, i64)>,
+}
+
+impl Entry {
+    /// What the file was called before it was exported, as far as that is known.
+    pub fn original_name(&self) -> &str {
+        let title = self.facts.as_ref().and_then(|facts| facts.title.as_deref());
+        title.filter(|title| self.part_of.is_none() && title.contains('.')).unwrap_or(&self.name)
+    }
+
+    /// When the file was made, for want of a capture time in it. In a Takeout that is the day of the export unless
+    /// Google says more.
+    pub fn created_at(&self) -> Option<i64> {
+        match &self.facts {
+            Some(facts) => facts.taken_at,
+            None => self.modified_at.filter(|_| !is_takeout(&self.directory)),
+        }
+    }
+}
+
+pub fn entry(conn: &Connection, id: i64) -> rusqlite::Result<Entry> {
+    conn.query_row(
+        "SELECT directory, name, kind = 'video', modified_at, facts, part_of, part_role FROM import_entries \
+         WHERE id = ?1",
+        [id],
+        |row| {
+            let role = match row.get::<_, Option<String>>(6)?.as_deref() {
+                Some("edited") => Some(Part::Edited),
+                Some("motion") => Some(Part::Motion),
+                Some(other) => return Err(super::unknown(6, other)),
+                None => None,
+            };
+            Ok(Entry {
+                id,
+                directory: row.get(0)?,
+                name: row.get(1)?,
+                video: row.get(2)?,
+                modified_at: row.get(3)?,
+                facts: facts(row, 4)?,
+                part_of: role.zip(row.get(5)?),
+            })
+        },
+    )
+}
+
+/// Which photos and videos have no outcome yet.
+const PENDING: &str = "e.kind IN ('photo', 'video') AND e.outcome IS NULL";
+/// Which of them can be read now: not the copies of others, nor what waits for the photo it belongs to.
+const READY: &str = "e.kind IN ('photo', 'video') AND e.outcome IS NULL AND e.same_as IS NULL \
+    AND (e.part_of IS NULL OR EXISTS (SELECT 1 FROM import_entries o WHERE o.id = e.part_of AND o.outcome IS NOT NULL))";
+
+pub fn pending(conn: &Connection, import: Uuid) -> rusqlite::Result<u64> {
+    conn.query_row(
+        &format!("SELECT count(*) FROM import_entries e WHERE e.import_id = ?1 AND {PENDING}"),
+        [import.to_string()],
+        |row| unsigned(0, row.get(0)?),
+    )
+}
+
+/// Up to `limit` uploaded single files that can be read now, as entry and file.
+pub fn ready_files(conn: &Connection, import: Uuid, limit: u32) -> rusqlite::Result<Vec<(i64, Uuid)>> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT e.id, e.file_id FROM import_entries e JOIN import_files f ON f.id = e.file_id AND f.kind = 'file' \
+         WHERE e.import_id = ?1 AND {READY} ORDER BY e.id LIMIT ?2"
+    ))?;
+    statement.query_map((import.to_string(), limit), |row| Ok((row.get(0)?, uuid(row, 1)?)))?.collect()
+}
+
+/// What can be read now in the archive `file`, as position and entry.
+pub fn ready_in(conn: &Connection, file: Uuid) -> rusqlite::Result<Vec<(i64, i64)>> {
+    let mut statement =
+        conn.prepare(&format!("SELECT e.position, e.id FROM import_entries e WHERE e.file_id = ?1 AND {READY}"))?;
+    statement.query_map([file.to_string()], |row| Ok((row.get(0)?, row.get(1)?)))?.collect()
+}
+
+/// Records what became of a file.
+pub fn end(
+    conn: &Connection,
+    id: i64,
+    outcome: Outcome,
+    reason: Option<ImportReason>,
+    asset: Option<Uuid>,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE import_entries SET outcome = ?2, reason = ?3, asset_id = ?4 WHERE id = ?1",
+        (id, outcome.name(), reason.map(text).transpose()?, asset.map(|asset| asset.to_string())),
+    )?;
+    Ok(())
+}
+
+/// What became of a file others wait for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ended {
+    pub asset: Option<Uuid>,
+    pub skipped: bool,
+    pub reason: Option<ImportReason>,
+}
+
+pub fn ended(conn: &Connection, id: i64) -> rusqlite::Result<Ended> {
+    conn.query_row("SELECT asset_id, outcome IS 'skipped', reason FROM import_entries WHERE id = ?1", [id], |row| {
+        Ok(Ended {
+            asset: optional_uuid(row, 0)?,
+            skipped: row.get(1)?,
+            reason: row.get::<_, Option<String>>(2)?.map(|_| parsed(row, 2)).transpose()?,
+        })
+    })
+}
+
+/// A copy of a file that has its outcome, with the asset it is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettledCopy {
+    pub id: i64,
+    pub asset: Option<Uuid>,
+}
+
+pub fn settled_copies(conn: &Connection, import: Uuid, limit: u32) -> rusqlite::Result<Vec<SettledCopy>> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT e.id, l.asset_id FROM import_entries e JOIN import_entries l ON l.id = e.same_as \
+         WHERE e.import_id = ?1 AND {PENDING} AND l.outcome IS NOT NULL ORDER BY e.id LIMIT ?2"
+    ))?;
+    statement
+        .query_map((import.to_string(), limit), |row| {
+            Ok(SettledCopy { id: row.get(0)?, asset: optional_uuid(row, 1)? })
+        })?
+        .collect()
+}
+
+/// Gives a copy the outcome and reason of the file that stands for it and is in no asset.
+pub fn copy_outcome(conn: &Connection, id: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE import_entries SET outcome = l.outcome, reason = l.reason FROM import_entries l \
+         WHERE import_entries.id = ?1 AND l.id = import_entries.same_as",
+        [id],
+    )?;
+    Ok(())
+}
+
+/// Lets everything that still waits for another file come in on its own.
+pub fn part_all(conn: &Connection, import: Uuid) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE import_entries SET part_of = NULL, part_role = NULL WHERE import_id = ?1 AND outcome IS NULL",
+        [import.to_string()],
+    )?;
+    Ok(())
+}
+
+/// Leaves out what the user chose not to bring.
+pub fn leave_out(conn: &Connection, import: Uuid, options: ImportOptions) -> rusqlite::Result<()> {
+    for (brings, fact, reason) in [
+        (options.archived, "archived", ImportReason::ArchivedLeftOut),
+        (options.others, "others", ImportReason::OthersLeftOut),
+    ] {
+        if !brings {
+            conn.execute(
+                &format!(
+                    "UPDATE import_entries AS e SET outcome = 'skipped', reason = ?2 WHERE e.import_id = ?1 \
+                     AND {PENDING} AND e.same_as IS NULL AND json_extract(e.facts, '$.{fact}') = 1"
+                ),
+                (import.to_string(), text(reason)?),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether an import of `user` made the asset.
+pub fn brought(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM import_entries e JOIN imports i ON i.id = e.import_id \
+           WHERE e.asset_id = ?1 AND e.outcome = 'created' AND i.user_id = ?2)",
+        (asset.to_string(), user.to_string()),
+        |row| row.get(0),
+    )
+}
+
+/// Which files the server failed at, so that they may come in at another try.
+const FAILED: &str = "outcome = 'failed' AND reason = 'internal'";
+
+pub fn has_failed(conn: &Connection, import: Uuid) -> rusqlite::Result<bool> {
+    conn.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM import_entries WHERE import_id = ?1 AND {FAILED})"),
+        [import.to_string()],
+        |row| row.get(0),
+    )
+}
+
+/// Lets the files the server failed at be tried again.
+pub fn retry(conn: &Connection, import: Uuid) -> rusqlite::Result<()> {
+    conn.execute(
+        &format!("UPDATE import_entries SET outcome = NULL, reason = NULL WHERE import_id = ?1 AND {FAILED}"),
+        [import.to_string()],
+    )?;
+    Ok(())
+}
+
+/// Up to `limit` files after the entry `after` that did not come in, or did with something to know about them.
+pub fn report(conn: &Connection, import: Uuid, after: i64, limit: u16) -> rusqlite::Result<ImportReport> {
+    let mut statement = conn.prepare(
+        "SELECT e.id, f.name, e.path, e.outcome, e.reason FROM import_entries e JOIN import_files f ON f.id = e.file_id \
+         WHERE e.import_id = ?1 AND e.id > ?2 AND e.reason IS NOT NULL ORDER BY e.id LIMIT ?3",
+    )?;
+    let mut remarks = statement
+        .query_map((import.to_string(), after, i64::from(limit) + 1), |row| {
+            let outcome = match row.get_ref(3)?.as_str_or_null()? {
+                Some("skipped") => ImportOutcome::Skipped,
+                Some("failed") => ImportOutcome::Failed,
+                _ => ImportOutcome::Imported,
+            };
+            Ok((row.get(0)?, ImportRemark { file: row.get(1)?, path: row.get(2)?, outcome, reason: parsed(row, 4)? }))
+        })?
+        .collect::<rusqlite::Result<Vec<(i64, _)>>>()?;
+    let has_more = remarks.len() > usize::from(limit);
+    remarks.truncate(usize::from(limit));
+    Ok(ImportReport {
+        next: remarks.last().filter(|_| has_more).map(|(id, _)| *id),
+        remarks: remarks.into_iter().map(|(_, remark)| remark).collect(),
     })
 }

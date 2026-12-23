@@ -2,17 +2,32 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use elea_protocol::{ErrorBody, Import, ImportState, Imports};
+use elea_protocol::{ErrorBody, Import, ImportOptions, ImportReport, ImportState, Imports, LibraryKind};
+use rusqlite::Connection;
+use serde::Deserialize;
+use utoipa::IntoParams;
 use uuid::Uuid;
 
 use crate::auth::Auth;
 use crate::error::Error;
-use crate::extract::Path;
+use crate::extract::{Json, Path, Query};
 use crate::jobs::{self, Job, Priority};
 use crate::state::AppState;
 use crate::{db, imports};
 
 pub(super) mod files;
+
+/// How many remarks a page of the report has.
+const REPORT_PAGE: u16 = 500;
+
+/// Where a page of the report starts.
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub(super) struct ReportQuery {
+    /// The `next` of the page before.
+    after: Option<i64>,
+}
 
 #[utoipa::path(
     get,
@@ -141,31 +156,201 @@ pub(super) async fn scan(
     auth: Auth,
     Path(id): Path<Uuid>,
 ) -> Result<axum::Json<Import>, Error> {
+    advance(&state, auth, id, takes_files, move |tx, now| db::imports::scan(tx, id, now)).await
+}
+
+#[utoipa::path(
+    post,
+    operation_id = "start_import",
+    path = "/api/imports/{id}/start",
+    tag = "imports",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The import")),
+    request_body = ImportOptions,
+    responses(
+        (status = OK, description = "The import, whose photos and videos come in now", body = Import),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`, or `not_a_member` of the shared library the photos are to go to", body = ErrorBody),
+        (status = NOT_FOUND, description = "`import_not_found`, or `shared_library_not_found`", body = ErrorBody),
+        (status = CONFLICT, description = "`import_busy` unless its preview is there", body = ErrorBody),
+    )
+)]
+pub(super) async fn start(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+    Json(options): Json<ImportOptions>,
+) -> Result<axum::Json<Import>, Error> {
+    if options.library == Some(LibraryKind::Shared) {
+        state.store().read(move |conn| db::libraries::shared_of_member(conn, auth.user)).await?;
+    }
+    let ready = |current, _| current == ImportState::Ready;
+    advance(&state, auth, id, ready, move |tx, now| Ok(db::imports::start(tx, id, options, now)?)).await
+}
+
+#[utoipa::path(
+    post,
+    operation_id = "pause_import",
+    path = "/api/imports/{id}/pause",
+    tag = "imports",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The import")),
+    responses(
+        (status = OK, description = "The import, which goes on where it stopped once it is resumed", body = Import),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`import_not_found`", body = ErrorBody),
+        (status = CONFLICT, description = "`import_busy` unless it is running", body = ErrorBody),
+    )
+)]
+pub(super) async fn pause(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+) -> Result<axum::Json<Import>, Error> {
+    let running = |current, _| current == ImportState::Running;
+    advance(&state, auth, id, running, move |tx, now| Ok(db::imports::pause(tx, id, None, now)?)).await
+}
+
+#[utoipa::path(
+    post,
+    operation_id = "resume_import",
+    path = "/api/imports/{id}/resume",
+    tag = "imports",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The import")),
+    responses(
+        (status = OK, description = "The import, which goes on and tries again what the server failed at", body = Import),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`import_not_found`", body = ErrorBody),
+        (status = CONFLICT, description = "`import_busy` unless it is paused, or failed after it was started", body = ErrorBody),
+    )
+)]
+pub(super) async fn resume(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+) -> Result<axum::Json<Import>, Error> {
+    advance(&state, auth, id, rests, move |tx, now| {
+        db::import_entries::retry(tx, id)?;
+        Ok(db::imports::resume(tx, id, now)?)
+    })
+    .await
+}
+
+#[utoipa::path(
+    post,
+    operation_id = "cancel_import",
+    path = "/api/imports/{id}/cancel",
+    tag = "imports",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The import")),
+    responses(
+        (status = OK, description = "The import, which is over; what it brought stays, and its uploaded files are gone", body = Import),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`import_not_found`", body = ErrorBody),
+        (status = CONFLICT, description = "`import_busy` unless it was started and is not over", body = ErrorBody),
+    )
+)]
+pub(super) async fn cancel(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+) -> Result<axum::Json<Import>, Error> {
+    let started = |current, started| current == ImportState::Running || rests(current, started);
+    let import = advance(&state, auth, id, started, move |tx, now| {
+        Ok(db::imports::finish(tx, id, db::imports::Over::Cancelled, now)?)
+    })
+    .await?;
+    imports::remove_files(&state, id).await?;
+    Ok(import)
+}
+
+/// Whether a started import waits for its user.
+fn rests(state: ImportState, started: bool) -> bool {
+    started && matches!(state, ImportState::Paused | ImportState::Failed)
+}
+
+/// Has the user's import take a step it is `ready` for by its state and whether it was started, and lets the server
+/// go on with it.
+async fn advance<F>(
+    state: &AppState,
+    auth: Auth,
+    id: Uuid,
+    ready: fn(ImportState, bool) -> bool,
+    step: F,
+) -> Result<axum::Json<Import>, Error>
+where
+    F: FnOnce(&Connection, i64) -> Result<(), Error> + Send + 'static,
+{
     let now = db::now();
     let import = state
         .store()
         .write(move |tx| {
             let current = db::imports::state_of(tx, auth.user, id)?;
-            if !takes_files(current, db::imports::started(tx, id)?) {
+            if !ready(current, db::imports::started(tx, id)?) {
                 return Err(busy());
             }
-            db::imports::scan(tx, id, now)?;
-            jobs::enqueue(tx, &Job::Import(jobs::Import { import: id }), Priority::Upload)?;
-            Ok::<_, Error>(db::imports::get(tx, id)?)
+            step(tx, now)?;
+            let import = db::imports::get(tx, id)?;
+            if works(import.state) {
+                jobs::enqueue(tx, &Job::Import(jobs::Import { import: id }), Priority::Upload)?;
+            }
+            Ok::<_, Error>(import)
         })
         .await?;
     state.jobs_queued();
-    Ok(axum::Json(shown(&state, import)))
+    Ok(axum::Json(shown(state, import)))
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "import_report",
+    path = "/api/imports/{id}/report",
+    tag = "imports",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The import"), ReportQuery),
+    responses(
+        (status = OK, description = "The files that did not come in and why, and those that did with something to know about them; the next page starts after `next`", body = ImportReport),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`import_not_found`", body = ErrorBody),
+    )
+)]
+pub(super) async fn report(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+    Query(query): Query<ReportQuery>,
+) -> Result<axum::Json<ImportReport>, Error> {
+    let report = state
+        .store()
+        .read(move |conn| {
+            db::imports::state_of(conn, auth.user, id)?;
+            Ok::<_, Error>(db::import_entries::report(conn, id, query.after.unwrap_or(0), REPORT_PAGE)?)
+        })
+        .await?;
+    Ok(axum::Json(report))
 }
 
 fn busy() -> Error {
     Error::conflict("import_busy", "the import does not take this step now")
 }
 
+/// Whether the server has something to do for an import in this state.
+fn works(state: ImportState) -> bool {
+    matches!(state, ImportState::Scanning | ImportState::Running)
+}
+
 /// The import with whether it waits for its turn.
 fn shown(state: &AppState, import: Import) -> Import {
-    let works = matches!(import.state, ImportState::Scanning);
-    Import { waiting: works && state.imports().is_taken_from(import.id), ..import }
+    Import { waiting: works(import.state) && state.imports().is_taken_from(import.id), ..import }
 }
 
 /// Whether files are added to and taken from an import in this state.

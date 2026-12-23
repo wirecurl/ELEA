@@ -118,6 +118,11 @@ fn import_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(imports::list, imports::create))
         .routes(routes!(imports::show, imports::delete))
         .routes(routes!(imports::scan))
+        .routes(routes!(imports::start))
+        .routes(routes!(imports::pause))
+        .routes(routes!(imports::resume))
+        .routes(routes!(imports::cancel))
+        .routes(routes!(imports::report))
         .routes(routes!(imports::files::list, imports::files::add))
         .routes(routes!(imports::files::offset, imports::files::append_to, imports::files::delete))
 }

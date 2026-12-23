@@ -202,10 +202,128 @@ pub fn preview(conn: &Connection, id: Uuid, preview: &ImportPreview, now: i64) -
 /// Ends the work on the import with an error code; the user may have it tried again.
 pub fn fail(conn: &Connection, id: Uuid, problem: &str, now: i64) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE imports SET state = 'failed', problem = ?2, changed_at = ?3 WHERE id = ?1 AND state = 'scanning'",
+        "UPDATE imports SET state = 'failed', problem = ?2, changed_at = ?3 \
+         WHERE id = ?1 AND state IN ('scanning', 'running')",
         (id.to_string(), problem, now),
     )?;
     Ok(())
+}
+
+/// Starts bringing in what the preview showed.
+pub fn start(conn: &Connection, id: Uuid, options: ImportOptions, now: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE imports SET state = 'running', albums = ?2, archived = ?3, others = ?4, library = ?5, \
+           started_at = ?6, changed_at = ?6 WHERE id = ?1",
+        (
+            id.to_string(),
+            options.albums,
+            options.archived,
+            options.others,
+            options.library.map(|library| match library {
+                LibraryKind::Personal => "personal",
+                LibraryKind::Shared => "shared",
+            }),
+            now,
+        ),
+    )?;
+    Ok(())
+}
+
+pub fn options(conn: &Connection, id: Uuid) -> rusqlite::Result<ImportOptions> {
+    conn.query_row("SELECT albums, archived, others, library FROM imports WHERE id = ?1", [id.to_string()], |row| {
+        options_of(row, 0)
+    })
+}
+
+fn options_of(row: &Row<'_>, index: usize) -> rusqlite::Result<ImportOptions> {
+    Ok(ImportOptions {
+        albums: row.get(index)?,
+        archived: row.get(index + 1)?,
+        others: row.get(index + 2)?,
+        library: row.get::<_, Option<String>>(index + 3)?.map(|_| parsed(row, index + 3)).transpose()?,
+    })
+}
+
+/// Pauses the run, by the user or for a problem that somebody has to solve first.
+pub fn pause(conn: &Connection, id: Uuid, problem: Option<&str>, now: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE imports SET state = 'paused', problem = ?2, changed_at = ?3 WHERE id = ?1 AND state = 'running'",
+        (id.to_string(), problem, now),
+    )?;
+    Ok(())
+}
+
+pub fn resume(conn: &Connection, id: Uuid, now: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE imports SET state = 'running', problem = NULL, changed_at = ?2 WHERE id = ?1",
+        (id.to_string(), now),
+    )?;
+    Ok(())
+}
+
+/// Ends the import, as through or cancelled, and counts its uploaded files as removed.
+pub fn finish(conn: &Connection, id: Uuid, state: Over, now: i64) -> rusqlite::Result<()> {
+    let state = match state {
+        Over::Done => "done",
+        Over::Cancelled => "cancelled",
+    };
+    conn.execute(
+        "UPDATE imports SET state = ?2, problem = NULL, changed_at = ?3, finished_at = ?3, \
+           freed = freed + (SELECT coalesce(sum(received), 0) FROM import_files \
+             WHERE import_id = imports.id AND kind <> 'folder' AND state <> 'removed') WHERE id = ?1",
+        (id.to_string(), state, now),
+    )?;
+    conn.execute(
+        "UPDATE import_files SET state = 'removed' WHERE import_id = ?1 AND kind <> 'folder'",
+        [id.to_string()],
+    )?;
+    Ok(())
+}
+
+/// How an import ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Over {
+    Done,
+    Cancelled,
+}
+
+/// The uploaded archives that have something left to bring in.
+pub fn archives_left(conn: &Connection, import: Uuid) -> rusqlite::Result<Vec<Uuid>> {
+    let mut statement = conn.prepare(
+        "SELECT id FROM import_files f WHERE import_id = ?1 AND kind = 'archive' AND state = 'scanned' \
+           AND EXISTS (SELECT 1 FROM import_entries e WHERE e.file_id = f.id AND e.outcome IS NULL \
+             AND e.kind IN ('photo', 'video')) ORDER BY name",
+    )?;
+    statement.query_map([import.to_string()], |row| uuid(row, 0))?.collect()
+}
+
+/// Up to `limit` uploaded files that are not needed any more: everything in them is through, and nothing is to be
+/// tried again.
+pub fn finished_files(conn: &Connection, import: Uuid, limit: u32) -> rusqlite::Result<Vec<Uuid>> {
+    let mut statement = conn.prepare(
+        "SELECT id FROM import_files f WHERE import_id = ?1 AND kind <> 'folder' AND state = 'scanned' \
+           AND NOT EXISTS (SELECT 1 FROM import_entries e WHERE e.file_id = f.id AND e.kind IN ('photo', 'video') \
+             AND (e.outcome IS NULL OR e.reason = 'internal')) LIMIT ?2",
+    )?;
+    statement.query_map((import.to_string(), limit), |row| uuid(row, 0))?.collect()
+}
+
+pub fn record_removed(conn: &Connection, import: Uuid, files: &[Uuid]) -> rusqlite::Result<()> {
+    let mut free = conn.prepare(
+        "UPDATE imports SET freed = freed + (SELECT received FROM import_files WHERE id = ?2) WHERE id = ?1",
+    )?;
+    let mut remove = conn.prepare("UPDATE import_files SET state = 'removed' WHERE id = ?1")?;
+    for file in files {
+        free.execute((import.to_string(), file.to_string()))?;
+        remove.execute([file.to_string()])?;
+    }
+    Ok(())
+}
+
+/// The imports at work according to their state.
+pub fn working(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
+    let mut statement = conn.prepare("SELECT id FROM imports WHERE state IN ('scanning', 'running')")?;
+    statement.query_map([], |row| uuid(row, 0))?.collect()
 }
 
 /// Deletes the import unless the user started it.
@@ -248,12 +366,7 @@ pub fn get(conn: &Connection, id: Uuid) -> rusqlite::Result<Import> {
                 finished_at: optional_time(5)?,
                 expires_at,
                 files,
-                options: ImportOptions {
-                    albums: row.get(7)?,
-                    archived: row.get(8)?,
-                    others: row.get(9)?,
-                    library: row.get::<_, Option<String>>(10)?.map(|_| parsed::<LibraryKind>(row, 10)).transpose()?,
-                },
+                options: options_of(row, 7)?,
                 preview: preview
                     .map(|preview| serde_json::from_str(&preview))
                     .transpose()
