@@ -8,6 +8,8 @@ endfunction()
 
 elea_test(tst_assetinfo)
 elea_test(tst_assets)
+elea_test(tst_confirmdialog)
+target_link_libraries(tst_confirmdialog PRIVATE eleauiplugin)
 elea_test(tst_contentsearch)
 elea_test(tst_countries)
 elea_test(tst_exporter)

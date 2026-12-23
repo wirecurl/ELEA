@@ -8,8 +8,10 @@ AppDialog {
 
     property string text
 
-    Label {
-        width: 380
+    // On its own the dialog would take the width of the text on one line.
+    contentWidth: 380
+
+    contentItem: Label {
         wrapMode: Text.Wrap
         text: root.text
         color: Theme.secondaryText
