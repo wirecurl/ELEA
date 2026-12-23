@@ -1,89 +1,30 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import type { Asset, AssetEdit, PhotoEdit } from '@/lib/api/schema.gen'
+import type { AssetEdit } from '@/lib/api/schema.gen'
 import { formatBytes } from '@/lib/format'
 import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
-import { apiError, applied, commandOf, commandsIn, empty, json, mockApi } from '@/test/api'
-import { me, renderApp, shellApi } from '@/test/app'
-import { withWindowLayout } from '@/test/layout'
-import { bucket, detail, entry, personal, withLayoutWidth } from '@/test/timeline'
-import { withMotionTokens } from '@/test/tokens'
-
-let restoreWidth: () => void
-let restoreTokens: () => void
-
-beforeEach(() => {
-  restoreWidth = withLayoutWidth(1000)
-  restoreTokens = withMotionTokens()
-  withWindowLayout()
-  // The preview of a photo of 3000 × 2000 pixels, which happy-dom does not load.
-  vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(2048)
-  vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(1365)
-})
-
-afterEach(() => {
-  vi.restoreAllMocks()
-  restoreWidth()
-  restoreTokens()
-  vi.unstubAllGlobals()
-})
-
-const photo = entry('a', '2024-06', 20, { thumbhash: 'AAAA' })
-const film = entry('v', '2024-06', 10, { kind: 'video' })
-const turned: PhotoEdit = { ...UNEDITED, quarterTurns: 1 }
-const rendering = { id: 'a-edited', width: 2000, height: 3000, size: 1_234_000 }
-const edited = (extra: Partial<AssetEdit> = {}): AssetEdit => ({
-  settings: turned,
-  state: 'ready',
+import { apiError, applied, commandOf, commandsIn, empty, json } from '@/test/api'
+import { renderApp } from '@/test/app'
+import {
+  api,
+  edited,
+  editorEnvironment,
+  findEditor,
+  openEditor,
+  photo,
+  pixels,
+  pressed,
   rendering,
-  ...extra,
-})
+  save,
+  turned,
+  viewer,
+  type User,
+} from '@/test/photo-editor'
+import { detail } from '@/test/timeline'
 
-function api(edit: AssetEdit | null = null, overrides: Parameters<typeof mockApi>[0] = {}, extra: Partial<Asset> = {}) {
-  return mockApi({
-    ...shellApi(),
-    'GET /api/me': () => json(200, me),
-    'GET /api/libraries': () => json(200, [personal]),
-    'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 2)]),
-    'GET /api/timeline?scope=all&month=2024-06': () => json(200, [photo, film]),
-    'GET /api/assets/a': () => json(200, detail(photo, { edit, ...extra })),
-    'GET /api/assets/v': () => json(200, detail(film)),
-    'POST /api/commands': applied,
-    ...overrides,
-  })
-}
-
-type User = ReturnType<typeof renderApp>['user']
-
-const viewer = async () => {
-  const dialog = await screen.findByRole('dialog')
-  await within(dialog).findByRole('button', { name: m.action_edit() })
-  return dialog
-}
-const findEditor = () => screen.findByRole('dialog', { name: m.edit_title() })
-
-/** Opens the editor over the viewer and loads the preview it draws. */
-async function openEditor(user: User) {
-  await viewer()
-  await user.keyboard('e')
-  const editor = await findEditor()
-  const image = editor.querySelector('img')
-  if (!image) throw new Error('no preview')
-  expect(image.getAttribute('src')).toBe('/api/assets/a/preview?unedited=true')
-  await within(editor).findByRole('button', { name: m.ui_save() })
-  await waitFor(() => {
-    fireEvent.load(image)
-    expect(within(editor).getByRole('status').textContent).not.toBe('')
-  })
-  return editor
-}
-
-const pixels = (editor: HTMLElement) => within(editor).getByRole('status').textContent
-const save = (user: User, editor: HTMLElement) => user.click(within(editor).getByRole('button', { name: m.ui_save() }))
-const pressed = (editor: HTMLElement, name: string) =>
-  within(editor).getByRole('button', { name }).getAttribute('aria-pressed')
+editorEnvironment()
 
 describe('the photo editor', () => {
   it('turns, mirrors, straightens and crops by keyboard, and saves what it shows', async () => {

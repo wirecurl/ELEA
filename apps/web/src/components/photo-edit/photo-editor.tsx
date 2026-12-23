@@ -14,7 +14,7 @@ import { shownResource } from '@/components/viewer/resource'
 import { isNeutral } from '@/lib/adjustments'
 import { assetQuery } from '@/lib/api/endpoints'
 import type { Adjustments } from '@/lib/api/schema.gen'
-import { smallPicture } from '@/lib/color/painter'
+import { shrunk, smallPicture } from '@/lib/color/painter'
 import {
   begin,
   canRedo,
@@ -45,20 +45,25 @@ import { m } from '@/paraglide/messages'
 
 import { ColourControls } from './colour-controls'
 import { CropControls } from './crop-controls'
+import type { PreviewSource } from './edit-preview'
 import { EditorCanvas } from './editor-canvas'
 import { Histogram } from './histogram'
 import { LightControls } from './light-controls'
+import { LookControls } from './look-controls'
 import { useHold } from './use-hold'
 import { useLut } from './use-lut'
 import { usePhotoEdits } from './use-photo-edits'
 
 /** How many pixels of the photo the histogram counts. */
 const COUNTED_PIXELS = 20_000
+/** How many pixels small previews are drawn from. */
+const PREVIEW_PIXELS = 300_000
 
 const PARTS = [
   { value: 'crop', label: m.edit_crop },
   { value: 'light', label: m.edit_light },
   { value: 'colour', label: m.edit_colour },
+  { value: 'looks', label: m.edit_looks },
 ] as const
 type Part = (typeof PARTS)[number]['value']
 
@@ -145,6 +150,11 @@ function Editor({
   const lut = useLut(adjustments)
   const image = ready?.preview.image
   const picture = useMemo(() => image && smallPicture(image, COUNTED_PIXELS), [image])
+  const [width, height] = [size?.width, size?.height]
+  const source = useMemo<PreviewSource | undefined>(
+    () => (image && width && height ? { picture: shrunk(image, PREVIEW_PIXELS), size: { width, height } } : undefined),
+    [image, width, height],
+  )
   const disabled = !draft
 
   const update = (next: Session) => {
@@ -156,7 +166,7 @@ function Editor({
     if (!now || !draft || !size) return
     const made = make(draft, size)
     const next: Change = 'draft' in made ? made : { draft: made }
-    if (sameEdit(settingsOf(next.draft, size), settingsOf(draft, size)) && !next.preset) {
+    if (sameEdit(settingsOf(next.draft, size), settingsOf(draft, size)) && !next.applied) {
       // The ratio and the like are no part of the photo yet.
       if (next.draft !== draft)
         setSession({ ...now, steps: now.steps.with(now.at, { ...current(now), draft: next.draft }) })
@@ -285,6 +295,19 @@ function Editor({
             <TabsContent value="colour" className={PANEL}>
               {picture && <Histogram picture={picture} lut={lut === 'failed' ? undefined : lut} />}
               <ColourControls adjustments={adjustments} disabled={disabled} onAdjust={adjust} onSettle={settle} />
+            </TabsContent>
+            <TabsContent value="looks" className={PANEL}>
+              <LookControls
+                source={source}
+                edit={settings}
+                adjustments={adjustments}
+                applied={now && current(now).applied}
+                disabled={disabled}
+                onApply={(next, applied, subject) =>
+                  change((held) => ({ draft: { ...held, adjustments: next }, applied }), subject)
+                }
+                onSettle={settle}
+              />
             </TabsContent>
           </Tabs>
         </div>

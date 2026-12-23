@@ -35,7 +35,7 @@ export function useLut(adjustments: Adjustments): Lut | 'failed' | undefined {
     void follow()
     const rest = setTimeout(async () => {
       const settings: Adjustments = JSON.parse(key)
-      const fine = await requestLut(settings, LUT_SIZE, 'background')
+      const fine = await requestLut(settings, LUT_SIZE, 'rest')
       if (fine && wanted.current === key) setLut(fine)
     }, REST_MS)
     return () => {

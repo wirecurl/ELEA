@@ -1,3 +1,5 @@
+import { cropOf, type Draft, photoMatrix, type Size } from '@/lib/photo-edit'
+
 import { drawThrough, type Lut, SHAPER } from './lut'
 
 /** Draws a photo through the table of its settings into a canvas of its own. */
@@ -121,24 +123,48 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
   }
 }
 
-/** A photo of at most `pixels` pixels, to work on without the graphics card. */
-export function smallPicture(image: HTMLImageElement, pixels: number): ImageData | undefined {
+/** A photo in at most `pixels` pixels. */
+export function shrunk(image: HTMLImageElement, pixels: number): HTMLCanvasElement {
   const { naturalWidth: width, naturalHeight: height } = image
   const scale = Math.min(1, Math.sqrt(pixels / (width * height)))
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(width * scale))
   canvas.height = Math.max(1, Math.round(height * scale))
   const context = canvas.getContext('2d', { willReadFrequently: true })
-  if (!context) return undefined
-  context.imageSmoothingQuality = 'high'
-  context.drawImage(image, 0, 0, canvas.width, canvas.height)
-  return context.getImageData(0, 0, canvas.width, canvas.height)
+  if (context) {
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+  }
+  return canvas
 }
 
-/** Draws a picture through a table into a canvas, which takes the picture's size. */
-export function paint(canvas: HTMLCanvasElement, picture: ImageData, lut: Lut): void {
+/** The same as pixels, to work on without the graphics card. */
+export const smallPicture = (image: HTMLImageElement, pixels: number): ImageData | undefined =>
+  pixelsOfCanvas(shrunk(image, pixels))
+
+const pixelsOfCanvas = (canvas: HTMLCanvasElement) =>
+  canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height)
+
+/** What the crop of `draft` leaves of the photo in `source`, its longer side `side` pixels long. */
+export function cutPicture(source: HTMLCanvasElement, draft: Draft, size: Size, side: number): ImageData | undefined {
+  const crop = cropOf(draft, size)
+  const scale = side / Math.max(crop.width, crop.height)
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(crop.width * scale))
+  canvas.height = Math.max(1, Math.round(crop.height * scale))
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return undefined
+  context.imageSmoothingQuality = 'high'
+  context.translate(-crop.left * scale, -crop.top * scale)
+  context.transform(...photoMatrix(draft, size, scale))
+  context.drawImage(source, 0, 0, size.width * scale, size.height * scale)
+  return pixelsOfCanvas(canvas)
+}
+
+/** Draws a picture into a canvas, which takes the picture's size, through a table if there is one. */
+export function paint(canvas: HTMLCanvasElement, picture: ImageData, lut?: Lut): void {
   const drawn = new ImageData(new Uint8ClampedArray(picture.data), picture.width, picture.height)
-  drawThrough(lut, drawn.data)
+  if (lut) drawThrough(lut, drawn.data)
   canvas.width = picture.width
   canvas.height = picture.height
   canvas.getContext('2d')?.putImageData(drawn, 0, 0)

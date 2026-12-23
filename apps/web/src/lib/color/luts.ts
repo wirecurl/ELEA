@@ -13,8 +13,11 @@ export interface LutAnswer {
   lut: Lut | undefined
 }
 
-/** `live` is for what the user moves right now, so nothing else ever holds it up. */
-export type Lane = 'live' | 'background'
+/**
+ * `live` is for what the user moves right now, `rest` for the same as finely as it is drawn in the end, and `previews`
+ * for the many small ones, so that none of them ever holds up another kind.
+ */
+export type Lane = 'live' | 'rest' | 'previews'
 
 const workers = new Map<Lane, Worker>()
 const waiting = new Map<number, (lut: Lut | undefined) => void>()

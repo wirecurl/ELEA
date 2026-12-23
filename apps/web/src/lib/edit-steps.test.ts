@@ -77,7 +77,11 @@ describe('saving', () => {
   it('names the presets and leaves out steps that changed nothing', () => {
     const preset = { id: 'p', name: 'Warm', settings: {}, strength: 100, over: {} }
     const { draft } = current(START)
-    const session = changed(exposed(START, 1), { draft: { ...draft, adjustments: { exposure: 2 } }, preset }, 0)
+    const session = changed(
+      exposed(START, 1),
+      { draft: { ...draft, adjustments: { exposure: 2 } }, applied: preset },
+      0,
+    )
     const same = changed(session, { draft: { ...draft, adjustments: { exposure: 2, tint: 0 } } }, 0)
     expect(saved(same, SIZE).steps.map(({ name }) => name)).toEqual([undefined, 'Warm'])
     expect(saved(session, SIZE).steps.map(({ name }) => name)).toEqual([undefined, 'Warm'])

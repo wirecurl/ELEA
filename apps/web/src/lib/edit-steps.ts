@@ -2,9 +2,12 @@ import type { Adjustments, EditStep, PhotoEdit } from '@/lib/api/schema.gen'
 
 import { type Draft, sameEdit, settingsOf, type Size } from './photo-edit'
 
-/** A preset laid over what a photo had, while its strength can still be changed. */
-export interface AppliedPreset {
-  id: string
+/** A look or preset laid over what a photo had, while its strength can still be changed. */
+export interface AppliedStyle {
+  /** Missing when it is none that is offered, as the look of a preset that was deleted. */
+  id?: string
+  /** The name of a preset. */
+  name?: string
   settings: Adjustments
   strength: number
   over: Adjustments
@@ -13,8 +16,8 @@ export interface AppliedPreset {
 /** A state of the photo in the editor. */
 export interface Step {
   draft: Draft
-  /** The preset it applied, if it did. */
-  preset?: AppliedPreset & { name: string }
+  /** The look or preset it applied, if it did. */
+  applied?: AppliedStyle
   /** What was changed: one change after the other of the same thing is one step. */
   subject?: string
   /** The step an undo leads to. */
@@ -47,7 +50,7 @@ export const current = ({ steps, at }: Session): Step => steps[at] ?? steps[0]
 
 export interface Change {
   draft: Draft
-  preset?: Step['preset']
+  applied?: AppliedStyle
   subject?: string
 }
 
@@ -60,9 +63,9 @@ export function changed(session: Session, change: Change, now: number): Session 
     const step = { ...change, before: current(session).before }
     return { ...session, steps: [...steps.slice(0, last), step], joins: Infinity }
   }
-  const { draft, preset, before } = current(session)
+  const { draft, applied, before } = current(session)
   // After going back, the state gone back to follows the ones left behind, so that the steps read in order.
-  const back = at === last ? steps : [...steps, { draft, preset, before }]
+  const back = at === last ? steps : [...steps, { draft, applied, before }]
   return {
     steps: [...back, { ...change, before: back.length - 1 }],
     at: back.length,
@@ -94,7 +97,7 @@ export const wentTo = (session: Session, at: number): Session =>
 
 /** What to save: the state shown, and how it came to be. */
 export function saved(session: Session, size: Size): { edit: PhotoEdit; steps: EditStep[] } {
-  const stepOf = ({ draft, preset }: Step): EditStep => ({ edit: settingsOf(draft, size), name: preset?.name })
+  const stepOf = ({ draft, applied }: Step): EditStep => ({ edit: settingsOf(draft, size), name: applied?.name })
   const shown = stepOf(current(session))
   const steps = session.steps.slice(1).map(stepOf)
   if (session.at !== session.steps.length - 1) steps.push(shown)

@@ -26,6 +26,7 @@ import type {
   PasskeyConfirmation,
   PasskeySignIn,
   PasswordChange,
+  PresetCreate,
   SessionCreate,
   SettingsUpdate,
   SmartSearchUpdate,
@@ -664,3 +665,11 @@ export const searchQuery = (search: SearchOf) =>
       return last.assets.length > 0 && loaded < last.total ? loaded : undefined
     },
   })
+
+/** The user's own presets; nobody else sees them. */
+export const presetsQuery = queryOptions({
+  queryKey: ['presets'],
+  queryFn: ({ signal }) => request('get', '/api/presets', { signal }),
+})
+
+export const createPreset = (body: PresetCreate) => request('post', '/api/presets', { body })
