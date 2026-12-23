@@ -130,6 +130,8 @@ public class Timeline(
     private val ranks: IntArray? = null,
     /** Of what is in the trash. */
     private val expiries: List<Expiry>? = null,
+    /** Of what is in an album that others see or that fills itself. */
+    private val entries: List<AlbumEntry>? = null,
 ) {
     public val size: Int get() = keys.size
 
@@ -179,6 +181,12 @@ public class Timeline(
 
     /** Null unless it is in the trash. */
     public fun expiry(index: Int): Expiry? = expiries?.get(index)
+
+    /** Null unless it is in an album that others see or that fills itself. */
+    public fun entry(index: Int): AlbumEntry? = entries?.get(index)
+
+    /** Whether the user sees it through this album alone: it is in no library of theirs, where nothing is known of it. */
+    public fun isOnlyInAlbum(index: Int): Boolean = keys[index] >= ALBUM_KEYS
 
     /** How long a video plays, when the server knows. */
     public fun durationMs(index: Int): Int? = durations[index].takeIf { it >= 0 }
@@ -299,11 +307,23 @@ internal fun readTimeline(
     val order = if (album == null) "DESC" else "ASC"
     val shows = shownIn(view, scope, subject)
     val isTrash = view == TimelineView.TRASH
+    val withEntries = album != null && isBeyondSync(connection, album.id)
     val selected =
-        if (view.once) {
-            selectStacked(timelineColumns(STACKED_PHOTOS), shows)
-        } else {
-            "SELECT ${timelineColumns()} ${if (isTrash) ", $TRASHED_COLUMNS" else ""} FROM assets a WHERE $shows"
+        when {
+            view.once -> {
+                selectStacked(timelineColumns(STACKED_PHOTOS), shows)
+            }
+
+            withEntries -> {
+                """
+                SELECT ${timelineColumns()}, $ENTRY_COLUMNS FROM assets a JOIN online_albums l ON l.id = ?2
+                LEFT JOIN online_entries o ON o.album_id = l.id AND o.asset_id = a.id WHERE $shows
+                """
+            }
+
+            else -> {
+                "SELECT ${timelineColumns()} ${if (isTrash) ", $TRASHED_COLUMNS" else ""} FROM assets a WHERE $shows"
+            }
         }
     // The subject once more, by which SQLite finds the few photos of a person instead of asking every photo.
     val sql =
@@ -313,19 +333,31 @@ internal fun readTimeline(
         """
     val withPhone = view == TimelineView.LIBRARY && scope != Scope.SHARED && subject == Subject.ANY && among == null
     val capacity =
-        connection.prepare("SELECT (${subject.atMost}) + (SELECT count(*) FROM phone_files WHERE ?1)").use {
-            subject.bindTo(it.bind(withPhone))
-            it.step()
-            it.getLong(0).toInt()
-        }
+        connection
+            .prepare(
+                """
+                SELECT (${subject.atMost}) + (SELECT count(*) FROM phone_files WHERE ?1)
+                    + (SELECT count(*) FROM online_entries WHERE album_id = ?2)
+                """,
+            ).use {
+                subject.bindTo(it.bind(withPhone, album?.id))
+                it.step()
+                it.getLong(0).toInt()
+            }
     val rows = TimelineRows(capacity)
     val expiries = if (isTrash) ArrayList<Expiry>() else null
+    val entries = if (withEntries) ArrayList<AlbumEntry>() else null
     val kept = if (isTrash) trashDays(connection)?.times(DAY) else null
     connection.prepare(sql).use { asset ->
         asset.bind(sharedLibrary(connection), album?.id, null, among?.let(::jsonOf))
         subject.bindTo(asset)
         if (withPhone) {
             connection.prepare(phoneTimeline()).use { rows.addByTime(asset, it) }
+        } else if (entries != null) {
+            connection.prepare(SEEN_THROUGH_ALBUM).use { shared ->
+                shared.bind(album?.id)
+                rows.addByTime(asset, shared, oldestFirst = true) { entries += entryOf(it, TIMELINE_COLUMNS) }
+            }
         } else {
             while (asset.step()) {
                 rows.add(asset)
@@ -337,7 +369,7 @@ internal fun readTimeline(
     connection.query("SELECT DISTINCT place_id, city FROM assets WHERE place_id IS NOT NULL") {
         cities[it.getLong(0)] = it.getText(1)
     }
-    return rows.timeline(cities, oldestFirst = album != null, expiries)
+    return rows.timeline(cities, oldestFirst = album != null, expiries, entries)
 }
 
 /** For how many days the server keeps what is in the trash; null before it has told. */
@@ -383,21 +415,25 @@ internal class TimelineRows(
     private val months = ArrayList<Gathered>()
     private var lastMonth = LongRange.EMPTY
 
-    /** Adds what [first] and [second] bring, both the newest first and with [timelineColumns], in one order. */
+    /**
+     * Adds what [first] and [second] bring, both in the same order of time and with [timelineColumns], in one, and tells
+     * [added] of each.
+     */
     fun addByTime(
         first: SQLiteStatement,
         second: SQLiteStatement,
+        oldestFirst: Boolean = false,
+        added: (SQLiteStatement) -> Unit = {},
     ) {
+        fun isNext() = first.getLong(1).compareTo(second.getLong(1)).let { if (oldestFirst) it <= 0 else it >= 0 }
         var hasFirst = first.step()
         var hasSecond = second.step()
         while (hasFirst || hasSecond) {
-            if (hasFirst && (!hasSecond || first.getLong(1) >= second.getLong(1))) {
-                add(first)
-                hasFirst = first.step()
-            } else {
-                add(second)
-                hasSecond = second.step()
-            }
+            val takesFirst = hasFirst && (!hasSecond || isNext())
+            val row = if (takesFirst) first else second
+            add(row)
+            added(row)
+            if (takesFirst) hasFirst = first.step() else hasSecond = second.step()
         }
     }
 
@@ -458,10 +494,12 @@ internal class TimelineRows(
         cities: Map<Long, String>,
         oldestFirst: Boolean,
         expiries: List<Expiry>? = null,
+        entries: List<AlbumEntry>? = null,
     ) = packed(
         months.mapIndexed { index, month -> finished(month, months.getOrNull(index + 1)?.first ?: size, cities) },
         oldestFirst = oldestFirst,
         expiries = expiries,
+        entries = entries,
     )
 
     fun ranked(ranks: IntArray) = packed(emptyList(), ranks = ranks)
@@ -471,6 +509,7 @@ internal class TimelineRows(
         oldestFirst: Boolean = false,
         ranks: IntArray? = null,
         expiries: List<Expiry>? = null,
+        entries: List<AlbumEntry>? = null,
     ) = Timeline(
         keys.copyOf(size),
         takenAt.copyOf(size),
@@ -484,6 +523,7 @@ internal class TimelineRows(
         oldestFirst,
         ranks,
         expiries,
+        entries,
     )
 
     private fun finished(

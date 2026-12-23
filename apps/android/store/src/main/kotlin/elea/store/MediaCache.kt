@@ -73,13 +73,34 @@ internal class MediaCache(
     ): File = write(file(FACES, id, version), content)
 
     /** Deletes the pictures of all faces but those that [stay]. */
-    fun keepFaces(stay: (String) -> Boolean) =
-        root
-            .resolve(FACES)
-            .walk()
-            .filter { it.isFile && !it.name.startsWith(PARTIAL) && !stay(it.name.substringBefore('.')) }
-            .toList()
-            .forEach { it.delete() }
+    fun keepFaces(stay: (String) -> Boolean) = keep(FACES, stay)
+
+    /** A rendition of the asset with this [id], which the user sees through an album alone, if it is there. */
+    fun findShared(
+        rendition: Rendition,
+        id: String,
+        version: Int,
+    ): File? = touched(file("$SHARED/${rendition.path}", id, version))
+
+    fun writeShared(
+        rendition: Rendition,
+        id: String,
+        version: Int,
+        content: BufferedSource,
+    ): File = write(file("$SHARED/${rendition.path}", id, version), content)
+
+    /** Deletes the pictures of all assets that were seen through an album but those that [stay]. */
+    fun keepShared(stay: (String) -> Boolean) = keep(SHARED, stay)
+
+    private fun keep(
+        directory: String,
+        stay: (String) -> Boolean,
+    ) = root
+        .resolve(directory)
+        .walk()
+        .filter { it.isFile && !it.name.startsWith(PARTIAL) && !stay(it.name.substringBefore('.')) }
+        .toList()
+        .forEach { it.delete() }
 
     /** The file of a map tile, however old it is. Reading it does not count as a use: its time says when it came. */
     fun find(tile: Tile): File? = file(tile).takeIf(File::exists)
@@ -171,6 +192,7 @@ internal class MediaCache(
         val TILE_KEEPS = TimeUnit.DAYS.toMillis(1)
 
         const val FACES = "faces"
+        const val SHARED = "shared"
         const val PARTIAL = "partial"
         const val LIMIT = 1L shl 30
         val TOUCH_AFTER = TimeUnit.DAYS.toMillis(1)

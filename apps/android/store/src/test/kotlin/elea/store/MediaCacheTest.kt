@@ -68,6 +68,26 @@ class MediaCacheTest {
     }
 
     @Test
+    fun `what an album shows is apart from the libraries, and goes in every rendition`() {
+        val cache = cache()
+        val renditions = listOf(Rendition.THUMBNAIL, Rendition.PREVIEW)
+        for (rendition in renditions) {
+            cache.writeShared(rendition, id(1), 1, Buffer().writeUtf8("goes"))
+            cache.writeShared(rendition, id(2), 1, Buffer().writeUtf8("stays"))
+        }
+        cache.write(1, 5)
+        assertNull(cache.find(Rendition.PREVIEW, id(1), 1))
+
+        cache.keepShared { it == id(2) }
+
+        for (rendition in renditions) {
+            assertNull(cache.findShared(rendition, id(1), 1))
+            assertEquals("stays", cache.findShared(rendition, id(2), 1)?.readText())
+        }
+        assertTrue("the user's own", cache.has(1))
+    }
+
+    @Test
     fun `makes room by deleting what was not used for longest`() {
         val cache = cache()
         cache.write(1, 400)

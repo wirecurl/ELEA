@@ -240,6 +240,29 @@ class DatabaseTest {
     }
 
     @Test
+    fun `a store from before albums of others keeps its albums, its queue and its place in the sync`() {
+        Database(file, MIGRATIONS.take(11)).use { old ->
+            old.write {
+                it.insertAsset(1, PERSONAL)
+                it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1, generation = 4")
+                it.execSQL("INSERT INTO albums VALUES ('${id(9)}', 'Trip', 0, 0)")
+                it.execSQL("INSERT INTO album_assets VALUES ('${id(9)}', '${id(1)}', 0, 0)")
+                it.execSQL("INSERT INTO changes (command_id, field, value, made_at) VALUES ('c1', 'favourite', 1, 9)")
+                it.run("INSERT INTO change_assets VALUES (?, 1)", id(1))
+            }
+        }
+
+        Database(file).use { database ->
+            assertEquals("end", Mirror(database).cursor())
+            assertEquals("c1", Changes(database).next()?.commandId)
+            val album = database.look(::readAlbums).single()
+            assertEquals(Triple("Trip", 1, null), Triple(album.name, album.count, album.owner))
+            assertTrue(album.isRead)
+            assertNull(database.scan { readTimeline(it, TimelineView.Album(id(9))) }.entry(0))
+        }
+    }
+
+    @Test
     fun `a store from before stacks showed once shows them so, and keeps what waits`() {
         val raw = "INSERT INTO resources (id, asset_key, role, sha256, size, camera_raw) VALUES (?, ?, ?, ?, 10, 1)"
         Database(file, MIGRATIONS.take(6)).use { old ->

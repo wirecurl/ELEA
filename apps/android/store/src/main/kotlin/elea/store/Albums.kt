@@ -1,16 +1,31 @@
 package elea.store
 
 import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteStatement
 
-/** One of the user's albums, as a list of them shows it. */
+/** An album of the user's or one shared with them, as a list of them shows it. */
 public data class Album(
     val id: String,
     val name: String,
     /** How many photos and videos the user sees in it. */
     val count: Int,
-    /** The one added last; null when the album is empty. */
+    /** The one added last, or taken last where it fills itself; null when the album is empty. */
     val cover: Cover?,
-)
+    val role: AlbumRole = AlbumRole.OWNER,
+    /** The name of whose it is; null if that is the user. */
+    val owner: String? = null,
+    /** With how many people it is shared. */
+    val members: Int = 0,
+    /** It fills itself by criteria, so nobody puts anything into it or takes it out. */
+    val isSmart: Boolean = false,
+    /** Something in the criteria of the user's own smart album is gone. */
+    val lacksCriteria: Boolean = false,
+    /** Whether the phone knows what is in it; else that is still to be read from the server. */
+    val isRead: Boolean = true,
+) {
+    /** Whether the user can put photos into it. */
+    val takesPhotos: Boolean get() = role != AlbumRole.VIEWER && !isSmart
+}
 
 /** The photo that stands for an album, a place or a memory. */
 public class Cover(
@@ -27,7 +42,8 @@ public class Cover(
 
 /**
  * The albums as `id`, `name` and `created_at`: those the server has and those queued changes make, under their latest
- * name, without those they delete.
+ * name, without those they delete. An album of the user's that does not fill itself comes with the sync alone, which
+ * tells best whether it is still there.
  */
 private const val ALBUMS =
     """
@@ -37,6 +53,9 @@ private const val ALBUMS =
     FROM (
         SELECT id, name, created_at FROM albums
         UNION ALL
+        SELECT id, name, created_at FROM online_albums
+        WHERE (role <> 'owner' OR smart = 1) AND id NOT IN (SELECT id FROM albums)
+        UNION ALL
         SELECT c.album_id, c.name, c.made_at FROM changes c
         WHERE c.field = 'album' AND c.value = 1 AND c.album_id NOT IN (SELECT id FROM albums)
     ) al
@@ -44,7 +63,7 @@ private const val ALBUMS =
     """
 
 /** Whether the last queued change to the entry of [asset] in [album] puts it there; null without one. */
-private fun queuedEntry(
+internal fun queuedEntry(
     album: String,
     asset: String,
 ) = """
@@ -53,18 +72,27 @@ private fun queuedEntry(
      ORDER BY last.id DESC LIMIT 1)
     """
 
+/** The condition for an entry `o` to be in [album], an SQL expression, which the sync does not bring. */
+private fun told(album: String) =
+    "o.album_id = $album AND o.listed = 1 AND NOT EXISTS (SELECT 1 FROM albums own WHERE own.id = $album)"
+
 /**
  * The entries of [album], an SQL expression, as `asset_id` and `added_at`: those the server has and those queued changes
- * add, without those they take out. Their assets may be in the trash or not in the store.
+ * add, without those they take out. Their assets may be in the trash or not in the store. When something came into an
+ * album of somebody else is not known.
  */
 private fun entries(album: String) =
     """
     SELECT e.asset_id, e.added_at FROM album_assets e
     WHERE e.album_id = $album AND ifnull(${queuedEntry(album, "e.asset_id")}, 1) = 1
     UNION ALL
+    SELECT o.asset_id, 0 FROM online_entries o
+    WHERE ${told(album)} AND ifnull(${queuedEntry(album, "o.asset_id")}, 1) = 1
+    UNION ALL
     SELECT q.asset_id, max(c.made_at) FROM changes c JOIN change_assets q ON q.change_id = c.id
     WHERE c.album_id = $album AND c.field = 'album_entry' AND ${queuedEntry(album, "q.asset_id")} = 1
         AND NOT EXISTS (SELECT 1 FROM album_assets e WHERE e.album_id = $album AND e.asset_id = q.asset_id)
+        AND NOT EXISTS (SELECT 1 FROM online_entries o WHERE ${told(album)} AND o.asset_id = q.asset_id)
     GROUP BY q.asset_id
     """
 
@@ -77,23 +105,105 @@ internal fun readAlbumName(
     album: String,
 ): String? = connection.query("SELECT name FROM ($ALBUMS) WHERE id = ?", album) { it.getText(0) }.firstOrNull()
 
-/** The user's albums, the newest first. */
+/** The user's albums and those shared with them, the newest first. */
 internal fun readAlbums(connection: SQLiteConnection): List<Album> =
-    connection
-        .prepare(
+    AlbumRows(connection).use { rows ->
+        connection.query(
+            """
+            SELECT al.id, al.name, l.role, l.owner, ifnull(l.members, 0), ifnull(l.smart, 0),
+                ifnull(l.criteria_gone, 0), l.read_at IS NOT NULL OR l.id IS NULL OR NOT $BEYOND_SYNC, l.count,
+                l.cover_in_library, l.cover_thumbhash,
+                (SELECT a.key FROM assets a WHERE a.id = l.cover_asset_id AND a.trashed = 0),
+                (SELECT $ENTRY_KEY FROM online_entries o WHERE o.album_id = l.id AND o.asset_id = l.cover_asset_id),
+                EXISTS (SELECT 1 FROM albums own WHERE own.id = al.id)
+            FROM ($ALBUMS) al LEFT JOIN online_albums l ON l.id = al.id ORDER BY al.created_at DESC, al.id DESC
+            """,
+            row = rows::album,
+        )
+    }
+
+/** Counts what is in albums and finds what stands for them. */
+private class AlbumRows(
+    connection: SQLiteConnection,
+) : AutoCloseable {
+    /** The one added last of those in the user's libraries, with how many there are. */
+    private val last =
+        connection.prepare(
             """
             SELECT a.key, a.thumbhash, count(*) OVER () FROM (${entries("?1")}) e JOIN assets a ON a.id = e.asset_id
             WHERE a.trashed = 0 ORDER BY e.added_at DESC, e.asset_id DESC LIMIT 1
             """,
-        ).use { last ->
-            connection.query("SELECT id, name FROM ($ALBUMS) ORDER BY created_at DESC, id DESC") { album ->
-                last.reset()
-                val holds = last.bind(album.getText(0)).step()
-                Album(
-                    id = album.getText(0),
-                    name = album.getText(1),
-                    count = if (holds) last.getLong(2).toInt() else 0,
-                    cover = if (holds) Cover(last.getLong(0), if (last.isNull(1)) null else last.getBlob(1)) else null,
-                )
+        )
+    private val shared =
+        connection.prepare("SELECT count(*) FROM online_entries o WHERE ${seenThrough("?1")}")
+
+    /** How many of the entries the sync brings the server counts as well. */
+    private val synced =
+        connection.prepare(
+            """
+            SELECT count(*) FROM album_assets e JOIN assets a ON a.id = e.asset_id
+            WHERE e.album_id = ?1 AND a.server_trashed = 0
+            """,
+        )
+
+    /** Whether something is on its way into the album, which was then added last. */
+    private val adds =
+        connection.prepare(
+            "SELECT count(*) FROM changes WHERE album_id = ?1 AND field = '${Field.ALBUM_ENTRY.text}' AND value = 1",
+        )
+
+    private fun SQLiteStatement.count(album: String): Int {
+        reset()
+        bind(album).step()
+        return getLong(0).toInt()
+    }
+
+    fun album(row: SQLiteStatement): Album {
+        val id = row.getText(0)
+        val role = AlbumRole.entries.firstOrNull { it.text == row.textOrNull(2) }
+        val isRead = row.getLong(7) == 1L
+        last.reset()
+        val holds = last.bind(id).step()
+        val own = if (holds) last.getLong(2).toInt() else 0
+        val others =
+            when {
+                isRead -> shared.count(id)
+
+                // As many as the server says it has beside those known here.
+                else -> (row.getLong(8).toInt() - synced.count(id)).coerceAtLeast(0)
             }
-        }
+        val isMirrored = row.getLong(13) == 1L
+        val told = toldCover(row, isMirrored)
+        return Album(
+            id = id,
+            name = row.getText(1),
+            count = own + others,
+            cover =
+                when {
+                    told != null && (!holds || adds.count(id) == 0) -> told
+                    holds -> Cover(last.getLong(0), if (last.isNull(1)) null else last.getBlob(1))
+                    else -> null
+                },
+            role = role ?: if (row.isNull(2)) AlbumRole.OWNER else AlbumRole.VIEWER,
+            owner = row.textOrNull(3).takeIf { role != AlbumRole.OWNER },
+            members = row.getLong(4).toInt(),
+            isSmart = row.getLong(5) == 1L,
+            lacksCriteria = row.getLong(6) == 1L,
+            isRead = isRead,
+        )
+    }
+
+    /** The cover the server names, unless the sync knows it better, as it does what is in the user's own libraries. */
+    private fun toldCover(
+        row: SQLiteStatement,
+        isMirrored: Boolean,
+    ): Cover? {
+        if (row.isNull(9)) return null
+        val isInLibrary = row.getLong(9) == 1L
+        if (isInLibrary && isMirrored) return null
+        val key = row.longOrNull(if (isInLibrary) 11 else 12) ?: return null
+        return Cover(key, if (row.isNull(10)) null else row.getBlob(10))
+    }
+
+    override fun close() = listOf(last, shared, synced, adds).forEach { it.close() }
+}

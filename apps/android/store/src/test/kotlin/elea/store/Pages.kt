@@ -173,6 +173,56 @@ internal fun face(
      "left":$left,"top":$top,"width":$size,"height":$size}
     """
 
+/** An album as `GET /api/albums` has it, shared with the user by Ben unless they have another [role]. */
+internal fun told(
+    number: Int,
+    name: String = "Trip",
+    count: Int = 0,
+    role: String = "viewer",
+    owner: String = if (role == "owner") user() else user(BEN, "Ben"),
+    members: Int = 1,
+    smart: Boolean = false,
+    criteriaGone: Boolean = false,
+    cover: Int? = null,
+    coverInLibrary: Boolean = false,
+    thumbhash: String? = "3OcRJYB4d3h/iIeHeEh3eIhw+j3A",
+    createdAt: String = "2024-06-01T00:00:00Z",
+) = """
+    {"id":"${id(number)}","name":"$name","createdAt":"$createdAt","assetCount":$count,
+     "coverAssetId":${quoted(cover?.let(::id))},"coverThumbhash":${quoted(thumbhash.takeIf { cover != null })},
+     "coverInLibrary":$coverInLibrary,"owner":$owner,"role":"$role","memberCount":$members,"smart":$smart,
+     "criteriaGone":$criteriaGone}
+    """
+
+/** What is in an album as `GET /api/albums/{id}/assets` has it: seen through the album alone. */
+internal fun seenItem(
+    number: Int,
+    taken: String? = "2024-05-01T12:00:00",
+    kind: String = "image",
+    canDownload: Boolean = false,
+    canRemove: Boolean = false,
+    addedBy: String = user(BEN, "Ben"),
+    thumbhash: String? = "3OcRJYB4d3h/iIeHeEh3eIhw+j3A",
+) = """
+    {"asset":{"source":"album","canDownload":$canDownload,"picture":{"id":"${id(number)}","kind":"$kind",
+     "capturedLocal":${quoted(taken)},"width":3,"height":4,"durationMs":${if (kind == "video") 9000 else null},
+     "livePhoto":false,"thumbhash":${quoted(thumbhash)}}},"addedBy":$addedBy,"canRemove":$canRemove}
+    """
+
+/** The same in a library of the user. */
+internal fun ownItem(
+    number: Int,
+    addedBy: String = user(),
+    canRemove: Boolean = true,
+) = """
+    {"asset":{"source":"library","id":"${id(number)}","kind":"image"},"addedBy":$addedBy,"canRemove":$canRemove}
+    """
+
+internal fun items(
+    vararg items: String,
+    hasMore: Boolean = false,
+) = """{"items":${items.toList()},"hasMore":$hasMore}"""
+
 internal fun gone(
     kind: String,
     id: String,

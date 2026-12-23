@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -44,6 +45,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -74,6 +76,12 @@ public data class SyncStatus(
     val signedOut: Boolean = false,
     /** Changes that have not reached the server yet. */
     val waiting: Int = 0,
+)
+
+/** A file from the server, and what it is if the server knows. */
+public class SavedFile(
+    public val file: File,
+    public val mimeType: String?,
 )
 
 /** The phone cannot keep a file, most likely because it is full. */
@@ -114,6 +122,16 @@ public class Library private constructor(
     public val status: StateFlow<SyncStatus> = mutableStatus.asStateFlow()
 
     private val outbox = Channel<Unit>(Channel.CONFLATED)
+
+    /** Asks for albums that were read before to be read again if they are outdated. */
+    private val outdated = Channel<Unit>(Channel.CONFLATED)
+
+    /** One for each album, so that what is in it is read once at a time. */
+    private val readings = ConcurrentHashMap<String, Mutex>()
+
+    /** The albums that are open, which [reading] keeps up to date. */
+    private val openAlbums = ConcurrentHashMap.newKeySet<String>()
+
     private val refusals = Channel<RefusedChange>(Channel.UNLIMITED)
 
     /** Changes that were undone, each told once, to whoever listens then. */
@@ -128,7 +146,11 @@ public class Library private constructor(
 
     init {
         scope.launch { send() }
-        scope.launch { dropFacePictures() }
+        scope.launch {
+            dropFacePictures()
+            dropSharedPictures()
+        }
+        scope.launch { for (wanted in outdated) readOutdated() }
     }
 
     /** What [view] shows of [scope], as far as it is about the [subject], and again whenever that may have changed. */
@@ -154,7 +176,7 @@ public class Library private constructor(
         scope: Scope,
     ): Flow<Timeline> = following { readMemory(it, day, year, scope) }
 
-    /** The user's albums, the newest first, and again whenever something about them changed. */
+    /** The user's albums and those shared with them, the newest first, and again whenever something about them changed. */
     public fun albums(): Flow<List<Album>> = following(read = ::readAlbums).distinctUntilChanged()
 
     /** The assets a search found by the [ids] the server has for them, and again whenever they may have changed. */
@@ -273,6 +295,7 @@ public class Library private constructor(
         fetch: Boolean = true,
     ): File? =
         withContext(Dispatchers.IO) {
+            if (key >= ALBUM_KEYS) return@withContext obtain(database.look { wantedOfAlbum(it, key, rendition) }, fetch)
             val drawing = database.look { readDrawing(it, key) }
             if (drawing != null) {
                 drawn(key, drawing, rendition, fetch)
@@ -292,7 +315,12 @@ public class Library private constructor(
         fetch: Boolean,
     ): File? = wanted?.let { kept(it) ?: if (fetch) fetch(it) else null }
 
-    private fun kept(wanted: WantedFile) = media.find(wanted.rendition, wanted.id, wanted.version)
+    private fun kept(wanted: WantedFile) =
+        if (wanted.shared == null) {
+            media.find(wanted.rendition, wanted.id, wanted.version)
+        } else {
+            media.findShared(wanted.rendition, wanted.id, wanted.version)
+        }
 
     private suspend fun drawn(
         key: Long,
@@ -367,10 +395,31 @@ public class Library private constructor(
 
     private suspend fun fetch(wanted: WantedFile): File? {
         val request = Request.Builder().url(api.url(wanted.path, wanted.query)).build()
-        return unlessMissing {
-            download(request) { media.write(wanted.rendition, wanted.id, wanted.version, it) }
+        if (wanted.shared == null) {
+            return unlessMissing {
+                download(request) { media.write(wanted.rendition, wanted.id, wanted.version, it) }
+            }
         }
+        val file =
+            unlessMissing {
+                download(request) { media.writeShared(wanted.rendition, wanted.id, wanted.version, it) }
+            } ?: return null
+        // What somebody else shows must not outlive that they stopped meanwhile.
+        if (database.look { albumPicture(it, wanted.shared) } != null) return file
+        file.delete()
+        return null
     }
+
+    /** Deletes the pictures of others that no album shows the user any more. */
+    private fun dropSharedPictures() =
+        database.look { connection ->
+            connection.prepare("SELECT 1 FROM online_entries WHERE asset_id = ? AND in_library = 0").use { entry ->
+                media.keepShared { id ->
+                    entry.reset()
+                    entry.bind(id).step()
+                }
+            }
+        }
 
     private suspend fun download(
         request: Request,
@@ -450,6 +499,47 @@ public class Library private constructor(
         }
     }
 
+    /** What the user may know of the picture with this [key], which is seen through an album; null once it is not. */
+    public fun sharedPicture(key: Long): Flow<SharedPicture?> =
+        revision
+            .map { database.look { connection -> readSharedPicture(connection, key) } }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
+
+    /**
+     * Writes the file of the picture with this [key], which is seen through an album that allows it, into [directory],
+     * as [save] does, and answers with it; null when the album does not show it any more.
+     */
+    public suspend fun saveShared(
+        key: Long,
+        directory: File,
+        onBytes: (Long) -> Unit,
+    ): SavedFile? =
+        withContext(Dispatchers.IO) {
+            val picture = database.look { albumPicture(it, key) } ?: return@withContext null
+            val request = Request.Builder().url(api.url("${picture.path}/original")).build()
+            var saved: SavedFile? = null
+            val target = directory.resolve("partial")
+            try {
+                answered {
+                    api.exchange(request) { response ->
+                        // What a hotel's sign-in page answers is not the file.
+                        val name = attachmentName(response.header("Content-Disposition"))
+                        if (name == null) throw ApiException.Unexpected(response.code)
+                        copy(response.body.byteStream(), target, onBytes)
+                        val file = directory.resolve(name)
+                        if (!target.renameTo(file)) throw NoRoom(IOException("cannot write $file"))
+                        saved = SavedFile(file, response.body.contentType()?.let { "${it.type}/${it.subtype}" })
+                    }
+                }
+                saved
+            } catch (e: ApiException.Refused) {
+                if (e.code == "asset_not_found") null else throw e
+            } finally {
+                target.delete()
+            }
+        }
+
     private fun copy(
         from: InputStream,
         target: File,
@@ -491,19 +581,20 @@ public class Library private constructor(
         link: String,
     ): Unit = answered { api.revokeAlbumLink(album, link) }
 
-    /** Whom the user shares with and what they did. */
-    public val household: Household =
-        Household(
-            api,
-            scope,
-            object : Household.Requests {
-                override suspend fun <T> answered(ask: suspend () -> T): T = this@Library.answered(ask)
+    private val requests =
+        object : Requests {
+            override val scope = this@Library.scope
 
-                override suspend fun refresh() = this@Library.refresh()
-            },
-            database,
-            revision,
-        )
+            override suspend fun <T> answered(ask: suspend () -> T): T = this@Library.answered(ask)
+
+            override suspend fun refresh() = this@Library.refresh()
+        }
+
+    /** Whom the user shares with and what they did. */
+    public val household: Household = Household(api, requests, database, revision)
+
+    /** Whom the user's albums are shared with. */
+    public val albumMembers: AlbumMembers = AlbumMembers(api, requests, userId)
 
     /** Asks the server for what the files of an asset say beyond what is synced; null when it has no such asset. */
     public suspend fun metadata(key: Long): Metadata? {
@@ -521,8 +612,9 @@ public class Library private constructor(
         codecs: Set<VideoCodec>,
         onPreparing: () -> Unit = {},
     ): HttpUrl? {
-        val id = idOf(key) ?: return null
-        val address = api.url("api/assets/$id/video", mapOf("codecs" to codecs.joinToString(",") { it.text }))
+        val shared = withContext(Dispatchers.IO) { database.look { albumPicture(it, key) } }
+        val path = shared?.path ?: idOf(key)?.let { "api/assets/$it" } ?: return null
+        val address = api.url("$path/video", mapOf("codecs" to codecs.joinToString(",") { it.text }))
         val request =
             Request
                 .Builder()
@@ -935,10 +1027,15 @@ public class Library private constructor(
             val covers = requested.get()
             mutableStatus.update { it.copy(syncing = true) }
             try {
+                // What the server had before all that follows is in what follows, and no change needs to stay on top.
+                val sync = changes.beginSync()
                 val told = household.inbox.fetch()
-                pull()
+                fetchAlbums()
+                pull(sync)
                 told?.let(household.inbox::keep)
                 mutableStatus.update { it.copy(complete = true, problem = null) }
+                refreshed.update { it + 1 }
+                outdated.trySend(Unit)
                 // The server answers again; changes that wait for it need not wait any longer.
                 outbox.trySend(Unit)
             } catch (e: ApiException) {
@@ -953,8 +1050,7 @@ public class Library private constructor(
     }
 
     /** Applies page after page. Each is applied with its cursor, so a sync that stops goes on from there. */
-    private suspend fun pull() {
-        val sync = changes.beginSync()
+    private suspend fun pull(sync: Long) {
         while (true) {
             val cursor = withContext(Dispatchers.IO) { mirror.cursor() }
             val page =
@@ -976,6 +1072,98 @@ public class Library private constructor(
             if (!page.hasMore) return
         }
     }
+
+    /** Counts how often the store was brought up to date. */
+    private val refreshed = MutableStateFlow(0L)
+
+    /**
+     * Fetches the list of albums, and what is in those the user changed, before the sync that lets go of the changes on
+     * top. Without an answer the list stays as it was; it is no reason not to sync.
+     */
+    private suspend fun fetchAlbums() {
+        try {
+            val told = api.get<List<ToldAlbum>>("api/albums")
+            withContext(Dispatchers.IO) { settle(database.write { keepAlbums(it, told, userId) }) }
+            withContext(Dispatchers.IO) { database.look(::albumsWithSentEntries) }.forEach { read(it) }
+        } catch (e: ApiException) {
+            if (e is ApiException.Unreachable || (e is ApiException.Refused && e.code == "unauthenticated")) throw e
+        }
+    }
+
+    private fun settle(kept: Kept) {
+        if (kept.removed) dropSharedPictures()
+        if (kept.changed) revision.update { it + 1 }
+    }
+
+    /**
+     * Keeps what is in the [album] with this id up to date for as long as this is collected, as far as the sync does
+     * not bring it. Tells after each time what went wrong, or null.
+     */
+    public fun reading(album: String): Flow<ApiException?> =
+        flow {
+            openAlbums += album
+            try {
+                refreshed.collect {
+                    val started = TimeSource.Monotonic.markNow()
+                    val problem =
+                        try {
+                            answered { read(album) }
+                            null
+                        } catch (e: ApiException) {
+                            e
+                        }
+                    emit(problem)
+                    // While photos are imported the server tells of changes all the time.
+                    delay(maxOf(LEAST_PAUSE, started.elapsedNow() * 4))
+                }
+            } finally {
+                openAlbums -= album
+            }
+        }
+
+    /** Reads again what changed in albums that were read before and are not open. */
+    private suspend fun readOutdated() {
+        try {
+            withContext(Dispatchers.IO) { database.look { outdatedAlbums(it, System.currentTimeMillis()) } }
+                .filterNot(openAlbums::contains)
+                .forEach { read(it) }
+        } catch (_: ApiException) {
+            // They stay outdated, and the next sync asks for them again.
+        } catch (_: SQLiteException) {
+            mutableStatus.update { it.copy(problem = Problem.STORAGE) }
+        }
+    }
+
+    /** Reads what is in an [album] from the server unless the sync brings all of it. */
+    private suspend fun read(album: String) =
+        withContext(Dispatchers.IO) {
+            readings.computeIfAbsent(album) { Mutex() }.withLock {
+                if (!database.look { isBeyondSync(it, album) }) return@withLock
+                val reading = AlbumReading(album, userId)
+                var offset = 0
+                while (true) {
+                    val page = entriesOf(album, offset) ?: return@withLock
+                    settle(database.write { reading.keep(it, page.items) } ?: return@withLock)
+                    offset += page.items.size
+                    if (!page.hasMore || page.items.isEmpty()) break
+                }
+                settle(database.write { reading.finish(it, System.currentTimeMillis()) })
+            }
+        }
+
+    /** A page of what is in an [album]; null when it is not there for the user any more, which the store then forgets. */
+    private suspend fun entriesOf(
+        album: String,
+        offset: Int,
+    ): ToldEntries? =
+        try {
+            api.get<ToldEntries>("api/albums/$album/assets", mapOf("offset" to "$offset", "limit" to "$ENTRY_PAGE"))
+        } catch (e: ApiException.Refused) {
+            if (e.code != "album_not_found") throw e
+            database.write { forgetAlbum(it, album) }
+            settle(Kept(changed = true, removed = true))
+            null
+        }
 
     private fun report(e: ApiException) {
         mutableStatus.update {
@@ -1085,3 +1273,15 @@ public class Library private constructor(
         private fun directoryOf(userId: String) = UUID.fromString(userId).toString()
     }
 }
+
+/** The name of the file in a `Content-Disposition` header; null when the answer is no download. */
+private fun attachmentName(header: String?): String? =
+    header
+        ?.takeIf { it.startsWith("attachment", ignoreCase = true) }
+        ?.substringAfter("filename=", "")
+        ?.substringBefore(';')
+        ?.trim('"', ' ')
+        // The server names it after the photo's id, and nothing else may name a file here.
+        ?.takeIf { FILE_NAME.matches(it) }
+
+private val FILE_NAME = Regex("[0-9A-Za-z-]+(\\.[0-9A-Za-z]+)?")

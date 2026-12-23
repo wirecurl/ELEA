@@ -27,6 +27,8 @@ public class NewAlbumLink(
     public val expiresAt: Long?,
     public val password: String?,
     public val allowDownloads: Boolean,
+    /** Needed for a smart album: the user knows that the link goes on to show whatever matches it later. */
+    public val acceptsFuturePhotos: Boolean = false,
 )
 
 @Serializable
@@ -48,6 +50,7 @@ internal suspend fun ApiClient.createAlbumLink(
             put("expiresAt", link.expiresAt?.let { Instant.ofEpochMilli(it).toString() })
             put("password", link.password)
             put("allowDownloads", link.allowDownloads)
+            put("acceptsFuturePhotos", link.acceptsFuturePhotos)
         }
     val created = send<JsonObject, CreatedLink>("POST", "api/albums/$album/links", request)
     // Without a public address of its own the server is reached by others as it is from here.

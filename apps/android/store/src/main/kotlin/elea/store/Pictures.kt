@@ -10,7 +10,22 @@ internal class WantedFile(
     val id: String,
     val version: Int,
     val query: Map<String, String> = emptyMap(),
+    /** The key of what the user sees through an album alone, whose files go with it; null for what is their own. */
+    val shared: Long? = null,
 )
+
+/** A [rendition] of the picture with this [key], which is seen through an album; null once it is not any more. */
+internal fun wantedOfAlbum(
+    connection: SQLiteConnection,
+    key: Long,
+    rendition: Rendition,
+): WantedFile? {
+    // The album may not give the original away, and who sees the picture alone needs no more than its preview.
+    if (rendition == Rendition.ORIGINAL) return null
+    val picture = albumPicture(connection, key) ?: return null
+    val path = "${picture.path}/${rendition.path}"
+    return WantedFile(path, rendition, picture.asset, versionOf(picture.thumbhash), shared = key)
+}
 
 /** What the server shows of the asset with this [key], which may not be its edit yet; null without such an asset. */
 internal fun wantedOfShown(

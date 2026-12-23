@@ -78,7 +78,11 @@ class LibraryTest {
                             events()
                         }
 
-                        "/api/libraries/shared/invitations", "/api/me/notices", "/api/me/notice-settings" -> {
+                        "/api/albums",
+                        "/api/libraries/shared/invitations",
+                        "/api/me/notices",
+                        "/api/me/notice-settings",
+                        -> {
                             refusal(404, "not_found")
                         }
 

@@ -390,12 +390,20 @@ internal class Changes(
     ): List<String> {
         val within = connection.query(entryIds("?1"), change.album) { it.getText(0) }.toHashSet()
         val condition = if (change.value) "AND trashed = 0" else ""
-        return connection.prepare("SELECT id FROM assets WHERE key = ? $condition").use { find ->
-            change.keys.distinct().mapNotNull { key ->
-                find.reset()
-                if (find.bind(key).step()) find.getText(0).takeIf { (it in within) != change.value } else null
+        val own =
+            connection.prepare("SELECT id FROM assets WHERE key = ? $condition").use { find ->
+                change.keys.distinct().mapNotNull { key ->
+                    find.reset()
+                    if (find.bind(key).step()) find.getText(0).takeIf { (it in within) != change.value } else null
+                }
             }
-        }
+        if (change.value) return own
+        // What somebody shows the user through this album they can take out of it, too, but not put anywhere.
+        val shared =
+            change.keys.distinct().mapNotNull { albumPicture(connection, it)?.takeIf { it.album == change.album } }
+        if (shared.isEmpty()) return own
+        val seen = seenThroughIds(connection, change.album).toHashSet()
+        return own + shared.map(AlbumPicture::asset).filter { it in seen }
     }
 
     /** Shows [change] of people and queues it for the server; null when it changes nothing, else what takes it back. */

@@ -30,6 +30,13 @@ package elea.store
  * knows, which a user drew here, has the generation -1 until the server sends it; the sync does not say who else drew
  * which, so `drawn` tells it only of those. `edits` has the edits of photos: `settings` as the server wrote them, with
  * what this app does not know, and `rendered`, the settings of the picture the server shows meanwhile, if known.
+ *
+ * `online_albums` is the list of all albums as the server told it last, also those the sync does not bring: smart ones
+ * and those of others. `online_entries` has what is in one of these, and in one the user shares, as far as it was read:
+ * `read_at` says when all of it was, `stale` that the list has told of changes since. Of an asset in a library of the
+ * user (`in_library`) an entry says only what the album adds to it. Any other is seen through the album alone, under a
+ * key that comes from its `number`, and must not outlive the entry on the phone. One that is not `listed` is there only as
+ * the cover of its album. `added_by` is the name of who added it, null for the user.
  */
 internal val MIGRATIONS =
     listOf(
@@ -360,5 +367,44 @@ internal val MIGRATIONS =
             settings TEXT NOT NULL,
             of_file INTEGER NOT NULL
         ) STRICT, WITHOUT ROWID
+        """,
+        """
+        CREATE TABLE online_albums (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            role TEXT NOT NULL,
+            owner TEXT NOT NULL,
+            members INTEGER NOT NULL,
+            smart INTEGER NOT NULL,
+            criteria_gone INTEGER NOT NULL,
+            count INTEGER NOT NULL,
+            cover_asset_id TEXT,
+            cover_thumbhash BLOB,
+            cover_in_library INTEGER NOT NULL,
+            read_at INTEGER,
+            stale INTEGER NOT NULL DEFAULT 0
+        ) STRICT;
+
+        CREATE TABLE online_entries (
+            number INTEGER PRIMARY KEY AUTOINCREMENT,
+            album_id TEXT NOT NULL REFERENCES online_albums (id) ON DELETE CASCADE,
+            asset_id TEXT NOT NULL,
+            listed INTEGER NOT NULL,
+            in_library INTEGER NOT NULL,
+            added_by TEXT,
+            can_remove INTEGER NOT NULL DEFAULT 0,
+            can_save INTEGER NOT NULL DEFAULT 0,
+            is_video INTEGER NOT NULL DEFAULT 0,
+            taken_at INTEGER NOT NULL DEFAULT 0,
+            has_time INTEGER NOT NULL DEFAULT 0,
+            width INTEGER,
+            height INTEGER,
+            duration_ms INTEGER,
+            live INTEGER NOT NULL DEFAULT 0,
+            thumbhash BLOB,
+            UNIQUE (album_id, asset_id)
+        ) STRICT;
+        CREATE INDEX online_entries_by_asset ON online_entries (asset_id)
         """,
     )

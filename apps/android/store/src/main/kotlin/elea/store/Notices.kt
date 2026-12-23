@@ -38,13 +38,30 @@ public data class Notice(
     val count: Int get() = inTrash.size + deleted
 }
 
-/** The user's notices, the newest first, and whether they get any. */
+/** Somebody shared an album with the user. */
+public data class AlbumNotice(
+    val id: String,
+    /** The id of the album. */
+    val album: String,
+    val name: String,
+    /** The name of who shared it. */
+    val owner: String,
+    /** Whether the user may add photos to it. */
+    val canAdd: Boolean,
+    /** Milliseconds since 1970. */
+    val createdAt: Long,
+    val isSeen: Boolean,
+)
+
+/** The user's notices, the newest first. */
 public data class Notices(
     val entries: List<Notice>,
+    /** Whether the user is told of photos in the trash. */
     val enabled: Boolean,
+    val albums: List<AlbumNotice> = emptyList(),
 ) {
     /** How many ask for attention. */
-    val unseen: Int get() = entries.count { !it.isSeen }
+    val unseen: Int get() = entries.count { !it.isSeen } + albums.count { !it.isSeen }
 }
 
 @Serializable
@@ -55,8 +72,21 @@ internal class NoticeSettings(
 @Serializable
 private class NoticePage(
     val notices: List<Entry>,
+    /** The same on every page; missing from a server that shares no albums yet. */
+    val albums: List<AlbumEntry> = emptyList(),
     val hasMore: Boolean,
 ) {
+    @Serializable
+    class AlbumEntry(
+        val id: String,
+        val albumId: String,
+        val name: String,
+        val owner: User,
+        val role: String,
+        @Serializable(InstantText::class) val createdAt: Long,
+        val seenAt: String? = null,
+    )
+
     @Serializable
     class Entry(
         val id: String,
@@ -82,6 +112,7 @@ internal class Inbox(
         val invitations: List<LibraryInvitation>,
         val notices: List<Told>,
         val noticesEnabled: Boolean,
+        val albums: List<AlbumNotice>,
     )
 
     /** A notice as the server tells it, whose assets may have been restored on this phone since. */
@@ -117,7 +148,8 @@ internal class Inbox(
             coroutineScope {
                 val invitations = async { api.get<List<LibraryInvitation>>("api/libraries/shared/invitations") }
                 val settings = async { api.get<NoticeSettings>(NOTICE_SETTINGS) }
-                Fetched(Content(invitations.await(), notices(), settings.await().trashed), began)
+                val (notices, albums) = notices()
+                Fetched(Content(invitations.await(), notices, settings.await().trashed, albums), began)
             }
         } catch (e: ApiException) {
             if (e is ApiException.Unreachable || (e is ApiException.Refused && e.code == "unauthenticated")) throw e
@@ -126,7 +158,7 @@ internal class Inbox(
     }
 
     /** Reads every page. A notice that moved up meanwhile is told of once. */
-    private suspend fun notices(): List<Told> {
+    private suspend fun notices(): Pair<List<Told>, List<AlbumNotice>> {
         val notices = LinkedHashMap<String, Told>()
         var offset = 0
         while (true) {
@@ -144,10 +176,21 @@ internal class Inbox(
                     ),
                 )
             }
-            if (!page.hasMore || page.notices.isEmpty()) return notices.values.toList()
+            if (!page.hasMore || page.notices.isEmpty()) return notices.values.toList() to page.albums.map(::told)
             offset += PAGE
         }
     }
+
+    private fun told(notice: NoticePage.AlbumEntry) =
+        AlbumNotice(
+            id = notice.id,
+            album = notice.albumId,
+            name = notice.name,
+            owner = notice.owner.name,
+            canAdd = notice.role == AlbumRole.CONTRIBUTOR.text,
+            createdAt = notice.createdAt,
+            isSeen = notice.seenAt != null,
+        )
 
     /** Keeps what was fetched, unless the user changed something since: it may be from before that. */
     fun keep(fetched: Fetched): Unit =
@@ -188,5 +231,5 @@ internal fun readNotices(
                 previews = covers.take(PREVIEWS),
             )
         }
-    return Notices(entries.filter { it.count > 0 }, content.noticesEnabled)
+    return Notices(entries.filter { it.count > 0 }, content.noticesEnabled, content.albums)
 }

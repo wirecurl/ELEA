@@ -78,7 +78,13 @@ class AlbumLinksTest {
         answer(201, created("https://photos.example.com/s/tok_en-1"))
         val ends = Instant.parse("2026-02-01T22:59:59Z").toEpochMilli()
         val address =
-            runBlocking { api.createAlbumLink(id(9), NewAlbumLink("Grandma", ends, "correct horse", true)) }
+            runBlocking {
+                api
+                    .createAlbumLink(
+                        id(9),
+                        NewAlbumLink("Grandma", ends, "correct horse", true, acceptsFuturePhotos = true),
+                    )
+            }
 
         assertEquals("https://photos.example.com/s/tok_en-1", address)
         val request = server.takeRequest()
@@ -87,7 +93,7 @@ class AlbumLinksTest {
             Json.parseToJsonElement(
                 """
                 {"label":"Grandma","expiresAt":"2026-02-01T22:59:59Z","password":"correct horse",
-                 "allowDownloads":true}
+                 "allowDownloads":true,"acceptsFuturePhotos":true}
                 """,
             ),
             Json.parseToJsonElement(request.body?.utf8().orEmpty()),
@@ -100,7 +106,7 @@ class AlbumLinksTest {
         val address = runBlocking { api.createAlbumLink(id(9), NewAlbumLink(null, null, null, false)) }
         assertEquals(server.url("/elea/s/tok_en-1").toString(), address)
         assertEquals(
-            """{"label":null,"expiresAt":null,"password":null,"allowDownloads":false}""",
+            """{"label":null,"expiresAt":null,"password":null,"allowDownloads":false,"acceptsFuturePhotos":false}""",
             server.takeRequest().body?.utf8(),
         )
     }

@@ -223,6 +223,46 @@ class HouseholdTest {
         }
 
     @Test
+    fun `tells of albums others shared, and marks them as seen like any notice`() =
+        test { library ->
+            fun shared(
+                number: Int,
+                role: String,
+                seen: Boolean,
+            ) = """
+                {"id":"${id(number)}","albumId":"${id(number + 1)}","name":"Trip","owner":${user(BEN, "Ben")},
+                 "role":"$role","createdAt":"$trashed","seenAt":${if (seen) "\"$trashed\"" else "null"}}
+                """
+            on(
+                "GET /api/me/notices",
+                """
+                {"notices":[],"unseen":0,"hasMore":false,
+                 "albums":[${shared(7, "contributor", seen = false)},${shared(5, "viewer", seen = true)}]}
+                """,
+            )
+            library.refresh()
+
+            val told = library.household.told()
+            val at = Instant.parse(trashed).toEpochMilli()
+            assertEquals(
+                listOf(
+                    AlbumNotice(id(7), id(8), "Trip", "Ben", canAdd = true, createdAt = at, isSeen = false),
+                    AlbumNotice(id(5), id(6), "Trip", "Ben", canAdd = false, createdAt = at, isSeen = true),
+                ),
+                told.albums,
+            )
+            assertEquals(1, told.unseen)
+
+            on("PUT /api/me/notice-settings", """{"trashed":false}""")
+            answers.remove("GET /api/me/notices")
+            library.household.setNoticesEnabled(false)
+            assertEquals("that is about the trash alone", 1, library.household.told().unseen)
+            on("POST /api/me/notices/seen", "", 204)
+            library.household.markSeen(id(7))
+            assertEquals(0, library.household.told().unseen)
+        }
+
+    @Test
     fun `a fetch from before the user saw a notice does not bring it back unseen`() =
         test { library ->
             on("GET /api/me/notices", notices(notice(7, listOf(2))))

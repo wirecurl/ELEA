@@ -3,15 +3,12 @@ package elea.store
 import androidx.sqlite.SQLiteConnection
 import elea.core.ApiClient
 import elea.core.ApiException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
@@ -20,7 +17,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.time.LocalDate
-import kotlin.time.Duration.Companion.seconds
 
 /** Someone with an account on the server. */
 @Serializable
@@ -72,20 +68,11 @@ public data class ContributionRule(
  */
 public class Household internal constructor(
     private val api: ApiClient,
-    private val scope: CoroutineScope,
     private val requests: Requests,
     private val database: Database,
     /** Emits whenever something in the store may have changed. */
     private val revision: Flow<Long>,
 ) {
-    /** What the household needs of its library to ask the server. */
-    internal interface Requests {
-        /** What [ask] gets, noticing when the device was signed out. */
-        suspend fun <T> answered(ask: suspend () -> T): T
-
-        suspend fun refresh()
-    }
-
     internal val inbox = Inbox(api)
 
     /** The shared library while the user is a member of it. */
@@ -99,7 +86,7 @@ public class Household internal constructor(
     public val invitations: Flow<List<LibraryInvitation>?> =
         inbox.content.map { it?.invitations }.distinctUntilChanged()
 
-    /** The user's notices about photos that are still gone; null before the server told. */
+    /** The user's notices about photos that are still gone and about albums; null before the server told. */
     public val notices: Flow<Notices?> =
         inbox.content
             .combine(revision) { content, _ -> content?.let { database.look { store -> readNotices(store, it) } } }
@@ -181,10 +168,15 @@ public class Household internal constructor(
     public suspend fun markSeen(id: String): Unit =
         change {
             api.tell("POST", "$NOTICES/seen", buildJsonObject { putJsonArray("noticeIds") { add(id) } })
-            inbox.change { copy(notices = notices.map { if (it.id == id) it.copy(isSeen = true) else it }) }
+            inbox.change {
+                copy(
+                    notices = notices.map { if (it.id == id) it.copy(isSeen = true) else it },
+                    albums = albums.map { if (it.id == id) it.copy(isSeen = true) else it },
+                )
+            }
         }
 
-    /** Whether the user gets notices, on all their devices. Turning them off marks all as seen. */
+    /** Whether the user gets notices about the trash, on all their devices. Turning them off marks these as seen. */
     public suspend fun setNoticesEnabled(enabled: Boolean): Unit =
         change {
             api.send<JsonObject, NoticeSettings>("PUT", NOTICE_SETTINGS, buildJsonObject { put("trashed", enabled) })
@@ -196,17 +188,7 @@ public class Household internal constructor(
             }
         }
 
-    /** Has the server make a change and waits, but not for long, until the phone knows what came of it. */
-    private suspend fun change(ask: suspend () -> Unit) {
-        try {
-            requests.answered(ask)
-        } catch (e: ApiException.Refused) {
-            // Things are not as the user saw them.
-            scope.launch { requests.refresh() }
-            throw e
-        }
-        withTimeoutOrNull(LONGEST_REFRESH) { scope.launch { requests.refresh() }.join() }
-    }
+    private suspend fun change(ask: suspend () -> Unit) = requests.change(ask)
 
     @Serializable
     private class ContributionRules(
@@ -218,7 +200,6 @@ public class Household internal constructor(
         private const val RULES = "api/me/contribution-rules"
         private const val SHARED = "api/libraries/shared"
         private const val INVITATIONS = "$SHARED/invitations"
-        private val LONGEST_REFRESH = 5.seconds
     }
 }
 
