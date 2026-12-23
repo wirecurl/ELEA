@@ -64,7 +64,7 @@ function People() {
         action={
           me.data?.isAdmin && (
             <Button variant="outline" nativeButton={false} render={<Link to="/admin/faces" />}>
-              {m.search_open_settings()}
+              {m.people_open_settings()}
             </Button>
           )
         }

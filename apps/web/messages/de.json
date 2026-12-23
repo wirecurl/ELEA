@@ -1198,6 +1198,7 @@
   "people_empty_description": "Der Server geht die Fotos durch, die neuesten zuerst. Wer auf mehreren Fotos zu sehen ist, erscheint hier.",
   "people_disabled_title": "Nach Gesichtern wird nicht gesucht",
   "people_disabled_description": "Ein Administrator kann den Server die Personen auf den Fotos finden lassen.",
+  "people_open_settings": "Einstellungen zu Gesichtern öffnen",
   "people_named": "Mit Namen",
   "people_unnamed": "Ohne Namen",
   "people_unnamed_description": "Benenne jemanden, um die Fotos über die Suche zu finden. Unbekannte kannst du ausblenden.",
@@ -1213,6 +1214,23 @@
   "people_alike_yes": "Ja, zusammenführen",
   "people_alike_no": "Nein, zwei Personen",
   "people_kept_apart": "Es bleiben zwei Personen",
+  "faces_more": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} weiteres Gesicht",
+        "category=*": "{shown} weitere Gesichter"
+      }
+    }
+  ],
+  "face_assigned": "{name} zugeordnet",
+  "face_removed": "Gesicht von dieser Person entfernt",
+  "face_not_named": "Das ist nicht {name}",
+  "face_yes": "Ja, {name}",
+  "person_use_as_cover": "Als Titelbild verwenden",
+  "person_cover_set": "Titelbild geändert",
+  "info_people": "Personen",
   "person_photos": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

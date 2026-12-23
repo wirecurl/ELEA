@@ -1189,6 +1189,7 @@
   "people_empty_description": "The server goes through the photos, the newest first. Somebody shows up here once a few photos show them.",
   "people_disabled_title": "Faces are not looked for",
   "people_disabled_description": "An administrator can have the server find the people in the photos.",
+  "people_open_settings": "Open settings for faces",
   "people_named": "With a name",
   "people_unnamed": "Without a name",
   "people_unnamed_description": "Name somebody to find their photos in the search. Hide those you do not know.",
@@ -1204,6 +1205,23 @@
   "people_alike_yes": "Yes, merge",
   "people_alike_no": "No, two people",
   "people_kept_apart": "They stay two people",
+  "faces_more": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} more face",
+        "category=*": "{shown} more faces"
+      }
+    }
+  ],
+  "face_assigned": "Given to {name}",
+  "face_removed": "Face removed from this person",
+  "face_not_named": "This is not {name}",
+  "face_yes": "Yes, {name}",
+  "person_use_as_cover": "Use as cover photo",
+  "person_cover_set": "Cover photo changed",
+  "info_people": "People",
   "person_photos": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

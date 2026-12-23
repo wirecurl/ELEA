@@ -16,6 +16,7 @@ import {
 import { m } from '@/paraglide/messages'
 
 import { Caption } from './caption'
+import { Faces } from './faces'
 import { resourceName, roleName } from './resource'
 
 const SOURCES: Record<CaptureSource, () => string> = {
@@ -69,6 +70,11 @@ function Details({ asset }: { asset: Asset }) {
     <div className="flex flex-col gap-4 px-5 pt-2 pb-6 text-sm">
       <Caption asset={asset} />
       <dl className="flex flex-col gap-4">
+        {asset.faces.length > 0 && (
+          <Entry term={m.info_people()}>
+            <Faces key={asset.id} asset={asset} />
+          </Entry>
+        )}
         <Entry term={m.info_taken()}>
           {asset.capture ? (
             <>

@@ -116,7 +116,7 @@ describe('people', () => {
     renderApp('/people')
 
     expect(await screen.findByText(m.people_disabled_title())).toBeTruthy()
-    const settings = await screen.findByRole('button', { name: m.search_open_settings() })
+    const settings = await screen.findByRole('button', { name: m.people_open_settings() })
     expect(settings.getAttribute('href')).toBe('/admin/faces')
   })
 
