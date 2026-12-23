@@ -50,15 +50,19 @@ jobs:
       - uses: actions/checkout@v5
       # Runs the arm64 image for the smoke test; the build itself cross-compiles.
       - uses: docker/setup-qemu-action@v3
+      # Runners of our own keep their layers. A download from GitHub's cache can stall there until the job times out.
       - uses: docker/setup-buildx-action@v3
+        with:
+          name: ${{ runner.environment == 'self-hosted' && format('{0}-{1}', runner.name, matrix.arch) || '' }}
+          keep-state: ${{ runner.environment == 'self-hosted' }}
       - uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/${{ matrix.arch }}
           load: true
           tags: elea:ci-${{ matrix.arch }}
-          cache-from: type=gha,scope=image-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=image-${{ matrix.arch }}
+          cache-from: ${{ runner.environment == 'github-hosted' && format('type=gha,scope=image-{0}', matrix.arch) || '' }}
+          cache-to: ${{ runner.environment == 'github-hosted' && format('type=gha,mode=max,scope=image-{0}', matrix.arch) || '' }}
       - name: Start the image and check that it answers
         env:
           # Runners of our own stay as they are between jobs and may run two at a time.
