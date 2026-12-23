@@ -124,6 +124,11 @@ pub fn oklab(working: Rgb) -> Rgb {
     apply(&LMS_TO_LAB, apply(&WORKING_TO_LMS, working).map(f64::cbrt))
 }
 
+/// The way back from [`oklab`].
+pub fn from_oklab(lab: Rgb) -> Rgb {
+    apply(&inverse(&WORKING_TO_LMS), apply(&inverse(&LMS_TO_LAB), lab).map(|root| root * root * root))
+}
+
 impl Grading {
     fn at(&self, lightness: f64, a: f64, b: f64) -> (f64, f64, f64) {
         let rise = |middle: f64| smooth((lightness - middle + self.width) / (2.0 * self.width));
@@ -177,7 +182,7 @@ fn lighter(lightness: f64, amount: f64) -> f64 {
 }
 
 /// Rises smoothly from 0 at 0 to 1 at 1.
-fn smooth(value: f64) -> f64 {
+pub fn smooth(value: f64) -> f64 {
     let value = value.clamp(0.0, 1.0);
     value * value * (3.0 - 2.0 * value)
 }

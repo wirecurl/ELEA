@@ -15,11 +15,14 @@
 //! [`Develop`] is that function. Nobody runs it for each pixel: [`Lut`] samples it once and every client only looks
 //! pixels up. `cases.json` beside this crate's manifest holds settings with what they make of single colours, to test
 //! another implementation against.
+//!
+//! [`fitted`] and [`corrected`] choose settings for one photo by what this function would make of it.
 
 mod color;
 mod cube;
 mod curve;
 mod develop;
+mod fit;
 mod looks;
 mod lut;
 mod space;
@@ -27,6 +30,7 @@ mod space;
 pub use cube::{Cube, CubeError, MAX_CUBE_SIZE, MAX_CUBE_TEXT};
 pub use curve::Spline;
 pub use develop::{Develop, UnknownLook};
+pub use fit::{Picture, corrected, fitted};
 pub use looks::built_in_looks;
 pub use lut::Lut;
 pub use space::Space;

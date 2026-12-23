@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use elea_protocol::{Adjustments, MAX_AMOUNT};
 
-use crate::color::Color;
+use crate::color::{Color, from_oklab, oklab};
 use crate::cube::Cube;
 use crate::curve::{Light, Spline};
 use crate::looks::built_in_looks;
@@ -169,6 +169,33 @@ fn gain(adjustments: &Adjustments) -> Option<Matrix> {
     // White stays as bright as it was.
     let factor = exposure.exp2() / luminance(apply(&balance, [1.0; 3]));
     Some(balance.map(|row| row.map(|value| value * factor)))
+}
+
+/// The temperature and tint that turn a grey in light of colour `from` into one of colour `to`, both the axes of Oklab
+/// over lightness and no further apart than those of common lamps.
+pub fn whitened(from: [f64; 2], to: [f64; 2]) -> [f64; 2] {
+    /// About what one step of a slider changes.
+    const STEP: f64 = 1.0;
+    let grey = from_oklab([1.0, from[0], from[1]]);
+    let miss = |[temperature, tint]: [f64; 2]| {
+        let settings = Adjustments { temperature, tint, ..Adjustments::default() };
+        let [lightness, a, b] = oklab(gain(&settings).map_or(grey, |gain| apply(&gain, grey)));
+        [a / lightness - to[0], b / lightness - to[1]]
+    };
+    let mut found = [0.0; 2];
+    for _ in 0..3 {
+        let here = miss(found);
+        let slope = |moved: [f64; 2]| {
+            let there = miss(moved);
+            [(there[0] - here[0]) / STEP, (there[1] - here[1]) / STEP]
+        };
+        let (warm, green) = (slope([found[0] + STEP, found[1]]), slope([found[0], found[1] + STEP]));
+        let area = warm[0] * green[1] - warm[1] * green[0];
+        found[0] -= (here[0] * green[1] - here[1] * green[0]) / area;
+        found[1] -= (warm[0] * here[1] - warm[1] * here[0]) / area;
+        found = found.map(|value| value.clamp(-35.0, 35.0));
+    }
+    found
 }
 
 /// Bends the largest and the smallest channel, and keeps the middle one at its place between them.

@@ -1,0 +1,481 @@
+//! Lays a style on a photo so that the finished picture is good: what looks fine on a well exposed photo crushes a dark
+//! one, bleaches a bright one and doubles a cast.
+//!
+//! 1. The photo is brought carefully to the point styles are made for: [`corrected`].
+//! 2. What the style does to a well exposed photo tells what its author meant. Where the photo already is on the way
+//!    there, the style is to do less.
+//! 3. A few sliders and the strength of the style are chosen so that the finished picture comes closest to that, loses
+//!    no light or shadow the style does not mean to lose, and leaves skin believable.
+//!
+//! The results are ordinary settings. Nothing here depends on anything but the arguments.
+
+use std::sync::Arc;
+
+use elea_protocol::{Adjustments, ColorRange, MAX_AMOUNT, MAX_EXPOSURE};
+
+use crate::color::{from_oklab, smooth};
+use crate::cube::Cube;
+use crate::develop::{Develop, UnknownLook};
+use crate::space::{Rgb, Space, apply, encode, inverse};
+
+mod correct;
+mod model;
+mod picture;
+mod scene;
+mod solve;
+
+pub use picture::Picture;
+use scene::{Scene, Tone, cut, sunk};
+use solve::{Unknown, solve};
+
+/// How much darker white may become before it looks grey.
+const GREYED: f64 = 0.08;
+/// Lightnesses at which greys are followed through the settings.
+const GREYS: [f64; 3] = [0.35, 0.6, 0.85];
+
+/// `own`, the settings a user made, with what the photo lacks beside them. What `own` sets stays as it is, white
+/// balance as one, so a photo that was corrected before is not corrected again. `imported` is the table of its look.
+pub fn corrected(
+    picture: &Picture,
+    own: &Adjustments,
+    imported: Option<Arc<Cube>>,
+) -> Result<Adjustments, UnknownLook> {
+    let develop = Develop::new(own, imported)?;
+    let Some(scene) = Scene::new(&picture.tones(develop.in_space(Space::Srgb))) else { return Ok(own.clone()) };
+    let mut wanted = correct::light(&scene);
+    if own.temperature == 0.0 && own.tint == 0.0 {
+        [wanted.temperature, wanted.tint] = correct::white(scene.cast);
+    }
+    let mut result = own.clone();
+    if own.exposure == 0.0 {
+        result.exposure = wanted.exposure;
+    }
+    for (value, wanted) in sliders(&mut result).into_iter().zip(sliders(&mut wanted)) {
+        if *value == 0.0 {
+            *value = *wanted;
+        }
+    }
+    Ok(whole_steps(result, own))
+}
+
+/// `style` laid on a photo that has the settings `own`, at full strength.
+///
+/// As with [`Adjustments::styled`], a style that is nothing but a look leaves all else that `own` sets, and any other
+/// replaces it but for exposure and white balance, to which a style's own are added: its author meant them for a photo
+/// that was right without. What stays of `own` stays exactly: only what it leaves neutral is chosen for the photo.
+/// `own` must not hold an earlier style, or both add up. `imported` is the table of the look of `style`.
+pub fn fitted(
+    picture: &Picture,
+    own: &Adjustments,
+    style: &Adjustments,
+    imported: Option<&Arc<Cube>>,
+) -> Result<Adjustments, UnknownLook> {
+    let only_a_look = style.look.is_some() && (Adjustments { look: None, ..style.clone() }).is_neutral();
+    let kept = if only_a_look {
+        Adjustments { look: None, ..own.clone() }
+    } else {
+        let Adjustments { exposure, temperature, tint, .. } = *own;
+        Adjustments { exposure, temperature, tint, ..Adjustments::default() }
+    };
+    let base = corrected(picture, &kept, None)?;
+    let laid = Laid { kept: &kept, base: &base, style, only_a_look };
+    let before = picture.tones(Develop::new(&base, None)?.in_space(Space::Srgb));
+    // Refuses an unknown look before anything counts on it.
+    let effect = Effect::new(style, imported)?;
+    let Some(scene) = Scene::new(&before) else { return Ok(laid.with(&[], &[])) };
+    let goal = Goal::new(before, &scene, &effect);
+    let knobs = laid.free_knobs(&effect, &scene);
+    let unknowns: Vec<Unknown> = knobs.iter().map(|knob| knob.unknown()).collect();
+    let found = solve(&unknowns, |values| {
+        match Develop::new(&laid.with(&knobs, values), imported.cloned()) {
+            Ok(develop) => goal.misses(picture, &develop),
+            // Already refused above.
+            Err(UnknownLook(_)) => Vec::new(),
+        }
+    });
+    Ok(whole_steps(laid.with(&knobs, &found), &kept))
+}
+
+/// What a style does to a well exposed photo.
+#[derive(Debug)]
+struct Effect {
+    /// The photo before it, which is what a usual one is like.
+    usual: Finish,
+    lighter: f64,
+    /// These two are factors.
+    spread: f64,
+    chroma: f64,
+    sunk: f64,
+    cut: f64,
+    vivid: f64,
+    /// How far colours move on average.
+    moved: f64,
+    /// The colour of each of [`GREYS`].
+    greys: [Rgb; 3],
+}
+
+/// Numbers about a finished picture.
+#[derive(Debug)]
+struct Finish {
+    light: f64,
+    spread: f64,
+    chroma: f64,
+    sunk: f64,
+    cut: f64,
+    vivid: f64,
+}
+
+/// What the finished picture should be like.
+#[derive(Debug)]
+struct Goal {
+    light: f64,
+    spread: f64,
+    chroma: f64,
+    sunk: f64,
+    cut: f64,
+    vivid: f64,
+    /// Greys in the light of the photo, with the direction the style colours them in and how far that may go.
+    greys: Vec<(Rgb, [f64; 2], f64)>,
+    /// The photo before the style, and how far its colours may move.
+    before: Vec<Tone>,
+    moved: f64,
+    skin: Option<Skin>,
+    /// How much each sample looks like skin.
+    is_skin: Vec<f64>,
+    /// The lightness of white things, such as snow.
+    white: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Skin {
+    sure: f64,
+    light: f64,
+    hue: f64,
+    chroma: f64,
+}
+
+impl Finish {
+    fn new(tones: &[Tone]) -> Self {
+        let sum = |of: &dyn Fn(&Tone) -> f64| tones.iter().map(|tone| of(tone) * tone.weight).sum::<f64>();
+        let whole = sum(&|tone| if tone.end { 0.0 } else { 1.0 }).max(f64::MIN_POSITIVE);
+        let inner = |of: &dyn Fn(&Tone) -> f64| sum(&|tone| if tone.end { 0.0 } else { of(tone) }) / whole;
+        let light = inner(&|tone| tone.lab[0]);
+        Self {
+            light,
+            spread: inner(&|tone| (tone.lab[0] - light).powi(2)).sqrt(),
+            chroma: inner(&Tone::chroma),
+            sunk: inner(&|tone| sunk(tone.lab[0])),
+            cut: inner(&|tone| cut(tone.peak)),
+            vivid: inner(&|tone| smooth((tone.chroma() - 0.17) / 0.08)),
+        }
+    }
+}
+
+impl Effect {
+    fn new(style: &Adjustments, imported: Option<&Arc<Cube>>) -> Result<Self, UnknownLook> {
+        let develop = Develop::new(style, imported.cloned())?;
+        let model = model::picture();
+        let (plain, styled) = (model.tones(|color| color), model.tones(develop.in_space(Space::Srgb)));
+        let (before, after) = (Finish::new(&plain), Finish::new(&styled));
+        let greys = GREYS.map(|lightness| picture::lab(develop.in_space(Space::Srgb)([encode(lightness.powi(3)); 3])));
+        Ok(Self {
+            lighter: after.light - before.light,
+            spread: after.spread / before.spread,
+            chroma: after.chroma / before.chroma,
+            sunk: (after.sunk - before.sunk).max(0.0),
+            cut: (after.cut - before.cut).max(0.0),
+            vivid: (after.vivid - before.vivid).max(0.0),
+            moved: moved(&plain, &styled),
+            greys,
+            usual: before,
+        })
+    }
+
+    /// Whether nothing of the photo's own colour is left.
+    fn is_monochrome(&self) -> bool {
+        self.chroma < 0.7 && self.chroma * self.usual.chroma < 0.02
+    }
+}
+
+/// The lightness of what is white `before`, unless that is next to nothing.
+fn white(before: &[Tone], after: &[Tone]) -> Option<f64> {
+    let (mut sum, mut whole) = (0.0, 0.0);
+    for (before, after) in before.iter().zip(after) {
+        let weight =
+            after.weight * smooth((before.lab[0] - 0.8) / 0.1) * (1.0 - smooth((before.chroma() - 0.02) / 0.04));
+        sum += after.lab[0] * weight;
+        whole += weight;
+    }
+    (whole > 0.03).then(|| sum / whole)
+}
+
+/// How far colours are from what they were, on average and without their lightness.
+fn moved(before: &[Tone], after: &[Tone]) -> f64 {
+    let distance = |(before, after): (&Tone, &Tone)| {
+        after.weight * (after.lab[1] - before.lab[1]).hypot(after.lab[2] - before.lab[2])
+    };
+    before.iter().zip(after).map(distance).sum()
+}
+
+/// The part of a change that is left to do when `here` is further than `usual` the way the change goes, by `room`.
+fn remaining(change: f64, here: f64, usual: f64, room: f64) -> f64 {
+    let ahead = if change > 0.0 { here - usual } else { usual - here };
+    (1.0 - ahead / room).clamp(0.0, 1.0)
+}
+
+impl Goal {
+    fn new(before: Vec<Tone>, scene: &Scene, effect: &Effect) -> Self {
+        let now = Finish::new(&before);
+        let lighter = effect.lighter * remaining(effect.lighter, now.light, effect.usual.light, 0.3);
+        let wider = effect.spread - 1.0;
+        let stronger = effect.chroma - 1.0;
+        let monochrome = effect.is_monochrome();
+        let greys = GREYS.into_iter().zip(effect.greys).map(|(lightness, tinted)| {
+            let color = scene.cast.color.map(|axis| axis * scene.cast.sure);
+            let tint = [tinted[1], tinted[2]];
+            let size = tint[0].hypot(tint[1]);
+            let direction = tint.map(|axis| if size > 0.0 { axis / size } else { 0.0 });
+            let along = (color[0] * direction[0] + color[1] * direction[1]).max(0.0) * lightness;
+            (grey(lightness, color), direction, size.max(along) + 0.3 * size.min(along))
+        });
+        let is_skin: Vec<f64> = before.iter().map(Tone::skin).collect();
+        let skin = (!monochrome && !scene.toned).then(|| Skin::new(&before, &is_skin)).flatten();
+        let white = white(&before, &before);
+        Self {
+            light: now.light + lighter,
+            spread: now.spread * (1.0 + wider * remaining(wider, now.spread, effect.usual.spread, 0.1)),
+            chroma: now.chroma * (1.0 + stronger * remaining(stronger, now.chroma, effect.usual.chroma, 0.08)),
+            // Which colours of a photo turn black is what makes a style in grey.
+            sunk: now.sunk + effect.sunk + if monochrome { 0.08 } else { 0.01 },
+            cut: now.cut + effect.cut + 0.005,
+            vivid: now.vivid + effect.vivid,
+            greys: if monochrome { Vec::new() } else { greys.collect() },
+            moved: if monochrome { f64::INFINITY } else { effect.moved },
+            before,
+            skin,
+            is_skin,
+            white,
+        }
+    }
+
+    /// How far what `develop` makes of the photo is from this, in units of what is tolerable.
+    fn misses(&self, picture: &Picture, develop: &Develop) -> Vec<f64> {
+        let develop = develop.in_space(Space::Srgb);
+        let tones = picture.tones(&develop);
+        let now = Finish::new(&tones);
+        let above = |value: f64, most: f64, tolerance: f64| (value - most).max(0.0) / tolerance;
+        // What a style does depends on the colours of the photo, too, so these three have some freedom.
+        let off = |value: f64, goal: f64, less: f64, more: f64, tolerance: f64| {
+            (above(value, goal + more, tolerance)) - above(goal - less, value, tolerance)
+        };
+        let mut misses = vec![
+            off(now.light, self.light, 0.015, 0.015, 0.02),
+            off(now.spread, self.spread, 0.01, 0.01, 0.012),
+            off(now.chroma, self.chroma, 0.35 * self.chroma, 0.05 * self.chroma, 0.01),
+            above(now.sunk, self.sunk, 0.015),
+            above(now.cut, self.cut, 0.015),
+            above(now.vivid, self.vivid, 0.01),
+            // More than on a common photo when it consists of just the colours the style changes.
+            above(moved(&self.before, &tones), self.moved, 0.006),
+        ];
+        for (color, direction, most) in &self.greys {
+            let [_, a, b] = picture::lab(develop(*color));
+            misses.push(above(a * direction[0] + b * direction[1], *most, 0.008));
+        }
+        if let (Some(before), Some(white)) = (self.white, white(&self.before, &tones)) {
+            misses.push(above(before - GREYED, white, 0.015));
+        }
+        if let Some(before) = self.skin
+            && let Some(skin) = Skin::new(&tones, &self.is_skin)
+        {
+            let hue = (skin.hue - before.hue).clamp(-60.0, 60.0);
+            misses.extend([
+                before.sure * (hue.abs() - 6.0).max(0.0) / 3.0,
+                before.sure * above(skin.chroma, (before.chroma * 1.2).max(0.06).min(before.chroma.max(0.12)), 0.006),
+                before.sure * above(before.chroma * 0.6, skin.chroma, 0.008),
+                before.sure * above(before.light - 0.03, skin.light, 0.02),
+            ]);
+        }
+        misses
+    }
+}
+
+impl Skin {
+    fn new(tones: &[Tone], is_skin: &[f64]) -> Option<Self> {
+        let sum = |of: &dyn Fn(&Tone) -> f64| -> f64 {
+            tones.iter().zip(is_skin).map(|(tone, skin)| of(tone) * tone.weight * skin).sum()
+        };
+        let whole = sum(&|_| 1.0);
+        if whole < 0.005 {
+            return None;
+        }
+        let (a, b) = (sum(&|tone| tone.lab[1]) / whole, sum(&|tone| tone.lab[2]) / whole);
+        Some(Self {
+            sure: smooth(whole / 0.08),
+            light: sum(&|tone| tone.lab[0]) / whole,
+            hue: b.atan2(a).to_degrees(),
+            chroma: a.hypot(b),
+        })
+    }
+}
+
+/// A grey thing of `lightness` in light of `color`, the axes of Oklab over lightness, in encoded sRGB.
+fn grey(lightness: f64, color: [f64; 2]) -> Rgb {
+    let working = from_oklab([lightness, color[0] * lightness, color[1] * lightness]);
+    apply(&inverse(&Space::Srgb.to_working()), working).map(|channel| encode(channel.clamp(0.0, 1.0)))
+}
+
+/// What is chosen for a photo besides its correction. All but the strength are added to a slider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Knob {
+    Strength,
+    Exposure,
+    Contrast,
+    Highlights,
+    Shadows,
+    Whites,
+    Blacks,
+    Temperature,
+    Tint,
+    Saturation,
+    SkinSaturation,
+    SkinHue,
+}
+
+impl Knob {
+    fn unknown(self) -> Unknown {
+        let (least, most, scale) = match self {
+            Self::Strength => (0.55, 1.0, 0.3),
+            Self::Exposure => (-1.0, 1.0, 0.4),
+            Self::Contrast => (-60.0, 30.0, 30.0),
+            Self::Highlights => (-60.0, 20.0, 35.0),
+            Self::Shadows => (-20.0, 60.0, 35.0),
+            Self::Whites | Self::Blacks => (-30.0, 40.0, 30.0),
+            Self::Temperature | Self::Tint => (-25.0, 25.0, 12.0),
+            Self::Saturation => (-40.0, 15.0, 16.0),
+            Self::SkinSaturation => (-40.0, 20.0, 26.0),
+            Self::SkinHue => (-35.0, 35.0, 20.0),
+        };
+        Unknown { start: if self == Self::Strength { 1.0 } else { 0.0 }, least, most, scale }
+    }
+
+    fn slider(self, settings: &mut Adjustments) -> Option<&mut f64> {
+        Some(match self {
+            Self::Strength => return None,
+            Self::Exposure => &mut settings.exposure,
+            Self::Contrast => &mut settings.contrast,
+            Self::Highlights => &mut settings.highlights,
+            Self::Shadows => &mut settings.shadows,
+            Self::Whites => &mut settings.whites,
+            Self::Blacks => &mut settings.blacks,
+            Self::Temperature => &mut settings.temperature,
+            Self::Tint => &mut settings.tint,
+            Self::Saturation => &mut settings.saturation,
+            Self::SkinSaturation => &mut settings.ranges.orange.saturation,
+            Self::SkinHue => &mut settings.ranges.orange.hue,
+        })
+    }
+}
+
+/// A style on the settings of a photo.
+struct Laid<'a> {
+    kept: &'a Adjustments,
+    /// `kept` with the correction of the photo.
+    base: &'a Adjustments,
+    style: &'a Adjustments,
+    only_a_look: bool,
+}
+
+impl Laid<'_> {
+    fn free_knobs(&self, effect: &Effect, scene: &Scene) -> Vec<Knob> {
+        use Knob::{
+            Blacks, Contrast, Exposure, Highlights, Saturation, Shadows, SkinHue, SkinSaturation, Strength,
+            Temperature, Tint, Whites,
+        };
+        let kept = self.kept;
+        let own_white = kept.temperature != 0.0 || kept.tint != 0.0;
+        let own_skin = kept.ranges.orange != ColorRange::default();
+        let grey = effect.is_monochrome();
+        [
+            Strength,
+            Exposure,
+            Contrast,
+            Highlights,
+            Shadows,
+            Whites,
+            Blacks,
+            Temperature,
+            Tint,
+            Saturation,
+            SkinSaturation,
+            SkinHue,
+        ]
+        .into_iter()
+        .filter(|knob| match knob {
+            // Half of a look in grey is a pale photo.
+            Strength => !grey,
+            Temperature | Tint => !own_white && !grey && !scene.toned,
+            SkinHue | SkinSaturation => !own_skin && !grey && !scene.toned,
+            Saturation => !grey && !scene.toned && kept.saturation == 0.0,
+            other => other.slider(&mut kept.clone()).is_some_and(|slider| *slider == 0.0),
+        })
+        .collect()
+    }
+
+    fn with(&self, knobs: &[Knob], values: &[f64]) -> Adjustments {
+        let strength = knobs.iter().position(|knob| *knob == Knob::Strength).map_or(1.0, |index| values[index]);
+        let style = self.style.clone().at_strength(strength * 100.0);
+        let mut result = if self.only_a_look {
+            Adjustments { look: style.look, ..self.base.clone() }
+        } else {
+            let base = self.base;
+            Adjustments {
+                exposure: style.exposure + base.exposure,
+                contrast: style.contrast + base.contrast,
+                highlights: style.highlights + base.highlights,
+                shadows: style.shadows + base.shadows,
+                whites: style.whites + base.whites,
+                blacks: style.blacks + base.blacks,
+                temperature: style.temperature + base.temperature,
+                tint: style.tint + base.tint,
+                vibrance: style.vibrance + base.vibrance,
+                ..style
+            }
+        };
+        for (knob, value) in knobs.iter().zip(values) {
+            if let Some(slider) = knob.slider(&mut result) {
+                *slider += value;
+            }
+        }
+        within(result)
+    }
+}
+
+/// All sums back between the ends of their sliders.
+fn within(mut settings: Adjustments) -> Adjustments {
+    settings.exposure = settings.exposure.clamp(-MAX_EXPOSURE, MAX_EXPOSURE);
+    for value in sliders(&mut settings) {
+        *value = value.clamp(-MAX_AMOUNT, MAX_AMOUNT);
+    }
+    settings
+}
+
+/// Rounds what was added to `kept` to the steps the sliders have. Nobody sees a difference between two of them.
+fn whole_steps(mut settings: Adjustments, kept: &Adjustments) -> Adjustments {
+    settings.exposure = ((settings.exposure - kept.exposure) * 100.0).round() / 100.0 + kept.exposure;
+    for (value, kept) in sliders(&mut settings).into_iter().zip(sliders(&mut kept.clone())) {
+        *value = (*value - *kept).round() + *kept;
+    }
+    if let Some(look) = &mut settings.look {
+        look.strength = look.strength.round();
+    }
+    settings
+}
+
+/// All that is ever chosen for a photo and ends at 100.
+fn sliders(settings: &mut Adjustments) -> [&mut f64; 11] {
+    let Adjustments { contrast, highlights, shadows, whites, blacks, temperature, tint, vibrance, saturation, .. } =
+        settings;
+    let ColorRange { hue, saturation: orange, .. } = &mut settings.ranges.orange;
+    [contrast, highlights, shadows, whites, blacks, temperature, tint, vibrance, saturation, hue, orange]
+}
