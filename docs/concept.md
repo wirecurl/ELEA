@@ -370,7 +370,9 @@ Planned for stage 5: simple, non-destructive editing with looks.
   never opened, each new Live Photo (HEIC and paired MOV) arrived 45–72 s after capture; each transfer took under a
   second and the extension ran about 4 s.
 - **Android:** a native Kotlin and Compose app, also a full gallery, in `apps/android`; `core` is its API client and
-  session, without Android, and `backup` the backup (see [Backup on Android](#backup-on-android)).
+  session, without Android, `media` reads the media store of the phone, `store` holds the library, with the files of
+  the phone in it (see [Photos on the phone](#photos-on-the-phone)), and `backup` is the backup (see [Backup on
+  Android](#backup-on-android)).
   - Signing in works as on the desktop, with the password or in the browser with an address of the device itself, so
     it needs no link that belongs to a domain. The browser opens within the app's own task, from where the app may
     bring itself back to the front. A short foreground service keeps the app from being frozen meanwhile; should its
@@ -428,6 +430,27 @@ a new record of what the server has; the hashes keep it from sending anything tw
 
 **Whose record.** The record and the settings of the backup belong to the user who is signed in. They stay while the
 server has signed the device out, and are deleted when the user signs out or someone else signs in.
+
+### Photos on the phone
+
+The Android app shows what is only on the phone among the photos of the server, with a small sign for "not backed up
+yet", so a photo is there as soon as it is taken, offline too and with the backup off.
+
+- **Which folders:** those the backup takes, the camera's to begin with, also while it is off. What the timeline shows
+  is then what is or would be backed up, and the pictures of chats stay out of it.
+- **One entry per picture:** a file whose SHA-256 the server has, in any resource of any asset the user can see,
+  archive and trash included, is that asset. Every other one is an entry of its own. Only files as long as a resource
+  of the server or as another file need to be read for that. One that may be on the server is left out until it has
+  been. Copies on the phone are one entry, and so is a photo with its RAW or video of the same name.
+- **Nothing moves when it is backed up:** the capture time is read from the file by the rules of the server, and the
+  asset takes over the key of the file, so selection, viewer and scroll position stay with the picture. A video with a
+  position is placed in the time zone of the phone, since the app has no map of time zones.
+- **What can be done:** sharing, and deleting where the file is, which goes through Android's own question and trash
+  and says that it is the only copy. Everything else needs the server and is not offered until it has the photo; the
+  bar says so. Android 10 offers no deletion: it forgets the file but leaves it in place.
+- **Pictures** come from the phone, also for assets of the server that are there unchanged. Without access to
+  locations Android hands out files without their position, so a photo another device uploaded whole shows twice until
+  that access is given.
 
 ## Implementation
 
@@ -723,14 +746,17 @@ Choices made when building stage 1, with the reason for each.
   it, being signed out by the server does not. It is plain SQL through the SQLite that `androidx.sqlite` bundles: a
   timeline of 100,000 assets is read into packed arrays, where Room would make an object per row, and the same SQLite
   runs in the tests and on every Android version. Assets have a key of the store's own, not only the server's id, so
-  that photos that are only on the phone can join the timeline later, matched by the local id the backup sends.
+  that photos that are only on the phone can join the timeline: the phone's files have keys below zero, and an asset
+  that arrives with the content of one takes its key over. The app asks the media store what changed since its last
+  look by its generation numbers, before Android 11 by going through all of it.
 - **Android timeline and viewer:** one Compose canvas draws the grid, with the web's layout and a scroll and zoom
   state of its own: a dense level shows hundreds of tiles, too many for a node each. TalkBack gets nodes for the
   tiles on screen while it runs. Images are loaded by little code of our own instead of an image library, because the
   order matters: what is on screen first, files on the phone apart from requests, and nothing for photos that fly
   past. The viewer decodes the original once the preview's pixels run out, up to 100 MB in memory, beyond which it is
   sampled down. Video plays through Media3 with the device token; when the phone fails to decode what it said it
-  could, the app asks once more for H.264 and AAC.
+  could, the app asks once more for H.264 and AAC. To share an original of the server it is first saved whole to a
+  folder in the cache that is emptied after a day; a file of the phone is shared as it is.
 - **Android albums:** changes to albums wait in the same queue as those to photos, sent in order, each under the id
   it was given on the phone. As the client gives an album its id, one made offline can be filled, renamed and deleted
   before the server knows it. The queue is laid over the albums when they are read, not written into them, so a
