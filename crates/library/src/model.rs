@@ -58,8 +58,8 @@ pub enum LibraryFilter {
     Shared,
 }
 
-/// The resources `p` whose file the shared library shows as well.
-const SHOWN_AS_SHARED: &str = "FROM resources p JOIN resources r ON r.sha256 = p.sha256
+/// Joins to the resources `p` those whose file the shared library shows as well.
+const SHOWN_AS_SHARED: &str = "JOIN resources r ON r.sha256 = p.sha256
     JOIN assets s ON s.id = r.asset_id
     JOIN libraries l ON l.id = s.library_id AND l.kind = 'shared'
     WHERE s.is_trashed = 0 AND s.visibility = 'timeline'";
@@ -76,12 +76,19 @@ impl LibraryFilter {
 
     /// As [`LibraryFilter::clause`], and leaves out the personal copies of what the shared library shows.
     pub(crate) fn clause_once(self) -> String {
-        self.without_copies(&format!("a.primary_resource_id NOT IN (SELECT p.id {SHOWN_AS_SHARED})"))
+        // Begins with the few files that are there twice, instead of with everything in the shared library.
+        self.without_copies(&format!(
+            "a.primary_resource_id NOT IN (
+                SELECT p.id FROM (SELECT sha256 FROM resources GROUP BY sha256 HAVING COUNT(*) > 1) d
+                CROSS JOIN resources p ON p.sha256 = d.sha256 {SHOWN_AS_SHARED})"
+        ))
     }
 
     /// As [`LibraryFilter::clause_once`] for a query of few assets: looks each up instead of listing all copies first.
     pub(crate) fn clause_once_for_few(self) -> String {
-        self.without_copies(&format!("NOT EXISTS (SELECT 1 {SHOWN_AS_SHARED} AND p.id = a.primary_resource_id)"))
+        self.without_copies(&format!(
+            "NOT EXISTS (SELECT 1 FROM resources p {SHOWN_AS_SHARED} AND p.id = a.primary_resource_id)"
+        ))
     }
 
     fn without_copies(self, is_no_copy: &str) -> String {
