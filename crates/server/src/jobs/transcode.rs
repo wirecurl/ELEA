@@ -24,7 +24,7 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
     let original = state.storage().original_path(source.sha256);
     let probe = state.probes().get(state.media(), source.sha256, &original).await?;
     tokio::fs::create_dir_all(state.derived().asset_dir(asset)).await?;
-    state.media().transcode(&original, &probe, &destination).await?;
+    state.media().transcode(&original, None, &probe, &destination).await?;
     state.derived().remove_other_transcodes(asset, &destination).await?;
     if state.store().write(move |tx| trash::remove_derived_if_gone(tx, asset)).await? {
         state.jobs_queued();
@@ -60,7 +60,7 @@ mod tests {
 
         let sha256: Sha256 = app.query_text("SELECT blob_sha256 FROM resources").await.parse().expect("hash");
         let path = app.state().derived().transcode_path(asset, sha256);
-        let probe = app.state().media().probe(&path).await.expect("probe");
+        let probe = app.state().media().probe(&path, None).await.expect("probe");
         assert_eq!((probe.video_codec, probe.container), (elea_media::VideoCodec::H264, elea_media::Container::Mp4));
         assert!(!older.exists());
         let response = app
@@ -102,7 +102,7 @@ mod tests {
             .await
             .parse()
             .expect("hash");
-        let probe = app.state().media().probe(&app.state().derived().transcode_path(asset, sha256)).await;
+        let probe = app.state().media().probe(&app.state().derived().transcode_path(asset, sha256), None).await;
         assert_eq!(probe.expect("transcode").video_codec, elea_media::VideoCodec::H264);
     }
 

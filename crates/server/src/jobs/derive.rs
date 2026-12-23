@@ -31,7 +31,7 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
             state.media().render_image(&original, &Metadata { raw, parsed }, out).await?
         }
         MediaKind::Video => {
-            let probe = state.media().probe(&original).await?;
+            let probe = state.media().probe(&original, None).await?;
             state.media().render_video(&original, &probe, out).await?
         }
     };

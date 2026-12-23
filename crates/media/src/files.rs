@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use tempfile::{TempDir, TempPath};
 
 use crate::error::Error;
+use crate::motion::Clip;
 
 /// Resolves `path` to an absolute path of an existing regular file.
 ///
@@ -29,6 +30,15 @@ pub(crate) fn vips_input(path: &Path) -> Result<OsString, Error> {
 pub(crate) fn ffmpeg_file(path: &Path) -> OsString {
     let mut arg = OsString::from("file:");
     arg.push(path);
+    arg
+}
+
+/// The argument for ffmpeg and ffprobe to read a video, or only the clip inside a motion photo.
+pub(crate) fn ffmpeg_input(path: &Path, clip: Option<Clip>) -> OsString {
+    let file = ffmpeg_file(path);
+    let Some(Clip { offset, length }) = clip else { return file };
+    let mut arg = OsString::from(format!("subfile,,start,{offset},end,{},,:", offset.saturating_add(length)));
+    arg.push(file);
     arg
 }
 

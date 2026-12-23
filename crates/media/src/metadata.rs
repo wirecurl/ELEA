@@ -296,7 +296,7 @@ impl<'a> Tags<'a> {
         self.first(keys, |value| value.as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned))
     }
 
-    fn number(&self, keys: &[&str]) -> Option<f64> {
+    pub fn number(&self, keys: &[&str]) -> Option<f64> {
         self.first(keys, |value| match value {
             Value::Number(number) => number.as_f64(),
             Value::String(text) => text.trim().parse().ok(),
@@ -304,7 +304,7 @@ impl<'a> Tags<'a> {
         })
     }
 
-    fn integer<T: TryFrom<u64>>(&self, keys: &[&str]) -> Option<T> {
+    pub fn integer<T: TryFrom<u64>>(&self, keys: &[&str]) -> Option<T> {
         self.first(keys, |value| {
             let number = match value {
                 Value::Number(number) => number.as_u64(),
@@ -313,6 +313,14 @@ impl<'a> Tags<'a> {
             };
             number?.try_into().ok()
         })
+    }
+
+    /// The values of a list tag in any group, which exiftool prints without the list when there is only one.
+    pub fn list(&self, tag: &str) -> &'a [Value] {
+        self.first(&[&format!("*:{tag}")], |value| {
+            Some(value.as_array().map_or(std::slice::from_ref(value), Vec::as_slice))
+        })
+        .unwrap_or_default()
     }
 
     /// A size printed as `W H` (numeric) or `WxH`.

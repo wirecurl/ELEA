@@ -11,6 +11,7 @@ mod exiftool;
 mod files;
 mod limits;
 mod metadata;
+mod motion;
 mod netpbm;
 mod phash;
 mod process;
@@ -25,6 +26,7 @@ pub use capture_time::{CaptureTime, CaptureTimeSource};
 pub use error::{Error, Tool};
 pub use limits::Limits;
 pub use metadata::{Exposure, Gps, MediaKind, Metadata, Orientation, Parsed, VideoFields, parse};
+pub use motion::{Clip, speaks_of_clip};
 pub use phash::PerceptualHash;
 pub use render::{Rendered, Renditions};
 pub use video::{AudioCodec, Container, Hdr, Playback, Probe, VideoCodec, needs_transcode};
@@ -94,13 +96,13 @@ impl Media {
         Ok(Metadata { raw, parsed })
     }
 
-    /// Probes a video's streams with ffprobe.
-    pub async fn probe(&self, path: &Path) -> Result<Probe, Error> {
+    /// Probes the streams of a video, or of the clip inside a motion photo, with ffprobe.
+    pub async fn probe(&self, path: &Path, clip: Option<Clip>) -> Result<Probe, Error> {
         let path = files::regular_file(path).await?;
         let args: Vec<OsString> = ["-v", "error", "-print_format", "json", "-show_format", "-show_streams"]
             .into_iter()
             .map(OsString::from)
-            .chain([files::ffmpeg_file(&path)])
+            .chain([files::ffmpeg_input(&path, clip)])
             .collect();
         let json = process::run(Tool::Ffprobe, &self.tools.ffprobe, &args, &[], PROBE_TIMEOUT).await?;
         video::parse_probe(&json)

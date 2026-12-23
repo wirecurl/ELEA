@@ -102,7 +102,7 @@ impl Probes {
         if let Some(probe) = self.known.lock().unwrap_or_else(PoisonError::into_inner).get(&sha256) {
             return Ok(Arc::clone(probe));
         }
-        let probe = Arc::new(media.probe(path).await?);
+        let probe = Arc::new(media.probe(path, None).await?);
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
         if known.len() >= MAX_PROBES {
             known.clear();

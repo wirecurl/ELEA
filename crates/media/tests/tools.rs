@@ -243,7 +243,7 @@ async fn hostile_file_names_stay_file_names() {
     let clip = video(dir.path(), "clip.mp4", &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
     let hostile_clip = dir.path().join("-i concat:a.mp4 [1]");
     std::fs::rename(&clip, &hostile_clip).expect("renamed");
-    let probe = media.probe(&hostile_clip).await.expect("probes");
+    let probe = media.probe(&hostile_clip, None).await.expect("probes");
     let out = Out::new();
     media.render_video(&hostile_clip, &probe, out.renditions()).await.expect("renders");
 }
@@ -262,7 +262,7 @@ async fn a_rotated_video_is_probed_rendered_and_transcoded() {
     assert_eq!(fields.codec.as_deref(), Some("avc1"));
     assert!(fields.duration.is_some_and(|duration| duration.as_secs_f64() > 1.9));
 
-    let probe = media.probe(&path).await.expect("probes");
+    let probe = media.probe(&path, None).await.expect("probes");
     assert_eq!((probe.width, probe.height, probe.rotation), (240, 320, 90));
     assert_eq!(
         (&probe.video_codec, &probe.audio_codec, &probe.container),
@@ -277,8 +277,8 @@ async fn a_rotated_video_is_probed_rendered_and_transcoded() {
     assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
 
     let transcode = dir.path().join("transcode.mp4");
-    media.transcode(&path, &probe, &transcode).await.expect("transcodes");
-    let result = media.probe(&transcode).await.expect("probes");
+    media.transcode(&path, None, &probe, &transcode).await.expect("transcodes");
+    let result = media.probe(&transcode, None).await.expect("probes");
     assert_eq!((result.width, result.height, result.rotation), (240, 320, 0));
     assert_eq!((&result.video_codec, &result.audio_codec), (&VideoCodec::H264, &Some(AudioCodec::Aac)));
 }
@@ -301,14 +301,14 @@ async fn an_hdr_video_is_tone_mapped() {
         ],
     );
     let media = media();
-    let probe = media.probe(&path).await.expect("probes");
+    let probe = media.probe(&path, None).await.expect("probes");
     assert_eq!((probe.hdr, &probe.video_codec), (Some(Hdr::Hlg), &VideoCodec::Hevc));
     assert!(needs_transcode(&probe, &Playback { video: vec![VideoCodec::H264], audio: vec![AudioCodec::Aac] }));
     let out = Out::new();
     media.render_video(&path, &probe, out.renditions()).await.expect("renders");
     let transcode = dir.path().join("transcode.mp4");
-    media.transcode(&path, &probe, &transcode).await.expect("transcodes");
-    let result = media.probe(&transcode).await.expect("probes");
+    media.transcode(&path, None, &probe, &transcode).await.expect("transcodes");
+    let result = media.probe(&transcode, None).await.expect("probes");
     assert_eq!((result.hdr, &result.video_codec), (None, &VideoCodec::H264));
 }
 
@@ -372,7 +372,7 @@ async fn files_that_are_not_media_fail_with_typed_errors() {
         .collect();
     std::fs::write(&noise, bytes).expect("writable");
     assert!(matches!(media.read(&noise).await, Err(Error::Unreadable { .. })));
-    assert!(matches!(media.probe(&noise).await, Err(Error::Failed { tool: Tool::Ffprobe, .. })));
+    assert!(matches!(media.probe(&noise, None).await, Err(Error::Failed { tool: Tool::Ffprobe, .. })));
 
     let missing = dir.path().join("missing.jpg");
     assert!(
@@ -381,13 +381,73 @@ async fn files_that_are_not_media_fail_with_typed_errors() {
     assert!(matches!(media.read(dir.path()).await, Err(Error::NotAFile { .. })));
 
     let still = picture(dir.path(), "still.jpg", 64, 64);
-    assert!(matches!(media.probe(&still).await, Ok(probe) if probe.video_codec == VideoCodec::Other("mjpeg".into())));
+    assert!(
+        matches!(media.probe(&still, None).await, Ok(probe) if probe.video_codec == VideoCodec::Other("mjpeg".into()))
+    );
     let audio = dir.path().join("tone.m4a");
     let args = ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "1", "-c:a", "aac"];
     tool("ffmpeg", args.iter().map(OsStr::new).chain([audio.as_os_str()]));
-    assert!(matches!(media.probe(&audio).await, Err(Error::NoVideoStream)));
+    assert!(matches!(media.probe(&audio, None).await, Err(Error::NoVideoStream)));
     // The process survives failures and keeps answering.
     assert!(media.read(&still).await.is_ok());
+}
+
+#[tokio::test]
+async fn motion_photos_are_known_by_what_exiftool_reports() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let media = media();
+    let clip_path = video(dir.path(), "clip.mp4", &["-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+    let clip = std::fs::read(&clip_path).expect("readable");
+    let length = clip.len();
+    let motion_photo = format!(
+        "-XMP-GContainer:ContainerDirectory=[{{Item={{Mime=image/jpeg,Semantic=Primary}}}},\
+         {{Item={{Mime=video/mp4,Semantic=MotionPhoto,Length={length}}}}}]"
+    );
+    // A Samsung trailer with one entry, the clip.
+    let block = [&[0, 0, 0x30, 0x0a, 16, 0, 0, 0], b"MotionPhoto_Data".as_slice(), &clip].concat();
+    let size = u32::try_from(block.len()).expect("small").to_le_bytes();
+    let entry = [&[0, 0, 0x30, 0x0a], size.as_slice(), &size].concat();
+    let directory = [b"SEFH", 107u32.to_le_bytes().as_slice(), &1u32.to_le_bytes(), &entry].concat();
+    let trailer = [&block[..], &directory, &24u32.to_le_bytes(), b"SEFT"].concat();
+    let video_box = [&(u32::try_from(length).expect("small") + 8).to_be_bytes(), b"mpvd".as_slice(), &clip].concat();
+
+    let cases: [(&str, bool, &[&str], &[u8]); 4] = [
+        ("google,,:odd name.jpg", false, &["-XMP-GCamera:MotionPhoto=1", &motion_photo], &clip),
+        ("samsung.jpg", false, &[], &trailer),
+        ("google.heic", true, &[], &video_box),
+        ("still.jpg", false, &[], b"bytes behind the photo"),
+    ];
+    for (name, heic, tags, behind) in cases {
+        let path = dir.path().join(name);
+        if heic {
+            let source = picture(dir.path(), "source.png", 640, 480);
+            tool("vips", [OsStr::new("copy"), source.as_os_str(), path.as_os_str()]);
+        } else {
+            std::fs::rename(picture(dir.path(), "picture.jpg", 640, 480), &path).expect("renamed");
+        }
+        if !tags.is_empty() {
+            write_tags(&path, tags);
+        }
+        let photo = std::fs::read(&path).expect("readable");
+        std::fs::write(&path, [&photo, behind].concat()).expect("written");
+
+        let metadata = media.read(&path).await.expect("readable");
+        let found = media.find_clip(&path, &metadata.raw).await.expect("readable");
+
+        if name == "still.jpg" {
+            assert_eq!(found, None);
+            continue;
+        }
+        let found = found.unwrap_or_else(|| panic!("{name} holds a clip: {:?}", metadata.raw));
+        let bytes = std::fs::read(&path).expect("readable");
+        let start = usize::try_from(found.offset).expect("small");
+        assert_eq!((&bytes[start..start + length], found.length), (&clip[..], length as u64), "{name}");
+        let probe = media.probe(&path, Some(found)).await.expect("probes");
+        assert_eq!(probe, media.probe(&clip_path, None).await.expect("probes"));
+        let transcode = dir.path().join("transcode.mp4");
+        media.transcode(&path, Some(found), &probe, &transcode).await.expect("transcodes");
+        assert_eq!(media.probe(&transcode, None).await.expect("probes").video_codec, VideoCodec::H264);
+    }
 }
 
 #[tokio::test]
@@ -397,7 +457,7 @@ async fn missing_tools_are_reported_by_name() {
     let clip = video(dir.path(), "clip.mp4", &["-c:v", "libx264", "-pix_fmt", "yuv420p"]);
     let present = media();
     let metadata = present.read(&picture).await.expect("readable");
-    let probe = present.probe(&clip).await.expect("probes");
+    let probe = present.probe(&clip, None).await.expect("probes");
 
     let nowhere = dir.path().join("nowhere");
     let absent = Media::new(
@@ -409,11 +469,11 @@ async fn missing_tools_are_reported_by_name() {
         _ => None,
     };
     assert_eq!(missing(absent.read(&picture).await.map(drop)), Some(Tool::ExifTool));
-    assert_eq!(missing(absent.probe(&clip).await.map(drop)), Some(Tool::Ffprobe));
+    assert_eq!(missing(absent.probe(&clip, None).await.map(drop)), Some(Tool::Ffprobe));
     let out = Out::new();
     assert_eq!(missing(absent.render_image(&picture, &metadata, out.renditions()).await.map(drop)), Some(Tool::Vips));
     let transcode = dir.path().join("transcode.mp4");
-    assert_eq!(missing(absent.transcode(&clip, &probe, &transcode).await), Some(Tool::Ffmpeg));
+    assert_eq!(missing(absent.transcode(&clip, None, &probe, &transcode).await), Some(Tool::Ffmpeg));
 }
 
 #[tokio::test]

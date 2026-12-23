@@ -8,8 +8,9 @@ use serde_json::{Map, Value};
 
 use crate::Media;
 use crate::error::{Error, Tool};
-use crate::files::{ffmpeg_file, persist, regular_file, temp_beside, vips_input, work_dir_beside};
+use crate::files::{ffmpeg_file, ffmpeg_input, persist, regular_file, temp_beside, vips_input, work_dir_beside};
 use crate::metadata::{Metadata, Parsed, Tags};
+use crate::motion::Clip;
 use crate::netpbm::{self, Pixels};
 use crate::phash::{self, PerceptualHash};
 use crate::process::run;
@@ -89,9 +90,15 @@ impl Media {
         self.render_from(&poster, out).await
     }
 
-    /// Transcodes a video to H.264 and AAC in MP4, at most 1080p and tone-mapped to SDR, for
-    /// clients that cannot play the original.
-    pub async fn transcode(&self, source: &Path, probe: &Probe, destination: &Path) -> Result<(), Error> {
+    /// Transcodes a video, or the clip inside a motion photo, to H.264 and AAC in MP4, at most 1080p
+    /// and tone-mapped to SDR, for clients that cannot play the original.
+    pub async fn transcode(
+        &self,
+        source: &Path,
+        clip: Option<Clip>,
+        probe: &Probe,
+        destination: &Path,
+    ) -> Result<(), Error> {
         let source = regular_file(source).await?;
         let output = temp_beside(destination, ".mp4")?;
         let (width, height) = transcode_size(probe.width, probe.height);
@@ -101,7 +108,7 @@ impl Media {
             None => scale,
         };
         let mut args = strings(&["-nostdin", "-hide_banner", "-loglevel", "error", "-i"]);
-        args.push(ffmpeg_file(&source));
+        args.push(ffmpeg_input(&source, clip));
         args.extend(strings(&["-map", "0:V:0", "-map", "0:a:0?", "-vf"]));
         args.push(filter.into());
         args.extend(strings(&["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"]));
