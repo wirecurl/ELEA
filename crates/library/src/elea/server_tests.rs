@@ -282,6 +282,35 @@ fn syncs_page_by_page_and_buries_what_went_away() {
 }
 
 #[test]
+fn an_asset_moved_between_the_libraries_keeps_its_key_and_albums() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let assets: Vec<Uuid> = (1..=5).map(|seed| server.upload(&anna, seed)).collect();
+    let album = Uuid::now_v7();
+    let name = "Trip".to_owned();
+    assert_eq!(server.command(&anna, Command::CreateAlbum(AlbumName { album_id: album, name })), 200);
+    let entries = AlbumAssets { album_id: album, asset_ids: assets.clone() };
+    assert_eq!(server.command(&anna, Command::AddToAlbum(entries)), 200);
+    server.share(&anna, &[]);
+    let (client, store, _directory) = mirror(&server, &anna);
+    let keys = || -> Vec<(i64, Option<String>)> {
+        let rows = store.timeline(&Scope::Album(album.to_string()), LibraryFilter::All, 0).expect("timeline");
+        rows.iter().map(|row| (row.key, store.asset_id(row.key).expect("id"))).collect()
+    };
+    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
+    let before = keys();
+    assert_eq!(before.len(), 5);
+
+    // One row a page, so the page that takes an asset away is never the one that brings it back.
+    server.move_to(&anna, &assets, LibraryKind::Shared);
+    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 1)).expect("sync");
+
+    assert_eq!(keys(), before);
+    let origin = |key| store.origin(key).expect("origin").expect("an origin");
+    assert!(before.iter().all(|(key, _)| origin(*key).shared));
+}
+
+#[test]
 fn starts_over_when_the_server_cannot_continue_from_the_cursor() {
     let server = TestServer::start();
     let anna = server.admin().clone();

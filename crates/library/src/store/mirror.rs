@@ -74,6 +74,8 @@ impl Store {
         }
         let transaction = connection.transaction()?;
         let resyncing: bool = transaction.query_row("SELECT resyncing FROM sync_state", [], |row| row.get(0))?;
+        // An asset that moved left one library and comes in the other, sometimes a page later; it keeps its key.
+        transaction.execute_batch("CREATE TEMP TABLE IF NOT EXISTS departed (id TEXT PRIMARY KEY, key INTEGER)")?;
         for tombstone in &page.tombstones {
             bury(&transaction, tombstone)?;
         }
@@ -125,6 +127,7 @@ impl Store {
             if resyncing {
                 remove_unseen(&transaction)?;
             }
+            transaction.execute("DELETE FROM departed", [])?;
             transaction.execute("DELETE FROM changes WHERE sent_epoch <= ?1", [epoch])?;
         }
         replay(&transaction)?;
@@ -151,6 +154,8 @@ fn bury(transaction: &Transaction<'_>, tombstone: &Tombstone) -> rusqlite::Resul
         }
         Tombstone::Asset(gone) => {
             let id = gone.id.to_string();
+            transaction
+                .execute("INSERT OR REPLACE INTO departed (id, key) SELECT id, key FROM assets WHERE id = ?1", [&id])?;
             transaction.execute("DELETE FROM members WHERE asset_id = ?1", [&id])?;
             transaction.execute("DELETE FROM resources WHERE asset_id = ?1", [&id])?;
             transaction.execute("DELETE FROM assets WHERE id = ?1", [&id])?;
@@ -209,7 +214,7 @@ fn put_stack(transaction: &Transaction<'_>, stack: &Stack) -> rusqlite::Result<(
     Ok(())
 }
 
-/// Writes an asset with its resources, keeping the local key of an asset the store has.
+/// Writes an asset with its resources, keeping the local key of an asset the store has or had until this sync.
 fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::Result<()> {
     let id = asset.id.to_string();
     // Placed by its local capture time, as UTC plus offset; without one by when it arrived.
@@ -236,8 +241,9 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
         .prepare_cached(
             "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
                 duration_ms, is_favorite, visibility, is_trashed, live_video_id, library_id, stack_id,
-                primary_resource_id, city, country_code, latitude, longitude)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
+                primary_resource_id, city, country_code, latitude, longitude, key)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
+                (SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)))
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
                 thumbhash = excluded.thumbhash, color = excluded.color, is_video = excluded.is_video,
