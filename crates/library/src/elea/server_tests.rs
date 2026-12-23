@@ -248,7 +248,7 @@ fn syncs_page_by_page_and_buries_what_went_away() {
     assert_eq!(server.command(&anna, Command::AddToAlbum(entries)), 200);
 
     let (client, store, _directory) = mirror(&server, &anna);
-    server.runtime.block_on(sync::run(&client, &store, 2)).expect("sync");
+    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
     assert_eq!(ids(&store, &Scope::Library), set(&assets));
     let albums = store.albums().expect("albums");
     assert_eq!(albums.iter().map(|album| (album.name.as_str(), album.count)).collect::<Vec<_>>(), [("Trip", 2)]);
@@ -257,25 +257,25 @@ fn syncs_page_by_page_and_buries_what_went_away() {
     let removed = AlbumAssets { album_id: album, asset_ids: vec![assets[0]] };
     assert_eq!(server.command(&anna, Command::RemoveFromAlbum(removed)), 200);
     trash_for_good(&server, &anna, assets[4]);
-    server.runtime.block_on(sync::run(&client, &store, 2)).expect("sync");
+    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
     assert_eq!(ids(&store, &Scope::Library), set(&assets[..4]));
     assert_eq!(ids(&store, &Scope::Album(album.to_string())), set(&assets[1..2]));
     assert_eq!(store.albums().expect("albums")[0].count, 1);
     assert!(ids(&store, &Scope::Trash).is_empty());
 
     assert_eq!(server.command(&anna, Command::DeleteAlbum(elea_protocol::AlbumSelection { album_id: album })), 200);
-    server.runtime.block_on(sync::run(&client, &store, 2)).expect("sync");
+    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
     assert_eq!(store.albums().expect("albums").len(), 0);
 
     server.share(&anna, &[&bob]);
     server.move_to(&anna, &assets[..2], LibraryKind::Shared);
     let (bobs_client, bobs_store, _bobs_directory) = mirror(&server, &bob);
-    server.runtime.block_on(sync::run(&bobs_client, &bobs_store, 2)).expect("sync");
+    server.runtime.block_on(sync::run(&bobs_client, &bobs_store, bobs_store.begin_refresh(), 2)).expect("sync");
     assert_eq!(ids(&bobs_store, &Scope::Library), set(&assets[..2]));
     assert!(bobs_store.has_shared_library().expect("libraries"));
 
     server.leave(&bob, LeaveKeep::Mine);
-    server.runtime.block_on(sync::run(&bobs_client, &bobs_store, 2)).expect("sync");
+    server.runtime.block_on(sync::run(&bobs_client, &bobs_store, bobs_store.begin_refresh(), 2)).expect("sync");
     assert!(ids(&bobs_store, &Scope::Library).is_empty());
     assert!(!bobs_store.has_shared_library().expect("libraries"));
 }
@@ -286,7 +286,7 @@ fn starts_over_when_the_server_cannot_continue_from_the_cursor() {
     let anna = server.admin().clone();
     let assets: Vec<Uuid> = (1..=3).map(|seed| server.upload(&anna, seed)).collect();
     let (client, store, directory) = mirror(&server, &anna);
-    server.runtime.block_on(sync::run(&client, &store, 2)).expect("sync");
+    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
     assert_eq!(ids(&store, &Scope::Library), set(&assets));
 
     // A cursor ahead of the server, as after it was restored from a backup, which also hides this deletion.
@@ -294,11 +294,27 @@ fn starts_over_when_the_server_cannot_continue_from_the_cursor() {
     connection.execute("UPDATE sync_state SET cursor = '999999999'", []).expect("cursor");
     trash_for_good(&server, &anna, assets[0]);
 
-    server.runtime.block_on(sync::run(&client, &store, 2)).expect("sync");
+    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
     assert_eq!(ids(&store, &Scope::Library), set(&assets[1..]));
     let state = store.sync_state().expect("state");
     assert!(!state.resyncing);
     assert_ne!(state.cursor.as_deref(), Some("999999999"));
+}
+
+#[test]
+fn a_sync_for_the_account_before_brings_nothing() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    server.upload(&anna, 1);
+    let (client, store, _directory) = mirror(&server, &anna);
+    let begun = store.begin_refresh();
+    store.clear().expect("clear");
+
+    server.runtime.block_on(sync::run(&client, &store, begun, 2)).expect("sync");
+    assert!(ids(&store, &Scope::Library).is_empty());
+    assert!(!store.begin_resync(begun).expect("resync"));
+    let state = store.sync_state().expect("state");
+    assert_eq!((state.cursor, state.resyncing), (None, false), "the next account starts from the first page");
 }
 
 #[test]
@@ -539,11 +555,11 @@ fn a_dissolved_stack_leaves_the_store() {
         let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).expect("stacks");
         rows.collect::<rusqlite::Result<_>>().expect("stacks")
     };
-    server.runtime.block_on(sync::run(&client, &store, 2)).expect("sync");
+    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
     assert_eq!(stacks(), [(burst[0].to_string(), 2)]);
 
     trash_for_good(&server, &anna, burst[1]);
-    server.runtime.block_on(sync::run(&client, &store, 2)).expect("sync");
+    server.runtime.block_on(sync::run(&client, &store, store.begin_refresh(), 2)).expect("sync");
 
     assert_eq!(ids(&store, &Scope::Library), set(&burst[..1]));
     assert_eq!(stacks(), []);

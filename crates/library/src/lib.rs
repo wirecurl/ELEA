@@ -316,6 +316,8 @@ impl Library {
         let file = &session.file;
         let previous = self.session();
         if let Some(previous) = previous.filter(|previous| previous.file.secret_name() != file.secret_name()) {
+            // Or a refresh for it could begin after the clearing.
+            self.inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner).take();
             self.inner.store.clear()?;
             self.inner.media.clear()?;
             self.inner.secrets.delete(&previous.file.secret_name())?;
@@ -821,6 +823,7 @@ fn elea_details(asset: elea_protocol::Asset) -> AssetDetails {
 /// Reads the library from the server in the background, unless nobody is signed in or the server signed the install
 /// out. Asked while a refresh runs, it runs again afterwards.
 fn refresh(inner: &Arc<Inner>) {
+    let begun = inner.store.begin_refresh();
     let Some(session) = inner.live_session() else { return };
     if !lock(&inner.refreshing).ask() {
         return;
@@ -835,8 +838,7 @@ fn refresh(inner: &Arc<Inner>) {
                 async {
                     let (user, features) = tokio::try_join!(client.current_user(), client.features())?;
                     update_account(&inner, &account, |file| file.update(user, features))?;
-                    let epoch = inner.store.begin_refresh();
-                    inner.store.apply(&sync::snapshot(client).await?, epoch)
+                    inner.store.apply(&sync::snapshot(client).await?, begun)
                 }
                 .await
             }
@@ -847,7 +849,7 @@ fn refresh(inner: &Arc<Inner>) {
                     // Read before the sync and kept after it, so the store already shows what they name in the trash.
                     let epoch = lock(&inner.notices).epoch;
                     let notices = elea::notices::fetch(client).await?;
-                    elea::sync::run(client, &inner.store, elea::sync::PAGE_ROWS).await?;
+                    elea::sync::run(client, &inner.store, begun, elea::sync::PAGE_ROWS).await?;
                     keep_notices(&inner, &account, epoch, notices);
                     Ok(())
                 }

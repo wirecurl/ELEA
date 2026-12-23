@@ -503,6 +503,32 @@ fn changes_wait_while_the_server_is_away_and_go_once_it_answers() {
 }
 
 #[test]
+fn a_refresh_that_ends_after_signing_out_brings_nothing_back() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let server = runtime.block_on(server());
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = signed_in(&server, &directory, false);
+    let (ask, asked) = channel();
+    let (go, gone) = channel::<()>();
+    let gone = Mutex::new(gone);
+    let answer = move |_: &Request| {
+        let _ = ask.send(());
+        let _ = gone.lock().expect("lock").recv();
+        ResponseTemplate::new(200).set_body_json(json!([]))
+    };
+    runtime.block_on(Mock::given(path("/api/albums")).respond_with(answer).with_priority(1).mount(&server));
+    library.refresh();
+    asked.recv_timeout(Duration::from_secs(10)).expect("on its way");
+
+    library.sign_out().expect("sign out");
+    drop(go);
+
+    let ended = wait_for(&events, |event| matches!(event, Event::RefreshFinished | Event::RefreshFailed(..)));
+    assert_eq!(ended, Event::RefreshFinished);
+    assert_eq!(library.timeline(&Scope::Library).expect("timeline").len(), 0);
+}
+
+#[test]
 fn queued_changes_survive_a_restart() {
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let server = runtime.block_on(server());

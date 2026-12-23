@@ -50,21 +50,28 @@ impl Store {
     }
 
     /// Starts the sync over from the first page, keeping what the store holds until the last page shows what is
-    /// gone. A resync that a crash interrupted goes on from where it stood.
-    pub fn begin_resync(&self) -> Result<()> {
+    /// gone. A resync that a crash interrupted goes on from where it stood. Like [`Store::apply_page`], it does nothing
+    /// and says so when the store was cleared since the refresh of `epoch` began.
+    pub fn begin_resync(&self, epoch: i64) -> Result<bool> {
         let mut connection = lock(&self.writer);
+        if self.is_outdated(epoch) {
+            return Ok(false);
+        }
         let transaction = connection.transaction()?;
         transaction.execute("DELETE FROM resync_seen", [])?;
         transaction.execute("UPDATE sync_state SET cursor = NULL, resyncing = 1", [])?;
         transaction.commit()?;
-        Ok(())
+        Ok(true)
     }
 
     /// Applies one page: its tombstones, then its rows, then its cursor, with the queued changes on top again. After
     /// the last page, changes sent before the refresh of `epoch` began are dropped, and a resync removes what the
-    /// pages did not bring.
-    pub fn apply_page(&self, page: &SyncPage, epoch: i64) -> Result<()> {
+    /// pages did not bring. `false` if the store was cleared since that refresh began: the page is of another account.
+    pub fn apply_page(&self, page: &SyncPage, epoch: i64) -> Result<bool> {
         let mut connection = lock(&self.writer);
+        if self.is_outdated(epoch) {
+            return Ok(false);
+        }
         let transaction = connection.transaction()?;
         let resyncing: bool = transaction.query_row("SELECT resyncing FROM sync_state", [], |row| row.get(0))?;
         for tombstone in &page.tombstones {
@@ -122,7 +129,7 @@ impl Store {
         }
         replay(&transaction)?;
         transaction.commit()?;
-        Ok(())
+        Ok(true)
     }
 }
 

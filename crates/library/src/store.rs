@@ -227,6 +227,8 @@ pub(crate) struct Store {
     reader: Mutex<Connection>,
     /// Counts refreshes, so a refresh knows which sent changes it already reflects.
     epoch: AtomicI64,
+    /// The first epoch after the store was last cleared. What an earlier refresh still brings is of the account before.
+    cleared: AtomicI64,
 }
 
 impl Store {
@@ -238,19 +240,34 @@ impl Store {
         writer.execute("DELETE FROM changes WHERE sent_epoch IS NOT NULL", [])?;
         let reader = Connection::open(path)?;
         configure(&reader)?;
-        Ok(Self { writer: Mutex::new(writer), reader: Mutex::new(reader), epoch: AtomicI64::new(0) })
+        Ok(Self {
+            writer: Mutex::new(writer),
+            reader: Mutex::new(reader),
+            epoch: AtomicI64::new(0),
+            cleared: AtomicI64::new(0),
+        })
     }
 
-    /// Marks the start of a refresh; pass the result to [`Store::apply`].
+    /// Marks the start of a refresh; pass the result to [`Store::apply`]. Called before the account is read, so that a
+    /// refresh for one that is signed out by then is older than the clearing.
     pub fn begin_refresh(&self) -> i64 {
         self.epoch.fetch_add(1, Ordering::SeqCst)
     }
 
+    /// Whether the store was cleared since the refresh of `epoch` began. Asked with the writer locked, as clearing
+    /// takes it too.
+    fn is_outdated(&self, epoch: i64) -> bool {
+        epoch < self.cleared.load(Ordering::SeqCst)
+    }
+
     /// Replaces the library with what the server sent, keeping the local keys of assets that
     /// stayed. Members of albums and people that still exist are kept. Changes the server did not
-    /// have when the refresh began are applied again on top.
+    /// have when the refresh began are applied again on top. Does nothing if the store was cleared since.
     pub fn apply(&self, snapshot: &Snapshot, epoch: i64) -> Result<()> {
         let mut connection = lock(&self.writer);
+        if self.is_outdated(epoch) {
+            return Ok(());
+        }
         let transaction = connection.transaction()?;
         apply_assets(&transaction, &snapshot.assets)?;
         apply_albums(&transaction, &snapshot.albums)?;
@@ -452,6 +469,7 @@ impl Store {
              DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users;
              DELETE FROM resync_seen; UPDATE sync_state SET cursor = NULL, resyncing = 0;",
         )?;
+        self.cleared.store(self.epoch.load(Ordering::SeqCst), Ordering::SeqCst);
         Ok(())
     }
 
