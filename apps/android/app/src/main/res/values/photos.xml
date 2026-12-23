@@ -128,6 +128,10 @@
     <string name="memory_card">Memory: %1$s, %2$s, %3$s</string>
     <string name="memory_empty_title">Nothing left of this memory</string>
     <string name="memory_empty_text">There are no photos or videos from this day here any more.</string>
+    <string name="tile_raw">RAW</string>
+    <string name="trash_note">Photos and videos here are deleted for good once their days run out.</string>
+    <string name="trash_due">Deleted soon</string>
+    <string name="trash_deleted_by">Deleted by %1$s</string>
     <plurals name="memory_years_ago">
         <item quantity="one">%1$s year ago</item>
         <item quantity="other">%1$s years ago</item>
@@ -171,5 +175,9 @@
     <plurals name="delete_from_phone_only_copy">
         <item quantity="one">This is the only copy: your server doesn’t have it. Android keeps it in its own trash for about 30 days and then deletes it for good.</item>
         <item quantity="other">These are the only copies: your server doesn’t have them. Android keeps them in its own trash for about 30 days and then deletes them for good.</item>
+    </plurals>
+    <plurals name="trash_days_left">
+        <item quantity="one">%1$s day left</item>
+        <item quantity="other">%1$s days left</item>
     </plurals>
 </resources>

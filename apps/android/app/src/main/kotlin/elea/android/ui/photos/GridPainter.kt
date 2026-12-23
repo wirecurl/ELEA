@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -123,11 +124,9 @@ internal class GridPainter(
             if (selected) selected(rect)
             if (cell < MARKED_FROM.toPx()) continue
             if (selecting) circle(Offset(rect.left + INSET.toPx(), rect.top + INSET.toPx()), selected, over = true)
-            badges(rect, timeline, index)
-            if (marksShared && timeline.isShared(index)) {
-                val inset = INSET.toPx()
-                mark(rect.right - inset - shared.width, rect.top + inset + shared.height, shared, sharedShadow)
-            }
+            topBadges(rect, timeline, index, marksShared, selecting)
+            val note = timeline.expiry(index)?.let(labels::expiry).orEmpty()
+            if (note.isEmpty()) badges(rect, timeline, index) else note(rect, note)
         }
         headings(stage, timeline, selection, selecting)
     }
@@ -187,6 +186,67 @@ internal class GridPainter(
         drawCircle(if (over) OnScrim else colours.onSurfaceVariant, radius - line / 2, centre, style = Stroke(line))
     }
 
+    /** Whether it is shared and has a RAW, from the right as far as there is room. */
+    private fun DrawScope.topBadges(
+        rect: Rect,
+        timeline: Timeline,
+        index: Int,
+        marksShared: Boolean,
+        selecting: Boolean,
+    ) {
+        val top = rect.top + INSET.toPx()
+        val least = rect.left + INSET.toPx() + if (selecting) CIRCLE.toPx() + BETWEEN.toPx() else 0f
+        var right = rect.right - INSET.toPx()
+
+        fun place(
+            width: Float,
+            draw: (Float) -> Unit,
+        ) {
+            if (right - width < least) return
+            draw(right - width)
+            right -= width + BETWEEN.toPx()
+        }
+        if (marksShared && timeline.isShared(index)) {
+            place(shared.width.toFloat()) { mark(it, top + shared.height, shared, sharedShadow) }
+        }
+        if (timeline.isRaw(index)) {
+            val raw = text(labels.raw, badge)
+            place(plateOf(raw).width) { plate(Offset(it, top), raw) }
+        }
+    }
+
+    private fun DrawScope.plateOf(text: TextLayoutResult) =
+        Size(text.size.width + 8.dp.toPx(), text.size.height + 2.dp.toPx())
+
+    /** A few characters on a dark plate. */
+    private fun DrawScope.plate(
+        topLeft: Offset,
+        text: TextLayoutResult,
+    ) {
+        drawRoundRect(Scrim, topLeft, plateOf(text), CornerRadius(4.dp.toPx()))
+        drawText(text, topLeft = topLeft + Offset(4.dp.toPx(), 1.dp.toPx()))
+    }
+
+    /** What the trash says of a photo, one line for each of [lines], in place of what is at its foot elsewhere. */
+    private fun DrawScope.note(
+        rect: Rect,
+        lines: List<String>,
+    ) {
+        val inset = INSET.toPx()
+        val texts = lines.map { text(it, badge, (rect.width - 2 * inset).toInt()) }
+        var top = rect.bottom - inset - texts.sumOf { it.size.height }
+        val shade = (top - 2 * inset).coerceAtLeast(rect.top)
+        drawRect(
+            Brush.verticalGradient(listOf(Color.Transparent, Scrim), startY = shade, endY = rect.bottom),
+            Offset(rect.left, shade),
+            Size(rect.width, rect.bottom - shade),
+        )
+        for (text in texts) {
+            drawText(text, topLeft = Offset(rect.left + inset, top))
+            top += text.size.height
+        }
+    }
+
     private fun DrawScope.badges(
         rect: Rect,
         timeline: Timeline,
@@ -200,10 +260,8 @@ internal class GridPainter(
         val duration = timeline.durationMs(index)
         if (duration == null || !timeline.isVideo(index)) return
         val text = text(formatDuration(duration.toLong()), badge)
-        val size = Size(text.size.width + 8.dp.toPx(), text.size.height + 2.dp.toPx())
-        val topLeft = Offset(rect.right - inset - size.width, rect.bottom - inset - size.height)
-        drawRoundRect(Scrim, topLeft, size, CornerRadius(4.dp.toPx()))
-        drawText(text, topLeft = topLeft + Offset(4.dp.toPx(), 1.dp.toPx()))
+        val size = plateOf(text)
+        plate(Offset(rect.right - inset - size.width, rect.bottom - inset - size.height), text)
     }
 
     private fun DrawScope.mark(
@@ -251,6 +309,7 @@ internal class GridPainter(
     private companion object {
         val CIRCLE = 24.dp
         val INSET = 6.dp
+        val BETWEEN = 4.dp
         val HEADING_INSET = 20.dp
     }
 }

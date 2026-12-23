@@ -28,7 +28,9 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -322,7 +324,21 @@ fun CollectionPage(
     title: String,
     onBack: () -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
-) = PhotosPage(rememberPhotos(library, view), title, rememberPhotosState(), onBack, actions)
+) {
+    val photos = rememberPhotos(library, view)
+    PhotosPage(photos, title, rememberPhotosState(), onBack, actions, header = {
+        if (view == TimelineView.TRASH && photos.timeline.let { it != null && it.size > 0 }) {
+            Text(
+                stringResource(R.string.trash_note),
+                Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    })
+}
 
 /**
  * Photos and videos from edge to edge, and the one that is open above everything. The page's [header] scrolls away with

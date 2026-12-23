@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import elea.android.R
+import elea.store.Expiry
 import elea.store.Month
 import elea.store.Place
 import elea.store.Timeline
@@ -45,6 +46,9 @@ internal class Labels(
     private val shortDays = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
     private val times = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
     private val degrees = NumberFormat.getInstance(locale).apply { maximumFractionDigits = 5 }
+
+    /** What marks a photo with a RAW. */
+    val raw: String = resources.getString(R.string.tile_raw)
 
     /** A wall clock in milliseconds as if it were UTC, as the timeline has it. */
     fun moment(at: Long): String = moments.format(clock(at))
@@ -171,8 +175,34 @@ internal class Labels(
             if (timeline.isFavourite(index)) resources.getString(R.string.tile_favourite) else null,
             if (timeline.isShared(index)) resources.getString(R.string.tile_shared) else null,
             if (timeline.isOnlyOnPhone(index)) resources.getString(R.string.tile_only_on_phone) else null,
+            raw.takeIf { timeline.isRaw(index) },
+            *timeline
+                .expiry(index)
+                ?.let(::expiry)
+                .orEmpty()
+                .toTypedArray(),
         ).joinToString()
+
+    /** How long the trash keeps something, and who put it there, such as "12 days left" and "Deleted by Ben". */
+    fun expiry(expiry: Expiry): List<String> =
+        listOfNotNull(
+            expiry.at?.let { at ->
+                when (val left = daysUntil(at, now = System.currentTimeMillis())) {
+                    0 -> resources.getString(R.string.trash_due)
+                    else -> count(R.plurals.trash_days_left, left)
+                }
+            },
+            expiry.by?.let { resources.getString(R.string.trash_deleted_by, it) },
+        )
 }
+
+private const val DAY = 24 * 60 * 60 * 1000L
+
+/** The days until [at], of which one that has begun counts; none once it is past. */
+internal fun daysUntil(
+    at: Long,
+    now: Long,
+): Int = ((at - now + DAY - 1).coerceAtLeast(0) / DAY).toInt()
 
 /** How many names a list says before it only counts. */
 private const val NAMES = 3
