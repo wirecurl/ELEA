@@ -607,8 +607,9 @@ Choices made when building stage 1, with the reason for each.
   that is empty is a removed one. Resources keep what the files say. Each correction is a command that remembers what
   it replaced per asset, so `undoCorrection` restores exactly that for as long as the command is kept. An asset
   corrected again since keeps the later correction. Times from 1800 to tomorrow and offsets of up to 14 hours are taken.
-  The web app corrects from the details, the context menu and the selection (T for the time), shows the first and last
-  result before saving and offers the undo in its message. A stack's tile stands for all its assets.
+  The web app corrects from the details, the context menu and the selection (T for the time, L for the location), shows
+  the first and last result before saving and offers the undo in its message. A stack's tile stands for all its
+  assets.
 - **Maintenance** is queued hourly at backlog priority: forgetting old commands, tombstones and
   seen notices, purging the trash, removing files, looking for duplicates, naming places and looking
   for the videos inside photos stored before.

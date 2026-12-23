@@ -1,4 +1,4 @@
-import { CalendarClockIcon } from 'lucide-react'
+import { CalendarClockIcon, MapPinIcon } from 'lucide-react'
 import { type ReactNode, useCallback, useRef } from 'react'
 
 import type { TimelineOf } from '@/lib/timeline/views'
@@ -9,7 +9,7 @@ import { type ActionAsset, AssetActions, type AssetActionsHandle } from './asset
 import { DownloadAction } from './download-action'
 import { SelectionBar } from './selection-bar'
 
-/** The selection bar of a grid, with the shortcuts F to favourite, T for the capture time and Delete to trash, and a download of all. */
+/** The selection bar of a grid, with the shortcuts F to favourite, T for the capture time, L for the location and Delete to trash, and a download of all. */
 export function GridSelectionBar({
   assets,
   stacks,
@@ -26,6 +26,7 @@ export function GridSelectionBar({
   const onKey = useCallback((event: KeyboardEvent) => {
     if (event.key === 'f') actions.current?.toggleFavourite()
     else if (event.key === 't') actions.current?.askCaptureTime()
+    else if (event.key === 'l') actions.current?.askLocation()
     else if (event.key === 'Delete') actions.current?.askTrash()
     else return
     event.preventDefault()
@@ -39,6 +40,12 @@ export function GridSelectionBar({
         shortcut="T"
         icon={CalendarClockIcon}
         onClick={() => actions.current?.askCaptureTime()}
+      />
+      <ActionButton
+        label={m.action_correct_location()}
+        shortcut="L"
+        icon={MapPinIcon}
+        onClick={() => actions.current?.askLocation()}
       />
       <AssetActions ref={actions} assets={assets} stacks={stacks} onDone={onClear} />
     </SelectionBar>

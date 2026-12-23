@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TimelineAsset } from '@/lib/api/schema.gen'
 import { formatDay, formatMoment, formatMonth } from '@/lib/format'
 import { m } from '@/paraglide/messages'
-import { type ApiCall, apiError, applied, commandOf, commandsIn, json, mockApi } from '@/test/api'
+import { apiError, applied, commandOf, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { bucket, detail, entry, personal, withLayoutWidth } from '@/test/timeline'
 
@@ -279,7 +279,7 @@ describe('the capture time of one asset', () => {
   })
 
   it('stays open when the server refuses it', async () => {
-    api([exact], { 'POST /api/commands': (_: ApiCall) => apiError(404, 'assets_not_found') })
+    api([exact], { 'POST /api/commands': () => apiError(404, 'assets_not_found') })
     const { user, dialog } = await ready('a')
 
     const time = dialog.getByLabelText(m.correct_time_time())

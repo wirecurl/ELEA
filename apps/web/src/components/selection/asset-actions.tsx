@@ -39,6 +39,7 @@ export interface AssetActionsHandle {
   toggleFavourite: () => void
   askTrash: () => void
   askCaptureTime: () => void
+  askLocation: () => void
 }
 
 /** The actions of `useAssetActions` as the buttons of a toolbar. */
@@ -60,6 +61,7 @@ export function AssetActions({
     toggleFavourite: actions.toggleFavourite,
     askTrash: actions.askTrash,
     askCaptureTime: actions.askCaptureTime,
+    askLocation: actions.askLocation,
   }))
   const { move } = actions
 

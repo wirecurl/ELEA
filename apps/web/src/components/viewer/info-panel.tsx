@@ -38,10 +38,12 @@ function cameraName(make: string | null | undefined, model: string | null | unde
 export function InfoPanel({
   asset,
   onCorrectTime,
+  onCorrectLocation,
   onClose,
 }: {
   asset: Asset | undefined
   onCorrectTime: () => void
+  onCorrectLocation: () => void
   onClose: () => void
 }) {
   return (
@@ -57,7 +59,7 @@ export function InfoPanel({
         </Button>
       </div>
       {asset ? (
-        <Details asset={asset} onCorrectTime={onCorrectTime} />
+        <Details asset={asset} onCorrectTime={onCorrectTime} onCorrectLocation={onCorrectLocation} />
       ) : (
         <div className="flex flex-col gap-3 px-5 py-3">
           <Skeleton className="h-10" />
@@ -69,7 +71,15 @@ export function InfoPanel({
   )
 }
 
-function Details({ asset, onCorrectTime }: { asset: Asset; onCorrectTime: () => void }) {
+function Details({
+  asset,
+  onCorrectTime,
+  onCorrectLocation,
+}: {
+  asset: Asset
+  onCorrectTime: () => void
+  onCorrectLocation: () => void
+}) {
   const libraries = useQuery(librariesQuery)
   const library = libraries.data?.find((entry) => entry.id === asset.libraryId)
   const libraryName =
@@ -130,16 +140,33 @@ function Details({ asset, onCorrectTime }: { asset: Asset; onCorrectTime: () => 
         {asset.width && asset.height && (
           <Entry term={m.info_dimensions()}>{m.info_pixels({ width: asset.width, height: asset.height })}</Entry>
         )}
-        {asset.location && (
-          <Entry term={m.info_location()}>
-            {asset.place && <span>{formatPlace(asset.place)}</span>}
+        <Entry
+          term={m.info_location()}
+          action={<EditButton label={m.action_correct_location()} shortcut="L" onClick={onCorrectLocation} />}
+        >
+          {asset.place && <span>{formatPlace(asset.place)}</span>}
+          {asset.location ? (
             <Detail>
               <span className="tabular-nums">
                 {formatCoordinates(asset.location.latitude, asset.location.longitude)}
               </span>
             </Detail>
-          </Entry>
-        )}
+          ) : (
+            <span>{m.correct_location_none()}</span>
+          )}
+          {asset.locationCorrection && (
+            <Detail>
+              {asset.locationCorrection.original
+                ? m.info_corrected({
+                    value: formatCoordinates(
+                      asset.locationCorrection.original.latitude,
+                      asset.locationCorrection.original.longitude,
+                    ),
+                  })
+                : m.info_corrected_location_none()}
+            </Detail>
+          )}
+        </Entry>
         {libraryName && (
           <Entry term={m.info_library()}>
             <span>{libraryName}</span>

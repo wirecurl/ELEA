@@ -1141,6 +1141,53 @@
       }
     }
   ],
+  "action_correct_location": "Ort anpassen",
+  "correct_location_title": "Ort anpassen",
+  "correct_location_description": "Suche einen Ort oder setze eine Nadel auf die Karte. Die Datei selbst bleibt, wie sie ist.",
+  "correct_location_description_many": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Lege fest, wo {shown} Objekt aufgenommen wurde. Die Datei selbst bleibt, wie sie ist.",
+        "category=*": "Lege fest, wo {shown} Objekte aufgenommen wurden. Die Dateien selbst bleiben, wie sie sind."
+      }
+    }
+  ],
+  "correct_location_search": "Ort suchen",
+  "correct_location_search_hint": "Stadt oder Gemeinde, etwa Basel",
+  "correct_location_empty": "Kein Ort gefunden",
+  "correct_location_type": "Gib den Namen eines Orts ein",
+  "correct_location_map": "Karte für die Nadel. Klicke auf den Aufnahmeort oder verschiebe die Karte mit den Pfeiltasten, zoome mit Plus und Minus und setze die Nadel mit der Eingabetaste in die Mitte.",
+  "correct_location_centre": "Nadel in die Mitte der Karte setzen",
+  "correct_location_none": "Kein Ort",
+  "correct_location_mixed": "Wie bisher",
+  "correct_location_file_none": "Die Datei hat keinen Ort.",
+  "correct_location_remove": "Ort entfernen",
+  "correct_location_remove_many": "Orte entfernen",
+  "correct_location_reset_many": "Orte der Dateien verwenden",
+  "correct_location_done": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Ort von {shown} Objekt geändert.",
+        "category=*": "Ort von {shown} Objekten geändert."
+      }
+    }
+  ],
+  "correct_location_removed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Ort von {shown} Objekt entfernt.",
+        "category=*": "Ort von {shown} Objekten entfernt."
+      }
+    }
+  ],
+  "info_corrected_location_none": "Korrigiert. Die Datei hat keinen Ort.",
+  "correct_location_reset_done": "Es gilt wieder der Ort der Datei.",
   "memory_years_ago": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

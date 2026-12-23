@@ -320,6 +320,15 @@ export const timelineStackQuery = (timeline: TimelineOf, id: string) =>
       request('get', '/api/timeline/stacks/{id}', { params: { id }, query: timelineParams(timeline), signal }),
   })
 
+/** Places by the start of their name, from the server's offline dataset, the best match first. */
+export const placeSearchQuery = (name: string) =>
+  queryOptions({
+    queryKey: ['place-search', name],
+    queryFn: ({ signal }) => request('get', '/api/places/search', { query: { name }, signal }),
+    // The dataset only changes with the server.
+    staleTime: Infinity,
+  })
+
 /** The places of the assets the library timeline of the scope shows, the one with the most first. */
 export const placesQuery = (scope: TimelineScope) =>
   queryOptions({

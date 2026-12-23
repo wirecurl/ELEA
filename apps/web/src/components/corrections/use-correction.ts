@@ -36,7 +36,15 @@ export function useCorrection(): { pending: boolean; correct: Correct } {
       if (done.length === 0) return false
       toast.success(message, {
         duration: UNDO_MS,
-        action: { label: m.action_undo(), onClick: () => void undo(answers) },
+        action: {
+          label: m.action_undo(),
+          onClick: (event) => {
+            // The button goes with its message. Leaving it first gives the focus back to where it was, so the keys of
+            // the viewer go on working.
+            event.currentTarget.blur()
+            void undo(answers)
+          },
+        },
       })
       return true
     },

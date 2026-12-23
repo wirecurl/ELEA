@@ -8,6 +8,7 @@ import {
   HeartIcon,
   HeartOffIcon,
   ListIcon,
+  MapPinIcon,
   MaximizeIcon,
   PlusIcon,
   SquareLibraryIcon,
@@ -135,6 +136,10 @@ export function AssetMenu({
         <ContextMenuItem onClick={actions.askCaptureTime}>
           <CalendarClockIcon />
           {m.action_correct_time()}
+        </ContextMenuItem>
+        <ContextMenuItem onClick={actions.askLocation}>
+          <MapPinIcon />
+          {m.action_correct_location()}
         </ContextMenuItem>
         <ContextMenuItem onClick={actions.toggleArchived}>
           {actions.allArchived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}

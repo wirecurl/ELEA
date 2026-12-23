@@ -88,6 +88,7 @@ export function ViewerFrame({
     if (event.key === 'i') setInfoOpen((open) => !open)
     else if (event.key === 'f') actions.current?.toggleFavourite()
     else if (event.key === 't') actions.current?.askCaptureTime()
+    else if (event.key === 'l') actions.current?.askLocation()
     else if (event.key === 'Delete') actions.current?.askTrash()
     else return false
     return true
@@ -162,6 +163,7 @@ export function ViewerFrame({
         <InfoPanel
           asset={asset.data}
           onCorrectTime={() => actions.current?.askCaptureTime()}
+          onCorrectLocation={() => actions.current?.askLocation()}
           onClose={() => setInfoOpen(false)}
         />
       }

@@ -6,6 +6,7 @@ import { AddToAlbumDialog } from '@/components/albums/add-to-album-dialog'
 import { useAddToAlbum } from '@/components/albums/use-add-to-album'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { CaptureTimeDialog } from '@/components/corrections/capture-time-dialog'
+import { LocationDialog } from '@/components/corrections/location-dialog'
 import { useAccess } from '@/hooks/use-access'
 import { moveAssets } from '@/lib/api/endpoints'
 import type { Album, LibraryKind } from '@/lib/api/schema.gen'
@@ -57,6 +58,7 @@ export function useAssetActions({
     open: false,
     assets: [],
   })
+  const [location, setLocation] = useState<{ open: boolean; ids: readonly string[] }>({ open: false, ids: [] })
   const ids = idsOf(assets)
   const count = assets.length
   const isStack = (asset: ActionAsset) => stacks !== undefined && standsForStack(asset)
@@ -150,6 +152,9 @@ export function useAssetActions({
     askCaptureTime: () => {
       if (count > 0) forStacks(assets, (list) => setCaptureTime({ open: true, assets: list }))
     },
+    askLocation: () => {
+      if (count > 0) forStacks(assets, (list) => setLocation({ open: true, ids: idsOf(list) }))
+    },
     /** Moving between the libraries, when the user has a shared one. */
     move:
       access?.sharedLibraryId === undefined
@@ -176,6 +181,11 @@ export function useAssetActions({
           onOpenChange={(open) => setCaptureTime((current) => ({ ...current, open }))}
           assets={captureTime.assets}
           onDone={() => onDone('redated')}
+        />
+        <LocationDialog
+          open={location.open}
+          onOpenChange={(open) => setLocation((current) => ({ ...current, open }))}
+          ids={location.ids}
         />
         <ConfirmDialog
           open={trash.open}

@@ -1132,6 +1132,53 @@
       }
     }
   ],
+  "action_correct_location": "Adjust location",
+  "correct_location_title": "Adjust location",
+  "correct_location_description": "Search for a place or put a pin on the map. The file itself stays as it is.",
+  "correct_location_description_many": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Set where {shown} item was taken. The file itself stays as it is.",
+        "category=*": "Set where {shown} items were taken. The files themselves stay as they are."
+      }
+    }
+  ],
+  "correct_location_search": "Search for a place",
+  "correct_location_search_hint": "City or town, such as Basel",
+  "correct_location_empty": "No place found",
+  "correct_location_type": "Type the name of a place",
+  "correct_location_map": "Map for the pin. Click where it was taken, or move the map with the arrow keys, zoom with plus and minus, and put the pin in the middle with Enter.",
+  "correct_location_centre": "Put the pin in the middle of the map",
+  "correct_location_none": "No location",
+  "correct_location_mixed": "As it is now",
+  "correct_location_file_none": "The file has no location.",
+  "correct_location_remove": "Remove location",
+  "correct_location_remove_many": "Remove locations",
+  "correct_location_reset_many": "Use the locations in the files",
+  "correct_location_done": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Changed the location of {shown} item.",
+        "category=*": "Changed the location of {shown} items."
+      }
+    }
+  ],
+  "correct_location_removed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Removed the location of {shown} item.",
+        "category=*": "Removed the location of {shown} items."
+      }
+    }
+  ],
+  "info_corrected_location_none": "Corrected. The file has no location.",
+  "correct_location_reset_done": "Back to the location in the file.",
   "memory_years_ago": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

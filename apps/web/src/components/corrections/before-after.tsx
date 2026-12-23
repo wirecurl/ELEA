@@ -17,8 +17,10 @@ export function BeforeAfter({ outcomes }: { outcomes: readonly Outcome[] }) {
           <dt className="text-xs font-medium text-muted-foreground">{term}</dt>
           <dd className="flex flex-wrap items-center gap-x-1.5 tabular-nums">
             <span className="text-muted-foreground">{before}</span>
-            <ArrowRightIcon role="img" aria-label={m.correction_becomes()} className="size-3.5 shrink-0" />
-            <span className="font-medium">{after}</span>
+            <span className="flex items-start gap-1.5 font-medium">
+              <ArrowRightIcon role="img" aria-label={m.correction_becomes()} className="mt-0.75 size-3.5 shrink-0" />
+              {after}
+            </span>
           </dd>
         </div>
       ))}
