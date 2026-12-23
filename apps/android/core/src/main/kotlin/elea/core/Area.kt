@@ -18,4 +18,8 @@ public data class Area(
         val covered = width * height + other.width * other.height - shared
         return if (covered > 0) shared / covered else 0.0
     }
+
+    public companion object {
+        public val WHOLE: Area = Area(0.0, 0.0, 1.0, 1.0)
+    }
 }
