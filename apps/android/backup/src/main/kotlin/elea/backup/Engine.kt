@@ -133,7 +133,10 @@ internal class Engine(
             while (true) {
                 currentCoroutineContext().ensureActive()
                 if (!settings.value.on) return ended(null)
-                if (!signedIn(session.first())) return ended(Waiting.TURN)
+                val signIn = session.first()
+                // The guard stops a file for this, often before the refusal of the token that told of it gets here.
+                if (signIn is SessionState.Expired) return ended(Waiting.SIGNED_OUT)
+                if (!signedIn(signIn)) return ended(Waiting.TURN)
                 scanner.scan(settings.value)
                 val left = record.left()
                 if (left.all == 0) return ended(null)

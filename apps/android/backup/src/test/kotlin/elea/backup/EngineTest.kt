@@ -23,6 +23,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 
 class EngineTest {
@@ -34,6 +36,7 @@ class EngineTest {
     private val device = MutableStateFlow(DeviceState(Network.UNMETERED, charging = false, batterySaver = false))
     private lateinit var session: FakeSession
     private var mayReach = true
+    private val over = CountDownLatch(1)
 
     @Before
     fun start() {
@@ -70,7 +73,12 @@ class EngineTest {
 
     private fun run(): Waiting? {
         handOver()
-        return runBlocking { withTimeout(20.seconds) { engine().run() } }
+        return runBlocking { withTimeout(20.seconds) { engine().run() } }.also { over.countDown() }
+    }
+
+    /** Keeps the server from answering until the run is over, so only the run itself can have ended it. */
+    private fun holdAnswer() {
+        over.await(10, TimeUnit.SECONDS)
     }
 
     private fun state(key: MediaKey) = record.files(key.volume).single { it.key == key }
@@ -525,7 +533,7 @@ class EngineTest {
         server.instead = { request ->
             if (request.method == "PATCH" && request.headers["Upload-Offset"] != "0") {
                 device.value = device.value.copy(network = Network.MOBILE)
-                Thread.sleep(200)
+                holdAnswer()
             }
             null
         }
@@ -545,13 +553,28 @@ class EngineTest {
         server.instead = { request ->
             if (request.method == "PATCH") {
                 session.state.value = SessionState.SignedOut
-                Thread.sleep(200)
+                holdAnswer()
             }
             null
         }
 
         assertEquals(Waiting.TURN, run())
         assertEquals(1, server.requests.count { it.method == "PATCH" })
+    }
+
+    @Test
+    fun `a sign-in that expires within a file is told as such`() {
+        phone.add("long.mp4", big(), MediaKind.VIDEO)
+        server.instead = { request ->
+            if (request.method == "PATCH") {
+                val before = session.state.value as SessionState.SignedIn // Signed in at the start.
+                session.state.value = SessionState.Expired(before.api.server, before.me)
+                holdAnswer()
+            }
+            null
+        }
+
+        assertEquals(Waiting.SIGNED_OUT, run())
     }
 
     @Test
