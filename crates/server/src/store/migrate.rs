@@ -326,6 +326,46 @@ mod tests {
     }
 
     #[test]
+    fn devices_that_backed_up_before_are_known_to() {
+        let after = MIGRATIONS.iter().position(|migration| migration.name.ends_with("_backups")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+             VALUES ('u', 'u', 'U', 'hash', 0, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO devices (id, token_hash, user_id, name, platform, created_at, last_seen_at) \
+             VALUES ('phone', x'01', 'u', 'Phone', 'android', 0, 0), ('desktop', x'02', 'u', 'Desktop', 'linux', 0, 0); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+             VALUES ('a', 'l', 'u', 'image', 0, 0, 1); \
+             INSERT INTO asset_keys (kind, scope, key, asset_id, created_at) \
+             VALUES ('device_local', 'phone', '1', 'a', 100), ('device_local', 'phone', '2', 'a', 200), \
+               ('device_local', 'phone', '3', 'a', 86401), ('cloud', 'u', '4', 'a', 5);",
+        )
+        .expect("rows");
+        let before = rows(&conn, after - 1);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+        let backups = "SELECT group_concat(device_id || ' ' || first_at || ' ' || last_at || ' ' || active_days) \
+                       FROM device_backups";
+        let backups: String = conn.query_row(backups, [], |row| row.get(0)).expect("a backup");
+        assert_eq!(backups, "phone 100 86401 2");
+        let age: i64 =
+            conn.query_row("SELECT unixepoch() - snapshots_since FROM settings", [], |row| row.get(0)).expect("a time");
+        assert!((0..60).contains(&age), "snapshots are due from the upgrade on, not since ever");
+        conn.execute_batch(
+            "INSERT INTO deleted_files (user_id, sha256, deleted_at) VALUES ('u', printf('%064d', 0), 5); \
+             UPDATE users SET deleted_files_forgotten_at = 5; \
+             INSERT INTO alerts (id, kind, subject, user_id, level, told_level, created_at) \
+             VALUES ('x', 'silent_device', 'phone', 'u', 1, 1, 5); \
+             INSERT INTO alerts_seen (alert_id, user_id, seen_at) VALUES ('x', 'u', 6);",
+        )
+        .expect("rows of the new tables");
+
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(rows(&conn, after - 1), before);
+    }
+
+    #[test]
     fn a_failing_migration_leaves_the_previous_version() {
         let migrations = [
             Migration { name: "0001_good", up: "CREATE TABLE a (x INTEGER);", down: "DROP TABLE a;" },

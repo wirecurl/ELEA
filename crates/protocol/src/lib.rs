@@ -219,6 +219,53 @@ pub struct Device {
     pub last_seen_at: OffsetDateTime,
     /// The device this request comes from.
     pub current: bool,
+    /// Null for a device that never backed up.
+    pub backup: Option<DeviceBackup>,
+}
+
+/// What the server knows about the backup of a device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceBackup {
+    /// When it last reported or asked what to upload.
+    #[serde(with = "time::serde::rfc3339")]
+    pub active_at: OffsetDateTime,
+    /// Null for an app that does not report.
+    pub report: Option<BackupReport>,
+    /// It used to back up regularly and has not been heard from for a while.
+    pub silent: bool,
+    /// Its owner says that it is no longer used, so nobody is told that it is silent.
+    pub unused: bool,
+}
+
+/// The state of a device's backup, as the device sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BackupReport {
+    /// Files that are still to go up.
+    pub waiting: u32,
+    /// Files the server refused.
+    pub failed: u32,
+    /// Files left out because the user deleted them for good.
+    pub left_out: u32,
+}
+
+/// The server's answer to a [`BackupReport`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupReported {
+    /// When the user last asked to have files they deleted for good backed up again. A device that did not know this
+    /// time asks again about the files it left out.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub deleted_files_forgotten_at: Option<OffsetDateTime>,
+}
+
+/// Whether a device is still used for backups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeviceUse {
+    /// Its next backup sets it to false again.
+    pub unused: bool,
 }
 
 /// Changing the signed-in user's password, or setting the first one of an account that signs in with a provider.
@@ -1816,10 +1863,53 @@ pub struct TrashNotice {
 #[serde(rename_all = "camelCase")]
 pub struct NoticePage {
     pub notices: Vec<TrashNotice>,
-    /// How many of all the user's notices are not seen, on every page.
+    /// How many of all the user's `notices` are not seen, on every page.
     pub unseen: u32,
+    /// Everything that needs the user's attention, on every page, newest first.
+    pub alerts: Vec<Alert>,
     /// More follow after this page.
     pub has_more: bool,
+}
+
+/// Something that needs attention and goes by itself once it is solved. When it gets worse, a new one that is not seen
+/// yet takes its place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Alert {
+    pub id: Uuid,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// When the user marked it as seen.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub seen_at: Option<OffsetDateTime>,
+    pub about: AlertSubject,
+}
+
+/// What an [`Alert`] is about. All but `silentDevice` go to every admin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum AlertSubject {
+    /// A disk of the server fills up.
+    Space {
+        level: SpaceLevel,
+        /// The disk holds the originals, not only derived files.
+        originals: bool,
+    },
+    /// The nightly snapshot of the database failed.
+    SnapshotFailed,
+    /// Snapshots of the database are on, but there was none for two days.
+    SnapshotOverdue,
+    /// The integrity check found originals missing or damaged.
+    Damage { originals: u32 },
+    /// A device of the user that backed up regularly has not been heard from for a while.
+    #[serde(rename_all = "camelCase")]
+    SilentDevice {
+        device_id: Uuid,
+        name: String,
+        platform: DevicePlatform,
+        #[serde(with = "time::serde::rfc3339")]
+        last_seen_at: OffsetDateTime,
+    },
 }
 
 /// Which kinds of notice the user gets. Turning a kind off marks its notices as seen and records no new ones; turning
@@ -1831,11 +1921,11 @@ pub struct NoticeSettings {
     pub trashed: bool,
 }
 
-/// Notices the user has seen.
+/// Notices and alerts the user has seen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NoticesSeen {
-    /// 1 to 500 of the user's notices.
+    /// 1 to 500 of the user's notices and alerts.
     pub notice_ids: Vec<Uuid>,
 }
 

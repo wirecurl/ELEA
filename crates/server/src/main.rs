@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use elea_media::{Limits, Media, Tools};
 use elea_server::{
     AppState, BUFFALO_L, BUFFALO_L_SOURCE, Config, DISPLAY_NAME, Derived, Faces, Library, ModelFailure, Passwords,
-    Progress, PublicUrl, RestoreError, SIGLIP2, Search, Space, Storage, Store, Worker, lock_data_dir, router, run_jobs,
-    run_nightly,
+    Progress, PublicUrl, RestoreError, SIGLIP2, Search, Space, Storage, Store, Worker, lock_data_dir, router,
+    run_alerts, run_jobs, run_nightly,
 };
 use jiff::tz::TimeZone;
 use tokio::net::TcpListener;
@@ -303,8 +303,10 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         stopping.stop();
     });
     let (jobs_state, nightly_state, server_state) = (state.clone(), state.clone(), state.clone());
+    let alerts_state = state.clone();
     let jobs = tokio::spawn(run_jobs(state.clone(), async move { jobs_state.stopped().await }));
     tokio::spawn(run_nightly(state.clone(), time_zone, nightly_at, async move { nightly_state.stopped().await }));
+    tokio::spawn(run_alerts(state.clone(), async move { alerts_state.stopped().await }));
     let served = axum::serve(listener, router(state).into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async move { server_state.stopped().await })
         .await;

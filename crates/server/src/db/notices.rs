@@ -187,7 +187,8 @@ pub fn list(conn: &Connection, user: Uuid, offset: u32, limit: u16) -> rusqlite:
             add_resources(&tx, asset)?;
         }
     }
-    Ok(NoticePage { notices, unseen, has_more })
+    let alerts = super::alerts::list(&tx, user)?;
+    Ok(NoticePage { notices, unseen, alerts, has_more })
 }
 
 /// Whether `notice` is one of `user`'s.
@@ -199,19 +200,21 @@ pub fn is_own(conn: &Connection, user: Uuid, notice: Uuid) -> rusqlite::Result<b
     )
 }
 
-/// Marks `notices` as seen by `user`; `notice_not_found` when one is not theirs, and then nothing changes.
-pub fn mark_seen(conn: &Connection, user: Uuid, notices: &[Uuid], now: i64) -> Result<(), Error> {
-    for &notice in notices {
-        if !is_own(conn, user, notice)? {
+/// Marks `ids`, notices and alerts, as seen by `user`; `notice_not_found` when one is not theirs, and then nothing
+/// changes.
+pub fn mark_seen(conn: &Connection, user: Uuid, ids: &[Uuid], now: i64) -> Result<(), Error> {
+    let mut statement = conn.prepare("UPDATE trash_notices SET seen_at = ?1 WHERE id = ?2 AND seen_at IS NULL")?;
+    let mut changed = false;
+    for &id in ids {
+        if is_own(conn, user, id)? {
+            changed |= statement.execute((now, id.to_string()))? > 0;
+        } else if super::alerts::is_own(conn, user, id)? {
+            changed |= super::alerts::mark_seen(conn, user, id, now)?;
+        } else {
             return Err(Error::not_found("notice_not_found"));
         }
     }
-    let mut statement = conn.prepare("UPDATE trash_notices SET seen_at = ?1 WHERE id = ?2 AND seen_at IS NULL")?;
-    let mut changed = 0;
-    for notice in notices {
-        changed += statement.execute((now, notice.to_string()))?;
-    }
-    if changed > 0 {
+    if changed {
         conn.execute("UPDATE users SET notices_seq = ?1 WHERE id = ?2", (next_seq(conn)?, user.to_string()))?;
     }
     Ok(())

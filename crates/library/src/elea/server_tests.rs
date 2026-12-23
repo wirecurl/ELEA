@@ -556,7 +556,7 @@ async fn holding_back(address: String, answer: ResponseTemplate) -> (MockServer,
     let answers = [
         ("auth/device", json!({ "deviceId": id, "token": "token" })),
         ("me", json!({ "id": id, "username": "anna", "name": "Anna", "isAdmin": true, "personalLibraryId": id })),
-        ("me/notices", json!({ "notices": [], "unseen": 0, "hasMore": false })),
+        ("me/notices", json!({ "notices": [], "unseen": 0, "alerts": [], "hasMore": false })),
         ("me/notice-settings", json!({ "trashed": true })),
         ("me/contribution-rules", json!({ "rules": [] })),
         ("libraries/shared/invitations", json!([])),

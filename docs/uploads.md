@@ -131,3 +131,19 @@ Rules:
 with `Upload-Complete: ?1`; it cannot be resumed.
 
 [draft]: https://datatracker.ietf.org/doc/draft-ietf-httpbis-resumable-upload/
+
+## Reporting the backup
+
+An app that backs up by itself says how far it is with `PUT /api/devices/current/backup`, at the start and the end of
+each run:
+
+```json
+{ "waiting": 12, "failed": 1, "leftOut": 3 }
+```
+
+`failed` counts the files the server refused, `leftOut` those the user deleted for good. The user sees it with the
+device on the account page. Report also when nothing is waiting: the server tells the user about a device that used to
+back up regularly and falls silent.
+
+The answer's `deletedFilesForgottenAt` is when the user last asked to have deleted files backed up again, or `null`.
+When it differs from the one the app knew, it checks the files it left out once more.

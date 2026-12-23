@@ -12,6 +12,8 @@ use crate::storage::Sha256;
 
 /// Keeps a batch within the JSON body limit.
 const MAX_ITEMS: usize = 200;
+/// How long a device's last backup may be ago before another one is noted, in seconds.
+const ACTIVE_FOR: i64 = 15 * 60;
 
 #[utoipa::path(
     post,
@@ -47,10 +49,15 @@ pub(in crate::api) async fn check(
         items.push((item, sha256));
     }
     let (user, device) = (auth.user, auth.device());
-    let items = state
+    let now = db::now();
+    let (items, noted) = state
         .store()
         .read(move |conn| {
-            items
+            let noted = match device {
+                Some(device) => db::device_backups::last_active(conn, device)?.is_some_and(|at| now - at < ACTIVE_FOR),
+                None => true,
+            };
+            let items = items
                 .into_iter()
                 .map(|(item, sha256)| {
                     let by_key = match device {
@@ -82,8 +89,12 @@ pub(in crate::api) async fn check(
                     };
                     Ok(UploadCheckResult { local_id: item.local_id, role: item.role, found, deleted })
                 })
-                .collect::<Result<Vec<_>, Error>>()
+                .collect::<Result<Vec<_>, Error>>()?;
+            Ok::<_, Error>((items, noted))
         })
         .await?;
+    if let Some(device) = device.filter(|_| !noted) {
+        state.store().write(move |tx| Ok::<_, Error>(db::device_backups::active(tx, device, now)?)).await?;
+    }
     Ok(axum::Json(UploadChecked { items }))
 }

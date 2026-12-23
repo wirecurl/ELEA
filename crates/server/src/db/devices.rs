@@ -1,7 +1,9 @@
-use elea_protocol::{Device, DevicePlatform};
+use elea_protocol::{BackupReport, Device, DeviceBackup, DevicePlatform};
 use rusqlite::{Connection, OptionalExtension, Row};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::assets::optional_time;
 use super::{time, uuid};
 use crate::auth::token::TokenHash;
 
@@ -61,8 +63,11 @@ pub fn touch(conn: &Connection, id: Uuid, now: i64) -> rusqlite::Result<()> {
 /// The user's devices that are not revoked, oldest first; `current` marks the one asking.
 pub fn list(conn: &Connection, user: Uuid, current: Option<Uuid>) -> rusqlite::Result<Vec<Device>> {
     let mut statement = conn.prepare(
-        "SELECT id, name, platform, created_at, last_seen_at FROM devices \
-         WHERE user_id = ?1 AND revoked_at IS NULL ORDER BY id",
+        "SELECT d.id, d.name, d.platform, d.created_at, d.last_seen_at, b.last_at, b.reported_at, b.waiting, b.failed, \
+           b.left_out, b.unused_since IS NOT NULL, \
+           EXISTS (SELECT 1 FROM alerts a WHERE a.kind = 'silent_device' AND a.subject = d.id) \
+         FROM devices d LEFT JOIN device_backups b ON b.device_id = d.id \
+         WHERE d.user_id = ?1 AND d.revoked_at IS NULL ORDER BY d.id",
     )?;
     statement.query_map([user.to_string()], |row| device(row, current))?.collect()
 }
@@ -76,7 +81,16 @@ fn device(row: &Row<'_>, current: Option<Uuid>) -> rusqlite::Result<Device> {
         created_at: time(row, 3)?,
         last_seen_at: time(row, 4)?,
         current: current == Some(id),
+        backup: optional_time(row, 5)?.map(|active_at| backup(row, active_at)).transpose()?,
     })
+}
+
+fn backup(row: &Row<'_>, active_at: OffsetDateTime) -> rusqlite::Result<DeviceBackup> {
+    let report = match row.get::<_, Option<i64>>(6)? {
+        Some(_) => Some(BackupReport { waiting: row.get(7)?, failed: row.get(8)?, left_out: row.get(9)? }),
+        None => None,
+    };
+    Ok(DeviceBackup { active_at, report, unused: row.get(10)?, silent: row.get(11)? })
 }
 
 /// Revokes a device that is not revoked yet. Without `owner` (an admin asking) any user's device qualifies.
@@ -108,7 +122,7 @@ fn platform_name(platform: DevicePlatform) -> &'static str {
     }
 }
 
-fn platform(row: &Row<'_>, index: usize) -> rusqlite::Result<DevicePlatform> {
+pub(super) fn platform(row: &Row<'_>, index: usize) -> rusqlite::Result<DevicePlatform> {
     let name: String = row.get(index)?;
     match name.as_str() {
         "ios" => Ok(DevicePlatform::Ios),

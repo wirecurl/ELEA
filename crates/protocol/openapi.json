@@ -3734,6 +3734,61 @@
         ]
       }
     },
+    "/api/devices/current/backup": {
+      "put": {
+        "tags": [
+          "devices"
+        ],
+        "operationId": "report_backup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Noted; the user sees it with the device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupReported"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, also without a device token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/devices/{id}": {
       "delete": {
         "tags": [
@@ -3788,6 +3843,89 @@
           },
           "404": {
             "description": "`device_not_found`: no such device of this user, or already revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/devices/{id}/use": {
+      "put": {
+        "tags": [
+          "devices"
+        ],
+        "operationId": "set_device_use",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A device of the user that backed up",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceUse"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Noted; nobody is told that an unused device is silent"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`device_not_found`: no such device of this user, or it never backed up",
             "content": {
               "application/json": {
                 "schema": {
@@ -5703,7 +5841,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The user's notices, newest first, and how many ask for attention",
+            "description": "The user's notices, newest first, how many ask for attention, and the user's alerts",
             "content": {
               "application/json": {
                 "schema": {
@@ -5761,7 +5899,7 @@
         },
         "responses": {
           "204": {
-            "description": "The notices are seen; those seen before keep when"
+            "description": "The notices and alerts are seen; those seen before keep when"
           },
           "400": {
             "description": "`invalid_request`",
@@ -5794,7 +5932,7 @@
             }
           },
           "404": {
-            "description": "`notice_not_found` when one is not the user's; nothing changed",
+            "description": "`notice_not_found` when one is not the user's or is gone; nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -9394,6 +9532,149 @@
         },
         "additionalProperties": false
       },
+      "Alert": {
+        "type": "object",
+        "description": "Something that needs attention and goes by itself once it is solved. When it gets worse, a new one that is not seen\nyet takes its place.",
+        "required": [
+          "id",
+          "createdAt",
+          "about"
+        ],
+        "properties": {
+          "about": {
+            "$ref": "#/components/schemas/AlertSubject"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the user marked it as seen."
+          }
+        }
+      },
+      "AlertSubject": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A disk of the server fills up.",
+            "required": [
+              "level",
+              "originals",
+              "type"
+            ],
+            "properties": {
+              "level": {
+                "$ref": "#/components/schemas/SpaceLevel"
+              },
+              "originals": {
+                "type": "boolean",
+                "description": "The disk holds the originals, not only derived files."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "space"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The nightly snapshot of the database failed.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "snapshotFailed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Snapshots of the database are on, but there was none for two days.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "snapshotOverdue"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The integrity check found originals missing or damaged.",
+            "required": [
+              "originals",
+              "type"
+            ],
+            "properties": {
+              "originals": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "damage"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A device of the user that backed up regularly has not been heard from for a while.",
+            "required": [
+              "deviceId",
+              "name",
+              "platform",
+              "lastSeenAt",
+              "type"
+            ],
+            "properties": {
+              "deviceId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "lastSeenAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "name": {
+                "type": "string"
+              },
+              "platform": {
+                "$ref": "#/components/schemas/DevicePlatform"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "silentDevice"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What an [`Alert`] is about. All but `silentDevice` go to every admin."
+      },
       "AlikePeople": {
         "type": "object",
         "description": "Two people who may be one. `mergePeople` says yes, `keepPeopleApart` no.",
@@ -10077,6 +10358,50 @@
             ],
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "BackupReport": {
+        "type": "object",
+        "description": "The state of a device's backup, as the device sees it.",
+        "required": [
+          "waiting",
+          "failed",
+          "leftOut"
+        ],
+        "properties": {
+          "failed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Files the server refused.",
+            "minimum": 0
+          },
+          "leftOut": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Files left out because the user deleted them for good.",
+            "minimum": 0
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Files that are still to go up.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "BackupReported": {
+        "type": "object",
+        "description": "The server's answer to a [`BackupReport`].",
+        "properties": {
+          "deletedFilesForgottenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the user last asked to have files they deleted for good backed up again. A device that did not know this\ntime asks again about the files it left out."
           }
         }
       },
@@ -11125,6 +11450,17 @@
           "current"
         ],
         "properties": {
+          "backup": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeviceBackup",
+                "description": "Null for a device that never backed up."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -11147,6 +11483,41 @@
           },
           "platform": {
             "$ref": "#/components/schemas/DevicePlatform"
+          }
+        }
+      },
+      "DeviceBackup": {
+        "type": "object",
+        "description": "What the server knows about the backup of a device.",
+        "required": [
+          "activeAt",
+          "silent",
+          "unused"
+        ],
+        "properties": {
+          "activeAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it last reported or asked what to upload."
+          },
+          "report": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackupReport",
+                "description": "Null for an app that does not report."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "silent": {
+            "type": "boolean",
+            "description": "It used to back up regularly and has not been heard from for a while."
+          },
+          "unused": {
+            "type": "boolean",
+            "description": "Its owner says that it is no longer used, so nobody is told that it is silent."
           }
         }
       },
@@ -11220,6 +11591,20 @@
           "windows",
           "linux"
         ]
+      },
+      "DeviceUse": {
+        "type": "object",
+        "description": "Whether a device is still used for backups.",
+        "required": [
+          "unused"
+        ],
+        "properties": {
+          "unused": {
+            "type": "boolean",
+            "description": "Its next backup sets it to false again."
+          }
+        },
+        "additionalProperties": false
       },
       "DisplayChange": {
         "type": "object",
@@ -12598,9 +12983,17 @@
         "required": [
           "notices",
           "unseen",
+          "alerts",
           "hasMore"
         ],
         "properties": {
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Alert"
+            },
+            "description": "Everything that needs the user's attention, on every page, newest first."
+          },
           "hasMore": {
             "type": "boolean",
             "description": "More follow after this page."
@@ -12614,7 +13007,7 @@
           "unseen": {
             "type": "integer",
             "format": "int32",
-            "description": "How many of all the user's notices are not seen, on every page.",
+            "description": "How many of all the user's `notices` are not seen, on every page.",
             "minimum": 0
           }
         }
@@ -12635,7 +13028,7 @@
       },
       "NoticesSeen": {
         "type": "object",
-        "description": "Notices the user has seen.",
+        "description": "Notices and alerts the user has seen.",
         "required": [
           "noticeIds"
         ],
@@ -12646,7 +13039,7 @@
               "type": "string",
               "format": "uuid"
             },
-            "description": "1 to 500 of the user's notices."
+            "description": "1 to 500 of the user's notices and alerts."
           }
         },
         "additionalProperties": false

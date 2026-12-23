@@ -46,7 +46,8 @@ from it.
   Restoring takes an asset out of its notice and an empty notice goes; deleting for good keeps
   telling of it. Each user turns each kind of notice off or on, for every client; off marks the open
   ones seen and records nothing, and on does not catch up. Leaving drops the leaver's notices of the
-  library and dissolving all of them. Notices are account data (`/api/me/notices`), not synced;
+  library and dissolving all of them. The bell also shows what needs attention, such as a full disk or a phone that
+  stopped backing up (see **Alerts** below). Notices are account data (`/api/me/notices`), not synced;
   seen ones are forgotten after the trash period.
 - A move of several assets happens for all of them or none; assets in the trash are not moved. An
   asset whose file the target library already holds is moved anyway and left to the duplicates
@@ -631,6 +632,22 @@ Choices made when building stage 1, with the reason for each.
   its own 2 GiB and never stops an upload. A file system that does not tell its free space stops nothing.
   The storage page of administration shows how full the disks are and what the server's files take up, added up in
   the background and kept for ten minutes, since a large library has a million derived files.
+- **Alerts** (`alerts` of `/api/me/notices`) tell people what needs their attention without a log: once when it
+  begins, again only when it gets worse than what they were told, and gone when it is solved. The server looks every
+  minute and writes only when something changed. Admins hear of a disk that fills up (until a tenth more than the
+  threshold is free, so it does not come and go), of a nightly snapshot that failed or is missing for 48 hours (an hour
+  after a start at the earliest, as a server that was off makes up for the night first), and of originals the scrub
+  found missing or damaged, with more of them as news also after some were repaired. Each marks them as seen for
+  themselves. There is no switch for them: what is solved goes, and a phone can be said to be no longer used.
+- **Silent devices:** only its owner hears that a device stopped backing up, and only one that did regularly, on five
+  days or more over at least two weeks. It is silent after three weeks without any request, which covers holidays, or
+  after three times its usual pause between days with a backup when that is longer, so a tablet that backs up once a
+  month may rest for three. A device counts as replaced, and nobody is told, when its owner backs up from another one
+  of the same platform that signed in no more than a week before the old one's last request, or later. "No longer used"
+  on the account page or in the alert ends it until the device backs up again; signing it out ends it for good. For
+  this the server counts the days on which a device asked `POST /api/uploads/check` or sent
+  `PUT /api/devices/current/backup`, by which apps report what is waiting, refused and left out. The account page shows
+  it with each device; an older app is known by its checks alone.
 - **Commands** are one tagged union on one endpoint. Each is validated, applied and recorded with a
   hash of its parsed content in one write transaction, which takes one sequence number for every row
   it changes; only rows whose value changes get it.

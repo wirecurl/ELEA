@@ -100,6 +100,11 @@ pub fn status(conn: &Connection, kind: &str, payload: &str) -> rusqlite::Result<
     })
 }
 
+/// When the latest job of `kind` ran out of attempts, unless one succeeded since.
+pub fn failed_at(conn: &Connection, kind: &str) -> rusqlite::Result<Option<i64>> {
+    conn.query_row("SELECT max(updated_at) FROM jobs WHERE kind = ?1 AND state = 'failed'", [kind], |row| row.get(0))
+}
+
 /// Moves a queued job up to `priority` when it waits at a lower one.
 pub fn raise(conn: &Connection, kind: &str, payload: &str, priority: i64) -> rusqlite::Result<()> {
     conn.execute(

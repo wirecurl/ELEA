@@ -1,6 +1,6 @@
 use axum::extract::State;
 use axum::http::StatusCode;
-use elea_protocol::{Device, DeviceCreate, DeviceCreated, ErrorBody};
+use elea_protocol::{BackupReport, BackupReported, Device, DeviceCreate, DeviceCreated, DeviceUse, ErrorBody};
 use uuid::Uuid;
 
 use super::session::check_password;
@@ -82,11 +82,88 @@ pub(super) async fn revoke(
     // Admins may revoke any device; others only their own.
     let owner = (!auth.is_admin).then_some(auth.user);
     let now = db::now();
-    let revoked = state.store().write(move |tx| Ok::<_, Error>(db::devices::revoke(tx, id, owner, now)?)).await?;
+    let revoked = state
+        .change(move |tx| {
+            let revoked = db::devices::revoke(tx, id, owner, now)?;
+            if revoked {
+                db::alerts::end_silent(tx, id)?;
+            }
+            Ok(revoked)
+        })
+        .await?;
     if !revoked {
         return Err(Error::not_found("device_not_found"));
     }
     state.signed_out();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/devices/current/backup",
+    operation_id = "report_backup",
+    tag = "devices",
+    security(("device" = [])),
+    request_body = BackupReport,
+    responses(
+        (status = OK, description = "Noted; the user sees it with the device", body = BackupReported),
+        (status = BAD_REQUEST, description = "`invalid_request`, also without a device token", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+    )
+)]
+pub(super) async fn report_backup(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(body): Json<BackupReport>,
+) -> Result<axum::Json<BackupReported>, Error> {
+    let Some(device) = auth.device() else {
+        return Err(Error::invalid_request("only a device reports its backup"));
+    };
+    let now = db::now();
+    let deleted_files_forgotten_at = state
+        .change(move |tx| {
+            db::device_backups::report(tx, device, &body, now)?;
+            db::alerts::end_silent(tx, device)?;
+            Ok(db::deleted_files::forgotten_at(tx, auth.user)?)
+        })
+        .await?;
+    Ok(axum::Json(BackupReported { deleted_files_forgotten_at }))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/devices/{id}/use",
+    operation_id = "set_device_use",
+    tag = "devices",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "A device of the user that backed up")),
+    request_body = DeviceUse,
+    responses(
+        (status = NO_CONTENT, description = "Noted; nobody is told that an unused device is silent"),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`device_not_found`: no such device of this user, or it never backed up", body = ErrorBody),
+    )
+)]
+pub(super) async fn set_use(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DeviceUse>,
+) -> Result<StatusCode, Error> {
+    let now = db::now();
+    state
+        .change(move |tx| {
+            if !db::device_backups::set_unused(tx, auth.user, id, body.unused, now)? {
+                return Err(Error::not_found("device_not_found"));
+            }
+            if body.unused {
+                db::alerts::end_silent(tx, id)?;
+            }
+            Ok(())
+        })
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -223,6 +300,68 @@ mod tests {
         app.sql("UPDATE devices SET last_seen_at = unixepoch() - 900", []).await;
         with_bearer(&app, Method::GET, "/api/me", &token).await;
         assert!(age().await < 5);
+    }
+
+    async fn report(app: &TestApp, token: &str, report: &Value) -> TestResponse {
+        app.send(request(Method::PUT, "/api/devices/current/backup").bearer(token).json(report)).await
+    }
+
+    #[tokio::test]
+    async fn a_device_reports_its_backup() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (_, token) = app.device("anna").await;
+        assert_eq!(list(&app, &anna).await[0]["backup"], Value::Null);
+
+        for state in
+            [json!({ "waiting": 5, "failed": 1, "leftOut": 0 }), json!({ "waiting": 0, "failed": 1, "leftOut": 7 })]
+        {
+            assert_eq!(report(&app, &token, &state).await.status, StatusCode::OK);
+            let backup = list(&app, &anna).await[0]["backup"].clone();
+            assert_eq!(backup["report"], state);
+            assert_eq!((&backup["silent"], &backup["unused"]), (&json!(false), &json!(false)));
+            assert!(backup["activeAt"].is_string());
+        }
+
+        let forgotten = app.send(request(Method::DELETE, "/api/me/deleted-files").session(&anna).empty()).await;
+        assert_eq!(forgotten.status, StatusCode::NO_CONTENT);
+        let answer = report(&app, &token, &json!({ "waiting": 0, "failed": 0, "leftOut": 0 })).await.json();
+        assert!(answer["deletedFilesForgottenAt"].is_string(), "so that it asks again: {answer}");
+
+        let invalid = report(&app, &token, &json!({ "waiting": -1, "failed": 0, "leftOut": 0 })).await;
+        assert_error(&invalid, StatusCode::BAD_REQUEST, "invalid_request");
+        let session = app
+            .send(
+                request(Method::PUT, "/api/devices/current/backup")
+                    .session(&anna)
+                    .json(&json!({ "waiting": 0, "failed": 0, "leftOut": 0 })),
+            )
+            .await;
+        assert_error(&session, StatusCode::BAD_REQUEST, "invalid_request");
+    }
+
+    #[tokio::test]
+    async fn asking_what_to_upload_counts_as_backing_up_once_a_day() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (_, token) = app.device("anna").await;
+        let ask = async || {
+            let body = json!({ "items": [{ "localId": "1", "role": "photo", "sha256": "a".repeat(64) }] });
+            let response = app.send(request(Method::POST, "/api/uploads/check").bearer(&token).json(&body)).await;
+            assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+        };
+        let days = || app.query_i64("SELECT active_days FROM device_backups", []);
+
+        ask().await;
+        ask().await;
+        assert_eq!(days().await, 1);
+        assert_eq!(list(&app, &anna).await[0]["backup"]["report"], Value::Null, "an app that does not report");
+        app.sql("UPDATE device_backups SET first_at = first_at - 86400, last_at = last_at - 86400", []).await;
+        ask().await;
+        assert_eq!(days().await, 2);
+        app.sql("UPDATE device_backups SET unused_since = 1", []).await;
+        ask().await;
+        assert_eq!(list(&app, &anna).await[0]["backup"]["unused"], json!(false), "it is used after all");
     }
 
     #[tokio::test]

@@ -1,4 +1,5 @@
-//! What the user is told about: assets they contributed to the shared library that another member put in the trash.
+//! What the user is told about: assets they contributed to the shared library that another member put in the trash, and
+//! what needs their attention, such as a full disk or a phone that stopped backing up.
 
 use std::collections::HashSet;
 
@@ -24,7 +25,7 @@ const MAX_SEEN: usize = 500;
     security(("session" = []), ("device" = [])),
     params(Paging),
     responses(
-        (status = OK, description = "The user's notices, newest first, and how many ask for attention", body = NoticePage),
+        (status = OK, description = "The user's notices, newest first, how many ask for attention, and the user's alerts", body = NoticePage),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
     )
@@ -48,11 +49,11 @@ pub(super) async fn list(
     security(("session" = []), ("device" = [])),
     request_body = NoticesSeen,
     responses(
-        (status = NO_CONTENT, description = "The notices are seen; those seen before keep when"),
+        (status = NO_CONTENT, description = "The notices and alerts are seen; those seen before keep when"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
-        (status = NOT_FOUND, description = "`notice_not_found` when one is not the user's; nothing changed", body = ErrorBody),
+        (status = NOT_FOUND, description = "`notice_not_found` when one is not the user's or is gone; nothing changed", body = ErrorBody),
     )
 )]
 pub(super) async fn mark_seen(
@@ -227,6 +228,36 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn notices_and_alerts_are_seen_together_or_not_at_all() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", true).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let annas = shared_assets(&app, &anna, 1).await;
+        trash(&app, &ben, &annas).await;
+        let alert = Uuid::now_v7().to_string();
+        app.sql(
+            "INSERT INTO alerts (id, kind, subject, level, told_level, created_at) VALUES (?1, 'damage', '', 1, 1, 0)",
+            [alert.clone()],
+        )
+        .await;
+        let page = notices(&app, &anna).await;
+        assert_eq!(page["unseen"], 1, "of the notices");
+        let notice = id_of(&page, 0);
+
+        let gone = Uuid::now_v7().to_string();
+        let refused = mark_seen(&app, &anna, &[&notice, &alert, &gone]).await;
+        assert_eq!((refused.status, refused.error()), (StatusCode::NOT_FOUND, "notice_not_found".to_owned()));
+        let page = notices(&app, &anna).await;
+        assert_eq!((&page["unseen"], &page["alerts"][0]["seenAt"]), (&json!(1), &Value::Null));
+
+        assert_eq!(mark_seen(&app, &anna, &[&notice, &alert]).await.status, StatusCode::NO_CONTENT);
+        let page = notices(&app, &anna).await;
+        assert_eq!((&page["unseen"], page["alerts"][0]["seenAt"].is_string()), (&json!(0), true));
+        assert_eq!(mark_seen(&app, &ben, &[&alert]).await.status, StatusCode::NOT_FOUND, "only admins");
+    }
+
+    #[tokio::test]
     async fn each_contributor_gets_their_own_notice() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
@@ -297,7 +328,7 @@ pub(crate) mod tests {
         assert_eq!(page["unseen"], 1);
 
         restore(&app, &anna, &[annas[1]]).await;
-        assert_eq!(notices(&app, &anna).await, json!({ "notices": [], "unseen": 0, "hasMore": false }));
+        assert_eq!(notices(&app, &anna).await, json!({ "notices": [], "unseen": 0, "alerts": [], "hasMore": false }));
         assert_eq!(app.query_i64("SELECT count(*) FROM trash_notices", []).await, 0);
 
         trash(&app, &ben, &[annas[0], annas[2]]).await;
@@ -418,7 +449,7 @@ pub(crate) mod tests {
 
         assert_eq!(leave(&app, &anna, "everything").await.status, StatusCode::NO_CONTENT);
 
-        assert_eq!(notices(&app, &anna).await, json!({ "notices": [], "unseen": 0, "hasMore": false }));
+        assert_eq!(notices(&app, &anna).await, json!({ "notices": [], "unseen": 0, "alerts": [], "hasMore": false }));
         assert!(app.latest(&anna).await > before);
         assert_eq!(app.query_i64("SELECT count(*) FROM trash_notices WHERE user_id = ?1", [anna.id.clone()]).await, 0);
         assert_eq!(notices(&app, &cleo).await["unseen"], 1);

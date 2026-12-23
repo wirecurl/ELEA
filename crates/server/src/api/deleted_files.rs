@@ -38,7 +38,8 @@ pub(super) async fn show(State(state): State<AppState>, auth: Auth) -> Result<ax
     )
 )]
 pub(super) async fn forget(State(state): State<AppState>, auth: Auth) -> Result<StatusCode, Error> {
-    state.store().write(move |tx| Ok::<_, Error>(db::deleted_files::forget_all(tx, auth.user)?)).await?;
+    let now = db::now();
+    state.store().write(move |tx| Ok::<_, Error>(db::deleted_files::forget_all(tx, auth.user, now)?)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

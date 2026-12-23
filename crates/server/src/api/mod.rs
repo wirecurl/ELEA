@@ -143,6 +143,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(notices::show_settings, notices::replace_settings))
         .routes(routes!(devices::list))
         .routes(routes!(devices::revoke))
+        .routes(routes!(devices::report_backup))
+        .routes(routes!(devices::set_use))
         .routes(routes!(admin::invitations::create, admin::invitations::list))
         .routes(routes!(admin::invitations::delete))
         .routes(routes!(admin::users::list))

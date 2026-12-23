@@ -31,7 +31,7 @@ function notice(id: string, extra: Partial<TrashNotice> = {}): TrashNotice {
   }
 }
 
-const page = (notices: TrashNotice[], unseen: number): NoticePage => ({ notices, unseen, hasMore: false })
+const page = (notices: TrashNotice[], unseen: number): NoticePage => ({ notices, unseen, alerts: [], hasMore: false })
 
 /** The app at an empty trash, with the user in the shared library unless `libraries` says otherwise. */
 function noticesApi(

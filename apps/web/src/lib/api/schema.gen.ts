@@ -660,6 +660,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/devices/current/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["report_backup"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/devices/{id}": {
         parameters: {
             query?: never;
@@ -671,6 +687,22 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["revoke_device"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/{id}/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["set_device_use"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1737,6 +1769,50 @@ export interface components {
             /** Format: uuid */
             albumId: string;
         };
+        /**
+         * @description Something that needs attention and goes by itself once it is solved. When it gets worse, a new one that is not seen
+         *     yet takes its place.
+         */
+        Alert: {
+            about: components["schemas"]["AlertSubject"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description When the user marked it as seen.
+             */
+            seenAt?: string | null;
+        };
+        /** @description What an [`Alert`] is about. All but `silentDevice` go to every admin. */
+        AlertSubject: {
+            level: components["schemas"]["SpaceLevel"];
+            /** @description The disk holds the originals, not only derived files. */
+            originals: boolean;
+            /** @enum {string} */
+            type: "space";
+        } | {
+            /** @enum {string} */
+            type: "snapshotFailed";
+        } | {
+            /** @enum {string} */
+            type: "snapshotOverdue";
+        } | {
+            /** Format: int32 */
+            originals: number;
+            /** @enum {string} */
+            type: "damage";
+        } | {
+            /** Format: uuid */
+            deviceId: string;
+            /** Format: date-time */
+            lastSeenAt: string;
+            name: string;
+            platform: components["schemas"]["DevicePlatform"];
+            /** @enum {string} */
+            type: "silentDevice";
+        };
         /** @description Two people who may be one. `mergePeople` says yes, `keepPeopleApart` no. */
         AlikePeople: {
             /** Format: uuid */
@@ -1948,6 +2024,33 @@ export interface components {
             trashedBy?: string | null;
             /** Format: int32 */
             width?: number | null;
+        };
+        /** @description The state of a device's backup, as the device sees it. */
+        BackupReport: {
+            /**
+             * Format: int32
+             * @description Files the server refused.
+             */
+            failed: number;
+            /**
+             * Format: int32
+             * @description Files left out because the user deleted them for good.
+             */
+            leftOut: number;
+            /**
+             * Format: int32
+             * @description Files that are still to go up.
+             */
+            waiting: number;
+        };
+        /** @description The server's answer to a [`BackupReport`]. */
+        BackupReported: {
+            /**
+             * Format: date-time
+             * @description When the user last asked to have files they deleted for good backed up again. A device that did not know this
+             *     time asks again about the files it left out.
+             */
+            deletedFilesForgottenAt?: string | null;
         };
         /** @description The camera an asset was taken with, as its metadata names it. */
         Camera: {
@@ -2183,6 +2286,7 @@ export interface components {
         };
         /** @description A signed-in app install. */
         Device: {
+            backup?: components["schemas"]["DeviceBackup"] | null;
             /** Format: date-time */
             createdAt: string;
             /** @description The device this request comes from. */
@@ -2196,6 +2300,19 @@ export interface components {
             lastSeenAt: string;
             name: string;
             platform: components["schemas"]["DevicePlatform"];
+        };
+        /** @description What the server knows about the backup of a device. */
+        DeviceBackup: {
+            /**
+             * Format: date-time
+             * @description When it last reported or asked what to upload.
+             */
+            activeAt: string;
+            report?: components["schemas"]["BackupReport"] | null;
+            /** @description It used to back up regularly and has not been heard from for a while. */
+            silent: boolean;
+            /** @description Its owner says that it is no longer used, so nobody is told that it is silent. */
+            unused: boolean;
         };
         /** @description An app trading the code the browser brought it, with its PKCE code verifier, for a device token. */
         DeviceCodeExchange: {
@@ -2221,6 +2338,11 @@ export interface components {
          * @enum {string}
          */
         DevicePlatform: "ios" | "android" | "macos" | "windows" | "linux";
+        /** @description Whether a device is still used for backups. */
+        DeviceUse: {
+            /** @description Its next backup sets it to false again. */
+            unused: boolean;
+        };
         DisplayChange: {
             /** @description To show the RAW, every asset must have one. */
             assetIds: string[];
@@ -2751,12 +2873,14 @@ export interface components {
         });
         /** @description The user's notices, newest first. */
         NoticePage: {
+            /** @description Everything that needs the user's attention, on every page, newest first. */
+            alerts: components["schemas"]["Alert"][];
             /** @description More follow after this page. */
             hasMore: boolean;
             notices: components["schemas"]["TrashNotice"][];
             /**
              * Format: int32
-             * @description How many of all the user's notices are not seen, on every page.
+             * @description How many of all the user's `notices` are not seen, on every page.
              */
             unseen: number;
         };
@@ -2768,9 +2892,9 @@ export interface components {
             /** @description Other members put assets the user contributed to the shared library in the trash. */
             trashed: boolean;
         };
-        /** @description Notices the user has seen. */
+        /** @description Notices and alerts the user has seen. */
         NoticesSeen: {
-            /** @description 1 to 500 of the user's notices. */
+            /** @description 1 to 500 of the user's notices and alerts. */
             noticeIds: string[];
         };
         /** @description Where to send the browser to continue at the provider. */
@@ -3830,6 +3954,8 @@ export type AlbumLinkCreated = components['schemas']['AlbumLinkCreated'];
 export type AlbumLinkUpdate = components['schemas']['AlbumLinkUpdate'];
 export type AlbumName = components['schemas']['AlbumName'];
 export type AlbumSelection = components['schemas']['AlbumSelection'];
+export type Alert = components['schemas']['Alert'];
+export type AlertSubject = components['schemas']['AlertSubject'];
 export type AlikePeople = components['schemas']['AlikePeople'];
 export type AppSignInAnswer = components['schemas']['AppSignInAnswer'];
 export type AppSignInRequest = components['schemas']['AppSignInRequest'];
@@ -3847,6 +3973,8 @@ export type AssetPage = components['schemas']['AssetPage'];
 export type AssetResource = components['schemas']['AssetResource'];
 export type AssetSelection = components['schemas']['AssetSelection'];
 export type AssetSummary = components['schemas']['AssetSummary'];
+export type BackupReport = components['schemas']['BackupReport'];
+export type BackupReported = components['schemas']['BackupReported'];
 export type Camera = components['schemas']['Camera'];
 export type CaptionChange = components['schemas']['CaptionChange'];
 export type Capture = components['schemas']['Capture'];
@@ -3865,10 +3993,12 @@ export type Coordinates = components['schemas']['Coordinates'];
 export type CorrectionUndo = components['schemas']['CorrectionUndo'];
 export type DeletedFiles = components['schemas']['DeletedFiles'];
 export type Device = components['schemas']['Device'];
+export type DeviceBackup = components['schemas']['DeviceBackup'];
 export type DeviceCodeExchange = components['schemas']['DeviceCodeExchange'];
 export type DeviceCreate = components['schemas']['DeviceCreate'];
 export type DeviceCreated = components['schemas']['DeviceCreated'];
 export type DevicePlatform = components['schemas']['DevicePlatform'];
+export type DeviceUse = components['schemas']['DeviceUse'];
 export type DisplayChange = components['schemas']['DisplayChange'];
 export type Download = components['schemas']['Download'];
 export type DownloadRequest = components['schemas']['DownloadRequest'];
@@ -6909,6 +7039,48 @@ export interface operations {
             };
         };
     };
+    report_backup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupReport"];
+            };
+        };
+        responses: {
+            /** @description Noted; the user sees it with the device */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupReported"];
+                };
+            };
+            /** @description `invalid_request`, also without a device token */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     revoke_device: {
         parameters: {
             query?: never;
@@ -6956,6 +7128,67 @@ export interface operations {
                 };
             };
             /** @description `device_not_found`: no such device of this user, or already revoked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_device_use: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A device of the user that backed up */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceUse"];
+            };
+        };
+        responses: {
+            /** @description Noted; nobody is told that an unused device is silent */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `device_not_found`: no such device of this user, or it never backed up */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8420,7 +8653,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The user's notices, newest first, and how many ask for attention */
+            /** @description The user's notices, newest first, how many ask for attention, and the user's alerts */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8462,7 +8695,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The notices are seen; those seen before keep when */
+            /** @description The notices and alerts are seen; those seen before keep when */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -8496,7 +8729,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `notice_not_found` when one is not the user's; nothing changed */
+            /** @description `notice_not_found` when one is not the user's or is gone; nothing changed */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -5,8 +5,10 @@
 //! up. Nobody's decision keeps the files of another member of the shared library from being backed up.
 
 use rusqlite::Connection;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::assets::optional_time;
 use crate::storage::Sha256;
 
 /// Records every file of `asset`, which `user` deletes for good.
@@ -39,7 +41,16 @@ pub fn forget(conn: &Connection, user: Uuid, sha256: Sha256) -> rusqlite::Result
     Ok(())
 }
 
-pub fn forget_all(conn: &Connection, user: Uuid) -> rusqlite::Result<()> {
+/// Forgets all of them, so the user's devices back them up again.
+pub fn forget_all(conn: &Connection, user: Uuid, now: i64) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM deleted_files WHERE user_id = ?1", [user.to_string()])?;
+    conn.execute("UPDATE users SET deleted_files_forgotten_at = ?2 WHERE id = ?1", (user.to_string(), now))?;
     Ok(())
+}
+
+/// When the user last had [`forget_all`] done.
+pub fn forgotten_at(conn: &Connection, user: Uuid) -> rusqlite::Result<Option<OffsetDateTime>> {
+    conn.query_row("SELECT deleted_files_forgotten_at FROM users WHERE id = ?1", [user.to_string()], |row| {
+        optional_time(row, 0)
+    })
 }

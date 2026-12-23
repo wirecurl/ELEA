@@ -9,12 +9,22 @@ pub fn get(conn: &Connection) -> rusqlite::Result<Settings> {
     })
 }
 
-pub fn set(conn: &Connection, settings: &Settings) -> rusqlite::Result<()> {
+pub fn set(conn: &Connection, settings: &Settings, now: i64) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE settings SET snapshots_enabled = ?1, trash_days = ?2 WHERE id = 1",
-        (settings.snapshots_enabled, settings.trash_days),
+        "UPDATE settings SET snapshots_enabled = ?1, trash_days = ?2, \
+           snapshots_since = CASE WHEN ?1 > snapshots_enabled THEN ?3 ELSE snapshots_since END WHERE id = 1",
+        (settings.snapshots_enabled, settings.trash_days, now),
     )?;
     Ok(())
+}
+
+/// Since when nightly snapshots are due, `None` while they are off.
+pub fn snapshots_since(conn: &Connection) -> rusqlite::Result<Option<i64>> {
+    conn.query_row(
+        "SELECT CASE WHEN snapshots_enabled THEN snapshots_since END FROM settings WHERE id = 1",
+        [],
+        |row| row.get(0),
+    )
 }
 
 pub fn smart_search_enabled(conn: &Connection) -> rusqlite::Result<bool> {

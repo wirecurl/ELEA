@@ -45,6 +45,7 @@ pub(in crate::api) async fn update(
     if body.trash_days.is_some_and(|days| !(1..=365).contains(&days)) {
         return Err(Error::bad_request("invalid_trash_days", "the trash keeps assets for 1 to 365 days"));
     }
+    let now = db::now();
     let settings = state
         .store()
         .write(move |tx| {
@@ -53,7 +54,7 @@ pub(in crate::api) async fn update(
                 snapshots_enabled: body.snapshots_enabled.unwrap_or(current.snapshots_enabled),
                 trash_days: body.trash_days.unwrap_or(current.trash_days),
             };
-            db::settings::set(tx, &settings)?;
+            db::settings::set(tx, &settings, now)?;
             Ok::<_, Error>(settings)
         })
         .await?;

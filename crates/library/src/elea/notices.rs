@@ -97,7 +97,8 @@ mod tests {
     }
 
     fn page(notices: &[Value], has_more: bool) -> ResponseTemplate {
-        ResponseTemplate::new(200).set_body_json(json!({ "notices": notices, "unseen": 1, "hasMore": has_more }))
+        ResponseTemplate::new(200)
+            .set_body_json(json!({ "notices": notices, "unseen": 1, "alerts": [], "hasMore": has_more }))
     }
 
     async fn server() -> (MockServer, Client) {

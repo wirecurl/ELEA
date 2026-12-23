@@ -3,6 +3,7 @@
 use std::path::Path;
 
 mod accounts;
+mod alerts;
 mod api;
 mod auth;
 mod config;
@@ -42,6 +43,7 @@ mod validate;
 mod vectors;
 
 pub use accounts::invite_admin;
+pub use alerts::run as run_alerts;
 pub use api::{openapi, router};
 pub use auth::password::Passwords;
 pub use config::{Config, PublicUrl};

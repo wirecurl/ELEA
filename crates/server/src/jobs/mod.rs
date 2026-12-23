@@ -153,7 +153,7 @@ pub struct Transcode {
 }
 
 impl Job {
-    fn kind(&self) -> &'static str {
+    pub(crate) fn kind(&self) -> &'static str {
         match self {
             Self::Derive(_) => "derive",
             Self::ImmichImport(_) => "immich_import",

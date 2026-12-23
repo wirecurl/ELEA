@@ -56,6 +56,14 @@ pub fn counts(conn: &Connection) -> rusqlite::Result<(u64, u64, Option<i64>)> {
     Ok((unsigned(0, originals)?, unsigned(1, checked)?, last))
 }
 
+pub fn problem_count(conn: &Connection) -> rusqlite::Result<u32> {
+    conn.query_row(
+        "SELECT count(*) FROM blob_checks c JOIN blobs b ON b.sha256 = c.sha256 WHERE c.problem IS NOT NULL",
+        [],
+        |row| row.get(0),
+    )
+}
+
 /// The originals with a problem, in the order they were found.
 pub fn problems(conn: &Connection) -> rusqlite::Result<Vec<IntegrityProblem>> {
     let mut statement = conn.prepare(
