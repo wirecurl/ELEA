@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-use elea_ml_protocol::{Call, Face, Failure, ModelFile, Outcome, PREFIX, Request, Response};
+use elea_ml_protocol::{Call, Face, Failure, ModelFile, Outcome, PREFIX, Request, Response, TextLine};
 use sha2::{Digest, Sha256};
 
 struct Ml {
@@ -121,6 +121,57 @@ fn people(dir: &Path, name: &str, people: &[((u32, u32), [u8; 3])]) -> PathBuf {
     path
 }
 
+fn read_text(image: PathBuf) -> Call {
+    Call::ReadText {
+        detector: file(testdata("text-detector.onnx")),
+        recogniser: file(testdata("text-recogniser.onnx")),
+        characters: file(testdata("text-characters.yml")),
+        image,
+    }
+}
+
+fn lines(outcome: Outcome) -> Vec<TextLine> {
+    match outcome {
+        Outcome::Text { lines } => lines,
+        other => panic!("expected text, not {other:?}"),
+    }
+}
+
+/// A black photo with each text at its place, in the script of the tiny recogniser.
+fn page(texts: &[((u32, u32), &str)]) -> image::RgbImage {
+    let mut photo = image::RgbImage::new(640, 480);
+    for &((left, top), text) in texts {
+        let width = 40 * u32::try_from(text.chars().count()).expect("short") + 16;
+        for (x, y) in (0..width * 20).map(|index| (index % width, index / width)) {
+            photo.put_pixel(left + x, top + y, image::Rgb([255; 3]));
+        }
+        for (at, character) in (0..).zip(text.chars()) {
+            let rgb = match character {
+                'E' => [255, 0, 0],
+                'L' => [0, 255, 0],
+                'A' => [0, 0, 255],
+                'N' => [255, 255, 0],
+                'R' => [0, 255, 255],
+                'T' => [255, 0, 255],
+                'O' => [255, 128, 0],
+                'Ü' => [255, 0, 128],
+                ' ' => [128; 3],
+                other => panic!("{other} is not in the script"),
+            };
+            for (x, y) in (0..24 * 10).map(|index| (index % 24, index / 24)) {
+                photo.put_pixel(left + 16 + 40 * at + x, top + y, image::Rgb(rgb));
+            }
+        }
+    }
+    photo
+}
+
+fn saved(dir: &Path, name: &str, photo: &image::RgbImage) -> PathBuf {
+    let path = dir.join(name);
+    photo.save(&path).expect("saved");
+    path
+}
+
 fn cosine(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
@@ -169,6 +220,88 @@ fn finds_the_faces_of_a_photo_and_tells_people_apart() {
 }
 
 #[test]
+fn reads_the_lines_of_a_photo_and_says_where_their_words_are() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+    let sign = page(&[((160, 256), "ALTE TÜR"), ((64, 96), "NOTAR"), ((400, 98), "TOR")]);
+
+    let read = lines(ml.call(read_text(saved(dir.path(), "sign.jpg", &sign))));
+
+    let [first, beside, second] = &read[..] else { panic!("three lines, not {read:?}") };
+    assert_eq!([first, beside, second].map(|line| line.text.as_str()), ["NOTAR", "TOR", "ALTE TÜR"]);
+    assert_eq!([first, beside, second].map(|line| line.goes_on), [false, true, false]);
+    assert!(first.confidence > 0.95, "{first:?}");
+    let [[left, top], [right, _], [_, bottom], _] = second.corners;
+    assert!(left < 160.0 / 640.0 && right > 496.0 / 640.0 && right - left < 0.62, "{second:?}");
+    assert!(top < 256.0 / 480.0 && bottom > 276.0 / 480.0 && bottom - top < 0.12, "{second:?}");
+    let [old, door] = second.words[..] else { panic!("two words, not {second:?}") };
+    let at = |share: f32| (left + share * (right - left)) * 640.0;
+    assert!((at(old[0]) - 176.0).abs() < 16.0 && (at(old[1]) - 320.0).abs() < 16.0, "{second:?}");
+    assert!((at(door[0]) - 376.0).abs() < 16.0 && (at(door[1]) - 480.0).abs() < 16.0, "{second:?}");
+}
+
+#[test]
+fn text_is_read_whichever_way_the_photo_is_turned() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+    let upright = page(&[((160, 224), "LATTE")]);
+    let (width, height) = (640.0, 480.0);
+    let turned = [
+        ("over.jpg", image::imageops::rotate180(&upright), [1.0, 1.0], [-1.0, 0.0]),
+        ("left.jpg", image::imageops::rotate270(&upright), [0.0, 1.0], [0.0, -1.0]),
+        ("right.jpg", image::imageops::rotate90(&upright), [1.0, 0.0], [0.0, 1.0]),
+    ];
+
+    for (name, photo, corner, along) in turned {
+        let read = lines(ml.call(read_text(saved(dir.path(), name, &photo))));
+
+        let [line] = &read[..] else { panic!("one line in {name}, not {read:?}") };
+        assert_eq!(line.text, "LATTE", "{name}");
+        let (width, height) = if along[0] == 0.0 { (height, width) } else { (width, height) };
+        let [start, end, ..] = line.corners.map(|[x, y]| [x * width, y * height]);
+        let length = (end[0] - start[0]).hypot(end[1] - start[1]);
+        assert!((end[0] - start[0] - along[0] * length).abs() < 4.0, "{name}: {line:?}");
+        assert!((end[1] - start[1] - along[1] * length).abs() < 4.0, "{name}: {line:?}");
+        // The text begins closer to where the upper left corner of the photo went.
+        let away = |[x, y]: [f32; 2]| (x - corner[0] * width).hypot(y - corner[1] * height);
+        assert!(away(start) < away(end), "{name}: {line:?}");
+    }
+}
+
+#[test]
+fn a_photo_without_words_has_no_text() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+
+    for (name, photo) in [
+        ("black.jpg", image::RgbImage::new(640, 480)),
+        ("speck.jpg", image::RgbImage::new(1, 1)),
+        ("sliver.jpg", image::RgbImage::from_pixel(3000, 2, image::Rgb([255; 3]))),
+        ("red.jpg", image::RgbImage::from_pixel(320, 240, image::Rgb([255, 0, 0]))),
+        ("letters.jpg", page(&[((64, 96), "E"), ((320, 96), "O")])),
+    ] {
+        assert_eq!(lines(ml.call(read_text(saved(dir.path(), name, &photo)))), [], "{name}");
+    }
+}
+
+#[test]
+fn characters_of_another_recogniser_are_damage() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+    let characters = dir.path().join("characters.yml");
+    std::fs::write(&characters, "  character_dict:\n  - E\n").expect("written");
+    let Call::ReadText { detector, recogniser, image, .. } =
+        read_text(saved(dir.path(), "sign.jpg", &page(&[((64, 96), "TEE")])))
+    else {
+        unreachable!("built as such");
+    };
+
+    let outcome = ml.call(Call::ReadText { detector, recogniser, characters: file(characters), image });
+
+    assert_eq!(failure(&outcome), Failure::ModelDamaged);
+}
+
+#[test]
 fn the_models_for_photos_take_turns_in_memory() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let mut ml = Ml::start();
@@ -177,6 +310,7 @@ fn the_models_for_photos_take_turns_in_memory() {
     for _ in 0..2 {
         assert_eq!(embedding(ml.call(image(portrait.clone()))).len(), 8);
         assert_eq!(faces(ml.call(find_faces(portrait.clone()))).len(), 1);
+        assert_eq!(lines(ml.call(read_text(portrait.clone()))), []);
     }
 }
 

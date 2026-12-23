@@ -11,6 +11,10 @@ Those for faces have the inputs and outputs of InsightFace's SCRFD and ArcFace m
 embeds as its colour from -1 to 1 in the first three dimensions, so red and orange are alike (0.82), red and yellow
 hardly (0.33) and red and green not at all (-0.33).
 
+Those for text have the inputs and outputs of PP-OCR's detection and recognition models. A line of text is a white bar
+20 pixels high on black. Each character is a block in its colour, 24 pixels wide with 16 before the next, on the upper
+half of the bar, so an upside down line reads as nothing; a grey block is a space.
+
     python3 -m venv venv && venv/bin/pip install onnx==1.24.0 tokenizers==0.23.3 numpy
     venv/bin/python -I scripts/ml-test-model.py
 """
@@ -28,6 +32,21 @@ DIMENSIONS = 8
 # The square ArcFace takes, and where in it the eyes, the nose and the corners of the mouth lie.
 FACE = 112
 LANDMARKS = [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]]
+# The characters the stand-in for text knows, and their colours as red, green and blue.
+CHARACTERS = {
+    "E": (1, 0, 0),
+    "L": (0, 1, 0),
+    "A": (0, 0, 1),
+    "N": (1, 1, 0),
+    "R": (0, 1, 1),
+    "T": (1, 0, 1),
+    "O": (1, 0.5, 0),
+    "Ü": (1, 0, 0.5),
+    "1": (0.5, 1, 0),
+    "2": (0, 1, 0.5),
+    "9": (0.5, 0, 1),
+    ",": (0, 0.5, 1),
+}
 SPECIALS = ["<pad>", "<eos>", "<bos>", "<unk>"]
 COLOURS = {"red": 0, "green": 1, "blue": 2}
 WORDS = ["red", "green", "blue", "dog", "beach", "sunset", "snow", "mountains", "cake", "on", "the", "a", "in"]
@@ -197,6 +216,68 @@ def recogniser():
     return helper.make_model(graph, opset_imports=OPSET, ir_version=IR_VERSION)
 
 
+def text_detector():
+    """Takes every cell for text that is as bright as the brightest of its channels says."""
+    graph = helper.make_graph(
+        [
+            helper.make_node("Mul", ["x", "deviation"], ["scaled"]),
+            helper.make_node("Add", ["scaled", "mean"], ["light"]),
+            helper.make_node("ReduceMax", ["light", "channels"], ["fetch_name_0"], keepdims=1),
+        ],
+        "text-detector",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 3, "height", "width"])],
+        [helper.make_tensor_value_info("fetch_name_0", TensorProto.FLOAT, [1, 1, "height", "width"])],
+        [
+            constant("deviation", numpy.reshape([0.229, 0.224, 0.225], (1, 3, 1, 1))),
+            constant("mean", numpy.reshape([0.485, 0.456, 0.406], (1, 3, 1, 1))),
+            constant("channels", [1], numpy.int64),
+        ],
+    )
+    return helper.make_model(graph, opset_imports=OPSET, ir_version=IR_VERSION)
+
+
+def text_recogniser():
+    """Tells for every eight pixels which character has the colour closest to what the upper half of the bar shows
+    there. White, black and what is halfway from a character to either is none."""
+    space = len(CHARACTERS) + 1
+    prototypes = [((1, 1, 1), 0), ((0, 0, 0), 0), ((0.5, 0.5, 0.5), space)]
+    for index, colour in enumerate(CHARACTERS.values(), 1):
+        prototypes += [(colour, index)] + [([(value + end) / 2 for value in colour], 0) for end in (0, 1)]
+    # The model takes blue first.
+    colours = numpy.array([colour[::-1] for colour, _ in prototypes], numpy.float32)
+    classes = numpy.zeros((len(prototypes), space + 1), numpy.float32)
+    classes[range(len(prototypes)), [index for _, index in prototypes]] = 1
+    sharpness = 60
+    graph = helper.make_graph(
+        [
+            helper.make_node("Slice", ["x", "top", "bottom", "rows"], ["band"]),
+            helper.make_node("ReduceMean", ["band", "rows"], ["line"], keepdims=0),
+            helper.make_node("Add", ["line", "one"], ["shifted"]),
+            helper.make_node("Mul", ["shifted", "half"], ["light"]),
+            helper.make_node("AveragePool", ["light"], ["pooled"], kernel_shape=[8], strides=[8]),
+            helper.make_node("Transpose", ["pooled"], ["steps"], perm=[0, 2, 1]),
+            helper.make_node("MatMul", ["steps", "colours"], ["products"]),
+            helper.make_node("Sub", ["products", "lengths"], ["closeness"]),
+            helper.make_node("Softmax", ["closeness"], ["shares"], axis=-1),
+            helper.make_node("MatMul", ["shares", "classes"], ["fetch_name_0"]),
+        ],
+        "text-recogniser",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 3, 48, "width"])],
+        [helper.make_tensor_value_info("fetch_name_0", TensorProto.FLOAT, [1, "steps", space + 1])],
+        [
+            constant("top", [15], numpy.int64),
+            constant("bottom", [21], numpy.int64),
+            constant("rows", [2], numpy.int64),
+            constant("one", 1),
+            constant("half", 0.5),
+            constant("colours", 2 * sharpness * colours.T),
+            constant("lengths", sharpness * (colours**2).sum(axis=1)),
+            constant("classes", classes),
+        ],
+    )
+    return helper.make_model(graph, opset_imports=OPSET, ir_version=IR_VERSION)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     built = tokenizer()
@@ -207,9 +288,14 @@ def main():
         ("visual.onnx", visual()),
         ("detector.onnx", detector()),
         ("recogniser.onnx", recogniser()),
+        ("text-detector.onnx", text_detector()),
+        ("text-recogniser.onnx", text_recogniser()),
     ]:
         onnx.checker.check_model(model, full_check=True)
         onnx.save(model, OUT / name)
+    entries = "".join(f"  - {f"'{character}'" if character in "129," else character}\n" for character in CHARACTERS)
+    configuration = f"PostProcess:\n  name: CTCLabelDecode\n  character_dict:\n{entries}"
+    (OUT / "text-characters.yml").write_text(configuration)
 
 
 if __name__ == "__main__":

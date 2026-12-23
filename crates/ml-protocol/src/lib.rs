@@ -11,11 +11,15 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// The longest frame either side sends or accepts. A request carries paths and a short text, a response at most the
-/// embeddings of [`MAX_FACES`] faces.
+/// embeddings of [`MAX_FACES`] faces or the text of a full page.
 pub const MAX_FRAME: usize = 1024 * 1024;
 
 /// The most faces one photo answers with, the largest first: what a frame holds, and more than a household names.
 pub const MAX_FACES: usize = 80;
+
+/// The most lines and characters of text one photo answers with: a densely printed page, and what a frame holds.
+pub const MAX_LINES: usize = 400;
+pub const MAX_CHARACTERS: usize = 20_000;
 
 /// The length prefix of a frame.
 pub const PREFIX: usize = 4;
@@ -39,6 +43,9 @@ pub enum Call {
     /// The faces in a photo, an upright JPEG at `image`, found with the SCRFD model in `detector` and embedded with the
     /// `ArcFace` model in `recogniser`.
     FindFaces { detector: ModelFile, recogniser: ModelFile, image: PathBuf },
+    /// The lines of text in a photo, an upright JPEG at `image`, found with the PP-OCR model in `detector` and read with
+    /// the one in `recogniser`, whose configuration in `characters` lists the characters it knows.
+    ReadText { detector: ModelFile, recogniser: ModelFile, characters: ModelFile, image: PathBuf },
 }
 
 /// A file of a model, which `elea-ml` checks against its SHA-256 before it loads it.
@@ -69,6 +76,10 @@ pub enum Outcome {
     Faces {
         faces: Vec<Face>,
     },
+    /// At most [`MAX_LINES`] with [`MAX_CHARACTERS`] in all, as they are read.
+    Text {
+        lines: Vec<TextLine>,
+    },
     Failed {
         failure: Failure,
         message: String,
@@ -92,6 +103,23 @@ pub struct Face {
     pub clarity: f32,
     /// Of unit length; the cosine of two says how alike the faces are.
     pub embedding: Vec<f32>,
+}
+
+/// A line of text in a photo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TextLine {
+    /// Its words with one space between them.
+    pub text: String,
+    /// How sure the model is of the characters, from 0 to 1.
+    pub confidence: f32,
+    /// The rectangle around the line, x and y as fractions of the photo's width and height: from where the text begins
+    /// along its upper edge and back along its lower one. It may reach beyond the photo.
+    pub corners: [[f32; 2]; 4],
+    /// Where each word begins and ends, as fractions of the line's length.
+    pub words: Vec<[f32; 2]>,
+    /// Whether it stands beside the line before, in the same row.
+    pub goes_on: bool,
 }
 
 /// Why a call failed.
@@ -186,6 +214,21 @@ mod tests {
             embedding: vec![-0.001_234_567_8; 512],
         };
         let response = Response { id: u64::MAX, outcome: Outcome::Faces { faces: vec![face; MAX_FACES] } };
+        assert_eq!(round_trip(&response), response);
+    }
+
+    #[test]
+    fn a_response_full_of_text_fits_a_frame() {
+        let words = MAX_CHARACTERS / MAX_LINES / 2;
+        let line = TextLine {
+            // A word of one character that takes four bytes, and its space.
+            text: vec!["\u{1f6c5}"; words].join(" "),
+            confidence: 0.123_456_78,
+            corners: [[-0.012_345_678; 2]; 4],
+            words: vec![[0.012_345_678; 2]; words],
+            goes_on: false,
+        };
+        let response = Response { id: u64::MAX, outcome: Outcome::Text { lines: vec![line; MAX_LINES] } };
         assert_eq!(round_trip(&response), response);
     }
 

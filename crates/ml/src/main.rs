@@ -9,6 +9,7 @@ mod clip;
 mod faces;
 mod models;
 mod photo;
+mod text;
 
 use std::io::{self, BufWriter, Read, Write};
 use std::num::NonZeroUsize;

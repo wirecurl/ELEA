@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 
 use crate::clip::{ImageTower, TextTower};
 use crate::faces::FaceModels;
+use crate::text::TextModels;
 
 /// How long a model stays loaded after its last call. Searches come in bursts; indexing keeps its model busy.
 const TEXT_IDLE: Duration = Duration::from_secs(5 * 60);
@@ -81,6 +82,15 @@ impl Models {
                         self.lean_session(&files[0].path)?,
                         self.lean_session(&files[1].path)?,
                     )))
+                })
+            }
+            Call::ReadText { detector, recogniser, characters, image } => {
+                self.with_photo_model(vec![detector, recogniser, characters], &image, |files| {
+                    Ok(Box::new(TextModels::new(
+                        self.lean_session(&files[0].path)?,
+                        self.lean_session(&files[1].path)?,
+                        &files[2].path,
+                    )?))
                 })
             }
             Call::EmbedText { model, tokenizer, text } => Self::with_model(

@@ -1,0 +1,15 @@
+PostProcess:
+  name: CTCLabelDecode
+  character_dict:
+  - E
+  - L
+  - A
+  - N
+  - R
+  - T
+  - O
+  - Ü
+  - '1'
+  - '2'
+  - '9'
+  - ','
