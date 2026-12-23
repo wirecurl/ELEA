@@ -146,6 +146,17 @@ class SharesTest {
     }
 
     @Test
+    fun `goes up although the user deleted the same file for good`() {
+        server.deleted += sha256(jpeg("a"))
+        share("a")
+
+        assertNull(job())
+
+        assertEquals(listOf("a.jpg"), server.sent())
+        assertEquals(emptySet<String>(), server.deleted)
+    }
+
+    @Test
     fun `puts them into the shared library and the albums chosen`() {
         share("a", target = ShareTarget(toShared = true, listOf(TargetAlbum("old"), TargetAlbum("new", "Sommer"))))
 

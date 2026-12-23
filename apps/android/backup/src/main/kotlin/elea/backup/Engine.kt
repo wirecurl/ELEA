@@ -197,13 +197,21 @@ internal class Engine(
             }
             if (batch.isEmpty()) return
             val items = batch.map { UploadCheckItem(it.localId, it.kind.original, it.sha256.orEmpty()) }
-            val found = asking { uploader.check(items) }
-            batch.zip(found).forEach { (row, found) ->
-                if (found == Found.BYTES) {
-                    record.uploaded(row, assetId = null, stripped = !access.locations)
-                    dealtWith.value++
-                } else {
-                    checked[row.rowId] = Checked(row.sha256.orEmpty(), found)
+            val answers = asking { uploader.check(items) }
+            batch.zip(answers).forEach { (row, answer) ->
+                when {
+                    answer.found == Found.BYTES -> {
+                        record.uploaded(row, assetId = null, stripped = !access.locations)
+                        dealtWith.value++
+                    }
+
+                    answer.deleted && !record.isWanted(row) -> {
+                        record.failed(row, DELETED)
+                    }
+
+                    else -> {
+                        checked[row.rowId] = Checked(row.sha256.orEmpty(), answer.found)
+                    }
                 }
             }
         }
@@ -431,7 +439,7 @@ internal class Engine(
                 // A proxy may answer 401 too, which says nothing about the sign-in.
                 failure is ApiException.Refused && failure.code == "unauthenticated" -> throw SignedOut()
 
-                failure.status == TOO_MANY -> throw ServerAway((failure as? ApiException.Refused)?.retryAfter)
+                failure.status in AWAY -> throw ServerAway((failure as? ApiException.Refused)?.retryAfter)
             }
             for (pause in SERVER_PAUSES) {
                 if (answers()) return
@@ -473,9 +481,11 @@ internal class Engine(
         const val BATCH = 50
         const val BATCH_BYTES = 64L * 1024 * 1024
         const val MAX_STUMBLES = 3
-        const val TOO_MANY = 429
         const val PERSONAL_LIBRARY = "personal"
         const val SHARED_LIBRARY = "shared"
+
+        /** Too many requests, and no space left on its disk. */
+        val AWAY = setOf(429, 507)
         val SHORT_REST = 1.minutes
         val SERVER_PAUSES = listOf(5.seconds, 20.seconds)
         val FILE_PAUSES = listOf(10.seconds, 1.minutes, 10.minutes, 1.hours, 6.hours)

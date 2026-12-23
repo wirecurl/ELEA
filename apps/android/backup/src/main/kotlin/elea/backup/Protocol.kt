@@ -42,6 +42,8 @@ internal data class UploadChecked(
 @Serializable
 internal data class UploadCheckResult(
     val found: Found? = null,
+    /** Nothing was found, and the user deleted a file with these bytes for good. */
+    val deleted: Boolean = false,
 )
 
 @Serializable

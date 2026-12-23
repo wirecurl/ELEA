@@ -68,6 +68,9 @@ internal class FakeServer {
     val uploads = mutableMapOf<String, Upload>()
     val requests = mutableListOf<RecordedRequest>()
 
+    /** The hashes of what the user deleted for good. */
+    val deleted = mutableSetOf<String>()
+
     /** May answer in the server's place. */
     var instead: (RecordedRequest) -> MockResponse? = { null }
 
@@ -166,7 +169,7 @@ internal class FakeServer {
                 when {
                     byKey.any { it.role == fields["role"] } -> """{"found":"key"}"""
                     fields["sha256"] in shas() -> """{"found":"sha256"}"""
-                    else -> """{"found":null}"""
+                    else -> """{"found":null,"deleted":${fields["sha256"] in deleted}}"""
                 }
             }
         return json(200, """{"items":[$found]}""")
@@ -207,6 +210,7 @@ internal class FakeServer {
         bytes: ByteArray,
     ): MockResponse {
         val sha256 = sha256(bytes)
+        deleted -= sha256
         val key = request.key(request.headers["Elea-Local-Id"])
         val resource = Resource(request.headers["Elea-Resource-Role"].orEmpty(), sha256)
         val known = assets.find { it.key == key } ?: assets.find { asset -> asset.has(sha256) }

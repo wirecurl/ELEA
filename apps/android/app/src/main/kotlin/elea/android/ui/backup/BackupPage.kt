@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -166,7 +167,12 @@ private fun Overview(
                         GroupRow(
                             pluralStringResource(R.plurals.backup_failed_count, shown.failed, shown.failed),
                             icon = R.drawable.lucide_circle_exclamation_point,
-                            color = MaterialTheme.colorScheme.error,
+                            color =
+                                if (shown.failed > shown.deleted) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    LocalContentColor.current
+                                },
                         ) { nav.open(BackupFailedRoute) }
                     }
                 }

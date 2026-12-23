@@ -445,6 +445,9 @@ sent again once access is given. The backup changes nothing on the phone, and de
 on the server. What the user has removed from the phone to [free up space](#freeing-up-space) is to the backup a file
 that is gone; if it comes back, its hash keeps it from being sent again.
 
+**What is left out.** A file the user deleted for good on the server is not sent again by itself. It is listed with
+those the server refused, says why, and goes up when the user retries it there.
+
 **Local ids.** The id the server knows an item by is a random one from the app's own record. Android's ids start over
 when the media store is rebuilt and could then name another photo. The record follows an item through edits, renames
 and moves, and after a rebuild finds it again by folder, name, size and time. A new sign-in is a new device and starts

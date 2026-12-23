@@ -61,13 +61,14 @@
     <string name="backup_conditions_charging">Only while charging</string>
     <string name="backup_conditions_hint">Without mobile data the backup waits for Wi-Fi. It always rests while roaming and while the battery saver is on.</string>
     <string name="backup_failed">Not backed up</string>
-    <string name="backup_failed_text">The server refused these files, so they aren’t sent again by themselves.</string>
-    <string name="backup_failed_none">No file was refused.</string>
+    <string name="backup_failed_text">These files are left out and aren’t tried again by themselves.</string>
+    <string name="backup_failed_none">No file is left out.</string>
     <string name="backup_failed_retry">Retry</string>
     <string name="backup_failed_retry_file">Retry %1$s</string>
     <string name="backup_failed_retry_all">Retry all</string>
     <string name="backup_failed_too_large">Larger than your server accepts</string>
     <string name="backup_failed_unsupported">Not a photo or video your server can read</string>
+    <string name="backup_failed_deleted">You deleted it from Elea for good</string>
     <string name="backup_failed_other">Refused by the server (%1$s)</string>
     <plurals name="backup_photos">
         <item quantity="one">%1$d photo</item>
@@ -78,7 +79,7 @@
         <item quantity="other">%1$d videos</item>
     </plurals>
     <plurals name="backup_failed_count">
-        <item quantity="one">%1$d file was refused by the server</item>
-        <item quantity="other">%1$d files were refused by the server</item>
+        <item quantity="one">%1$d file isn’t backed up</item>
+        <item quantity="other">%1$d files aren’t backed up</item>
     </plurals>
 </resources>

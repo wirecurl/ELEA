@@ -27,10 +27,10 @@ internal class Uploader(
     }
 
     /** Asks which of [items] the server has; the answers are in the same order. */
-    suspend fun check(items: List<UploadCheckItem>): List<Found?> {
+    suspend fun check(items: List<UploadCheckItem>): List<UploadCheckResult> {
         val answer = client.send<UploadCheck, UploadChecked>("POST", "api/uploads/check", UploadCheck(items))
         if (answer.items.size != items.size) throw ApiException.Unexpected(HTTP_OK)
-        return answer.items.map { it.found }
+        return answer.items
     }
 
     /**

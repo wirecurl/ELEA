@@ -61,13 +61,14 @@
     <string name="backup_conditions_charging">Nur beim Laden</string>
     <string name="backup_conditions_hint">Ohne mobile Daten wartet die Sicherung auf WLAN. Beim Roaming und im Energiesparmodus ruht sie immer.</string>
     <string name="backup_failed">Nicht gesichert</string>
-    <string name="backup_failed_text">Der Server hat diese Dateien abgelehnt, deshalb werden sie nicht von selbst noch einmal gesendet.</string>
-    <string name="backup_failed_none">Keine Datei wurde abgelehnt.</string>
+    <string name="backup_failed_text">Diese Dateien werden ausgelassen und nicht von selbst noch einmal versucht.</string>
+    <string name="backup_failed_none">Keine Datei wird ausgelassen.</string>
     <string name="backup_failed_retry">Wiederholen</string>
     <string name="backup_failed_retry_file">%1$s wiederholen</string>
     <string name="backup_failed_retry_all">Alle wiederholen</string>
     <string name="backup_failed_too_large">Größer, als dein Server annimmt</string>
     <string name="backup_failed_unsupported">Kein Foto oder Video, das dein Server lesen kann</string>
+    <string name="backup_failed_deleted">Du hast sie in Elea endgültig gelöscht</string>
     <string name="backup_failed_other">Vom Server abgelehnt (%1$s)</string>
     <plurals name="backup_photos">
         <item quantity="one">%1$d Foto</item>
@@ -78,7 +79,7 @@
         <item quantity="other">%1$d Videos</item>
     </plurals>
     <plurals name="backup_failed_count">
-        <item quantity="one">%1$d Datei wurde vom Server abgelehnt</item>
-        <item quantity="other">%1$d Dateien wurden vom Server abgelehnt</item>
+        <item quantity="one">%1$d Datei wird nicht gesichert</item>
+        <item quantity="other">%1$d Dateien werden nicht gesichert</item>
     </plurals>
 </resources>

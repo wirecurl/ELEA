@@ -54,6 +54,8 @@ public data class BackupStatus(
     val photosBackedUp: Int,
     val videosBackedUp: Int,
     val failed: Int,
+    /** How many of the [failed] are left out only because the user deleted them for good on the server. */
+    val deleted: Int,
     val running: Boolean,
     val transfer: Transfer?,
     /** Why files are left and none is on its way. */
@@ -151,6 +153,7 @@ public class Backup internal constructor(
                 photosBackedUp = backedUp.photos,
                 videosBackedUp = backedUp.videos,
                 failed = record.failedCount(),
+                deleted = record.deletedCount(),
                 running = running,
                 transfer = transfer,
                 waiting =

@@ -32,6 +32,7 @@ class UnsavedTest {
         photosBackedUp = 0,
         videosBackedUp = 0,
         failed = 0,
+        deleted = 0,
         running = sending != null,
         transfer = sending?.let { Transfer(it, MediaKind.PHOTO, "a.jpg", 0, 1) },
         waiting = waiting,

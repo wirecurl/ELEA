@@ -57,11 +57,14 @@ public data class BackedFile(
     val assetId: String?,
 )
 
+/** The reason of a file that is left out because the user deleted it for good on the server. */
+internal const val DELETED = "deleted"
+
 public data class FailedFile(
     val key: MediaKey,
     val kind: MediaKind,
     val name: String,
-    /** The server's stable code for the refusal, such as `unsupported_media`. */
+    /** The server's stable code for the refusal, such as `unsupported_media`, or `deleted` for good on the server. */
     val reason: String,
 ) {
     /** Whether another app handed it over; the app has the only copy it can send again. */
@@ -389,6 +392,8 @@ internal class Record(
 
     fun failedCount(): Int = read { count("failure IS NOT NULL AND $PRESENT").all }
 
+    fun deletedCount(): Int = read { count("failure = '$DELETED' AND $PRESENT").all }
+
     fun failed(): List<FailedFile> =
         read {
             query(
@@ -495,6 +500,7 @@ internal class Record(
             if (stripped) 1L else 0L,
             row.rowId,
         )
+        put(wanted(row.localId), null)
     }
 
     /** The bytes last read are out of date. */
@@ -518,9 +524,18 @@ internal class Record(
         run("UPDATE files SET failure = ?, upload_id = NULL WHERE rowid = ?", reason, row.rowId)
     }
 
+    /** Whether the user asked for the file after it was left out as deleted for good on the server. */
+    fun isWanted(row: FileRow): Boolean = read { value(wanted(row.localId)) != null }
+
     /** Lifts the refusal and rest of the item [key], or of all. */
     fun retry(key: MediaKey?) =
         write {
+            query(
+                "SELECT local_id FROM files WHERE failure = '$DELETED' " +
+                    "AND (?1 IS NULL OR volume = ?1 AND media_id = ?2)",
+                key?.volume,
+                key?.id,
+            ) { it.getText(0) }.forEach { put(wanted(it), "") }
             if (key == null) {
                 run("UPDATE files SET $RETRY")
             } else {
@@ -632,6 +647,8 @@ internal class Record(
     } else {
         run("INSERT OR REPLACE INTO meta (name, value) VALUES (?, ?)", name, value)
     }
+
+    private fun wanted(localId: String) = "wanted/$localId"
 
     private fun <T> read(block: SQLiteConnection.() -> T): T = synchronized(this) { connection.block() }
 

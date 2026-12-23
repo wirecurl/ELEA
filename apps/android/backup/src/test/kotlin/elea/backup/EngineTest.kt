@@ -388,6 +388,51 @@ class EngineTest {
     }
 
     @Test
+    fun `what was deleted for good on the server is left out until the user asks`() {
+        val key = phone.add("deleted.jpg")
+        val other = phone.add("also deleted.jpg")
+        phone.add("fine.jpg", addedSeconds = 1000)
+        server.deleted += listOf("deleted.jpg", "also deleted.jpg").map { sha256(it.encodeToByteArray()) }
+
+        assertNull(run())
+        assertNull(run())
+
+        assertEquals(listOf("fine.jpg"), server.sent())
+        assertEquals(setOf("deleted"), record.failed().map { it.reason }.toSet())
+        assertEquals(2, record.deletedCount())
+        assertEquals(FileState.FAILED, state(key).state)
+        assertNull("nobody may take it for safe", state(key).sha256)
+
+        record.retry(key)
+        assertNull(run())
+        assertEquals(FileState.BACKED_UP, state(key).state)
+        assertEquals(FileState.FAILED, state(other).state)
+
+        server.assets.clear()
+        server.deleted += sha256("deleted.jpg".encodeToByteArray())
+        session.signIn("another")
+        assertNull(run())
+        assertEquals("the wish held for one upload", FileState.FAILED, state(key).state)
+
+        record.retry(null)
+        assertNull(run())
+        assertEquals(emptyList<FailedFile>(), record.failed())
+    }
+
+    @Test
+    fun `asking for a file the server refused is no wish to bring a deleted one back`() {
+        val key = phone.add("strange.jpg")
+        server.instead = { if (it.uploads("strange.jpg")) FakeServer.error(415, "unsupported_media") else null }
+        assertNull(run())
+
+        server.deleted += sha256("strange.jpg".encodeToByteArray())
+        record.retry(key)
+        assertNull(run())
+
+        assertEquals("deleted", record.failed().single().reason)
+    }
+
+    @Test
     fun `a proxy's own limit counts as a refusal`() {
         phone.add("big.jpg")
         server.instead = { if (it.uploads("big.jpg")) FakeServer.json(413, "<html>too large</html>") else null }
@@ -443,6 +488,34 @@ class EngineTest {
         assertEquals(Waiting.SERVER, run())
 
         assertEquals(1, record.left().all)
+    }
+
+    @Test
+    fun `waits for a server without space and keeps the file`() {
+        val key = phone.add("a.jpg")
+        server.instead = {
+            if (it.uploads("a.jpg")) {
+                MockResponse
+                    .Builder()
+                    .code(507)
+                    .addHeader("Retry-After", 600)
+                    .body("""{"error":"insufficient_storage","message":"full"}""")
+                    .build()
+            } else {
+                null
+            }
+        }
+        assertEquals(Waiting.SERVER, run())
+        assertEquals(FileState.PENDING, state(key).state)
+        assertEquals(clock.millis + 600_000, record.lastRun.quietMillis)
+        val asked = server.requests.size
+        assertEquals(Waiting.SERVER, run())
+        assertEquals(asked, server.requests.size)
+
+        server.instead = { null }
+        clock.millis += 600_000
+        assertNull(run())
+        assertEquals(FileState.BACKED_UP, state(key).state)
     }
 
     @Test

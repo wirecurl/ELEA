@@ -129,6 +129,7 @@ internal fun reason(code: String): String =
     when (code) {
         "payload_too_large", "http_413" -> stringResource(R.string.backup_failed_too_large)
         "unsupported_media" -> stringResource(R.string.backup_failed_unsupported)
+        "deleted" -> stringResource(R.string.backup_failed_deleted)
         "unreadable" -> stringResource(R.string.receive_failed_unreadable)
         "not_a_member", "shared_library_not_found" -> stringResource(R.string.receive_failed_no_member)
         else -> stringResource(R.string.backup_failed_other, code)
