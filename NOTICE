@@ -15,6 +15,13 @@ Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0), and are distri
 Changed by scripts/siglip2-model.py: the image and text towers were exported to ONNX, and their weights quantised to
 int8 except for the output projections of the MLP blocks. The tokenizer is unchanged.
 
+Face models
+-----------
+The models det_10g.onnx and w600k_r50.onnx of InsightFace's buffalo_l are not part of this repository and not published
+by this project. The server downloads them from https://github.com/deepinsight/insightface/releases/tag/v0.7 once an
+admin turned faces on and accepted their licence: InsightFace makes them available for non-commercial research purposes
+only (https://github.com/deepinsight/insightface#license).
+
 ONNX Runtime
 ------------
 The Docker image holds ONNX Runtime by Microsoft (https://github.com/microsoft/onnxruntime), MIT licence. Its

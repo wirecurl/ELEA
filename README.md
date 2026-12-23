@@ -9,7 +9,7 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 
 - `crates/protocol`: the API types shared by the server and Rust clients, and the generated `openapi.json`
 - `crates/server`: the server and its HTTP API
-- `crates/ml`: `elea-ml`, which runs the search model on ONNX Runtime in a process of its own beside the server
+- `crates/ml`: `elea-ml`, which runs the models of search and faces on ONNX Runtime in a process beside the server
 - `crates/ml-protocol`: the messages between the server and `elea-ml`
 - `crates/media`: metadata, thumbnails and video through exiftool, vips and ffmpeg
 - `crates/immich`: the Immich API client with its read-only guard, for the import and the desktop app
@@ -36,16 +36,17 @@ mise run check        # format, lint, types, tests, translations, build
 mise run openapi      # regenerate openapi.json and the web app's API types after changing the API
 mise run test:immich  # Immich client, desktop library and import against a throwaway Immich in Docker
 mise run test:desktop # tests of the desktop app and its library
-mise run test:ml      # the real search model on your photos, with measurements (see below)
+mise run test:ml      # the real search and face models on your photos, with measurements (see below)
 ```
 
 `scripts/test-immich.sh up` starts a throwaway Immich to try the desktop app against.
 
 `mise run ml:runtime` puts ONNX Runtime, which `elea-ml` loads, into `.cache/onnxruntime`; the check runs it, and a
-server started without it cannot search. The tests use a tiny model checked into `crates/ml/testdata`, built by
-`scripts/ml-test-model.py`. `mise run test:ml` runs the real model: build
-its files into `.cache/siglip2/out` with `scripts/siglip2-model.py` (its docstring says how) and put photos into
-`.cache/test-photos`, each named after what it shows, such as `dogbeach-1.jpg`.
+server started without it cannot search or find faces. The tests use tiny models checked into `crates/ml/testdata`,
+built by `scripts/ml-test-model.py`. `mise run test:ml` runs the real ones: build the files of the search model into
+`.cache/siglip2/out` with `scripts/siglip2-model.py` (its docstring says how) and put photos into
+`.cache/test-photos`, each named after what it shows, such as `dogbeach-1.jpg`. Unpack InsightFace's `buffalo_l.zip`
+into `.cache/buffalo_l` and put photos into `.cache/test-faces`, in a directory for each person they show.
 
 ## Running with Docker
 
@@ -74,7 +75,7 @@ volumes:
 ```
 
 - `/data` holds the originals, the database and its snapshots: back it up as described in
-  [docs/backup.md](docs/backup.md). `/derived` holds thumbnails, transcodes, map tiles and the search model and can
+  [docs/backup.md](docs/backup.md). `/derived` holds thumbnails, transcodes, map tiles and the models and can
   be deleted.
 - The server runs as UID and GID 10001. A host directory mounted instead of a volume must be writable for it.
 - Elea is made to run in 4 GB of memory; `mem_limit` (or `docker run --memory 4g`) holds it to that.
@@ -176,6 +177,21 @@ search page, which finds them in place.
 The model runs in `elea-ml`, a process of its own, so a crash does not take the server along. It takes about 350 MB of
 memory while indexing and about 1 GB with the text tower for searching loaded as well. The image tower is unloaded
 after a minute without work, the text tower after five, and the process ends after ten.
+
+## Faces
+
+Elea can find the faces in photos and group them into people, who can be named, corrected and searched for. It is off
+until an admin turns it on on the Faces page of administration. The models are InsightFace's `buffalo_l`, whose
+[licence](https://github.com/deepinsight/insightface#license) allows **non-commercial research only**: the admin
+accepts it in the same step. This project neither contains nor publishes them; the server downloads `buffalo_l.zip`
+(289 MB) from InsightFace's own release on GitHub and checks its SHA-256. `ELEA_MODELS_URL` does not apply to it.
+
+A server without internet takes `buffalo_l.zip`, or `det_10g.onnx` and `w600k_r50.onnx` from it, with
+`elea-server import-models` as above. Importing them turns nothing on.
+
+Photos are looked at in the background, the newest first; `elea-ml` takes about 650 MB of memory meanwhile. Videos are
+left out. Photos and faces never leave the server, and album links show no people. On the same page an admin can delete
+everything the models found; database snapshots made before still hold it until they are replaced, after 14 nights.
 
 ## Maintenance
 

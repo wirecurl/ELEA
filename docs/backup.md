@@ -17,6 +17,9 @@ snapshot the database again, after it has checked that every original the snapsh
 The derived directory (`ELEA_DERIVED_DIR`) holds thumbnails, previews and transcodes. They are rebuilt from the
 originals, so they need no backup.
 
+What users said about people in the photos, such as their names, is in the database and so in every snapshot, together
+with the faces the models found. After an admin deleted those, snapshots and backups made before still hold them.
+
 ## Snapshots
 
 Turn on *Nightly database snapshots* on the Backups page of administration. The server then writes a snapshot every

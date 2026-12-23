@@ -30,7 +30,7 @@ from it.
 - **Contributing:** per user a set of rules applied as assets arrive: everything, or everything
   taken from a start date, each optionally limited to camera photos. Without a rule nothing is
   shared automatically; manual moves work in both directions at any time. Rules by person in the
-  photo follow once faces exist. Only members set rules, and a rule is checked once, when an asset
+  photo may follow. Only members set rules, and a rule is checked once, when an asset
   arrives: it matches when it has no start date or the asset's local capture date is on or after
   it, and, if camera-only, the asset is a camera photo.
 - **Camera photos** are those the device reports as taken with its camera (not a screenshot, saved
@@ -56,6 +56,13 @@ from it.
   the leaver's contributions, leave out what is in the trash and take over the leaver's own keys.
   The leaver's contribution rules end. When the last member leaves, every asset of the shared
   library moves into their personal library, and the library, its invitations and all rules go.
+- **People** belong to a library. Those of the shared library are the same for every member, and each of them may
+  name, merge and correct them; those of a personal library are its owner's alone. The server groups faces and may ask
+  whether two are the same, but it never merges people and never changes what a user said. A photo that moves to the
+  other library takes its faces along but not who they are: a name is written for the members of its library, and
+  moving a photo is not agreeing to show them the owner's names. The server remembers it, unseen, for when the photo
+  comes back. Dissolving the shared library moves its people with it, and a member who leaves with copies gets a copy
+  of the people they show.
 - Clients show both libraries together by default, with a switch for one of them, as Apple Photos
   does.
 - **Trash:** deleted assets stay in their library's trash for 30 days, configurable per server.
@@ -635,7 +642,7 @@ Choices made when building stage 1, with the reason for each.
   image: the server downloads them on first use from one fixed address (`ELEA_MODELS_URL` for a mirror), checks size
   and SHA-256 before it moves them into `<derived>/models`, and `elea-ml` checks the hash again before every load.
   `elea-server import-models` takes them from a directory instead. A file found damaged is downloaded again.
-- **`elea-ml`** runs the model on ONNX Runtime, loaded at run time from `ORT_DYLIB_PATH` and pinned by SHA-256 in
+- **`elea-ml`** runs the models on ONNX Runtime, loaded at run time from `ORT_DYLIB_PATH` and pinned by SHA-256 in
   `scripts/onnxruntime.sh`, as a child process of the server, so its memory comes back and a crash leaves the server
   running. Calls and answers are JSON frames with a 32-bit length prefix over standard input and output. A process
   that stops, times out or answers something unreadable is killed and its open calls fail; the next call starts a
@@ -644,6 +651,47 @@ Choices made when building stage 1, with the reason for each.
   after five minutes; the process ends after ten. It takes about 350 MB while indexing, 1 GB with both towers.
   Microsoft's builds of ONNX Runtime send usage data to Microsoft unless `ORT_DISABLE_TELEMETRY` is 1: the server
   sets it, and `elea-ml` refuses to load the runtime without it.
+- **Face models:** InsightFace's `buffalo_l`, of which `elea-ml` runs the detector (SCRFD-10G) and the recogniser
+  (ArcFace, ResNet-50, 512 values a face). They are licensed for non-commercial research only, so nothing is
+  downloaded, looked for or stored until an admin turns faces on and accepts that licence in the same step. The
+  archive comes from InsightFace's own release (289 MB, one constant, no mirror), checked by size and SHA-256, and
+  `import-models` takes the archive or the two files. `ELEA_MODELS_URL` does not apply, as a mirror would publish them
+  again. Turning faces off stops the work and hides the people; deleting what was found is a step of its own.
+- **Finding faces:** a job looks at the 2048 px previews of photos the current model has not seen, the newest first,
+  16 a run, after the search index has caught up, since `elea-ml` holds one image model at a time. Videos are left out:
+  their poster frame seldom shows a face well. Every photo of a stack is looked at, but a person counts and shows a
+  stack once. The detector sees a photo at 640 px, and again at 1280 px when the first look found a face below 80 px.
+  Measured on 311 photos of public events from Wikimedia Commons with 1,450 faces, on four threads of a desktop
+  processor: one look takes 0.15 s and finds 94 % of the faces from 40 px, both always 0.42 s and 99 %, the second
+  only when needed 0.16 s in the median and 98 %. `elea-ml` takes half of the processors, at most four, and peaks at
+  about 650 MB. Turned photos are upright in the preview; faces are aligned by their eyes, nose and mouth.
+- **Grouping faces** works one face at a time, as photos keep arriving: density-based clustering made incremental. A
+  new face joins a person, founds one with others nobody has, is suggested for one, or waits; a face that got a person
+  makes the server look again at the waiting ones close to it. The comparison is brute force over int8 vectors with, for
+  each person, up to 64 clear faces spread over time, so a child is known at every age. The thresholds, as cosines:
+  - **0.42 to join**, as the mean of the three closest faces from different moments. Among 93 photos of one
+    known person each, no pair of different people reached it (highest 0.406; 0.34 for one in a thousand).
+  - **0.05 closer than the next person**, else a user decides: siblings and parents are alike.
+  - **Three moments to found a person**, so a passer-by in a row of photos stays a stranger. A moment is a minute.
+  - **0.32 to suggest** a face for a person, and 0.55 between the means of two people to ask whether they are one.
+  - **50 px and a clarity of 18** (the length of the embedding before it is normalised) to speak for a person. Blurred
+    faces are alike whoever they show: at 40 px and 14 a quarter of the people found were made of them.
+
+  Of those 93 photos 84 % got into a group, all of them into the right one. The others are mostly profiles or years
+  apart, and wait or are suggested. Children, whose faces change and are more alike, were not measured. In a library
+  of 200,000 photos with 300,000 faces, grouping new ones takes 1.7 s and 240 MB, plus 15 ms for each face, on the
+  same processor; by that, a first run needs about an hour to group all of them, beside the days of a small machine
+  looking at the photos.
+- **What users say** about people (names, hidden, cover, which face is whose or not whose, which two are not the same)
+  is marked as theirs, lives in the database and so in every snapshot. A new model or a new rendering of a photo finds
+  the faces again, matched to the known ones by where they are; what users said stays with them. Changes of people can
+  be undone for 30 days, where nobody changed them again since. An admin can delete everything the models found, which
+  turns faces off and keeps names and what users said; copies in old snapshots go as the snapshots do.
+- **People API and sync:** `GET /api/people` lists the people of the libraries a user may see with a cover and a
+  count, `/api/people/suggestions` what is unsure, and commands change them, so an app offline keeps them in its outbox.
+  The sync carries people and the faces with a box and a person, without vectors, and tombstones for both; one
+  tombstone empties the faces of a library. A client that starts to show people syncs from the start once. The
+  timeline takes a person and the search up to ten, who all have to be in the photo. Album links never reach any of it.
 - **Search index:** a job embeds the 512 px thumbnails of assets without an embedding of the current model, the
   newest first, 32 a run. The embeddings are stored as f16 in a table of their own, one row per asset; a row of
   another model counts as missing, so a new model indexes everything again. The server keeps an int8 copy with a
@@ -652,7 +700,7 @@ Choices made when building stage 1, with the reason for each.
   the f16 rows, drops those below a cosine of 0.05 and shows a stack by its best asset. 200,000 vectors scan in
   27 ms, and a search takes 1–2 ms once its text is embedded; the last 64 texts keep their embedding for paging.
 - **Search API:** `POST /api/search` takes the text (1 to 300 characters), a scope and the timeline's filters
-  (photos or videos, favourites, archive, place, first and last day) and pages the results; it answers
+  (photos or videos, favourites, archive, people, place, first and last day) and pages the results; it answers
   `search_disabled` while an admin has turned smart search off, which also stops downloads and indexing,
   `search_not_ready` until the model is in place and `search_unavailable` when it cannot run. Album links never
   reach it. The web app searches from the header (`/` or Ctrl+K) and shows the results in the grid and viewer, with
@@ -831,7 +879,7 @@ Choices made when building stage 1, with the reason for each.
 |---|---|
 | `crates/protocol` | `elea-protocol`: API and sync types shared by the server and the Rust clients |
 | `crates/server` | `elea-server`: HTTP, store, storage, uploads, sync, jobs, Immich import |
-| `crates/ml` | `elea-ml`: runs the search model on ONNX Runtime in a process beside the server |
+| `crates/ml` | `elea-ml`: runs the models of search and faces on ONNX Runtime in a process beside the server |
 | `crates/ml-protocol` | `elea-ml-protocol`: the messages between the server and `elea-ml` |
 | `crates/media` | `elea-media`: metadata, thumbnails and video through the media tools |
 | `crates/immich` | `elea-immich`: read-only Immich API client |
@@ -855,12 +903,6 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
 3. **Mobile apps:** iOS and Android, gallery and background upload (see Clients). From here on Immich is no
    longer needed for backups.
 4. **Search and faces:** smart search with SigLIP 2 through ONNX Runtime, and places from an offline geocoding
-   dataset, are done, as are memories in the web app, on Android and on the desktop. Face recognition
-   follows; faces stay off unless an admin turns them on.
+   dataset, are done, as are memories in the web app, on Android and on the desktop. So are faces on the server and in
+   the web app, off unless an admin turns them on; people in the phone and desktop apps and faces in videos follow.
 5. **Editing:** non-destructive adjustments and looks from LUTs and Lightroom presets (see Editing).
-
-## Open questions
-
-- **Face models.** The InsightFace models Immich uses (`buffalo_l`) are licensed for non-commercial research only.
-  They are the choice for their accuracy, but only after an admin turns faces on and accepts that licence, and they
-  are downloaded from their own source, not published by this project.

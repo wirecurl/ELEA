@@ -91,7 +91,8 @@ and album entries, as `GET /api/sync` delivers them (see [Concept](concept.md#sy
   the update that added it syncs once from the start.
 - **Search** asks the server's smart search for the 250 best matches across both libraries, without the archive.
   While it is turned off or its model is not ready, the app says so and points to the web app's administration.
-- People and faces are Immich features; on an Elea account they stay empty.
+- **People** and faces come from Immich accounts only. An Elea server has people too, in its web app and its sync; the
+  desktop app does not show them yet.
 
 ### Immich
 
