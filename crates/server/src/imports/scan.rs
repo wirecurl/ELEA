@@ -2,11 +2,12 @@
 //! what Google wrote about them.
 //!
 //! What was found is written as it is found. A file that was not looked through to its end, as when the server
-//! stopped, is started over.
+//! stopped, is started over. Nothing in a folder on the server is changed.
 
 use std::io::{self, Read};
 use std::ops::ControlFlow;
-use std::path::PathBuf;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 
 use elea_protocol::{ImportReason, ImportState};
 use sha2::{Digest, Sha256 as Hasher};
@@ -14,13 +15,15 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::archive::{self, Failure, Head};
+use super::files::{Files, Picked};
 use super::place::{Place, locate};
+use super::server_folder::Met;
 use super::sidecar::{self, Facts, Sidecar};
 use super::sniff::{self, MovieDate};
-use super::{MAX_ORIGINAL, Stop};
+use super::{MAX_ORIGINAL, Stop, is_opened};
 use crate::db;
 use crate::db::import_entries::{EntryKind, NewEntry, Outcome};
-use crate::db::imports::{FileKind, Source};
+use crate::db::imports::{FileKind, FoundArchive, Source};
 use crate::error::Error;
 use crate::state::AppState;
 use crate::storage::Sha256;
@@ -35,8 +38,20 @@ const CHUNK: usize = 256 * 1024;
 
 type Found = Vec<(Uuid, NewEntry)>;
 
+/// What looking through files told besides what is in them.
+#[derive(Debug, Default)]
+struct Looked {
+    /// The files, each with what kept it from being read to its end.
+    files: Vec<(Uuid, Option<&'static str>)>,
+    /// The archives in the picked folder on the server, to be looked through next.
+    archives: Vec<FoundArchive>,
+    /// Whether there are more files than an import takes.
+    too_many: bool,
+}
+
 /// Looks through the files that were not yet.
 pub async fn run(state: &AppState, import: Uuid) -> Result<(), Stop> {
+    let files = Files::of(state, import).await?;
     loop {
         let sources =
             state.store().read(move |conn| Ok::<_, Error>(db::imports::unscanned(conn, import, GROUP)?)).await?;
@@ -50,26 +65,32 @@ pub async fn run(state: &AppState, import: Uuid) -> Result<(), Stop> {
                 for file in cleared {
                     db::import_entries::clear(tx, file)?;
                 }
-                if db::import_entries::count(tx, import)? > MAX_ENTRIES {
-                    return Err(Error::conflict("import_too_many_files", "an import looks at a million files"));
-                }
-                Ok(())
+                if db::import_entries::count(tx, import)? > MAX_ENTRIES { Err(too_many()) } else { Ok(()) }
             })
             .await?;
-        let paths = sources
-            .into_iter()
-            .map(|source| (state.storage().import_path(import, source.id), source))
-            .collect::<Vec<_>>();
         let (finds, mut found) = mpsc::channel(2);
-        let reading = tokio::task::spawn_blocking(move || read(paths, &finds));
+        let from = files.clone();
+        let reading = tokio::task::spawn_blocking(move || read(&from, sources, &finds));
         while let Some(batch) = found.recv().await {
             // Dropping `found` on the way out ends the reading.
             write(state, import, batch).await?;
         }
-        let problems = reading.await.map_err(Error::internal)?.map_err(Error::internal)?;
+        let looked = reading.await.map_err(Error::internal)?.map_err(|error| files.unavailable(error))?;
+        if looked.too_many {
+            return Err(too_many().into());
+        }
         let now = db::now();
-        state.store().write(move |tx| Ok::<_, Error>(db::imports::record_scanned(tx, import, &problems, now)?)).await?;
+        state
+            .store()
+            .write(move |tx| {
+                Ok::<_, Error>(db::imports::record_scanned(tx, import, &looked.files, &looked.archives, now)?)
+            })
+            .await?;
     }
+}
+
+fn too_many() -> Error {
+    Error::conflict("import_too_many_files", "an import looks at a million files")
 }
 
 async fn write(state: &AppState, import: Uuid, batch: Found) -> Result<(), Stop> {
@@ -86,12 +107,12 @@ async fn write(state: &AppState, import: Uuid, batch: Found) -> Result<(), Stop>
     if written { Ok(()) } else { Err(Stop::Asked) }
 }
 
-/// Reads the files and returns which of them could not be read to their end, as a problem each. Blocks.
-fn read(paths: Vec<(PathBuf, Source)>, finds: &mpsc::Sender<Found>) -> io::Result<Vec<(Uuid, Option<&'static str>)>> {
+/// Reads the files. Blocks.
+fn read(from: &Files, sources: Vec<Source>, finds: &mpsc::Sender<Found>) -> io::Result<Looked> {
     let mut reader = Reader { head: Vec::with_capacity(sniff::HEAD), buffer: vec![0; CHUNK] };
     let mut batch = Vec::new();
-    let mut problems = Vec::with_capacity(paths.len());
-    for (path, source) in paths {
+    let mut looked = Looked::default();
+    for source in sources {
         let mut stopped = false;
         let mut keep = |entry: Option<NewEntry>| {
             batch.extend(entry.map(|entry| (source.id, entry)));
@@ -103,7 +124,7 @@ fn read(paths: Vec<(PathBuf, Source)>, finds: &mpsc::Sender<Found>) -> io::Resul
         };
         let problem = match source.kind {
             FileKind::File => {
-                let mut file = std::fs::File::open(&path)?;
+                let mut file = from.open(source.id, source.name.clone().into_bytes())?;
                 let size = file.metadata()?.len();
                 let head =
                     Head { position: 0, name: source.name, size, modified_at: source.modified_at, obstacle: None };
@@ -112,7 +133,8 @@ fn read(paths: Vec<(PathBuf, Source)>, finds: &mpsc::Sender<Found>) -> io::Resul
                 None
             }
             FileKind::Archive => {
-                let walked = archive::walk(&path, &|_| true, &mut |head, content| {
+                let file = from.open(source.id, source.name.clone().into_bytes())?;
+                let walked = archive::walk(file, &|_| true, &mut |head, content| {
                     keep(reader.look(&head, Some(&source.name), content))
                 });
                 match walked {
@@ -125,15 +147,22 @@ fn read(paths: Vec<(PathBuf, Source)>, finds: &mpsc::Sender<Found>) -> io::Resul
                     Err(Failure::Unavailable(error)) => return Err(error),
                 }
             }
+            FileKind::Folder => {
+                // An import of uploads has none.
+                if let Files::OnServer(picked) = from {
+                    reader.look_into(picked, &mut looked, &mut keep)?;
+                }
+                None
+            }
         };
         if stopped {
-            return Ok(Vec::new());
+            return Ok(Looked::default());
         }
-        problems.push((source.id, problem));
+        looked.files.push((source.id, problem));
     }
     // Nobody receives any more when the import was stopped.
     let _ = finds.blocking_send(batch);
-    Ok(problems)
+    Ok(looked)
 }
 
 struct Reader {
@@ -150,6 +179,50 @@ struct Digested {
 }
 
 impl Reader {
+    /// Looks through the folder picked on the server.
+    fn look_into(
+        &mut self,
+        picked: &Picked,
+        looked: &mut Looked,
+        keep: &mut dyn FnMut(Option<NewEntry>) -> ControlFlow<()>,
+    ) -> io::Result<()> {
+        let mut position = 0;
+        let shown = |path: &Path| path.strip_prefix(picked.base()).unwrap_or(path).to_owned();
+        let enters = |path: &Path| locate(&shown(path).to_string_lossy(), None) != Place::Litter;
+        picked.root.walk(&picked.folder, &enters, &mut |path, met| {
+            let below = shown(path);
+            let name = below.to_string_lossy().into_owned();
+            let head = |size, modified_at, obstacle| Head { position, name: name.clone(), size, modified_at, obstacle };
+            let entry = match met {
+                Met::File { size, modified_at } => {
+                    if path.parent() == Some(&picked.folder) && is_opened(&name) && below.to_str().is_some() {
+                        looked.archives.push(FoundArchive { name, size, modified_at });
+                        return ControlFlow::Continue(());
+                    }
+                    match picked.root.open(path) {
+                        Ok(mut file) => self.look(&head(size, modified_at, None), None, &mut file),
+                        Err(_) => {
+                            self.look(&head(size, modified_at, Some(ImportReason::Broken)), None, &mut io::empty())
+                        }
+                    }
+                }
+                Met::Link => self.look(&head(0, None, Some(ImportReason::Link)), None, &mut io::empty()),
+                Met::Closed => self
+                    .look(&head(0, None, Some(ImportReason::Broken)), None, &mut io::empty())
+                    .map(|entry| NewEntry { end: Some((Outcome::Failed, ImportReason::Broken)), ..entry }),
+            };
+            position += 1;
+            looked.too_many = position.unsigned_abs() > MAX_ENTRIES;
+            if looked.too_many {
+                return ControlFlow::Break(());
+            }
+            keep(entry.map(|entry| {
+                let bytes = below.as_os_str().as_bytes();
+                NewEntry { raw_path: (entry.path.as_bytes() != bytes).then(|| bytes.to_vec()), ..entry }
+            }))
+        })
+    }
+
     /// What a file is; `None` for one nobody would miss.
     fn look(&mut self, head: &Head, archive: Option<&str>, content: &mut dyn Read) -> Option<NewEntry> {
         let located = match locate(&head.name, archive) {
@@ -165,6 +238,7 @@ impl Reader {
         let mut entry = NewEntry {
             position: head.position,
             path,
+            raw_path: None,
             directory,
             name,
             kind: named,

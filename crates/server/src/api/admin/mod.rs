@@ -7,6 +7,7 @@ use crate::ml::{ModelFiles, State};
 
 pub(super) mod faces;
 pub(super) mod immich_sources;
+pub(super) mod import_folder;
 pub(super) mod integrity;
 pub(super) mod invitations;
 pub(super) mod oidc_providers;

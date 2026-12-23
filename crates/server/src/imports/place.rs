@@ -43,6 +43,11 @@ pub struct Location {
     pub name: String,
 }
 
+/// Whether a file or folder of this name is passed over.
+pub fn is_litter(name: &str) -> bool {
+    name.starts_with('.') || LITTER.contains(&name.to_lowercase().as_str())
+}
+
 /// Takes apart `path`, which is in the archive called `archive` or, without one, below what the user picked.
 pub fn locate(path: &str, archive: Option<&str>) -> Place {
     let path: String =
@@ -54,7 +59,7 @@ pub fn locate(path: &str, archive: Option<&str>) -> Place {
     let Some((&name, folders)) = parts.split_last() else {
         return Place::Outside;
     };
-    if parts.iter().any(|part| part.starts_with('.') || LITTER.contains(&part.to_lowercase().as_str())) {
+    if parts.iter().any(|part| is_litter(part)) {
         return Place::Litter;
     }
     let directory = match (folders.iter().position(|part| *part == TAKEOUT), archive) {

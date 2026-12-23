@@ -29,6 +29,8 @@ pub struct Config {
     pub derived_dir: PathBuf,
     /// The built web app, served for every path outside `/api` when set.
     pub web_dir: Option<PathBuf>,
+    /// A folder users import photos from, which is only read.
+    pub import_dir: Option<PathBuf>,
     /// The address users reach the server at, used for invitation links and the origin check.
     pub public_url: Option<PublicUrl>,
     /// The key that seals secrets in the database; `secret.key` in the data directory unless set.
@@ -64,6 +66,7 @@ impl Config {
         let data_dir: PathBuf = get("ELEA_DATA_DIR")?.ok_or(Error::Missing("ELEA_DATA_DIR"))?.into();
         let derived_dir = get("ELEA_DERIVED_DIR")?.ok_or(Error::Missing("ELEA_DERIVED_DIR"))?.into();
         let web_dir = get("ELEA_WEB_DIR")?.map(PathBuf::from);
+        let import_dir = get("ELEA_IMPORT_DIR")?.map(PathBuf::from);
         let public_url = get("ELEA_PUBLIC_URL")?
             .map(|url| PublicUrl::parse(&url).map_err(|reason| Error::Invalid { name: "ELEA_PUBLIC_URL", reason }))
             .transpose()?;
@@ -97,6 +100,7 @@ impl Config {
             data_dir,
             derived_dir,
             web_dir,
+            import_dir,
             public_url,
             secret_key_file,
             max_upload_bytes,
@@ -121,6 +125,15 @@ impl Config {
             && !web_dir.join("index.html").is_file()
         {
             return Err(Error::Invalid { name: "ELEA_WEB_DIR", reason: "has no index.html" });
+        }
+        // A disk that is not connected keeps nobody from their photos: imports from it fail until it is.
+        if let Some(import) = self.import_dir.as_deref().and_then(|dir| dir.canonicalize().ok())
+            && [&data, &derived].into_iter().any(|own| own.starts_with(&import) || import.starts_with(own))
+        {
+            return Err(Error::Invalid {
+                name: "ELEA_IMPORT_DIR",
+                reason: "must be outside ELEA_DATA_DIR and ELEA_DERIVED_DIR and must not contain them",
+            });
         }
         Ok(())
     }
@@ -319,6 +332,7 @@ mod tests {
         assert_eq!(config.derived_dir, PathBuf::from("/srv/derived"));
         assert_eq!(config.database_path(), PathBuf::from("/srv/data/elea.sqlite"));
         assert_eq!(config.web_dir, None);
+        assert_eq!(config.import_dir, None);
         assert_eq!(config.public_url, None);
         assert_eq!(config.secret_key_file, PathBuf::from("/srv/data/secret.key"));
         assert_eq!(config.max_upload_bytes, 50 * 1024 * 1024 * 1024);
@@ -334,6 +348,7 @@ mod tests {
             DIRS[1],
             ("ELEA_ADDR", "0.0.0.0:9000"),
             ("ELEA_WEB_DIR", "/app/web"),
+            ("ELEA_IMPORT_DIR", "/import"),
             ("ELEA_PUBLIC_URL", "https://photos.example.org/"),
             ("ELEA_SECRET_KEY_FILE", "/run/secrets/elea.key"),
             ("ELEA_MAX_UPLOAD_BYTES", "1048576"),
@@ -346,6 +361,7 @@ mod tests {
 
         assert_eq!(config.addr.to_string(), "0.0.0.0:9000");
         assert_eq!(config.web_dir, Some(PathBuf::from("/app/web")));
+        assert_eq!(config.import_dir, Some(PathBuf::from("/import")));
         assert_eq!(config.public_url.as_ref().map(PublicUrl::origin), Some("https://photos.example.org"));
         assert_eq!(config.secret_key_file, PathBuf::from("/run/secrets/elea.key"));
         assert_eq!(config.nightly_at, Time::constant(23, 45, 0, 0));
@@ -536,5 +552,26 @@ mod tests {
         .expect("valid");
 
         assert!(matches!(config.prepare(), Err(Error::Directory { name: "ELEA_DATA_DIR", .. })));
+    }
+    #[test]
+    fn the_import_folder_is_none_of_the_servers_own() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let at = |name: &str| dir.path().join(name).to_str().expect("a path").to_owned();
+        let (data, derived) = (at("data"), at("derived"));
+        let config_with = |import: &str| {
+            config(&[("ELEA_DATA_DIR", &data), ("ELEA_DERIVED_DIR", &derived), ("ELEA_IMPORT_DIR", import)])
+                .expect("valid")
+        };
+        std::fs::create_dir(at("photos")).expect("a folder");
+        assert!(config_with(&at("photos")).prepare().is_ok());
+        assert!(config_with(&at("unplugged")).prepare().is_ok(), "a disk may come later");
+        std::os::unix::fs::symlink(&data, at("link")).expect("a link");
+        std::fs::create_dir(at("data/below")).expect("a folder");
+        for own in ["", "data", "data/below", "derived", "link"] {
+            assert!(
+                matches!(config_with(&at(own)).prepare(), Err(Error::Invalid { name: "ELEA_IMPORT_DIR", .. })),
+                "{own}"
+            );
+        }
     }
 }

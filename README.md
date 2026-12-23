@@ -93,6 +93,7 @@ The server reads its configuration from the environment and refuses to start whe
 | `ELEA_DATA_DIR` | required | Originals, the database (`elea.sqlite`) and snapshots. Back up this directory. |
 | `ELEA_DERIVED_DIR` | required | Thumbnails, previews, transcodes and map tiles. Can be deleted and rebuilt; must not overlap `ELEA_DATA_DIR`. |
 | `ELEA_WEB_DIR` | unset | The built web app. When set, the server serves it for every path outside `/api`. |
+| `ELEA_IMPORT_DIR` | unset | A folder on the server to import photos from, such as an old hard disk; it is only read. Admins see and import what is in it, everybody once an admin allows it. Must not overlap the two directories above. |
 | `ELEA_PUBLIC_URL` | unset | The URL users reach the server at, e.g. `https://photos.example.org`. Used for invitation and album links, `Secure` cookies (with `https`), the origin check, passkeys and sign-in with an OIDC provider, which is off without it. Passkeys need a host name, not an IP address, and `https` unless it is `localhost`; otherwise they are off. |
 | `ELEA_SECRET_KEY_FILE` | `<ELEA_DATA_DIR>/secret.key` | The key that encrypts stored secrets such as Immich API keys and OIDC client secrets, created with mode `0600` when the first secret is stored. Without it they cannot be read. Kept outside the data directory, a copy of the data alone reveals no secret; back the key up separately then. |
 | `ELEA_MAX_UPLOAD_BYTES` | `53687091200` (50 GiB) | The largest file an upload may carry, in bytes. |

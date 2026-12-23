@@ -100,6 +100,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/import-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_import_folder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["update_import_folder"];
+        trace?: never;
+    };
     "/api/admin/integrity": {
         parameters: {
             query?: never;
@@ -942,6 +958,22 @@ export interface paths {
         get: operations["list_imports"];
         put?: never;
         post: operations["create_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_import_folders"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3530,6 +3562,10 @@ export interface components {
             /** @description Whether it waits for the import of somebody else to end. */
             waiting: boolean;
         };
+        ImportCreate: {
+            /** @description The folder below the server's import folder to read; without it the files are uploaded. */
+            folder?: string | null;
+        };
         /** @description An uploaded file of an import. */
         ImportFile: {
             /** Format: int64 */
@@ -3569,6 +3605,26 @@ export interface components {
              * @description How many of them were looked through.
              */
             scanned: number;
+        };
+        /** @description The server's import folder. */
+        ImportFolder: {
+            /** @description Whether the operator named one. */
+            configured: boolean;
+            /** @description Whether every user may import from it, and so see what is in it; admins always may. */
+            open: boolean;
+        };
+        ImportFolderUpdate: {
+            open: boolean;
+        };
+        /** @description The folders in a folder of the server's import folder. */
+        ImportFolders: {
+            /**
+             * Format: int64
+             * @description How many files are in the folder itself.
+             */
+            files: number;
+            /** @description Names, sorted. */
+            folders: string[];
         };
         /** @description What of the files comes in. */
         ImportOptions: {
@@ -5378,9 +5434,13 @@ export type ImmichSource = components['schemas']['ImmichSource'];
 export type ImmichSourceCreate = components['schemas']['ImmichSourceCreate'];
 export type ImmichSourceUpdate = components['schemas']['ImmichSourceUpdate'];
 export type Import = components['schemas']['Import'];
+export type ImportCreate = components['schemas']['ImportCreate'];
 export type ImportFile = components['schemas']['ImportFile'];
 export type ImportFilePage = components['schemas']['ImportFilePage'];
 export type ImportFiles = components['schemas']['ImportFiles'];
+export type ImportFolder = components['schemas']['ImportFolder'];
+export type ImportFolderUpdate = components['schemas']['ImportFolderUpdate'];
+export type ImportFolders = components['schemas']['ImportFolders'];
 export type ImportOptions = components['schemas']['ImportOptions'];
 export type ImportOutcome = components['schemas']['ImportOutcome'];
 export type ImportPreview = components['schemas']['ImportPreview'];
@@ -6136,6 +6196,95 @@ export interface operations {
             };
             /** @description `immich_source_not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_import_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the server has a folder to import from, and who may */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportFolder"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_import_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportFolderUpdate"];
+            };
+        };
+        responses: {
+            /** @description The folder as changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportFolder"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9432,15 +9581,28 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportCreate"];
+            };
+        };
         responses: {
-            /** @description The import, which takes files at `/api/imports/{id}/files` */
+            /** @description The import, which takes files at `/api/imports/{id}/files`; one of a folder on the server is looked through at once instead */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Import"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description `unauthenticated` */
@@ -9452,8 +9614,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `origin_not_allowed` */
+            /** @description `origin_not_allowed`, or `import_folder_not_allowed`: only admins import from the server's folder */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `import_folder_not_found`: the server offers none, or the folder is gone or closed to it */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9463,6 +9634,65 @@ export interface operations {
             };
             /** @description `import_open`: another import of the user is not over yet */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_import_folders: {
+        parameters: {
+            query?: {
+                /** @description The folder to look into, `/` between its parts; the server's import folder itself without it. */
+                path?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The folders in it, without hidden ones and links */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportFolders"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `import_folder_not_allowed`: only admins import from the server's folder */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `import_folder_not_found`: the server offers none, or the folder is gone or closed to it */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10222,7 +10452,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `origin_not_allowed` */
+            /** @description `origin_not_allowed`, or `import_folder_not_allowed` any more */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -10290,7 +10520,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `origin_not_allowed` */
+            /** @description `origin_not_allowed`, or `import_folder_not_allowed` any more */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -10362,7 +10592,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `origin_not_allowed`, or `not_a_member` of the shared library the photos are to go to */
+            /** @description `origin_not_allowed`, `import_folder_not_allowed` any more, or `not_a_member` of the shared library the photos are to go to */
             403: {
                 headers: {
                     [name: string]: unknown;

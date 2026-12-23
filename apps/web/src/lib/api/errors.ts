@@ -174,6 +174,8 @@ const messages = new Map<string, () => string>([
   ['import_file_not_found', m.error_import_file_not_found],
   ['import_too_many_files', m.error_import_too_many_files],
   ['import_files_missing', m.error_import_files_missing],
+  ['import_folder_not_found', m.error_import_folder_not_found],
+  ['import_folder_not_allowed', m.error_import_folder_not_allowed],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

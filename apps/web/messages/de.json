@@ -2246,5 +2246,7 @@
   "error_import_file_exists": "Der Import enthält schon eine Datei mit diesem Namen.",
   "error_import_file_not_found": "Diese Datei gehört nicht mehr zum Import.",
   "error_import_too_many_files": "Das sind zu viele Dateien für einen Import. Packe sie in ein ZIP-Archiv oder importiere sie in mehreren Schritten.",
-  "error_import_files_missing": "Es sind noch keine Dateien da, oder einige werden noch hochgeladen."
+  "error_import_files_missing": "Es sind noch keine Dateien da, oder einige werden noch hochgeladen.",
+  "error_import_folder_not_found": "Dieser Ordner auf dem Server lässt sich nicht öffnen. Vielleicht ist die Festplatte nicht angeschlossen.",
+  "error_import_folder_not_allowed": "Nur Admins dürfen aus dem Ordner des Servers importieren."
 }

@@ -23,6 +23,8 @@ pub enum FileKind {
     Archive,
     /// A single file.
     File,
+    /// The picked folder on the server, with everything in it but the archives.
+    Folder,
 }
 
 impl FileKind {
@@ -30,6 +32,7 @@ impl FileKind {
         match self {
             Self::Archive => "archive",
             Self::File => "file",
+            Self::Folder => "folder",
         }
     }
 }
@@ -41,6 +44,14 @@ pub struct NewFile<'a> {
     pub kind: FileKind,
     pub name: &'a str,
     pub length: u64,
+    pub modified_at: Option<i64>,
+}
+
+/// An archive in the picked folder on the server.
+#[derive(Debug)]
+pub struct FoundArchive {
+    pub name: String,
+    pub size: u64,
     pub modified_at: Option<i64>,
 }
 
@@ -80,14 +91,41 @@ fn check_none_open(conn: &Connection, user: Uuid) -> Result<(), Error> {
     Ok(())
 }
 
-/// Creates an import for `user`, who has at most one open.
-pub fn create(conn: &Connection, user: Uuid, id: Uuid, now: i64) -> Result<(), Error> {
+/// Creates an import for `user`, who has at most one open. One of a `folder` on the server has all its files and is
+/// looked through at once.
+pub fn create(conn: &Connection, user: Uuid, id: Uuid, folder: Option<&str>, now: i64) -> Result<(), Error> {
     check_none_open(conn, user)?;
     conn.execute(
-        "INSERT INTO imports (id, user_id, state, created_at, changed_at) VALUES (?1, ?2, 'collecting', ?3, ?3)",
-        (id.to_string(), user.to_string(), now),
+        "INSERT INTO imports (id, user_id, folder, state, created_at, changed_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+        (id.to_string(), user.to_string(), folder, if folder.is_some() { "scanning" } else { "collecting" }, now),
+    )?;
+    if folder.is_some() {
+        add_on_server(conn, id, FileKind::Folder, "", 0, None, now)?;
+    }
+    Ok(())
+}
+
+/// Adds something on the server, unless it was added before.
+fn add_on_server(
+    conn: &Connection,
+    import: Uuid,
+    kind: FileKind,
+    name: &str,
+    length: u64,
+    modified_at: Option<i64>,
+    now: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO import_files (id, import_id, kind, name, length, received, modified_at, state, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, 'complete', ?7) ON CONFLICT (import_id, name) DO NOTHING",
+        (Uuid::now_v7().to_string(), import.to_string(), kind.name(), name, size(length)?, modified_at, now),
     )?;
     Ok(())
+}
+
+/// The folder on the server the import reads, if it does.
+pub fn folder(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<String>> {
+    conn.query_row("SELECT folder FROM imports WHERE id = ?1", [id.to_string()], |row| row.get(0))
 }
 
 /// Refuses with `import_not_found` unless the import is `user`'s, else returns its state.
@@ -144,7 +182,7 @@ pub fn scan(conn: &Connection, id: Uuid, now: i64) -> Result<(), Error> {
     Ok(())
 }
 
-/// Up to `limit` single files that were not looked through yet, or one archive once there are none.
+/// Up to `limit` single files that were not looked through yet, or the folder, or one archive once there are none.
 pub fn unscanned(conn: &Connection, import: Uuid, limit: u32) -> rusqlite::Result<Vec<Source>> {
     let mut statement = conn.prepare(
         "SELECT id, kind, name, modified_at FROM import_files WHERE import_id = ?1 AND state = 'complete' \
@@ -154,6 +192,7 @@ pub fn unscanned(conn: &Connection, import: Uuid, limit: u32) -> rusqlite::Resul
         .query_map((import.to_string(), limit), |row| {
             let kind = match row.get_ref(1)?.as_str()? {
                 "archive" => FileKind::Archive,
+                "folder" => FileKind::Folder,
                 _ => FileKind::File,
             };
             Ok(Source { id: uuid(row, 0)?, kind, name: row.get(2)?, modified_at: row.get(3)? })
@@ -164,16 +203,22 @@ pub fn unscanned(conn: &Connection, import: Uuid, limit: u32) -> rusqlite::Resul
     Ok(sources)
 }
 
-/// Marks files as looked through, each with what kept it from being read to its end.
+/// Marks files as looked through, each with what kept it from being read to its end, and adds the archives that were
+/// found on the server.
 pub fn record_scanned(
     conn: &Connection,
     import: Uuid,
     files: &[(Uuid, Option<&'static str>)],
+    archives: &[FoundArchive],
     now: i64,
 ) -> rusqlite::Result<()> {
     let mut statement = conn.prepare("UPDATE import_files SET state = 'scanned', problem = ?2 WHERE id = ?1")?;
     for (file, problem) in files {
         statement.execute((file.to_string(), problem))?;
+    }
+    for archive in archives {
+        let FoundArchive { name, size, modified_at } = archive;
+        add_on_server(conn, import, FileKind::Archive, name, *size, *modified_at, now)?;
     }
     touch(conn, import, now)
 }
@@ -317,14 +362,14 @@ pub enum Over {
     Undone,
 }
 
-/// The uploaded archives that have something left to bring in.
-pub fn archives_left(conn: &Connection, import: Uuid) -> rusqlite::Result<Vec<Uuid>> {
+/// The archives that have something left to bring in, with their names.
+pub fn archives_left(conn: &Connection, import: Uuid) -> rusqlite::Result<Vec<(Uuid, String)>> {
     let mut statement = conn.prepare(
-        "SELECT id FROM import_files f WHERE import_id = ?1 AND kind = 'archive' AND state = 'scanned' \
+        "SELECT id, name FROM import_files f WHERE import_id = ?1 AND kind = 'archive' AND state = 'scanned' \
            AND EXISTS (SELECT 1 FROM import_entries e WHERE e.file_id = f.id AND e.outcome IS NULL \
              AND e.kind IN ('photo', 'video')) ORDER BY name",
     )?;
-    statement.query_map([import.to_string()], |row| uuid(row, 0))?.collect()
+    statement.query_map([import.to_string()], |row| Ok((uuid(row, 0)?, row.get(1)?)))?.collect()
 }
 
 /// Up to `limit` uploaded files that are not needed any more: everything in them is through, and nothing is to be

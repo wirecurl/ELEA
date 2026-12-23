@@ -1,7 +1,7 @@
 //! Imports of Google Takeouts, folders and archives, apart from HTTP.
 //!
 //! Uploaded files wait in a directory of their import, which only the server reads. It goes once the import is over
-//! or was left alone for too long. [`scan`] looks through them and [`matching`] brings together what it found, which
+//! or was left alone for too long. Other imports read a folder on the server, which stays as it is. [`scan`] looks through them and [`matching`] brings together what it found, which
 //! the user sees as a preview. Once they start it, [`run`] brings the photos and videos in; [`undo`] takes them back.
 
 use std::io;
@@ -17,6 +17,7 @@ use crate::jobs::{self, Job, JobError, Priority};
 use crate::state::AppState;
 
 mod archive;
+mod files;
 mod fill;
 mod folders;
 mod matching;
@@ -24,6 +25,7 @@ pub mod names;
 mod place;
 mod run;
 mod scan;
+mod server_folder;
 pub mod sidecar;
 mod sniff;
 mod tar;
@@ -31,7 +33,10 @@ mod tar;
 pub mod tests;
 mod undo;
 
-pub use place::is_takeout;
+pub use archive::is_opened;
+pub use files::{checked_folder, folder_error, server_folder};
+pub use place::{is_litter, is_takeout};
+pub use server_folder::ItemKind;
 
 /// The largest photo or video an import takes.
 const MAX_ORIGINAL: u64 = 64 << 30;

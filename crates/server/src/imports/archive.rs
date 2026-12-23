@@ -5,7 +5,6 @@
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::ops::ControlFlow;
-use std::path::Path;
 
 use elea_protocol::ImportReason;
 use flate2::bufread::MultiGzDecoder;
@@ -27,6 +26,12 @@ const BUFFER: usize = 256 * 1024;
 /// The end record of a ZIP and the longest comment behind it, with room for the ZIP64 records before it.
 const TAIL: u64 = 64 * 1024 + 22 + 4096;
 
+/// Whether a file of this name is an archive Elea opens.
+pub fn is_opened(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [".zip", ".tgz", ".tar.gz"].iter().any(|extension| lower.ends_with(extension))
+}
+
 /// A file in an archive, before its bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Head {
@@ -46,7 +51,7 @@ pub enum Failure {
     Broken(io::Error),
     /// It has more entries or bytes than an honest archive of its size.
     Excessive,
-    /// The server could not open the file.
+    /// The server could not read the file at all.
     Unavailable(io::Error),
 }
 
@@ -54,8 +59,7 @@ pub type Visit<'a> = dyn FnMut(Head, &mut dyn Read) -> ControlFlow<()> + 'a;
 
 /// Calls `visit` with the files of the archive that are `wanted` by their position, in the order of the archive,
 /// until it breaks. Blocks.
-pub fn walk(path: &Path, wanted: &dyn Fn(i64) -> bool, visit: &mut Visit<'_>) -> Result<(), Failure> {
-    let mut file = File::open(path).map_err(Failure::Unavailable)?;
+pub fn walk(mut file: File, wanted: &dyn Fn(i64) -> bool, visit: &mut Visit<'_>) -> Result<(), Failure> {
     let length = file.metadata().map_err(Failure::Unavailable)?.len();
     let most = length.saturating_mul(MAX_RATIO).saturating_add(ALLOWANCE);
     let mut magic = [0; 2];
@@ -247,7 +251,6 @@ impl<R: Read> Read for Limited<R> {
 pub mod tests {
     use std::io::{Cursor, Write};
     use std::ops::ControlFlow;
-    use std::path::Path;
 
     use elea_protocol::ImportReason;
     use flate2::Compression;
@@ -290,7 +293,7 @@ pub mod tests {
         let file = tempfile::NamedTempFile::new().expect("a file");
         std::fs::write(file.path(), bytes).expect("written");
         let mut entries = Vec::new();
-        let walked = walk(file.path(), wanted, &mut |head, content| {
+        let walked = walk(file.reopen().expect("the file"), wanted, &mut |head, content| {
             let mut read = Vec::new();
             let result = content.read_to_end(&mut read).map(|_| read).map_err(|error| error.kind());
             entries.push((head, result));
@@ -396,10 +399,6 @@ pub mod tests {
         let (entries, walked) = read(&tarred[..tarred.len() - 20]);
         assert!(matches!(walked, Err(Failure::Broken(_))));
         assert_eq!(entries[0].1, Ok(b"first".to_vec()));
-        assert!(matches!(
-            walk(Path::new("/nowhere"), &|_| true, &mut |_, _| ControlFlow::Break(())),
-            Err(Failure::Unavailable(_))
-        ));
     }
 
     #[test]

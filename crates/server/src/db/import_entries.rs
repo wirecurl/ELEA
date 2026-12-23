@@ -65,6 +65,8 @@ impl Outcome {
 pub struct NewEntry {
     pub position: i64,
     pub path: String,
+    /// The path as the server's folder has it, when that is not `path`.
+    pub raw_path: Option<Vec<u8>>,
     pub directory: String,
     pub name: String,
     pub kind: EntryKind,
@@ -109,9 +111,9 @@ pub fn count(conn: &Connection, import: Uuid) -> rusqlite::Result<u64> {
 
 pub fn insert(conn: &Connection, import: Uuid, entries: &[(Uuid, NewEntry)]) -> rusqlite::Result<()> {
     let mut statement = conn.prepare(
-        "INSERT INTO import_entries (import_id, file_id, position, path, directory, name, kind, size, modified_at, \
+        "INSERT INTO import_entries (import_id, file_id, position, path, raw_path, directory, name, kind, size, modified_at, \
            sha256, facts, dated, outcome, reason) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
     )?;
     for (file, entry) in entries {
         statement.execute(params![
@@ -119,6 +121,7 @@ pub fn insert(conn: &Connection, import: Uuid, entries: &[(Uuid, NewEntry)]) -> 
             file.to_string(),
             entry.position,
             entry.path,
+            entry.raw_path,
             entry.directory,
             entry.name,
             entry.kind.name(),
@@ -492,13 +495,28 @@ pub fn pending(conn: &Connection, import: Uuid) -> rusqlite::Result<u64> {
     )
 }
 
-/// Up to `limit` uploaded single files that can be read now, as entry and file.
-pub fn ready_files(conn: &Connection, import: Uuid, limit: u32) -> rusqlite::Result<Vec<(i64, Uuid)>> {
+/// A single file that can be read now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadyFile {
+    pub entry: i64,
+    /// What was uploaded, or the folder on the server it is in.
+    pub file: Uuid,
+    /// Its path in that folder.
+    pub path: Vec<u8>,
+}
+
+/// Up to `limit` single files that can be read now.
+pub fn ready_files(conn: &Connection, import: Uuid, limit: u32) -> rusqlite::Result<Vec<ReadyFile>> {
     let mut statement = conn.prepare(&format!(
-        "SELECT e.id, e.file_id FROM import_entries e JOIN import_files f ON f.id = e.file_id AND f.kind = 'file' \
+        "SELECT e.id, e.file_id, coalesce(e.raw_path, CAST(e.path AS BLOB)) \
+         FROM import_entries e JOIN import_files f ON f.id = e.file_id AND f.kind IN ('file', 'folder') \
          WHERE e.import_id = ?1 AND {READY} ORDER BY e.id LIMIT ?2"
     ))?;
-    statement.query_map((import.to_string(), limit), |row| Ok((row.get(0)?, uuid(row, 1)?)))?.collect()
+    statement
+        .query_map((import.to_string(), limit), |row| {
+            Ok(ReadyFile { entry: row.get(0)?, file: uuid(row, 1)?, path: row.get(2)? })
+        })?
+        .collect()
 }
 
 /// What can be read now in the archive `file`, as position and entry.

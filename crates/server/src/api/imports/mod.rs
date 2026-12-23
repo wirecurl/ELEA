@@ -2,7 +2,7 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use elea_protocol::{ErrorBody, Import, ImportOptions, ImportReport, ImportState, Imports, LibraryKind};
+use elea_protocol::{ErrorBody, Import, ImportCreate, ImportOptions, ImportReport, ImportState, Imports, LibraryKind};
 use rusqlite::Connection;
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -16,6 +16,7 @@ use crate::state::AppState;
 use crate::{db, imports};
 
 pub(super) mod files;
+pub(super) mod folders;
 
 /// How many remarks a page of the report has.
 const REPORT_PAGE: u16 = 500;
@@ -41,9 +42,15 @@ pub(super) struct ReportQuery {
     )
 )]
 pub(super) async fn list(State(state): State<AppState>, auth: Auth) -> Result<axum::Json<Imports>, Error> {
-    let imports = state.store().read(move |conn| Ok::<_, Error>(db::imports::list(conn, auth.user)?)).await?;
+    let is_configured = state.config().import_dir.is_some();
+    let (imports, folder_available) = state
+        .store()
+        .read(move |conn| {
+            Ok::<_, Error>((db::imports::list(conn, auth.user)?, is_configured && folders::is_allowed(conn, auth)?))
+        })
+        .await?;
     let imports = imports.into_iter().map(|import| shown(&state, import)).collect();
-    Ok(axum::Json(Imports { imports, folder_available: false }))
+    Ok(axum::Json(Imports { imports, folder_available }))
 }
 
 #[utoipa::path(
@@ -52,26 +59,48 @@ pub(super) async fn list(State(state): State<AppState>, auth: Auth) -> Result<ax
     path = "/api/imports",
     tag = "imports",
     security(("session" = []), ("device" = [])),
+    request_body = ImportCreate,
     responses(
-        (status = CREATED, description = "The import, which takes files at `/api/imports/{id}/files`", body = Import),
+        (status = CREATED, description = "The import, which takes files at `/api/imports/{id}/files`; one of a folder on the server is looked through at once instead", body = Import),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`, or `import_folder_not_allowed`: only admins import from the server's folder", body = ErrorBody),
+        (status = NOT_FOUND, description = "`import_folder_not_found`: the server offers none, or the folder is gone or closed to it", body = ErrorBody),
         (status = CONFLICT, description = "`import_open`: another import of the user is not over yet", body = ErrorBody),
     )
 )]
 pub(super) async fn create(
     State(state): State<AppState>,
     auth: Auth,
+    Json(body): Json<ImportCreate>,
 ) -> Result<(StatusCode, axum::Json<Import>), Error> {
+    let folder = match body.folder {
+        Some(folder) => {
+            state.store().read(move |conn| folders::check_allowed(conn, auth)).await?;
+            let (root, folder) = (imports::server_folder(&state)?, folders::checked(&folder)?);
+            let path = folder.clone();
+            let is_there =
+                tokio::task::spawn_blocking(move || root.has(path.as_ref())).await.map_err(Error::internal)?;
+            if !is_there {
+                return Err(Error::not_found("import_folder_not_found"));
+            }
+            Some(folder)
+        }
+        None => None,
+    };
     let (id, now) = (Uuid::now_v7(), db::now());
     let import = state
         .store()
         .write(move |tx| {
-            db::imports::create(tx, auth.user, id, now)?;
+            db::imports::create(tx, auth.user, id, folder.as_deref(), now)?;
+            if folder.is_some() {
+                jobs::enqueue(tx, &Job::Import(jobs::Import { import: id }), Priority::Upload)?;
+            }
             Ok::<_, Error>(db::imports::get(tx, id)?)
         })
         .await?;
-    Ok((StatusCode::CREATED, axum::Json(import)))
+    state.jobs_queued();
+    Ok((StatusCode::CREATED, axum::Json(shown(&state, import))))
 }
 
 #[utoipa::path(
@@ -146,7 +175,7 @@ pub(super) async fn delete(
         (status = OK, description = "The import, whose files are looked through; the preview is there once it is `ready`", body = Import),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`, or `import_folder_not_allowed` any more", body = ErrorBody),
         (status = NOT_FOUND, description = "`import_not_found`", body = ErrorBody),
         (status = CONFLICT, description = "`import_files_missing` when it has no files or some are still arriving, or `import_busy` when it is past this step", body = ErrorBody),
     )
@@ -156,7 +185,11 @@ pub(super) async fn scan(
     auth: Auth,
     Path(id): Path<Uuid>,
 ) -> Result<axum::Json<Import>, Error> {
-    advance(&state, auth, id, takes_files, move |tx, now| db::imports::scan(tx, id, now)).await
+    advance(&state, auth, id, takes_files, move |tx, now| {
+        check_source(tx, auth, id)?;
+        db::imports::scan(tx, id, now)
+    })
+    .await
 }
 
 #[utoipa::path(
@@ -171,7 +204,7 @@ pub(super) async fn scan(
         (status = OK, description = "The import, whose photos and videos come in now", body = Import),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`origin_not_allowed`, or `not_a_member` of the shared library the photos are to go to", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`, `import_folder_not_allowed` any more, or `not_a_member` of the shared library the photos are to go to", body = ErrorBody),
         (status = NOT_FOUND, description = "`import_not_found`, or `shared_library_not_found`", body = ErrorBody),
         (status = CONFLICT, description = "`import_busy` unless its preview is there", body = ErrorBody),
     )
@@ -186,7 +219,11 @@ pub(super) async fn start(
         state.store().read(move |conn| db::libraries::shared_of_member(conn, auth.user)).await?;
     }
     let ready = |current, _| current == ImportState::Ready;
-    advance(&state, auth, id, ready, move |tx, now| Ok(db::imports::start(tx, id, options, now)?)).await
+    advance(&state, auth, id, ready, move |tx, now| {
+        check_source(tx, auth, id)?;
+        Ok(db::imports::start(tx, id, options, now)?)
+    })
+    .await
 }
 
 #[utoipa::path(
@@ -225,7 +262,7 @@ pub(super) async fn pause(
         (status = OK, description = "The import, which goes on and tries again what the server failed at", body = Import),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`, or `import_folder_not_allowed` any more", body = ErrorBody),
         (status = NOT_FOUND, description = "`import_not_found`", body = ErrorBody),
         (status = CONFLICT, description = "`import_busy` unless it is paused, or failed after it was started", body = ErrorBody),
     )
@@ -236,6 +273,7 @@ pub(super) async fn resume(
     Path(id): Path<Uuid>,
 ) -> Result<axum::Json<Import>, Error> {
     advance(&state, auth, id, rests, move |tx, now| {
+        check_source(tx, auth, id)?;
         db::import_entries::retry(tx, id)?;
         Ok(db::imports::resume(tx, id, now)?)
     })
@@ -364,6 +402,11 @@ pub(super) async fn report(
     Ok(axum::Json(report))
 }
 
+/// Whether the user may still read what the import does: an admin may have closed the server's folder since.
+fn check_source(conn: &Connection, auth: Auth, id: Uuid) -> Result<(), Error> {
+    if db::imports::folder(conn, id)?.is_some() { folders::check_allowed(conn, auth) } else { Ok(()) }
+}
+
 fn busy() -> Error {
     Error::conflict("import_busy", "the import does not take this step now")
 }
@@ -386,6 +429,7 @@ fn takes_files(state: ImportState, started: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use axum::http::{Method, StatusCode};
+    use serde_json::json;
 
     use crate::db;
     use crate::db::imports::{KEPT, LIFETIME};
@@ -400,7 +444,7 @@ mod tests {
         let first = import(&app, &anna).await;
         import(&app, &ben).await;
 
-        let second = app.send(request(Method::POST, "/api/imports").session(&anna).empty()).await;
+        let second = app.send(request(Method::POST, "/api/imports").session(&anna).json(&json!({}))).await;
         assert_eq!((second.status, second.error()), (StatusCode::CONFLICT, "import_open".to_owned()));
         let dropped = app.send(request(Method::DELETE, &format!("/api/imports/{first}")).session(&anna).empty()).await;
         assert_eq!(dropped.status, StatusCode::NO_CONTENT);

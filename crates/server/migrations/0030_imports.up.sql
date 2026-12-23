@@ -56,7 +56,7 @@ CREATE TABLE import_entries (
     file_id TEXT NOT NULL REFERENCES import_files (id) ON DELETE CASCADE,
     position INTEGER NOT NULL,
     path TEXT NOT NULL,
-    -- The path's bytes when they are not UTF-8.
+    -- The path as the folder on the server has it, when that is not `path`.
     raw_path BLOB,
     directory TEXT NOT NULL,
     name TEXT NOT NULL,

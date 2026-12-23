@@ -794,6 +794,120 @@
         ]
       }
     },
+    "/api/admin/import-folder": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "show_import_folder",
+        "responses": {
+          "200": {
+            "description": "Whether the server has a folder to import from, and who may",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportFolder"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_import_folder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportFolderUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The folder as changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportFolder"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/admin/integrity": {
       "get": {
         "tags": [
@@ -5053,13 +5167,33 @@
           "imports"
         ],
         "operationId": "create_import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportCreate"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
-            "description": "The import, which takes files at `/api/imports/{id}/files`",
+            "description": "The import, which takes files at `/api/imports/{id}/files`; one of a folder on the server is looked through at once instead",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -5075,7 +5209,17 @@
             }
           },
           "403": {
-            "description": "`origin_not_allowed`",
+            "description": "`origin_not_allowed`, or `import_folder_not_allowed`: only admins import from the server's folder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`import_folder_not_found`: the server offers none, or the folder is gone or closed to it",
             "content": {
               "application/json": {
                 "schema": {
@@ -5086,6 +5230,85 @@
           },
           "409": {
             "description": "`import_open`: another import of the user is not over yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/imports/folders": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "operationId": "list_import_folders",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "description": "The folder to look into, `/` between its parts; the server's import folder itself without it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The folders in it, without hidden ones and links",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportFolders"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`import_folder_not_allowed`: only admins import from the server's folder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`import_folder_not_found`: the server offers none, or the folder is gone or closed to it",
             "content": {
               "application/json": {
                 "schema": {
@@ -6201,7 +6424,7 @@
             }
           },
           "403": {
-            "description": "`origin_not_allowed`",
+            "description": "`origin_not_allowed`, or `import_folder_not_allowed` any more",
             "content": {
               "application/json": {
                 "schema": {
@@ -6291,7 +6514,7 @@
             }
           },
           "403": {
-            "description": "`origin_not_allowed`",
+            "description": "`origin_not_allowed`, or `import_folder_not_allowed` any more",
             "content": {
               "application/json": {
                 "schema": {
@@ -6391,7 +6614,7 @@
             }
           },
           "403": {
-            "description": "`origin_not_allowed`, or `not_a_member` of the shared library the photos are to go to",
+            "description": "`origin_not_allowed`, `import_folder_not_allowed` any more, or `not_a_member` of the shared library the photos are to go to",
             "content": {
               "application/json": {
                 "schema": {
@@ -16325,6 +16548,19 @@
           }
         }
       },
+      "ImportCreate": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder below the server's import folder to read; without it the files are uploaded."
+          }
+        },
+        "additionalProperties": false
+      },
       "ImportFile": {
         "type": "object",
         "description": "An uploaded file of an import.",
@@ -16412,6 +16648,59 @@
             "format": "int64",
             "description": "How many of them were looked through.",
             "minimum": 0
+          }
+        }
+      },
+      "ImportFolder": {
+        "type": "object",
+        "description": "The server's import folder.",
+        "required": [
+          "configured",
+          "open"
+        ],
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "description": "Whether the operator named one."
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Whether every user may import from it, and so see what is in it; admins always may."
+          }
+        }
+      },
+      "ImportFolderUpdate": {
+        "type": "object",
+        "required": [
+          "open"
+        ],
+        "properties": {
+          "open": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImportFolders": {
+        "type": "object",
+        "description": "The folders in a folder of the server's import folder.",
+        "required": [
+          "folders",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many files are in the folder itself.",
+            "minimum": 0
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names, sorted."
           }
         }
       },

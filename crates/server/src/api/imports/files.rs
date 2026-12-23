@@ -15,11 +15,11 @@ use crate::api::Window;
 use crate::api::uploads::facts;
 use crate::api::uploads::receive::{self, Append, Destination, Failure};
 use crate::auth::Auth;
-use crate::db;
 use crate::db::imports::{FileKind, NewFile};
 use crate::error::Error;
 use crate::extract::{Path, Query};
 use crate::state::AppState;
+use crate::{db, imports};
 
 /// The longest path of a file, in bytes.
 const MAX_NAME: usize = 1024;
@@ -264,7 +264,8 @@ pub(in crate::api) async fn delete(
 /// Opens the import for a change of its files.
 fn take_files(conn: &Connection, user: Uuid, import: Uuid, now: i64) -> Result<(), Error> {
     let state = db::imports::state_of(conn, user, import)?;
-    if !super::takes_files(state, db::imports::started(conn, import)?) {
+    let is_on_server = db::imports::folder(conn, import)?.is_some();
+    if is_on_server || !super::takes_files(state, db::imports::started(conn, import)?) {
         return Err(super::busy());
     }
     db::imports::collect(conn, import, now)?;
@@ -318,9 +319,7 @@ fn checked_name(name: &str) -> Option<String> {
 
 /// An archive picked by itself or lying in the picked folder is opened; one deeper in a folder is a file like others.
 fn kind_of(name: &str) -> FileKind {
-    let lower = name.to_ascii_lowercase();
-    let archive = [".zip", ".tgz", ".tar.gz"].iter().any(|extension| lower.ends_with(extension));
-    if archive && name.matches('/').count() <= 1 { FileKind::Archive } else { FileKind::File }
+    if imports::is_opened(name) && name.matches('/').count() <= 1 { FileKind::Archive } else { FileKind::File }
 }
 
 #[cfg(test)]

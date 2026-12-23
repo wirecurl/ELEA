@@ -8,7 +8,6 @@
 use std::collections::HashMap;
 use std::io::{self, Read};
 use std::ops::ControlFlow;
-use std::path::PathBuf;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
@@ -22,6 +21,7 @@ use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use super::archive::{self, Failure};
+use super::files::Files;
 use super::fill::Bringing;
 use super::names::Part;
 use super::{MAX_ORIGINAL, Stop};
@@ -42,7 +42,8 @@ const MAX_PLACING: usize = 4;
 /// at can be tried again.
 pub async fn run(state: &AppState, import: Uuid, user: Uuid) -> Result<bool, Stop> {
     let options = state.store().read(move |conn| Ok::<_, Error>(db::imports::options(conn, import)?)).await?;
-    let run = Run { state, import, user, options };
+    let files = Files::of(state, import).await?;
+    let run = Run { state, import, user, options, files: &files };
     run.write(move |tx| Ok(db::import_entries::leave_out(tx, import, options)?)).await?;
     run.settle_known().await?;
     let mut pending = run.pending().await?;
@@ -55,8 +56,8 @@ pub async fn run(state: &AppState, import: Uuid, user: Uuid) -> Result<bool, Sto
         }
         let archives =
             state.store().read(move |conn| Ok::<_, Error>(db::imports::archives_left(conn, import)?)).await?;
-        for archive in archives {
-            run.bring_archive(archive).await?;
+        for (archive, name) in archives {
+            run.bring_archive(archive, name).await?;
             run.settle_copies().await?;
             run.remove_finished().await?;
         }
@@ -79,14 +80,17 @@ struct Run<'a> {
     import: Uuid,
     user: Uuid,
     options: ImportOptions,
+    files: &'a Files,
 }
 
 /// A file read into staging, or why it could not be.
 type Reading = (i64, Result<StagedFile, Unread>);
 
 enum Unread {
-    /// The archive's bytes are damaged.
+    /// Its bytes are damaged.
     Broken,
+    /// It was there when the import was looked through.
+    Gone,
     Staging(StageError),
 }
 
@@ -185,12 +189,15 @@ impl Run<'_> {
         if files.is_empty() {
             return Ok(false);
         }
-        let files: Vec<(i64, PathBuf)> =
-            files.into_iter().map(|(entry, file)| (entry, self.state.storage().import_path(import, file))).collect();
+        let from = self.files.clone();
         self.bring(move |storage, read| {
-            for (entry, path) in files {
-                let mut file = std::fs::File::open(path)?;
-                if read.blocking_send((entry, stage(&storage, &mut file))).is_err() {
+            for file in files {
+                let staged = match from.open(file.file, file.path) {
+                    Ok(mut content) => stage(&storage, &mut content),
+                    Err(_) if from.are_there() => Err(Unread::Gone),
+                    Err(error) => return Err(error),
+                };
+                if read.blocking_send((file.entry, staged)).is_err() {
                     break;
                 }
             }
@@ -200,7 +207,7 @@ impl Run<'_> {
         Ok(true)
     }
 
-    async fn bring_archive(&self, file: Uuid) -> Result<(), Stop> {
+    async fn bring_archive(&self, file: Uuid, name: String) -> Result<(), Stop> {
         let ready: HashMap<i64, i64> = self
             .state
             .store()
@@ -211,10 +218,11 @@ impl Run<'_> {
         if ready.is_empty() {
             return Ok(());
         }
-        let path = self.state.storage().import_path(self.import, file);
+        let from = self.files.clone();
         self.bring(move |storage, read| {
             let mut missing = ready.clone();
-            let walked = archive::walk(&path, &|position| ready.contains_key(&position), &mut |head, content| {
+            let content = from.open(file, name.into_bytes())?;
+            let walked = archive::walk(content, &|position| ready.contains_key(&position), &mut |head, content| {
                 let Some(entry) = missing.remove(&head.position) else { return ControlFlow::Continue(()) };
                 match read.blocking_send((entry, stage(&storage, content))) {
                     Ok(()) => ControlFlow::Continue(()),
@@ -270,7 +278,7 @@ impl Run<'_> {
             // The files of a cancelled import are gone.
             self.go_on().await?;
         }
-        read.map_err(Error::internal)?;
+        read.map_err(|error| self.files.unavailable(error))?;
         Ok(())
     }
 
@@ -285,8 +293,11 @@ impl Run<'_> {
         if running { Ok(()) } else { Err(Stop::Asked) }
     }
 
-    /// Removes the uploaded files with nothing left to bring in.
+    /// Removes the uploaded files with nothing left to bring in. A folder on the server stays as it is.
     async fn remove_finished(&self) -> Result<(), Stop> {
+        if matches!(self.files, Files::OnServer(_)) {
+            return Ok(());
+        }
         let import = self.import;
         loop {
             let files = self
@@ -355,6 +366,7 @@ async fn place(
     let staged = match staged {
         Ok(staged) => staged,
         Err(Unread::Broken) => return fail(&state, entry, ImportReason::Broken).await,
+        Err(Unread::Gone) => return fail(&state, entry, ImportReason::Internal).await,
         Err(Unread::Staging(StageError::TooLarge { .. })) => return fail(&state, entry, ImportReason::TooLarge).await,
         Err(Unread::Staging(StageError::Full)) => return Err(Error::InsufficientStorage),
         Err(Unread::Staging(StageError::Io(error))) => return Err(Error::internal(error)),

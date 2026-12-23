@@ -2237,5 +2237,7 @@
   "error_import_file_exists": "The import already has a file with this name.",
   "error_import_file_not_found": "This file is no longer part of the import.",
   "error_import_too_many_files": "That is too many files for one import. Pack them into a ZIP archive, or import them in several steps.",
-  "error_import_files_missing": "There are no files yet, or some are still being uploaded."
+  "error_import_files_missing": "There are no files yet, or some are still being uploaded.",
+  "error_import_folder_not_found": "This folder on the server cannot be opened. The disk may not be connected.",
+  "error_import_folder_not_allowed": "Only admins may import from the server's folder."
 }

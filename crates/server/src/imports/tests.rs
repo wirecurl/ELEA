@@ -1,3 +1,5 @@
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -55,7 +57,7 @@ fn gzipped(files: &[File]) -> Vec<u8> {
 
 /// Starts an import of uploaded files and returns its id.
 pub async fn import(app: &TestApp, session: &Session) -> String {
-    let created = app.send(request(Method::POST, "/api/imports").session(session).empty()).await;
+    let created = app.send(request(Method::POST, "/api/imports").session(session).json(&json!({}))).await;
     assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.body);
     created.json()["id"].as_str().expect("id").to_owned()
 }
@@ -1025,4 +1027,175 @@ async fn what_was_taken_back_goes_where_the_next_import_puts_it() {
 
     let kinds = rows(&app, "SELECT l.kind FROM assets a JOIN libraries l ON l.id = a.library_id").await;
     assert_eq!(kinds, ["shared"]);
+}
+
+/// A server with a folder to import from, and that folder.
+fn with_folder() -> (TestApp, tempfile::TempDir) {
+    let dir = tempfile::tempdir().expect("a directory");
+    let path = dir.path().join("import");
+    std::fs::create_dir(&path).expect("the folder");
+    (TestApp::with(|config| config.import_dir = Some(path)), dir)
+}
+
+fn put(dir: &tempfile::TempDir, path: impl AsRef<Path>, bytes: &[u8]) {
+    let path = dir.path().join("import").join(path);
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("folders");
+    std::fs::write(path, bytes).expect("written");
+}
+
+async fn pick(app: &TestApp, session: &Session, folder: &str) -> TestResponse {
+    app.send(request(Method::POST, "/api/imports").session(session).json(&json!({ "folder": folder }))).await
+}
+
+async fn folders(app: &TestApp, session: &Session, path: &str) -> TestResponse {
+    app.send(request(Method::GET, &format!("/api/imports/folders?path={path}")).session(session).empty()).await
+}
+
+#[tokio::test]
+async fn a_folder_on_the_server_comes_in_and_stays_as_it_is() {
+    let (app, dir) = with_folder();
+    let anna = app.sign_up("anna", true).await;
+    let odd = std::ffi::OsStr::from_bytes(b"Omas Platte/M\xfcnchen/b.jpg");
+    put(&dir, "Omas Platte/a.jpg", &picture(1, &[]));
+    put(&dir, odd, &picture(2, &[]));
+    put(&dir, "Omas Platte/M\u{75}\u{308}ritz/c.jpg", &picture(3, &[]));
+    put(&dir, "Omas Platte/Alt.zip", &zip(&[("d.jpg", &picture(4, &[]))]));
+    put(&dir, "Omas Platte/tief/unten.zip", &zip(&[("e.jpg", &picture(5, &[]))]));
+    put(&dir, "Omas Platte/@eaDir/a.jpg", &picture(6, &[]));
+    put(&dir, "Anderes/f.jpg", &picture(7, &[]));
+    std::os::unix::fs::symlink(dir.path().join("import/Anderes"), dir.path().join("import/Omas Platte/weg"))
+        .expect("a link");
+    let before = std::fs::read_dir(dir.path().join("import/Omas Platte")).expect("the folder").count();
+
+    let created = pick(&app, &anna, "Omas Platte").await;
+    assert_eq!((created.status, created.json()["state"].as_str()), (StatusCode::CREATED, Some("scanning")));
+    let id = created.json()["id"].as_str().expect("an id").to_owned();
+    let ready = work(&app, &anna, &id).await;
+    assert_eq!(ready["state"], "ready", "{ready}");
+    let preview = found(&ready);
+    assert_eq!((&preview["photos"], &preview["albums"], &preview["otherFiles"]), (&json!(4), &json!(4), &json!(2)));
+
+    let done = brought(&app, &anna, &id, ALL).await;
+
+    assert_eq!((done["state"].as_str(), &done["freedBytes"]), (Some("done"), &json!(0)), "{done}");
+    assert_eq!(progress(&done), json!({ "total": 4, "created": 4 }));
+    assert_eq!(
+        rows(&app, ALBUMS).await,
+        ["Alt: d.jpg", "M\u{fc}ritz: c.jpg", "M\u{fffd}nchen: b.jpg", "Omas Platte: a.jpg"]
+    );
+    let mut remarks = report(&app, &anna, &id).await;
+    remarks.sort();
+    assert_eq!(
+        remarks,
+        [
+            ("Omas Platte/tief/unten.zip".to_owned(), "skipped".to_owned(), "archiveInside".to_owned()),
+            ("Omas Platte/weg".to_owned(), "skipped".to_owned(), "link".to_owned()),
+        ]
+    );
+    assert_eq!(std::fs::read_dir(dir.path().join("import/Omas Platte")).expect("the folder").count(), before);
+    // Nothing is added to it.
+    let uri = format!("/api/imports/{id}/files");
+    let upload = request(Method::POST, &uri)
+        .session(&anna)
+        .header("Elea-Filename", "b.jpg")
+        .header("Upload-Complete", "?1")
+        .header(header::CONTENT_LENGTH, "1")
+        .body("application/octet-stream", vec![1]);
+    assert_eq!(app.send(upload).await.error(), "import_busy");
+}
+
+#[tokio::test]
+async fn only_whom_the_admin_lets_sees_the_servers_folder() {
+    let (app, dir) = with_folder();
+    let anna = app.sign_up("anna", true).await;
+    let ben = app.sign_up("ben", false).await;
+    put(&dir, "Fotos/a.jpg", b"");
+    put(&dir, ".versteckt/a.jpg", b"");
+    put(&dir, "lose.jpg", b"");
+    std::os::unix::fs::symlink("/", dir.path().join("import/wurzel")).expect("a link");
+    let list = |session: Session| {
+        let app = &app;
+        async move {
+            app.send(request(Method::GET, "/api/imports").session(&session).empty()).await.json()["folderAvailable"]
+                .clone()
+        }
+    };
+
+    assert_eq!(folders(&app, &anna, "").await.json(), json!({ "folders": ["Fotos"], "files": 1 }));
+    assert_eq!(folders(&app, &anna, "Fotos").await.json(), json!({ "folders": [], "files": 1 }));
+    assert_eq!((list(anna.clone()).await, list(ben.clone()).await), (json!(true), json!(false)));
+    for refused in [folders(&app, &ben, "").await, pick(&app, &ben, "Fotos").await] {
+        assert_eq!((refused.status, refused.error()), (StatusCode::FORBIDDEN, "import_folder_not_allowed".to_owned()));
+    }
+    for (path, error) in [
+        ("..", "invalid_request"),
+        ("Fotos/../..", "invalid_request"),
+        ("/etc", "invalid_request"),
+        ("wurzel/etc", "import_folder_not_found"),
+        ("nichts", "import_folder_not_found"),
+        ("Fotos/a.jpg", "import_folder_not_found"),
+    ] {
+        assert_eq!(folders(&app, &anna, path).await.error(), error, "{path}");
+        assert_eq!(pick(&app, &anna, path).await.error(), error, "{path}");
+    }
+
+    let admin = |method, open: Option<bool>, session: &Session| {
+        let request = request(method, "/api/admin/import-folder").session(session);
+        app.send(match open {
+            Some(open) => request.json(&json!({ "open": open })),
+            None => request.empty(),
+        })
+    };
+    assert_eq!(admin(Method::GET, None, &ben).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(admin(Method::PATCH, Some(true), &ben).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(admin(Method::GET, None, &anna).await.json(), json!({ "configured": true, "open": false }));
+    assert_eq!(admin(Method::PATCH, Some(true), &anna).await.json(), json!({ "configured": true, "open": true }));
+    assert_eq!(list(ben.clone()).await, json!(true));
+    let id = pick(&app, &ben, "Fotos").await.json()["id"].as_str().expect("an id").to_owned();
+    assert_eq!(work(&app, &ben, &id).await["state"], "ready");
+    // An import of a folder that was closed again does not go on.
+    admin(Method::PATCH, Some(false), &anna).await;
+    let options: Value = serde_json::from_str(ALL).expect("JSON");
+    let start = app.send(request(Method::POST, &format!("/api/imports/{id}/start")).session(&ben).json(&options)).await;
+    assert_eq!(start.error(), "import_folder_not_allowed");
+}
+
+#[tokio::test]
+async fn a_disk_that_is_unplugged_fails_the_import_and_goes_on_when_it_is_back() {
+    let (app, dir) = with_folder();
+    let anna = app.sign_up("anna", true).await;
+    for (name, seed) in [("a.jpg", 1), ("b.jpg", 2)] {
+        put(&dir, name, &picture(seed, &[]));
+    }
+    let id = pick(&app, &anna, "").await.json()["id"].as_str().expect("an id").to_owned();
+    work(&app, &anna, &id).await;
+    let (there, away) = (dir.path().join("import"), dir.path().join("away"));
+    std::fs::rename(&there, &away).expect("unplugged");
+    let failed = brought(&app, &anna, &id, ALL).await;
+    assert_eq!(
+        (failed["state"].as_str(), failed["problem"].as_str()),
+        (Some("failed"), Some("import_folder_not_found"))
+    );
+
+    // Back, but one file is missing.
+    std::fs::rename(&away, &there).expect("plugged in");
+    std::fs::rename(there.join("b.jpg"), dir.path().join("b.jpg")).expect("moved");
+    step(&app, &anna, &id, "resume").await;
+    let failed = work(&app, &anna, &id).await;
+    assert_eq!(
+        (failed["problem"].as_str(), progress(&failed)),
+        (Some("import_incomplete"), json!({ "total": 2, "created": 1, "failed": 1 }))
+    );
+    std::fs::rename(dir.path().join("b.jpg"), there.join("b.jpg")).expect("moved back");
+    step(&app, &anna, &id, "resume").await;
+    let done = work(&app, &anna, &id).await;
+    assert_eq!((done["state"].as_str(), progress(&done)), (Some("done"), json!({ "total": 2, "created": 2 })));
+}
+
+#[tokio::test]
+async fn a_server_without_a_folder_says_so() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    assert_eq!(folders(&app, &anna, "").await.error(), "import_folder_not_found");
+    assert_eq!(pick(&app, &anna, "").await.error(), "import_folder_not_found");
 }

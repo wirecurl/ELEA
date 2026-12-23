@@ -131,6 +131,7 @@ impl TestApp {
             data_dir: dir.path().join("data"),
             derived_dir: dir.path().join("derived"),
             web_dir: None,
+            import_dir: None,
             public_url: None,
             secret_key_file: dir.path().join("data/secret.key"),
             max_upload_bytes: 1024 * 1024 * 1024,

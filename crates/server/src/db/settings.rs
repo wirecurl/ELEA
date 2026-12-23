@@ -36,6 +36,16 @@ pub fn set_smart_search_enabled(conn: &Connection, enabled: bool) -> rusqlite::R
     Ok(())
 }
 
+/// Whether every user may import from the server's import folder.
+pub fn import_folder_open(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT import_folder_open FROM settings WHERE id = 1", [], |row| row.get(0))
+}
+
+pub fn set_import_folder_open(conn: &Connection, open: bool) -> rusqlite::Result<()> {
+    conn.execute("UPDATE settings SET import_folder_open = ?1 WHERE id = 1", [open])?;
+    Ok(())
+}
+
 pub fn faces_enabled(conn: &Connection) -> rusqlite::Result<bool> {
     conn.query_row("SELECT faces_enabled FROM settings WHERE id = 1", [], |row| row.get(0))
 }
