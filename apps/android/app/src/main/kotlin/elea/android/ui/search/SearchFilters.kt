@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.components.Choice
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.people.label
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.rememberLabels
 import elea.store.Kind
@@ -62,7 +63,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 /** What a filter asks for in a place of its own. */
-private enum class Asks { PLACE, DATES }
+private enum class Asks { PEOPLE, PLACE, DATES }
 
 /** The filters of a search in a row to swipe through; a tap on one that is set takes it back or asks anew. */
 @Composable
@@ -75,6 +76,8 @@ internal fun SearchFilters(
     val shared by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
     val summaries by remember(library, query.scope) { library.places(query.scope) }.collectAsStateWithLifecycle(null)
     var asks by rememberSaveable { mutableStateOf<Asks?>(null) }
+    val people by remember(library, query.scope) { library.people(query.scope) }.collectAsStateWithLifecycle(null)
+    val chosen = people?.all.orEmpty().filter { it.person.id in query.subject.people }
     val place = query.subject.place?.let { id -> summaries?.firstOrNull { it.id == id } }
 
     Row(
@@ -83,7 +86,7 @@ internal fun SearchFilters(
         Alignment.CenterVertically,
     ) {
         if (shared || query.scope != Scope.ALL) {
-            // Places differ between the libraries, so a chosen one does not carry over.
+            // Places and people differ between the libraries, so chosen ones do not carry over.
             Toggles(
                 listOf(
                     Choice(Scope.PERSONAL, stringResource(R.string.scope_personal)) to R.drawable.lucide_user,
@@ -106,6 +109,14 @@ internal fun SearchFilters(
             onChange(query.copy(archived = !query.archived))
         }
         Filter(
+            chosen
+                .map { it.person.label() }
+                .ifEmpty { listOf(stringResource(R.string.search_people)) }
+                .let(labels::list),
+            R.drawable.lucide_user,
+            query.subject.people.isNotEmpty(),
+        ) { asks = Asks.PEOPLE }
+        Filter(
             place?.place?.city ?: stringResource(R.string.search_place),
             R.drawable.lucide_map_pin,
             query.subject.place != null,
@@ -125,11 +136,25 @@ internal fun SearchFilters(
     }
 
     when (asks) {
+        Asks.PEOPLE -> {
+            people?.let { read ->
+                PeopleSheet(
+                    read.all,
+                    // One who is gone could not be taken out.
+                    chosen.map { it.person.id },
+                    marksShared = shared && query.scope == Scope.ALL,
+                    labels,
+                    onChoose = { onChange(query.copy(subject = query.subject.copy(people = it))) },
+                    onDismiss = { asks = null },
+                )
+            }
+        }
+
         Asks.PLACE -> {
             PlaceSheet(
                 summaries.orEmpty().map { Choice(it.id, labels.place(it.place)) },
                 query.subject.place,
-                onChoose = { onChange(query.copy(subject = Subject(place = it))) },
+                onChoose = { onChange(query.copy(subject = query.subject.copy(place = it))) },
                 onDismiss = { asks = null },
             )
         }

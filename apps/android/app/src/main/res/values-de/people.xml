@@ -73,6 +73,12 @@
     <string name="face_not_named">Das ist nicht %1$s</string>
     <string name="face_yes">Ja, %1$s</string>
     <string name="face_unknown">Unbekannt</string>
+    <string name="search_people">Personen</string>
+    <string name="search_people_title">Personen auf dem Foto</string>
+    <string name="search_people_text">Fotos, die alle gewählten Personen zeigen.</string>
+    <string name="search_people_most">Es lassen sich höchstens %1$s Personen wählen.</string>
+    <string name="search_people_none">Bisher hat niemand einen Namen. Benenne Personen in der Mediathek, um sie hier zu finden.</string>
+    <string name="search_people_show">Anzeigen</string>
     <string name="refused_person_gone">Nicht geändert: Diese Person gibt es nicht mehr.</string>
     <string name="refused_face_gone">Nicht geändert: Das Gesicht gibt es nicht mehr, oder es gehört inzwischen zu jemand anderem.</string>
     <string name="refused_undo">Nicht rückgängig gemacht: Es ist zu lange her oder schon rückgängig gemacht.</string>

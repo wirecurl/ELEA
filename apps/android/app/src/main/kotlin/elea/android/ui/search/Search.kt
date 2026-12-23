@@ -82,7 +82,8 @@ internal class Search(
         with(query) {
             val filters =
                 listOf(scope.key, kind?.key, favourites, archived, subject.place, from?.toString(), to?.toString())
-            listOf(library.userId, text, results.wanted) + filters
+            // The people last, as many as there are.
+            listOf(library.userId, text, results.wanted) + filters + subject.people
         }
 
     /** Searches again for what [save] kept, unless this is still the same search or another user's. */
@@ -97,7 +98,7 @@ internal class Search(
                 kind = Kind.entries.firstOrNull { it.key == kind },
                 favourites = saved[5] as Boolean,
                 archived = saved[6] as Boolean,
-                subject = Subject(place = saved[7] as Long?),
+                subject = Subject(place = saved[7] as Long?, people = saved.drop(10).map { it as String }),
                 from = (saved[8] as String?)?.let(LocalDate::parse),
                 to = (saved[9] as String?)?.let(LocalDate::parse),
             )

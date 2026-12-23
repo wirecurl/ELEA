@@ -73,6 +73,12 @@
     <string name="face_not_named">This is not %1$s</string>
     <string name="face_yes">Yes, %1$s</string>
     <string name="face_unknown">Unknown</string>
+    <string name="search_people">People</string>
+    <string name="search_people_title">People in the photo</string>
+    <string name="search_people_text">Photos that show all of the chosen people.</string>
+    <string name="search_people_most">No more than %1$s people can be chosen.</string>
+    <string name="search_people_none">Nobody has a name yet. Name people in the library to find them here.</string>
+    <string name="search_people_show">Show</string>
     <string name="refused_person_gone">Not changed: this person no longer exists.</string>
     <string name="refused_face_gone">Not changed: the face no longer exists or shows somebody else by now.</string>
     <string name="refused_undo">Not undone: it is too long ago, or was undone already.</string>
