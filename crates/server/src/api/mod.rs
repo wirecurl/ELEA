@@ -191,6 +191,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(uploads::upload, uploads::resumable::options))
         .routes(routes!(uploads::resumable::offset, uploads::resumable::append_to, uploads::resumable::cancel))
         .routes(routes!(uploads::check::check))
+        .routes(routes!(uploads::confirm::confirm))
         .routes(routes!(commands::apply))
         .routes(routes!(trash::list))
         .routes(routes!(duplicates::list))

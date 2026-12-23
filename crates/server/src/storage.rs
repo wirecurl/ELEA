@@ -224,6 +224,15 @@ impl Storage {
         if hash(&mut file).map_err(Problem::Unreadable)? == sha256 { Ok(()) } else { Err(Problem::Hash) }
     }
 
+    /// Whether the original with this hash is there in its full size; its bytes are not read. Blocks.
+    pub fn holds(&self, sha256: Sha256, size: u64) -> io::Result<bool> {
+        match std::fs::metadata(self.original_path(sha256)) {
+            Ok(found) => Ok(found.is_file() && found.len() == size),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     /// The SHA-256 of the file at `path`. Blocks.
     pub fn hash_file(path: &Path) -> io::Result<Sha256> {
         hash(&mut File::open(path)?)

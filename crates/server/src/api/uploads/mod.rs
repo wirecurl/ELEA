@@ -20,6 +20,7 @@ use resumable::Failure;
 
 mod body;
 pub(super) mod check;
+pub(super) mod confirm;
 mod facts;
 pub(super) mod resumable;
 

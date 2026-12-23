@@ -8469,6 +8469,74 @@
         ]
       }
     },
+    "/api/uploads/confirm": {
+      "post": {
+        "tags": [
+          "uploads"
+        ],
+        "operationId": "confirm_uploads",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Which of the files are safe on the server: an asset the user sees, not in the trash, has these bytes, and the original is on the disk in full. Stricter than the check before an upload, for a client about to remove its own copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadConfirmed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/uploads/{id}": {
       "delete": {
         "tags": [
@@ -14787,6 +14855,38 @@
             "items": {
               "$ref": "#/components/schemas/UploadCheckResult"
             }
+          }
+        }
+      },
+      "UploadConfirm": {
+        "type": "object",
+        "description": "Asking which files the server keeps, before a client removes its own copies.",
+        "required": [
+          "sha256"
+        ],
+        "properties": {
+          "sha256": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The SHA-256 of 1 to 200 files in lowercase hex."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UploadConfirmed": {
+        "type": "object",
+        "required": [
+          "stored"
+        ],
+        "properties": {
+          "stored": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of the hashes asked for whose bytes are safe on the server."
           }
         }
       },

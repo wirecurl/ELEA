@@ -40,6 +40,20 @@ The answer lists each file in the same order with `found`: `key` when an asset t
 file of this role under the device's local id (device tokens only), `sha256` when it has a file
 with these bytes, `null` otherwise. Skip the files that are found.
 
+## Before removing a file
+
+The check above is no proof that a file is safe: it also finds what is in the trash. A client that
+wants to remove its own copy asks `POST /api/uploads/confirm` with up to 200 hashes of the files as
+they are now:
+
+```json
+{ "sha256": ["…", "…"] }
+```
+
+`stored` in the answer holds those of them that an asset the user sees has as a file, outside the
+trash and with its photo or video there, whose original is on the server's disk in its full size
+and in which the monthly check of the originals found nothing wrong. Keep every other file.
+
 ## Plain upload
 
 `POST /api/uploads` with the file as the raw body (not multipart) and the headers above. Any

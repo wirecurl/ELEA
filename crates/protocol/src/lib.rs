@@ -1607,6 +1607,21 @@ pub struct UploadChecked {
     pub items: Vec<UploadCheckResult>,
 }
 
+/// Asking which files the server keeps, before a client removes its own copies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UploadConfirm {
+    /// The SHA-256 of 1 to 200 files in lowercase hex.
+    pub sha256: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadConfirmed {
+    /// Those of the hashes asked for whose bytes are safe on the server.
+    pub stored: Vec<String>,
+}
+
 /// An asset as lists and sync carry it: its files, who trashed it and its thumbhash, but no keys.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

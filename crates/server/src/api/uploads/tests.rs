@@ -3,6 +3,7 @@
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
+use crate::storage::Sha256;
 use crate::testing::{Session, TestApp, TestRequest, TestResponse, fixtures, request};
 
 /// Who sends a request: a browser session or an app's device token.
@@ -201,7 +202,7 @@ async fn the_check_finds_a_devices_keys_by_role_and_visible_bytes() {
     let (_, annas_tablet) = app.device("anna").await;
     let (_, bens_phone) = app.device("ben").await;
     let bytes = picture(0);
-    let sha256 = crate::storage::Sha256::of(&bytes).to_string();
+    let sha256 = Sha256::of(&bytes).to_string();
     let uploaded =
         plain(&app, As::App(&annas_phone), &[("Elea-Resource-Role", "photo"), ("Elea-Local-Id", "L1")], bytes).await;
     assert_eq!(uploaded.status, StatusCode::CREATED);
@@ -251,4 +252,128 @@ async fn the_check_rejects_malformed_batches() {
     }
     let exactly_200 = check(&app, As::Browser(&anna), json!(&too_many[..200])).await;
     assert_eq!(found(&exactly_200).len(), 200);
+}
+
+const NONE: [String; 0] = [];
+
+async fn confirm(app: &TestApp, who: As<'_>, hashes: &[&str]) -> Vec<String> {
+    let response =
+        app.send(who.on(request(Method::POST, "/api/uploads/confirm")).json(&json!({ "sha256": hashes }))).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    serde_json::from_value(response.json()["stored"].clone()).expect("hashes")
+}
+
+#[tokio::test]
+async fn confirms_only_what_is_stored_for_the_user_outside_the_trash() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ben = app.sign_up("ben", false).await;
+    let (_, phone) = app.device("anna").await;
+    let bytes = picture(0);
+    let sha256 = Sha256::of(&bytes).to_string();
+    let unknown = "0".repeat(64);
+    let asked = [unknown.as_str(), sha256.as_str()];
+    plain(&app, As::Browser(&anna), &[("Elea-Resource-Role", "photo")], bytes).await;
+
+    assert_eq!(confirm(&app, As::App(&phone), &asked).await, [sha256.as_str()]);
+    assert_eq!(confirm(&app, As::Browser(&anna), &asked).await, [sha256.as_str()]);
+    assert_eq!(confirm(&app, As::Browser(&ben), &asked).await, NONE, "another user's photo");
+
+    app.sql("UPDATE assets SET trashed_at = 1, trashed_by = contributor_id", []).await;
+    assert_eq!(confirm(&app, As::App(&phone), &asked).await, NONE, "the trash is emptied after a while");
+}
+
+#[tokio::test]
+async fn confirms_what_a_housemate_put_into_the_shared_library() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ben = app.sign_up("ben", false).await;
+    let bytes = picture(0);
+    let sha256 = Sha256::of(&bytes).to_string();
+    let created =
+        app.send(request(Method::POST, "/api/libraries/shared").session(&anna).json(&json!({ "name": "Us" }))).await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.body);
+    let uploaded = plain(&app, As::Browser(&anna), &[("Elea-Resource-Role", "photo")], bytes).await;
+    let moved = app
+        .send(
+            request(Method::POST, "/api/assets/move")
+                .session(&anna)
+                .json(&json!({ "assetIds": [uploaded.json()["assetId"]], "target": "shared" })),
+        )
+        .await;
+    assert_eq!(moved.status, StatusCode::NO_CONTENT, "{:?}", moved.body);
+    assert_eq!(confirm(&app, As::Browser(&ben), &[&sha256]).await, NONE, "not a member");
+
+    app.sql(
+        "INSERT INTO library_members (library_id, user_id, created_at, seq) \
+         SELECT l.id, u.id, 1, 1 FROM libraries l, users u WHERE l.kind = 'shared' AND u.username = 'ben'",
+        [],
+    )
+    .await;
+
+    assert_eq!(confirm(&app, As::Browser(&ben), &[&sha256]).await, [sha256]);
+}
+
+#[tokio::test]
+async fn does_not_confirm_the_clip_of_a_live_photo_whose_still_is_missing() {
+    let app = TestApp::new();
+    app.sign_up("anna", false).await;
+    let (_, phone) = app.device("anna").await;
+    let (still, clip) = (picture(0), video());
+    let hashes = [Sha256::of(&still).to_string(), Sha256::of(&clip).to_string()];
+    let asked = [hashes[0].as_str(), hashes[1].as_str()];
+
+    plain(&app, As::App(&phone), &[("Elea-Resource-Role", "pairedVideo"), ("Elea-Local-Id", "L1")], clip).await;
+    assert_eq!(confirm(&app, As::App(&phone), &asked).await, NONE, "nobody sees the asset yet");
+
+    plain(&app, As::App(&phone), &[("Elea-Resource-Role", "photo"), ("Elea-Local-Id", "L1")], still).await;
+    assert_eq!(confirm(&app, As::App(&phone), &asked).await, hashes);
+}
+
+#[tokio::test]
+async fn does_not_confirm_an_original_that_is_missing_cut_short_or_known_to_be_damaged() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let browser = As::Browser(&anna);
+    let bytes = picture(0);
+    let hash = Sha256::of(&bytes);
+    let sha256 = hash.to_string();
+    let original = app.state().storage().original_path(hash);
+    plain(&app, browser, &[("Elea-Resource-Role", "photo")], bytes.clone()).await;
+
+    std::fs::remove_file(&original).expect("remove");
+    assert_eq!(confirm(&app, browser, &[&sha256]).await, NONE, "missing");
+    std::fs::write(&original, &bytes[..bytes.len() - 1]).expect("write");
+    assert_eq!(confirm(&app, browser, &[&sha256]).await, NONE, "cut short");
+    std::fs::write(&original, &bytes).expect("write");
+    assert_eq!(confirm(&app, browser, &[&sha256]).await, [sha256.as_str()]);
+
+    app.sql("INSERT INTO blob_checks (sha256, checked_at, problem) SELECT sha256, 1, 'wrong_hash' FROM blobs", [])
+        .await;
+    assert_eq!(confirm(&app, browser, &[&sha256]).await, NONE, "the scrub found other bytes");
+}
+
+#[tokio::test]
+async fn the_confirmation_rejects_malformed_batches_and_strangers() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let hash = "0".repeat(64);
+
+    for body in [
+        json!({ "sha256": [] }),
+        json!({ "sha256": vec![hash.as_str(); 201] }),
+        json!({ "sha256": ["A".repeat(64)] }),
+        json!({ "sha256": ["ab"] }),
+        json!({ "hashes": [hash] }),
+    ] {
+        let response = app.send(As::Browser(&anna).on(request(Method::POST, "/api/uploads/confirm")).json(&body)).await;
+        assert_eq!(
+            (response.status, response.error()),
+            (StatusCode::BAD_REQUEST, "invalid_request".to_owned()),
+            "{body}"
+        );
+    }
+    assert_eq!(confirm(&app, As::Browser(&anna), &vec![hash.as_str(); 200]).await, NONE);
+    let anonymous = app.send(request(Method::POST, "/api/uploads/confirm").json(&json!({ "sha256": [hash] }))).await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
 }

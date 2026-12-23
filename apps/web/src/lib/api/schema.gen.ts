@@ -1556,6 +1556,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/uploads/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirm_uploads"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/uploads/{id}": {
         parameters: {
             query?: never;
@@ -3615,6 +3631,15 @@ export interface components {
         UploadChecked: {
             items: components["schemas"]["UploadCheckResult"][];
         };
+        /** @description Asking which files the server keeps, before a client removes its own copies. */
+        UploadConfirm: {
+            /** @description The SHA-256 of 1 to 200 files in lowercase hex. */
+            sha256: string[];
+        };
+        UploadConfirmed: {
+            /** @description Those of the hashes asked for whose bytes are safe on the server. */
+            stored: string[];
+        };
         /**
          * @description How the server knows a file.
          * @enum {string}
@@ -3866,6 +3891,8 @@ export type UploadCheck = components['schemas']['UploadCheck'];
 export type UploadCheckItem = components['schemas']['UploadCheckItem'];
 export type UploadCheckResult = components['schemas']['UploadCheckResult'];
 export type UploadChecked = components['schemas']['UploadChecked'];
+export type UploadConfirm = components['schemas']['UploadConfirm'];
+export type UploadConfirmed = components['schemas']['UploadConfirmed'];
 export type UploadFound = components['schemas']['UploadFound'];
 export type UploadOutcome = components['schemas']['UploadOutcome'];
 export type UploadProblem = components['schemas']['UploadProblem'];
@@ -10144,6 +10171,57 @@ export interface operations {
                 };
             };
             /** @description `invalid_request`, or `invalid_asset_key` for a malformed local id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    confirm_uploads: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadConfirm"];
+            };
+        };
+        responses: {
+            /** @description Which of the files are safe on the server: an asset the user sees, not in the trash, has these bytes, and the original is on the disk in full. Stricter than the check before an upload, for a client about to remove its own copy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadConfirmed"];
+                };
+            };
+            /** @description `invalid_request` */
             400: {
                 headers: {
                     [name: string]: unknown;

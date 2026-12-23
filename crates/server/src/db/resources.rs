@@ -164,6 +164,21 @@ pub fn asset_with_blob(conn: &Connection, user: Uuid, sha256: Sha256) -> rusqlit
     .optional()
 }
 
+/// The size of these bytes when an asset `user` sees outside the trash has them as a file and the scrub found nothing
+/// wrong with them.
+pub fn kept_size(conn: &Connection, user: Uuid, sha256: Sha256) -> rusqlite::Result<Option<u64>> {
+    conn.query_row(
+        "SELECT b.size FROM blobs b WHERE b.sha256 = ?2 \
+         AND EXISTS (SELECT 1 FROM resources r JOIN assets a ON a.id = r.asset_id \
+           JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
+           WHERE r.blob_sha256 = b.sha256 AND a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL) \
+         AND NOT EXISTS (SELECT 1 FROM blob_checks c WHERE c.sha256 = b.sha256 AND c.problem IS NOT NULL)",
+        (user.to_string(), sha256.to_string()),
+        |row| super::unsigned(0, row.get(0)?),
+    )
+    .optional()
+}
+
 /// The assets `user` contributed to a library they see that hold the other half of a camera's RAW and processed
 /// pair: same camera body, same capture time to the subsecond, no contradicting image number or unique id, and no
 /// file of the incoming half's type yet.
