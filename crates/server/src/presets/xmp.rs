@@ -19,8 +19,9 @@ pub fn read(text: &str, language: Option<&str>) -> Result<(Settings, Origin), Pr
     let mut settings = Settings::default();
     let mut origin = Origin::default();
     let mut found = false;
-    let packets = document.descendants().filter(|node| node.has_tag_name((RDF, "RDF")));
-    for description in packets.flat_map(|packet| packet.children()).filter(is_description) {
+    // Only the first: with one in another, each setting would be read once for every level around it.
+    let packet = document.descendants().find(|node| node.has_tag_name((RDF, "RDF")));
+    for description in packet.iter().flat_map(Node::children).filter(is_description) {
         for attribute in description.attributes().filter(|attribute| attribute.namespace() == Some(CAMERA_RAW)) {
             found = true;
             settings.values.insert(attribute.name().to_owned(), attribute.value().to_owned());

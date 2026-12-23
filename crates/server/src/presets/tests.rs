@@ -152,6 +152,14 @@ fn what_says_nothing_about_colour_is_not_listed() {
 }
 
 #[test]
+fn packets_within_a_packet_are_not_read() {
+    let nested =
+        r#"<crs:Look><rdf:RDF><rdf:Description crs:Contrast2012="+50" crs:Vibrance="+20"/></rdf:RDF></crs:Look>"#;
+    let found = found("a.xmp", preset(r#"crs:Contrast2012="+25""#, nested).as_bytes(), None);
+    assert_eq!(json_of(&found), json!({"contrast": 25.0}));
+}
+
+#[test]
 fn hostile_xml_is_refused() {
     let entities = "<!DOCTYPE x [<!ENTITY a \"aaaaaaaaaa\"><!ENTITY b \"&a;&a;&a;&a;&a;&a;&a;&a;\">]>";
     let external = "<!DOCTYPE x [<!ENTITY a SYSTEM \"file:///etc/passwd\">]>";
