@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { Restore, Snapshot } from '@/lib/api/schema.gen'
-import { formatDateTime } from '@/lib/format'
+import { formatExactTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, json, mockApi } from '@/test/api'
 import { renderApp } from '@/test/app'
@@ -18,6 +18,7 @@ const snapshot = (createdAt: string, contents: Snapshot['contents']): Snapshot =
   name: `elea-${createdAt.replaceAll(/[-:]/g, '')}.sqlite`,
   createdAt,
   size: 48_000_000,
+  beforeRestore: false,
   contents,
 })
 const holds = { photos: 1234, albums: 12, users: 3 }
@@ -72,9 +73,9 @@ describe('restoring a backup into a fresh server', () => {
 
     snapshots = [newer, older]
     await user.click(screen.getByRole('button', { name: m.backup_look_again() }))
-    const newest = await screen.findByRole('radio', { name: formatDateTime(newer.createdAt) })
+    const newest = await screen.findByRole('radio', { name: formatExactTime(newer.createdAt) })
     expect(newest.getAttribute('aria-checked')).toBe('true')
-    await user.click(screen.getByRole('radio', { name: formatDateTime(older.createdAt) }))
+    await user.click(screen.getByRole('radio', { name: formatExactTime(older.createdAt) }))
     await user.click(await restoreButton())
 
     expect(await screen.findByRole('progressbar')).toBeTruthy()

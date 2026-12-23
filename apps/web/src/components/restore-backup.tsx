@@ -16,8 +16,8 @@ import { Spinner } from '@/components/ui/spinner'
 import { backupQuery, restoreBackup, serverInfoQuery } from '@/lib/api/endpoints'
 import { codeMessage, errorMessage } from '@/lib/api/errors'
 import type { Backup, Restore } from '@/lib/api/schema.gen'
-import { formatCount, formatDateTime } from '@/lib/format'
-import { isRestoring, snapshotContents } from '@/lib/snapshots'
+import { formatCount, formatExactTime } from '@/lib/format'
+import { isRestoring, describeSnapshot } from '@/lib/snapshots'
 import { m } from '@/paraglide/messages'
 
 /** Restores a backup that lies in the data directory of a server nobody has an account on. */
@@ -117,8 +117,8 @@ function Choose({
                   <Field key={snapshot.name} orientation="horizontal">
                     <RadioGroupItem value={snapshot.name} id={`${id}-${snapshot.name}`} />
                     <FieldContent>
-                      <FieldLabel htmlFor={`${id}-${snapshot.name}`}>{formatDateTime(snapshot.createdAt)}</FieldLabel>
-                      <FieldDescription>{snapshotContents(snapshot)}</FieldDescription>
+                      <FieldLabel htmlFor={`${id}-${snapshot.name}`}>{formatExactTime(snapshot.createdAt)}</FieldLabel>
+                      <FieldDescription>{describeSnapshot(snapshot)}</FieldDescription>
                     </FieldContent>
                   </Field>
                 ))}

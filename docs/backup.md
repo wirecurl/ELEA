@@ -11,7 +11,7 @@ is a copy of that directory, taken after the nightly database snapshot.
 | In the data directory | Back up | |
 |---|---|---|
 | `originals/` | yes | The originals, named by SHA-256. A file never changes once written. |
-| `snapshots/` | yes | Consistent copies of the database, `elea-<UTC time>.sqlite`; the last 14 are kept. |
+| `snapshots/` | yes | Consistent copies of the database, `elea-<UTC time>.sqlite`; the last 14 are kept. One made before going back is called `elea-<UTC time>-before-restore.sqlite`. |
 | `secret.key` | yes | Opens the stored Immich API keys and secrets of sign-in providers; there is none before the first is stored. If `ELEA_SECRET_KEY_FILE` points elsewhere, back that file up separately. |
 | `elea.sqlite`, `elea.sqlite-wal`, `elea.sqlite-shm` | no | The live database. A copy taken while the server writes may be inconsistent; restores use the snapshots. |
 | `elea.lock`, `tmp/`, `uploads/` | no | The running server's lock and uploads in progress; a client resumes or repeats an upload whose part is lost. |
@@ -43,7 +43,7 @@ Snapshots are on the same disk as the photos: they undo a mistake, but only a co
 first what that changes, and the admin confirms with their password, a passkey or their sign-in provider. The server
 keeps running; stopped in the middle, it has either the old state or the new one.
 
-- **A snapshot of the present is made first**, so going back can be undone the same way.
+- **A snapshot of the present is made first**, so going back can be undone the same way. The list says which it is.
 - **As in the snapshot:** which photos there are, captions, favourites, corrections, edits, albums, people and the
   trash. The time until photos in the trash are deleted starts again.
 - **The shared library** has the members it had: somebody who left since is in it again and sees its photos, somebody

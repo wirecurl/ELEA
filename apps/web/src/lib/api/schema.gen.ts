@@ -3918,13 +3918,15 @@ export interface components {
         };
         /** @description A snapshot of the database in the data directory's `snapshots` folder. */
         Snapshot: {
+            /** @description Whether the server made it of the library as it was right before going back to another one. */
+            beforeRestore: boolean;
             contents?: components["schemas"]["SnapshotContents"] | null;
             /**
              * Format: date-time
              * @description When it was started.
              */
             createdAt: string;
-            /** @description The file name, `elea-<UTC time>.sqlite`. */
+            /** @description The file name, `elea-<UTC time>.sqlite`, or `elea-<UTC time>-before-restore.sqlite`. */
             name: string;
             /**
              * Format: int64

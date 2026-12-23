@@ -213,6 +213,10 @@ async fn going_back_can_be_undone() {
 
     let saved = go_back(&app, &anna, &before).await.saved_as.expect("saved");
     assert!(sees(&app, &anna, gone).await && sees(&app, &anna, since).await);
+    let listed = app.send(request(Method::GET, "/api/admin/snapshots").session(&anna).empty()).await.json();
+    let marks: Vec<_> =
+        listed.as_array().expect("snapshots").iter().map(|s| (&s["name"], &s["beforeRestore"])).collect();
+    assert_eq!(marks, [(&json!(saved), &json!(true)), (&json!(before), &json!(false))]);
     let undone = go_back(&app, &anna, &saved).await;
 
     assert_eq!(shown(&app, &anna, old).await["caption"], "Later");

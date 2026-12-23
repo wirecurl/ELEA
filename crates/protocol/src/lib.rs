@@ -691,13 +691,15 @@ pub struct FaceRecognitionUpdate {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
-    /// The file name, `elea-<UTC time>.sqlite`.
+    /// The file name, `elea-<UTC time>.sqlite`, or `elea-<UTC time>-before-restore.sqlite`.
     pub name: String,
     /// When it was started.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     /// In bytes.
     pub size: u64,
+    /// Whether the server made it of the library as it was right before going back to another one.
+    pub before_restore: bool,
     /// What it holds; empty when this server cannot read it.
     pub contents: Option<SnapshotContents>,
 }

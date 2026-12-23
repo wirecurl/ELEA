@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { Integrity, Restore, Snapshot, SnapshotChanges } from '@/lib/api/schema.gen'
-import { formatBytes, formatDate, formatDateTime, formatList } from '@/lib/format'
+import { formatBytes, formatDate, formatDateTime, formatExactTime, formatList } from '@/lib/format'
 import { BACKUP_GUIDE } from '@/lib/product'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, empty, json, mockApi } from '@/test/api'
@@ -114,6 +114,7 @@ const snapshot = (name: string, createdAt: string, size: number): Snapshot => ({
   name,
   createdAt,
   size,
+  beforeRestore: false,
   contents: { photos: 1234, albums: 1, users: 3 },
 })
 const older = snapshot('elea-20261220T020000Z.sqlite', '2026-12-20T02:00:00Z', 48_200_000)
@@ -132,8 +133,8 @@ describe('snapshots', () => {
     await screen.findByRole('list', { name: m.snapshots_title() })
     const items = within(snapshotList()).getAllByRole('listitem')
     expect(items.map((item) => item.textContent)).toEqual([
-      `${formatDateTime(newer.createdAt)}${CONTENTS} · ${formatBytes(newer.size)}${m.snapshot_go_back()}`,
-      `${formatDateTime(older.createdAt)}${CONTENTS} · ${formatBytes(older.size)}${m.snapshot_go_back()}`,
+      `${formatExactTime(newer.createdAt)}${CONTENTS} · ${formatBytes(newer.size)}${m.snapshot_go_back()}`,
+      `${formatExactTime(older.createdAt)}${CONTENTS} · ${formatBytes(older.size)}${m.snapshot_go_back()}`,
     ])
     expect(screen.getByText(m.snapshots_files())).toBeTruthy()
   })
@@ -205,7 +206,7 @@ const unchanged: SnapshotChanges = {
 describe('going back to a snapshot', () => {
   const RESTORE = `/api/admin/snapshots/${older.name}/restore`
   const goBack = () =>
-    screen.findByRole('button', { name: m.snapshot_go_back_to({ date: formatDateTime(older.createdAt) }) })
+    screen.findByRole('button', { name: m.snapshot_go_back_to({ date: formatExactTime(older.createdAt) }) })
   const album = () => m.restore_album({ date: formatDate(older.createdAt) })
 
   /** A server that asks for a confirmation first and then goes from one state of the restore to the next. */
@@ -252,7 +253,7 @@ describe('going back to a snapshot', () => {
 
     await user.click(await goBack())
     const dialog = await screen.findByRole('dialog', {
-      name: m.restore_title({ date: formatDateTime(older.createdAt) }),
+      name: m.restore_title({ date: formatExactTime(older.createdAt) }),
     })
     await within(dialog).findByRole('list')
     expect(
@@ -279,9 +280,37 @@ describe('going back to a snapshot', () => {
       { albumName: album() },
     ])
     expect(
-      await screen.findByText(m.restore_done_title({ date: formatDateTime(older.createdAt) }), {}, { timeout: 5000 }),
+      await screen.findByText(m.restore_done_title({ date: formatExactTime(older.createdAt) }), {}, { timeout: 5000 }),
     ).toBeTruthy()
     expect(screen.getByRole('button', { name: m.restore_undo() })).toBeTruthy()
+  })
+
+  it('tells two made within a minute apart, and which was made before going back', async () => {
+    const chosen = snapshot('elea-20261222T091500Z.sqlite', '2026-12-22T09:15:00Z', 48_600_000)
+    const before = {
+      ...snapshot('elea-20261222T091530Z-before-restore.sqlite', '2026-12-22T09:15:30Z', 48_600_000),
+      beforeRestore: true,
+    }
+    const { user } = await openBackups(undefined, {
+      ...server(unchanged, [idle]),
+      'GET /api/admin/snapshots': () => json(200, [before, chosen]),
+      [`GET /api/admin/snapshots/${before.name}/changes`]: () => json(200, unchanged),
+    })
+
+    await screen.findByRole('list', { name: m.snapshots_title() })
+    const [first, second] = within(snapshotList()).getAllByRole('listitem')
+    expect(first?.textContent).toContain(`${m.snapshot_before_restore()} · ${CONTENTS}`)
+    expect(second?.textContent).not.toContain(m.snapshot_before_restore())
+    const [undo, back] = within(snapshotList())
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label'))
+    expect(undo).not.toBe(back)
+
+    await user.click(screen.getByRole('button', { name: undo ?? '' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: m.restore_title({ date: formatExactTime(before.createdAt) }),
+    })
+    expect(within(dialog).getByText(m.snapshot_before_restore(), { exact: false })).toBeTruthy()
   })
 
   it('names who gets into the shared library again and who is out', async () => {
@@ -355,7 +384,7 @@ describe('going back to a snapshot', () => {
     })
 
     await goBack()
-    expect(screen.queryByText(m.restore_done_title({ date: formatDateTime(older.createdAt) }))).toBeNull()
+    expect(screen.queryByText(m.restore_done_title({ date: formatExactTime(older.createdAt) }))).toBeNull()
   })
 
   it('explains when the server restarted in the middle', async () => {

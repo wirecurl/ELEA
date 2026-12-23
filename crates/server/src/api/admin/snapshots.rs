@@ -138,6 +138,7 @@ pub(in crate::api) async fn all(state: &AppState) -> Result<Vec<Snapshot>, Error
                 name: snapshot.name,
                 created_at: OffsetDateTime::from_unix_timestamp(snapshot.created_at).map_err(Error::internal)?,
                 size: snapshot.size,
+                before_restore: snapshot.before_restore,
                 contents,
             })
         })

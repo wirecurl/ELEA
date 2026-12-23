@@ -698,6 +698,7 @@
     }
   ],
   "snapshot_unreadable": "Dieser Server kann ihn nicht lesen.",
+  "snapshot_before_restore": "Unmittelbar vor dem Zurückkehren entstanden",
   "snapshot_go_back": "Zurückkehren …",
   "snapshot_go_back_to": "Zurück zu {date}",
   "backup_state_title": "Ist alles sicher?",

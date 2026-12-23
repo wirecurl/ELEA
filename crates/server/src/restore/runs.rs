@@ -223,7 +223,7 @@ async fn run_back(state: &AppState, snapshot: Snapshot, path: PathBuf, album_nam
     .await?;
 
     restores.enter(RestoreState::Saving);
-    let saved = snapshots::make_beside(state, Some(snapshot.name.clone())).await.map_err(back_internal)?;
+    let saved = snapshots::make_before_restore(state, snapshot.name.clone()).await.map_err(back_internal)?;
     restores.update(|restore| restore.saved_as = Some(saved.name));
 
     restores.enter(RestoreState::Switching);

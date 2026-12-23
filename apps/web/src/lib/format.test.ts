@@ -8,6 +8,7 @@ import {
   formatCountry,
   formatDate,
   formatDateTime,
+  formatExactTime,
   formatDay,
   formatDayRange,
   formatDuration,
@@ -41,6 +42,7 @@ describe('format', () => {
     overwriteGetLocale(() => 'en')
     expect(formatDateTime(iso)).toBe(expected('en', { dateStyle: 'medium', timeStyle: 'short' }))
     expect(formatDateTime(iso)).not.toBe(formatDate(iso))
+    expect(formatExactTime(iso)).toBe(expected('en', { dateStyle: 'medium', timeStyle: 'medium' }))
   })
 
   it('joins names in the interface language', () => {

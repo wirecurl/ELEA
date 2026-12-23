@@ -20,7 +20,7 @@ import { isApiError } from '@/lib/api/client'
 import { goBack, restoreQuery, snapshotChangesQuery } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { Snapshot, SnapshotChanges } from '@/lib/api/schema.gen'
-import { formatCount, formatDate, formatDateTime, formatList } from '@/lib/format'
+import { formatCount, formatDate, formatExactTime, formatList } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
 /** Shows what going back to `snapshot` changes and starts it, after the admin confirmed who they are. */
@@ -63,8 +63,11 @@ export function GoBackDialog({
     >
       <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{m.restore_title({ date: formatDateTime(snapshot.createdAt) })}</DialogTitle>
-          <DialogDescription>{m.restore_description()}</DialogDescription>
+          <DialogTitle>{m.restore_title({ date: formatExactTime(snapshot.createdAt) })}</DialogTitle>
+          <DialogDescription>
+            {snapshot.beforeRestore && <span className="block">{m.snapshot_before_restore()}.</span>}
+            {m.restore_description()}
+          </DialogDescription>
         </DialogHeader>
         {changes.isError ? (
           <LoadError error={changes.error} onRetry={() => void changes.refetch()} />

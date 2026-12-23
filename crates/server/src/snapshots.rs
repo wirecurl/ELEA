@@ -1,4 +1,6 @@
-//! Snapshots of the database in `<data>/snapshots/`, named `elea-<UTC time>.sqlite`; the newest [`KEEP`] are kept.
+//! Snapshots of the database in `<data>/snapshots/`, named `elea-<UTC time>.sqlite`; the newest [`KEEP`] are kept. One
+//! made before going back to another is named `elea-<UTC time>-before-restore.sqlite`, so that whoever wants to undo it
+//! finds the right one, also in a copy of the directory.
 //!
 //! A snapshot is written to a hidden temporary file beside the others, `fsync`ed and renamed into place. Older
 //! snapshots are deleted only once the new one is complete, and only files with exactly that name pattern.
@@ -20,6 +22,7 @@ pub const KEEP: usize = 14;
 const DIR: &str = "snapshots";
 const PREFIX: &str = "elea-";
 const SUFFIX: &str = ".sqlite";
+const BEFORE_RESTORE: &str = "-before-restore";
 const TIME: &str = "%Y%m%dT%H%M%SZ";
 const TEMP_PREFIX: &str = ".elea-";
 const TEMP_SUFFIX: &str = ".tmp";
@@ -31,6 +34,8 @@ pub struct Snapshot {
     /// When it was started, in Unix seconds.
     pub created_at: i64,
     pub size: u64,
+    /// Whether it was made before going back to another snapshot.
+    pub before_restore: bool,
 }
 
 /// The snapshot directory of a data directory.
@@ -40,30 +45,37 @@ pub fn dir(data_dir: &Path) -> PathBuf {
 }
 
 /// The file name of a snapshot started at `time`.
-fn name(time: Timestamp) -> String {
-    format!("{PREFIX}{}{SUFFIX}", time.strftime(TIME))
+fn name(time: Timestamp, before_restore: bool) -> String {
+    let kind = if before_restore { BEFORE_RESTORE } else { "" };
+    format!("{PREFIX}{}{kind}{SUFFIX}", time.strftime(TIME))
 }
 
-/// When the snapshot with this file name was started; `None` for any other name.
-fn parse_name(name: &str) -> Option<i64> {
-    let stamp = name.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)?;
+/// When the snapshot with this file name was started, and whether that was before going back to another; `None` for any
+/// other name.
+fn parse_name(name: &str) -> Option<(i64, bool)> {
+    let rest = name.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)?;
+    let (stamp, before_restore) = rest.strip_suffix(BEFORE_RESTORE).map_or((rest, false), |stamp| (stamp, true));
     let time = Offset::UTC.to_timestamp(jiff::fmt::strtime::parse(TIME, stamp).ok()?.to_datetime().ok()?).ok()?;
-    (self::name(time) == name).then_some(time.as_second())
+    (self::name(time, before_restore) == name).then_some((time.as_second(), before_restore))
 }
 
 /// Writes a snapshot of the server's database now, once any snapshot being written is done.
 pub async fn make(state: &AppState) -> Result<Snapshot, crate::error::Error> {
-    make_beside(state, None).await
+    make_one(state, None).await
 }
 
-/// Like [`make`], never deleting the snapshot named `kept` to make room for the new one.
-pub async fn make_beside(state: &AppState, kept: Option<String>) -> Result<Snapshot, crate::error::Error> {
+/// Like [`make`], before going back to the snapshot named `chosen`, which is not deleted to make room for the new one.
+pub async fn make_before_restore(state: &AppState, chosen: String) -> Result<Snapshot, crate::error::Error> {
+    make_one(state, Some(chosen)).await
+}
+
+async fn make_one(state: &AppState, chosen: Option<String>) -> Result<Snapshot, crate::error::Error> {
     let _one_at_a_time = state.snapshot_lock().await;
     let dir = dir(&state.config().data_dir);
     // Names have whole seconds; a second snapshot within one waits for the next.
     let time = loop {
         let time = Timestamp::from_second(Timestamp::now().as_second()).map_err(crate::error::Error::internal)?;
-        if !dir.join(name(time)).exists() {
+        if ![false, true].iter().any(|before_restore| dir.join(name(time, *before_restore)).exists()) {
             break time;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -73,7 +85,7 @@ pub async fn make_beside(state: &AppState, kept: Option<String>) -> Result<Snaps
         if !space.fits_snapshot() {
             return Err(crate::error::Error::InsufficientStorage);
         }
-        Ok(write(&store, &dir, time, kept.as_deref())?)
+        Ok(write(&store, &dir, time, chosen.as_deref())?)
     })
     .await
     .map_err(crate::error::Error::internal)??;
@@ -81,14 +93,14 @@ pub async fn make_beside(state: &AppState, kept: Option<String>) -> Result<Snaps
     Ok(snapshot)
 }
 
-/// Writes a snapshot of `store` named after `time` into `dir`, then deletes all but the newest [`KEEP`] and `kept`.
-/// Blocks.
+/// Writes a snapshot of `store` named after `time` into `dir`, before going back to the one named `chosen` if any, then
+/// deletes all but the newest [`KEEP`] and `chosen`. Blocks.
 ///
 /// The caller makes sure only one snapshot is written at a time.
-pub fn write(store: &Store, dir: &Path, time: Timestamp, kept: Option<&str>) -> Result<Snapshot, Error> {
+pub fn write(store: &Store, dir: &Path, time: Timestamp, chosen: Option<&str>) -> Result<Snapshot, Error> {
     std::fs::create_dir_all(dir).map_err(Error::Io)?;
     remove_leftovers(dir).map_err(Error::Io)?;
-    let name = name(time);
+    let name = name(time, chosen.is_some());
     let temp = tempfile::Builder::new()
         .prefix(TEMP_PREFIX)
         .suffix(TEMP_SUFFIX)
@@ -100,8 +112,8 @@ pub fn write(store: &Store, dir: &Path, time: Timestamp, kept: Option<&str>) -> 
     temp.persist_noclobber(&path).map_err(|error| Error::Io(error.error))?;
     File::open(dir).and_then(|dir| dir.sync_all()).map_err(Error::Io)?;
     let size = std::fs::metadata(&path).map_err(Error::Io)?.len();
-    prune(dir, kept).map_err(Error::Io)?;
-    Ok(Snapshot { name, created_at: time.as_second(), size })
+    prune(dir, chosen).map_err(Error::Io)?;
+    Ok(Snapshot { name, created_at: time.as_second(), size, before_restore: chosen.is_some() })
 }
 
 /// The snapshot called `name` in `dir` and its file. Blocks.
@@ -120,10 +132,10 @@ pub fn list(dir: &Path) -> io::Result<Vec<Snapshot>> {
     for entry in entries {
         let entry = entry?;
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
-        let Some(created_at) = parse_name(&name) else { continue };
+        let Some((created_at, before_restore)) = parse_name(&name) else { continue };
         let metadata = entry.metadata()?;
         if metadata.is_file() {
-            snapshots.push(Snapshot { name, created_at, size: metadata.len() });
+            snapshots.push(Snapshot { name, created_at, size: metadata.len(), before_restore });
         }
     }
     snapshots.sort_by_key(|snapshot| std::cmp::Reverse(snapshot.created_at));
@@ -167,11 +179,17 @@ mod tests {
 
     #[test]
     fn names_carry_the_utc_time_and_nothing_else_parses() {
-        assert_eq!(name(at(1_766_372_400)), "elea-20251222T030000Z.sqlite");
-        assert_eq!(parse_name("elea-20251222T030000Z.sqlite"), Some(1_766_372_400));
+        for (before_restore, expected) in
+            [(false, "elea-20251222T030000Z.sqlite"), (true, "elea-20251222T030000Z-before-restore.sqlite")]
+        {
+            assert_eq!(name(at(1_766_372_400), before_restore), expected);
+            assert_eq!(parse_name(expected), Some((1_766_372_400, before_restore)));
+        }
         for other in [
             "elea-20251222T030000Z.sqlite-journal",
             "elea-20251222T030000.sqlite",
+            "elea-20251222T030000Z-before.sqlite",
+            "elea-20251222T030000Z-before-restore-before-restore.sqlite",
             "elea-20251322T030000Z.sqlite",
             "elea-2025122T030000Z.sqlite",
             "Elea-20251222T030000Z.sqlite",
@@ -218,6 +236,25 @@ mod tests {
         assert!(!dir.join(".elea-crashed.tmp").exists());
         let files = std::fs::read_dir(&dir).expect("read").count();
         assert_eq!(files, KEEP + 1, "no temporary file is left");
+    }
+
+    #[test]
+    fn one_made_before_going_back_says_so_and_spares_the_one_gone_back_to() {
+        let root = tempfile::tempdir().expect("temporary directory");
+        let store = store(&root);
+        let dir = root.path().join("snapshots");
+        let day = |day: i64| at(1_766_372_400 + day * 86_400);
+        let chosen = write(&store, &dir, day(0), None).expect("snapshot");
+        for later in 1..14 {
+            write(&store, &dir, day(later), None).expect("snapshot");
+        }
+
+        let before = write(&store, &dir, day(14), Some(&chosen.name)).expect("snapshot");
+
+        let kept = list(&dir).expect("list");
+        assert_eq!((kept.len(), kept.first(), kept.last()), (KEEP + 1, Some(&before), Some(&chosen)));
+        assert!(before.before_restore && !chosen.before_restore);
+        assert_eq!(before.name, "elea-20260105T030000Z-before-restore.sqlite");
     }
 
     #[test]

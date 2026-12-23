@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { restoreQuery, snapshotsQuery } from '@/lib/api/endpoints'
 import { codeMessage } from '@/lib/api/errors'
-import { formatDateTime } from '@/lib/format'
+import { formatExactTime } from '@/lib/format'
 import { isRestoring } from '@/lib/snapshots'
 import { m } from '@/paraglide/messages'
 
@@ -48,7 +48,7 @@ export function RestoreStatus({ username }: { username: string }) {
 
   const dateOf = (name: string | null | undefined) => {
     const snapshot = snapshots?.find((candidate) => candidate.name === name)
-    return snapshot ? formatDateTime(snapshot.createdAt) : (name ?? '')
+    return snapshot ? formatExactTime(snapshot.createdAt) : (name ?? '')
   }
   if (running) {
     return (

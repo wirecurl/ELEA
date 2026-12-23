@@ -12,8 +12,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { createSnapshot, restoreQuery, snapshotsQuery } from '@/lib/api/endpoints'
 import type { Snapshot } from '@/lib/api/schema.gen'
-import { formatBytes, formatDateTime } from '@/lib/format'
-import { isRestoring, snapshotContents } from '@/lib/snapshots'
+import { formatBytes, formatExactTime } from '@/lib/format'
+import { isRestoring, describeSnapshot } from '@/lib/snapshots'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
 
@@ -60,9 +60,9 @@ export function SnapshotsCard({ username }: { username: string }) {
                     <DatabaseBackupIcon />
                   </ItemMedia>
                   <ItemContent>
-                    <ItemTitle>{formatDateTime(snapshot.createdAt)}</ItemTitle>
+                    <ItemTitle>{formatExactTime(snapshot.createdAt)}</ItemTitle>
                     <ItemDescription className="line-clamp-none">
-                      {snapshotContents(snapshot)} · {formatBytes(snapshot.size)}
+                      {describeSnapshot(snapshot)} · {formatBytes(snapshot.size)}
                     </ItemDescription>
                   </ItemContent>
                   {snapshot.contents && (
@@ -71,7 +71,7 @@ export function SnapshotsCard({ username }: { username: string }) {
                         variant="outline"
                         size="sm"
                         disabled={restoring}
-                        aria-label={m.snapshot_go_back_to({ date: formatDateTime(snapshot.createdAt) })}
+                        aria-label={m.snapshot_go_back_to({ date: formatExactTime(snapshot.createdAt) })}
                         onClick={() => {
                           setChosen(snapshot)
                           setOpen(true)

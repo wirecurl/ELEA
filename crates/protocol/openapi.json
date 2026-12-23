@@ -16116,9 +16116,14 @@
         "required": [
           "name",
           "createdAt",
-          "size"
+          "size",
+          "beforeRestore"
         ],
         "properties": {
+          "beforeRestore": {
+            "type": "boolean",
+            "description": "Whether the server made it of the library as it was right before going back to another one."
+          },
           "contents": {
             "oneOf": [
               {
@@ -16137,7 +16142,7 @@
           },
           "name": {
             "type": "string",
-            "description": "The file name, `elea-<UTC time>.sqlite`."
+            "description": "The file name, `elea-<UTC time>.sqlite`, or `elea-<UTC time>-before-restore.sqlite`."
           },
           "size": {
             "type": "integer",

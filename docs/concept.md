@@ -686,7 +686,8 @@ Choices made when building stage 1, with the reason for each.
   state that never holds up writers in WAL mode), 4 MiB per step with a short pause. The copy is written to a
   hidden temporary file in `<data>/snapshots/`, switched to rollback-journal mode so it is one self-contained file,
   `fsync`ed and renamed to `elea-<UTC time>.sqlite`. Only after that are snapshots beyond the newest 14 deleted. An
-  admin can list them and make one at any time.
+  admin can list them and make one at any time. The name of one made before going back ends in
+  `-before-restore.sqlite`, so the mark is in every copy of the file and needs nothing in the database.
 - **Restore:** `elea-server restore <snapshot>` takes the data directory's lock (`elea.lock`, which a running server
   holds too), so it runs only while no server does. The data directory may have no database or one without accounts
   and originals, as a fresh server leaves it; the originals come from the file backup. The snapshot is copied to a
