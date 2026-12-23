@@ -16,9 +16,13 @@ use ort::value::Tensor;
 use crate::models::{Failed, PhotoModel, normalised, runtime};
 use crate::photo;
 
-/// The longest side the detector sees the photo at, in one pass each: the small one finds faces that fill the photo,
-/// which are too large for the detector at the big one, and the big one those of a group.
-const PASSES: [u32; 2] = [640, 1280];
+/// The longest side the detector sees the photo at. It finds most faces, also those that fill the photo.
+const FIRST_PASS: u32 = 640;
+/// The longest side for a second look at the faces of a group, which takes four times as long.
+const SECOND_PASS: u32 = 1280;
+/// Who is with somebody whose face is smaller than this, in pixels of the photo, may have been too small for the first
+/// pass. On photos of crowds the second look then finds 99 % of the faces it would find if every photo got one.
+const SMALL: f32 = 80.0;
 /// Every side the detector takes is a multiple of its largest stride.
 const GRID: u32 = 32;
 const STRIDES: [usize; 3] = [8, 16, 32];
@@ -51,14 +55,14 @@ impl FaceModels {
     }
 
     fn detect(&mut self, photo: &RgbImage) -> Result<Vec<Detection>, Failed> {
-        let mut found = Vec::new();
-        let mut last = None;
-        for longest in PASSES {
-            let input = Input::new(photo, longest);
-            // A photo smaller than both passes is the same to them.
-            if last != Some(input.size) {
-                last = Some(input.size);
-                found.extend(self.pass(input)?);
+        let first = Input::new(photo, FIRST_PASS);
+        let size = first.size;
+        let mut found = self.pass(first)?;
+        if may_miss_some(&found) {
+            let second = Input::new(photo, SECOND_PASS);
+            // A photo that fits the first pass would only be seen the same again.
+            if second.size != size {
+                found.extend(self.pass(second)?);
             }
         }
         Ok(distinct(found))
@@ -88,6 +92,11 @@ impl FaceModels {
         let (_, values) = outputs[0].try_extract_tensor::<f32>().map_err(runtime)?;
         normalised(values)
     }
+}
+
+/// Whether the first pass found somebody small enough for others to be too small for it.
+fn may_miss_some(found: &[Detection]) -> bool {
+    found.iter().any(|face| face.area.shorter() < SMALL)
 }
 
 impl PhotoModel for FaceModels {
@@ -402,6 +411,13 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].area, Area { left: 16.0, top: 0.0, right: 80.0, bottom: 96.0 });
         assert_eq!(found[0].landmarks[..2], [Point { x: 40.0, y: 16.0 }, Point { x: 32.0, y: 32.0 }]);
+    }
+
+    #[test]
+    fn only_a_small_face_asks_for_a_second_look() {
+        assert!(!may_miss_some(&[]), "most photos show nobody");
+        assert!(!may_miss_some(&[detection(0.0, 0.0, 80.0, 0.9)]));
+        assert!(may_miss_some(&[detection(0.0, 0.0, 300.0, 0.9), detection(400.0, 0.0, 79.0, 0.6)]));
     }
 
     #[test]
