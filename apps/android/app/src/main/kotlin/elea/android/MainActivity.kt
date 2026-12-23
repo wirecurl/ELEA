@@ -2,19 +2,13 @@ package elea.android
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import elea.android.ui.AppRoot
-import elea.android.ui.theme.EleaTheme
+import elea.android.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -22,21 +16,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val app = application as EleaApp
-        setContent {
-            val theme by app.appearance.theme.collectAsStateWithLifecycle()
-            val dark =
-                when (theme) {
-                    ThemeChoice.System -> isSystemInDarkTheme()
-                    ThemeChoice.Light -> false
-                    ThemeChoice.Dark -> true
-                }
-            DisposableEffect(dark) {
-                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
-                enableEdgeToEdge(bars, bars)
-                onDispose {}
-            }
-            EleaTheme(dark) { AppRoot(app) }
-        }
+        setContent { AppTheme(app.appearance) { AppRoot(app) } }
     }
 
     override fun onStart() {

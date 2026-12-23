@@ -69,35 +69,61 @@ internal fun AddToAlbum(
     val read by remember(library) { library.albums() }.collectAsStateWithLifecycle(null)
     val albums = read ?: return
     val resources = LocalResources.current
-    var chosen by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var naming by rememberSaveable { mutableStateOf(false) }
+    AlbumPicker(
+        albums,
+        initial = emptyList(),
+        confirm = stringResource(R.string.album_add),
+        confirmNew = stringResource(R.string.album_create_and_add),
+        mayBeNone = false,
+        onChoose = { made, ids ->
+            val all =
+                listOfNotNull(made?.let { it.album to it.name }) +
+                    albums.filter { it.id in ids }.map { it.id to it.name }
+            val message =
+                if (all.size == 1) {
+                    resources.getString(R.string.album_added, all.single().second)
+                } else {
+                    resources.getQuantityString(R.plurals.album_added_several, all.size, all.size)
+                }
+            onAdd(listOfNotNull(made) + all.map { (id, _) -> AlbumChange.Add(id, keys) }, message)
+        },
+        onDismiss,
+    )
+}
 
-    val add = { made: AlbumChange.Create? ->
-        val targets = albums.filter { it.id in chosen }.map { it.id to it.name }
-        val all = listOfNotNull(made?.let { it.album to it.name }) + targets
-        val message =
-            if (all.size == 1) {
-                resources.getString(R.string.album_added, all.single().second)
-            } else {
-                resources.getQuantityString(R.plurals.album_added_several, all.size, all.size)
-            }
-        onAdd(listOfNotNull(made) + all.map { (id, _) -> AlbumChange.Add(id, keys) }, message)
-    }
+/**
+ * Asks for one or several of the [albums], of which the [initial] ones are chosen at first, or for the name of a new
+ * one. [onChoose] gets the new one, if any, and the ids of the others.
+ */
+@Composable
+internal fun AlbumPicker(
+    albums: List<Album>,
+    initial: List<String>,
+    confirm: String,
+    confirmNew: String,
+    mayBeNone: Boolean,
+    onChoose: (made: AlbumChange.Create?, ids: List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var chosen by rememberSaveable { mutableStateOf(initial) }
+    var naming by rememberSaveable { mutableStateOf(false) }
     if (albums.isNotEmpty()) {
         AlbumSheet(
             albums,
             chosen,
+            confirm,
+            canConfirm = mayBeNone || chosen.isNotEmpty(),
             onToggle = { chosen = if (it in chosen) chosen - it else chosen + it },
             onNew = { naming = true },
-            onAdd = { add(null) },
+            onConfirm = { onChoose(null, chosen) },
             onDismiss,
         )
     }
     if (naming || albums.isEmpty()) {
         NameDialog(
             stringResource(R.string.album_new),
-            stringResource(R.string.album_create_and_add),
-            onConfirm = { add(AlbumChange.Create(it)) },
+            confirmNew,
+            onConfirm = { onChoose(AlbumChange.Create(it), chosen) },
             onDismiss = { if (albums.isEmpty()) onDismiss() else naming = false },
         )
     }
@@ -108,9 +134,11 @@ internal fun AddToAlbum(
 private fun AlbumSheet(
     albums: List<Album>,
     chosen: List<String>,
+    confirm: String,
+    canConfirm: Boolean,
     onToggle: (String) -> Unit,
     onNew: () -> Unit,
-    onAdd: () -> Unit,
+    onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sought = rememberTextFieldState()
@@ -121,10 +149,10 @@ private fun AlbumSheet(
             val cramped = maxHeight < 320.dp
             val button: @Composable () -> Unit = {
                 Button(
-                    onAdd,
+                    onConfirm,
                     Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 52.dp),
-                    enabled = chosen.isNotEmpty(),
-                ) { Text(stringResource(R.string.album_add)) }
+                    enabled = canConfirm,
+                ) { Text(confirm) }
             }
             Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
                 LazyColumn(Modifier.weight(1f, fill = false)) {

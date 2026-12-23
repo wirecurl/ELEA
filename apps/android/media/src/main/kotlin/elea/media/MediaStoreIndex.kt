@@ -2,6 +2,7 @@ package elea.media
 
 import android.Manifest.permission
 import android.annotation.SuppressLint
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
@@ -233,19 +234,12 @@ public class MediaStoreIndex(
     ): AssetFileDescriptor {
         val uri = uriOf(key, kind)
         return try {
-            openOriginal(if (locations) MediaStore.setRequireOriginal(uri) else uri)
+            resolver.openUnconverted(if (locations) MediaStore.setRequireOriginal(uri) else uri)
         } catch (e: SecurityException) {
             throw IOException("not allowed to read the file", e)
         } catch (e: UnsupportedOperationException) {
             throw IOException("not allowed to read the file with its position", e)
-        } ?: throw FileNotFoundException()
-    }
-
-    private fun openOriginal(uri: Uri): AssetFileDescriptor? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return resolver.openAssetFileDescriptor(uri, "r")
-        // From Android 12 on, apps that do not say they play HEVC may get videos converted.
-        val unconverted = Bundle().apply { putBoolean(MediaStore.EXTRA_ACCEPT_ORIGINAL_MEDIA_FORMAT, true) }
-        return resolver.openTypedAssetFileDescriptor(uri, "*/*", unconverted)
+        }
     }
 
     private fun Cursor.longOrNull(column: Int) = if (isNull(column)) null else getLong(column)
@@ -290,3 +284,16 @@ public fun mediaChanges(context: Context): Flow<Unit> =
     }
 
 private val BETWEEN_CHANGES = 500.milliseconds
+
+/** Opens the file of the media store at [uri] as it is; fails with a [FileNotFoundException] when it is not there. */
+public fun ContentResolver.openUnconverted(uri: Uri): AssetFileDescriptor {
+    val file =
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            openAssetFileDescriptor(uri, "r")
+        } else {
+            // From Android 12 on, apps that do not say they play HEVC may get videos converted.
+            val unconverted = Bundle().apply { putBoolean(MediaStore.EXTRA_ACCEPT_ORIGINAL_MEDIA_FORMAT, true) }
+            openTypedAssetFileDescriptor(uri, "*/*", unconverted)
+        }
+    return file ?: throw FileNotFoundException()
+}

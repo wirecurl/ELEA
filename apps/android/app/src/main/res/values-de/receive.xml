@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="receive_title">Zu %1$s hinzufügen</string>
+    <string name="receive_signed_out">Melde dich zuerst an</string>
+    <string name="receive_signed_out_text">%1$s nimmt Fotos und Videos in deine Mediathek auf, sobald du bei deinem Server angemeldet bist. Melde dich an und komm dann hierher zurück oder teile sie noch einmal.</string>
+    <string name="receive_open">%1$s öffnen</string>
+    <string name="receive_copying">Zuerst wird alles kopiert, damit es auch hochgeladen werden kann, wenn du die andere App schließt.</string>
+    <string name="receive_copying_progress">%1$s von %2$s</string>
+    <string name="receive_amount">%1$s, %2$s</string>
+    <string name="receive_nothing">Die andere App hat kein Foto oder Video übergeben.</string>
+    <string name="receive_places_text">Android lässt den Aufnahmeort weg, solange die App ihn nicht lesen darf. Dann fehlt er auch in dem, was du jetzt hinzufügst.</string>
+    <string name="receive_no_album">Keines</string>
+    <string name="receive_failed">Nichts wurde hinzugefügt: Das Telefon konnte es nicht speichern. Schaffe etwas Platz und versuche es noch einmal.</string>
+    <string name="receive_sent">Unterwegs</string>
+    <string name="receive_sent_text">Das Hochladen geht von selbst weiter, auch wenn du das hier schließt. Ob dafür mobile Daten genutzt werden, legst du unter „Sicherung“ fest.</string>
+    <string name="receive_done">Hinzugefügt</string>
+    <string name="receive_done_except">Nicht alles ist angekommen</string>
+    <string name="receive_done_text">Alles ist auf deinem Server.</string>
+    <string name="receive_refused">Dein Server hat eine Datei abgelehnt. Du findest sie in %1$s unter „Sicherung“.</string>
+    <string name="receive_not_whole">Was schon in deiner Mediathek war, konnte nicht verschoben oder in das Album aufgenommen werden.</string>
+    <string name="receive_backup_title">Aus anderen Apps</string>
+    <string name="receive_discard">Entfernen</string>
+    <string name="receive_discard_file">%1$s entfernen</string>
+    <string name="receive_discard_title">Diese Datei entfernen?</string>
+    <string name="receive_discard_text">Die Kopie von „%1$s“, die eine andere App geteilt hat, wird gelöscht und nicht hochgeladen. Das lässt sich nicht rückgängig machen.</string>
+    <string name="receive_failed_unreadable">Die Kopie auf diesem Telefon lässt sich nicht lesen</string>
+    <string name="receive_failed_no_member">Du bist nicht mehr in der geteilten Mediathek</string>
+    <plurals name="receive_known">
+        <item quantity="one">%1$s Datei ist schon in deiner Mediathek und wird nicht noch einmal hochgeladen.</item>
+        <item quantity="other">%1$s Dateien sind schon in deiner Mediathek und werden nicht noch einmal hochgeladen.</item>
+    </plurals>
+    <plurals name="receive_trashed">
+        <item quantity="one">%1$s Datei liegt im Papierkorb deiner Mediathek. Stelle sie dort wieder her, um sie zu sehen.</item>
+        <item quantity="other">%1$s Dateien liegen im Papierkorb deiner Mediathek. Stelle sie dort wieder her, um sie zu sehen.</item>
+    </plurals>
+    <plurals name="receive_not_media">
+        <item quantity="one">%1$s Datei ist weder ein Foto noch ein Video.</item>
+        <item quantity="other">%1$s Dateien sind weder Fotos noch Videos.</item>
+    </plurals>
+    <plurals name="receive_unreadable">
+        <item quantity="one">%1$s Datei ließ sich nicht lesen. Vielleicht hat die andere App sie nicht mehr.</item>
+        <item quantity="other">%1$s Dateien ließen sich nicht lesen. Vielleicht hat die andere App sie nicht mehr.</item>
+    </plurals>
+    <plurals name="receive_no_space">
+        <item quantity="one">Für %1$s Datei ist auf diesem Telefon zu wenig Platz.</item>
+        <item quantity="other">Für %1$s Dateien ist auf diesem Telefon zu wenig Platz.</item>
+    </plurals>
+</resources>

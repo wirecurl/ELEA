@@ -183,25 +183,29 @@ internal fun StepPage(
     onBack: () -> Unit,
     dismiss: String? = null,
     onDismiss: () -> Unit = {},
+    more: @Composable () -> Unit = {},
 ) {
     val scroll = rememberScrollState()
     Page(title, scroll.pageScroll(), onBack = onBack) { covered ->
-        Readable(Modifier.fillMaxSize().verticalScroll(scroll).padding(covered)) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                Arrangement.spacedBy(16.dp),
-            ) {
-                EleaIcon(icon, null, size = 40.dp, tint = MaterialTheme.colorScheme.primary)
-                Text(
-                    text,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Button(onConfirm, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(confirm) }
-                dismiss?.let {
-                    OutlinedButton(onDismiss, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(it) }
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(covered)) {
+            Readable {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    Arrangement.spacedBy(16.dp),
+                ) {
+                    EleaIcon(icon, null, size = 40.dp, tint = MaterialTheme.colorScheme.primary)
+                    Text(
+                        text,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Button(onConfirm, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(confirm) }
+                    dismiss?.let {
+                        OutlinedButton(onDismiss, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(it) }
+                    }
                 }
             }
+            more()
         }
     }
 }

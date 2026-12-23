@@ -8,12 +8,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +42,10 @@ fun BackupFailedPage(
     nav: Nav,
 ) {
     val found by backup.failed.collectAsStateWithLifecycle(initialValue = null)
+    var discarded by remember { mutableStateOf<FailedFile?>(null) }
+    discarded?.let { file ->
+        DiscardDialog(file.name, onConfirm = { backup.discard(file.key) }, onDismiss = { discarded = null })
+    }
     val list = rememberLazyListState()
     Page(stringResource(R.string.backup_failed), list.pageScroll(), onBack = nav::back) { covered ->
         val failed = found ?: return@Page
@@ -62,7 +71,9 @@ fun BackupFailedPage(
                     }
                 }
             }
-            items(failed, key = { "${it.key.volume}/${it.key.id}" }) { FailedRow(it) { backup.retry(it.key) } }
+            items(failed, key = { "${it.key.volume}/${it.key.id}" }) {
+                FailedRow(it, onRetry = { backup.retry(it.key) }, onDiscard = { discarded = it })
+            }
         }
     }
 }
@@ -71,17 +82,45 @@ fun BackupFailedPage(
 private fun FailedRow(
     file: FailedFile,
     onRetry: () -> Unit,
+    onDiscard: () -> Unit,
 ) {
     val retryThis = stringResource(R.string.backup_failed_retry_file, file.name)
+    val discardThis = stringResource(R.string.receive_discard_file, file.name)
     RowGroup {
         GroupRow(
             file.name,
             summary = reason(file.reason),
             trailing = {
-                TextButton(onRetry, Modifier.semantics { contentDescription = retryThis }) {
-                    Text(stringResource(R.string.backup_failed_retry))
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onRetry, Modifier.semantics { contentDescription = retryThis }) {
+                        Text(stringResource(R.string.backup_failed_retry))
+                    }
+                    // Any other file is the user's own, and in the folders that are backed up.
+                    if (file.isShared) {
+                        TextButton(onDiscard, Modifier.semantics { contentDescription = discardThis }) {
+                            Text(stringResource(R.string.receive_discard))
+                        }
+                    }
                 }
             },
         )
     }
 }
+
+@Composable
+private fun DiscardDialog(
+    name: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(R.string.receive_discard_title)) },
+    text = { Text(stringResource(R.string.receive_discard_text, name)) },
+    confirmButton = {
+        TextButton({
+            onConfirm()
+            onDismiss()
+        }) { Text(stringResource(R.string.receive_discard)) }
+    },
+    dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
+)

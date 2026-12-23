@@ -1,6 +1,7 @@
 package elea.android.ui.photos
 
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -26,6 +27,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import elea.android.R
+import elea.android.ShareActivity
 import elea.media.MediaKind
 import elea.media.MediaStoreIndex
 import elea.store.Library
@@ -69,7 +71,7 @@ internal fun ShareDialog(
     LaunchedEffect(state) {
         if (state !is Sharing.State.Ready) return@LaunchedEffect
         // Android lets no app open another from the background, where this one may be by now.
-        lifecycle.withResumed { context.startActivity(Intent.createChooser(intentFor(context, state.files), null)) }
+        lifecycle.withResumed { context.startActivity(chooserOf(context, state.files)) }
         sharing.dismiss()
         shared()
     }
@@ -148,6 +150,15 @@ private fun Failed(
         dismissButton = { if (mayHelp) TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
+
+/** Android's choice of apps, without this one, which would only take back what it gives. */
+private fun chooserOf(
+    context: Context,
+    files: List<Handed>,
+): Intent =
+    Intent
+        .createChooser(intentFor(context, files), null)
+        .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(context, ShareActivity::class.java)))
 
 private fun intentFor(
     context: Context,

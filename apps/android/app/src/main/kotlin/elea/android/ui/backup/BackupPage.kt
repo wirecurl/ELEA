@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -77,7 +79,56 @@ fun BackupPage(
             confirm = stringResource(R.string.backup_set_up),
             onConfirm = { nav.open(BackupSetupRoute) },
             onBack = nav::back,
-        )
+        ) { SharedWithoutBackup(backup, settings, account, nav) }
+    }
+}
+
+/** What other apps shared is uploaded without a backup too. Here is how that is doing while there is something to say. */
+@Composable
+private fun SharedWithoutBackup(
+    backup: Backup,
+    settings: BackupSettings,
+    account: SessionState.SignedIn,
+    nav: Nav,
+) {
+    val status = backup.status.collectAsStateWithLifecycle(initialValue = null).value ?: return
+    if (status.sharedLeft + status.failed == 0) return
+    val context = LocalContext.current
+    val isLeft = status.sharedLeft > 0
+    Readable {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                stringResource(R.string.receive_backup_title),
+                Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
+            )
+            if (isLeft) {
+                Text(
+                    stringResource(
+                        R.string.backup_status_left,
+                        counted(status.photosLeft, status.videosLeft),
+                        Formatter.formatShortFileSize(context, status.bytesLeft),
+                    ),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                status.waiting?.let { Quiet(stringResource(it.label)) }
+                if (status.waiting == Waiting.SERVER || status.waiting == Waiting.TURN) {
+                    FilledTonalButton(backup::tryNow) { Text(stringResource(R.string.backup_try_now)) }
+                }
+            }
+            if (status.failed > 0) {
+                OutlinedButton({ nav.open(BackupFailedRoute) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Text(pluralStringResource(R.plurals.backup_failed_count, status.failed, status.failed))
+                }
+            }
+        }
+    }
+    if (isLeft) {
+        if (status.waiting == Waiting.LOCAL_NETWORK) LocalNetworkCard(backup, account)
+        ConditionRows(backup, settings)
     }
 }
 

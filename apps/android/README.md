@@ -5,8 +5,9 @@ A native Kotlin and Compose app, GPL-3.0-only. It needs Android 10 or newer.
 - `core`: the API client, signing in and the session, plain Kotlin without Android, so its tests run on the JVM.
 - `store`: the local copy of what the account sees, its sync with the server, and what the phone can remove because the
   server has it.
-- `backup`: finds the phone's photos and videos and uploads them. What decides anything is plain Kotlin behind
-  interfaces and tested on the JVM; the rest hands Android's media store and jobs to it.
+- `backup`: finds the phone's photos and videos and uploads them, as it does what other apps share. What decides
+  anything is plain Kotlin behind interfaces and tested on the JVM; the rest hands Android's media store and jobs to
+  it.
 - `app`: the app.
 
 Building needs the Android SDK, in `~/Android/Sdk` or where `ANDROID_HOME` points; mise brings Java and ktlint.

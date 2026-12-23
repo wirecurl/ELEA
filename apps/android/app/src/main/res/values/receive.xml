@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="receive_title">Add to %1$s</string>
+    <string name="receive_signed_out">Sign in first</string>
+    <string name="receive_signed_out_text">%1$s adds photos and videos to your library once you are signed in to your server. Sign in, then come back here or share them again.</string>
+    <string name="receive_open">Open %1$s</string>
+    <string name="receive_copying">Everything is copied first, so that it can be uploaded even after you close the other app.</string>
+    <string name="receive_copying_progress">%1$s of %2$s</string>
+    <string name="receive_amount">%1$s, %2$s</string>
+    <string name="receive_nothing">The other app handed over no photo or video.</string>
+    <string name="receive_places_text">Android leaves out the place a photo was taken at unless you allow the app to read it. Without it, what you add now lacks that place.</string>
+    <string name="receive_no_album">None</string>
+    <string name="receive_failed">Nothing was added: the phone couldn’t store it. Make some room and try again.</string>
+    <string name="receive_sent">On its way</string>
+    <string name="receive_sent_text">The upload goes on by itself, also after you close this. When it may use mobile data is set under Backup.</string>
+    <string name="receive_done">Added</string>
+    <string name="receive_done_except">Not everything arrived</string>
+    <string name="receive_done_text">Everything is on your server.</string>
+    <string name="receive_refused">Your server refused a file. You find it in %1$s under Backup.</string>
+    <string name="receive_not_whole">What was in your library before couldn’t be moved or added to the album.</string>
+    <string name="receive_backup_title">From other apps</string>
+    <string name="receive_discard">Remove</string>
+    <string name="receive_discard_file">Remove %1$s</string>
+    <string name="receive_discard_title">Remove this file?</string>
+    <string name="receive_discard_text">The copy of “%1$s” that another app shared is deleted and not uploaded. This can’t be undone.</string>
+    <string name="receive_failed_unreadable">The copy on this phone can’t be read</string>
+    <string name="receive_failed_no_member">You are not in the shared library any more</string>
+    <plurals name="receive_known">
+        <item quantity="one">%1$s file is in your library already and isn’t uploaded again.</item>
+        <item quantity="other">%1$s files are in your library already and aren’t uploaded again.</item>
+    </plurals>
+    <plurals name="receive_trashed">
+        <item quantity="one">%1$s file is in the trash of your library. Restore it there to see it again.</item>
+        <item quantity="other">%1$s files are in the trash of your library. Restore them there to see them again.</item>
+    </plurals>
+    <plurals name="receive_not_media">
+        <item quantity="one">%1$s file is neither a photo nor a video.</item>
+        <item quantity="other">%1$s files are neither photos nor videos.</item>
+    </plurals>
+    <plurals name="receive_unreadable">
+        <item quantity="one">%1$s file couldn’t be read. The other app may no longer have it.</item>
+        <item quantity="other">%1$s files couldn’t be read. The other app may no longer have them.</item>
+    </plurals>
+    <plurals name="receive_no_space">
+        <item quantity="one">There is too little space on this phone for %1$s file.</item>
+        <item quantity="other">There is too little space on this phone for %1$s files.</item>
+    </plurals>
+</resources>

@@ -504,6 +504,28 @@ the backup, never by itself, and nothing but Android's own question to the user 
 - **In the timeline** nothing moves: the entry is the asset of the server before and after, and only loses its file.
 - **Android 10** forgets a file without deleting it when an app asks for its removal, so there it is not offered.
 
+### Shared from other apps
+
+Other apps can hand photos and videos to the Android app through Android's share menu. The user says whether they go to
+the personal or the shared library and, if they like, to which albums, also a new one.
+
+- **A copy first:** what another app shares can be read only while the page is open. The app therefore copies it at
+  once into a directory of its own, and sends nothing before the user has said where it goes. The copy goes when the
+  server has the file and it is where it should be, when the user leaves the page or signs out, and at the next start
+  of the app if it was never sent. 200 MB stay free on the phone.
+- **Nothing is believed:** what a file is, its size and its hash come from its bytes. The name another app gives is
+  only shown and sent along; the copy has a random one. Paths and files of the app itself are refused, or another app
+  could have it upload what is none of its business.
+- **The queue is that of the backup:** the copies are files of its record, with resumed uploads, the conditions of the
+  user and the jobs that go on when the app is closed. They are sent with the backup off too, and then alone. After the
+  upload the app moves the photo to the shared library if need be and adds it to the albums, and repeats what fails
+  until the server has answered.
+- **What is there already** is not uploaded again but moved and added to albums as chosen. What is in the trash stays
+  there, and the user is told. The local copy of the library decides that, after a sync of three seconds at most; a
+  file it does not know is recognised by the server.
+- **Places:** Android leaves the position out of photos of its media store unless the app may read it. The page says so
+  and asks for that access. What other apps strip themselves is gone.
+
 ## Implementation
 
 Choices made when building stage 1, with the reason for each.

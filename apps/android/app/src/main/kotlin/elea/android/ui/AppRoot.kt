@@ -117,7 +117,7 @@ fun AppRoot(app: EleaApp) {
 
 /** Shows [content] with the library of the [account] once it is open, and until the account is gone. */
 @Composable
-private fun WithLibrary(
+internal fun WithLibrary(
     app: EleaApp,
     account: SessionState.SignedIn,
     content: @Composable (Library) -> Unit,
