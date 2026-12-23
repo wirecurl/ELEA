@@ -40,7 +40,7 @@ pub enum Scope {
     Person(String),
     /// Assets taken in a city, as reverse geocoding named it.
     Place(String),
-    /// The assets of a memory in the order the server chose.
+    /// The assets of a memory, in the order of the timeline or the one Immich chose.
     Memory(String),
     /// What the server's search found for a query, best match first.
     Search(String),
@@ -58,22 +58,40 @@ pub enum LibraryFilter {
     Shared,
 }
 
+/// The resources `p` whose file the shared library shows as well.
+const SHOWN_AS_SHARED: &str = "FROM resources p JOIN resources r ON r.sha256 = p.sha256
+    JOIN assets s ON s.id = r.asset_id
+    JOIN libraries l ON l.id = s.library_id AND l.kind = 'shared'
+    WHERE s.is_trashed = 0 AND s.visibility = 'timeline'";
+
 impl LibraryFilter {
-    /// The SQL condition on asset `a`; `once` leaves out the personal copies of what the shared library shows.
-    pub(crate) fn clause(self, once: bool) -> &'static str {
+    /// The SQL condition on asset `a`, without regard to copies.
+    pub(crate) fn clause(self) -> &'static str {
         match self {
-            // Immich assets belong to no library and always show.
-            Self::All if once => {
-                "AND (a.library_id IS NULL OR a.library_id NOT IN (SELECT id FROM libraries WHERE kind = 'personal')
-                    OR a.primary_resource_id NOT IN (
-                        SELECT p.id FROM resources p JOIN resources r ON r.sha256 = p.sha256
-                        JOIN assets s ON s.id = r.asset_id
-                        JOIN libraries l ON l.id = s.library_id AND l.kind = 'shared'
-                        WHERE s.is_trashed = 0 AND s.visibility = 'timeline'))"
-            }
             Self::All => "",
             Self::Personal => "AND a.library_id IN (SELECT id FROM libraries WHERE kind = 'personal')",
             Self::Shared => "AND a.library_id IN (SELECT id FROM libraries WHERE kind = 'shared')",
+        }
+    }
+
+    /// As [`LibraryFilter::clause`], and leaves out the personal copies of what the shared library shows.
+    pub(crate) fn clause_once(self) -> String {
+        self.without_copies(&format!("a.primary_resource_id NOT IN (SELECT p.id {SHOWN_AS_SHARED})"))
+    }
+
+    /// As [`LibraryFilter::clause_once`] for a query of few assets: looks each up instead of listing all copies first.
+    pub(crate) fn clause_once_for_few(self) -> String {
+        self.without_copies(&format!("NOT EXISTS (SELECT 1 {SHOWN_AS_SHARED} AND p.id = a.primary_resource_id)"))
+    }
+
+    fn without_copies(self, is_no_copy: &str) -> String {
+        match self {
+            // Immich assets belong to no library and always show.
+            Self::All => format!(
+                "AND (a.library_id IS NULL OR a.library_id NOT IN (SELECT id FROM libraries WHERE kind = 'personal')
+                    OR {is_no_copy})"
+            ),
+            Self::Personal | Self::Shared => self.clause().to_owned(),
         }
     }
 }
@@ -157,8 +175,8 @@ pub struct MemorySummary {
     pub kind: MemoryKind,
     /// The year the photos are from.
     pub year: i32,
-    /// When the server shows the memory, as seconds since 1970; for "on this day" memories the
-    /// same day of the year as the photos.
+    /// When Immich shows the memory, as seconds since 1970; for "on this day" memories the same day of the year as the
+    /// photos. Of a memory computed here, the local time of its newest photo.
     pub shown_at: i64,
     /// Whose birthday a birthday memory is about.
     pub person_name: Option<String>,

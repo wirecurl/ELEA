@@ -248,9 +248,9 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
         .prepare_cached(
             "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
                 duration_ms, is_favorite, visibility, is_trashed, live_video_id, library_id, stack_id,
-                primary_resource_id, city, country_code, latitude, longitude, server_library_id, key)
+                primary_resource_id, city, country_code, latitude, longitude, server_library_id, is_dated, key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
-                ?15, (SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)))
+                ?15, ?22, (SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)))
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
                 thumbhash = excluded.thumbhash, color = excluded.color, is_video = excluded.is_video,
@@ -260,7 +260,7 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
                 server_library_id = excluded.server_library_id,
                 stack_id = excluded.stack_id, primary_resource_id = excluded.primary_resource_id,
                 city = excluded.city, country_code = excluded.country_code, latitude = excluded.latitude,
-                longitude = excluded.longitude",
+                longitude = excluded.longitude, is_dated = excluded.is_dated",
         )?
         .execute(params![
             id,
@@ -284,6 +284,7 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
             place.map(|place| &place.country_code),
             place.map(|place| place.latitude),
             place.map(|place| place.longitude),
+            asset.capture.is_some(),
         ])?;
     transaction.execute("DELETE FROM resources WHERE asset_id = ?1", [&id])?;
     let mut insert = transaction.prepare_cached(
@@ -333,7 +334,7 @@ fn album_collection(album_id: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use serde_json::{Value, json};
     use uuid::Uuid;
 
@@ -343,17 +344,17 @@ mod tests {
     use crate::model::{LibraryFilter, Moved, Scope, Whereabouts};
 
     /// A store of `anna`, who shares a library with `ben`.
-    struct Household {
-        store: Store,
+    pub(in crate::store) struct Household {
+        pub store: Store,
         _directory: tempfile::TempDir,
-        anna: Uuid,
+        pub anna: Uuid,
         ben: Uuid,
-        personal: Uuid,
-        shared: Uuid,
+        pub personal: Uuid,
+        pub shared: Uuid,
     }
 
     impl Household {
-        fn new() -> Self {
+        pub fn new() -> Self {
             let directory = tempfile::tempdir().expect("temp dir");
             let store = Store::open(&directory.path().join("library.sqlite3")).expect("store");
             let [anna, ben, personal, shared] = std::array::from_fn(|_| Uuid::now_v7());
@@ -368,7 +369,7 @@ mod tests {
         }
 
         /// Syncs one page holding `rows` and nothing else.
-        fn sync(&self, rows: &Value) {
+        pub fn sync(&self, rows: &Value) {
             let epoch = self.store.begin_refresh();
             self.sync_since(epoch, rows);
         }
@@ -385,7 +386,7 @@ mod tests {
         }
 
         /// An asset as the server sends it.
-        fn asset(&self, id: Uuid, shared: bool, contributor: Uuid) -> Value {
+        pub fn asset(&self, id: Uuid, shared: bool, contributor: Uuid) -> Value {
             let resource = Uuid::now_v7();
             json!({
                 "id": id, "libraryId": if shared { self.shared } else { self.personal }, "contributorId": contributor,
@@ -403,7 +404,7 @@ mod tests {
             (id, self.key(id))
         }
 
-        fn key(&self, id: Uuid) -> i64 {
+        pub fn key(&self, id: Uuid) -> i64 {
             let sql = "SELECT key FROM assets WHERE id = ?1";
             lock(&self.store.reader).query_row(sql, [id.to_string()], |row| row.get(0)).expect("the asset")
         }

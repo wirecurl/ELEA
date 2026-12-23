@@ -427,7 +427,11 @@ impl Library {
                 .unwrap_or_default();
             return self.inner.store.trashed_among(&ids);
         }
-        self.inner.store.timeline(scope, *lock(&self.inner.filter), jiff::Timestamp::now().as_second())
+        let filter = *lock(&self.inner.filter);
+        match scope {
+            Scope::Memory(id) if self.remembers() => self.inner.store.memory(id, filter),
+            _ => self.inner.store.timeline(scope, filter, jiff::Timestamp::now().as_second()),
+        }
     }
 
     /// The notices of an Elea account as the server last sent them, with the assets of each the library holds in the
@@ -530,9 +534,22 @@ impl Library {
         self.inner.store.places()
     }
 
-    /// Memories due today or earlier.
+    /// Of an Elea account the memories of today, computed from the libraries [`Library::set_library_filter`] chose; of
+    /// Immich those the server put together that are due today or earlier.
     pub fn memories(&self) -> Result<Vec<MemorySummary>> {
+        if self.remembers() {
+            return self.memories_of(jiff::ZonedDateTime::now().date());
+        }
         self.inner.store.memories(jiff::Timestamp::now().as_second())
+    }
+
+    fn memories_of(&self, day: jiff::civil::Date) -> Result<Vec<MemorySummary>> {
+        self.inner.store.memories_of(day, *lock(&self.inner.filter))
+    }
+
+    /// Whether the account's memories are computed here.
+    fn remembers(&self) -> bool {
+        self.session().is_some_and(|session| matches!(session.backend, Backend::Elea(_)))
     }
 
     /// The face of a person, from the cache or the server. Blocks; call it from a worker thread.

@@ -15,11 +15,14 @@ use crate::model::{
     PlaceSummary, Scope, SharedLibrary, Whereabouts, flags,
 };
 
+mod memories;
 mod mirror;
 
 /// What [`asset_row`] reads of asset `a`.
 const COLUMNS: &str = "a.key, a.taken_at + a.utc_offset, a.ratio, a.color, a.is_favorite, a.is_video,
     a.live_video_id IS NOT NULL, a.visibility = 'archive', a.is_trashed, a.duration_ms, a.thumbhash";
+/// What the timeline shows, before the library filter.
+const VISIBLE: &str = "a.visibility = 'timeline' AND a.is_trashed = 0";
 const BY_TIME: &str = "ORDER BY a.taken_at + a.utc_offset DESC, a.key DESC";
 
 /// Schema changes in order; the index of each entry plus one is the version it produces.
@@ -197,6 +200,14 @@ const MIGRATIONS: &[&str] = &[
 ",
     r"
     -- Photos with a video inside their own file synced before as plain photos.
+    DELETE FROM resync_seen;
+    UPDATE sync_state SET cursor = NULL, resyncing = 1;
+",
+    r"
+    -- Whether taken_at is when the asset was taken; an Elea asset without a capture time has there when it arrived.
+    ALTER TABLE assets ADD COLUMN is_dated INTEGER NOT NULL DEFAULT 1;
+
+    -- Assets synced before did not tell, so the next sync brings everything again.
     DELETE FROM resync_seen;
     UPDATE sync_state SET cursor = NULL, resyncing = 1;
 ",
@@ -556,9 +567,8 @@ impl Store {
     /// The assets of a scope in display order, newest first, from the libraries the filter lets through. Albums show
     /// all their assets.
     pub fn timeline(&self, scope: &Scope, filter: LibraryFilter, now: i64) -> Result<Vec<AssetRow>> {
-        const VISIBLE: &str = "a.visibility = 'timeline' AND a.is_trashed = 0";
-        let shown = filter.clause(true);
-        let libraries = filter.clause(false);
+        let shown = filter.clause_once();
+        let libraries = filter.clause();
         let recent_since = now - 30 * 24 * 3600;
         let (sql, parameter): (String, Option<String>) = match scope {
             Scope::Library => (format!("SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} {shown} {BY_TIME}"), None),
@@ -765,7 +775,7 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Memories due by `now` with assets in the library, the newest first.
+    /// Memories of Immich due by `now` with assets in the library, the newest first.
     pub fn memories(&self, now: i64) -> Result<Vec<MemorySummary>> {
         let connection = lock(&self.reader);
         let mut statement = connection.prepare_cached(
@@ -1455,23 +1465,25 @@ mod tests {
     }
 
     #[test]
-    fn syncs_from_the_start_again_after_learning_places() {
-        let directory = tempfile::tempdir().expect("temp dir");
-        let path = directory.path().join("library.sqlite3");
-        {
-            let connection = Connection::open(&path).expect("open");
-            for migration in &MIGRATIONS[..5] {
-                connection.execute_batch(migration).expect("earlier version");
+    fn syncs_from_the_start_again_after_learning_places_and_capture_times() {
+        for version in [5_u8, 8] {
+            let directory = tempfile::tempdir().expect("temp dir");
+            let path = directory.path().join("library.sqlite3");
+            {
+                let connection = Connection::open(&path).expect("open");
+                for migration in &MIGRATIONS[..usize::from(version)] {
+                    connection.execute_batch(migration).expect("earlier version");
+                }
+                connection.pragma_update(None, "user_version", version).expect("version");
+                connection.execute("UPDATE sync_state SET cursor = '42', resyncing = 0", []).expect("cursor");
+                connection.execute("INSERT INTO resync_seen (kind, id) VALUES ('asset', 'a')", []).expect("seen");
             }
-            connection.pragma_update(None, "user_version", 5).expect("version");
-            connection.execute("UPDATE sync_state SET cursor = '42'", []).expect("cursor");
-            connection.execute("INSERT INTO resync_seen (kind, id) VALUES ('asset', 'a')", []).expect("seen");
+            let store = Store::open(&path).expect("migrate");
+            assert_eq!(store.sync_state().expect("state"), SyncState { cursor: None, resyncing: true });
+            let seen: i64 =
+                lock(&store.reader).query_row("SELECT count(*) FROM resync_seen", [], |row| row.get(0)).expect("seen");
+            assert_eq!(seen, 0, "from version {version}");
         }
-        let store = Store::open(&path).expect("migrate");
-        assert_eq!(store.sync_state().expect("state"), SyncState { cursor: None, resyncing: true });
-        let seen: i64 =
-            lock(&store.reader).query_row("SELECT count(*) FROM resync_seen", [], |row| row.get(0)).expect("seen");
-        assert_eq!(seen, 0);
     }
 
     #[test]

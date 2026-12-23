@@ -621,6 +621,34 @@ fn shows_both_libraries_once_and_each_on_its_own() {
 }
 
 #[test]
+fn remembers_the_day_from_its_own_store() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let bob = server.add_user("bob");
+    server.share(&anna, &[&bob]);
+    let mine = server.upload_taken(&anna, 1, "2024:12:23 23:30:00");
+    let shared = server.upload_taken(&bob, 2, "2022:12:23 00:10:00");
+    server.move_to(&bob, &[shared], LibraryKind::Shared);
+    // Nobody knows when that was taken.
+    server.upload(&anna, 3);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 3);
+    server.stop();
+
+    let day = jiff::civil::date(2026, 12, 23);
+    let remembered = || -> Vec<(i32, HashSet<String>)> {
+        let memories = library.memories_of(day).expect("memories");
+        memories.into_iter().map(|memory| (memory.year, shown(&library, &Scope::Memory(memory.id)))).collect()
+    };
+    assert_eq!(remembered(), [(2024, set(&[mine])), (2022, set(&[shared]))]);
+    library.set_library_filter(LibraryFilter::Shared);
+    wait_for(&events, |event| *event == Event::Changed);
+    assert_eq!(remembered(), [(2022, set(&[shared]))]);
+
+    let today = jiff::ZonedDateTime::now().date();
+    assert!(library.memories().expect("memories").iter().all(|memory| memory.year < today.year().into()));
+}
+
+#[test]
 fn a_dissolved_stack_leaves_the_store() {
     let server = TestServer::start();
     let anna = server.admin().clone();

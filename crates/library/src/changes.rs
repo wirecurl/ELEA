@@ -74,6 +74,7 @@ pub(crate) struct Undo {
 
 /// A row of the assets table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts of the asset")]
 struct StoredAsset {
     key: i64,
     id: String,
@@ -102,11 +103,18 @@ struct StoredAsset {
     primary_resource_id: Option<String>,
     #[serde(default)]
     server_library_id: Option<String>,
+    /// What an earlier version queued is taken as dated, until a sync tells.
+    #[serde(default = "dated")]
+    is_dated: bool,
+}
+
+fn dated() -> bool {
+    true
 }
 
 const ASSET_COLUMNS: &str = "key, id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
     duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude, library_id,
-    stack_id, primary_resource_id, server_library_id";
+    stack_id, primary_resource_id, server_library_id, is_dated";
 
 impl Change {
     /// Whether the change names no asset, so there is nothing to do.
@@ -297,7 +305,7 @@ impl Change {
                 let mut insert = transaction.prepare_cached(&format!(
                     "INSERT OR IGNORE INTO assets ({ASSET_COLUMNS})
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-                        ?20, ?21, ?22, ?23)"
+                        ?20, ?21, ?22, ?23, ?24)"
                 ))?;
                 for row in &undo.removed {
                     insert.execute(params![
@@ -325,6 +333,7 @@ impl Change {
                         row.primary_resource_id,
                         // Queued before the store knew the difference.
                         row.server_library_id.as_ref().or(row.library_id.as_ref()),
+                        row.is_dated,
                     ])?;
                 }
             }
@@ -395,6 +404,7 @@ fn read_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredAsset> {
         stack_id: row.get(20)?,
         primary_resource_id: row.get(21)?,
         server_library_id: row.get(22)?,
+        is_dated: row.get(23)?,
     })
 }
 

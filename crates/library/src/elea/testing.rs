@@ -136,6 +136,12 @@ impl TestServer {
         self.upload_file(user, bytes, "photo", &format!("BURST_{seed:04}.jpg"), "image/jpeg", None)
     }
 
+    /// Uploads a photo taken at `local`, such as `2024:05:01 12:34:56`, and returns its asset.
+    pub fn upload_taken(&self, user: &User, seed: u8, local: &str) -> Uuid {
+        let bytes = tagged(seed, &[&format!("-DateTimeOriginal={local}")]);
+        self.upload_file(user, bytes, "photo", &format!("IMG_{seed:04}.jpg"), "image/jpeg", None)
+    }
+
     /// Uploads a photo taken north and east of zero at `latitude`, `longitude` and returns its asset.
     pub fn upload_at(&self, user: &User, seed: u8, latitude: f64, longitude: f64) -> Uuid {
         let position = [
