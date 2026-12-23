@@ -1,26 +1,49 @@
 import { useQuery } from '@tanstack/react-query'
-import { DownloadIcon, HistoryIcon, type LucideIcon, PencilIcon, Undo2Icon, UserPlusIcon, XIcon } from 'lucide-react'
+import {
+  CalendarIcon,
+  CameraIcon,
+  ChevronDownIcon,
+  DownloadIcon,
+  FileIcon,
+  HistoryIcon,
+  ImageIcon,
+  type LucideIcon,
+  MapPinIcon,
+  PencilIcon,
+  SlidersHorizontalIcon,
+  SquareLibraryIcon,
+  Undo2Icon,
+  UserPlusIcon,
+  UsersIcon,
+  XIcon,
+} from 'lucide-react'
 
 import { usePhotoEdits } from '@/components/photo-edit/use-photo-edits'
+import { ASSET_KEYS } from '@/components/selection/asset-keys'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { librariesQuery, originalUrl } from '@/lib/api/endpoints'
 import type { Asset, CaptureSource, EditState as EditStateName } from '@/lib/api/schema.gen'
+import { cameraName, formatName } from '@/lib/duplicates/facts'
 import {
   formatBytes,
   formatCoordinates,
+  formatCount,
   formatDateTime,
   formatMoment,
   formatOffset,
   formatPlace,
   formatWallClock,
 } from '@/lib/format'
+import { shortcutLabel } from '@/lib/shortcuts'
 import { m } from '@/paraglide/messages'
 
 import { Caption } from './caption'
 import { Faces } from './faces'
-import { resourceName, roleName } from './resource'
+import { resourceName, roleName, shownResource } from './resource'
+import { FACE_KEYS } from './use-face-tools'
 
 const SOURCES: Record<CaptureSource, () => string> = {
   offset: m.capture_source_offset,
@@ -29,13 +52,10 @@ const SOURCES: Record<CaptureSource, () => string> = {
   client: m.capture_source_client,
 }
 
-/** The camera as people call it: the model alone when it already names the maker. */
-function cameraName(make: string | null | undefined, model: string | null | undefined): string | undefined {
-  if (make && model) return model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`
-  return model ?? make ?? undefined
-}
-
-/** When, where and with what an asset was taken, which library it is in, and its files to download. */
+/**
+ * What people look for in a photo first: who is on it, when and where it was taken. Then what is behind it: the
+ * camera, its size, its edit, its library and its files to download.
+ */
 export function InfoPanel({
   asset,
   onEdit,
@@ -111,18 +131,25 @@ function Details({
   const library = libraries.data?.find((entry) => entry.id === asset.libraryId)
   const libraryName =
     library?.kind === 'personal' ? m.library_personal() : (library?.name ?? (library && m.library_shared()))
-  const camera = cameraName(asset.camera?.make, asset.camera?.model)
+  const camera = cameraName(asset.camera)
+  const shown = shownFacts(asset)
 
   return (
-    <div className="flex flex-col gap-4 px-5 pt-2 pb-6 text-sm">
+    <div className="flex flex-col gap-5 px-5 pt-2 pb-6 text-sm">
       <Caption asset={asset} />
       <dl className="flex flex-col gap-4">
         {(asset.faces.length > 0 || onPlaceFace) && (
           <Entry
+            icon={UsersIcon}
             term={m.info_people()}
             action={
               onPlaceFace && (
-                <EditButton label={m.face_add()} shortcut="P" icon={UserPlusIcon} onClick={() => onPlaceFace()} />
+                <EditButton
+                  label={m.face_add()}
+                  shortcut={FACE_KEYS.add}
+                  icon={UserPlusIcon}
+                  onClick={() => onPlaceFace()}
+                />
               )
             }
           >
@@ -130,25 +157,26 @@ function Details({
           </Entry>
         )}
         <Entry
+          icon={CalendarIcon}
           term={m.info_taken()}
-          action={<EditButton label={m.action_correct_time()} shortcut="T" onClick={onCorrectTime} />}
+          action={
+            <EditButton label={m.action_correct_time()} shortcut={ASSET_KEYS.captureTime} onClick={onCorrectTime} />
+          }
         >
           {asset.capture ? (
             <>
-              <span>{formatWallClock(asset.capture.local)}</span>
+              <Main>{formatWallClock(asset.capture.local)}</Main>
               <Detail>
-                {[
+                {joined(
                   typeof asset.capture.offsetSeconds === 'number' && formatOffset(asset.capture.offsetSeconds),
                   // A corrected time comes from a person.
                   !asset.captureCorrection && SOURCES[asset.capture.source](),
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
+                )}
               </Detail>
             </>
           ) : (
             <>
-              <span>{m.info_no_capture_time()}</span>
+              <Main>{m.info_no_capture_time()}</Main>
               <Detail>{m.info_added({ date: formatDateTime(asset.createdAt) })}</Detail>
             </>
           )}
@@ -165,25 +193,18 @@ function Details({
             </Detail>
           )}
         </Entry>
-        {asset.edit && (
-          <Entry term={m.info_edit()} action={<EditButton label={m.action_edit()} shortcut="E" onClick={onEdit} />}>
-            <EditState asset={asset} state={asset.edit.state} onHistory={onHistory} />
-          </Entry>
-        )}
-        {(camera || asset.camera?.lens) && (
-          <Entry term={m.info_camera()}>
-            {camera && <span>{camera}</span>}
-            {asset.camera?.lens && <Detail>{asset.camera.lens}</Detail>}
-          </Entry>
-        )}
-        {asset.width && asset.height && (
-          <Entry term={m.info_dimensions()}>{m.info_pixels({ width: asset.width, height: asset.height })}</Entry>
-        )}
         <Entry
+          icon={MapPinIcon}
           term={m.info_location()}
-          action={<EditButton label={m.action_correct_location()} shortcut="L" onClick={onCorrectLocation} />}
+          action={
+            <EditButton
+              label={m.action_correct_location()}
+              shortcut={ASSET_KEYS.location}
+              onClick={onCorrectLocation}
+            />
+          }
         >
-          {asset.place && <span>{formatPlace(asset.place)}</span>}
+          {asset.place && <Main>{formatPlace(asset.place)}</Main>}
           {asset.location ? (
             <Detail>
               <span className="tabular-nums">
@@ -191,7 +212,7 @@ function Details({
               </span>
             </Detail>
           ) : (
-            <span>{m.correct_location_none()}</span>
+            <Detail>{m.correct_location_none()}</Detail>
           )}
           {asset.locationCorrection && (
             <Detail>
@@ -206,46 +227,114 @@ function Details({
             </Detail>
           )}
         </Entry>
-        {libraryName && (
-          <Entry term={m.info_library()}>
-            <span>{libraryName}</span>
-            <Detail>{m.info_contributor({ name: asset.contributor.name })}</Detail>
+      </dl>
+      <dl className="flex flex-col gap-3 border-t border-glass-border pt-4">
+        {(camera || asset.camera?.lens) && (
+          <Entry icon={CameraIcon} term={m.info_camera()}>
+            {camera && <span>{camera}</span>}
+            {asset.camera?.lens && <Detail>{asset.camera.lens}</Detail>}
           </Entry>
         )}
-        <Entry term={m.info_files()}>
-          <ul className="flex flex-col gap-2">
-            {asset.resources.map((resource) => (
-              <li key={resource.id} className="flex items-center gap-2">
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{resourceName(resource)}</span>
-                  <Detail>
-                    {[
-                      roleName(resource.role),
-                      formatBytes(resource.size),
-                      resource.width && resource.height
-                        ? m.info_pixels({ width: resource.width, height: resource.height })
-                        : undefined,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </Detail>
-                </div>
-                <a
-                  href={originalUrl(asset.id, resource.id)}
-                  download
-                  aria-label={m.info_download_file({ name: resourceName(resource) })}
-                  className={buttonVariants({ variant: 'ghost', size: 'icon' })}
-                >
-                  <DownloadIcon />
-                </a>
-              </li>
-            ))}
-          </ul>
+        {shown !== '' && (
+          <Entry icon={ImageIcon} term={m.info_dimensions()}>
+            <span className="tabular-nums">{shown}</span>
+          </Entry>
+        )}
+        {asset.edit && (
+          <Entry
+            icon={SlidersHorizontalIcon}
+            term={m.info_edit()}
+            action={<EditButton label={m.action_edit()} shortcut={ASSET_KEYS.edit} onClick={onEdit} />}
+          >
+            <EditState asset={asset} state={asset.edit.state} onHistory={onHistory} />
+          </Entry>
+        )}
+        {libraryName && (
+          <Entry icon={SquareLibraryIcon} term={m.info_library()}>
+            <span>{libraryName}</span>
+            {library?.kind === 'shared' && <Detail>{m.info_contributor({ name: asset.contributor.name })}</Detail>}
+          </Entry>
+        )}
+        <Entry icon={FileIcon} term={m.info_files()}>
+          <Files asset={asset} />
         </Entry>
       </dl>
     </div>
   )
 }
+
+/** More files than this wait behind their number. */
+const FILES_SHOWN = 2
+
+/** The files to download. What the panel says of the only one already, its size and how large its picture is, is left out. */
+function Files({ asset }: { asset: Asset }) {
+  const { resources } = asset
+  const several = resources.length > 1
+  const list = (
+    <ul className="flex flex-col gap-1">
+      {resources.map((resource) => (
+        <li key={resource.id} className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate">{resourceName(resource)}</span>
+            {(several || asset.edit?.rendering) && (
+              <Detail>
+                {joined(
+                  resource.originalFilename != null && roleName(resource.role),
+                  formatBytes(resource.size),
+                  resource.width &&
+                    resource.height &&
+                    (resource.width !== asset.width || resource.height !== asset.height) &&
+                    m.info_pixels({ width: resource.width, height: resource.height }),
+                )}
+              </Detail>
+            )}
+          </div>
+          <a
+            href={originalUrl(asset.id, resource.id)}
+            download
+            aria-label={m.info_download_file({ name: resourceName(resource) })}
+            className={buttonVariants({ variant: 'ghost', size: 'icon' })}
+          >
+            <DownloadIcon />
+          </a>
+        </li>
+      ))}
+    </ul>
+  )
+  if (resources.length <= FILES_SHOWN) return list
+  return (
+    <Collapsible>
+      <CollapsibleTrigger
+        render={<Button variant="ghost" size="sm" className="group/files -my-1.5 -ml-3 font-normal tabular-nums" />}
+      >
+        {joined(
+          m.info_file_count({ count: resources.length, shown: formatCount(resources.length) }),
+          formatBytes(resources.reduce((sum, { size }) => sum + size, 0)),
+        )}
+        <ChevronDownIcon
+          data-icon="inline-end"
+          className="transition-transform group-data-panel-open/files:rotate-180 motion-reduce:transition-none"
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="pt-2">{list}</CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+/** What shows, in short: how large its picture is, its format, and the size of its file where no list says it. */
+function shownFacts(asset: Asset): string {
+  const rendering = asset.edit?.rendering
+  const { width, height } = rendering ?? asset
+  const [only, ...others] = asset.resources
+  const file = shownResource(asset)
+  return joined(
+    width && height && m.info_pixels({ width, height }),
+    file && !rendering && formatName({ mimeType: file.mimeType, raw: false }),
+    rendering ? formatBytes(rendering.size) : only && others.length === 0 && formatBytes(only.size),
+  )
+}
+
+const joined = (...parts: (string | false | 0 | null | undefined)[]) => parts.filter(Boolean).join(' · ')
 
 const EDIT_STATES: Record<EditStateName, () => string> = {
   pending: m.info_edit_pending,
@@ -255,17 +344,9 @@ const EDIT_STATES: Record<EditStateName, () => string> = {
 
 function EditState({ asset, state, onHistory }: { asset: Asset; state: EditStateName; onHistory: () => void }) {
   const edits = usePhotoEdits()
-  const rendering = asset.edit?.rendering
   return (
     <>
       <span>{EDIT_STATES[state]()}</span>
-      {rendering && (
-        <Detail>
-          {[formatBytes(rendering.size), m.info_pixels({ width: rendering.width, height: rendering.height })].join(
-            ' · ',
-          )}
-        </Detail>
-      )}
       <div className="mt-1 flex flex-wrap gap-1.5">
         <Button variant="outline" size="sm" onClick={onHistory}>
           <HistoryIcon data-icon="inline-start" />
@@ -289,11 +370,25 @@ function EditState({ asset, state, onHistory }: { asset: Asset; state: EditState
   )
 }
 
-function Entry({ term, action, children }: { term: string; action?: React.ReactNode; children: React.ReactNode }) {
+/** A fact with its icon; the icon stands for what kind it is, and `term` says so to a screen reader. */
+function Entry({
+  icon: Icon,
+  term,
+  action,
+  children,
+}: {
+  icon: LucideIcon
+  term: string
+  action?: React.ReactNode
+  children: React.ReactNode
+}) {
   return (
-    <div className="flex flex-col gap-0.5">
-      <dt className="text-xs font-medium text-muted-foreground">{term}</dt>
-      <dd className="flex items-start justify-between gap-2">
+    <div className="flex items-start gap-3">
+      <dt className="flex h-5 items-center">
+        <Icon aria-hidden className="size-4 text-muted-foreground" />
+        <span className="sr-only">{term}</span>
+      </dt>
+      <dd className="flex min-w-0 flex-1 items-start justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">{children}</div>
         {action}
       </dd>
@@ -328,11 +423,15 @@ function EditButton({
       >
         <Icon />
       </TooltipTrigger>
-      <TooltipContent>{`${label} (${shortcut})`}</TooltipContent>
+      <TooltipContent>{`${label} (${shortcutLabel(shortcut)})`}</TooltipContent>
     </Tooltip>
   )
 }
 
+function Main({ children }: { children: React.ReactNode }) {
+  return <span className="font-medium">{children}</span>
+}
+
 function Detail({ children }: { children: React.ReactNode }) {
-  return <span className="text-muted-foreground">{children}</span>
+  return <span className="text-xs text-pretty text-muted-foreground">{children}</span>
 }

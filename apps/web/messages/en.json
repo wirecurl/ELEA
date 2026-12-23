@@ -321,6 +321,16 @@
   "info_library": "Library",
   "info_contributor": "Added by {name}",
   "info_files": "Files",
+  "info_file_count": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} file",
+        "category=*": "{shown} files"
+      }
+    }
+  ],
   "info_download_file": "Download {name}",
   "library_personal": "Personal library",
   "library_shared": "Shared library",

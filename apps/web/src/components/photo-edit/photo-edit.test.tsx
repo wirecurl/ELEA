@@ -451,7 +451,7 @@ describe('an edited photo in the viewer', () => {
     await viewer()
     await user.keyboard('i')
     expect(await screen.findByText(m.info_edit_ready())).toBeTruthy()
-    const size = [formatBytes(rendering.size), m.info_pixels({ width: 2000, height: 3000 })].join(' · ')
+    const size = [m.info_pixels({ width: 2000, height: 3000 }), formatBytes(rendering.size)].join(' · ')
     expect(screen.getByText(size)).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: m.info_edit_reset() }))

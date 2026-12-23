@@ -321,6 +321,16 @@
   "info_library": "Mediathek",
   "info_contributor": "Hinzugefügt von {name}",
   "info_files": "Dateien",
+  "info_file_count": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Datei",
+        "category=*": "{shown} Dateien"
+      }
+    }
+  ],
   "info_download_file": "{name} laden",
   "library_personal": "Persönliche Mediathek",
   "library_shared": "Geteilte Mediathek",
