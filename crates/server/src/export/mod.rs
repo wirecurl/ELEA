@@ -18,7 +18,7 @@ use elea_protocol::{Camera, Coordinates, PhotoEdit, ResourceRole};
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::Offset;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -39,7 +39,7 @@ const UNDATED: &str = "undated";
 const TEMP_PREFIX: &str = ".elea-export-";
 const TEMP_SUFFIX: &str = ".tmp";
 /// Assets read from the database at a time.
-const PAGE: i64 = 500;
+const PAGE: usize = 500;
 
 /// The library to export.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,12 +157,10 @@ pub async fn export(
         .ok_or(ExportError::UnknownLibrary(library))?;
     let (target, storage) = (target.to_owned(), Storage::at(data_dir));
     let mut writer = blocking(move || Writer::open(target, storage, library_id, link, space)).await??;
-    let mut after = String::new();
-    loop {
-        let from = after.clone();
-        let page = store.read(move |conn| Ok::<_, ExportError>(page(conn, library_id, owner, &from)?)).await?;
-        let Some(last) = page.last() else { break };
-        after = last.id.to_string();
+    let assets = store.read(move |conn| Ok::<_, ExportError>(assets(conn, library_id)?)).await?;
+    for ids in assets.chunks(PAGE) {
+        let ids = ids.to_vec();
+        let page = store.read(move |conn| Ok::<_, ExportError>(page(conn, library_id, owner, &ids)?)).await?;
         let (returned, written) = blocking(move || {
             let written = page.iter().try_for_each(|asset| writer.write(asset));
             (writer, written)
@@ -201,6 +199,7 @@ fn library_id(conn: &Connection, library: &Library) -> rusqlite::Result<Option<(
 
 /// An asset as the export writes it.
 #[derive(Debug, Clone)]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts of the asset")]
 struct Asset {
     id: Uuid,
     kind: String,
@@ -214,8 +213,13 @@ struct Asset {
     location: Option<Coordinates>,
     /// The files are the originals; this is how the library shows them.
     edit: Option<PhotoEdit>,
-    /// The names of the owner's albums that hold it.
+    /// Whether a user corrected the capture time, or the location, which may mean that there is none.
+    capture_corrected: bool,
+    location_corrected: bool,
+    /// The names of the albums of the export's user that hold it.
     albums: Vec<String>,
+    /// The names of the people in it.
+    people: Vec<String>,
     /// The primary resource first.
     resources: Vec<Resource>,
 }
@@ -237,46 +241,32 @@ struct Resource {
     mime_type: Option<String>,
 }
 
-/// The visible assets of the library after the id `after`, without those in the trash, with the albums of
-/// `album_owner` they are in.
-fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, after: &str) -> rusqlite::Result<Vec<Asset>> {
+/// The visible assets of the library without those in the trash, in the order they were taken.
+fn assets(conn: &Connection, library: Uuid) -> rusqlite::Result<Vec<Uuid>> {
+    conn.prepare(
+        "SELECT id FROM assets WHERE library_id = ?1 AND trashed_at IS NULL AND primary_resource_id IS NOT NULL \
+         ORDER BY captured_local IS NULL, captured_local, captured_nanos, id",
+    )?
+    .query_map([library.to_string()], |row| db::uuid(row, 0))?
+    .collect()
+}
+
+/// Those of `assets` that are still in the library and not in the trash, with the albums of `album_owner` they are
+/// in.
+fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, assets: &[Uuid]) -> rusqlite::Result<Vec<Asset>> {
     let mut statement = conn.prepare(
         "SELECT a.id, a.kind, a.captured_local, a.captured_nanos, a.captured_offset, a.capture_source, a.caption, \
            a.favourite, a.archived, u.username, u.name, p.metadata, p.id, a.latitude, a.longitude, a.altitude, \
-           a.location_fixed \
+           a.location_fixed, a.capture_fixed \
          FROM assets a JOIN users u ON u.id = a.contributor_id JOIN resources p ON p.id = a.primary_resource_id \
-         WHERE a.library_id = ?1 AND a.trashed_at IS NULL AND a.id > ?2 ORDER BY a.id LIMIT ?3",
+         WHERE a.library_id = ?1 AND a.trashed_at IS NULL AND a.id = ?2",
     )?;
-    let rows = statement.query_map((library.to_string(), after, PAGE), |row| {
-        let capture = match (row.get::<_, Option<i64>>(2)?, row.get::<_, Option<i32>>(3)?, row.get(5)?) {
-            (Some(seconds), Some(nanos), Some(source)) => {
-                let local =
-                    Timestamp::new(seconds, nanos).map(|time| Offset::UTC.to_datetime(time)).map_err(|error| {
-                        rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Integer, error.into())
-                    })?;
-                Some(Capture { local, offset: row.get(4)?, source })
-            }
-            _ => None,
-        };
-        let (camera, in_file) = db::assets::camera_and_location(row.get(11)?);
-        let location = db::assets::location_of(row, 13, in_file)?;
-        let asset = Asset {
-            id: db::uuid(row, 0)?,
-            kind: row.get(1)?,
-            capture,
-            caption: row.get(6)?,
-            favourite: row.get(7)?,
-            archived: row.get(8)?,
-            contributor_username: row.get(9)?,
-            contributor_name: row.get(10)?,
-            camera,
-            location,
-            edit: None,
-            albums: Vec::new(),
-            resources: Vec::new(),
-        };
-        Ok((asset, row.get::<_, String>(12)?))
-    })?;
+    let mut read = |id: &Uuid| {
+        let row = statement.query_row((library.to_string(), id.to_string()), |row| Ok((asset(row)?, row.get(12)?)));
+        row.optional()
+    };
+    let rows =
+        assets.iter().filter_map(|id| read(id).transpose()).collect::<rusqlite::Result<Vec<(Asset, String)>>>()?;
     let mut resources = conn.prepare(
         "SELECT r.id, r.role, r.blob_sha256, b.size, r.original_filename, r.mime_type \
          FROM resources r JOIN blobs b ON b.sha256 = r.blob_sha256 WHERE r.asset_id = ?1 \
@@ -286,15 +276,19 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, after: &str
         "SELECT al.name FROM album_assets aa JOIN albums al ON al.id = aa.album_id \
          WHERE aa.asset_id = ?1 AND al.user_id = ?2 ORDER BY al.name, al.id",
     )?;
-    let mut assets = Vec::new();
-    for row in rows {
-        let (mut asset, primary) = row?;
+    let mut people = conn.prepare(
+        "SELECT DISTINCT p.name FROM faces f JOIN people p ON p.id = f.person_id \
+         WHERE f.asset_id = ?1 AND p.name IS NOT NULL ORDER BY p.name",
+    )?;
+    let mut found = Vec::with_capacity(rows.len());
+    for (mut asset, primary) in rows {
         asset.edit = db::edits::settings(conn, asset.id)?;
         if let Some(owner) = album_owner {
             asset.albums = albums
                 .query_map((asset.id.to_string(), owner.to_string()), |row| row.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
         }
+        asset.people = people.query_map([asset.id.to_string()], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
         asset.resources = resources
             .query_map((asset.id.to_string(), primary), |row| {
                 Ok(Resource {
@@ -307,9 +301,41 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, after: &str
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        assets.push(asset);
+        found.push(asset);
     }
-    Ok(assets)
+    Ok(found)
+}
+
+/// The asset of a row of [`page`], without its edit, albums, people and files.
+fn asset(row: &Row<'_>) -> rusqlite::Result<Asset> {
+    let capture = match (row.get::<_, Option<i64>>(2)?, row.get::<_, Option<i32>>(3)?, row.get(5)?) {
+        (Some(seconds), Some(nanos), Some(source)) => {
+            let local = Timestamp::new(seconds, nanos).map(|time| Offset::UTC.to_datetime(time)).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Integer, error.into())
+            })?;
+            Some(Capture { local, offset: row.get(4)?, source })
+        }
+        _ => None,
+    };
+    let (camera, in_file) = db::assets::camera_and_location(row.get(11)?);
+    Ok(Asset {
+        id: db::uuid(row, 0)?,
+        kind: row.get(1)?,
+        capture,
+        caption: row.get(6)?,
+        favourite: row.get(7)?,
+        archived: row.get(8)?,
+        contributor_username: row.get(9)?,
+        contributor_name: row.get(10)?,
+        camera,
+        location: db::assets::location_of(row, 13, in_file)?,
+        edit: None,
+        capture_corrected: row.get(17)?,
+        location_corrected: row.get(16)?,
+        albums: Vec::new(),
+        people: Vec::new(),
+        resources: Vec::new(),
+    })
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -420,7 +446,7 @@ impl Writer {
             old.reserved.retain(|_, owner| *owner != asset.id);
         }
         let dir = self.dirs.entry(dir_name.clone()).or_default();
-        for name in names.files.iter().chain([&names.sidecar]) {
+        for name in names.all() {
             dir.reserved.insert(name.to_lowercase(), asset.id);
         }
         self.manifest.assets.insert(asset.id, Entry { dir: dir_name, sidecar: names.sidecar, files });
@@ -452,10 +478,7 @@ impl Writer {
         let names = file_names(asset);
         let dir = &self.dirs[dir_name];
         for n in 1.. {
-            let placed = Placed {
-                files: names.iter().map(|name| name.numbered(n)).collect(),
-                sidecar: format!("{}.json", names[0].numbered(n)),
-            };
+            let placed = Placed::numbered(&names, n);
             if self.is_free(dir_name, dir, asset, &placed)? {
                 return Ok(placed);
             }
@@ -564,9 +587,7 @@ impl Writer {
             std::fs::rename(&earlier, &path).at(&path)?;
             self.record(dir_name, &placed.sidecar);
         }
-        let mut text = serde_json::to_vec_pretty(&sidecar(asset, &placed.files))
-            .map_err(|error| ExportError::Io { path: path.clone(), error: error.into() })?;
-        text.push(b'\n');
+        let text = sidecar(asset, &placed.files).at(&path)?.into_bytes();
         match std::fs::read(&path) {
             Ok(existing) if existing == text => return Ok(()),
             Ok(_) | Err(_) => {}
@@ -601,6 +622,20 @@ impl Writer {
 struct Placed {
     files: Vec<String>,
     sidecar: String,
+}
+
+impl Placed {
+    /// `names`, with the number `n` when it is above 1.
+    fn numbered(names: &[Name], n: u32) -> Self {
+        Self {
+            files: names.iter().map(|name| name.numbered(n)).collect(),
+            sidecar: format!("{}.json", names[0].numbered(n)),
+        }
+    }
+
+    fn all(&self) -> impl Iterator<Item = &String> {
+        self.files.iter().chain([&self.sidecar])
+    }
 }
 
 /// A manifest's directories and names must be ones the export writes, since they become paths.
@@ -699,6 +734,7 @@ fn temp_in(dir: &Path) -> Result<tempfile::NamedTempFile, ExportError> {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts of the asset")]
 struct Sidecar<'a> {
     asset_id: Uuid,
     kind: &'a str,
@@ -711,6 +747,10 @@ struct Sidecar<'a> {
     camera: Option<&'a Camera>,
     #[serde(skip_serializing_if = "Option::is_none")]
     edit: Option<PhotoEdit>,
+    /// Whether a user corrected what the file says about the time and the place.
+    capture_corrected: bool,
+    location_corrected: bool,
+    people: &'a [String],
     contributor: Contributor<'a>,
     resources: Vec<SidecarResource<'a>>,
 }
@@ -748,8 +788,9 @@ fn offset_text(seconds: i32) -> String {
     format!("{sign}{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
-fn sidecar<'a>(asset: &'a Asset, files: &'a [String]) -> Sidecar<'a> {
-    Sidecar {
+/// The text of the sidecar of `asset`, whose files are called `files`.
+fn sidecar(asset: &Asset, files: &[String]) -> io::Result<String> {
+    let sidecar = Sidecar {
         asset_id: asset.id,
         kind: &asset.kind,
         capture: asset.capture.as_ref().map(|capture| SidecarCapture {
@@ -764,6 +805,9 @@ fn sidecar<'a>(asset: &'a Asset, files: &'a [String]) -> Sidecar<'a> {
         location: asset.location.as_ref(),
         camera: asset.camera.as_ref(),
         edit: asset.edit,
+        capture_corrected: asset.capture_corrected,
+        location_corrected: asset.location_corrected,
+        people: &asset.people,
         contributor: Contributor { username: &asset.contributor_username, name: &asset.contributor_name },
         resources: asset
             .resources
@@ -778,5 +822,6 @@ fn sidecar<'a>(asset: &'a Asset, files: &'a [String]) -> Sidecar<'a> {
                 sha256: resource.sha256.to_string(),
             })
             .collect(),
-    }
+    };
+    Ok(serde_json::to_string_pretty(&sidecar)? + "\n")
 }

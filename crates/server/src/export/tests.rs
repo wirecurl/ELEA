@@ -227,6 +227,9 @@ async fn writes_months_with_original_names_and_a_sidecar_per_asset() {
             "albums": ["Am See 2024", "Zoo"],
             "location": null,
             "camera": { "make": "Apple", "model": "iPhone 16", "lens": "Main Camera" },
+            "captureCorrected": false,
+            "locationCorrected": false,
+            "people": [],
             "contributor": { "username": "anna", "name": "anna" },
             "resources": [{
                 "file": "IMG_0001.JPG",
