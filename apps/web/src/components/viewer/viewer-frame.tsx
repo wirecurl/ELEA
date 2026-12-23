@@ -21,7 +21,7 @@ import { m } from '@/paraglide/messages'
 import { DisplaySwitch } from './display-switch'
 import { InfoPanel } from './info-panel'
 import { LiveBadge, Media } from './media'
-import { isLivePhoto, resourceName, zoomOriginal } from './resource'
+import { resourceName, zoomOriginal } from './resource'
 import { Stage } from './stage'
 import { StackStrip } from './stack-strip'
 import { ViewerSurface } from './surface'
@@ -69,7 +69,7 @@ export function ViewerFrame({
   const urls = useMediaUrls()
   const stacked = useStack(stack, assetId)
   const listed = current ?? stacked.current
-  const live = useLivePhoto(assetId, isLivePhoto(asset.data))
+  const live = useLivePhoto(assetId, asset.data?.livePhoto ?? false)
 
   // The neighbours while the asset was in the grid: an archived asset leaves it before the change is confirmed.
   const placed = useRef({ previous, next })

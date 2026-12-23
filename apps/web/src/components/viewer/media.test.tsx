@@ -26,13 +26,13 @@ afterEach(() => {
 const clip = entry('v', '2024-06', 20, { kind: 'video', durationMs: 5_000 })
 const live = entry('l', '2024-06', 10)
 const still = entry('s', '2024-06', 5)
-const resource = (id: string, role: 'video' | 'pairedVideo', mimeType: string) => ({
+const resource = (id: string) => ({
   id,
-  role,
+  role: 'video' as const,
   sha256: 'c'.repeat(64),
   size: 9_000_000,
   originalFilename: `${id}.mov`,
-  mimeType,
+  mimeType: 'video/quicktime',
   width: 1920,
   height: 1080,
   durationMs: 5_000,
@@ -50,12 +50,8 @@ function mediaApi(overrides: Record<string, () => Response>) {
     ...shellApi(),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 3)]),
     'GET /api/timeline?scope=all&month=2024-06': () => json(200, [clip, live, still]),
-    'GET /api/assets/v': () => json(200, detail(clip, { resources: [resource('v-r', 'video', 'video/quicktime')] })),
-    'GET /api/assets/l': () =>
-      json(
-        200,
-        detail(live, { resources: [...detail(live).resources, resource('l-m', 'pairedVideo', 'video/quicktime')] }),
-      ),
+    'GET /api/assets/v': () => json(200, detail(clip, { resources: [resource('v-r')] })),
+    'GET /api/assets/l': () => json(200, detail(live, { livePhoto: true })),
     'GET /api/assets/s': () => json(200, detail(still)),
     ...overrides,
   })
