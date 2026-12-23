@@ -115,8 +115,8 @@ The store holds assets with their metadata, albums and their assets, people, mem
   transaction. The queue is sent in order with retries; a permanent failure reverts the local change and shows an
   error. A refresh applies the changes the server did not have when it began again on top, so the store never jumps
   back.
-- **The server's state** of what a change can touch (favourite, archive, trash, library, key photo) is kept next to
-  what is shown. Once a change has reached a refresh or was refused, its assets show the server's state with the
+- **The server's state** of what a change can touch (favourite, archive, trash, library, key photo, what an album
+  holds) is kept next to what is shown. Once a change has reached a refresh or was refused, its assets show the server's state with the
   changes still queued on top, so what another device did meanwhile is never hidden. A refused deletion brings back
   the assets as the server has them, without those that are gone there by then.
 - **Elea commands.** A change goes to `POST /api/commands` under a UUIDv7 that is stored with the queued change

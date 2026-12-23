@@ -259,6 +259,26 @@ const MIGRATIONS: &[&str] = &[
     DELETE FROM resync_seen;
     UPDATE sync_state SET cursor = NULL, resyncing = 1;
 ",
+    r"
+    -- Whether the server has the asset in the album, while is_shown says it with the queued changes on top.
+    ALTER TABLE members ADD COLUMN on_server INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE members ADD COLUMN is_shown INTEGER NOT NULL DEFAULT 1;
+
+    -- The oldest waiting change of an asset in an album tells what the server had before it.
+    INSERT INTO members (collection, asset_id, on_server, is_shown)
+    SELECT collection, asset_id, kind = 'remove_from_album', 0 FROM (
+        SELECT 'album:' || (c.change ->> '$.album') AS collection, i.value AS asset_id, c.change ->> '$.kind' AS kind,
+            MIN(c.id)
+        FROM changes c, json_each(c.undo, '$.changed') i
+        WHERE c.sent_epoch IS NULL AND c.change ->> '$.kind' IN ('add_to_album', 'remove_from_album')
+        GROUP BY 1, 2)
+    WHERE true
+    ON CONFLICT (collection, asset_id) DO UPDATE SET on_server = excluded.on_server;
+
+    -- What changed elsewhere may have been lost under a change of the user's, so the next sync brings everything again.
+    DELETE FROM resync_seen;
+    UPDATE sync_state SET cursor = NULL, resyncing = 1;
+",
 ];
 
 /// The key of the first asset of an empty store, which [`Store::clear`] moves on; null for any other, which gets the
@@ -431,11 +451,19 @@ impl Store {
     /// Records that the server has the change. It stays in the queue until a refresh that began
     /// after this reflects it.
     pub fn complete(&self, id: i64) -> Result<()> {
-        let connection = lock(&self.writer);
-        connection.execute(
-            "UPDATE changes SET sent_epoch = ?2 WHERE id = ?1",
-            params![id, self.epoch.load(Ordering::SeqCst)],
-        )?;
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let change: Option<Change> = transaction
+            .query_row(
+                "UPDATE changes SET sent_epoch = ?2 WHERE id = ?1 RETURNING change",
+                params![id, self.epoch.load(Ordering::SeqCst)],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(change) = change {
+            change.settle(&transaction)?;
+        }
+        transaction.commit()?;
         Ok(())
     }
 
@@ -444,11 +472,10 @@ impl Store {
     pub fn reject(&self, id: i64) -> Result<()> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
-        let rejected: Option<(Change, Undo)> = transaction
-            .query_row("SELECT change, undo FROM changes WHERE id = ?1", [id], |row| Ok((row.get(0)?, row.get(1)?)))
-            .optional()?;
-        if let Some((change, undo)) = rejected {
-            change.undo(&transaction, &undo)?;
+        let rejected: Option<Undo> =
+            transaction.query_row("SELECT undo FROM changes WHERE id = ?1", [id], |row| row.get(0)).optional()?;
+        if let Some(undo) = rejected {
+            undo.restore(&transaction)?;
             drop_changes(&transaction, "id = ?1", id)?;
             replay(&transaction)?;
         }
@@ -621,7 +648,7 @@ impl Store {
                 (
                     format!(
                         "SELECT {COLUMNS} FROM assets a JOIN members m ON m.asset_id = a.id
-                         WHERE m.collection = ?1 AND a.is_trashed = 0 {BY_TIME}"
+                         WHERE m.collection = ?1 AND m.is_shown = 1 AND a.is_trashed = 0 {BY_TIME}"
                     ),
                     Some(collection.key()),
                 )
@@ -740,10 +767,11 @@ impl Store {
                 UNION ALL
                 SELECT al.id, al.name, COUNT(a.key), (
                     SELECT m2.asset_id FROM members m2 JOIN assets a2 ON a2.id = m2.asset_id AND a2.is_trashed = 0
-                    WHERE m2.collection = 'album:' || al.id ORDER BY m2.added_at DESC, a2.key DESC LIMIT 1),
+                    WHERE m2.collection = 'album:' || al.id AND m2.is_shown = 1
+                    ORDER BY m2.added_at DESC, a2.key DESC LIMIT 1),
                     MIN(a.taken_at), MAX(a.taken_at), al.shared
                 FROM albums al
-                LEFT JOIN members m ON m.collection = 'album:' || al.id
+                LEFT JOIN members m ON m.collection = 'album:' || al.id AND m.is_shown = 1
                 LEFT JOIN assets a ON a.id = m.asset_id AND a.is_trashed = 0
                 WHERE al.summarized_here = 1 GROUP BY al.id)
              SELECT s.id, s.name, s.count, a.key, s.start_at, s.end_at, s.shared
@@ -955,6 +983,8 @@ fn drop_changes(transaction: &Transaction<'_>, condition: &str, parameter: i64) 
         "UPDATE stacks SET key_asset_id = server_key_asset_id WHERE key_asset_id != server_key_asset_id",
         [],
     )?;
+    transaction.execute("DELETE FROM members WHERE on_server = 0", [])?;
+    transaction.execute("UPDATE members SET is_shown = 1 WHERE is_shown = 0", [])?;
     transaction.execute(&format!("DELETE FROM changes WHERE {condition}"), [parameter])?;
     Ok(())
 }
@@ -1596,7 +1626,7 @@ mod tests {
 
     #[test]
     fn syncs_from_the_start_again_after_learning_more_of_the_assets() {
-        for version in [5_u8, 8, 9, 10] {
+        for version in [5_u8, 8, 9, 10, 11] {
             let directory = tempfile::tempdir().expect("temp dir");
             let path = directory.path().join("library.sqlite3");
             {
@@ -1966,6 +1996,68 @@ mod tests {
         store.enqueue(&[Change::RemoveFromAlbum { album: "album".to_owned(), ids: owned(&["a"]) }]).expect("remove");
         store.set_members(Collection::Album("album"), &owned(&["a", "c"]), 2).expect("members");
         assert_eq!(ids(&store, &Scope::Album("album".to_owned())), ["c", "b"]);
+    }
+
+    #[test]
+    fn what_was_added_to_an_album_stays_until_its_members_are_fetched_again() {
+        let (_directory, store, mut snapshot) = library();
+        let album = Scope::Album("album".to_owned());
+        store.enqueue(&[Change::AddToAlbum { album: "album".to_owned(), ids: owned(&["b"]) }]).expect("add");
+        store.enqueue(&[Change::RemoveFromAlbum { album: "album".to_owned(), ids: owned(&["a"]) }]).expect("remove");
+        for _ in 0..2 {
+            store.complete(store.next_change().expect("next").expect("queued").0).expect("sent");
+        }
+        // The album itself comes with the refresh, its members do not.
+        snapshot.albums[0].updated_at = Timestamp::from_str("2026-01-02T00:00:00Z").expect("t");
+        store.apply(&snapshot, store.begin_refresh()).expect("apply");
+        assert_eq!((ids(&store, &album), all_changes(&store)), (owned(&["b"]), 0));
+        store.set_members(Collection::Album("album"), &owned(&["c"]), 2).expect("members");
+        assert_eq!(ids(&store, &album), ["c"]);
+    }
+
+    #[test]
+    fn learns_what_an_album_held_before_the_queue_of_an_earlier_store() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("library.sqlite3");
+        {
+            let connection = Connection::open(&path).expect("open");
+            for migration in &MIGRATIONS[..11] {
+                connection.execute_batch(migration).expect("earlier version");
+            }
+            connection.pragma_update(None, "user_version", 11).expect("version");
+            let change = |kind: &str, ids: &[&str], changed: &[&str], sent: Option<i64>| {
+                let change = serde_json::json!({ "kind": kind, "album": "trip", "ids": ids });
+                let undo = serde_json::json!({ "changed": changed, "removed": [] });
+                connection
+                    .execute(
+                        "INSERT INTO changes (change, undo, sent_epoch) VALUES (?1, ?2, ?3)",
+                        params![change.to_string(), undo.to_string(), sent],
+                    )
+                    .expect("change");
+            };
+            connection
+                .execute_batch(
+                    "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, color, is_video,
+                        is_favorite, visibility, is_trashed)
+                     SELECT value, 'me', -key, 0, 0, 1, 0, 0, 0, 'timeline', 0
+                     FROM json_each('[\"sent\",\"had\",\"added\",\"removed\",\"back\"]');
+                     INSERT INTO members (collection, asset_id, added_at)
+                     VALUES ('album:trip', 'sent', 1), ('album:trip', 'had', 1), ('album:trip', 'added', NULL),
+                        ('album:trip', 'back', NULL);",
+                )
+                .expect("data");
+            change("add_to_album", &["sent"], &["sent"], Some(3));
+            change("add_to_album", &["had", "added"], &["added"], None);
+            change("remove_from_album", &["removed", "back"], &["removed", "back"], None);
+            change("add_to_album", &["back"], &["back"], None);
+        }
+        let store = Store::open(&path).expect("migrate");
+        let album = Scope::Album("trip".to_owned());
+        assert_eq!(ids(&store, &album), ["sent", "had", "added", "back"]);
+        while let Some((id, _)) = store.next_change().expect("next") {
+            store.reject(id).expect("reject");
+        }
+        assert_eq!(ids(&store, &album), ["sent", "had", "removed", "back"], "the server had these");
     }
 
     #[test]

@@ -303,7 +303,7 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
 fn put_album_entry(transaction: &Transaction<'_>, entry: &AlbumEntry) -> rusqlite::Result<()> {
     transaction.execute(
         "INSERT INTO members (collection, asset_id, added_at) VALUES (?1, ?2, ?3)
-         ON CONFLICT (collection, asset_id) DO UPDATE SET added_at = excluded.added_at",
+         ON CONFLICT (collection, asset_id) DO UPDATE SET added_at = excluded.added_at, on_server = 1, is_shown = 1",
         params![
             album_collection(&entry.album_id.to_string()),
             entry.asset_id.to_string(),
@@ -754,6 +754,122 @@ pub(super) mod tests {
             photo.home.refuse();
             assert!(!photo.is(flag), "{field}: the server has it off");
         }
+    }
+
+    /// A photo of anna's and an album.
+    struct Filed {
+        photo: Photo,
+        album: Uuid,
+    }
+
+    impl Filed {
+        fn new(filed: bool) -> Self {
+            let (photo, album) = (Photo::new(), Uuid::now_v7());
+            photo.home.sync(&json!({
+                "albums": [{ "id": album, "name": "Trip", "createdAt": "2026-12-20T10:00:00Z" }],
+            }));
+            let filed_photo = Self { photo, album };
+            if filed {
+                filed_photo.sync(true);
+            }
+            filed_photo
+        }
+
+        /// Another device adds the photo to the album or takes it out.
+        fn page(&self, filed: bool) -> Value {
+            let (album, asset) = (self.album, self.photo.id);
+            if filed {
+                json!({ "albumAssets": [{ "albumId": album, "assetId": asset, "addedAt": "2026-12-21T10:00:00Z" }] })
+            } else {
+                json!({ "tombstones": [{ "kind": "albumAsset", "albumId": album, "assetId": asset }] })
+            }
+        }
+
+        fn sync(&self, filed: bool) {
+            self.photo.home.sync(&self.page(filed));
+        }
+
+        fn change(&self, filed: bool) {
+            let (album, ids) = (self.album.to_string(), vec![self.photo.id.to_string()]);
+            let change = if filed { Change::AddToAlbum { album, ids } } else { Change::RemoveFromAlbum { album, ids } };
+            self.photo.home.store.enqueue(&[change]).expect("change");
+        }
+
+        fn is_filed(&self) -> bool {
+            let store = &self.photo.home.store;
+            let rows = store.timeline(&Scope::Album(self.album.to_string()), LibraryFilter::All, 0).expect("album");
+            let [album] = &store.albums().expect("albums")[..] else { panic!("one album") };
+            assert_eq!(usize::try_from(album.count), Ok(rows.len()));
+            assert_eq!(album.cover, rows.first().map(|row| row.key));
+            !rows.is_empty()
+        }
+    }
+
+    #[test]
+    fn a_refused_album_change_shows_what_another_device_did_meanwhile() {
+        for filed in [true, false] {
+            let album = Filed::new(!filed);
+            album.change(filed);
+            assert_eq!(album.is_filed(), filed);
+            album.sync(filed);
+            album.photo.home.refuse();
+            assert_eq!(album.is_filed(), filed, "the other device did the same");
+
+            // The user turns it back, and so does the other device, before it changes its mind.
+            album.change(!filed);
+            album.sync(!filed);
+            album.sync(filed);
+            assert_eq!(album.is_filed(), !filed, "still queued");
+            album.photo.home.refuse();
+            assert_eq!(album.is_filed(), filed, "as the server has it");
+        }
+    }
+
+    #[test]
+    fn an_album_change_the_server_has_makes_way_for_a_later_one_of_another_device() {
+        for filed in [true, false] {
+            let album = Filed::new(!filed);
+            album.change(filed);
+
+            // A sync that began before the server had it does not take it back, even one from the start.
+            let home = &album.photo.home;
+            home.store.begin_resync().expect("resync");
+            let epoch = home.store.begin_refresh();
+            home.send();
+            let mut page = json!({
+                "libraries": [{ "id": home.personal, "kind": "personal", "name": null, "members": [] }],
+                "assets": [album.photo.with(&[])],
+                "albums": [{ "id": album.album, "name": "Trip", "createdAt": "2026-12-20T10:00:00Z" }],
+            });
+            if !filed {
+                page["albumAssets"] = album.page(true)["albumAssets"].clone();
+            }
+            home.sync_since(epoch, &page);
+            assert_eq!(album.is_filed(), filed);
+
+            // The next one brings what the server has, and that another device turned it back.
+            let epoch = home.store.begin_refresh();
+            let mut page = album.page(!filed);
+            page["hasMore"] = json!(true);
+            home.sync_since(epoch, &page);
+            home.sync_since(epoch, &json!({}));
+            assert_eq!(album.is_filed(), !filed);
+        }
+    }
+
+    #[test]
+    fn a_later_album_change_stays_on_top_when_an_earlier_one_goes() {
+        let album = Filed::new(false);
+        album.change(true);
+        album.change(false);
+        album.change(true);
+        album.photo.home.refuse();
+        assert!(album.is_filed(), "the last one still waits");
+        album.photo.home.send();
+        album.sync(false);
+        assert!(album.is_filed(), "the last one still waits");
+        album.photo.home.refuse();
+        assert!(!album.is_filed(), "the server has it out");
     }
 
     #[test]
