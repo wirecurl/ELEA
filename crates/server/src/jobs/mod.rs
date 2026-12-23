@@ -578,6 +578,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn backlogs_that_queue_their_next_batch_take_turns_and_let_uploads_first() {
+        let app = TestApp::new();
+        let upload = Uuid::now_v7();
+        app.store()
+            .write(|tx| [Job::FindClips, Job::FindFaces].iter().try_for_each(|job| enqueue(tx, job, Priority::Backlog)))
+            .await
+            .expect("queued");
+        let batches = Arc::new(AtomicUsize::new(0));
+        let (sender, mut ran) = mpsc::unbounded_channel();
+
+        let (stop, task) = start(&app, 1, move |state, job| {
+            // An upload comes in while the second batch runs.
+            let arrives = batches.fetch_add(1, Ordering::SeqCst) == 1;
+            let sender = sender.clone();
+            async move {
+                sender.send(job.kind()).expect("send");
+                state
+                    .store()
+                    .write(move |tx| {
+                        if arrives {
+                            enqueue(tx, &derive(upload), Priority::Upload)?;
+                        }
+                        if matches!(job, Job::Derive(_)) { Ok(()) } else { enqueue(tx, &job, Priority::Backlog) }
+                    })
+                    .await?;
+                Ok(())
+            }
+        });
+        let mut order = Vec::new();
+        for _ in 0..7 {
+            order.push(ran.recv().await.expect("ran"));
+        }
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
+
+        assert_eq!(
+            order,
+            ["find_clips", "find_faces", "derive", "find_clips", "find_faces", "find_clips", "find_faces"]
+        );
+    }
+
+    #[tokio::test]
     async fn a_job_queued_while_running_wakes_the_runner() {
         let app = TestApp::new();
         let (sender, mut ran) = mpsc::unbounded_channel();
