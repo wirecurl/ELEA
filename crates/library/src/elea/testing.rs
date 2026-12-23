@@ -154,19 +154,17 @@ impl TestServer {
         self.upload_file(user, jpeg(seed), role, &format!("IMG_{seed:04}.jpg"), "image/jpeg", Some(cloud_id))
     }
 
-    /// Uploads a second of H.264 video without sound, made with ffmpeg, which the server needs as well.
+    /// Uploads a second of H.264 video without sound and returns its asset.
     pub fn upload_video(&self, user: &User) -> Uuid {
-        let directory = tempfile::tempdir().expect("temp dir");
-        let path = directory.path().join("clip.mp4");
-        let status = std::process::Command::new("ffmpeg")
-            .args(["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=1:size=64x48:rate=10"])
-            .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
-            .arg(&path)
-            .status()
-            .expect("ffmpeg runs");
-        assert!(status.success(), "ffmpeg failed");
-        let bytes = std::fs::read(&path).expect("the clip");
-        self.upload_file(user, bytes, "video", "CLIP.mp4", "video/mp4", None)
+        self.upload_file(user, video(), "video", "CLIP.mp4", "video/mp4", None)
+    }
+
+    /// Uploads a motion photo, a JPEG with an MP4 behind it, and returns its asset and the MP4.
+    pub fn upload_motion_photo(&self, user: &User, seed: u8) -> (Uuid, Vec<u8>) {
+        let clip = video();
+        let offset = format!("-XMP-GCamera:MicroVideoOffset={}", clip.len());
+        let bytes = [tagged(seed, &["-XMP-GCamera:MicroVideo=1", &offset]), clip.clone()].concat();
+        (self.upload_file(user, bytes, "photo", &format!("MVIMG_{seed:04}.jpg"), "image/jpeg", None), clip)
     }
 
     fn upload_file(
@@ -415,6 +413,20 @@ fn tagged(seed: u8, tags: &[&str]) -> Vec<u8> {
         .expect("exiftool runs");
     assert!(status.success(), "exiftool failed");
     std::fs::read(&path).expect("the photo")
+}
+
+/// A second of video from ffmpeg, which the server needs as well.
+fn video() -> Vec<u8> {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let path = directory.path().join("clip.mp4");
+    let status = std::process::Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=1:size=64x48:rate=10"])
+        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
+        .arg(&path)
+        .status()
+        .expect("ffmpeg runs");
+    assert!(status.success(), "ffmpeg failed");
+    std::fs::read(&path).expect("the clip")
 }
 
 fn jpeg(seed: u8) -> Vec<u8> {

@@ -468,6 +468,29 @@ fn plays_videos_through_the_local_proxy() {
 }
 
 #[test]
+fn a_motion_photo_is_a_live_photo_and_plays_its_clip() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let (motion, clip) = server.upload_motion_photo(&anna, 1);
+    let still = server.upload(&anna, 2);
+    let (library, _events, _directory, _secrets) = signed_in(&server, &anna, 2);
+    library.set_video_codecs("h264,aac");
+
+    let key = key_of(&library, &Scope::Library, motion);
+    let url = library.live_video_url(key).expect("a lookup").expect("a motion video");
+    let body = server.runtime.block_on(async {
+        let response = reqwest::Client::new().get(url).send().await.expect("the proxy answers");
+        assert_eq!(response.status().as_u16(), 200);
+        response.bytes().await.expect("body")
+    });
+    assert_eq!(body, clip);
+    let rows = library.timeline(&Scope::Library).expect("timeline");
+    assert_eq!(rows.iter().filter(|row| row.flags & flags::LIVE_PHOTO != 0).count(), 1);
+    let still = key_of(&library, &Scope::Library, still);
+    assert_eq!(library.live_video_url(still).expect("a lookup"), None);
+}
+
+#[test]
 fn a_command_resent_after_a_crash_is_applied_once() {
     let mut server = TestServer::start();
     let anna = server.admin().clone();

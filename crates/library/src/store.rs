@@ -195,6 +195,11 @@ const MIGRATIONS: &[&str] = &[
     UPDATE assets SET server_library_id = library_id;
     CREATE INDEX assets_by_server_library ON assets (server_library_id);
 ",
+    r"
+    -- Photos with a video inside their own file synced before as plain photos.
+    DELETE FROM resync_seen;
+    UPDATE sync_state SET cursor = NULL, resyncing = 1;
+",
 ];
 
 /// Queries whose results are kept, so going back to an earlier search needs no new one.

@@ -1,8 +1,6 @@
 //! The store as the mirror of an Elea server: sync pages applied in order, each in one transaction with its cursor.
 
-use elea_protocol::{
-    AlbumEntry, AssetKind, AssetSummary, Library, LibraryKind, ResourceRole, Stack, SyncPage, Tombstone,
-};
+use elea_protocol::{AlbumEntry, AssetKind, AssetSummary, Library, LibraryKind, Stack, SyncPage, Tombstone};
 use rusqlite::{Transaction, params};
 
 use super::{Store, average_color, lock, replay};
@@ -244,14 +242,8 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
         (Some(width), Some(height)) if width > 0 && height > 0 => f64::from(width) / f64::from(height),
         _ => 1.0,
     };
-    // The server plays a Live Photo's motion as the video of the asset itself.
     // The sync carries the place, not where exactly the asset was taken, so it stands where the place is.
     let place = asset.place.as_ref();
-    let live = asset.kind == AssetKind::Image
-        && asset
-            .resources
-            .iter()
-            .any(|resource| matches!(resource.role, ResourceRole::PairedVideo | ResourceRole::FullSizePairedVideo));
     transaction
         .prepare_cached(
             "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
@@ -284,7 +276,7 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
             asset.favourite,
             if asset.archived { "archive" } else { "timeline" },
             asset.trashed_at.is_some(),
-            live.then_some(&id),
+            asset.live_photo.then_some(&id),
             asset.library_id.to_string(),
             asset.stack_id.map(|stack| stack.to_string()),
             asset.primary_resource_id.to_string(),
