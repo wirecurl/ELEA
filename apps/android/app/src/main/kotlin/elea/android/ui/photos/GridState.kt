@@ -244,14 +244,23 @@ internal class GridState(
     private fun maxScroll(grid: Grid): Double =
         (grid.height + viewport.top + viewport.bottom - viewport.height).coerceAtLeast(0.0)
 
-    /** Gives the grid its room; the same photos stay at the top. */
+    /**
+     * Gives the grid its room; the same photos stay at the top. What grows above them pushes them down only at the very
+     * top, or it would move photos that someone looks at.
+     */
     fun resize(viewport: Viewport) {
         if (viewport == this.viewport) return
         val position = position()
         val keepsLayout = viewport.lays == this.viewport.lays
+        val grown = viewport.top - this.viewport.top
         this.viewport = viewport
         if (keepsLayout) {
-            gridAt(level)?.let { scroll = scroll.coerceAtMost(maxScroll(it)) }
+            val grid = gridAt(level) ?: return
+            if (scroll > 0 && grown != 0) {
+                scroll += grown
+                anchor = null
+            }
+            scroll = scroll.coerceIn(0.0, maxScroll(grid))
         } else {
             grids = HashMap()
             restore(position)
@@ -387,6 +396,9 @@ internal class GridState(
             return (stage.scroll + viewport.top).roundToInt()
         }
 
+    /** How far down the screen the photos are covered, by what floats over the top or, once that is scrolled, the bar. */
+    val covered: Int get() = max(viewport.bar, viewport.top - offset)
+
     /** How far down the timeline it is, from 0 to 1. */
     val progress: Float
         get() {
@@ -437,12 +449,12 @@ internal class GridState(
     /** Scrolls to the tile unless all of it is in view. */
     fun reveal(index: Int) {
         val grid = gridAt(level) ?: return
-        val top = grid.y(index)
+        val top = grid.y(index) + viewport.top
         val bottom = top + grid.height(index)
-        val room = viewport.height - viewport.top - viewport.bottom
-        if (top >= scroll && bottom <= scroll + room) return
+        val end = viewport.height - viewport.bottom
+        if (top >= scroll + covered && bottom <= scroll + end) return
         anchor = null
-        scroll = ((top + bottom - room) / 2).coerceIn(0.0, maxScroll(grid))
+        scroll = ((top + bottom - viewport.bar - end) / 2).coerceIn(0.0, maxScroll(grid))
     }
 
     /** The tile at a point on the screen. */

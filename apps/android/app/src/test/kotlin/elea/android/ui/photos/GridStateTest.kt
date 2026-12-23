@@ -171,6 +171,62 @@ class GridStateTest {
     }
 
     @Test
+    fun `what appears above the photos does not move those someone looks at`() {
+        for (scrolled in listOf(20f, 5000f)) {
+            val state = state()
+            state.scrollBy(scrolled)
+            val before = checkNotNull(state.stage()).rectOf(40)
+            state.resize(phone.copy(top = 190))
+            assertEquals(before, checkNotNull(state.stage()).rectOf(40))
+            state.resize(phone)
+            assertEquals(before, checkNotNull(state.stage()).rectOf(40))
+        }
+    }
+
+    @Test
+    fun `at the very top it pushes them down`() {
+        val state = state()
+        state.resize(phone.copy(top = 190))
+        assertEquals(190f, checkNotNull(state.stage()).headingTop(0))
+        assertFalse(state.canScrollBackward)
+        state.resize(phone)
+        assertEquals(50f, checkNotNull(state.stage()).headingTop(0))
+    }
+
+    @Test
+    fun `photos move up when more leaves above them than was scrolled`() {
+        val state = state()
+        state.resize(phone.copy(top = 190))
+        state.scrollBy(60f)
+        state.resize(phone)
+        assertFalse(state.canScrollBackward)
+        assertEquals(50f, checkNotNull(state.stage()).headingTop(0))
+    }
+
+    @Test
+    fun `new photos keep their place after something appeared above`() =
+        runTest {
+            val state = state(Position(key = 500, order = photos[500].second.toEpochMillis()))
+            state.resize(phone.copy(top = 190))
+            val before = state.top()
+
+            state.show(timelineOf(*daily(1010L downTo 1L)))
+
+            assertEquals(before.first, state.top().first)
+            assertEquals(before.second, state.top().second, 1f)
+        }
+
+    @Test
+    fun `scrolled, the photos are covered down to the bar only`() {
+        val state = state()
+        assertEquals(50, state.covered)
+        state.scrollBy(10f)
+        assertEquals(40, state.covered)
+        state.scrollBy(500f)
+        assertEquals(20, state.covered)
+    }
+
+    @Test
     fun `comes back to its place after the process ended`() =
         runTest {
             val state = state()
@@ -273,7 +329,16 @@ class GridStateTest {
         assertFalse(state.canScrollBackward)
         state.reveal(500)
         val rect = checkNotNull(state.stage()).rectOf(500)
-        assertTrue(rect.top >= 50 && rect.bottom <= 900 - 80)
+        assertTrue(rect.top >= 20 && rect.bottom <= 900 - 80)
+
+        val middle = state.offset
+        state.scrollBy(rect.top - 21)
+        val below = state.offset
+        state.reveal(500)
+        assertEquals("right below the bar it is in view", below, state.offset)
+        state.scrollBy(2f)
+        state.reveal(500)
+        assertEquals(middle, state.offset)
     }
 
     @Test

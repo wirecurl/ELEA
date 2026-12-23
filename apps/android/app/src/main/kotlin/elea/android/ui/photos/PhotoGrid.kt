@@ -21,13 +21,18 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import elea.store.Timeline
 import kotlinx.coroutines.delay
@@ -35,7 +40,8 @@ import kotlinx.coroutines.flow.collectLatest
 
 /**
  * The timeline's photos by month, from edge to edge; [contentPadding] is what floats over them, of which only
- * the [bar] is left at the top once they are scrolled. [absent] is the one that is out in the viewer.
+ * the [bar] is left at the top once they are scrolled. The [lead] stands above the newest ones and scrolls with them.
+ * [absent] is the one that is out in the viewer.
  * [marksShared] tells those in the shared library from the user's own.
  */
 @Composable
@@ -50,6 +56,7 @@ internal fun PhotoGrid(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     bar: Dp = 0.dp,
+    lead: @Composable () -> Unit = {},
 ) {
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -71,14 +78,20 @@ internal fun PhotoGrid(
         snapshotFlow { Triple(state.timeline, state.viewport, state.level) }.collectLatest { state.prepare() }
     }
 
-    Box(modifier.givesRoom(state, contentPadding, bar)) {
+    WithLead(
+        state,
+        lead,
+        contentPadding,
+        bar,
+        modifier
+            .pointerInput(state) { detectPinch(scope, state) }
+            .overscroll(overscroll)
+            .scrollable(state, Orientation.Vertical, overscroll, reverseDirection = true)
+            .gridSemantics(state),
+    ) {
         Spacer(
             Modifier
                 .fillMaxSize()
-                .pointerInput(state) { detectPinch(scope, state) }
-                .overscroll(overscroll)
-                .scrollable(state, Orientation.Vertical, overscroll, reverseDirection = true)
-                .gridSemantics(state)
                 .pointerInput(gestures) { with(gestures) { detect() } }
                 .drawBehind {
                     val timeline = state.timeline ?: return@drawBehind
@@ -92,29 +105,53 @@ internal fun PhotoGrid(
     }
 }
 
-/** Tells the grid its size while it is laid out, so that the same frame draws the photos at their place. */
-private fun Modifier.givesRoom(
+/**
+ * The [photos] with the [lead] above them. Tells the grid its room while it is laid out, so that the same frame draws
+ * the photos at their place.
+ */
+@Composable
+private fun WithLead(
     state: GridState,
+    lead: @Composable () -> Unit,
     padding: PaddingValues,
     bar: Dp,
-) = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints)
+    modifier: Modifier,
+    photos: @Composable () -> Unit,
+) = Layout(listOf(photos, { ReadFirst(lead) }), modifier) { (photoNodes, leadNodes), constraints ->
+    val size = IntSize(constraints.maxWidth, constraints.maxHeight)
+    val above = leadNodes.single().measure(Constraints(maxWidth = size.width))
+    val top = padding.calculateTopPadding().roundToPx()
     val viewport =
         Viewport(
-            width = placeable.width,
-            height = placeable.height,
+            width = size.width,
+            height = size.height,
             density = density,
             fontScale = fontScale,
             left = padding.calculateLeftPadding(layoutDirection).roundToPx(),
             right = padding.calculateRightPadding(layoutDirection).roundToPx(),
-            top = padding.calculateTopPadding().roundToPx(),
+            top = top + above.height,
             bottom = padding.calculateBottomPadding().roundToPx(),
             bar = bar.roundToPx(),
         )
     // What the grid reads meanwhile is no reason to lay out again.
     Snapshot.withoutReadObservation { state.resize(viewport) }
-    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    val grid = photoNodes.map { it.measure(Constraints.fixed(size.width, size.height)) }
+    layout(size.width, size.height) {
+        grid.forEach { it.place(0, 0) }
+        // Read in the layer, scrolling neither composes nor lays out anything.
+        above.placeWithLayer(0, top) { translationY = -state.offset.toFloat() }
+    }
 }
+
+/** Lets a screen reader come to [content] before the photos below it. */
+@Composable
+private fun ReadFirst(content: @Composable () -> Unit) =
+    Box(
+        Modifier.semantics {
+            isTraversalGroup = true
+            traversalIndex = -1f
+        },
+    ) { content() }
 
 /** The part of the timeline to load images for. */
 private data class Look(

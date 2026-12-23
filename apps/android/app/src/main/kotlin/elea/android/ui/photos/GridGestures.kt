@@ -153,7 +153,7 @@ internal class TileGestures(
             val now = withFrameNanos { it }
             val viewport = state.viewport
             val y = point().y
-            val above = viewport.top + edge - y
+            val above = state.covered + edge - y
             val below = y - (viewport.height - viewport.bottom - edge)
             val depth =
                 when {
