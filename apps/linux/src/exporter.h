@@ -12,6 +12,8 @@ class Exporter : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
+    // QML takes in the enums of PhotoLibrary with its properties here, whose value names clash without their enum.
+    Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
     Q_PROPERTY(PhotoLibrary *library READ library WRITE setLibrary NOTIFY libraryChanged)
     Q_PROPERTY(Status status READ status NOTIFY statusChanged)
     Q_PROPERTY(PhotoLibrary::Problem problem READ problem NOTIFY statusChanged)

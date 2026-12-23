@@ -285,7 +285,7 @@ LibraryPage {
     Exporter {
         id: exporter
         library: Library
-        onStatusChanged: if (status === Exporter.Done || status === Exporter.Failed) exportNoticeTimer.restart()
+        onStatusChanged: if (status === Exporter.Status.Done || status === Exporter.Status.Failed) exportNoticeTimer.restart()
     }
 
     AppSettings {
@@ -489,8 +489,8 @@ LibraryPage {
     }
 
     Column {
-        readonly property bool answered: contentSearch.status === ContentSearch.Ready
-                                         || contentSearch.status === ContentSearch.Failed
+        readonly property bool answered: contentSearch.status === ContentSearch.Status.Ready
+                                         || contentSearch.status === ContentSearch.Status.Failed
 
         anchors.centerIn: parent
         spacing: 10
@@ -499,14 +499,14 @@ LibraryPage {
 
         BusyIndicator {
             anchors.horizontalCenter: parent.horizontalCenter
-            running: contentSearch.status === ContentSearch.Searching
+            running: contentSearch.status === ContentSearch.Status.Searching
             visible: running
         }
         Label {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             visible: parent.answered
-            text: contentSearch.status === ContentSearch.Failed ? qsTr("Search is not available") : qsTr("No results")
+            text: contentSearch.status === ContentSearch.Status.Failed ? qsTr("Search is not available") : qsTr("No results")
             color: Theme.text
             font.pixelSize: 20
             font.weight: Font.Bold
@@ -516,7 +516,7 @@ LibraryPage {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             visible: parent.answered
-            text: contentSearch.status === ContentSearch.Failed
+            text: contentSearch.status === ContentSearch.Status.Failed
                   ? Library.describe(contentSearch.problem)
                   : qsTr("Nothing in your library matches “%1”.").arg(root.scopeId)
             color: Theme.secondaryText
@@ -765,7 +765,7 @@ LibraryPage {
                 height: 44
                 iconName: "export"
                 tip: qsTr("Export Original…")
-                enabled: exporter.status !== Exporter.Exporting
+                enabled: exporter.status !== Exporter.Status.Exporting
                 onClicked: root.exportOriginal()
             }
         }
@@ -927,7 +927,7 @@ LibraryPage {
         source: root.blurSource
         backdrop: root.backdrop
         tint: root.frostTint
-        opacity: exporter.status === Exporter.Exporting || exportNoticeTimer.running ? 1 : 0
+        opacity: exporter.status === Exporter.Status.Exporting || exportNoticeTimer.running ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.slow } }
 
@@ -940,18 +940,18 @@ LibraryPage {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 24
                 height: 24
-                running: exporter.status === Exporter.Exporting
+                running: exporter.status === Exporter.Status.Exporting
                 visible: running
             }
             Label {
                 anchors.verticalCenter: parent.verticalCenter
                 text: {
                     switch (exporter.status) {
-                    case Exporter.Exporting:
+                    case Exporter.Status.Exporting:
                         return qsTr("Exporting the original…")
-                    case Exporter.Done:
+                    case Exporter.Status.Done:
                         return qsTr("Saved as %1").arg(exporter.fileName)
-                    case Exporter.Failed:
+                    case Exporter.Status.Failed:
                         return qsTr("The original could not be exported. %1").arg(Library.describe(exporter.problem))
                     }
                     return ""
@@ -963,7 +963,7 @@ LibraryPage {
             IconButton {
                 anchors.verticalCenter: parent.verticalCenter
                 height: 36
-                visible: exporter.status === Exporter.Done
+                visible: exporter.status === Exporter.Status.Done
                 text: qsTr("Show in Folder")
                 fill: Theme.control
                 onClicked: Qt.openUrlExternally(exporter.folder)
@@ -1209,7 +1209,7 @@ LibraryPage {
         }
         AppMenuItem {
             visible: photoMenu.single
-            enabled: exporter.status !== Exporter.Exporting
+            enabled: exporter.status !== Exporter.Status.Exporting
             text: qsTr("Export Original…")
             onTriggered: root.exportOriginal(photoMenu.target.keys[0])
         }
@@ -1310,7 +1310,7 @@ LibraryPage {
     // As in the grid, the space bar opens and closes a photo; a video it plays and pauses.
     Shortcut { sequence: "Space"; enabled: root.current && viewer.active; onActivated: viewer.video ? viewer.togglePlayback() : viewer.close() }
     Shortcut { sequences: ["I", "Ctrl+I"]; enabled: root.current && viewer.active; onActivated: root.infoShown = !root.infoShown }
-    Shortcut { sequence: "Ctrl+Shift+E"; enabled: root.current && viewer.active && exporter.status !== Exporter.Exporting; onActivated: root.exportOriginal() }
+    Shortcut { sequence: "Ctrl+Shift+E"; enabled: root.current && viewer.active && exporter.status !== Exporter.Status.Exporting; onActivated: root.exportOriginal() }
     Shortcut { sequence: "Left"; enabled: root.current && viewer.active; onActivated: viewer.step(-1) }
     Shortcut { sequence: "Right"; enabled: root.current && viewer.active; onActivated: viewer.step(1) }
     // Through the photos of a stack, the earliest at the top.

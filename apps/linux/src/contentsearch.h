@@ -12,6 +12,8 @@ class ContentSearch : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
+    // QML takes in the enums of PhotoLibrary with its properties here, whose value names clash without their enum.
+    Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
     Q_PROPERTY(PhotoLibrary *library READ library WRITE setLibrary NOTIFY libraryChanged)
     // Searched as soon as it is set; empty for none.
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged)
