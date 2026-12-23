@@ -58,7 +58,8 @@ from it.
   The leaver's contribution rules end. When the last member leaves, every asset of the shared
   library moves into their personal library, and the library, its invitations and all rules go.
 - **People** belong to a library. Those of the shared library are the same for every member, and each of them may
-  name, merge and correct them; those of a personal library are its owner's alone. The server groups faces and may ask
+  name, merge and correct them, mark somebody in a photo whom the server did not find, and say that a find is no
+  face; those of a personal library are its owner's alone. The server groups faces and may ask
   whether two are the same, but it never merges people and never changes what a user said. A photo that moves to the
   other library takes its faces along but not who they are: a name is written for the members of its library, and
   moving a photo is not agreeing to show them the owner's names. The server remembers it, unseen, for when the photo
@@ -555,6 +556,25 @@ the personal or the shared library and, if they like, to which albums, also a ne
 - **Places:** Android leaves the position out of photos of its media store unless the app may read it. The page says so
   and asks for that access. What other apps strip themselves is gone.
 
+### Names on a photo
+
+The viewer of the web app shows who is who on the photo itself: a frame around each face with a tag that opens the same
+actions as the list of people in the info. The choice stays in the browser. While it is off, the mouse over a face
+brings up its name alone. A tag goes next to its face, clear of the other faces and tags; in a crowd the faces without
+room for one are buttons themselves. Album links show neither names nor frames.
+
+The other apps get marked faces through the sync as they are and need no change to show who is in a photo. To offer the
+same they need:
+
+- **Frames:** the place of each face is in the sync, in parts of the photo as displayed.
+- **Adding:** `addFace` with an id the app makes, then `createPerson` or `assignFaces` with that id, so it can wait
+  offline like other changes. `place_taken` means that somebody marked that person meanwhile: the app takes its frame
+  back, with what it said about it, and says so.
+- **Moving and removing:** `moveFace` and `dismissFace`. Whether a user drew a frame is in the details of an asset
+  (`drawn`), not in the sync; an app that offers moving offline needs it there first. A cut-out changes with its frame,
+  so an app that keeps cut-outs has to fetch it again once the place changes.
+- **Undoing:** `undoPeopleEdit`, as for every change of people.
+
 ### People on Android
 
 The app keeps the people and faces the sync carries, so who is in a photo and which photos show somebody are there
@@ -826,7 +846,8 @@ Choices made when building stage 1, with the reason for each.
   downloaded, looked for or stored until an admin turns faces on and accepts that licence in the same step. The
   archive comes from InsightFace's own release (289 MB, one constant, no mirror), checked by size and SHA-256, and
   `import-models` takes the archive or the two files. `ELEA_MODELS_URL` does not apply, as a mirror would publish them
-  again. Turning faces off stops the work and hides the people; deleting what was found is a step of its own.
+  again. Turning faces off stops the work, and the people found so far stay; deleting what was found is a step of its
+  own.
 - **Finding faces:** a job looks at the 2048 px previews of photos the current model has not seen, the newest first,
   16 a run, after the search index has caught up, since `elea-ml` holds one image model at a time. Videos are left out:
   their poster frame seldom shows a face well. Every photo of a stack is looked at, but a person counts and shows a
@@ -857,6 +878,21 @@ Choices made when building stage 1, with the reason for each.
   the faces again, matched to the known ones by where they are; what users said stays with them. Changes of people can
   be undone for 30 days, where nobody changed them again since. An admin can delete everything the models found, which
   turns faces off and keeps names and what users said; copies in old snapshots go as the snapshots do.
+- **Faces marked by hand:** a user draws a frame around somebody the models missed: turned away, in sunglasses, too
+  small. It is a face with a place and a person but without a vector, since the recogniser compares faces by eyes, nose
+  and mouth, which such a frame may not show; so it never speaks for a person in the grouping. Its frame may be moved
+  and resized, which a found face's may not. A place is in parts of the photo as displayed, lies within it and has
+  sides of at least 0.5 %; a photo takes 100 frames, a video none, and no frame goes where a face is already
+  (`place_taken`, as when two members mark the same person at once).
+  - A later scan that finds the face within the frame makes the two one: the frame and what was said stay, the vector is
+    new. It has to overlap by a half, or by a quarter when it is the only new face in the frame, as people draw around
+    heads and the detector around faces.
+  - "This is not a face" takes a statue or a pattern out of the faces and keeps its place, so neither a new scan nor a
+    new model finds it there again. A drawn frame that no model found keeps nothing away.
+  - Both survive like everything users said: a new model, a move to the other library and back, copies, merged
+    duplicates and the deletion of what was found. Both can be undone.
+  - All of it works while face recognition is off. Saying who is in a photo needs no model, no vector and no licence;
+    it is a note a user writes, like a caption.
 - **People API and sync:** `GET /api/people` lists the people of the libraries a user may see with a cover and a
   count, `/api/people/suggestions` what is unsure, and commands change them, so an app offline keeps them in its outbox.
   The sync carries people and the faces with a box and a person, without vectors, and tombstones for both; one
@@ -1079,6 +1115,7 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
    longer needed for backups.
 4. **Search and faces:** smart search with SigLIP 2 through ONNX Runtime, and places from an offline geocoding
    dataset, are done, as are memories in the web app, on Android and on the desktop. So are faces on the server and
-   people in the web app, on Android and on the desktop, off unless an admin turns them on. Faces in videos follow.
+   people in the web app, on Android and on the desktop, off unless an admin turns them on, and names on the photo in
+   the web app. Names on the photo in the other apps and faces in videos follow.
 5. **Editing:** turning, mirroring, straightening and cropping photos is done on the server and in the web app. Tone,
    looks from LUTs and Lightroom presets, and editing in the other apps follow (see Editing).
