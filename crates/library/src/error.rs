@@ -35,6 +35,12 @@ pub enum Error {
     UnknownNotice,
     #[error("the user has no profile picture")]
     NoPicture,
+    #[error("the face is not there any more")]
+    UnknownFace,
+    #[error("the photo shows another picture than the place of the face is in")]
+    PictureChanged,
+    #[error("the photo has a face at this place")]
+    PlaceTaken,
     #[error("the server does not offer this")]
     Unsupported,
     #[error("the sign-in was cancelled")]
@@ -87,6 +93,14 @@ pub enum ErrorKind {
     PersonGone,
     /// The faces are gone or show someone else.
     FacesGone,
+    /// The photo was turned or cropped since the frame of a face was put on it.
+    PictureChanged,
+    /// The photo has a face where another was put, as when two members mark the same one.
+    PlaceTaken,
+    /// Users drew as many frames in the photo as it takes.
+    TooManyFaces,
+    /// Only frames users drew can be moved, and this one is the server's.
+    FaceNotDrawn,
     /// People and faces of two libraries do not mix.
     AnotherLibrary,
     /// What was to be undone is too old or gone.
@@ -136,6 +150,10 @@ impl Error {
                 Some(code::LIBRARY_INVITATION_NOT_FOUND) => ErrorKind::InvitationGone,
                 Some(code::PERSON_NOT_FOUND) => ErrorKind::PersonGone,
                 Some(code::FACES_NOT_FOUND | code::FACE_NOT_FOUND) => ErrorKind::FacesGone,
+                Some(code::PICTURE_CHANGED) => ErrorKind::PictureChanged,
+                Some(code::PLACE_TAKEN) => ErrorKind::PlaceTaken,
+                Some(code::TOO_MANY_FACES) => ErrorKind::TooManyFaces,
+                Some(code::FACE_NOT_DRAWN) => ErrorKind::FaceNotDrawn,
                 Some(code::ANOTHER_LIBRARY) => ErrorKind::AnotherLibrary,
                 Some(code::EDIT_NOT_FOUND | code::CORRECTION_NOT_FOUND) => ErrorKind::UndoGone,
                 Some(code::INVALID_CAPTURE_TIME) => ErrorKind::ImplausibleTime,
@@ -153,6 +171,9 @@ impl Error {
             Self::UnknownInvitation => ErrorKind::InvitationGone,
             Self::InvalidMoment => ErrorKind::ImplausibleTime,
             Self::UnknownCorrection => ErrorKind::UndoGone,
+            Self::UnknownFace => ErrorKind::FacesGone,
+            Self::PictureChanged => ErrorKind::PictureChanged,
+            Self::PlaceTaken => ErrorKind::PlaceTaken,
             Self::Unsupported => ErrorKind::Unsupported,
             Self::SignInCancelled => ErrorKind::Cancelled,
             Self::SignInTimedOut => ErrorKind::TimedOut,
@@ -202,6 +223,9 @@ mod tests {
         assert_eq!(Error::NotMember.kind(), ErrorKind::NotMember);
         assert_eq!(Error::UnknownUser.kind(), ErrorKind::UnknownUser);
         assert_eq!(Error::UnknownInvitation.kind(), ErrorKind::InvitationGone);
+        assert_eq!(Error::UnknownFace.kind(), ErrorKind::FacesGone);
+        assert_eq!(Error::PictureChanged.kind(), ErrorKind::PictureChanged);
+        assert_eq!(Error::PlaceTaken.kind(), ErrorKind::PlaceTaken);
         assert_eq!(Error::SignInCancelled.kind(), ErrorKind::Cancelled);
         assert_eq!(Error::SignInTimedOut.kind(), ErrorKind::TimedOut);
     }
@@ -227,6 +251,10 @@ mod tests {
         assert_eq!(api(404, code::PERSON_NOT_FOUND).kind(), ErrorKind::PersonGone);
         assert_eq!(api(404, code::FACES_NOT_FOUND).kind(), ErrorKind::FacesGone);
         assert_eq!(api(404, code::FACE_NOT_FOUND).kind(), ErrorKind::FacesGone);
+        assert_eq!(api(409, code::PICTURE_CHANGED).kind(), ErrorKind::PictureChanged);
+        assert_eq!(api(409, code::PLACE_TAKEN).kind(), ErrorKind::PlaceTaken);
+        assert_eq!(api(409, code::TOO_MANY_FACES).kind(), ErrorKind::TooManyFaces);
+        assert_eq!(api(409, code::FACE_NOT_DRAWN).kind(), ErrorKind::FaceNotDrawn);
         assert_eq!(api(409, code::ANOTHER_LIBRARY).kind(), ErrorKind::AnotherLibrary);
         assert_eq!(api(404, code::EDIT_NOT_FOUND).kind(), ErrorKind::UndoGone);
         assert_eq!(api(409, code::SEARCH_DISABLED).kind(), ErrorKind::SearchUnavailable);

@@ -48,6 +48,10 @@ pub(crate) mod code {
     pub const PERSON_NOT_FOUND: &str = "person_not_found";
     pub const FACES_NOT_FOUND: &str = "faces_not_found";
     pub const FACE_NOT_FOUND: &str = "face_not_found";
+    pub const PICTURE_CHANGED: &str = "picture_changed";
+    pub const PLACE_TAKEN: &str = "place_taken";
+    pub const TOO_MANY_FACES: &str = "too_many_faces";
+    pub const FACE_NOT_DRAWN: &str = "face_not_drawn";
     pub const ANOTHER_LIBRARY: &str = "another_library";
     pub const EDIT_NOT_FOUND: &str = "edit_not_found";
     pub const CORRECTION_NOT_FOUND: &str = "correction_not_found";

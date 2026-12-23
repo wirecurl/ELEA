@@ -3,17 +3,19 @@
 use std::collections::HashSet;
 
 use elea_protocol::{
-    Command, FaceIds, FaceSelection, FacesOfPerson, PeopleEdit, PeopleMerge, PeoplePair, PersonCover, PersonCreate,
-    PersonHiding, PersonName, PersonPhotos,
+    Command, FaceAddition, FaceDismissal, FaceIds, FaceMove, FacePlace, FaceSelection, FacesOfPerson, PeopleEdit,
+    PeopleMerge, PeoplePair, PersonCover, PersonCreate, PersonHiding, PersonName, PersonPhotos,
 };
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::frames::{self, FormerFrame};
+
 /// The most people an Elea command merges into one.
 const MAX_MERGED: usize = 100;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "edit", rename_all = "snake_case")]
 pub(crate) enum PeopleChange {
     /// An empty name takes it away.
@@ -53,9 +55,27 @@ pub(crate) enum PeopleChange {
         person: String,
         other: String,
     },
+    /// Marks a face nobody found, under an id made here, so what follows can say whose it is. Like the place of a face
+    /// to move, its place is in the picture `geometry` names; none is the photo as its file is.
+    AddFace {
+        face: String,
+        asset: String,
+        place: FacePlace,
+        geometry: Option<String>,
+    },
+    /// Moves a frame a user drew.
+    MoveFace {
+        face: String,
+        place: FacePlace,
+        geometry: Option<String>,
+    },
+    /// The face is none.
+    DismissFace {
+        face: String,
+    },
     Undo {
         command: Uuid,
-        before: Before,
+        before: Box<Before>,
     },
 }
 
@@ -72,8 +92,8 @@ pub(crate) enum Faces {
     },
 }
 
-/// Who faces were before a change, for its undo.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Who faces were before a change and where, for its undo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Before {
     library: String,
     /// The person the change gave the faces to; `None` when it took them from one.
@@ -84,6 +104,9 @@ pub(crate) struct Before {
     faces: Vec<(Option<String>, Vec<String>)>,
     /// Those who had them, whom the change may have ended or left without their name, and whoever took over a name.
     people: Vec<FormerPerson>,
+    /// Where the face was whose frame the change is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    frame: Option<FormerFrame>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,7 +137,7 @@ impl PeopleChange {
                 let other = before.filter(|before| before != hidden);
                 other.map(|hidden| Self::Hide { person: person.clone(), hidden })
             }
-            _ => self.before(transaction)?.map(|before| Self::Undo { command, before }),
+            _ => self.before(transaction)?.map(|before| Self::Undo { command, before: Box::new(before) }),
         })
     }
 
@@ -171,14 +194,63 @@ impl PeopleChange {
             Self::KeepApart { person, other } => {
                 Command::KeepPeopleApart(PeoplePair { person_id: id(person)?, other_id: id(other)? })
             }
+            Self::AddFace { face, asset, place, geometry } => Command::AddFace(FaceAddition {
+                face_id: id(face)?,
+                asset_id: id(asset)?,
+                place: *place,
+                geometry_id: geometry.as_deref().map(Uuid::parse_str).transpose().ok()?,
+            }),
+            Self::MoveFace { face, place, geometry } => Command::MoveFace(FaceMove {
+                face_id: id(face)?,
+                place: *place,
+                geometry_id: geometry.as_deref().map(Uuid::parse_str).transpose().ok()?,
+            }),
+            Self::DismissFace { face } => Command::DismissFace(FaceDismissal { face_id: id(face)? }),
             Self::Undo { command, .. } => Command::UndoPeopleEdit(PeopleEdit { command_id: *command }),
         })
     }
 
-    /// What the store shows that the change is about to end; `None` when the server knows no undo for it.
+    /// The face the change adds.
+    pub fn added_face(&self) -> Option<&str> {
+        match self {
+            Self::AddFace { face, .. } => Some(face),
+            _ => None,
+        }
+    }
+
+    /// Whether the change says something about this face alone.
+    pub fn is_only_about(&self, face: &str) -> bool {
+        match self {
+            Self::Create { faces: Faces::Ids { faces }, .. }
+            | Self::Assign { faces: Faces::Ids { faces }, .. }
+            | Self::Reject { faces: Faces::Ids { faces }, .. } => matches!(faces.as_slice(), [only] if only == face),
+            Self::Cover { face: about, .. }
+            | Self::MoveFace { face: about, .. }
+            | Self::DismissFace { face: about } => about == face,
+            _ => false,
+        }
+    }
+
+    /// What the store shows that the change is about to end; `None` when the server knows no undo for it, or it is about
+    /// the frame of a face and changes nothing.
     fn before(&self, transaction: &Transaction<'_>) -> rusqlite::Result<Option<Before>> {
         let (person, faces) = match self {
             Self::Rename { .. } | Self::Hide { .. } | Self::Cover { .. } | Self::Undo { .. } => return Ok(None),
+            Self::AddFace { face, asset, place, geometry } => {
+                return Before::of_frame(transaction, FormerFrame::of_added(face, asset, *place, geometry.as_deref()));
+            }
+            Self::MoveFace { face, place, .. } => {
+                let former = FormerFrame::of(transaction, face, Some(*place))?;
+                return former.map_or(Ok(None), |frame| Before::of_frame(transaction, frame));
+            }
+            Self::DismissFace { face } => {
+                let Some(frame) = FormerFrame::of(transaction, face, None)? else { return Ok(None) };
+                let faces = Faces::Ids { faces: vec![face.clone()] }.by_person(transaction, |shown| shown.is_some())?;
+                let involved = faces.iter().filter_map(|(former, _)| former.as_ref());
+                let people = former_people(transaction, involved)?;
+                let before = Before::of_frame(transaction, frame)?;
+                return Ok(before.map(|before| Before { faces, people, ..before }));
+            }
             Self::KeepApart { person, .. } => (person, Vec::new()),
             Self::Merge { person, others } => {
                 let of = |other: &String| Ok((Some(other.clone()), faces_of(transaction, other)?));
@@ -201,16 +273,7 @@ impl PeopleChange {
         let is_merge = matches!(self, Self::Merge { .. });
         let involved =
             is_merge.then_some(person).into_iter().chain(faces.iter().filter_map(|(former, _)| former.as_ref()));
-        let mut select =
-            transaction.prepare_cached("SELECT name, is_hidden, cover_face_id FROM people WHERE id = ?1")?;
-        let mut people = Vec::new();
-        for id in involved {
-            let former = |row: &rusqlite::Row<'_>| {
-                let name: String = row.get(0)?;
-                Ok(FormerPerson { id: id.clone(), became: name.clone(), name, hidden: row.get(1)?, cover: row.get(2)? })
-            };
-            people.extend(select.query_row([id], former).optional()?);
-        }
+        let mut people = former_people(transaction, involved)?;
         if is_merge {
             // The person comes first, and takes the first name there is.
             let mut name = people.iter().map(|former| former.name.clone()).find(|name| !name.is_empty());
@@ -224,6 +287,7 @@ impl PeopleChange {
             created: matches!(self, Self::Create { .. }),
             faces,
             people,
+            frame: None,
         }))
     }
 
@@ -278,6 +342,11 @@ impl PeopleChange {
             }
             // Only what the server suggests depends on it.
             Self::KeepApart { .. } => Ok(()),
+            Self::AddFace { face, asset, place, geometry } => {
+                frames::add(transaction, face, asset, *place, geometry.as_deref(), true)
+            }
+            Self::MoveFace { face, place, geometry } => frames::put(transaction, face, *place, geometry.as_deref()),
+            Self::DismissFace { face } => frames::dismiss(transaction, face),
             Self::Undo { before, .. } => before.restore(transaction),
         }
     }
@@ -343,8 +412,27 @@ impl Faces {
 }
 
 impl Before {
+    /// Of a change of one frame; `None` when its photo is gone.
+    fn of_frame(transaction: &Transaction<'_>, frame: FormerFrame) -> rusqlite::Result<Option<Self>> {
+        let library: Option<Option<String>> = transaction
+            .prepare_cached("SELECT library_id FROM assets WHERE id = ?1")?
+            .query_row([frame.asset()], |row| row.get(0))
+            .optional()?;
+        Ok(library.map(|library| Self {
+            library: library.unwrap_or_default(),
+            after: None,
+            created: false,
+            faces: Vec::new(),
+            people: Vec::new(),
+            frame: Some(frame),
+        }))
+    }
+
     /// Shows it again, as far as nothing changed it since.
     fn restore(&self, transaction: &Transaction<'_>) -> rusqlite::Result<()> {
+        if let Some(frame) = &self.frame {
+            frame.restore(transaction)?;
+        }
         let mut insert = transaction.prepare_cached(
             "INSERT OR IGNORE INTO people (id, library_id, name, is_hidden, is_favorite, cover_face_id, on_server)
              SELECT ?1, id, ?3, ?4, 0, ?5, 0 FROM libraries WHERE id = ?2",
@@ -377,7 +465,7 @@ impl Before {
 /// The questions about people that queued decisions answer.
 #[derive(Debug, Default)]
 pub(crate) struct Answered {
-    /// Faces that were given to someone.
+    /// Faces that were given to someone, or are none.
     given: HashSet<String>,
     /// Faces with whom they are not.
     refused: HashSet<(String, String)>,
@@ -399,6 +487,7 @@ impl Answered {
                 self.apart.insert((other, person));
             }
             PeopleChange::Merge { others, .. } => self.merged.extend(others),
+            PeopleChange::DismissFace { face } => self.given.extend([face]),
             _ => {}
         }
     }
@@ -440,6 +529,22 @@ fn faces_of(transaction: &Transaction<'_>, person: &str) -> rusqlite::Result<Vec
         .prepare_cached("SELECT id FROM faces WHERE person_id = ?1 ORDER BY id")?
         .query_map([person], |row| row.get(0))?
         .collect()
+}
+
+fn former_people<'a>(
+    transaction: &Transaction<'_>,
+    ids: impl Iterator<Item = &'a String>,
+) -> rusqlite::Result<Vec<FormerPerson>> {
+    let mut select = transaction.prepare_cached("SELECT name, is_hidden, cover_face_id FROM people WHERE id = ?1")?;
+    let mut people = Vec::new();
+    for id in ids {
+        let former = |row: &rusqlite::Row<'_>| {
+            let name: String = row.get(0)?;
+            Ok(FormerPerson { id: id.clone(), became: name.clone(), name, hidden: row.get(1)?, cover: row.get(2)? })
+        };
+        people.extend(select.query_row([id], former).optional()?);
+    }
+    Ok(people)
 }
 
 fn uuids(ids: &[String]) -> Option<Vec<Uuid>> {

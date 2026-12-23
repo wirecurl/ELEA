@@ -6,7 +6,7 @@ use elea_protocol::{AlbumEntry, AssetKind, AssetSummary, Library, LibraryKind, S
 use rusqlite::{Transaction, params};
 
 use super::people::{put_face, put_person};
-use super::{FIRST_KEY, Store, average_color, drop_changes, forget_deleted, lock, replay};
+use super::{FIRST_KEY, Store, average_color, drop_changes, forget_deleted, lock, people, replay};
 use crate::error::Result;
 
 /// Where the sync with the server stands.
@@ -74,6 +74,8 @@ impl Store {
         let resyncing: bool = transaction.query_row("SELECT resyncing FROM sync_state", [], |row| row.get(0))?;
         // An asset that moved left one library and comes in the other, sometimes a page later; it keeps its key.
         transaction.execute_batch("CREATE TEMP TABLE IF NOT EXISTS departed (id TEXT PRIMARY KEY, key INTEGER)")?;
+        // Under the queued changes, which come on top again below.
+        people::show_faces_as_on_the_server(&transaction)?;
         for tombstone in &page.tombstones {
             bury(&transaction, tombstone)?;
         }
@@ -278,14 +280,15 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
     };
     // The sync carries the place, not where exactly the asset was taken, so it stands where the place is.
     let place = asset.place.as_ref();
+    let geometry = asset.edit.as_ref().and_then(|edit| edit.rendering.as_ref()?.geometry_id);
     transaction
         .prepare_cached(&format!(
             "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
                 duration_ms, is_favorite, visibility, is_trashed, live_video_id, library_id, stack_id,
                 primary_resource_id, city, country_code, latitude, longitude, server_library_id, is_dated, taken_nanos,
-                server_is_favorite, server_visibility, server_is_trashed, key)
+                server_is_favorite, server_visibility, server_is_trashed, geometry_id, key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
-                ?15, ?22, ?23, ?11, ?12, ?13,
+                ?15, ?22, ?23, ?11, ?12, ?13, ?24,
                 IFNULL((SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)), {FIRST_KEY}))
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
@@ -298,7 +301,8 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
                 city = excluded.city, country_code = excluded.country_code, latitude = excluded.latitude,
                 longitude = excluded.longitude, is_dated = excluded.is_dated,
                 taken_nanos = excluded.taken_nanos, server_is_favorite = excluded.server_is_favorite,
-                server_visibility = excluded.server_visibility, server_is_trashed = excluded.server_is_trashed",
+                server_visibility = excluded.server_visibility, server_is_trashed = excluded.server_is_trashed,
+                geometry_id = excluded.geometry_id",
         ))?
         .execute(params![
             id,
@@ -324,6 +328,7 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
             place.map(|place| place.longitude),
             asset.capture.is_some(),
             taken_nanos,
+            geometry.map(|geometry| geometry.to_string()),
         ])?;
     transaction.execute("DELETE FROM resources WHERE asset_id = ?1", [&id])?;
     let mut insert = transaction.prepare_cached(

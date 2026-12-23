@@ -1,13 +1,29 @@
 //! The people of an Elea account and their faces, as the sync brings them. Of an Immich account the store holds the
 //! people alone, whose assets it knows as members of a collection.
 
-use elea_protocol::{SyncFace, SyncPerson};
-use rusqlite::{Transaction, params};
+use elea_protocol::{FacePlace, SyncFace, SyncPerson};
+use rusqlite::{OptionalExtension, Transaction, params};
+use uuid::Uuid;
 
-use super::{Store, insert_change, lock, visible};
-use crate::changes::{Answered, Change, PeopleChange};
-use crate::error::Result;
-use crate::model::{Face, FacePerson, LibraryFilter, PersonSummary};
+use super::{Store, fnv1a, insert_change, lock, visible};
+use crate::changes::{Answered, Change, FACE_COLUMNS, PeopleChange, read_place};
+use crate::error::{Error, Result};
+use crate::model::{Face, FacePerson, LibraryFilter, PersonSummary, PhotoFaces};
+
+/// From how much overlap on the server takes two frames for that of one face.
+const SAME_FACE: f64 = 0.5;
+
+/// Where a face is in its photo.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FacePicture {
+    /// Of the photo.
+    pub key: i64,
+    pub place: FacePlace,
+    /// Changes with the place and with the picture it is in.
+    pub version: u32,
+    /// Whether the server has not said yet that the face is there.
+    pub is_only_here: bool,
+}
 
 impl Store {
     /// The people of the libraries the filter lets through, with those hidden: favourites first, then those with a
@@ -47,21 +63,85 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The faces in an asset with who they are, from left to right.
-    pub fn faces_in(&self, key: i64) -> Result<Vec<Face>> {
-        let connection = lock(&self.reader);
-        let mut statement = connection.prepare_cached(
-            "SELECT f.id, p.id, p.name FROM assets a JOIN faces f ON f.asset_id = a.id
-             LEFT JOIN people p ON p.id = f.person_id WHERE a.key = ?1 ORDER BY f.left, f.id",
+    /// The faces in an asset with who they are, from left to right and from the top where they are above one another,
+    /// and the picture their places are in.
+    pub fn faces_in(&self, key: i64) -> Result<PhotoFaces> {
+        let mut connection = lock(&self.reader);
+        let transaction = connection.transaction()?;
+        let geometry = transaction
+            .prepare_cached("SELECT geometry_id FROM assets WHERE key = ?1")?
+            .query_row([key], |row| row.get(0))
+            .optional()?
+            .flatten();
+        let mut statement = transaction.prepare_cached(
+            "SELECT f.id, p.id, p.name, f.left, f.top, f.width, f.height, f.is_drawn
+             FROM assets a JOIN faces f ON f.asset_id = a.id
+             LEFT JOIN people p ON p.id = f.person_id WHERE a.key = ?1 ORDER BY f.left, f.top, f.id",
         )?;
         let rows = statement.query_map([key], |row| {
             let person = match row.get(1)? {
                 Some(id) => Some(FacePerson { id, name: row.get(2)? }),
                 None => None,
             };
-            Ok(Face { id: row.get(0)?, person })
+            Ok(Face { id: row.get(0)?, person, place: read_place(row, 3)?, drawn: row.get(7)? })
         })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        Ok(PhotoFaces { geometry, faces: rows.collect::<rusqlite::Result<_>>()? })
+    }
+
+    /// Whether some photo has a face.
+    pub fn has_faces(&self) -> Result<bool> {
+        let connection = lock(&self.reader);
+        Ok(connection.prepare_cached("SELECT EXISTS (SELECT 1 FROM faces)")?.query_row([], |row| row.get(0))?)
+    }
+
+    /// Where the picture of a face comes from; `None` for one the store does not know.
+    pub fn face_picture(&self, face: &str) -> Result<Option<FacePicture>> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached(
+                "SELECT a.key, a.geometry_id, f.left, f.top, f.width, f.height,
+                    f.on_server = 0 OR f.left != f.server_left OR f.top != f.server_top OR f.width != f.server_width
+                        OR f.height != f.server_height
+                 FROM faces f JOIN assets a ON a.id = f.asset_id WHERE f.id = ?1",
+            )?
+            .query_row([face], |row| {
+                let (geometry, place): (Option<String>, FacePlace) = (row.get(1)?, read_place(row, 2)?);
+                let sides = [place.left, place.top, place.width, place.height].map(f64::to_le_bytes).concat();
+                let version = fnv1a(geometry.unwrap_or_default().bytes().chain(sides));
+                Ok(FacePicture { key: row.get(0)?, place, version, is_only_here: row.get(6)? })
+            })
+            .optional()?)
+    }
+
+    /// Refuses a frame at `place` in the picture `geometry` of an asset as the server will: when the photo shows another
+    /// picture by now, or another face than `face` is there.
+    pub fn check_frame(&self, asset: &str, face: &str, place: FacePlace, geometry: Option<&str>) -> Result<()> {
+        let connection = lock(&self.reader);
+        let shown: Option<String> = connection
+            .prepare_cached("SELECT geometry_id FROM assets WHERE id = ?1")?
+            .query_row([asset], |row| row.get(0))
+            .optional()?
+            .ok_or(Error::UnknownAsset)?;
+        if shown.as_deref() != geometry {
+            return Err(Error::PictureChanged);
+        }
+        let mut statement =
+            connection.prepare_cached("SELECT left, top, width, height FROM faces WHERE asset_id = ?1 AND id != ?2")?;
+        for other in statement.query_map([asset, face], |row| read_place(row, 0))? {
+            if overlap(place, other?) >= SAME_FACE {
+                return Err(Error::PlaceTaken);
+            }
+        }
+        Ok(())
+    }
+
+    /// The asset a face is in.
+    pub fn asset_of_face(&self, face: &str) -> Result<Option<String>> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached("SELECT asset_id FROM faces WHERE id = ?1")?
+            .query_row([face], |row| row.get(0))
+            .optional()?)
     }
 
     /// The faces of a person outside the trash, the largest in their photo first.
@@ -109,6 +189,15 @@ impl Store {
     }
 }
 
+/// The part both cover of what either does.
+fn overlap(one: FacePlace, other: FacePlace) -> f64 {
+    let width = (one.left + one.width).min(other.left + other.width) - one.left.max(other.left);
+    let height = (one.top + one.height).min(other.top + other.height) - one.top.max(other.top);
+    let shared = width.max(0.0) * height.max(0.0);
+    let covered = one.width * one.height + other.width * other.height - shared;
+    if covered > 0.0 { shared / covered } else { 0.0 }
+}
+
 const LARGEST_FIRST: &str = "ORDER BY f.width * f.height DESC, f.id";
 
 pub(super) fn put_person(transaction: &Transaction<'_>, person: &SyncPerson) -> rusqlite::Result<()> {
@@ -135,11 +224,14 @@ pub(super) fn put_person(transaction: &Transaction<'_>, person: &SyncPerson) -> 
 pub(super) fn put_face(transaction: &Transaction<'_>, face: &SyncFace) -> rusqlite::Result<()> {
     transaction
         .prepare_cached(
-            "INSERT INTO faces (id, asset_id, person_id, server_person_id, left, top, width, height)
-             VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO faces (id, asset_id, person_id, server_person_id, left, top, width, height, server_left,
+                server_top, server_width, server_height)
+             VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7, ?4, ?5, ?6, ?7)
              ON CONFLICT (id) DO UPDATE SET asset_id = excluded.asset_id, person_id = excluded.person_id,
                 server_person_id = excluded.server_person_id, left = excluded.left, top = excluded.top,
-                width = excluded.width, height = excluded.height",
+                width = excluded.width, height = excluded.height, server_left = excluded.server_left,
+                server_top = excluded.server_top, server_width = excluded.server_width,
+                server_height = excluded.server_height",
         )?
         .execute(params![
             face.id.to_string(),
@@ -161,32 +253,73 @@ pub(super) fn show_as_on_the_server(transaction: &Transaction<'_>) -> rusqlite::
          WHERE library_id IS NOT NULL AND (name != server_name OR is_hidden != server_is_hidden
             OR cover_face_id IS NOT server_cover_face_id);
          UPDATE faces SET person_id = server_person_id WHERE person_id IS NOT server_person_id;",
-    )
+    )?;
+    show_faces_as_on_the_server(transaction)
+}
+
+/// Shows which faces there are and where as the server has them, whoever they are.
+pub(super) fn show_faces_as_on_the_server(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
+    transaction.execute_batch(&format!(
+        "INSERT INTO faces ({FACE_COLUMNS}) SELECT {FACE_COLUMNS} FROM dismissed_faces;
+         DELETE FROM dismissed_faces;
+         DELETE FROM faces WHERE on_server = 0;
+         UPDATE faces SET left = server_left, top = server_top, width = server_width, height = server_height
+         WHERE left != server_left OR top != server_top OR width != server_width OR height != server_height;"
+    ))
+}
+
+/// The queued changes that mean nothing once the one with `id` is refused: its undo and, when it was to add a face, what
+/// was said about that one.
+pub(super) fn dependents(transaction: &Transaction<'_>, id: i64) -> rusqlite::Result<Vec<i64>> {
+    let mut statement = transaction.prepare_cached("SELECT id, command_id, change FROM changes ORDER BY id")?;
+    let changes: Vec<(i64, Option<String>, Change)> =
+        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+    let Some((_, command, Change::People(refused))) = changes.iter().find(|(other, ..)| *other == id) else {
+        return Ok(Vec::new());
+    };
+    let sent_as = |command: &Option<String>| command.as_deref().and_then(|id| Uuid::parse_str(id).ok());
+    let mut gone: Vec<Uuid> = sent_as(command).into_iter().collect();
+    let mut dependents = Vec::new();
+    for (other, command, change) in &changes {
+        let Change::People(change) = change else { continue };
+        let depends = match change {
+            PeopleChange::Undo { command, .. } => gone.contains(command),
+            _ => refused.added_face().is_some_and(|face| change.is_only_about(face)),
+        };
+        if depends {
+            dependents.push(*other);
+            gone.extend(sent_as(command));
+        }
+    }
+    Ok(dependents)
 }
 
 #[cfg(test)]
+mod frame_tests;
+
+#[cfg(test)]
 mod tests {
-    use elea_protocol::{Command, FaceIds, FaceSelection};
+    use elea_protocol::{Command, FaceIds, FacePlace, FaceSelection};
     use serde_json::{Value, json};
     use uuid::Uuid;
 
     use crate::changes::{Faces, PeopleChange};
-    use crate::model::{Face, FacePerson, LibraryFilter, PersonSummary, Scope};
+    use crate::model::{Face, FacePerson, LibraryFilter, PersonSummary, PhotoFaces, Scope};
     use crate::store::mirror::tests::Household;
 
     /// What a person is on the server; `name` is none until someone names them.
-    fn person(id: Uuid, library: Uuid, name: Option<&str>, cover: Option<Uuid>) -> Value {
+    pub(super) fn person(id: Uuid, library: Uuid, name: Option<&str>, cover: Option<Uuid>) -> Value {
         json!({ "id": id, "libraryId": library, "name": name, "hidden": false, "coverFaceId": cover })
     }
 
     /// A face `size` of the photo wide and high; those `left` of others come first.
-    fn face(id: Uuid, asset: Uuid, person: Option<Uuid>, left: f64, size: f64) -> Value {
+    pub(super) fn face(id: Uuid, asset: Uuid, person: Option<Uuid>, left: f64, size: f64) -> Value {
         json!({ "id": id, "assetId": asset, "personId": person, "left": left, "top": 0.1, "width": size, "height": size })
     }
 
     impl Household {
         /// Syncs a photo of anna's that shows `people`, and returns it with its faces.
-        fn photo_of(&self, shared: bool, people: &[Uuid]) -> (Uuid, Vec<Uuid>) {
+        pub(super) fn photo_of(&self, shared: bool, people: &[Uuid]) -> (Uuid, Vec<Uuid>) {
             let (asset, _) = self.add(shared, self.anna);
             let ids: Vec<Uuid> = people.iter().map(|_| Uuid::now_v7()).collect();
             let faces: Vec<Value> =
@@ -199,7 +332,7 @@ mod tests {
             self.store.people(filter).expect("people")
         }
 
-        fn names(&self, filter: LibraryFilter) -> Vec<(String, u32)> {
+        pub(super) fn names(&self, filter: LibraryFilter) -> Vec<(String, u32)> {
             self.people(filter).into_iter().map(|person| (person.name, person.count)).collect()
         }
 
@@ -212,8 +345,8 @@ mod tests {
         }
 
         /// Who the faces in an asset are.
-        fn who(&self, asset: Uuid) -> Vec<Option<String>> {
-            let faces = self.store.faces_in(self.key(asset)).expect("faces");
+        pub(super) fn who(&self, asset: Uuid) -> Vec<Option<String>> {
+            let faces = self.store.faces_in(self.key(asset)).expect("faces").faces;
             faces.into_iter().map(|face| face.person.map(|person| person.name)).collect()
         }
     }
@@ -331,11 +464,17 @@ mod tests {
             "faces": [face(right, photo, None, 0.6, 0.1), face(left, photo, Some(ada), 0.2, 0.1)],
         }));
         let ada = FacePerson { id: ada.to_string(), name: "Ada".to_owned() };
+        let shown = |id: Uuid, person, left| Face {
+            id: id.to_string(),
+            person,
+            place: FacePlace { left, top: 0.1, width: 0.1, height: 0.1 },
+            drawn: false,
+        };
         assert_eq!(
             home.store.faces_in(home.key(photo)).expect("faces"),
-            [Face { id: left.to_string(), person: Some(ada) }, Face { id: right.to_string(), person: None }]
+            PhotoFaces { geometry: None, faces: vec![shown(left, Some(ada), 0.2), shown(right, None, 0.6)] }
         );
-        assert_eq!(home.store.faces_in(4711).expect("faces"), []);
+        assert_eq!(home.store.faces_in(4711).expect("faces"), PhotoFaces::default());
     }
 
     #[test]

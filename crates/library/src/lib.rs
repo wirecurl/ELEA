@@ -36,13 +36,14 @@ pub use account::Secrets;
 pub use account::SystemSecrets;
 pub use elea::browser::BrowserPages;
 pub use elea_immich::{AssetDetails, Location};
+pub use elea_protocol::FacePlace;
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
     Account, AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, Corrected,
     Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FoundPlace, Household, Image, ImageSize,
     Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, Notice, Notices, PeopleStatus,
-    PeopleSuggestions, Person, PersonSummary, PlaceSummary, Queue, Rendition, Scope, ServerKind, SharedLibrary,
-    SharingRule, Shortage, StackMember, SuggestedFaces, Whereabouts, flags,
+    PeopleSuggestions, Person, PersonSummary, PhotoFaces, PlaceSummary, Queue, Rendition, Scope, ServerKind,
+    SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Whereabouts, Whose, flags,
 };
 
 pub use people::PeopleUndo;
@@ -54,7 +55,7 @@ use media::{MediaCache, MediaKind};
 use proxy::Proxy;
 use runtime::Runtime;
 use stay::Stay;
-use store::{Collection, Store};
+use store::{Collection, FacePicture, Store};
 
 /// Disk space for cached thumbnails and previews.
 const MEDIA_CACHE_LIMIT: u64 = 4 << 30;
@@ -620,14 +621,30 @@ impl Library {
     }
 
     /// The faces in an asset, from left to right; none on Immich, which names the people with [`Library::details`].
-    pub fn faces(&self, key: i64) -> Result<Vec<Face>> {
+    pub fn faces(&self, key: i64) -> Result<PhotoFaces> {
         self.inner.store.faces_in(key)
     }
 
+    /// Whether some photo has a face; never on Immich.
+    pub fn has_faces(&self) -> Result<bool> {
+        self.inner.store.has_faces()
+    }
+
+    /// Changes when the picture of a face does, so one of another version is stale.
+    pub fn face_version(&self, id: &str) -> Result<u32> {
+        Ok(self.inner.store.face_picture(id)?.map_or(0, |face| face.version))
+    }
+
     /// The picture of a face, by its id on an Elea server and by that of the person on Immich, from the cache or the
-    /// server. Blocks; call it from a worker thread.
+    /// server; cut out of the photo here while the server has not said yet that the face is there. Blocks; call it from
+    /// a worker thread.
     pub fn face(&self, id: &str) -> Result<Image> {
-        let bytes = if let Some(bytes) = self.inner.media.read(MediaKind::Face, id, None)? {
+        let picture = self.inner.store.face_picture(id)?;
+        if let Some(FacePicture { key, place, is_only_here: true, .. }) = picture {
+            return media::cut_out(self.image(key, ImageSize::Full)?.image, place);
+        }
+        let version = picture.map(|picture| picture.version);
+        let bytes = if let Some(bytes) = self.inner.media.read(MediaKind::Face, id, version)? {
             bytes
         } else {
             let session = self.live_session()?;
@@ -638,7 +655,7 @@ impl Library {
                     self.inner.noting(client, fetched)?
                 }
             };
-            self.keep_media(&session, MediaKind::Face, id, None, bytes)?
+            self.keep_media(&session, MediaKind::Face, id, version, bytes)?
         };
         media::decode(&bytes, None)
     }
@@ -678,7 +695,13 @@ impl Library {
         let mut details = match self.backend()? {
             Backend::Immich(client) => {
                 let asset = self.inner.runtime.block_on(client.asset(&id))?;
-                Details { asset, suggestions: Vec::new(), original_time: None, original_location: None }
+                Details {
+                    asset,
+                    suggestions: Vec::new(),
+                    drawn: Vec::new(),
+                    original_time: None,
+                    original_location: None,
+                }
             }
             Backend::Elea(client) => {
                 let asset = self.inner.runtime.block_on(client.asset(elea_id(&id)?));
@@ -978,6 +1001,7 @@ fn elea_details(asset: elea_protocol::Asset, answered: &Answered) -> Details {
         open.then(|| FaceSuggestion { face: id, person, name: suggested.name.clone().unwrap_or_default() })
     });
     let suggestions = suggestions.collect();
+    let drawn = asset.faces.iter().filter(|face| face.drawn).map(|face| face.id.to_string()).collect();
     let original_time = asset.capture_correction.map(|correction| correction.original.map(Moment::from));
     let position =
         |at: elea_protocol::Coordinates| elea_immich::Location { latitude: at.latitude, longitude: at.longitude };
@@ -1007,7 +1031,7 @@ fn elea_details(asset: elea_protocol::Asset, answered: &Answered) -> Details {
         time_zone: None,
         people: Vec::new(),
     };
-    Details { asset, suggestions, original_time, original_location }
+    Details { asset, suggestions, drawn, original_time, original_location }
 }
 
 /// Reads the library from the server in the background, unless nobody is signed in or the server signed the install

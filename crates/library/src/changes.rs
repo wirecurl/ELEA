@@ -14,12 +14,14 @@ use uuid::Uuid;
 use crate::error::Error;
 use crate::store::Collection;
 
+mod frames;
 mod people;
 
+pub(crate) use frames::{FACE_COLUMNS, read_place};
 pub(crate) use people::{Answered, Faces, PeopleChange};
 
 /// One change to the library, naming assets by their server id.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum Change {
     Favorite {
@@ -119,7 +121,8 @@ impl Undo {
         let mut insert = transaction.prepare_cached(&format!(
             "INSERT OR IGNORE INTO assets ({ASSET_COLUMNS})
              VALUES ((SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM assets WHERE key = ?1)), ?2, ?3, ?4, ?5, ?6, ?7, ?8,
-                ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)"
+                ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28,
+                ?29)"
         ))?;
         for row in &self.removed {
             insert.execute(params![
@@ -152,6 +155,7 @@ impl Undo {
                 row.server_is_favorite.unwrap_or(row.is_favorite),
                 row.server_visibility.as_ref().unwrap_or(&row.visibility),
                 row.server_is_trashed.unwrap_or(row.is_trashed),
+                row.geometry_id,
             ])?;
         }
         Ok(())
@@ -202,6 +206,8 @@ struct StoredAsset {
     server_visibility: Option<String>,
     #[serde(default)]
     server_is_trashed: Option<bool>,
+    #[serde(default)]
+    geometry_id: Option<String>,
 }
 
 fn dated() -> bool {
@@ -211,7 +217,7 @@ fn dated() -> bool {
 const ASSET_COLUMNS: &str = "key, id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
     duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude, library_id,
     stack_id, primary_resource_id, server_library_id, is_dated, taken_nanos, server_is_favorite, server_visibility,
-    server_is_trashed";
+    server_is_trashed, geometry_id";
 
 impl Change {
     /// Whether the change names no asset, so there is nothing to do.
@@ -451,6 +457,7 @@ fn read_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredAsset> {
         server_is_favorite: row.get(25)?,
         server_visibility: row.get(26)?,
         server_is_trashed: row.get(27)?,
+        geometry_id: row.get(28)?,
     })
 }
 

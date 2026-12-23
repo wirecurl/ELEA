@@ -144,6 +144,14 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::AnotherLibrary;
     case elea::bridge::ErrorKind::UndoGone:
         return PhotoLibrary::Problem::UndoGone;
+    case ErrorKind::PictureChanged:
+        return PhotoLibrary::Problem::PictureChanged;
+    case ErrorKind::PlaceTaken:
+        return PhotoLibrary::Problem::PlaceTaken;
+    case ErrorKind::TooManyFaces:
+        return PhotoLibrary::Problem::TooManyFaces;
+    case ErrorKind::FaceNotDrawn:
+        return PhotoLibrary::Problem::FaceNotDrawn;
     case ErrorKind::ImplausibleTime:
         return PhotoLibrary::Problem::ImplausibleTime;
     case ErrorKind::NoCaptureTime:
@@ -907,6 +915,14 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("People of the shared and of your personal library are kept apart.");
     case Problem::UndoGone:
         return tr("This can no longer be undone.");
+    case Problem::PictureChanged:
+        return tr("The photo looks different by now. Try again on the new picture.");
+    case Problem::PlaceTaken:
+        return tr("There is a face at this place already.");
+    case Problem::TooManyFaces:
+        return tr("This photo has 100 frames already.");
+    case Problem::FaceNotDrawn:
+        return tr("Only frames somebody drew can be moved.");
     case Problem::ImplausibleTime:
         return tr("Choose a time between 1800 and tomorrow.");
     case Problem::NoCaptureTime:

@@ -178,6 +178,24 @@ mod ffi {
         id: String,
         person_id: String,
         name: String,
+        place: FacePlace,
+        /// Whether a user drew it, as far as this device knows; `Details.drawn` knows of all.
+        drawn: bool,
+    }
+
+    /// In fractions of the picture shown, from its left upper corner.
+    struct FacePlace {
+        left: f64,
+        top: f64,
+        width: f64,
+        height: f64,
+    }
+
+    /// `geometry` names the picture the places are in, to be handed back with a frame; empty for the photo as its file
+    /// is.
+    struct PhotoFaces {
+        geometry: String,
+        faces: Vec<Face>,
     }
 
     /// The faces a decision is about: those with these ids or, when there are none, those of `person` in the photos
@@ -443,6 +461,10 @@ mod ffi {
         FacesGone,
         AnotherLibrary,
         UndoGone,
+        PictureChanged,
+        PlaceTaken,
+        TooManyFaces,
+        FaceNotDrawn,
         ImplausibleTime,
         NoCaptureTime,
         Unsupported,
@@ -493,6 +515,8 @@ mod ffi {
         /// On Immich; an Elea library knows them by `faces`.
         people: Vec<PersonRef>,
         suggestions: Vec<FaceSuggestion>,
+        /// The faces users drew, whose frames can be moved.
+        drawn: Vec<String>,
         /// Whether the user corrected the time or the location, and what the file says instead, if anything.
         time_corrected: bool,
         has_original_time: bool,
@@ -627,11 +651,28 @@ mod ffi {
         fn assign_faces(self: &Library, person: &str, faces: &FaceChoice) -> PeopleEdit;
         fn reject_faces(self: &Library, person: &str, faces: &FaceChoice) -> PeopleEdit;
         fn keep_people_apart(self: &Library, person: &str, other: &str) -> PeopleEdit;
+        /// Marks a face nobody found, of the person or, when `person` is empty, of somebody new with this name.
+        fn add_face(
+            self: &Library,
+            key: i64,
+            place: &FacePlace,
+            geometry: &str,
+            person: &str,
+            name: &str,
+        ) -> PeopleEdit;
+        /// Moves a frame a user drew.
+        fn move_face(self: &Library, face: &str, place: &FacePlace, geometry: &str) -> PeopleEdit;
+        /// Says that a face is none.
+        fn dismiss_face(self: &Library, face: &str) -> PeopleEdit;
         fn undo_people_edit(self: &Library, undo: &str) -> Outcome;
         fn places(self: &Library) -> Result<Vec<PlaceSummary>>;
         fn memories(self: &Library) -> Result<Vec<MemorySummary>>;
         /// From left to right; none on Immich, whose details name the people.
-        fn faces(self: &Library, key: i64) -> Result<Vec<Face>>;
+        fn faces(self: &Library, key: i64) -> Result<PhotoFaces>;
+        /// Whether some photo has a face.
+        fn has_faces(self: &Library) -> Result<bool>;
+        /// Changes when the picture of a face does.
+        fn face_version(self: &Library, id: &str) -> Result<u32>;
         /// The picture of a face by its id, or that of the person on Immich.
         fn face(self: &Library, id: &str) -> Result<Image>;
         /// The signed-in user's profile picture; fails without one.
@@ -929,16 +970,45 @@ impl Library {
         outcome(self.0.undo_people_edit(undo))
     }
 
-    fn faces(&self, key: i64) -> elea_library::Result<Vec<ffi::Face>> {
-        Ok(self
-            .0
-            .faces(key)?
-            .into_iter()
-            .map(|face| {
-                let (person_id, name) = face.person.map(|person| (person.id, person.name)).unwrap_or_default();
-                ffi::Face { id: face.id, person_id, name }
-            })
-            .collect())
+    fn add_face(&self, key: i64, place: &ffi::FacePlace, geometry: &str, person: &str, name: &str) -> ffi::PeopleEdit {
+        let whose = if person.is_empty() {
+            elea_library::Whose::New(name.to_owned())
+        } else {
+            elea_library::Whose::Person(person.to_owned())
+        };
+        people_edit(self.0.add_face(key, place.into(), named(geometry), whose))
+    }
+
+    fn move_face(&self, face: &str, place: &ffi::FacePlace, geometry: &str) -> ffi::PeopleEdit {
+        people_edit(self.0.move_face(face, place.into(), named(geometry)))
+    }
+
+    fn dismiss_face(&self, face: &str) -> ffi::PeopleEdit {
+        people_edit(self.0.dismiss_face(face))
+    }
+
+    fn faces(&self, key: i64) -> elea_library::Result<ffi::PhotoFaces> {
+        let shown = self.0.faces(key)?;
+        let faces = shown.faces.into_iter().map(|face| {
+            let (person_id, name) = face.person.map(|person| (person.id, person.name)).unwrap_or_default();
+            let elea_library::FacePlace { left, top, width, height } = face.place;
+            ffi::Face {
+                id: face.id,
+                person_id,
+                name,
+                place: ffi::FacePlace { left, top, width, height },
+                drawn: face.drawn,
+            }
+        });
+        Ok(ffi::PhotoFaces { geometry: shown.geometry.unwrap_or_default(), faces: faces.collect() })
+    }
+
+    fn has_faces(&self) -> elea_library::Result<bool> {
+        self.0.has_faces()
+    }
+
+    fn face_version(&self, id: &str) -> elea_library::Result<u32> {
+        self.0.face_version(id)
     }
 
     fn places(&self) -> elea_library::Result<Vec<ffi::PlaceSummary>> {
@@ -1282,6 +1352,12 @@ impl From<&ffi::FaceChoice> for elea_library::FaceChoice {
     }
 }
 
+impl From<&ffi::FacePlace> for elea_library::FacePlace {
+    fn from(&ffi::FacePlace { left, top, width, height }: &ffi::FacePlace) -> Self {
+        Self { left, top, width, height }
+    }
+}
+
 impl From<elea_library::Invitation> for ffi::Invitation {
     fn from(invitation: elea_library::Invitation) -> Self {
         Self {
@@ -1367,6 +1443,7 @@ fn details(details: elea_library::Details) -> ffi::Details {
         name: suggestion.name,
     });
     let (original_time, original_location) = (details.original_time, details.original_location);
+    let drawn = details.drawn;
     let original_position = original_location.flatten();
     let details = details.asset;
     ffi::Details {
@@ -1392,6 +1469,7 @@ fn details(details: elea_library::Details) -> ffi::Details {
         longitude: details.location.map_or(0.0, |location| location.longitude),
         people: details.people.into_iter().map(|person| ffi::PersonRef { id: person.id, name: person.name }).collect(),
         suggestions: suggestions.collect(),
+        drawn,
         time_corrected: original_time.is_some(),
         has_original_time: original_time.flatten().is_some(),
         original_time: original_time.flatten().map(Into::into).unwrap_or_default(),
@@ -1537,6 +1615,11 @@ fn alert(alert: elea_library::Alert) -> ffi::Alert {
     shown
 }
 
+/// The other side has no optional strings; an empty one stands for none.
+fn named(value: &str) -> Option<&str> {
+    (!value.is_empty()).then_some(value)
+}
+
 fn outcome(result: elea_library::Result<()>) -> ffi::Outcome {
     match result {
         Ok(()) => ffi::Outcome { error: ffi::ErrorKind::None, message: String::new() },
@@ -1571,6 +1654,10 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::FacesGone => ffi::ErrorKind::FacesGone,
         elea_library::ErrorKind::AnotherLibrary => ffi::ErrorKind::AnotherLibrary,
         elea_library::ErrorKind::UndoGone => ffi::ErrorKind::UndoGone,
+        elea_library::ErrorKind::PictureChanged => ffi::ErrorKind::PictureChanged,
+        elea_library::ErrorKind::PlaceTaken => ffi::ErrorKind::PlaceTaken,
+        elea_library::ErrorKind::TooManyFaces => ffi::ErrorKind::TooManyFaces,
+        elea_library::ErrorKind::FaceNotDrawn => ffi::ErrorKind::FaceNotDrawn,
         elea_library::ErrorKind::ImplausibleTime => ffi::ErrorKind::ImplausibleTime,
         elea_library::ErrorKind::NoCaptureTime => ffi::ErrorKind::NoCaptureTime,
         elea_library::ErrorKind::Unsupported => ffi::ErrorKind::Unsupported,

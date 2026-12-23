@@ -92,7 +92,7 @@ private slots:
     {
         AssetInfo info;
         const auto face = [](const char *id, const char *person, const char *name) {
-            return elea::bridge::Face{text(id), text(person), text(name)};
+            return elea::bridge::Face{text(id), text(person), text(name), {}, false};
         };
         const auto shown = [&info] {
             QStringList faces;

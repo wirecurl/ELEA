@@ -1332,6 +1332,22 @@
         <translation>Das lässt sich nicht mehr rückgängig machen.</translation>
     </message>
     <message>
+        <source>The photo looks different by now. Try again on the new picture.</source>
+        <translation>Das Foto sieht inzwischen anders aus. Versuche es auf dem neuen Bild noch einmal.</translation>
+    </message>
+    <message>
+        <source>There is a face at this place already.</source>
+        <translation>An dieser Stelle ist schon ein Gesicht.</translation>
+    </message>
+    <message>
+        <source>This photo has 100 frames already.</source>
+        <translation>Dieses Foto hat schon 100 Rahmen.</translation>
+    </message>
+    <message>
+        <source>Only frames somebody drew can be moved.</source>
+        <translation>Nur gezeichnete Rahmen lassen sich verschieben.</translation>
+    </message>
+    <message>
         <source>Choose a time between 1800 and tomorrow.</source>
         <translation>Wähle eine Zeit zwischen 1800 und morgen.</translation>
     </message>

@@ -21,6 +21,8 @@ mod mirror;
 mod people;
 mod stacks;
 
+pub(crate) use people::FacePicture;
+
 use stacks::STACK_COLUMNS;
 
 /// What [`asset_row`] reads of asset `a`.
@@ -311,6 +313,44 @@ const MIGRATIONS: &[&str] = &[
     DELETE FROM resync_seen;
     UPDATE sync_state SET cursor = NULL, resyncing = 1;
 ",
+    r"
+    -- Where the server has a face, while the columns without the prefix show it with the queued changes on top, which
+    -- may also have added it. Whether a user drew it is known only of those drawn here.
+    ALTER TABLE faces ADD COLUMN server_left REAL NOT NULL DEFAULT 0;
+    ALTER TABLE faces ADD COLUMN server_top REAL NOT NULL DEFAULT 0;
+    ALTER TABLE faces ADD COLUMN server_width REAL NOT NULL DEFAULT 0;
+    ALTER TABLE faces ADD COLUMN server_height REAL NOT NULL DEFAULT 0;
+    ALTER TABLE faces ADD COLUMN on_server INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE faces ADD COLUMN is_drawn INTEGER NOT NULL DEFAULT 0;
+    UPDATE faces SET server_left = left, server_top = top, server_width = width, server_height = height;
+    CREATE INDEX faces_added_here ON faces (id) WHERE on_server = 0;
+    CREATE INDEX faces_moved_here ON faces (id)
+        WHERE left != server_left OR top != server_top OR width != server_width OR height != server_height;
+
+    -- Faces a queued change says are none, set aside until the server has it.
+    CREATE TABLE dismissed_faces (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        person_id TEXT,
+        server_person_id TEXT,
+        left REAL NOT NULL,
+        top REAL NOT NULL,
+        width REAL NOT NULL,
+        height REAL NOT NULL,
+        server_left REAL NOT NULL,
+        server_top REAL NOT NULL,
+        server_width REAL NOT NULL,
+        server_height REAL NOT NULL,
+        on_server INTEGER NOT NULL,
+        is_drawn INTEGER NOT NULL
+    ) STRICT;
+
+    -- Names the turn and crop of the picture an asset shows, which the places of its faces are in; null for its file as
+    -- it is. The sync left it out until now, so the next one brings everything again.
+    ALTER TABLE assets ADD COLUMN geometry_id TEXT;
+    DELETE FROM resync_seen;
+    UPDATE sync_state SET cursor = NULL, resyncing = 1;
+",
 ];
 
 /// The key of the first asset of an empty store, which [`Store::clear`] moves on; null for any other, which gets the
@@ -513,12 +553,9 @@ impl Store {
             transaction.query_row("SELECT undo FROM changes WHERE id = ?1", [id], |row| row.get(0)).optional()?;
         if let Some(undo) = rejected {
             undo.restore(&transaction)?;
-            // There is nothing left to undo.
-            transaction.execute(
-                "DELETE FROM changes WHERE change ->> '$.edit' = 'undo'
-                    AND change ->> '$.command' = (SELECT command_id FROM changes WHERE id = ?1)",
-                [id],
-            )?;
+            for dependent in people::dependents(&transaction, id)? {
+                transaction.execute("DELETE FROM changes WHERE id = ?1", [dependent])?;
+            }
             drop_changes(&transaction, "id = ?1", id)?;
             replay(&transaction)?;
         }
@@ -673,7 +710,7 @@ impl Store {
         connection.execute_batch(
             "UPDATE first_key SET key = max(key, (SELECT IFNULL(MAX(key), 0) + 1 FROM assets));
              DELETE FROM changes; DELETE FROM search_results; DELETE FROM memory_assets; DELETE FROM memories;
-             DELETE FROM members; DELETE FROM faces; DELETE FROM people; DELETE FROM albums; DELETE FROM assets;
+             DELETE FROM members; DELETE FROM faces; DELETE FROM dismissed_faces; DELETE FROM people; DELETE FROM albums; DELETE FROM assets;
              DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users;
              DELETE FROM resync_seen; UPDATE sync_state SET cursor = NULL, resyncing = 0;",
         )?;
@@ -1211,10 +1248,11 @@ fn visibility_name(visibility: Visibility) -> &'static str {
 /// The version of an asset's thumbnail and preview. Servers compute the thumbhash from each thumbnail they make, so it
 /// changes with the file the asset shows; FNV-1a keeps it stable across runs, since cached files are named by it.
 pub(crate) fn rendition_version(thumbhash: Option<&str>) -> u32 {
-    thumbhash
-        .unwrap_or_default()
-        .bytes()
-        .fold(0x811c_9dc5, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
+    fnv1a(thumbhash.unwrap_or_default().bytes())
+}
+
+fn fnv1a(bytes: impl Iterator<Item = u8>) -> u32 {
+    bytes.fold(0x811c_9dc5, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
 }
 
 /// The average colour a thumbhash encodes, or a neutral grey without one.
@@ -1668,7 +1706,7 @@ mod tests {
 
     #[test]
     fn syncs_from_the_start_again_after_learning_more_of_the_assets() {
-        for version in [5_u8, 8, 9, 10, 11, 12] {
+        for version in [5_u8, 8, 9, 10, 11, 12, 13] {
             let directory = tempfile::tempdir().expect("temp dir");
             let path = directory.path().join("library.sqlite3");
             {

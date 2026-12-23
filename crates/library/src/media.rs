@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use base64ct::{Base64, Encoding};
-use image::{DynamicImage, ImageReader};
+use elea_protocol::FacePlace;
+use image::imageops::FilterType;
+use image::{DynamicImage, ImageReader, RgbaImage};
 
 use crate::error::{Error, Result};
 use crate::map::Tile;
@@ -250,6 +252,30 @@ pub(crate) fn decode(bytes: &[u8], bound: Option<u32>) -> Result<Image> {
     Ok(into_image(scaled))
 }
 
+/// The side of the picture of a face in pixels, and how much larger it is than the frame: as the server cuts them.
+const FACE_SIDE: u32 = 256;
+const FACE_ROOM: f64 = 1.7;
+
+/// The square around the face at `place` of a photo, as large as the photo allows and moved inside it.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "every value is clamped to the size of the photo"
+)]
+pub(crate) fn cut_out(photo: Image, place: FacePlace) -> Result<Image> {
+    let photo = RgbaImage::from_raw(photo.width, photo.height, photo.pixels)
+        .ok_or_else(|| Error::Decode("the photo has another size than its pixels".to_owned()))?;
+    let (width, height) = (f64::from(photo.width()), f64::from(photo.height()));
+    let face = (place.width * width).max(place.height * height);
+    let side = (face * FACE_ROOM).min(width.min(height)).round().max(1.0);
+    let at = |start: f64, length: f64, photo: f64| {
+        ((start + length / 2.0) * photo - side / 2.0).clamp(0.0, (photo - side).max(0.0)) as u32
+    };
+    let (left, top) = (at(place.left, place.width, width), at(place.top, place.height, height));
+    let face = DynamicImage::from(photo).crop_imm(left, top, side as u32, side as u32);
+    Ok(into_image(face.resize_exact(FACE_SIDE, FACE_SIDE, FilterType::Triangle)))
+}
+
 fn into_image(image: DynamicImage) -> Image {
     let rgba = image.into_rgba8();
     Image { width: rgba.width(), height: rgba.height(), pixels: rgba.into_raw() }
@@ -284,6 +310,34 @@ mod tests {
         assert_eq!(cache.read(MediaKind::Preview, id, None).expect("read"), None);
         cache.clear().expect("clear");
         assert_eq!(cache.read(MediaKind::Thumbnail, id, None).expect("read"), None);
+    }
+
+    #[test]
+    fn cuts_a_face_out_of_a_photo_without_leaving_it() {
+        // Red to the left of the middle, blue to the right.
+        let photo = |width: u32, height: u32| {
+            let color = |x| if x < width / 2 { [255, 0, 0, 255] } else { [0, 0, 255, 255] };
+            let pixels = RgbaImage::from_fn(width, height, |x, _| image::Rgba(color(x)));
+            Image { width, height, pixels: pixels.into_raw() }
+        };
+        let place = |left, width| FacePlace { left, top: 0.4, width, height: 0.2 };
+        let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+        for (width, height, place, expected) in [
+            (400, 300, place(0.0, 0.1), [red, red]),
+            (400, 300, place(0.9, 0.1), [blue, blue]),
+            (400, 300, place(0.45, 0.1), [red, blue]),
+            (400, 300, place(0.0, 1.0), [red, blue]),
+            (4000, 20, place(0.7, 0.1), [blue, blue]),
+            (2, 1, place(0.0, 0.5), [red, red]),
+            (1, 1, place(0.0, 0.005), [blue, blue]),
+        ] {
+            let face = cut_out(photo(width, height), place).expect("a face");
+            assert_eq!((face.width, face.height), (FACE_SIDE, FACE_SIDE));
+            let corners = [face.pixels.first_chunk(), face.pixels.last_chunk()];
+            assert_eq!(corners, expected.each_ref().map(Some), "{place:?} of {width}x{height}");
+        }
+        let broken = Image { width: 2, height: 2, pixels: vec![0; 4] };
+        assert!(cut_out(broken, place(0.0, 1.0)).is_err());
     }
 
     #[test]

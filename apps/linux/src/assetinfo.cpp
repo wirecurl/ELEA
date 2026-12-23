@@ -118,7 +118,7 @@ void AssetInfo::readLocal()
 {
     try {
         setOrigin(m_library->bridge().origin(m_key));
-        setFaces(m_library->bridge().faces(m_key));
+        setFaces(m_library->bridge().faces(m_key).faces);
     } catch (const rust::Error &) {
         // The asset went away; the next change clears the key.
         setOrigin({});

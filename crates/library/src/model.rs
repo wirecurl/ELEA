@@ -1,3 +1,5 @@
+use elea_protocol::FacePlace;
+
 use crate::error::ErrorKind;
 
 /// One asset as the timeline needs it, small enough to hold the whole library in memory.
@@ -177,11 +179,29 @@ pub struct PersonSummary {
 }
 
 /// A face in a photo.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Face {
     pub id: String,
     /// Whose it is, once the server or a user knows.
     pub person: Option<FacePerson>,
+    /// In parts of the photo as shown; without width or height once an edit cut the face away.
+    pub place: FacePlace,
+    /// Whether the store knows that a user drew the frame; [`Details::drawn`] knows of the others.
+    pub drawn: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PhotoFaces {
+    /// Names the turn and crop of the picture the places are in; `None` for the photo as its file is.
+    pub geometry: Option<String>,
+    pub faces: Vec<Face>,
+}
+
+/// Who a face shows: somebody there is, by their id, or somebody new, by their name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Whose {
+    Person(String),
+    New(String),
 }
 
 /// Which faces a decision is about.
@@ -238,6 +258,8 @@ pub struct Details {
     pub asset: elea_immich::AssetDetails,
     /// Of an Elea asset.
     pub suggestions: Vec<FaceSuggestion>,
+    /// Of an Elea asset, the faces whose frame a user drew.
+    pub drawn: Vec<String>,
     /// What the file says when the capture time was corrected; `None` inside when it has none.
     pub original_time: Option<Option<Moment>>,
     /// What the file says when the location was corrected; `None` inside when it has none.

@@ -6,7 +6,9 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use elea_protocol::{AlbumAssets, AlbumName, AssetSelection, Command, LeaveKeep, LibraryKind, PeopleMerge};
+use elea_protocol::{
+    AlbumAssets, AlbumName, AssetSelection, AssetSummary, Command, LeaveKeep, LibraryKind, PeopleMerge, PhotoTurn,
+};
 use serde_json::json;
 use uuid::Uuid;
 use wiremock::matchers::path;
@@ -19,7 +21,8 @@ use crate::map::Tile;
 use crate::stay::Stay;
 use crate::store::{Store, rendition_version};
 use crate::{
-    BrowserPages, Error, ErrorKind, Event, FaceChoice, ImageSize, Library, LibraryFilter, Scope, ServerKind, flags,
+    BrowserPages, Error, ErrorKind, Event, FaceChoice, FacePlace, ImageSize, Library, LibraryFilter, Scope, ServerKind,
+    Whose, flags,
 };
 
 const DEVICE: &str = "test-host";
@@ -1242,7 +1245,7 @@ fn shows_the_people_the_server_found_also_without_it() {
     assert_eq!([&people[0].id, &people[1].id], [&ada.to_string(), &unnamed.to_string()]);
     assert_eq!((people[0].name.as_str(), people[0].count, people[0].hidden), ("Ada", 2, false));
     assert_eq!(shown(&library, &Scope::Person(ada.to_string())), set(&[first, second]));
-    let faces = library.faces(key_of(&library, &Scope::Library, first)).expect("faces");
+    let faces = library.faces(key_of(&library, &Scope::Library, first)).expect("faces").faces;
     assert_eq!(faces.len(), 1);
     assert_eq!(faces[0].person.as_ref().map(|person| person.id.clone()), Some(ada.to_string()));
 
@@ -1339,6 +1342,143 @@ fn a_decision_about_a_person_merged_elsewhere_is_undone_and_reported() {
     assert!(matches!(failed, Event::ChangeFailed(ErrorKind::PersonGone, _)), "{failed:?}");
     settle(&events);
     assert_eq!(named(&library), [("Ada".to_owned(), 2)]);
+}
+
+const FRAME: FacePlace = FacePlace { left: 0.25, top: 0.25, width: 0.25, height: 0.5 };
+
+/// The faces in an asset by the names of who they show, with where they are.
+fn framed(library: &Library, key: i64) -> Vec<(String, FacePlace)> {
+    let faces = library.faces(key).expect("faces").faces;
+    faces.into_iter().map(|face| (face.person.map(|person| person.name).unwrap_or_default(), face.place)).collect()
+}
+
+fn sent(library: &Library, events: &Receiver<Event>) {
+    wait_until(events, || queue(library).pending == 0);
+    settle(events);
+}
+
+#[test]
+fn a_face_drawn_offline_reaches_the_server_and_everyone_else() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload(&anna, 1);
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    assert!(!library.has_faces().expect("faces"));
+    // Cut out of the photo, which is here, until the server can do it.
+    library.image(key, ImageSize::Full).expect("the photo");
+    quit(library, &events);
+    server.stop();
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    library.add_face(key, FRAME, None, Whose::New("Ada".to_owned())).expect("a face");
+    assert_eq!(framed(&library, key), [("Ada".to_owned(), FRAME)]);
+    assert!(library.has_faces().expect("faces"));
+    let face = library.faces(key).expect("faces").faces.remove(0);
+    assert!(face.drawn);
+    assert_eq!(library.face(&face.id).expect("cut out here").width, 256);
+    let taken = library.add_face(key, FRAME, None, Whose::New("Bea".to_owned())).expect_err("somebody is there");
+    assert_eq!(taken.kind(), ErrorKind::PlaceTaken);
+
+    server.restart();
+    library.refresh();
+    sent(&library, &events);
+    let (client, store, _elsewhere) = mirror(&server, &anna);
+    sync_all(&server, &client, &store, 100);
+    let there = |store: &Store| store.faces_in(store.timeline(&Scope::Library, LibraryFilter::All, 0)?[0].key);
+    let brought = there(&store).expect("faces").faces.remove(0);
+    assert_eq!((&brought.id, &brought.person, brought.place), (&face.id, &face.person, FRAME));
+    assert_eq!(library.details(key).expect("details").drawn, std::slice::from_ref(&face.id));
+    let started = Instant::now();
+    while let Err(error) = library.face(&face.id) {
+        assert!(started.elapsed() < Duration::from_secs(60), "{error}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    let moved = FacePlace { left: 0.5, ..FRAME };
+    let before = library.face_version(&face.id).expect("version");
+    let undo = library.move_face(&face.id, moved, None).expect("move");
+    assert_ne!(library.face_version(&face.id).expect("version"), before);
+    sent(&library, &events);
+    assert_eq!(framed(&library, key), [("Ada".to_owned(), moved)]);
+    library.undo_people_edit(&undo).expect("undo");
+    sent(&library, &events);
+    assert_eq!(framed(&library, key), [("Ada".to_owned(), FRAME)]);
+
+    let undo = library.dismiss_face(&face.id).expect("no face");
+    sent(&library, &events);
+    sync_all(&server, &client, &store, 100);
+    assert_eq!((framed(&library, key), there(&store).expect("faces").faces), (vec![], vec![]));
+    library.undo_people_edit(&undo).expect("undo");
+    sent(&library, &events);
+    sync_all(&server, &client, &store, 100);
+    assert_eq!(framed(&library, key), [("Ada".to_owned(), FRAME)]);
+    assert_eq!(there(&store).expect("faces").faces.len(), 1);
+}
+
+#[test]
+fn a_face_drawn_in_a_photo_turned_meanwhile_is_undone_and_reported_once() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload(&anna, 1);
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    quit(library, &events);
+    let turn = Command::TurnPhotos(PhotoTurn { asset_ids: vec![asset], quarter_turns: 1 });
+    assert_eq!(server.command(&anna, turn), 200);
+    let started = Instant::now();
+    let is_drawn = |asset: AssetSummary| asset.edit.and_then(|edit| edit.rendering).is_some();
+    while !server.asset(&anna, asset).is_some_and(is_drawn) {
+        assert!(started.elapsed() < Duration::from_secs(60), "the server draws the photo");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    server.stop();
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    library.add_face(key, FRAME, None, Whose::New("Ada".to_owned())).expect("a face");
+    server.restart();
+    library.refresh();
+    let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    assert!(matches!(failed, Event::ChangeFailed(ErrorKind::PictureChanged, _)), "{failed:?}");
+    wait_until(&events, || library.faces(key).expect("faces").geometry.is_some());
+    let rest = settle(&events);
+    assert!(!rest.iter().any(|event| matches!(event, Event::ChangeFailed(..))), "whose it is goes along: {rest:?}");
+    assert_eq!((framed(&library, key), queue(&library).pending), (vec![], 0));
+    assert_eq!(named(&library), []);
+
+    let stale = library.add_face(key, FRAME, None, Whose::New("Ada".to_owned())).expect_err("the picture before");
+    assert_eq!(stale.kind(), ErrorKind::PictureChanged);
+    let geometry = library.faces(key).expect("faces").geometry;
+    library.add_face(key, FRAME, geometry.as_deref(), Whose::New("Ada".to_owned())).expect("in what it shows now");
+    sent(&library, &events);
+    let shown = framed(&library, key);
+    let [(name, place)] = &shown[..] else { panic!("one face: {shown:?}") };
+    // The server keeps places in the file, so they come back turned there and back again.
+    let distance = (place.left - FRAME.left).abs() + (place.width - FRAME.width).abs();
+    assert!(name == "Ada" && distance < 1e-6, "{shown:?}");
+}
+
+#[test]
+fn a_frame_in_a_photo_someone_trashed_is_undone_and_reported() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload(&anna, 1);
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    quit(library, &events);
+    trash_for_good(&server, &anna, asset);
+    server.stop();
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    library.add_face(key, FRAME, None, Whose::New("Ada".to_owned())).expect("a face");
+    server.restart();
+    library.refresh();
+    wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    settle(&events);
+    assert_eq!((queue(&library).pending, named(&library)), (0, vec![]));
+    let gone = library.add_face(key, FRAME, None, Whose::New("Ada".to_owned())).expect_err("no photo");
+    assert!(matches!(gone, Error::UnknownAsset), "{gone:?}");
+    assert!(matches!(library.move_face("not an id", FRAME, None), Err(Error::UnknownFace)));
 }
 
 #[test]

@@ -1,11 +1,11 @@
 //! What users decide about the people in their photos. Elea only. The decisions are queued like any other change; what
 //! the server suggests, and whether it looks for faces at all, comes from the server alone.
 
-use elea_protocol::TimelineScope;
+use elea_protocol::{FacePlace, TimelineScope};
 
 use crate::changes::{Faces, PeopleChange};
 use crate::model::{
-    AlikePeople, FaceChoice, LibraryFilter, PeopleStatus, PeopleSuggestions, PersonSummary, SuggestedFaces,
+    AlikePeople, FaceChoice, LibraryFilter, PeopleStatus, PeopleSuggestions, PersonSummary, SuggestedFaces, Whose,
 };
 use crate::{Error, Library, MAX_COMMAND_ASSETS, Result, lock};
 
@@ -62,6 +62,36 @@ impl Library {
     /// Says that two people are not one.
     pub fn keep_people_apart(&self, person: &str, other: &str) -> Result<PeopleUndo> {
         self.decide(|| Ok(PeopleChange::KeepApart { person: person.to_owned(), other: other.to_owned() }))
+    }
+
+    /// Marks a face nobody found in the asset with `key` and says whose it is. Its place is in the picture `geometry` of
+    /// [`crate::PhotoFaces`]; refused when the photo shows another one by now, or has a face there.
+    pub fn add_face(&self, key: i64, place: FacePlace, geometry: Option<&str>, whose: Whose) -> Result<PeopleUndo> {
+        let face = uuid::Uuid::now_v7().to_string();
+        self.decide_all(|| {
+            let asset = self.asset_id(key)?;
+            self.inner.store.check_frame(&asset, &face, place, geometry)?;
+            let faces = Faces::Ids { faces: vec![face.clone()] };
+            let named = match whose {
+                Whose::Person(person) => PeopleChange::Assign { person, faces },
+                Whose::New(name) => PeopleChange::Create { person: uuid::Uuid::now_v7().to_string(), faces, name },
+            };
+            Ok(vec![PeopleChange::AddFace { face, asset, place, geometry: geometry.map(str::to_owned) }, named])
+        })
+    }
+
+    /// Moves the frame a user drew of a face, with a place as for [`Library::add_face`].
+    pub fn move_face(&self, face: &str, place: FacePlace, geometry: Option<&str>) -> Result<PeopleUndo> {
+        self.decide(|| {
+            let asset = self.inner.store.asset_of_face(face)?.ok_or(Error::UnknownFace)?;
+            self.inner.store.check_frame(&asset, face, place, geometry)?;
+            Ok(PeopleChange::MoveFace { face: face.to_owned(), place, geometry: geometry.map(str::to_owned) })
+        })
+    }
+
+    /// Says that a face is none.
+    pub fn dismiss_face(&self, face: &str) -> Result<PeopleUndo> {
+        self.decide(|| Ok(PeopleChange::DismissFace { face: face.to_owned() }))
     }
 
     pub fn undo_people_edit(&self, undo: &str) -> Result<()> {
@@ -133,8 +163,13 @@ impl Library {
 
     /// Applies a decision to the store and queues it, in parts the size of a command.
     fn decide(&self, change: impl FnOnce() -> Result<PeopleChange>) -> Result<PeopleUndo> {
+        self.decide_all(|| Ok(change()?.split(MAX_COMMAND_ASSETS)))
+    }
+
+    /// Applies decisions that are undone as one and queues them.
+    fn decide_all(&self, changes: impl FnOnce() -> Result<Vec<PeopleChange>>) -> Result<PeopleUndo> {
         self.keep_decision(|| {
-            let undo = self.inner.store.enqueue_people(change()?.split(MAX_COMMAND_ASSETS))?;
+            let undo = self.inner.store.enqueue_people(changes()?)?;
             if undo.is_empty() {
                 return Ok(PeopleUndo::new());
             }
