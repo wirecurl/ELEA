@@ -2,16 +2,21 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Elea
 
-// The avatar of the signed-in user; opens the account menu.
+// The avatar of the signed-in user; opens the account menu. A badge tells of open invitations into the shared library.
 ToolButton {
     id: root
+
+    required property Household household
+    readonly property int invitations: household.member ? 0 : household.received.length
+
+    signal householdRequested
 
     implicitWidth: 44
     implicitHeight: 44
     // The ring and the gap between it and the picture.
     padding: 4
     hoverEnabled: true
-    Accessible.name: qsTr("Account")
+    Accessible.name: invitations > 0 ? qsTr("Account, %Ln invitation(s)", "", invitations) : qsTr("Account")
     ToolTip.text: Library.userName
     ToolTip.visible: hovered && !menu.visible
     ToolTip.delay: 700
@@ -27,6 +32,25 @@ ToolButton {
 
     contentItem: Avatar {
         opacity: root.pressed ? 0.8 : 1
+    }
+
+    Rectangle {
+        objectName: "invitationBadge"
+        x: root.width - width + 2
+        y: -2
+        visible: root.invitations > 0
+        width: 18
+        height: 18
+        radius: height / 2
+        color: Theme.accent
+
+        Label {
+            anchors.centerIn: parent
+            text: Qt.locale().toString(root.invitations)
+            color: Theme.text
+            font.pixelSize: 11
+            font.weight: Font.Bold
+        }
     }
 
     AppMenu {
@@ -101,6 +125,12 @@ ToolButton {
             }
         }
 
+        AppMenuItem {
+            visible: Library.backend === Library.Backend.Elea
+            text: qsTr("Shared Library…")
+            hint: root.invitations > 0 ? qsTr("Invitation") : ""
+            onTriggered: root.householdRequested()
+        }
         // A switch inside a menu takes no keyboard focus there, so the setting is a checkable row.
         AppMenuItem {
             id: trashNotices

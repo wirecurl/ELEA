@@ -68,8 +68,43 @@ FocusScope {
         pages.push(timelinePage, { scope: scope, scopeId: id, title: title, backTitle: page.title })
     }
 
+    function openHousehold() {
+        if (!(page instanceof HouseholdPage))
+            pages.push(householdPage, { backTitle: page.title })
+    }
+
     MouseBackButton {
         onPressed: root.goBack()
+    }
+
+    Household {
+        id: sharing
+        // The invitations the user was told of since the app started.
+        property var announced: []
+        library: Library
+
+        onChanged: {
+            const invitation = member ? undefined : received.find(entry => !announced.includes(entry.id))
+            announced = received.map(entry => entry.id)
+            if (invitation !== undefined && !(root.page instanceof HouseholdPage))
+                message.show(qsTr("%1 invited you into the shared library.").arg(invitation.invitedBy), "",
+                             qsTr("Show"), () => root.openHousehold())
+        }
+        onDone: (change, subject) => message.show(root.changeText(change, subject), "")
+        onFailed: (problem, details) => message.show(describe(problem), problem === Library.Problem.Other ? details : "")
+    }
+
+    function changeText(change: int, subject: string): string {
+        switch (change) {
+        case Household.Change.Create: return qsTr("%1 is created. Invite the others now.").arg(subject)
+        case Household.Change.Rename: return qsTr("The shared library is now called %1.").arg(subject)
+        case Household.Change.Invite: return qsTr("%1 is invited.").arg(subject)
+        case Household.Change.Join: return qsTr("You are a member of the shared library.")
+        case Household.Change.Decline: return qsTr("Invitation declined.")
+        case Household.Change.Leave: return qsTr("You left the shared library.")
+        case Household.Change.Dissolve: return qsTr("The shared library is dissolved; everything is in your personal library.")
+        default: return qsTr("Rules saved. They apply to what arrives from now on.")
+        }
     }
 
     Item {
@@ -152,7 +187,10 @@ FocusScope {
             onShowInTrash: id => root.open(Assets.Notice, id, qsTr("Trash"))
         }
 
-        AccountButton {}
+        AccountButton {
+            household: sharing
+            onHouseholdRequested: root.openHousehold()
+        }
     }
 
     Frost {
@@ -406,6 +444,14 @@ FocusScope {
             backdrop: scene
             onBack: pages.pop()
             onOpened: (scope, id, title) => root.open(scope, id, title)
+        }
+    }
+
+    Component {
+        id: householdPage
+        HouseholdPage {
+            household: sharing
+            onBack: pages.pop()
         }
     }
 

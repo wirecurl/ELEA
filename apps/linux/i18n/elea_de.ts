@@ -7,6 +7,13 @@
         <source>Account</source>
         <translation>Konto</translation>
     </message>
+    <message numerus="yes">
+        <source>Account, %Ln invitation(s)</source>
+        <translation>
+            <numerusform>Konto, %Ln Einladung</numerusform>
+            <numerusform>Konto, %Ln Einladungen</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Read-only</source>
         <translation>Nur lesend</translation>
@@ -24,6 +31,14 @@
             <numerusform>%Ln Änderung wartet aufs Speichern</numerusform>
             <numerusform>%Ln Änderungen warten aufs Speichern</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Shared Library…</source>
+        <translation>Geteilte Mediathek …</translation>
+    </message>
+    <message>
+        <source>Invitation</source>
+        <translation>Einladung</translation>
     </message>
     <message>
         <source>Trash notifications</source>
@@ -151,10 +166,148 @@
     </message>
 </context>
 <context>
+    <name>DayPicker</name>
+    <message>
+        <source>Month</source>
+        <translation>Monat</translation>
+    </message>
+    <message>
+        <source>Year</source>
+        <translation>Jahr</translation>
+    </message>
+</context>
+<context>
     <name>Household</name>
     <message>
         <source>This needs the server, which can’t be reached right now.</source>
         <translation>Dafür braucht es den Server, der gerade nicht erreichbar ist.</translation>
+    </message>
+</context>
+<context>
+    <name>HouseholdPage</name>
+    <message>
+        <source>Shared Library</source>
+        <translation>Geteilte Mediathek</translation>
+    </message>
+    <message>
+        <source>%1 invited you into the shared library.</source>
+        <translation>%1 hat dich in die geteilte Mediathek eingeladen.</translation>
+    </message>
+    <message>
+        <source>Sent on %1. Once you join, you see everything in it and can add to it.</source>
+        <translation>Gesendet am %1. Sobald du beitrittst, siehst du alles darin und kannst hinzufügen.</translation>
+    </message>
+    <message>
+        <source>Join</source>
+        <translation>Beitreten</translation>
+    </message>
+    <message>
+        <source>Decline</source>
+        <translation>Ablehnen</translation>
+    </message>
+    <message>
+        <source>You are not in a shared library</source>
+        <translation>Du bist in keiner geteilten Mediathek</translation>
+    </message>
+    <message>
+        <source>One library for the household: every member sees, edits and adds to it. Create it and invite the others, or ask a member to invite you. Your personal library stays yours.</source>
+        <translation>Eine Mediathek für den Haushalt: Alle Mitglieder sehen sie, bearbeiten sie und fügen hinzu. Lege sie an und lade die anderen ein, oder bitte ein Mitglied, dich einzuladen. Deine persönliche Mediathek bleibt deine.</translation>
+    </message>
+    <message>
+        <source>Create shared library</source>
+        <translation>Geteilte Mediathek anlegen</translation>
+    </message>
+    <message>
+        <source>Rename…</source>
+        <translation>Umbenennen …</translation>
+    </message>
+    <message>
+        <source>One library for the household: every member sees, edits and adds to it. Your personal library stays yours.</source>
+        <translation>Eine Mediathek für den Haushalt: Alle Mitglieder sehen sie, bearbeiten sie und fügen hinzu. Deine persönliche Mediathek bleibt deine.</translation>
+    </message>
+    <message>
+        <source>Members</source>
+        <translation>Mitglieder</translation>
+    </message>
+    <message>
+        <source>You</source>
+        <translation>Du</translation>
+    </message>
+    <message>
+        <source>Invited by %1 on %2. Joins once they accept.</source>
+        <translation>Am %2 von %1 eingeladen. Wird Mitglied, sobald die Einladung angenommen ist.</translation>
+    </message>
+    <message>
+        <source>Invite someone…</source>
+        <translation>Jemanden einladen …</translation>
+    </message>
+    <message>
+        <source>Sharing automatically</source>
+        <translation>Automatisch teilen</translation>
+    </message>
+    <message>
+        <source>New photos and videos that match a rule go into the shared library as they arrive. You can always move things by hand.</source>
+        <translation>Neue Fotos und Videos, die zu einer Regel passen, kommen beim Eintreffen in die geteilte Mediathek. Von Hand verschieben geht immer.</translation>
+    </message>
+    <message>
+        <source>Your rules show once the server can be reached.</source>
+        <translation>Deine Regeln erscheinen, sobald der Server erreichbar ist.</translation>
+    </message>
+    <message>
+        <source>No rules: nothing is shared automatically.</source>
+        <translation>Keine Regeln: Es wird nichts automatisch geteilt.</translation>
+    </message>
+    <message>
+        <source>Only camera photos</source>
+        <translation>Nur Kamerafotos</translation>
+    </message>
+    <message>
+        <source>All photos and videos</source>
+        <translation>Alle Fotos und Videos</translation>
+    </message>
+    <message>
+        <source>Whenever they were taken</source>
+        <translation>Egal wann aufgenommen</translation>
+    </message>
+    <message>
+        <source>Taken from %1 on</source>
+        <translation>Aufgenommen ab %1</translation>
+    </message>
+    <message>
+        <source>Edit…</source>
+        <translation>Bearbeiten …</translation>
+    </message>
+    <message>
+        <source>Remove rule</source>
+        <translation>Regel entfernen</translation>
+    </message>
+    <message>
+        <source>Add rule…</source>
+        <translation>Regel hinzufügen …</translation>
+    </message>
+    <message>
+        <source>No more rules can be added.</source>
+        <translation>Mehr Regeln sind nicht möglich.</translation>
+    </message>
+    <message>
+        <source>Dissolve the shared library…</source>
+        <translation>Geteilte Mediathek auflösen …</translation>
+    </message>
+    <message>
+        <source>Leave the shared library…</source>
+        <translation>Geteilte Mediathek verlassen …</translation>
+    </message>
+    <message>
+        <source>Create</source>
+        <translation>Anlegen</translation>
+    </message>
+    <message>
+        <source>Rename the shared library</source>
+        <translation>Geteilte Mediathek umbenennen</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Umbenennen</translation>
     </message>
 </context>
 <context>
@@ -190,6 +343,72 @@
     <message>
         <source>File</source>
         <translation>Datei</translation>
+    </message>
+</context>
+<context>
+    <name>InviteDialog</name>
+    <message>
+        <source>Invite someone</source>
+        <translation>Jemanden einladen</translation>
+    </message>
+    <message>
+        <source>Invite</source>
+        <translation>Einladen</translation>
+    </message>
+    <message>
+        <source>They join once they accept the invitation.</source>
+        <translation>Sie treten bei, sobald sie die Einladung annehmen.</translation>
+    </message>
+    <message>
+        <source>Everyone on this server is a member or invited.</source>
+        <translation>Alle auf diesem Server sind Mitglied oder eingeladen.</translation>
+    </message>
+</context>
+<context>
+    <name>LeaveDialog</name>
+    <message>
+        <source>Dissolve %1?</source>
+        <translation>%1 auflösen?</translation>
+    </message>
+    <message>
+        <source>Leave %1?</source>
+        <translation>%1 verlassen?</translation>
+    </message>
+    <message>
+        <source>Dissolve</source>
+        <translation>Auflösen</translation>
+    </message>
+    <message>
+        <source>Leave</source>
+        <translation>Verlassen</translation>
+    </message>
+    <message>
+        <source>You are its last member. Everything in it, the trash included, moves into your personal library, and the shared library is gone.</source>
+        <translation>Du bist das letzte Mitglied. Alles darin, auch der Papierkorb, wandert in deine persönliche Mediathek, und die geteilte Mediathek ist danach aufgelöst.</translation>
+    </message>
+    <message>
+        <source>Everything in it stays for the other members, and your rules for sharing automatically end. Your personal library keeps copies of what you choose; they share the stored files, so they take hardly any space. Nothing in the trash is copied.</source>
+        <translation>Alles darin bleibt für die anderen Mitglieder, und deine Regeln fürs automatische Teilen enden. Deine persönliche Mediathek behält Kopien dessen, was du wählst; sie teilen sich die gespeicherten Dateien und brauchen kaum Platz. Was im Papierkorb liegt, wird nicht kopiert.</translation>
+    </message>
+    <message>
+        <source>Keep a copy of</source>
+        <translation>Eine Kopie behalten von</translation>
+    </message>
+    <message>
+        <source>Everything</source>
+        <translation>Allem</translation>
+    </message>
+    <message>
+        <source>Every photo and video in the shared library, whoever added it.</source>
+        <translation>Jedem Foto und Video der geteilten Mediathek, egal wer es hinzugefügt hat.</translation>
+    </message>
+    <message>
+        <source>Only what I added</source>
+        <translation>Nur dem, was ich hinzugefügt habe</translation>
+    </message>
+    <message>
+        <source>The photos and videos you brought into the shared library.</source>
+        <translation>Den Fotos und Videos, die du in die geteilte Mediathek gebracht hast.</translation>
     </message>
 </context>
 <context>
@@ -271,6 +490,13 @@
     <message>
         <source>Only the person who added a photo to the shared library can move it back.</source>
         <translation>Nur wer ein Foto zur geteilten Mediathek beigetragen hat, kann es zurückholen.</translation>
+    </message>
+</context>
+<context>
+    <name>NameDialog</name>
+    <message>
+        <source>Name</source>
+        <translation>Name</translation>
     </message>
 </context>
 <context>
@@ -560,6 +786,33 @@
     </message>
 </context>
 <context>
+    <name>RuleDialog</name>
+    <message>
+        <source>Edit rule</source>
+        <translation>Regel bearbeiten</translation>
+    </message>
+    <message>
+        <source>Add rule</source>
+        <translation>Regel hinzufügen</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Whenever they were taken</source>
+        <translation>Egal wann aufgenommen</translation>
+    </message>
+    <message>
+        <source>Taken from a day on</source>
+        <translation>Aufgenommen ab einem Tag</translation>
+    </message>
+    <message>
+        <source>Only camera photos</source>
+        <translation>Nur Kamerafotos</translation>
+    </message>
+</context>
+<context>
     <name>SearchPage</name>
     <message>
         <source>Search</source>
@@ -626,6 +879,46 @@
     <message>
         <source>Search</source>
         <translation>Suchen</translation>
+    </message>
+    <message>
+        <source>%1 invited you into the shared library.</source>
+        <translation>%1 hat dich in die geteilte Mediathek eingeladen.</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Anzeigen</translation>
+    </message>
+    <message>
+        <source>%1 is created. Invite the others now.</source>
+        <translation>%1 ist angelegt. Lade jetzt die anderen ein.</translation>
+    </message>
+    <message>
+        <source>The shared library is now called %1.</source>
+        <translation>Die geteilte Mediathek heißt jetzt %1.</translation>
+    </message>
+    <message>
+        <source>%1 is invited.</source>
+        <translation>%1 ist eingeladen.</translation>
+    </message>
+    <message>
+        <source>You are a member of the shared library.</source>
+        <translation>Du bist jetzt Mitglied der geteilten Mediathek.</translation>
+    </message>
+    <message>
+        <source>Invitation declined.</source>
+        <translation>Einladung abgelehnt.</translation>
+    </message>
+    <message>
+        <source>You left the shared library.</source>
+        <translation>Du hast die geteilte Mediathek verlassen.</translation>
+    </message>
+    <message>
+        <source>The shared library is dissolved; everything is in your personal library.</source>
+        <translation>Die geteilte Mediathek ist aufgelöst; alles liegt in deiner persönlichen Mediathek.</translation>
+    </message>
+    <message>
+        <source>Rules saved. They apply to what arrives from now on.</source>
+        <translation>Regeln gespeichert. Sie gelten für alles, was ab jetzt eintrifft.</translation>
     </message>
     <message>
         <source>Trash</source>

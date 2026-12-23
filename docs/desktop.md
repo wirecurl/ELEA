@@ -143,6 +143,21 @@ On an Elea server the user has a personal library and may be a member of the sha
 - **Move to Library** in the selection bar, the context menu and the viewer (key `M`) moves assets to the shared
   library and back; the message that follows takes it back. What someone else added stays, and the menu says why.
 
+## Shared library
+
+The account menu of an Elea account opens a page for the [shared library](concept.md#libraries): create it, rename
+it, invite people, join or decline, choose which new photos are shared on their own, and leave it with a copy of
+everything or of what the user added. The last member dissolves it and keeps everything.
+
+- **Not queued.** These changes need the server; offline the app says so and keeps nothing for later. The library
+  reports a change as done once a refresh that began after it has ended, so the page shows it at once, or after five
+  seconds.
+- **Outside the sync.** Name and members come with the sync and show offline. Open invitations and the user's rules
+  are fetched with each refresh and held in memory, like the notices below. The server announces both with a
+  `change` event, so another client's edit shows by itself.
+- **An open invitation** shows as a message with a way to the page, once per start of the app, and as a badge on the
+  account button until it is answered.
+
 ## Notices
 
 On an Elea account the app shows the user's notices (see [Concept](concept.md#libraries)); Immich has none.

@@ -4,6 +4,13 @@
 <context>
     <name>AccountButton</name>
     <message numerus="yes">
+        <source>Account, %Ln invitation(s)</source>
+        <translation>
+            <numerusform>Account, %Ln invitation</numerusform>
+            <numerusform>Account, %Ln invitations</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>Saving %Ln change(s)…</source>
         <translation>
             <numerusform>Saving %Ln change…</numerusform>
