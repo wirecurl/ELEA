@@ -14,6 +14,11 @@ Item {
     // As PhotoLibrary lists them.
     property alias places: clusters.places
     readonly property bool located: clusters.region.isValid
+    // Where the tiles come from, up to "{z}/{x}/{y}.png".
+    required property string tiles
+    // Qt keeps the tiles on disk where all apps of the user do. When they are kept where they come from, it is given
+    // this empty directory instead and leaves it empty.
+    property string emptyCache: ""
     // Whether the names of the places come from GeoNames, which is credited beside the map's tiles.
     property bool fromGeoNames: false
     property bool fitted: false
@@ -42,6 +47,26 @@ Item {
         id: clusters
         zoomLevel: map.zoomLevel
         spacing: 76
+    }
+
+    component TilePlugin: Plugin {
+        name: "osm"
+        // The tile servers ask every app to name itself and refuse those that do not.
+        PluginParameter { name: "osm.useragent"; value: Qt.application.name + "/" + Qt.application.version }
+        PluginParameter { name: "osm.mapping.providersrepository.disabled"; value: true }
+        PluginParameter { name: "osm.mapping.custom.host"; value: root.tiles }
+        // Qt keeps about one screen of tiles by default, so zooming back out loaded them all again.
+        PluginParameter { name: "osm.mapping.cache.memory.size"; value: 64 * 1024 * 1024 }
+        PluginParameter { name: "osm.mapping.cache.texture.size"; value: 128 * 1024 * 1024 }
+    }
+
+    TilePlugin { id: keeping }
+
+    TilePlugin {
+        id: passing
+        PluginParameter { name: "osm.mapping.cache.disk.size"; value: 0 }
+        // Or it would clear the directory of all apps down to that size.
+        PluginParameter { name: "osm.mapping.cache.directory"; value: root.emptyCache }
     }
 
     Map {
@@ -85,16 +110,7 @@ Item {
         anchors.fill: parent
         copyrightsVisible: false
         color: Theme.control
-        plugin: Plugin {
-            name: "osm"
-            // The tile servers ask every app to name itself and refuse those that do not.
-            PluginParameter { name: "osm.useragent"; value: Qt.application.name + "/" + Qt.application.version }
-            PluginParameter { name: "osm.mapping.providersrepository.disabled"; value: true }
-            PluginParameter { name: "osm.mapping.custom.host"; value: "https://tile.openstreetmap.org/" }
-            // Qt keeps about one screen of tiles by default, so zooming back out loaded them all again.
-            PluginParameter { name: "osm.mapping.cache.memory.size"; value: 64 * 1024 * 1024 }
-            PluginParameter { name: "osm.mapping.cache.texture.size"; value: 128 * 1024 * 1024 }
-        }
+        plugin: root.emptyCache !== "" ? passing : keeping
         // The custom host serves the last map type.
         activeMapType: supportedMapTypes[supportedMapTypes.length - 1]
         onMapReadyChanged: root.fit()

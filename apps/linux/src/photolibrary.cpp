@@ -232,6 +232,7 @@ PhotoLibrary::PhotoLibrary(const QString &dataDirectory, const QString &cacheDir
     : m_bridge(elea::bridge::open_library(toRust(dataDirectory.toUtf8()), toRust(cacheDirectory.toUtf8()),
                                             std::make_unique<Events>(this)))
     , m_account(m_bridge->account())
+    , m_emptyMapCache(cacheDirectory + u"/map"_s)
 {
     m_pool.setMaxThreadCount(1);
     const QByteArray codecs = decodedCodecs();
@@ -293,6 +294,16 @@ QUrl PhotoLibrary::liveVideoUrl(qint64 key) const
         return QUrl(toQString(m_bridge->live_video_url(key)));
     } catch (const rust::Error &error) {
         qWarning("No motion for asset %lld: %s", key, error.what());
+        return {};
+    }
+}
+
+QString PhotoLibrary::mapTiles() const
+{
+    try {
+        return toQString(m_bridge->map_tiles_url());
+    } catch (const rust::Error &error) {
+        qWarning("No tiles for the map: %s", error.what());
         return {};
     }
 }

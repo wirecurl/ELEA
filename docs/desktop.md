@@ -83,6 +83,8 @@ and album entries, as `GET /api/sync` delivers them (see [Concept](concept.md#sy
   for Immich. The map shows an asset where its place is, since the sync does not carry its exact position. The
   server names the country by its ISO code, which the app names in the user's language through ICU. The store
   update that added the code syncs once from the start.
+- **The map's tiles** come through the server (`/api/map/tiles`) and never from OpenStreetMap directly, so no third
+  party learns which places the household looks at; when they cannot be had, the map stays blank there.
 - **Memories** are those of today, computed from the store by the rule of the [concept](concept.md#implementation),
   so they need no server. One that holds 28 and 29 February names both days. They follow the library filter and the
   change of day; a memory that is open stays the one of its day. The store keeps whether an asset has a capture time;
@@ -140,6 +142,10 @@ The store holds assets with their metadata, albums and their assets, people, mem
   and forwards byte ranges, guarded by a random token. On Elea it asks for `/api/assets/{id}/video` with the codecs
   Qt Multimedia decodes on this computer, and waits while the server answers `202` for a transcode, as long as
   `Retry-After` says, for at most 10 minutes.
+- The map of an Elea account loads its tiles from the same local server, under the same token. It keeps them in the
+  image cache, within the same limit, until the account signs out; Qt keeps none on disk. A tile seen before shows at
+  once, offline as well, and one older than a day is fetched again behind it. On Immich, which serves no tiles, the map
+  asks OpenStreetMap and Qt keeps them.
 - A thumbnail the server has not made yet is asked for again when the library next changes.
 
 ## Libraries
@@ -147,7 +153,8 @@ The store holds assets with their metadata, albums and their assets, people, mem
 On an Elea server the user has a personal library and may be a member of the shared library.
 
 - Timelines show both by default. With a shared library the header offers **Both Libraries**, **Personal Library**
-  and **Shared Library**, also in Places and Memories; the choice holds for the session. Albums and people show what they hold.
+  and **Shared Library**, also in Places and Memories; the choice holds for the session. Albums and people show what
+  they hold.
 - Both together show a personal asset once: it is left out while an asset of the shared library that is not
   archived or in the trash holds a file with the same SHA-256 as the personal asset's primary resource.
 - The info panel names the library and, in the shared library, who added the asset.

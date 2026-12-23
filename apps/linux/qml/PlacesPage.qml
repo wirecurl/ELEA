@@ -7,8 +7,9 @@ CollectionPage {
     id: root
 
     readonly property bool showsMap: settings.map && map.located
+    readonly property bool onElea: Library.backend === Library.Backend.Elea
     // An Elea server names places from GeoNames, whose licence asks for credit.
-    readonly property bool fromGeoNames: Library.backend === Library.Backend.Elea
+    readonly property bool fromGeoNames: root.onElea
 
     title: qsTr("Places")
     subtitle: qsTr("%Ln place(s)", "", Library.places.length)
@@ -27,7 +28,10 @@ CollectionPage {
             current: settings.map ? 0 : 1
             onChosen: value => settings.map = value === 0
         },
-        LibraryFilterButton { visible: Library.hasSharedLibrary }
+        LibraryFilterButton {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: Library.hasSharedLibrary
+        }
     ]
 
     AppSettings {
@@ -44,6 +48,9 @@ CollectionPage {
         visible: root.showsMap
         places: Library.places
         fromGeoNames: root.fromGeoNames
+        tiles: Library.mapTiles()
+        // The library keeps those of an Elea account, so signing out removes them.
+        emptyCache: root.onElea ? Library.emptyMapCache : ""
         onPlaceChosen: city => root.opened(Assets.Place, city, city)
     }
 

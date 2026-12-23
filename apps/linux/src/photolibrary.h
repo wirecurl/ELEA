@@ -53,6 +53,8 @@ class PhotoLibrary : public QObject
     // The user is a member of a shared library, so timelines can show either library or both.
     Q_PROPERTY(bool hasSharedLibrary READ hasSharedLibrary NOTIFY changed)
     Q_PROPERTY(LibraryFilter libraryFilter READ libraryFilter WRITE setLibraryFilter NOTIFY libraryFilterChanged)
+    // For a map whose tiles the library keeps, so Qt keeps none.
+    Q_PROPERTY(QString emptyMapCache READ emptyMapCache CONSTANT)
     Q_PROPERTY(bool refreshing READ refreshing NOTIFY refreshingChanged)
     // Why the last refresh failed; None once one succeeds.
     Q_PROPERTY(Problem problem READ problem NOTIFY problemChanged)
@@ -151,6 +153,7 @@ public:
     bool hasSharedLibrary() const;
     LibraryFilter libraryFilter() const;
     void setLibraryFilter(LibraryFilter filter);
+    QString emptyMapCache() const { return m_emptyMapCache; }
     bool refreshing() const;
     Problem problem() const;
     QString problemDetails() const;
@@ -183,6 +186,8 @@ public:
     Q_INVOKABLE QUrl videoUrl(qint64 key) const;
     // Empty unless the asset is a Live Photo.
     Q_INVOKABLE QUrl liveVideoUrl(qint64 key) const;
+    // Where the map loads its tiles from, up to "{z}/{x}/{y}.png"; empty when there is none.
+    Q_INVOKABLE QString mapTiles() const;
     // A sentence for the user explaining the problem.
     Q_INVOKABLE static QString describe(Problem problem);
 
@@ -255,6 +260,7 @@ private:
 
     rust::Box<elea::bridge::Library> m_bridge;
     elea::bridge::Account m_account;
+    const QString m_emptyMapCache;
     bool m_signingIn = false;
     bool m_signingOut = false;
     QUrl m_browserPage;
