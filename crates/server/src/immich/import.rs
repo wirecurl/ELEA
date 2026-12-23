@@ -250,6 +250,7 @@ impl Run<'_> {
             cloud_id: None,
             immich: Some(ImmichKey { source: self.source.id, id: key.to_owned() }),
             camera_photo: None,
+            library: None,
         };
         let uploader = Uploader { user: self.source.user, device: None };
         ingest(self.state, staged, uploader, facts, Priority::Backlog).await.map_err(AssetError::Ingest)?;

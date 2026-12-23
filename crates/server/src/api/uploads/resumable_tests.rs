@@ -486,3 +486,30 @@ async fn a_duplicate_of_a_plain_upload_is_already_present() {
     assert_eq!((resumed.status, resumed.json()["outcome"].clone()), (StatusCode::OK, json!("alreadyPresent")));
     assert_eq!(resumed.json()["assetId"], first.json()["assetId"]);
 }
+
+#[tokio::test]
+async fn an_upload_goes_to_the_library_asked_for_when_it_was_created() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ben = app.sign_up("ben", false).await;
+    let library = json!({ "name": "Us" });
+    let created = app.send(request(Method::POST, "/api/libraries/shared").session(&anna).json(&library)).await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.body);
+    let headers = [("Elea-Resource-Role", "photo"), ("Elea-Library", "shared")];
+
+    let location = create(&app, As::Browser(&anna), &headers).await;
+    let done = patch(&app, As::Browser(&anna), &location, 0, true, picture(0)).await;
+    assert_eq!(done.status, StatusCode::CREATED, "{:?}", done.body);
+    let kind = "SELECT l.kind FROM assets a JOIN libraries l ON l.id = a.library_id";
+    assert_eq!(app.query_text(kind).await, "shared");
+
+    let stranger = app
+        .send(
+            upload_request(As::Browser(&ben), &headers)
+                .header("Upload-Complete", "?0")
+                .body("image/jpeg", Body::empty()),
+        )
+        .await;
+    assert_eq!((stranger.status, stranger.error()), (StatusCode::FORBIDDEN, "not_a_member".to_owned()));
+    assert_eq!(upload_files(&app), 0);
+}

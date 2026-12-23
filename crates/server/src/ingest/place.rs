@@ -7,7 +7,7 @@
 //! unless it names another asset already.
 
 use elea_media::MediaKind;
-use elea_protocol::ResourceRole;
+use elea_protocol::{LibraryKind, ResourceRole};
 use rusqlite::Connection;
 use uuid::Uuid;
 
@@ -26,6 +26,7 @@ pub(super) struct Incoming {
     pub size: u64,
     pub resource: ResourceFacts,
     pub keys: Vec<Key>,
+    pub library: Option<LibraryKind>,
     pub priority: Priority,
     pub now: i64,
 }
@@ -67,7 +68,11 @@ pub(super) fn place(conn: &Connection, incoming: &Incoming) -> Result<Placement,
         .camera_report
         .unwrap_or_else(|| media.is_some_and(|media| media.camera_make.is_some() || media.camera_model.is_some()));
     let captured = media.and_then(|media| media.capture).map(|capture| capture.local).or(resource.client_created_at);
-    let library = db::assets::target_library(conn, user, captured, camera_photo)?;
+    let library = match incoming.library {
+        Some(LibraryKind::Personal) => db::libraries::personal(conn, user)?,
+        Some(LibraryKind::Shared) => db::libraries::shared_of_member(conn, user)?,
+        None => db::assets::target_library(conn, user, captured, camera_photo)?,
+    };
     let asset = db::assets::create(conn, library, user, kind, *now)?;
     db::resources::insert(conn, asset, *sha256, resource, resource.role, *now)?;
     finish(conn, incoming, asset, Outcome::Created)

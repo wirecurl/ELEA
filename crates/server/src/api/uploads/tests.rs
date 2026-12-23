@@ -114,6 +114,11 @@ async fn rejects_bad_facts_before_reading_the_body() {
         ),
         (&[("Elea-Resource-Role", "photo"), ("Elea-Local-Id", "L1")], StatusCode::BAD_REQUEST, "invalid_asset_key"),
         (
+            &[("Elea-Resource-Role", "photo"), ("Elea-Library", "shared")],
+            StatusCode::NOT_FOUND,
+            "shared_library_not_found",
+        ),
+        (
             &[("Elea-Resource-Role", "photo"), ("Content-Encoding", "gzip")],
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "unsupported_media_type",

@@ -1,7 +1,7 @@
 //! What a client says about an uploaded file, read from the `Elea-*` request headers that both upload paths share.
 
 use axum::http::HeaderMap;
-use elea_protocol::ResourceRole;
+use elea_protocol::{LibraryKind, ResourceRole};
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
 use serde::de::value::Error as ValueError;
@@ -17,6 +17,7 @@ pub(super) const CLOUD_ID: &str = "elea-cloud-id";
 pub(super) const FILENAME: &str = "elea-filename";
 pub(super) const CREATED: &str = "elea-created";
 pub(super) const CAMERA_PHOTO: &str = "elea-camera-photo";
+pub(super) const LIBRARY: &str = "elea-library";
 
 /// Reads and checks the facts headers. The device is not among them: it comes from the bearer token.
 pub(super) fn read(headers: &HeaderMap) -> Result<ClientFacts, Error> {
@@ -27,6 +28,10 @@ pub(super) fn read(headers: &HeaderMap) -> Result<ClientFacts, Error> {
         .map(|value| OffsetDateTime::parse(value, &Rfc3339).map_err(|_| invalid(CREATED, "is not an RFC 3339 time")))
         .transpose()?;
     let camera_photo = single(headers, CAMERA_PHOTO)?.map(|value| boolean(CAMERA_PHOTO, value)).transpose()?;
+    let library = single(headers, LIBRARY)?
+        .map(|value| LibraryKind::deserialize(IntoDeserializer::<ValueError>::into_deserializer(value)))
+        .transpose()
+        .map_err(|_: ValueError| invalid(LIBRARY, "is not personal or shared"))?;
     let original_filename = single(headers, FILENAME)?.map(|value| percent_decoded(FILENAME, value)).transpose()?;
     Ok(ClientFacts {
         role,
@@ -36,6 +41,7 @@ pub(super) fn read(headers: &HeaderMap) -> Result<ClientFacts, Error> {
         cloud_id: single(headers, CLOUD_ID)?.map(str::to_owned),
         immich: None,
         camera_photo,
+        library,
     })
 }
 
@@ -87,7 +93,7 @@ pub(super) fn invalid(name: &'static str, problem: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use axum::http::{HeaderMap, HeaderName, HeaderValue};
-    use elea_protocol::ResourceRole;
+    use elea_protocol::{LibraryKind, ResourceRole};
     use time::{Duration, OffsetDateTime};
 
     use super::read;
@@ -118,6 +124,7 @@ mod tests {
             ("elea-filename", b"Ferien%20S%C3%BCd%2B%25.MOV"),
             ("elea-created", b"2024-06-10T08:15:30.25+02:00"),
             ("elea-camera-photo", b"?1"),
+            ("elea-library", b"shared"),
         ]))
         .expect("valid");
 
@@ -133,6 +140,7 @@ mod tests {
                 cloud_id: Some("cloud:1".to_owned()),
                 immich: None,
                 camera_photo: Some(true),
+                library: Some(LibraryKind::Shared),
             }
         );
     }
@@ -143,6 +151,7 @@ mod tests {
 
         assert_eq!((facts.role, facts.camera_photo, facts.original_filename), (ResourceRole::Photo, Some(false), None));
         assert_eq!((facts.created_at, facts.device_local_id, facts.cloud_id), (None, None, None));
+        assert_eq!(facts.library, None);
     }
 
     #[test]

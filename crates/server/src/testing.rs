@@ -308,6 +308,7 @@ impl TestApp {
             cloud_id: None,
             immich: None,
             camera_photo: None,
+            library: None,
         };
         ingest(&self.state, staged, uploader, facts, Priority::Upload).await.expect("ingest").asset
     }

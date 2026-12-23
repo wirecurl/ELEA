@@ -1,4 +1,4 @@
-use elea_protocol::{ResourceRole, UploadOutcome, Uploaded};
+use elea_protocol::{LibraryKind, ResourceRole, UploadOutcome, Uploaded};
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
@@ -17,6 +17,7 @@ pub struct Upload {
     pub local_id: Option<String>,
     pub cloud_id: Option<String>,
     pub camera_photo: Option<bool>,
+    pub library: Option<LibraryKind>,
     /// How many bytes arrived, from the start.
     pub received: u64,
     /// The whole file's size, once the client said it.
@@ -29,7 +30,8 @@ pub struct Upload {
 pub fn create(conn: &Connection, upload: &Upload, now: i64) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO uploads (id, user_id, device_id, role, original_filename, client_created_at, local_id, cloud_id, \
-         camera_photo, received, length, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+         camera_photo, library, received, length, created_at, expires_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         rusqlite::params![
             upload.id.to_string(),
             upload.user.to_string(),
@@ -40,6 +42,7 @@ pub fn create(conn: &Connection, upload: &Upload, now: i64) -> rusqlite::Result<
             upload.local_id,
             upload.cloud_id,
             upload.camera_photo,
+            upload.library.map(library_name),
             sql_size(upload.received)?,
             upload.length.map(sql_size).transpose()?,
             now,
@@ -52,7 +55,7 @@ pub fn create(conn: &Connection, upload: &Upload, now: i64) -> rusqlite::Result<
 pub fn find(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<Upload>> {
     conn.query_row(
         "SELECT id, user_id, device_id, role, original_filename, client_created_at, local_id, cloud_id, camera_photo, \
-         received, length, asset_id, outcome, expires_at FROM uploads WHERE id = ?1",
+         received, length, asset_id, outcome, expires_at, library FROM uploads WHERE id = ?1",
         [id.to_string()],
         upload,
     )
@@ -122,7 +125,23 @@ fn upload(row: &Row<'_>) -> rusqlite::Result<Upload> {
         length: row.get::<_, Option<i64>>(10)?.map(|length| unsigned(10, length)).transpose()?,
         finished,
         expires_at: row.get(13)?,
+        library: row.get::<_, Option<String>>(14)?.map(|name| library(&name)).transpose()?,
     })
+}
+
+fn library_name(library: LibraryKind) -> &'static str {
+    match library {
+        LibraryKind::Personal => "personal",
+        LibraryKind::Shared => "shared",
+    }
+}
+
+fn library(name: &str) -> rusqlite::Result<LibraryKind> {
+    match name {
+        "personal" => Ok(LibraryKind::Personal),
+        "shared" => Ok(LibraryKind::Shared),
+        _ => Err(unknown(14, name)),
+    }
 }
 
 fn outcome_name(outcome: UploadOutcome) -> &'static str {

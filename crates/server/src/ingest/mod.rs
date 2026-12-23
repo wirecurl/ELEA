@@ -4,7 +4,7 @@
 //! belongs to or creates one (see [`place`] for the order of the checks).
 
 use elea_media::{CaptureTimeSource, Clip, Metadata};
-use elea_protocol::ResourceRole;
+use elea_protocol::{LibraryKind, ResourceRole};
 use jiff::tz::Offset;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -43,6 +43,8 @@ pub struct ClientFacts {
     pub immich: Option<ImmichKey>,
     /// Whether the device reports that its camera took the photo.
     pub camera_photo: Option<bool>,
+    /// Where a new asset goes; the contribution rules decide when the client does not say.
+    pub library: Option<LibraryKind>,
 }
 
 /// An asset's id on an Immich server.
@@ -107,6 +109,7 @@ pub async fn ingest(
     } else {
         None
     };
+    let library = facts.library;
     let resource = ResourceFacts {
         role: facts.role,
         original_filename: facts.original_filename.as_deref().and_then(filename),
@@ -118,7 +121,7 @@ pub async fn ingest(
     let original = state.storage().original_path(placed.sha256);
     let now = db::now();
     let incoming =
-        place::Incoming { uploader, sha256: placed.sha256, size: placed.size, resource, keys, priority, now };
+        place::Incoming { uploader, sha256: placed.sha256, size: placed.size, resource, keys, library, priority, now };
     let placement = state
         .change(move |tx| {
             // Purged originals are removed in a write transaction once no blob row needs them; if that happened

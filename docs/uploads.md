@@ -21,12 +21,17 @@ Both upload paths take the same request headers:
 | `Elea-Filename`      | no       | The file name, percent-encoded UTF-8.                                                  |
 | `Elea-Created`       | no       | When the device created the file, RFC 3339.                                            |
 | `Elea-Camera-Photo`  | no       | `?1` when the device's camera took it, `?0` when not.                                  |
+| `Elea-Library`       | no       | `personal` or `shared`: where a new asset goes, whatever the contribution rules say.   |
 
 The roles are those of `PHAssetResourceType` in camelCase; the full list is `ResourceRole` in the
 OpenAPI document. Clients map their platform's names to these. A file in a role other than `photo`
 or `video` needs `Elea-Local-Id`, or the server cannot tell which asset it belongs to
 (`asset_key_required`). Each header appears at most once; a malformed one is `400
 invalid_upload_header`, before any byte of the body is read.
+
+Without `Elea-Library` the user's contribution rules choose the library. `shared` is refused for
+who is not a member of a shared library (`shared_library_not_found`, `not_a_member`). A file of an
+asset that is there already, or one that joins it, stays in the library of that asset.
 
 ## Before uploading
 

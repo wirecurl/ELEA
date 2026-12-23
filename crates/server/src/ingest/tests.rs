@@ -1,7 +1,7 @@
 //! The placement rules, driven with metadata as the media crate would parse it, and the whole ingest with real files.
 
 use elea_media::MediaKind;
-use elea_protocol::ResourceRole;
+use elea_protocol::{LibraryKind, ResourceRole};
 use uuid::Uuid;
 
 use super::place::{Incoming, Placement, place};
@@ -60,12 +60,13 @@ struct Upload {
     role: ResourceRole,
     media: Option<MediaFacts>,
     keys: Vec<Key>,
+    library: Option<LibraryKind>,
     camera_report: Option<bool>,
     client_created_at: Option<i64>,
 }
 
 fn upload(bytes: &'static str, role: ResourceRole, media: Option<MediaFacts>) -> Upload {
-    Upload { bytes, role, media, keys: Vec::new(), camera_report: None, client_created_at: None }
+    Upload { bytes, role, media, keys: Vec::new(), library: None, camera_report: None, client_created_at: None }
 }
 
 fn photo(bytes: &'static str) -> Upload {
@@ -102,6 +103,7 @@ impl Upload {
                 media: self.media.clone(),
             },
             keys: self.keys.clone(),
+            library: self.library,
             priority: Priority::Upload,
             now: 0,
         };
@@ -606,6 +608,39 @@ async fn contribution_rules_choose_the_library_of_new_assets() {
 }
 
 #[tokio::test]
+async fn the_library_a_client_asks_for_overrules_the_contribution_rules() {
+    let Household { app, anna, shared, .. } = household().await;
+    let mut asked = photo("shared");
+    asked.library = Some(LibraryKind::Shared);
+    let placed = asked.ok(&app, &anna).await;
+    assert_eq!(library_of(&app, placed.asset).await, shared, "without any rule");
+
+    rule(&app, &anna, None, false).await;
+    let mut asked = photo("personal");
+    asked.library = Some(LibraryKind::Personal);
+    let placed = asked.ok(&app, &anna).await;
+    assert_eq!(library_of(&app, placed.asset).await, personal(&app, &anna).await, "against a rule for everything");
+
+    asked.library = Some(LibraryKind::Shared);
+    let again = asked.ok(&app, &anna).await;
+    assert_eq!((again.asset, again.outcome), (placed.asset, Outcome::AlreadyPresent));
+    assert_eq!(library_of(&app, placed.asset).await, personal(&app, &anna).await, "what is there does not move");
+}
+
+#[tokio::test]
+async fn only_members_put_new_assets_into_the_shared_library() {
+    let Household { app, anna, shared, .. } = household().await;
+    let mut asked = photo("a");
+    asked.library = Some(LibraryKind::Shared);
+    app.sql("DELETE FROM library_members WHERE user_id = ?1 AND library_id = ?2", [anna.clone(), shared]).await;
+
+    let refused = asked.to(&app, &anna).await;
+
+    assert!(matches!(refused, Err(Error::Client { code: "not_a_member", .. })), "{refused:?}");
+    assert_eq!(count(&app, "SELECT count(*) FROM assets").await, 0);
+}
+
+#[tokio::test]
 async fn the_clients_creation_time_stands_in_for_a_missing_capture_time() {
     let Household { app, anna, .. } = household().await;
     let mut upload = photo("a").media(|media| media.capture = None);
@@ -676,6 +711,7 @@ fn facts(role: ResourceRole) -> ClientFacts {
         cloud_id: None,
         immich: None,
         camera_photo: None,
+        library: None,
     }
 }
 

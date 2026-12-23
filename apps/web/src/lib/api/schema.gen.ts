@@ -10048,6 +10048,8 @@ export interface operations {
                 "Elea-Created"?: string | null;
                 /** @description `?1` when the device's camera took it, `?0` when not */
                 "Elea-Camera-Photo"?: string | null;
+                /** @description Where a new asset goes, whatever the user's contribution rules say; they decide without it */
+                "Elea-Library"?: components["schemas"]["LibraryKind"] | null;
                 /** @description Makes the upload resumable: `?0` creates an upload to append to, `?1` says the body is the whole file */
                 "Upload-Complete"?: string | null;
                 /** @description With `Upload-Complete`: the whole file's size, when known */
@@ -10099,8 +10101,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `origin_not_allowed` */
+            /** @description `origin_not_allowed`, or `not_a_member` when the shared library is asked for */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `shared_library_not_found` */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

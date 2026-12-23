@@ -8263,6 +8263,22 @@
             }
           },
           {
+            "name": "Elea-Library",
+            "in": "header",
+            "description": "Where a new asset goes, whatever the user's contribution rules say; they decide without it",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/LibraryKind"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
             "name": "Upload-Complete",
             "in": "header",
             "description": "Makes the upload resumable: `?0` creates an upload to append to, `?1` says the body is the whole file",
@@ -8342,7 +8358,17 @@
             }
           },
           "403": {
-            "description": "`origin_not_allowed`",
+            "description": "`origin_not_allowed`, or `not_a_member` when the shared library is asked for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`shared_library_not_found`",
             "content": {
               "application/json": {
                 "schema": {

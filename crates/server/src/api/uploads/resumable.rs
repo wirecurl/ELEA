@@ -127,7 +127,7 @@ fn integer(headers: &HeaderMap, name: &'static str) -> Result<Option<u64>, Error
 
 /// Uploading a whole file in one request that says so: a plain upload that answers with `Upload-Complete: ?1`.
 pub(super) async fn whole(state: &AppState, auth: Auth, headers: &HeaderMap, body: Body) -> Result<Response, Failure> {
-    let (facts, uploader) = super::prepare(auth, headers)?;
+    let (facts, uploader) = super::prepare(state, auth, headers).await?;
     let max = state.config().max_upload_bytes;
     let declared = integer(headers, UPLOAD_LENGTH)?;
     let content_length = super::content_length(headers)?;
@@ -150,7 +150,7 @@ pub(super) async fn whole(state: &AppState, auth: Auth, headers: &HeaderMap, bod
 
 /// Creating an upload with `Upload-Complete: ?0`: the body, often empty, is its first part.
 pub(super) async fn create(state: &AppState, auth: Auth, headers: &HeaderMap, body: Body) -> Result<Response, Failure> {
-    let (facts, uploader) = super::prepare(auth, headers)?;
+    let (facts, uploader) = super::prepare(state, auth, headers).await?;
     let max = state.config().max_upload_bytes;
     let declared = integer(headers, UPLOAD_LENGTH)?;
     let content_length = super::content_length(headers)?;
@@ -173,6 +173,7 @@ pub(super) async fn create(state: &AppState, auth: Auth, headers: &HeaderMap, bo
         local_id: facts.device_local_id,
         cloud_id: facts.cloud_id,
         camera_photo: facts.camera_photo,
+        library: facts.library,
         received: 0,
         length: declared,
         finished: None,
@@ -542,6 +543,7 @@ fn client_facts(upload: Upload) -> Result<ClientFacts, Error> {
         cloud_id: upload.cloud_id,
         immich: None,
         camera_photo: upload.camera_photo,
+        library: upload.library,
     })
 }
 

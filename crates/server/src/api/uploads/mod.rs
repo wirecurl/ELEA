@@ -7,9 +7,10 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use elea_protocol::{ErrorBody, UploadOutcome, Uploaded};
+use elea_protocol::{ErrorBody, LibraryKind, UploadOutcome, Uploaded};
 
 use crate::auth::Auth;
+use crate::db;
 use crate::error::Error;
 use crate::ingest::{self, ClientFacts, Ingested, Outcome, Uploader};
 use crate::jobs::Priority;
@@ -37,6 +38,7 @@ pub(super) mod resumable;
         ("Elea-Filename" = Option<String>, Header, description = "The file name, percent-encoded UTF-8"),
         ("Elea-Created" = Option<String>, Header, description = "When the device created the file, RFC 3339"),
         ("Elea-Camera-Photo" = Option<String>, Header, description = "`?1` when the device's camera took it, `?0` when not"),
+        ("Elea-Library" = Option<elea_protocol::LibraryKind>, Header, description = "Where a new asset goes, whatever the user's contribution rules say; they decide without it"),
         ("Upload-Complete" = Option<String>, Header, description = "Makes the upload resumable: `?0` creates an upload to append to, `?1` says the body is the whole file"),
         ("Upload-Length" = Option<u64>, Header, description = "With `Upload-Complete`: the whole file's size, when known"),
     ),
@@ -46,7 +48,8 @@ pub(super) mod resumable;
         (status = OK, description = "The file was added to an asset, or an asset the user sees has these bytes already", body = Uploaded),
         (status = BAD_REQUEST, description = "`invalid_upload_header`, `invalid_asset_key`, `asset_key_required`, `role_mismatch`, `upload_length_mismatch` (a problem body) when lengths disagree, or `invalid_request` when the body ended early", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`, or `not_a_member` when the shared library is asked for", body = ErrorBody),
+        (status = NOT_FOUND, description = "`shared_library_not_found`", body = ErrorBody),
         (status = PAYLOAD_TOO_LARGE, description = "`payload_too_large`: the file is larger than the server accepts", body = ErrorBody),
         (status = UNSUPPORTED_MEDIA_TYPE, description = "`unsupported_media`: the file is no photo or video the server reads; `unsupported_media_type` for a `Content-Encoding`", body = ErrorBody),
     )
@@ -66,7 +69,7 @@ async fn plain(
     headers: &HeaderMap,
     body: Body,
 ) -> Result<(StatusCode, axum::Json<Uploaded>), Error> {
-    let (facts, uploader) = prepare(auth, headers)?;
+    let (facts, uploader) = prepare(state, auth, headers).await?;
     let limit = state.config().max_upload_bytes;
     if content_length(headers)?.is_some_and(|length| length > limit) {
         return Err(too_large());
@@ -77,11 +80,14 @@ async fn plain(
 }
 
 /// Reads and checks what both upload paths need before any bytes are taken.
-fn prepare(auth: Auth, headers: &HeaderMap) -> Result<(ClientFacts, Uploader), Error> {
+async fn prepare(state: &AppState, auth: Auth, headers: &HeaderMap) -> Result<(ClientFacts, Uploader), Error> {
     let facts = facts::read(headers)?;
     let uploader = Uploader { user: auth.user, device: auth.device() };
     ingest::check_facts(uploader, &facts)?;
     reject_content_encoding(headers)?;
+    if facts.library == Some(LibraryKind::Shared) {
+        state.store().read(move |conn| db::libraries::shared_of_member(conn, auth.user)).await?;
+    }
     Ok((facts, uploader))
 }
 
