@@ -715,8 +715,12 @@ of the crop as a slider and moves the crop with actions.
   file or the server. The grid, the viewer and the faces follow at once. The server's own picture takes its place.
 - **What the phone drew is a preview.** Sharing such a photo waits for the server, whose file would still show what the
   edit takes away, and so do adding and moving frames of faces.
-- **Settings of a newer version** stay. Turning keeps them, as the server adds the turn to what it has. The editor does
-  not open such a photo, since saving replaces all settings; it says so and offers the way back to the original.
+- **Light and colour** set elsewhere stay when a photo is turned, cropped or straightened here, down to settings the app
+  does not know. It cannot draw them, so the editor shows the photo without them and says so. A new crop is cut from the
+  server's picture, which has them, if that shows all of the photo; else they are missing until the server has drawn it.
+- **Other settings of a newer version** stay too. Turning keeps them, as the server adds the turn to what it has. The
+  editor does not open such a photo, since it could not show what it saves; it says so and offers the way back to the
+  original.
 - **Only on the phone:** what is not backed up cannot be edited, and the app says why: the edit belongs to the asset,
   which does not exist yet. No file on the phone is ever written to.
 - An editor left by the back gesture asks before it drops changes, and one that Android ended comes back with its steps.

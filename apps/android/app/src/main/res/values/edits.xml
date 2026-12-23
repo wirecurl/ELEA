@@ -33,6 +33,7 @@
     <string name="edit_discard_text">The photo stays as it was before you opened the editor.</string>
     <string name="edit_discard">Discard</string>
     <string name="edit_go_on">Keep editing</string>
+    <string name="edit_light_stays">Changes to light and colour are kept, but not shown here.</string>
     <string name="edit_unknown_title">Edited with a newer version</string>
     <string name="edit_unknown_text">This photo has settings that this version of the app does not know and would lose. They stay when you turn the photo. To crop it here, go back to the original first.</string>
     <string name="action_turn_left">Turn left</string>
@@ -48,6 +49,7 @@
     <string name="info_edit">Edit</string>
     <string name="info_edit_ready">The photo shows as edited. The original stays as it is.</string>
     <string name="info_edit_redrawn">This phone drew the edit itself. It waits for the server, which draws it for everyone.</string>
+    <string name="info_edit_redrawn_plain">This phone drew the crop itself. Light and colour come back once the server has drawn the edit.</string>
     <string name="info_edit_pending">The server is drawing the edit. Until it is done, the photo shows as before.</string>
     <string name="info_edit_failed">The server could not draw the edit, so the photo shows as before. Save the edit again to retry.</string>
     <string name="refused_edit">Not changed: this crop does not fit the photo.</string>

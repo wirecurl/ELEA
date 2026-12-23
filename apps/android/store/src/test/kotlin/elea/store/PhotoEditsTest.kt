@@ -2,6 +2,7 @@ package elea.store
 
 import elea.core.Area
 import elea.core.PhotoEdit
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,6 +27,7 @@ class PhotoEditsTest {
 
     private val half = PhotoEdit(crop = Area(0.0, 0.0, 0.5, 1.0))
     private val halfSettings = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""")
+    private val light = ""","adjustments":{"exposure":0.5,"sparkle":{"amount":3}}"""
     private val unknown = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = ""","glow":2""")
 
     @Before
@@ -97,7 +99,7 @@ class PhotoEditsTest {
         assertTrue(isLive(1))
         val undo = changes.enqueue(EditChange.Set(half), keys(1))
         assertEquals(1, undo?.count)
-        assertEquals(AssetEdit(half, isKnown = true, EditState.PENDING), asset(1).edit)
+        assertEquals(AssetEdit(half, isKnown = true, isAdjusted = false, EditState.PENDING), asset(1).edit)
         assertTrue(asset(1).isRedrawn)
         assertEquals(200 to 300, sizeOf(1))
         assertNotEquals("its pictures are others", before, versionOf(1))
@@ -112,7 +114,7 @@ class PhotoEditsTest {
         assertTrue(asset(1).isRedrawn)
 
         sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = halfSettings)))))
-        assertEquals(AssetEdit(half, isKnown = true, EditState.READY), asset(1).edit)
+        assertEquals(AssetEdit(half, isKnown = true, isAdjusted = false, EditState.READY), asset(1).edit)
         assertFalse(asset(1).isRedrawn)
         assertNotEquals(drawnHere, versionOf(1))
         assertEquals(0L, leftovers())
@@ -186,7 +188,7 @@ class PhotoEditsTest {
     @Test
     fun `settings the app does not know stay when a photo is turned and are never overwritten`() {
         sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = unknown)))))
-        assertEquals(AssetEdit(half, isKnown = false, EditState.READY), asset(1).edit)
+        assertEquals(AssetEdit(half, isKnown = false, isAdjusted = false, EditState.READY), asset(1).edit)
         val refusal = assertThrows(Impossible::class.java) { changes.enqueue(EditChange.Set(half), keys(1)) }
         assertEquals("unknown_edit", refusal.code)
         assertEquals(0, changes.waiting())
@@ -202,9 +204,76 @@ class PhotoEditsTest {
     }
 
     @Test
+    fun `light and colour stay when a photo is cropped, also what of them the app does not know`() {
+        val lit = settings(quarterTurns = 1, more = light)
+        sync(page(assets = listOf(photo(1, 300 to 400, edit(rendering = 0x900, settings = lit)))))
+        val before = asset(1)
+        assertEquals(
+            AssetEdit(PhotoEdit(quarterTurns = 1), isKnown = true, isAdjusted = true, EditState.READY),
+            before.edit,
+        )
+        val undo = checkNotNull(changes.enqueue(EditChange.Set(half), keys(1)))
+        assertEquals(200 to 300, sizeOf(1))
+        assertEquals(half to true, asset(1).edit?.let { it.settings to it.isAdjusted })
+        val cropped = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
+        assertEquals(
+            json("""{"type":"setPhotoEdit","assetId":"${id(1)}","edit":$cropped}"""),
+            json(command()),
+        )
+        val redrawn = checkNotNull(database.look { readRedrawn(it, id(1)) })
+        assertEquals(
+            "cut from the picture that has them",
+            half.copy(quarterTurns = 3) to false,
+            redrawn.edit to redrawn.isOfFile,
+        )
+        assertFalse(asset(1).lacksLight)
+
+        changes.enqueue(undo)
+        assertEquals(before.copy(edit = before.edit?.copy(state = EditState.PENDING)), asset(1))
+    }
+
+    @Test
+    fun `without its crop a photo with other light is not its original`() {
+        val lit = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
+        sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = lit)))))
+        changes.enqueue(EditChange.Set(PhotoEdit.NONE), keys(1))
+        assertEquals(PhotoEdit.NONE to true, asset(1).edit?.let { it.settings to it.isAdjusted })
+        assertEquals("""{"type":"setPhotoEdit"""", command().take(22))
+        assertEquals(400 to 300, sizeOf(1))
+        assertTrue("the server's picture shows too little of it", asset(1).lacksLight)
+
+        changes.enqueue(EditChange.Reset, keys(1))
+        assertNull(asset(1).edit)
+        assertFalse("nor is there any now", asset(1).lacksLight)
+    }
+
+    @Test
+    fun `while only light and colour change, the server's picture stays`() {
+        sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = halfSettings)))))
+        val before = versionOf(1)
+        val lit = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
+        sync(page(assets = listOf(photo(1, 200 to 300, edit("pending", rendering = 0x900, settings = lit)))))
+        assertEquals(false to EditState.PENDING, asset(1).let { it.isRedrawn to it.edit?.state })
+        assertEquals(before, versionOf(1))
+        changes.enqueue(EditChange.Turn(1), keys(1))
+        assertEquals("and is turned", 300 to 200, sizeOf(1))
+        assertFalse(asset(1).lacksLight)
+        assertEquals("""{"type":"turnPhotos"""", command().take(20))
+    }
+
+    @Test
+    fun `taking light and colour away shows the file at once`() {
+        val lit = settings(more = light)
+        sync(page(assets = listOf(photo(1, edit = edit(rendering = 0x900, settings = lit)))))
+        changes.enqueue(EditChange.Reset, keys(1))
+        val redrawn = checkNotNull(database.look { readRedrawn(it, id(1)) })
+        assertEquals(PhotoEdit.NONE to true, redrawn.edit to redrawn.isOfFile)
+    }
+
+    @Test
     fun `an edit nobody here can draw waits for the server`() {
         sync(page(assets = listOf(photo(1, edit = edit("pending", settings = unknown)))))
-        assertEquals(AssetEdit(half, isKnown = false, EditState.PENDING), asset(1).edit)
+        assertEquals(AssetEdit(half, isKnown = false, isAdjusted = false, EditState.PENDING), asset(1).edit)
         assertFalse(asset(1).isRedrawn)
         assertEquals(400 to 300, sizeOf(1))
     }
@@ -311,6 +380,8 @@ class PhotoEditsTest {
         sync(page())
         assertEquals(0L, leftovers())
     }
+
+    private fun json(text: String) = Json.parseToJsonElement(text)
 
     private fun faces(number: Int) = database.look { readFaces(it, key(number)) }
 }

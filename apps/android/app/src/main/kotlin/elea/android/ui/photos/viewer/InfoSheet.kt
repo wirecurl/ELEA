@@ -321,6 +321,7 @@ private fun EditEntry(
             Text(
                 stringResource(
                     when {
+                        asset.lacksLight -> R.string.info_edit_redrawn_plain
                         asset.isRedrawn -> R.string.info_edit_redrawn
                         edit.state == EditState.PENDING -> R.string.info_edit_pending
                         edit.state == EditState.FAILED -> R.string.info_edit_failed

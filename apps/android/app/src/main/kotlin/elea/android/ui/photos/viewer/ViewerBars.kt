@@ -145,7 +145,7 @@ internal fun BoxScope.ViewerBars(
             }
             val fails = live != null && playback?.phase == Playback.Phase.FAILED
             Pill(if (fails) stringResource(R.string.viewer_live_failed) else null, fails = true)
-            val edit = asset?.edit?.takeUnless { asset.isRedrawn }
+            val edit = asset?.edit?.takeUnless { asset.isRedrawn && !asset.lacksLight }
             Pill(stringResource(R.string.viewer_edit_pending).takeIf { edit?.state == EditState.PENDING })
             Pill(stringResource(R.string.viewer_edit_failed).takeIf { edit?.state == EditState.FAILED }, fails = true)
             Pill(file?.let { unsavedText(LocalBackup.current, it.media) }, isLocal = true)

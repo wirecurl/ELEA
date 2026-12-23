@@ -3,7 +3,6 @@ package elea.store
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 import elea.core.ApiException
-import elea.core.PhotoEdit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -214,7 +213,7 @@ internal class QueuedChange(
     val place: QueuedPlace? = null,
     val quarterTurns: Int? = null,
     /** The settings the one photo gets. */
-    val edit: PhotoEdit? = null,
+    val edit: EditSettings? = null,
 ) {
     /** The change as `POST /api/assets/move` takes it. It has no id, since what is there already just stays. */
     fun move(): JsonObject =

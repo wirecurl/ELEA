@@ -100,16 +100,20 @@ internal class PhotoEdits(
         work.launch { change(Edited.RESET, EditChange.Reset, keys)?.let(told::trySend) }
     }
 
-    /** Has the photo with this [key] look as [edit] says. That lasts until there is a picture of it. */
+    /**
+     * Has the photo with this [key] look as [edit] says, which is not its original when its light or colour
+     * [isAdjusted]. That lasts until there is a picture of it.
+     */
     fun save(
         key: Long,
         edit: PhotoEdit,
+        isAdjusted: Boolean,
     ) {
         if (isSaving) return
         isSaving = true
         work.launch {
             try {
-                val what = if (edit.isLike(PhotoEdit.NONE)) Edited.RESET else Edited.SAVED
+                val what = if (edit.isLike(PhotoEdit.NONE) && !isAdjusted) Edited.RESET else Edited.SAVED
                 val made = change(what, EditChange.Set(edit), longArrayOf(key))
                 store.draw(key)
                 made?.let(told::trySend)

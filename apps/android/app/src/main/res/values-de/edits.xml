@@ -33,6 +33,7 @@
     <string name="edit_discard_text">Das Foto bleibt, wie es vor dem Bearbeiten war.</string>
     <string name="edit_discard">Verwerfen</string>
     <string name="edit_go_on">Weiter bearbeiten</string>
+    <string name="edit_light_stays">Änderungen an Licht und Farbe bleiben erhalten, sind hier aber nicht zu sehen.</string>
     <string name="edit_unknown_title">Mit einer neueren Version bearbeitet</string>
     <string name="edit_unknown_text">Dieses Foto hat Einstellungen, die diese Version der App nicht kennt und verlieren würde. Beim Drehen bleiben sie erhalten. Um es hier zuzuschneiden, kehre erst zum Original zurück.</string>
     <string name="action_turn_left">Nach links drehen</string>
@@ -48,6 +49,7 @@
     <string name="info_edit">Bearbeitung</string>
     <string name="info_edit_ready">Das Foto erscheint bearbeitet. Das Original bleibt, wie es ist.</string>
     <string name="info_edit_redrawn">Dieses Gerät hat die Bearbeitung selbst berechnet. Sie wartet auf den Server, der sie für alle berechnet.</string>
+    <string name="info_edit_redrawn_plain">Dieses Gerät hat den Zuschnitt selbst berechnet. Licht und Farbe erscheinen wieder, sobald der Server die Bearbeitung berechnet hat.</string>
     <string name="info_edit_pending">Der Server berechnet die Bearbeitung. Bis dahin erscheint das Foto wie zuvor.</string>
     <string name="info_edit_failed">Der Server konnte die Bearbeitung nicht berechnen, darum erscheint das Foto wie zuvor. Speichere sie erneut, um es noch einmal zu versuchen.</string>
     <string name="refused_edit">Nicht geändert: Dieser Zuschnitt passt nicht zum Foto.</string>

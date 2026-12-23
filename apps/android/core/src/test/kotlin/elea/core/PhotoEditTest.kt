@@ -135,6 +135,23 @@ class PhotoEditTest {
     }
 
     @Test
+    fun `an edit goes on from the picture of another that shows all of the photo`() {
+        val part = Area(0.2, 0.3, 0.1, 0.25)
+        for (mirrored in listOf(false, true)) {
+            for (quarters in 0..3) {
+                val first = PhotoEdit(mirrored, quarters)
+                for (edit in listOf(PhotoEdit(false, 1, 4.0, part), PhotoEdit(true, 2, -7.0, part))) {
+                    val rest = checkNotNull(edit.after(first))
+                    val shown = first.placeOf(part, landscape)
+                    assertNear(edit.placeOf(part, landscape), rest.placeOf(shown, first.sizeOf(landscape)))
+                }
+            }
+        }
+        assertNull("what is cut away is not there", PhotoEdit.NONE.after(PhotoEdit(crop = part)))
+        assertNull(PhotoEdit.NONE.after(PhotoEdit(straighten = 2.0)))
+    }
+
+    @Test
     fun `a place in the picture leads back to its part of the photo`() {
         val area = Area(0.2, 0.3, 0.1, 0.25)
         for (mirrored in listOf(false, true)) {

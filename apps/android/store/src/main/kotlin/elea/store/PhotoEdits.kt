@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
 
 /** What a user does to how photos are shown. Their files stay as they are. */
 public sealed class EditChange {
-    /** Shows a photo as [edit] says. */
+    /** Shows a photo as [edit] says, in the light and colour it has. */
     public data class Set(
         val edit: PhotoEdit,
     ) : EditChange()
@@ -53,6 +53,8 @@ public data class AssetEdit(
     val settings: PhotoEdit,
     /** Whether [settings] are all there are. A newer app may have made others, which must not get lost. */
     val isKnown: Boolean,
+    /** Whether light or colour are changed too. The app keeps that and leaves drawing it to the server. */
+    val isAdjusted: Boolean,
     val state: EditState,
 )
 
@@ -98,26 +100,38 @@ internal class EditSettings private constructor(
     private val json: JsonObject,
     val edit: PhotoEdit,
 ) {
-    private val others = json - KNOWN to json[CROP]?.let { (it as? JsonObject)?.minus(OF_CROP) }.orEmpty()
+    private val others =
+        json - KNOWN - ADJUSTMENTS to json[CROP]?.let { (it as? JsonObject)?.minus(OF_CROP) }.orEmpty()
+
+    /** Light and colour, as they came. */
+    private val adjustments = json[ADJUSTMENTS]?.takeUnless { it == JsonObject(emptyMap()) }
 
     val isKnown: Boolean get() = others.first.isEmpty() && others.second.isEmpty()
 
+    val isAdjusted: Boolean get() = adjustments != null
+
     val text: String get() = json.toString()
 
-    /** The same with another [edit], and with what this app does not know. */
+    /** The same with another [edit], the light and colour it has, and what this app does not know. */
     fun with(edit: PhotoEdit): EditSettings {
         val known = format.encodeToJsonElement(edit).jsonObject
         val crop = JsonObject(others.second + known.getValue(CROP).jsonObject)
-        return EditSettings(JsonObject(others.first + known + (CROP to crop)), edit)
+        return EditSettings(JsonObject(json - KNOWN + known + (CROP to crop)), edit)
     }
 
-    /** By how many quarters the picture of [other] is turned clockwise to be the one of this; null if that is not all. */
+    /**
+     * By how many quarters the picture of [other] is turned clockwise to be the one of this, whatever their light and
+     * colour; null if that is not all.
+     */
     fun turnsFrom(other: EditSettings): Int? = if (others == other.others) edit.turnsFrom(other.edit) else null
 
-    fun isLike(other: EditSettings): Boolean = turnsFrom(other) == 0
+    fun hasLightOf(other: EditSettings): Boolean = adjustments == other.adjustments
+
+    fun isLike(other: EditSettings): Boolean = turnsFrom(other) == 0 && hasLightOf(other)
 
     companion object {
         private const val CROP = "crop"
+        private const val ADJUSTMENTS = "adjustments"
         private val KNOWN = setOf("mirrored", "quarterTurns", "straighten", CROP)
         private val OF_CROP = setOf("left", "top", "width", "height")
         private val format =
@@ -143,7 +157,7 @@ internal class EditSettings private constructor(
 /** No settings are those that change nothing. */
 private fun EditSettings?.orNone() = this ?: EditSettings.of(PhotoEdit.NONE)
 
-private fun EditSettings.orNull() = takeUnless { isKnown && edit.isLike(PhotoEdit.NONE) }
+private fun EditSettings.orNull() = takeUnless { it.isLike(EditSettings.of(PhotoEdit.NONE)) }
 
 /** What the phone draws of a photo itself while the server shows another picture than its edit asks for. */
 internal class Redrawn(
@@ -167,14 +181,28 @@ private class Editing(
         // The photo keeps what it shows when the server cannot do it.
         if (!isQueued && state == EditState.FAILED) return null
         val wanted = wanted.orNone()
-        val turns = shown?.let(wanted::turnsFrom)
+        // Other light and colour can only be taken away here.
+        val turns = shown?.takeIf { wanted.isAdjusted || wanted.hasLightOf(it) }?.let(wanted::turnsFrom)
         return when {
             turns == 0 -> null
             turns != null -> Redrawn(PhotoEdit(quarterTurns = turns), isOfFile = !isRendered)
-            wanted.isKnown -> Redrawn(wanted.edit, isOfFile = true)
-            else -> null
+            !wanted.isKnown -> null
+            !wanted.isAdjusted -> Redrawn(wanted.edit, isOfFile = true)
+            shown == null -> null
+            else -> litFrom(shown, wanted) ?: Redrawn(wanted.edit, isOfFile = true)
         }
     }
+
+    /** Has the light and colour of the picture the server shows, where that has them and all of the photo. */
+    private fun litFrom(
+        shown: EditSettings,
+        wanted: EditSettings,
+    ): Redrawn? =
+        if (isRendered && wanted.hasLightOf(shown)) {
+            wanted.edit.after(shown.edit)?.let { Redrawn(it, isOfFile = false) }
+        } else {
+            null
+        }
 }
 
 private const val EDITING =
@@ -211,7 +239,7 @@ internal fun readEdit(
     val editing = readEditing(connection, id) ?: return null
     val wanted = editing.wanted ?: return null
     val state = if (editing.isQueued) EditState.PENDING else editing.state ?: EditState.PENDING
-    return AssetEdit(wanted.edit, wanted.isKnown, state)
+    return AssetEdit(wanted.edit, wanted.isKnown, wanted.isAdjusted, state)
 }
 
 /** What the phone draws of the asset with this [id]; null when it shows what the server has. */
@@ -404,8 +432,8 @@ private fun photosAmong(
 private fun EditChange.of(before: EditSettings?): EditSettings? =
     when (this) {
         is EditChange.Set -> {
-            if (before != null && !before.isKnown && !edit.isLike(PhotoEdit.NONE)) throw Impossible("unknown_edit")
-            EditSettings.of(edit)
+            if (before?.isKnown == false) throw Impossible("unknown_edit")
+            before.orNone().with(edit)
         }
 
         is EditChange.Turn -> {
@@ -449,11 +477,11 @@ internal fun undo(
 internal fun editOf(
     connection: SQLiteConnection,
     change: Long,
-): PhotoEdit? =
+): EditSettings? =
     connection
         .query("SELECT settings FROM change_edits WHERE change_id = ? LIMIT 1", change) { it.textOrNull(0) }
         .firstOrNull()
-        ?.let { EditSettings.of(it).edit }
+        ?.let(EditSettings::of)
 
 /** The queued edit as the command `POST /api/commands` takes. */
 internal fun QueuedChange.editCommand(): JsonObject =
@@ -462,7 +490,7 @@ internal fun QueuedChange.editCommand(): JsonObject =
             Field.PHOTO_EDIT -> {
                 put("type", "setPhotoEdit")
                 put("assetId", assetIds.single())
-                put("edit", Json.parseToJsonElement(EditSettings.of(checkNotNull(edit)).text))
+                put("edit", Json.parseToJsonElement(checkNotNull(edit).text))
             }
 
             Field.PHOTO_UNDO -> {

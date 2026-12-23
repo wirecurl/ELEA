@@ -110,8 +110,9 @@ internal fun PhotoEditor(
                     rememberSaveable(asset.key, saver = EditorState.Saver) {
                         EditorState(PhotoDraft.of(edit?.settings ?: PhotoEdit.NONE, photo.size))
                     }
-                Editor(state, photo.image, labels, edits.isSaving, onBack = { back = it }, onClose) {
-                    edits.save(asset.key, state.draft.edit)
+                val isAdjusted = edit?.isAdjusted == true
+                Editor(state, photo.image, labels, isAdjusted, edits.isSaving, onBack = { back = it }, onClose) {
+                    edits.save(asset.key, state.draft.edit, isAdjusted)
                 }
             }
 
@@ -190,6 +191,7 @@ private fun Editor(
     state: EditorState,
     photo: Bitmap,
     labels: Labels,
+    isAdjusted: Boolean,
     isSaving: Boolean,
     onBack: (Float) -> Unit,
     onClose: () -> Unit,
@@ -206,6 +208,7 @@ private fun Editor(
                 CropStage(state, photo, labels, Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.width(SidePanel.coerceAtMost(width / 2)).fillMaxHeight()) {
                     Bar(state, isSaving, leave, onSave)
+                    if (isAdjusted) LightNote()
                     Box(Modifier.weight(1f), Alignment.Center) {
                         CropControls(
                             state,
@@ -218,6 +221,7 @@ private fun Editor(
         } else {
             Column {
                 Bar(state, isSaving, leave, onSave)
+                if (isAdjusted) LightNote()
                 CropStage(state, photo, labels, Modifier.weight(1f).fillMaxWidth())
                 CropControls(
                     state,
@@ -279,6 +283,17 @@ private fun Bar(
         }
     }
 }
+
+/** Says why the photo looks plain here. */
+@Composable
+private fun LightNote() =
+    Text(
+        stringResource(R.string.edit_light_stays),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.bodySmall,
+    )
 
 /** Shows the original for as long as it is held; a screen reader, which holds nothing, switches it. */
 @Composable

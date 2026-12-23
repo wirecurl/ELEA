@@ -92,6 +92,8 @@ public data class Asset(
     val edit: AssetEdit? = null,
     /** Whether the phone draws it itself, since the server has yet to. */
     val isRedrawn: Boolean = false,
+    /** Whether that is without the light and colour of its edit. */
+    val lacksLight: Boolean = false,
     /** The file an edit is about, and what is [shown] without one. */
     val file: Resource = shown,
 ) {
@@ -227,6 +229,8 @@ internal fun readAsset(
             val id = row.getText(16)
             val rendering = row.textOrNull(17)
             val files = resources.filter { it.id != rendering }
+            val edit = readEdit(connection, id)
+            val redrawn = readRedrawn(connection, id)
             Asset(
                 key = key,
                 isVideo = isVideo,
@@ -247,8 +251,9 @@ internal fun readAsset(
                 isTimeQueued = isTimeQueued(connection, id),
                 queuedLocation = readQueuedLocation(connection, id),
                 rendering = rendering,
-                edit = readEdit(connection, id),
-                isRedrawn = readRedrawn(connection, id) != null,
+                edit = edit,
+                isRedrawn = redrawn != null,
+                lacksLight = redrawn?.isOfFile == true && edit?.isAdjusted == true,
                 file = shownOf(files, isVideo, showsRaw, row.getText(14)) ?: return@query null,
             )
         }.firstOrNull()

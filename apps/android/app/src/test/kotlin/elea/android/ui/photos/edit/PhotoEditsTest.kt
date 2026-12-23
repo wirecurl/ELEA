@@ -63,7 +63,7 @@ class PhotoEditsTest {
             store.changes = false
             val edits = edits()
             edits.reset(longArrayOf(1))
-            edits.save(1, turned)
+            edits.save(1, turned, isAdjusted = false)
             runCurrent()
             assertEquals(emptyList<EditMade>(), told)
             assertFalse("the editor closes all the same", edits.isSaving)
@@ -74,9 +74,9 @@ class PhotoEditsTest {
         runTest {
             store.drawing = CompletableDeferred()
             val edits = edits()
-            edits.save(1, turned)
+            edits.save(1, turned, isAdjusted = false)
             assertTrue(edits.isSaving)
-            edits.save(1, PhotoEdit.NONE)
+            edits.save(1, PhotoEdit.NONE, isAdjusted = false)
             runCurrent()
             assertEquals("a second tap is not another edit", listOf("${EditChange.Set(turned)} of [1]"), store.done)
             assertEquals(emptyList<EditMade>(), told)
@@ -91,9 +91,17 @@ class PhotoEditsTest {
     fun `saving a photo as its file is goes back to the original`() =
         runTest {
             val edits = edits()
-            edits.save(1, PhotoEdit.NONE)
+            edits.save(1, PhotoEdit.NONE, isAdjusted = false)
             edits.reset(longArrayOf(2))
             runCurrent()
             assertEquals(listOf(Edited.RESET, Edited.RESET), told.map { it.what })
+        }
+
+    @Test
+    fun `a photo whose light and colour stay is not the original again`() =
+        runTest {
+            edits().save(1, PhotoEdit.NONE, isAdjusted = true)
+            runCurrent()
+            assertEquals(listOf(Edited.SAVED), told.map { it.what })
         }
 }

@@ -95,6 +95,15 @@ public data class PhotoEdit(
     /** By how many quarters the picture of [other] is turned clockwise to be the one of this; null if that is not all. */
     public fun turnsFrom(other: PhotoEdit): Int? = (0..3).firstOrNull { isLike(other.turnedBy(it)) }
 
+    /** What is left to do to the picture of [other] to get the one of this; null where that shows only a part. */
+    public fun after(other: PhotoEdit): PhotoEdit? {
+        val isFlipped = mirrored != other.mirrored
+        if (!other.isLike(PhotoEdit(other.mirrored, other.quarterTurns))) return null
+        // Mirroring turns a turn around.
+        val turns = if (isFlipped) quarterTurns + other.quarterTurns else quarterTurns - other.quarterTurns
+        return copy(mirrored = isFlipped, quarterTurns = turns.mod(4))
+    }
+
     /** Whether both draw the same picture. */
     public fun isLike(other: PhotoEdit): Boolean =
         mirrored == other.mirrored &&
