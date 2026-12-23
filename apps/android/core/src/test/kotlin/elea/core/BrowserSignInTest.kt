@@ -122,6 +122,8 @@ class BrowserSignInTest {
             open(url)
 
             second.awaitSignedIn()
+            // It forgets what it went on with after it signed in.
+            second.awaitState<BrowserSignInState.Idle>()
             assertNull(files.loadSignIn())
         }
 

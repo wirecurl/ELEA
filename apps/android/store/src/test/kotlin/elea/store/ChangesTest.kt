@@ -419,7 +419,7 @@ class SendingTest {
     private val libraries = listOf(library(), library(SHARED, "shared"))
 
     @Volatile
-    private var answer: () -> MockResponse = { MockResponse.Builder().body("{}").build() }
+    private var answer: (JsonObject) -> MockResponse = { MockResponse.Builder().body("{}").build() }
 
     @Before
     fun start() {
@@ -428,8 +428,9 @@ class SendingTest {
                 override fun dispatch(request: RecordedRequest): MockResponse =
                     when (request.url.encodedPath) {
                         "/api/commands", "/api/assets/move" -> {
-                            received += Json.parseToJsonElement(request.body?.utf8().orEmpty()).jsonObject
-                            answer()
+                            val change = Json.parseToJsonElement(request.body?.utf8().orEmpty()).jsonObject
+                            received += change
+                            answer(change)
                         }
 
                         else -> {
@@ -453,7 +454,7 @@ class SendingTest {
     private fun refusal(
         status: Int,
         code: String,
-    ): () -> MockResponse =
+    ): (JsonObject) -> MockResponse =
         {
             MockResponse
                 .Builder()
@@ -563,7 +564,7 @@ class SendingTest {
         }
         received.clear()
         val done = MockResponse.Builder().code(204).build()
-        answer = { if (received.last().containsKey("target")) done else MockResponse.Builder().body("{}").build() }
+        answer = { if (it.containsKey("target")) done else MockResponse.Builder().body("{}").build() }
         test { library ->
             assertEquals(2, library.shared())
             library.sent()
@@ -628,17 +629,21 @@ class SendingTest {
             assertEquals(listOf("Summer" to 2), library.albums().first().map { it.name to it.count })
             library.change(listOf(AlbumChange.Rename(made.album, "Lisbon")))
         }
-        received.clear()
         val trashed = refusal(409, "asset_trashed")
-        answer = { if (received.size == 2) trashed() else MockResponse.Builder().body("{}").build() }
+        answer = { change ->
+            val assets = change.getValue("command").jsonObject["assetIds"]?.jsonArray
+            if (assets?.size == 2) trashed(change) else MockResponse.Builder().body("{}").build()
+        }
         test { library ->
             assertEquals(LeftOut("Lisbon", 1), library.refused.first().leftOut)
             library.sent()
             assertEquals(listOf("Lisbon" to 1), library.albums().first().map { it.name to it.count })
         }
+        // The first process sent the album in vain, how often is a matter of time.
+        val sent = received.distinct()
         assertEquals(
             listOf("createAlbum", "addToAlbum", "addToAlbum", "renameAlbum"),
-            received.map {
+            sent.map {
                 it
                     .getValue("command")
                     .jsonObject
@@ -646,13 +651,15 @@ class SendingTest {
                     .jsonPrimitive.content
             },
         )
-        assertEquals("the same change, without what was refused", received[1]["id"], received[2]["id"])
+        assertEquals("the same change, without what was refused", sent[1]["id"], sent[2]["id"])
     }
 
     @Test
     fun `a page that closes does not take its change along`() =
         test { library ->
             library.refresh()
+            // Once the server has it, the next sync takes the album away: this server never lists it.
+            answer = refusal(503, "unavailable")
             val page = launch(start = CoroutineStart.UNDISPATCHED) { library.change(listOf(AlbumChange.Create("A"))) }
             page.cancel()
             library.albums().first { it.isNotEmpty() }

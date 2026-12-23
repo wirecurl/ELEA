@@ -2,13 +2,16 @@ package elea.store
 
 import elea.core.ApiClient
 import elea.core.ApiException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -29,6 +32,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
 
 class LibraryTest {
@@ -234,34 +238,35 @@ class LibraryTest {
                 go.await()
                 answer(page(cursor = "1"))
             }
-            val first = inBackground { library.refresh() }
-            arrived.await()
-            val others = List(5) { inBackground { library.refresh() } }
-            Thread.sleep(200)
-            assertEquals(1, asked.size)
-            go.countDown()
-            (others + first).forEach { it.join() }
+            coroutineScope {
+                launch(Dispatchers.IO) { library.refresh() }
+                withContext(Dispatchers.IO) { arrived.await() }
+                // Undispatched, each has asked once this returns.
+                repeat(5) { launch(start = CoroutineStart.UNDISPATCHED) { library.refresh() } }
+                assertEquals(1, asked.size)
+                go.countDown()
+            }
 
             assertEquals(2, asked.size)
         }
 
-    private fun inBackground(block: suspend () -> Unit) = Thread { runBlocking { block() } }.apply { start() }
-
     @Test
     fun `a change on the server arrives while the library is followed`() =
         test { library ->
-            sync = { answer(page(assets = listOf(asset(1)), cursor = "1")) }
+            val changed = AtomicBoolean()
+            // The stream may open before the first sync.
+            sync = { cursor ->
+                when {
+                    cursor == null -> answer(page(assets = listOf(asset(1)), cursor = "1"))
+                    changed.get() -> answer(page(assets = listOf(asset(2)), cursor = "2"))
+                    else -> answer(page(cursor = cursor))
+                }
+            }
             events = {
-                // The stream may open before the first sync has asked.
-                sync =
-                    {
-                        answer(
-                            page(assets = listOfNotNull(asset(1).takeIf { _ -> it == null }, asset(2)), cursor = "2"),
-                        )
-                    }
+                changed.set(true)
                 answer("event: change\ndata: {\"seq\":2}\n\n")
             }
-            runBlocking(Dispatchers.Default) {
+            withContext(Dispatchers.Default) {
                 val following = launch { library.follow(flowOf(Unit)) }
                 library.timeline(TimelineView.LIBRARY).first { it.size == 2 }
                 following.cancel()
@@ -274,7 +279,7 @@ class LibraryTest {
             sync = { refusal(503, "unavailable") }
             events = { refusal(503, "unavailable") }
             val networks = MutableStateFlow(0)
-            runBlocking(Dispatchers.Default) {
+            withContext(Dispatchers.Default) {
                 val following = launch { library.follow(networks) }
                 library.status.first { it.problem != null && !it.syncing }
                 // Long enough into the backoff that only the network explains a sync now.

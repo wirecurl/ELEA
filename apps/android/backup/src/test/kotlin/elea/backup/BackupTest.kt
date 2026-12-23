@@ -45,9 +45,11 @@ class BackupTest {
         override fun knows(wake: Wake) = asked.value[wake.occasion]?.conditions == wake.conditions
 
         override fun schedule(wake: Wake) {
+            // Read first: a test that waits for [asked] sets it for what is asked for after that.
+            val told = onSchedule
             scheduled += wake.occasion
             asked.update { it + (wake.occasion to wake) }
-            onSchedule(wake)
+            told(wake)
         }
 
         override fun cancel(occasion: Occasion) = asked.update { it - occasion }
