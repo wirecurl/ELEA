@@ -53,7 +53,7 @@ function Field({ search }: { search: SearchOf | undefined }) {
   }
 
   return (
-    <form role="search" onSubmit={submit} className="w-36 sm:w-56 lg:w-72">
+    <form role="search" onSubmit={submit} className="w-36 sm:w-56 md:w-36 lg:w-72">
       <InputGroup>
         <InputGroupAddon>
           <SearchIcon />

@@ -64,7 +64,7 @@ export function UploadPanel() {
         {items.length > 0 ? (
           <>
             <TriggerIcon summary={summary} />
-            <span aria-hidden className="max-sm:hidden">
+            <span aria-hidden className="max-lg:hidden">
               {formatCount(summary.finished)}/{formatCount(summary.total)}
             </span>
           </>

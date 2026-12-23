@@ -53,10 +53,10 @@ export function HeaderTitle({
       aria-hidden
       className="flex min-w-0 animate-in items-baseline gap-3 duration-150 fade-in motion-reduce:animate-none"
     >
-      <span className="truncate text-headline sm:shrink-0">{title}</span>
+      <span className="truncate text-headline lg:shrink-0">{title}</span>
       {grid.metrics.sections && (
-        // Phones have room for the month alone beside the header's buttons.
-        <span className="hidden truncate text-sm font-medium text-muted-foreground sm:block">
+        // Phones and tablets have room for the month alone beside the header's buttons.
+        <span className="hidden truncate text-sm font-medium text-muted-foreground lg:block">
           {monthDetail(bucket, showPlaces)}
         </span>
       )}

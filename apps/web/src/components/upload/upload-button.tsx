@@ -16,9 +16,9 @@ export function UploadButton() {
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button variant="ghost" className="rounded-full max-sm:size-10 max-sm:px-0" />}>
+        <DropdownMenuTrigger render={<Button variant="ghost" className="rounded-full max-lg:size-10 max-lg:px-0" />}>
           <UploadIcon aria-hidden />
-          <span className="max-sm:sr-only">{m.upload_add()}</span>
+          <span className="max-lg:sr-only">{m.upload_add()}</span>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto">
           <DropdownMenuItem onClick={() => files.current?.click()}>
