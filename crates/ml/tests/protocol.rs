@@ -1,11 +1,11 @@
-//! `elea-ml` as the server runs it: requests in, responses out, with the tiny stand-in model of `testdata`.
+//! `elea-ml` as the server runs it: requests in, responses out, with the tiny stand-in models of `testdata`.
 
 use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-use elea_ml_protocol::{Call, Failure, ModelFile, Outcome, PREFIX, Request, Response};
+use elea_ml_protocol::{Call, Face, Failure, ModelFile, Outcome, PREFIX, Request, Response};
 use sha2::{Digest, Sha256};
 
 struct Ml {
@@ -86,15 +86,39 @@ fn text(text: &str) -> Call {
 fn embedding(outcome: Outcome) -> Vec<f32> {
     match outcome {
         Outcome::Embedding { values } => values,
-        Outcome::Failed { failure, message } => panic!("{failure:?}: {message}"),
+        other => panic!("expected an embedding, not {other:?}"),
     }
 }
 
 fn failure(outcome: &Outcome) -> Failure {
     match outcome {
         Outcome::Failed { failure, .. } => *failure,
-        Outcome::Embedding { .. } => panic!("expected a failure"),
+        other => panic!("expected a failure, not {other:?}"),
     }
+}
+
+fn find_faces(image: PathBuf) -> Call {
+    Call::FindFaces { detector: file(testdata("detector.onnx")), recogniser: file(testdata("recogniser.onnx")), image }
+}
+
+fn faces(outcome: Outcome) -> Vec<Face> {
+    match outcome {
+        Outcome::Faces { faces } => faces,
+        other => panic!("expected faces, not {other:?}"),
+    }
+}
+
+/// A black photo with a square of 64 pixels, which is a face to the tiny detector, at each place in its colour.
+fn people(dir: &Path, name: &str, people: &[((u32, u32), [u8; 3])]) -> PathBuf {
+    let path = dir.join(name);
+    let mut photo = image::RgbImage::new(640, 480);
+    for &((left, top), rgb) in people {
+        for (x, y) in (0..64 * 64).map(|index| (left + index % 64, top + index / 64)) {
+            photo.put_pixel(x, y, image::Rgb(rgb));
+        }
+    }
+    photo.save(&path).expect("saved");
+    path
 }
 
 fn cosine(a: &[f32], b: &[f32]) -> f32 {
@@ -116,6 +140,44 @@ fn embeds_photos_and_texts_into_one_space() {
     assert!(cosine(&query, &red) > 0.99);
     assert!((0.8..0.95).contains(&cosine(&query, &orange)), "{}", cosine(&query, &orange));
     assert!(cosine(&nonsense, &red).abs() < 1e-5);
+}
+
+#[test]
+fn finds_the_faces_of_a_photo_and_tells_people_apart() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+    let group = people(dir.path(), "group.jpg", &[((64, 96), [255, 0, 0]), ((448, 256), [0, 255, 0])]);
+    let portrait = people(dir.path(), "portrait.jpg", &[((256, 128), [255, 0, 0])]);
+
+    let mut group = faces(ml.call(find_faces(group)));
+    let portrait = faces(ml.call(find_faces(portrait)));
+    let nobody = faces(ml.call(find_faces(photo(dir.path(), "blue.jpg", [0, 0, 255]))));
+
+    group.sort_by(|a, b| a.left.total_cmp(&b.left));
+    let [red, green] = &group[..] else { panic!("two faces, not {group:?}") };
+    let [again] = &portrait[..] else { panic!("one face, not {portrait:?}") };
+    for (found, expected) in [(red, [0.1, 0.2]), (green, [0.7, 256.0 / 480.0]), (again, [0.4, 128.0 / 480.0])] {
+        let close = |a: f32, b: f32| (a - b).abs() < 1e-3;
+        assert!(close(found.left, expected[0]) && close(found.top, expected[1]), "{found:?}");
+        assert!(close(found.width, 0.1) && close(found.height, 64.0 / 480.0), "{found:?}");
+        assert!(found.pixels > 63.0 && found.score > 0.7 && found.clarity > 15.0, "{found:?}");
+        assert_eq!(found.embedding.len(), 8);
+    }
+    assert!(cosine(&red.embedding, &again.embedding) > 0.99);
+    assert!(cosine(&red.embedding, &green.embedding) < 0.0);
+    assert_eq!(nobody, []);
+}
+
+#[test]
+fn the_models_for_photos_take_turns_in_memory() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+    let portrait = people(dir.path(), "portrait.jpg", &[((256, 128), [255, 0, 0])]);
+
+    for _ in 0..2 {
+        assert_eq!(embedding(ml.call(image(portrait.clone()))).len(), 8);
+        assert_eq!(faces(ml.call(find_faces(portrait.clone()))).len(), 1);
+    }
 }
 
 #[test]
@@ -146,11 +208,17 @@ fn a_damaged_model_or_photo_fails_the_call_and_not_the_process() {
     let unloadable = ml.call(Call::EmbedImage { model: file(truncated), image: photo(dir.path(), "b.jpg", [1, 2, 3]) });
     let unreadable = ml.call(image(broken));
     let missing = ml.call(image(dir.path().join("gone.jpg")));
+    let not_faces = ml.call(Call::FindFaces {
+        detector: file(testdata("visual.onnx")),
+        recogniser: file(testdata("recogniser.onnx")),
+        image: photo(dir.path(), "c.jpg", [1, 2, 3]),
+    });
 
     assert_eq!(
         [failure(&wrong_hash), failure(&unloadable), failure(&unreadable), failure(&missing)],
         [Failure::ModelDamaged, Failure::ModelDamaged, Failure::ImageUnreadable, Failure::ImageUnreadable]
     );
+    assert_eq!(failure(&not_faces), Failure::Runtime);
     assert_eq!(embedding(ml.call(text("green"))).len(), 8, "still answers");
 }
 

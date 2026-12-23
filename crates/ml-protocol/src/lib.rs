@@ -10,9 +10,12 @@ use std::path::PathBuf;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-/// The longest frame either side sends or accepts. A request carries paths and a short text, a response at most one
-/// embedding.
+/// The longest frame either side sends or accepts. A request carries paths and a short text, a response at most the
+/// embeddings of [`MAX_FACES`] faces.
 pub const MAX_FRAME: usize = 1024 * 1024;
+
+/// The most faces one photo answers with, the largest first: what a frame holds, and more than a household names.
+pub const MAX_FACES: usize = 80;
 
 /// The length prefix of a frame.
 pub const PREFIX: usize = 4;
@@ -33,6 +36,9 @@ pub enum Call {
     EmbedImage { model: ModelFile, image: PathBuf },
     /// The SigLIP 2 embedding of a search text, with the text tower in `model` and its `tokenizer`.
     EmbedText { model: ModelFile, tokenizer: ModelFile, text: String },
+    /// The faces in a photo, an upright JPEG at `image`, found with the SCRFD model in `detector` and embedded with the
+    /// `ArcFace` model in `recogniser`.
+    FindFaces { detector: ModelFile, recogniser: ModelFile, image: PathBuf },
 }
 
 /// A file of a model, which `elea-ml` checks against its SHA-256 before it loads it.
@@ -59,10 +65,33 @@ pub enum Outcome {
     Embedding {
         values: Vec<f32>,
     },
+    /// At most [`MAX_FACES`], the largest first.
+    Faces {
+        faces: Vec<Face>,
+    },
     Failed {
         failure: Failure,
         message: String,
     },
+}
+
+/// A face in a photo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Face {
+    /// The box around the face within the photo, as fractions of its width and height.
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+    /// The shorter side of the box in pixels of the image.
+    pub pixels: f32,
+    /// How sure the detector is, from 0 to 1.
+    pub score: f32,
+    /// The length of the embedding before it was scaled: short for faces that are blurred, turned away or covered.
+    pub clarity: f32,
+    /// Of unit length; the cosine of two says how alike the faces are.
+    pub embedding: Vec<f32>,
 }
 
 /// Why a call failed.
@@ -142,6 +171,22 @@ mod tests {
             outcome: Outcome::Failed { failure: Failure::ImageUnreadable, message: "not a JPEG".into() },
         };
         assert_eq!(round_trip(&failed), failed);
+    }
+
+    #[test]
+    fn a_response_full_of_faces_fits_a_frame() {
+        let face = Face {
+            left: 0.123_456_78,
+            top: 0.123_456_78,
+            width: 0.123_456_78,
+            height: 0.123_456_78,
+            pixels: 123.456_78,
+            score: 0.123_456_78,
+            clarity: 12.345_678,
+            embedding: vec![-0.001_234_567_8; 512],
+        };
+        let response = Response { id: u64::MAX, outcome: Outcome::Faces { faces: vec![face; MAX_FACES] } };
+        assert_eq!(round_trip(&response), response);
     }
 
     #[test]

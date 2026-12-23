@@ -98,7 +98,10 @@ impl Worker {
 
     /// Runs `call` and returns the embedding, failing after `timeout`.
     pub async fn embed(&self, call: Call, timeout: Duration) -> Result<Vec<f32>, Failure> {
-        let result = self.run(call, timeout).await;
+        let result = self.run(call, timeout).await.and_then(|outcome| match outcome {
+            Outcome::Embedding { values } => Ok(values),
+            _ => Err(Failure::Runtime("it did not answer with an embedding".to_owned())),
+        });
         let mut state = self.shared.lock();
         match &result {
             Ok(_) => {
@@ -111,7 +114,7 @@ impl Worker {
         result
     }
 
-    async fn run(&self, call: Call, timeout: Duration) -> Result<Vec<f32>, Failure> {
+    async fn run(&self, call: Call, timeout: Duration) -> Result<Outcome, Failure> {
         let (process, id, answer) = self.register()?;
         let frame = elea_ml_protocol::encode(&Request { id, call })
             .map_err(|error| Failure::Runtime(format!("cannot encode the request: {error}")))?;
@@ -127,12 +130,12 @@ impl Worker {
         })
         .await;
         match outcome {
-            Ok(Ok(Outcome::Embedding { values })) => Ok(values),
             Ok(Ok(Outcome::Failed { failure, message })) => Err(match failure {
                 elea_ml_protocol::Failure::ModelDamaged => Failure::ModelDamaged(message),
                 elea_ml_protocol::Failure::ImageUnreadable => Failure::ImageUnreadable(message),
                 elea_ml_protocol::Failure::Runtime => Failure::Runtime(message),
             }),
+            Ok(Ok(outcome)) => Ok(outcome),
             Ok(Err(_)) => Err(Failure::Unavailable(
                 self.shared.lock().last_error.clone().unwrap_or_else(|| "elea-ml stopped".to_owned()),
             )),

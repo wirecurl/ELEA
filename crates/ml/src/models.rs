@@ -1,6 +1,6 @@
 //! The models in memory: each loaded on first use after its files were checked, and dropped again when unused for a
-//! while, so the memory of the text tower is only taken while people search and that of the image tower while photos
-//! are indexed.
+//! while, so the memory of the text tower is only taken while people search and that of the models for photos while
+//! photos are indexed.
 
 use std::fmt::Write as _;
 use std::fs::File;
@@ -13,15 +13,17 @@ use std::time::{Duration, Instant};
 
 use elea_ml_protocol::{Call, Failure, ModelFile, Outcome};
 use ort::environment::Environment;
+use ort::ep::CPU;
 use ort::session::Session;
-use ort::session::builder::GraphOptimizationLevel;
+use ort::session::builder::{GraphOptimizationLevel, SessionBuilder};
 use sha2::{Digest, Sha256};
 
 use crate::clip::{ImageTower, TextTower};
+use crate::faces::FaceModels;
 
-/// How long a tower stays loaded after its last call. Searches come in bursts; indexing keeps its tower busy.
+/// How long a model stays loaded after its last call. Searches come in bursts; indexing keeps its model busy.
 const TEXT_IDLE: Duration = Duration::from_secs(5 * 60);
-const IMAGE_IDLE: Duration = Duration::from_secs(60);
+const PHOTO_IDLE: Duration = Duration::from_secs(60);
 const SWEEP: Duration = Duration::from_secs(5);
 /// Where ONNX Runtime is unless `ORT_DYLIB_PATH` names it: on the library path.
 const RUNTIME: &str = "libonnxruntime.so";
@@ -39,48 +41,69 @@ impl Failed {
     }
 }
 
+pub fn runtime(error: impl std::fmt::Display) -> Failed {
+    Failed::new(Failure::Runtime, error)
+}
+
+/// What indexing runs on photos.
+pub trait PhotoModel: Send {
+    fn answer(&mut self, image: &Path) -> Result<Outcome, Failed>;
+}
+
 pub struct Models {
     threads: NonZeroUsize,
     runtime: OnceLock<Result<Environment, String>>,
-    image: Mutex<Option<Loaded<ImageTower>>>,
+    /// One slot for all of them, so the search and the face models never take memory at once.
+    photo: Mutex<Option<Loaded<Box<dyn PhotoModel>>>>,
     text: Mutex<Option<Loaded<TextTower>>>,
 }
 
 struct Loaded<T> {
     files: Vec<ModelFile>,
-    tower: T,
+    model: T,
     used: Instant,
 }
 
 impl Models {
     /// Each model runs on up to `threads` threads.
     pub fn new(threads: NonZeroUsize) -> Self {
-        Self { threads, runtime: OnceLock::new(), image: Mutex::new(None), text: Mutex::new(None) }
+        Self { threads, runtime: OnceLock::new(), photo: Mutex::new(None), text: Mutex::new(None) }
     }
 
     pub fn answer(&self, call: Call) -> Outcome {
         let result = match call {
-            Call::EmbedImage { model, image } => Self::with_tower(
-                &self.image,
-                vec![model],
-                |files| Ok(ImageTower::new(self.session(&files[0].path)?)),
-                |tower| tower.embed(&image),
-            ),
-            Call::EmbedText { model, tokenizer, text } => Self::with_tower(
+            Call::EmbedImage { model, image } => self.with_photo_model(vec![model], &image, |files| {
+                Ok(Box::new(ImageTower::new(self.session(&files[0].path)?)))
+            }),
+            Call::FindFaces { detector, recogniser, image } => {
+                self.with_photo_model(vec![detector, recogniser], &image, |files| {
+                    Ok(Box::new(FaceModels::new(
+                        self.lean_session(&files[0].path)?,
+                        self.lean_session(&files[1].path)?,
+                    )))
+                })
+            }
+            Call::EmbedText { model, tokenizer, text } => Self::with_model(
                 &self.text,
                 vec![model, tokenizer],
                 |files| TextTower::new(self.session(&files[0].path)?, &files[1].path),
-                |tower| tower.embed(&text),
+                |tower| Ok(Outcome::Embedding { values: tower.embed(&text)? }),
             ),
         };
-        match result {
-            Ok(values) => Outcome::Embedding { values },
-            Err(Failed { failure, message }) => Outcome::Failed { failure, message },
-        }
+        result.unwrap_or_else(|Failed { failure, message }| Outcome::Failed { failure, message })
     }
 
-    /// Runs `run` on the tower of `slot`, loading it from `files` first unless it is loaded from them already.
-    fn with_tower<T, R>(
+    fn with_photo_model(
+        &self,
+        files: Vec<ModelFile>,
+        image: &Path,
+        load: impl FnOnce(&[ModelFile]) -> Result<Box<dyn PhotoModel>, Failed>,
+    ) -> Result<Outcome, Failed> {
+        Self::with_model(&self.photo, files, load, |model| model.answer(image))
+    }
+
+    /// Runs `run` on the model of `slot`, loading it from `files` first unless it is loaded from them already.
+    fn with_model<T, R>(
         slot: &Mutex<Option<Loaded<T>>>,
         files: Vec<ModelFile>,
         load: impl FnOnce(&[ModelFile]) -> Result<T, Failed>,
@@ -94,43 +117,52 @@ impl Models {
                 for file in &files {
                     verify(file)?;
                 }
-                Loaded { tower: load(&files)?, files, used: Instant::now() }
+                Loaded { model: load(&files)?, files, used: Instant::now() }
             }
         };
         let loaded = slot.insert(loaded);
         loaded.used = Instant::now();
-        run(&mut loaded.tower)
+        run(&mut loaded.model)
     }
 
     fn session(&self, path: &Path) -> Result<Session, Failed> {
-        let environment = self
-            .runtime
-            .get_or_init(load_runtime)
-            .as_ref()
-            .map_err(|message| Failed::new(Failure::Runtime, message))?;
-        let session = Session::builder(environment)
+        load(self.session_builder()?, path)
+    }
+
+    /// A session that gives its memory back after each run. Photos of all shapes make the arena of ONNX Runtime keep
+    /// far more than one of them takes.
+    fn lean_session(&self, path: &Path) -> Result<Session, Failed> {
+        let cpu = CPU::default().with_arena_allocator(false).build();
+        load(self.session_builder()?.with_execution_providers([cpu]).map_err(runtime)?, path)
+    }
+
+    fn session_builder(&self) -> Result<SessionBuilder, Failed> {
+        let environment = self.runtime.get_or_init(load_runtime).as_ref().map_err(runtime)?;
+        Session::builder(environment)
             .and_then(|builder| Ok(builder.with_intra_threads(self.threads.get())?))
             .and_then(|builder| Ok(builder.with_inter_threads(1)?))
             .and_then(|builder| Ok(builder.with_intra_op_spinning(false)?))
             .and_then(|builder| Ok(builder.with_optimization_level(GraphOptimizationLevel::All)?))
-            .map_err(|error| Failed::new(Failure::Runtime, error))?;
-        let mut builder = session;
-        builder
-            .commit_from_file(path)
-            .map_err(|error| Failed::new(Failure::ModelDamaged, format!("{}: {error}", path.display())))
+            .map_err(runtime)
     }
 
-    /// Drops the towers that were not used for a while; never returns.
+    /// Drops the models that were not used for a while; never returns.
     pub fn unload_idle(&self) {
         loop {
             thread::sleep(SWEEP);
-            unload_if_idle(&self.image, IMAGE_IDLE);
+            unload_if_idle(&self.photo, PHOTO_IDLE);
             unload_if_idle(&self.text, TEXT_IDLE);
         }
     }
 }
 
-/// A tower that is running is in use, so a locked slot is left alone.
+fn load(mut builder: SessionBuilder, path: &Path) -> Result<Session, Failed> {
+    builder
+        .commit_from_file(path)
+        .map_err(|error| Failed::new(Failure::ModelDamaged, format!("{}: {error}", path.display())))
+}
+
+/// A model that is running is in use, so a locked slot is left alone.
 fn unload_if_idle<T>(slot: &Mutex<Option<Loaded<T>>>, idle: Duration) {
     let mut slot = match slot.try_lock() {
         Ok(slot) => slot,
@@ -140,6 +172,15 @@ fn unload_if_idle<T>(slot: &Mutex<Option<Loaded<T>>>, idle: Duration) {
     if slot.as_ref().is_some_and(|loaded| loaded.used.elapsed() >= idle) {
         *slot = None;
     }
+}
+
+/// The embedding scaled to unit length, and the length it had; a model that answers with nothing or zeros is broken.
+pub fn normalised(values: &[f32]) -> Result<(Vec<f32>, f32), Failed> {
+    let length = values.iter().map(|value| value * value).sum::<f32>().sqrt();
+    if values.is_empty() || !length.is_normal() {
+        return Err(runtime("the model answered without an embedding"));
+    }
+    Ok((values.iter().map(|value| value / length).collect(), length))
 }
 
 fn load_runtime() -> Result<Environment, String> {
@@ -201,8 +242,16 @@ mod tests {
     }
 
     #[test]
-    fn an_idle_tower_is_dropped_and_a_busy_one_kept() {
-        let slot = Mutex::new(Some(Loaded { files: Vec::new(), tower: (), used: Instant::now() }));
+    fn embeddings_are_scaled_to_unit_length() {
+        assert_eq!(normalised(&[3.0, 4.0]), Ok((vec![0.6, 0.8], 5.0)));
+        for broken in [&[][..], &[0.0, 0.0], &[f32::NAN, 1.0], &[f32::INFINITY]] {
+            assert_eq!(normalised(broken).map_err(|failed| failed.failure), Err(Failure::Runtime), "{broken:?}");
+        }
+    }
+
+    #[test]
+    fn an_idle_model_is_dropped_and_a_busy_one_kept() {
+        let slot = Mutex::new(Some(Loaded { files: Vec::new(), model: (), used: Instant::now() }));
         unload_if_idle(&slot, Duration::from_secs(60));
         assert!(slot.lock().expect("lock").is_some(), "used just now");
 

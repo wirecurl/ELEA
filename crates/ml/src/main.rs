@@ -6,7 +6,9 @@
 //! being indexed; calls to the same model take turns. Standard input closing ends the process.
 
 mod clip;
+mod faces;
 mod models;
+mod photo;
 
 use std::io::{self, BufWriter, Read, Write};
 use std::num::NonZeroUsize;
