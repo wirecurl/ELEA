@@ -64,6 +64,7 @@ import elea.android.ui.components.GroupRow
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
 import elea.android.ui.components.Readable
+import elea.android.ui.components.ScopeChips
 import elea.android.ui.components.pageScroll
 import elea.android.ui.components.rowGroup
 import elea.android.ui.photos.Absence
@@ -227,33 +228,6 @@ private fun LayoutButton(
     when (to) {
         PlacesLayout.MAP -> EleaIcon(R.drawable.lucide_map, stringResource(R.string.places_show_map))
         PlacesLayout.LIST -> EleaIcon(R.drawable.lucide_list, stringResource(R.string.places_show_list))
-    }
-}
-
-private val Scope.label: Int
-    @StringRes get() =
-        when (this) {
-            Scope.ALL -> R.string.scope_all
-            Scope.PERSONAL -> R.string.scope_personal
-            Scope.SHARED -> R.string.scope_shared
-        }
-
-@Composable
-private fun ScopeChips(
-    current: Scope,
-    onChange: (Scope) -> Unit,
-) {
-    Row(
-        Modifier
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        Arrangement.spacedBy(8.dp),
-    ) {
-        Scope.entries.forEach {
-            FilterChip(it == current, { onChange(it) }, label = { Text(stringResource(it.label)) })
-        }
     }
 }
 
