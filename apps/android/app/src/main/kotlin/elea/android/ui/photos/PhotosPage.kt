@@ -140,6 +140,8 @@ internal class Photos(
     scope: Scope,
     /** The id of the place where they were taken; null for any. */
     private val place: Long?,
+    /** The id of the notice that tells of them, of what is in the trash; null for all. */
+    private val notice: String?,
 ) : PhotoSource,
     RetainObserver {
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -155,7 +157,10 @@ internal class Photos(
 
     override fun onRetained() {
         work.launch {
-            snapshotFlow { scope }.collectLatest { library.timeline(view, it, place).collect { new -> timeline = new } }
+            snapshotFlow { scope }.collectLatest {
+                val photos = notice?.let(library.household::trashOf) ?: library.timeline(view, it, place)
+                photos.collect { new -> timeline = new }
+            }
         }
     }
 
@@ -174,9 +179,10 @@ internal fun rememberPhotos(
     view: TimelineView,
     scope: Scope = Scope.ALL,
     place: Long? = null,
+    notice: String? = null,
 ): Photos {
     val context = LocalContext.current.applicationContext
-    return retain(library, view, scope, place) { Photos(context, library, view, scope, place) }
+    return retain(library, view, scope, place, notice) { Photos(context, library, view, scope, place, notice) }
 }
 
 private val NothingShared =

@@ -50,6 +50,9 @@ internal class Labels(
 
     fun day(at: Long): String = days.format(clock(at))
 
+    /** An instant by the clock where the user is now. */
+    fun momentHere(instant: Long): String = moments.format(Instant.ofEpochMilli(instant).atZone(ZoneId.systemDefault()))
+
     fun day(day: LocalDate): String = days.format(day)
 
     /** The day of an instant where the user is now. */
@@ -87,6 +90,9 @@ internal class Labels(
         return ListFormatter.getInstance(locale).format(shown)
     }
 
+    /** All of [names], such as "Anna, Ben and Cleo". */
+    fun list(names: List<String>): String = ListFormatter.getInstance(locale).format(names)
+
     /** Sorts texts as the user's language does. */
     fun sorting(): Collator = Collator.getInstance(locale)
 
@@ -107,10 +113,12 @@ internal class Labels(
         return spans.format(DateInterval(from.toEpochMilli(), to.toEpochMilli()))
     }
 
+    /** A text with the number [value] in it and whatever [more] it asks for after that. */
     fun count(
         plural: Int,
         value: Int,
-    ): String = resources.getQuantityString(plural, value, number(value))
+        vararg more: String,
+    ): String = resources.getQuantityString(plural, value, number(value), *more)
 
     /** What a month holds, such as "Lisbon, Porto and 2 more places · 312 items". */
     fun detail(month: Month): String {

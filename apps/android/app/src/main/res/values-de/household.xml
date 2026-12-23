@@ -60,6 +60,21 @@
     <string name="rules_day_missing">Wähle den Tag, ab dem geteilt wird.</string>
     <string name="rules_saved">Regeln gespeichert. Sie gelten für alles, was ab jetzt eintrifft.</string>
     <string name="save">Speichern</string>
+    <string name="household_no_notice">Diese Benachrichtigung gibt es nicht mehr.</string>
+    <string name="notices">Benachrichtigungen</string>
+    <string name="notices_empty">Keine Benachrichtigungen. Wenn jemand anderes ein Foto, das du zur geteilten Mediathek hinzugefügt hast, in den Papierkorb legt, siehst du es hier.</string>
+    <string name="notices_setting">Worüber du informiert wirst</string>
+    <string name="notices_trashed">Andere legen meine Fotos in den Papierkorb</string>
+    <string name="notices_trashed_text">Schaltest du das aus, gilt auch das bereits Gemeldete als gesehen.</string>
+    <string name="notice_new">Neu</string>
+    <string name="notice_in_trash">%1$s noch im Papierkorb</string>
+    <string name="notice_deleted">%1$s endgültig gelöscht</string>
+    <string name="notice_show">Im Papierkorb zeigen</string>
+    <string name="notice_mark_seen">Als gesehen markieren</string>
+    <string name="notice_filter">Hier siehst du nur, worum es in einer Benachrichtigung geht.</string>
+    <string name="notice_show_all">Ganzen Papierkorb zeigen</string>
+    <string name="notice_empty_title">Nichts davon liegt noch im Papierkorb</string>
+    <string name="notice_empty_text">Es wurde wiederhergestellt oder endgültig gelöscht.</string>
 
     <plurals name="shared_member_count">
         <item quantity="one">%1$d Mitglied</item>
@@ -68,5 +83,17 @@
     <plurals name="news">
         <item quantity="one">%1$d neu</item>
         <item quantity="other">%1$d neu</item>
+    </plurals>
+    <plurals name="notice_trashed_by_one">
+        <item quantity="one">%2$s hat eines deiner Fotos in den Papierkorb gelegt</item>
+        <item quantity="other">%2$s hat %1$s deiner Fotos in den Papierkorb gelegt</item>
+    </plurals>
+    <plurals name="notice_trashed_by_many">
+        <item quantity="one">%2$s haben eines deiner Fotos in den Papierkorb gelegt</item>
+        <item quantity="other">%2$s haben %1$s deiner Fotos in den Papierkorb gelegt</item>
+    </plurals>
+    <plurals name="notice_restored">
+        <item quantity="one">%1$s Objekt wiederhergestellt.</item>
+        <item quantity="other">%1$s Objekte wiederhergestellt.</item>
     </plurals>
 </resources>

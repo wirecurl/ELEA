@@ -48,8 +48,11 @@ import elea.android.ui.components.GlassGround
 import elea.android.ui.components.LocalTabBarHeight
 import elea.android.ui.components.TabItem
 import elea.android.ui.household.ContributionRulesPage
+import elea.android.ui.household.NoticeTrashPage
+import elea.android.ui.household.NoticesPage
 import elea.android.ui.household.SharedLibraryPage
 import elea.android.ui.household.rememberReceived
+import elea.android.ui.household.rememberUnseen
 import elea.android.ui.library.LibraryPage
 import elea.android.ui.photos.CollectionPage
 import elea.android.ui.photos.PhotosTab
@@ -161,6 +164,7 @@ private fun SignedInApp(
     val albums = rememberAlbums(library)
     val search = rememberSearch(library)
     val invitations by rememberReceived(library)
+    val unseen by rememberUnseen(library)
     var covered by remember { mutableStateOf(false) }
 
     // The bar floats over the pages and takes no room from them, so nothing moves when it comes or goes.
@@ -191,6 +195,8 @@ private fun SignedInApp(
                 composable<PlaceRoute> { PlacePage(library, it.toRoute<PlaceRoute>(), nav::back) }
                 composable<SharedLibraryRoute> { SharedLibraryPage(library, nav) }
                 composable<ContributionRulesRoute> { ContributionRulesPage(library, nav) }
+                composable<NoticesRoute> { NoticesPage(library, nav) }
+                composable<NoticeTrashRoute> { NoticeTrashPage(library, it.toRoute<NoticeTrashRoute>().notice, nav) }
                 composable<SettingsRoute> { SettingsPage(app, account, nav) }
                 composable<BackupRoute> { BackupPage(app.backup, account, nav) }
                 composable<BackupSetupRoute> { BackupSetup(app.backup, nav) }
@@ -202,7 +208,11 @@ private fun SignedInApp(
         }
         FloatingTabBar(
             Tab.entries.map {
-                TabItem(stringResource(it.label), it.icon, news = if (it == Tab.Library) invitations.size else 0)
+                TabItem(
+                    stringResource(it.label),
+                    it.icon,
+                    news = if (it == Tab.Library) invitations.size + unseen else 0,
+                )
             },
             selected = current?.ordinal?.takeUnless { covered },
             onSelect = { nav.tab(Tab.entries[it].route, isOpen = it == current?.ordinal) },

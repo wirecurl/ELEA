@@ -19,6 +19,7 @@ import elea.android.ui.ArchiveRoute
 import elea.android.ui.FavouritesRoute
 import elea.android.ui.LibraryRoute
 import elea.android.ui.Nav
+import elea.android.ui.NoticesRoute
 import elea.android.ui.PlacesRoute
 import elea.android.ui.Route
 import elea.android.ui.SettingsRoute
@@ -26,11 +27,13 @@ import elea.android.ui.SharedLibraryRoute
 import elea.android.ui.TrashRoute
 import elea.android.ui.components.GroupRow
 import elea.android.ui.components.Initials
+import elea.android.ui.components.NewsBadge
 import elea.android.ui.components.Page
 import elea.android.ui.components.RowGroup
 import elea.android.ui.components.pageScroll
 import elea.android.ui.household.InvitationRow
 import elea.android.ui.household.rememberReceived
+import elea.android.ui.household.rememberUnseen
 import elea.core.SessionState
 import elea.store.Library
 import kotlinx.coroutines.flow.filter
@@ -56,6 +59,7 @@ fun LibraryPage(
     val list = rememberLazyListState()
     val shared by library.household.sharedLibrary.collectAsStateWithLifecycle(null)
     val invitations by rememberReceived(library)
+    val unseen by rememberUnseen(library)
     LaunchedEffect(nav, list) {
         nav.reselected.filter { it == LibraryRoute }.collect { list.animateScrollToItem(0) }
     }
@@ -86,6 +90,13 @@ fun LibraryPage(
                                 pluralStringResource(R.plurals.shared_member_count, members, members)
                             },
                     ) { nav.open(SharedLibraryRoute) }
+                    if (shared != null) {
+                        GroupRow(
+                            stringResource(R.string.notices),
+                            icon = R.drawable.lucide_bell,
+                            trailing = { if (unseen > 0) NewsBadge(unseen) },
+                        ) { nav.open(NoticesRoute) }
+                    }
                 }
             }
             item {

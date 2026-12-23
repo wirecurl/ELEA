@@ -28,6 +28,7 @@ internal fun ApiException.text(resources: Resources): String =
                     "already_invited" -> R.string.household_already_invited
                     "user_not_found" -> R.string.household_no_such_person
                     "library_invitation_not_found" -> R.string.household_no_invitation
+                    "notice_not_found" -> R.string.household_no_notice
                     else -> R.string.problem_server_failed
                 }
             }

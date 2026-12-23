@@ -60,6 +60,21 @@
     <string name="rules_day_missing">Pick the day to share from.</string>
     <string name="rules_saved">Rules saved. They apply to what arrives from now on.</string>
     <string name="save">Save</string>
+    <string name="household_no_notice">This notification is no longer there.</string>
+    <string name="notices">Notifications</string>
+    <string name="notices_empty">No notifications. When someone else puts a photo you added to the shared library in the trash, you’ll see it here.</string>
+    <string name="notices_setting">What you are told about</string>
+    <string name="notices_trashed">Others put my photos in the trash</string>
+    <string name="notices_trashed_text">Turning this off also marks what you were already told as seen.</string>
+    <string name="notice_new">New</string>
+    <string name="notice_in_trash">%1$s still in the trash</string>
+    <string name="notice_deleted">%1$s deleted permanently</string>
+    <string name="notice_show">Show in trash</string>
+    <string name="notice_mark_seen">Mark as seen</string>
+    <string name="notice_filter">Showing only what one notification is about.</string>
+    <string name="notice_show_all">Show whole trash</string>
+    <string name="notice_empty_title">None of these are in the trash any more</string>
+    <string name="notice_empty_text">They were restored or deleted permanently.</string>
 
     <plurals name="shared_member_count">
         <item quantity="one">%1$d member</item>
@@ -68,5 +83,17 @@
     <plurals name="news">
         <item quantity="one">%1$d new</item>
         <item quantity="other">%1$d new</item>
+    </plurals>
+    <plurals name="notice_trashed_by_one">
+        <item quantity="one">%2$s put one of your photos in the trash</item>
+        <item quantity="other">%2$s put %1$s of your photos in the trash</item>
+    </plurals>
+    <plurals name="notice_trashed_by_many">
+        <item quantity="one">%2$s put one of your photos in the trash</item>
+        <item quantity="other">%2$s put %1$s of your photos in the trash</item>
+    </plurals>
+    <plurals name="notice_restored">
+        <item quantity="one">%1$s item restored.</item>
+        <item quantity="other">%1$s items restored.</item>
     </plurals>
 </resources>

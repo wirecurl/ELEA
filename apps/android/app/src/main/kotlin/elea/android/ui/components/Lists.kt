@@ -125,9 +125,10 @@ fun SwitchRow(
     title: String,
     checked: Boolean,
     modifier: Modifier = Modifier,
+    summary: String? = null,
     onChange: (Boolean) -> Unit,
 ) {
-    ToggleRow(title, summary = null, checked, Role.Switch, modifier, onChange) {
+    ToggleRow(title, summary, checked, Role.Switch, modifier, onChange) {
         Switch(checked, onCheckedChange = null)
     }
 }

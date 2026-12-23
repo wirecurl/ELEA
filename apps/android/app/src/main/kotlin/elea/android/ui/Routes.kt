@@ -64,6 +64,15 @@ data object SharedLibraryRoute : Route
 data object ContributionRulesRoute : Route
 
 @Serializable
+data object NoticesRoute : Route
+
+/** What the notice with this id tells of that is still in the trash. */
+@Serializable
+data class NoticeTrashRoute(
+    val notice: String,
+) : Route
+
+@Serializable
 data object SettingsRoute : Route
 
 @Serializable
