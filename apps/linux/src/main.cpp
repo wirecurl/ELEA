@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QGuiApplication>
 #include <QLibraryInfo>
+#include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -37,12 +38,8 @@ struct BenchPhase
 
 void runBenchmark(QQuickWindow *window)
 {
-    QObject *timeline = window ? window->findChild<QObject *>(u"timeline"_s) : nullptr;
-    if (!timeline) {
-        std::fprintf(stderr, "No timeline to benchmark; sign in first.\n");
-        QCoreApplication::exit(1);
-        return;
-    }
+    // Goes with the views when the server signs the account out meanwhile.
+    const QPointer<QObject> timeline = window ? window->findChild<QObject *>(u"timeline"_s) : nullptr;
     static const std::vector<BenchPhase> phases{{"scroll, 8 columns", 0, 9000},
                                                 {"scroll, 18 columns", 2, 16000},
                                                 {"scroll, 44 columns", 2, 30000},
@@ -53,6 +50,12 @@ void runBenchmark(QQuickWindow *window)
     auto *timer = new QTimer(window);
     timer->setInterval(250);
     QObject::connect(timer, &QTimer::timeout, window, [=] {
+        if (!timeline) {
+            std::fprintf(stderr, "There is no timeline to measure any more; the server may have signed the account out.\n");
+            timer->stop();
+            QCoreApplication::exit(1);
+            return;
+        }
         const BenchPhase &current = phases[*phase];
         if (*ticks == 0) {
             if (current.picked) {
@@ -174,6 +177,10 @@ int main(int argc, char *argv[])
     if (parser.isSet(signInOption))
         return signInFromTerminal(*library, parser.value(signInOption), parser.value(userOption),
                                   !parser.isSet(readWriteOption));
+    if (parser.isSet(benchOption) && (!library->signedIn() || library->expired())) {
+        std::fprintf(stderr, "Nobody is signed in; --bench measures the timeline of an account. Sign in first.\n");
+        return 1;
+    }
     PhotoLibrary::setInstance(library.get());
 
     useTypeface(u":/qt/qml/Elea/fonts"_s);

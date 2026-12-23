@@ -8,6 +8,10 @@ endfunction()
 
 elea_test(tst_assetinfo)
 elea_test(tst_assets)
+elea_test(tst_bench)
+# Runs the app itself.
+target_compile_definitions(tst_bench PRIVATE ELEA_BINARY="$<TARGET_FILE:elea>")
+add_dependencies(tst_bench elea)
 elea_test(tst_confirmdialog)
 target_link_libraries(tst_confirmdialog PRIVATE eleauiplugin)
 elea_test(tst_contentsearch)

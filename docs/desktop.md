@@ -246,7 +246,7 @@ Library of 100,000 assets, LAN, mid-range hardware:
 | Open a photo full screen | < 150 ms |
 
 A spike of the timeline measured 235 to 239 fps on a 240 Hz display with a real library of 23,000 assets,
-including zoom morphs. `elea --bench` measures the timeline of the signed-in library.
+including zoom morphs. `elea --bench` measures the timeline of the signed-in library and fails when nobody is signed in.
 
 ## Risks
 
