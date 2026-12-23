@@ -1,10 +1,11 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { formatList, formatMonth } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
+import { withResizeObserver } from '@/test/layout'
 import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
@@ -183,6 +184,39 @@ describe('timeline', () => {
     } finally {
       height.mockRestore()
       scroll.mockRestore()
+    }
+  })
+
+  it('keeps the photos in view in place when something above them appears or goes', async () => {
+    let top = 100
+    const rects = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this.tagName === 'HEADER') return new DOMRect(0, 0, 0, 64)
+      // The grid: the element that lets the page pan vertically on touch.
+      return new DOMRect(0, this.classList.contains('touch-pan-y') ? top - window.scrollY : 0, 0, 0)
+    })
+    const resized = withResizeObserver()
+    try {
+      timelineApi()
+      renderApp('/')
+      await waitFor(() => expect(tile('e')).toBeTruthy())
+      const move = (to: number) => {
+        top = to
+        act(resized)
+      }
+
+      window.scrollTo(0, 300)
+      move(260)
+      expect(window.scrollY).toBe(460)
+      move(100)
+      expect(window.scrollY).toBe(300)
+
+      // At the top of the page, what appears is to be seen.
+      window.scrollTo(0, 0)
+      move(260)
+      expect(window.scrollY).toBe(0)
+    } finally {
+      rects.mockRestore()
+      window.scrollTo(0, 0)
     }
   })
 

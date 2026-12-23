@@ -182,12 +182,16 @@ export function TimelineGrid({
   useLayoutEffect(() => {
     const container = containerRef.current
     if (!container) return
+    let measured: number | undefined
     const update = () => {
       setWidth(container.clientWidth)
       const top = container.getBoundingClientRect().top + window.scrollY
       // Unrounded, like the grid's top: a header of 63.99 pixels would otherwise put the first heading under it.
       const toolbar = slots.header?.getBoundingClientRect().height ?? 0
       setPlacement((previous) => (previous.top === top && previous.toolbar === toolbar ? previous : { top, toolbar }))
+      // What appears or goes above the grid, such as a notice, leaves the photos in view where they are.
+      if (measured !== undefined && window.scrollY > measured - toolbar) window.scrollBy({ top: top - measured })
+      measured = top
     }
     update()
     // The grid moves down when something above it appears, such as a notice; the body then grows.
@@ -673,7 +677,7 @@ export function TimelineGrid({
     >
       <div
         ref={containerRef}
-        className="relative -mx-3 touch-pan-y md:-mx-4"
+        className="relative -mx-3 touch-pan-y [overflow-anchor:none] md:-mx-4"
         style={{ height: width > 0 ? grid.height : undefined }}
         onClick={onClick}
         onKeyDown={onKeyDown}
