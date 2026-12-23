@@ -561,6 +561,26 @@ async fn exports_the_shared_library() {
 }
 
 #[tokio::test]
+async fn a_member_finds_the_albums_shared_with_them_beside_their_photos_and_no_others() {
+    let house = household().await;
+    let bobs = house.photo(&house.bob, 0, "A.JPG", Some("2024:06:01 12:00:00")).await;
+    house.album(&house.anna, "Trip", &[bobs]).await;
+    house.album(&house.anna, "Left", &[bobs]).await;
+    house
+        .app
+        .sql(
+            "INSERT INTO album_members (album_id, user_id, role, added_at) \
+             SELECT id, ?1, 'viewer', 0 FROM albums WHERE name = 'Trip'",
+            [house.bob.id.clone()],
+        )
+        .await;
+
+    house.export("personal:bob").await.expect("export");
+
+    assert_eq!(house.sidecar("2024/06/A.JPG.json")["albums"], json!(["Trip"]));
+}
+
+#[tokio::test]
 async fn refuses_unknown_libraries_and_targets_it_cannot_trust() {
     let house = household().await;
     house.photo(&house.anna, 1, "IMG_0001.JPG", Some("2024:06:10 08:00:00")).await;

@@ -9,8 +9,8 @@ use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
 use super::album_access::{
-    self, ALBUMS, DOWNLOADABLE, IN_LIBRARY, PICTURE_COLUMNS, album_role, edited_thumbhash, picture, picture_columns,
-    shown,
+    self, ALBUMS, BELONGS, DOWNLOADABLE, IN_LIBRARY, PICTURE_COLUMNS, album_role, edited_thumbhash, picture,
+    picture_columns, shown,
 };
 use super::assets::{SUMMARY, SUMMARY_COLUMNS};
 use super::edits;
@@ -363,6 +363,15 @@ pub fn list(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<Album>> {
         }
     }
     Ok(albums)
+}
+
+/// The names of the user's albums and those shared with them that hold an asset of a library of theirs.
+pub fn names_holding(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Vec<String>> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT s.name FROM album_assets e JOIN albums s ON s.id = e.album_id \
+         WHERE e.asset_id = ?2 AND {BELONGS} ORDER BY s.name, s.id"
+    ))?;
+    statement.query_map((user.to_string(), asset.to_string()), |row| row.get(0))?.collect()
 }
 
 /// The order of the assets `a` in an album.

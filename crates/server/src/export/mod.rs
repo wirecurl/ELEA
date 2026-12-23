@@ -208,8 +208,8 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
     tokio::task::spawn_blocking(f).await.map_err(|_| ExportError::Database(store::Error::Panicked))
 }
 
-/// The library's id, and for a personal library its owner, whose albums the sidecars list. Albums are private to
-/// their user, so an export of the shared library lists none.
+/// The library's id, and for a personal library its owner, whose albums the sidecars list. An album is known to
+/// its user and those it is shared with, so an export of the shared library lists none.
 fn library_id(conn: &Connection, library: &Library) -> rusqlite::Result<Option<(Uuid, Option<Uuid>)>> {
     let found = match library {
         Library::Personal(username) => conn.query_row(
@@ -299,8 +299,8 @@ fn assets(conn: &Connection, library: Uuid) -> rusqlite::Result<Vec<Uuid>> {
     .collect()
 }
 
-/// Those of `assets` that are still in the library and not in the trash, with the albums of `album_owner` they are
-/// in.
+/// Those of `assets` that are still in the library and not in the trash, with the albums they are in that `album_owner`
+/// made or that are shared with them.
 fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, assets: &[Uuid]) -> rusqlite::Result<Vec<Asset>> {
     let mut statement = conn.prepare(
         "SELECT a.id, a.kind, a.captured_local, a.captured_nanos, a.captured_offset, a.capture_source, a.caption, \
@@ -320,10 +320,6 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, assets: &[U
          FROM resources r JOIN blobs b ON b.sha256 = r.blob_sha256 WHERE r.asset_id = ?1 \
          ORDER BY r.id = ?2 DESC, r.id",
     )?;
-    let mut albums = conn.prepare(
-        "SELECT al.name FROM album_assets aa JOIN albums al ON al.id = aa.album_id \
-         WHERE aa.asset_id = ?1 AND al.user_id = ?2 ORDER BY al.name, al.id",
-    )?;
     let mut people = conn.prepare(
         "SELECT DISTINCT p.name FROM faces f JOIN people p ON p.id = f.person_id \
          WHERE f.asset_id = ?1 AND p.name IS NOT NULL ORDER BY p.name",
@@ -334,9 +330,7 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, assets: &[U
         asset.history = db::edits::history::of_asset(conn, asset.id)?.entries;
         asset.tables = db::luts::of_asset(conn, asset.id)?;
         if let Some(owner) = album_owner {
-            asset.albums = albums
-                .query_map((asset.id.to_string(), owner.to_string()), |row| row.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
+            asset.albums = db::albums::names_holding(conn, owner, asset.id)?;
         }
         asset.people = people.query_map([asset.id.to_string()], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
         asset.resources = resources
