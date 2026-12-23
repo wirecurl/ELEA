@@ -36,9 +36,9 @@ pub use elea::browser::BrowserPages;
 pub use elea_immich::AssetDetails;
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
-    Account, AlbumSummary, AssetOrigin, AssetRow, Household, Image, ImageSize, Invitation, LibraryFilter, Member,
-    MemoryKind, MemorySummary, Moved, Notice, Notices, Person, PersonSummary, PlaceSummary, Queue, Rendition, Scope,
-    ServerKind, SharedLibrary, SharingRule, StackMember, Whereabouts, flags,
+    Account, AlbumSummary, AssetOrigin, AssetRow, Face, FacePerson, Household, Image, ImageSize, Invitation,
+    LibraryFilter, Member, MemoryKind, MemorySummary, Moved, Notice, Notices, Person, PersonSummary, PlaceSummary,
+    Queue, Rendition, Scope, ServerKind, SharedLibrary, SharingRule, StackMember, Whereabouts, flags,
 };
 
 use account::AccountFile;
@@ -403,8 +403,8 @@ impl Library {
         refresh(&self.inner);
     }
 
-    /// Fetches which assets belong to an album or person in the background. An Elea server sends album entries with
-    /// the sync and knows no people, so there it does nothing.
+    /// Fetches which assets belong to an album or person in the background. An Elea server sends both with the sync,
+    /// so there it does nothing.
     pub fn refresh_members(&self, scope: &Scope) {
         let (filter, id) = match scope {
             Scope::Album(id) => (BucketFilter { album_id: Some(id.clone()), ..BucketFilter::default() }, id.clone()),
@@ -551,8 +551,9 @@ impl Library {
         self.inner.store.albums()
     }
 
+    /// The people of the libraries [`Library::set_library_filter`] chose, favourites first, then those with a name.
     pub fn people(&self) -> Result<Vec<PersonSummary>> {
-        self.inner.store.people()
+        self.inner.store.people(*lock(&self.inner.filter))
     }
 
     /// The cities of what the timeline shows from the libraries [`Library::set_library_filter`] chose.
@@ -578,15 +579,26 @@ impl Library {
         self.session().is_some_and(|session| matches!(session.backend, Backend::Elea(_)))
     }
 
-    /// The face of a person, from the cache or the server. Blocks; call it from a worker thread.
-    pub fn face(&self, person_id: &str) -> Result<Image> {
-        let bytes = if let Some(bytes) = self.inner.media.read(MediaKind::Face, person_id, None)? {
+    /// The faces in an asset, from left to right; none on Immich, which names the people with [`Library::details`].
+    pub fn faces(&self, key: i64) -> Result<Vec<Face>> {
+        self.inner.store.faces_in(key)
+    }
+
+    /// The picture of a face, by its id on an Elea server and by that of the person on Immich, from the cache or the
+    /// server. Blocks; call it from a worker thread.
+    pub fn face(&self, id: &str) -> Result<Image> {
+        let bytes = if let Some(bytes) = self.inner.media.read(MediaKind::Face, id, None)? {
             bytes
         } else {
             let session = self.live_session()?;
-            let Backend::Immich(client) = &session.backend else { return Err(Error::Unsupported) };
-            let bytes = self.inner.runtime.block_on(client.person_thumbnail(person_id))?;
-            self.keep_media(&session, MediaKind::Face, person_id, None, bytes)?
+            let bytes = match &session.backend {
+                Backend::Immich(client) => self.inner.runtime.block_on(client.person_thumbnail(id))?,
+                Backend::Elea(client) => {
+                    let fetched = self.inner.runtime.block_on(client.face(elea_id(id)?));
+                    self.inner.noting(client, fetched)?
+                }
+            };
+            self.keep_media(&session, MediaKind::Face, id, None, bytes)?
         };
         media::decode(&bytes, None)
     }

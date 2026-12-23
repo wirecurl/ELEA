@@ -111,7 +111,7 @@ pub(super) fn once_each<T>(
 /// Looks up the stacks of a few assets one by one, with all that a view shows of each.
 pub(super) struct Stacks<'a> {
     members: CachedStatement<'a>,
-    place: Option<&'a str>,
+    parameter: Option<(&'static str, &'a str)>,
 }
 
 impl<'a> Stacks<'a> {
@@ -132,20 +132,20 @@ impl<'a> Stacks<'a> {
             return Ok(None);
         };
         let members = connection.prepare_cached(&members_sql(&condition))?;
-        Ok(Some(Self { members, place: place_of(scope) }))
+        Ok(Some(Self { members, parameter: parameter(scope) }))
     }
 
     /// The stacks as the timeline of the whole library shows them.
     pub fn of_the_library(connection: &'a Connection, filter: LibraryFilter) -> Result<Self> {
         let condition = format!("{} {}", visible("a"), filter.clause_once_for_few(&visible("s")));
-        Ok(Self { members: connection.prepare_cached(&members_sql(&condition))?, place: None })
+        Ok(Self { members: connection.prepare_cached(&members_sql(&condition))?, parameter: None })
     }
 
     /// What the view shows of a stack, the earliest first.
     fn members(&mut self, (stack, library): &Group) -> Result<Vec<StackMember>> {
         let mut parameters: Vec<(&str, &dyn ToSql)> = vec![(":stack", stack), (":library", library)];
-        if let Some(place) = &self.place {
-            parameters.push((":place", place));
+        if let Some((name, value)) = &self.parameter {
+            parameters.push((name, value));
         }
         let mut rows = self.members.query(&parameters[..])?;
         let mut members = Vec::new();
@@ -262,16 +262,20 @@ fn members_sql(condition: &str) -> String {
     )
 }
 
-/// What a scope that shows stacks shows, as an SQL condition on asset `a` in which `:place` is the city of a place;
-/// `None` for the others. `once` is how the library filter leaves out copies.
+/// What a scope that shows stacks shows, as an SQL condition on asset `a` with the [`parameter`] of the scope; `None` for
+/// the others. `once` is how the library filter leaves out copies. A person is of one library, so no filter applies.
 pub(super) fn condition(
     scope: &Scope,
     once: impl Fn(LibraryFilter, &str) -> String,
     filter: LibraryFilter,
     now: i64,
 ) -> Option<String> {
+    let condition = shown(scope, "a", now)?;
+    if matches!(scope, Scope::Person(_)) {
+        return Some(condition);
+    }
     // A personal copy steps back only for one this scope shows as well.
-    Some(format!("{} {}", shown(scope, "a", now)?, once(filter, &shown(scope, "s", now)?)))
+    Some(format!("{condition} {}", once(filter, &shown(scope, "s", now)?)))
 }
 
 /// The part of [`condition`] without the libraries, on the asset `x`.
@@ -289,15 +293,21 @@ fn shown(scope: &Scope, x: &str, now: i64) -> Option<String> {
         Scope::RecentlyAdded => format!("{visible} AND {x}.uploaded_at >= {recent_since}"),
         Scope::Archive => format!("{x}.visibility = 'archive' AND {x}.is_trashed = 0"),
         Scope::Place(_) => format!("{visible} AND {x}.city = :place"),
-        Scope::Trash | Scope::Album(_) | Scope::Person(_) | Scope::Memory(_) | Scope::Search(_) | Scope::Notice(_) => {
-            return None;
-        }
+        // Immich shows archived photos of a person too; it names them as members, an Elea server by their faces.
+        Scope::Person(_) => format!(
+            "{x}.is_trashed = 0 AND ({x}.visibility = 'timeline' OR {x}.library_id IS NULL) AND {x}.id IN (
+                SELECT asset_id FROM members WHERE collection = 'person:' || :person
+                UNION ALL SELECT asset_id FROM faces WHERE person_id = :person)"
+        ),
+        Scope::Trash | Scope::Album(_) | Scope::Memory(_) | Scope::Search(_) | Scope::Notice(_) => return None,
     })
 }
 
-pub(super) fn place_of(scope: &Scope) -> Option<&str> {
+/// The parameter in the [`condition`] of a scope.
+pub(super) fn parameter(scope: &Scope) -> Option<(&'static str, &str)> {
     match scope {
-        Scope::Place(city) => Some(city),
+        Scope::Place(city) => Some((":place", city)),
+        Scope::Person(id) => Some((":person", id)),
         _ => None,
     }
 }

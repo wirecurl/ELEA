@@ -135,6 +135,20 @@
         </translation>
     </message>
     <message numerus="yes">
+        <source>%Ln photo(s)</source>
+        <translation>
+            <numerusform>%Ln photo</numerusform>
+            <numerusform>%Ln photos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Show %Ln hidden people</source>
+        <translation>
+            <numerusform>Show %Ln hidden person</numerusform>
+            <numerusform>Show %Ln hidden people</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>Show %Ln unnamed people</source>
         <translation>
             <numerusform>Show %Ln unnamed person</numerusform>

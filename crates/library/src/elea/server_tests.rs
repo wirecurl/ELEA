@@ -1162,3 +1162,41 @@ fn a_move_into_a_library_the_user_left_is_undone() {
     let refused = library.move_to_library(&[key], true).expect_err("no shared library");
     assert_eq!(refused.kind(), ErrorKind::NotMember);
 }
+
+#[test]
+fn shows_the_people_the_server_found_also_without_it() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let (first, second) = (server.upload(&anna, 1), server.upload(&anna, 2));
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 2);
+    let [ada, unnamed] = server.find_people(&anna, false, &[(Some("Ada"), &[first, second]), (None, &[second])])[..]
+    else {
+        panic!("two people")
+    };
+    library.refresh();
+    wait_until(&events, || library.people().expect("people").len() == 2);
+
+    let people = library.people().expect("people");
+    assert_eq!([&people[0].id, &people[1].id], [&ada.to_string(), &unnamed.to_string()]);
+    assert_eq!((people[0].name.as_str(), people[0].count, people[0].hidden), ("Ada", 2, false));
+    assert_eq!(shown(&library, &Scope::Person(ada.to_string())), set(&[first, second]));
+    let faces = library.faces(key_of(&library, &Scope::Library, first)).expect("faces");
+    assert_eq!(faces.len(), 1);
+    assert_eq!(faces[0].person.as_ref().map(|person| person.id.clone()), Some(ada.to_string()));
+
+    // The server cuts the face out of a preview it may still be making.
+    let cover = people[0].cover.clone().expect("a cover");
+    let started = Instant::now();
+    let face = loop {
+        match library.face(&cover) {
+            Ok(face) => break face,
+            Err(error) => assert!(started.elapsed() < Duration::from_secs(60), "{error}"),
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!((face.width, face.height), (256, 256));
+    server.stop();
+    assert_eq!(library.face(&cover).expect("kept for offline").width, 256);
+    assert!(matches!(library.face(&faces[0].id), Ok(_) | Err(Error::Elea(EleaError::Network(_)))));
+    assert!(library.face("not an id").is_err());
+}

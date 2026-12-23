@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use elea_protocol::{AlbumEntry, AssetKind, AssetSummary, Library, LibraryKind, Stack, SyncPage, Tombstone};
 use rusqlite::{Transaction, params};
 
+use super::people::{put_face, put_person};
 use super::{FIRST_KEY, Store, average_color, drop_changes, forget_deleted, lock, replay};
 use crate::error::Result;
 
@@ -26,6 +27,8 @@ enum Kind {
     Asset,
     Album,
     AlbumAsset,
+    Person,
+    Face,
 }
 
 impl Kind {
@@ -37,6 +40,8 @@ impl Kind {
             Self::Asset => "asset",
             Self::Album => "album",
             Self::AlbumAsset => "album_asset",
+            Self::Person => "person",
+            Self::Face => "face",
         }
     }
 }
@@ -128,11 +133,25 @@ impl Store {
             put_album_entry(&transaction, entry)?;
             seen(Kind::AlbumAsset, &format!("{}/{}", entry.album_id, entry.asset_id))?;
         }
+        for person in &page.people {
+            put_person(&transaction, person)?;
+            seen(Kind::Person, &person.id.to_string())?;
+        }
+        for face in &page.faces {
+            put_face(&transaction, face)?;
+            seen(Kind::Face, &face.id.to_string())?;
+        }
         transaction.execute("UPDATE sync_state SET cursor = ?1", [&page.cursor])?;
         if !page.has_more {
             if resyncing {
                 remove_unseen(&transaction)?;
             }
+            // Not with their asset: when it only moved, a page before may have brought them again.
+            transaction.execute(
+                "DELETE FROM faces
+                 WHERE asset_id IN (SELECT id FROM departed) AND asset_id NOT IN (SELECT id FROM assets)",
+                [],
+            )?;
             transaction.execute("DELETE FROM departed", [])?;
             drop_changes(&transaction, "sent_epoch <= ?1", epoch)?;
         }
@@ -154,7 +173,13 @@ fn bury(transaction: &Transaction<'_>, tombstone: &Tombstone) -> rusqlite::Resul
                 "DELETE FROM resources WHERE asset_id IN (SELECT id FROM assets WHERE server_library_id = ?1)",
                 [&id],
             )?;
+            // Without a key, which only one that moved keeps.
+            transaction.execute(
+                "INSERT OR IGNORE INTO departed (id) SELECT id FROM assets WHERE server_library_id = ?1",
+                [&id],
+            )?;
             transaction.execute("DELETE FROM assets WHERE server_library_id = ?1", [&id])?;
+            transaction.execute("DELETE FROM people WHERE library_id = ?1", [&id])?;
             // Those a queued change showed there already.
             transaction.execute("UPDATE assets SET library_id = server_library_id WHERE library_id = ?1", [&id])?;
             transaction.execute("DELETE FROM stacks WHERE library_id = ?1", [&id])?;
@@ -184,8 +209,20 @@ fn bury(transaction: &Transaction<'_>, tombstone: &Tombstone) -> rusqlite::Resul
                 [album_collection(&gone.album_id.to_string()), gone.asset_id.to_string()],
             )?;
         }
-        // The library holds no people yet, and nothing of a kind it does not know.
-        Tombstone::Person(_) | Tombstone::Face(_) | Tombstone::LibraryFaces(_) | Tombstone::Unknown => {}
+        Tombstone::Person(gone) => {
+            transaction.execute("DELETE FROM people WHERE id = ?1", [gone.id.to_string()])?;
+        }
+        Tombstone::Face(gone) => {
+            transaction.execute("DELETE FROM faces WHERE id = ?1", [gone.id.to_string()])?;
+        }
+        Tombstone::LibraryFaces(gone) => {
+            transaction.execute(
+                "DELETE FROM faces WHERE asset_id IN (SELECT id FROM assets WHERE server_library_id = ?1)",
+                [gone.id.to_string()],
+            )?;
+        }
+        // Of a kind only a newer server knows.
+        Tombstone::Unknown => {}
     }
     Ok(())
 }
@@ -329,6 +366,8 @@ fn remove_unseen(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
          DELETE FROM members WHERE NOT EXISTS (
             SELECT 1 FROM resync_seen s
             WHERE s.kind = 'album_asset' AND s.id = substr(members.collection, 7) || '/' || members.asset_id);
+         DELETE FROM people WHERE id NOT IN (SELECT id FROM resync_seen WHERE kind = 'person');
+         DELETE FROM faces WHERE id NOT IN (SELECT id FROM resync_seen WHERE kind = 'face');
          DELETE FROM resync_seen;
          UPDATE sync_state SET resyncing = 0;",
     )
@@ -465,20 +504,14 @@ pub(super) mod tests {
     fn what_a_newer_server_adds_to_a_page_is_skipped_and_the_rest_applies() {
         let home = Household::new();
         let ((gone, gone_key), (_, kept)) = (home.add(false, home.anna), home.add(false, home.anna));
-        let (person, face, new) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let new = Uuid::now_v7();
 
         home.sync(&json!({
             "tombstones": [
-                { "kind": "person", "id": person }, { "kind": "face", "id": face },
-                { "kind": "libraryFaces", "id": home.personal },
                 { "kind": "somethingNewer", "id": kept, "albumId": 7 }, { "kind": "somethingWithoutId" },
                 { "kind": "asset", "id": gone },
             ],
-            "people": [{ "id": person, "libraryId": home.personal, "name": "Cleo", "hidden": false, "coverFaceId": face }],
-            "faces": [{
-                "id": face, "assetId": new, "personId": person, "left": 0.1, "top": 0.2, "width": 0.3, "height": 0.4,
-            }],
-            "somethingNewer": [{ "id": person }],
+            "somethingNewer": [{ "id": new }],
             "assets": [home.asset(new, false, home.anna)],
             "cursor": "42",
         }));

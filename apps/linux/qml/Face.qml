@@ -5,9 +5,9 @@ import Elea
 RoundedImage {
     id: root
 
-    required property string personId
+    required property string face
 
     radius: width / 2
-    source: "image://asset/face/" + root.personId
+    source: root.face !== "" ? "image://asset/face/" + root.face : ""
     sourceSize: Qt.size(root.width * 2, root.height * 2)
 }

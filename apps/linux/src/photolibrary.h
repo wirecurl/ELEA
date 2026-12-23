@@ -62,7 +62,8 @@ class PhotoLibrary : public QObject
     // [{id, name, count, cover, start, end, shared}], the most recent first; cover is -1
     // without one, start and end are dates or undefined.
     Q_PROPERTY(QVariantList albums READ albums NOTIFY changed)
-    // [{id, name, favorite}]; name is empty for people nobody named yet.
+    // [{id, name, favorite, hidden, shared, count, cover}]; name is empty for people nobody named yet, count 0 on
+    // Immich, and cover the face shown as "image://asset/face/<cover>", empty without one.
     Q_PROPERTY(QVariantList people READ people NOTIFY changed)
     // [{city, country, count, cover}], the most photographed first.
     Q_PROPERTY(QVariantList places READ places NOTIFY changed)

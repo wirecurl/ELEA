@@ -95,8 +95,9 @@ and album entries, as `GET /api/sync` delivers them (see [Concept](concept.md#sy
   the update that added it syncs once from the start.
 - **Search** asks the server's smart search for the 250 best matches across both libraries, without the archive.
   While it is turned off or its model is not ready, the app says so and points to the web app's administration.
-- **People** and faces come from Immich accounts only. An Elea server has people too, in its web app and its sync; the
-  desktop app does not show them yet.
+- **People** and their faces come with the sync into the store, so the list, a person's photos and who is in a photo need
+  no server; only a face never shown before does. Those with a name come first, then those in more photos; the hidden
+  ones only on request.
 
 ### Immich
 
@@ -163,8 +164,8 @@ The store holds assets with their metadata, albums and their assets, people, mem
 On an Elea server the user has a personal library and may be a member of the shared library.
 
 - Timelines show both by default. With a shared library the header offers **Both Libraries**, **Personal Library**
-  and **Shared Library**, also in Places and Memories; the choice holds for the session. Albums and people show what
-  they hold.
+  and **Shared Library**, also in People, Places and Memories; the choice holds for the session. An album and a
+  person show all they hold.
 - Favourites leave out the archive, as on the server. On an Immich account they hold archived photos, as Immich
   shows them.
 - Both together show a personal asset once: a view leaves it out while it shows an asset of the shared library that

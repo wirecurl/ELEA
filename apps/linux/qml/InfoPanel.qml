@@ -250,7 +250,7 @@ Frost {
             }
 
             Group {
-                visible: info.status === AssetInfo.Ready && info.people.length > 0
+                visible: info.people.length > 0
 
                 Heading { text: qsTr("People") }
 
@@ -280,7 +280,7 @@ Frost {
                                     width: 28
                                     height: 28
                                     anchors.verticalCenter: parent.verticalCenter
-                                    personId: person.modelData.id
+                                    face: person.modelData.face
                                 }
                                 Label {
                                     anchors.verticalCenter: parent.verticalCenter

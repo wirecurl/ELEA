@@ -452,8 +452,13 @@ QVariantList PhotoLibrary::people() const
     QVariantList result;
     try {
         for (const auto &person : m_bridge->people()) {
-            result.append(QVariantMap{
-                {u"id"_s, toQString(person.id)}, {u"name"_s, toQString(person.name)}, {u"favorite"_s, person.favorite}});
+            result.append(QVariantMap{{u"id"_s, toQString(person.id)},
+                                      {u"name"_s, toQString(person.name)},
+                                      {u"favorite"_s, person.favorite},
+                                      {u"hidden"_s, person.hidden},
+                                      {u"shared"_s, person.shared},
+                                      {u"count"_s, person.count},
+                                      {u"cover"_s, toQString(person.cover)}});
         }
     } catch (const rust::Error &) {
         // As in albums().

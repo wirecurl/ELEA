@@ -20,7 +20,7 @@ LibraryPage {
     Suggestions {
         id: suggestions
         query: root.query
-        allPeople: Library.people
+        allPeople: Library.people.filter(person => !person.hidden)
         allPlaces: Library.places
         allAlbums: Library.albums
     }

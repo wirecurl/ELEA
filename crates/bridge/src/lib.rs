@@ -165,6 +165,20 @@ mod ffi {
         id: String,
         name: String,
         favorite: bool,
+        hidden: bool,
+        /// Of the shared library.
+        shared: bool,
+        count: u32,
+        /// The face to show; empty without one.
+        cover: String,
+    }
+
+    /// `person_id` and `name` are empty while nobody knows whose it is, and the name of someone nobody named.
+    struct Face {
+        id: String,
+        person_id: String,
+        name: String,
+        hidden: bool,
     }
 
     struct PlaceSummary {
@@ -416,7 +430,10 @@ mod ffi {
         fn people(self: &Library) -> Result<Vec<PersonSummary>>;
         fn places(self: &Library) -> Result<Vec<PlaceSummary>>;
         fn memories(self: &Library) -> Result<Vec<MemorySummary>>;
-        fn face(self: &Library, person_id: &str) -> Result<Image>;
+        /// From left to right; none on Immich, whose details name the people.
+        fn faces(self: &Library, key: i64) -> Result<Vec<Face>>;
+        /// The picture of a face by its id, or that of the person on Immich.
+        fn face(self: &Library, id: &str) -> Result<Image>;
         /// The signed-in user's profile picture; fails without one.
         fn picture(self: &Library) -> Result<Image>;
         fn asset_id(self: &Library, key: i64) -> Result<String>;
@@ -626,7 +643,28 @@ impl Library {
             .0
             .people()?
             .into_iter()
-            .map(|person| ffi::PersonSummary { id: person.id, name: person.name, favorite: person.favorite })
+            .map(|person| ffi::PersonSummary {
+                id: person.id,
+                name: person.name,
+                favorite: person.favorite,
+                hidden: person.hidden,
+                shared: person.shared,
+                count: person.count,
+                cover: person.cover.unwrap_or_default(),
+            })
+            .collect())
+    }
+
+    fn faces(&self, key: i64) -> elea_library::Result<Vec<ffi::Face>> {
+        Ok(self
+            .0
+            .faces(key)?
+            .into_iter()
+            .map(|face| {
+                let (person_id, name, hidden) =
+                    face.person.map(|person| (person.id, person.name, person.hidden)).unwrap_or_default();
+                ffi::Face { id: face.id, person_id, name, hidden }
+            })
             .collect())
     }
 

@@ -166,6 +166,31 @@ pub struct PersonSummary {
     /// Empty until someone names the person.
     pub name: String,
     pub favorite: bool,
+    /// Left out where people are listed, unless the user asks for them.
+    pub hidden: bool,
+    /// Of the shared library, seen and changed by its members.
+    pub shared: bool,
+    /// The photos of the timeline that show the person, a stack once; 0 on Immich, which does not say.
+    pub count: u32,
+    /// What [`crate::Library::face`] shows the person by; `None` while all their photos are in the trash.
+    pub cover: Option<String>,
+}
+
+/// A face in a photo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Face {
+    pub id: String,
+    /// Whose it is, once the server or a user knows.
+    pub person: Option<FacePerson>,
+}
+
+/// A person a face shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FacePerson {
+    pub id: String,
+    /// Empty until someone names the person.
+    pub name: String,
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

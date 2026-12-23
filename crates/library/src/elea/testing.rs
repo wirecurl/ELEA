@@ -209,6 +209,54 @@ impl TestServer {
         response["assetId"].as_str().and_then(|id| Uuid::parse_str(id).ok()).expect("an asset id")
     }
 
+    /// Has the server find people in the library of `user`, or the shared one: each with a name or none and a face in
+    /// each of the assets. Returns the people. No event tells of it.
+    pub fn find_people(&self, user: &User, shared: bool, people: &[(Option<&str>, &[Uuid])]) -> Vec<Uuid> {
+        let kind = if shared { "shared" } else { "personal" };
+        let libraries = self.call(user, reqwest::Method::GET, "libraries", None);
+        let library = libraries.as_array().expect("libraries").iter().find(|library| library["kind"] == kind);
+        let library = library.expect("the library")["id"].as_str().expect("an id").to_owned();
+        let mut database =
+            rusqlite::Connection::open(self.directory.path().join("data/elea.sqlite")).expect("database");
+        database.busy_timeout(Duration::from_secs(10)).expect("timeout");
+        // At once, as the server does: a sync in between would not come back for the rest.
+        let connection = database.transaction().expect("a transaction");
+        let found: Vec<Uuid> = people
+            .iter()
+            .map(|(name, assets)| {
+                let person = Uuid::now_v7();
+                connection
+                    .execute("UPDATE sequence SET value = value + 1", [])
+                    .and_then(|_| {
+                        connection.execute(
+                            "INSERT INTO people (id, library_id, name, created_at, seq)
+                             VALUES (?1, ?2, ?3, 0, (SELECT value FROM sequence))",
+                            (person.to_string(), &library, name),
+                        )
+                    })
+                    .expect("person");
+                for asset in *assets {
+                    let face = Uuid::now_v7().to_string();
+                    connection
+                        .execute(
+                            r#"INSERT INTO faces (id, asset_id, library_id, "left", top, width, height, pixels, score,
+                                clarity, model, person_id, pending, created_at, seq)
+                             VALUES (?1, ?2, ?3, 0.1, 0.1, 0.5, 0.5, 100, 1, 1, 'test', ?4, 0, 0,
+                                (SELECT value FROM sequence))"#,
+                            (&face, asset.to_string(), &library, person.to_string()),
+                        )
+                        .expect("face");
+                    connection
+                        .execute("UPDATE people SET cover_face_id = ?1 WHERE id = ?2", (&face, person.to_string()))
+                        .expect("cover");
+                }
+                person
+            })
+            .collect();
+        connection.commit().expect("commit");
+        found
+    }
+
     /// Sends a command with a new id and returns the answer's status.
     pub fn command(&self, user: &User, command: Command) -> u16 {
         self.command_with_id(user, Uuid::now_v7(), command)

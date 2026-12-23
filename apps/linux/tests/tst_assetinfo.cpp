@@ -88,6 +88,24 @@ private slots:
         QCOMPARE(people[0].toMap()[u"id"_s].toString(), u"2f1c"_s);
     }
 
+    void namesWhoTheFacesShowWithoutTheServer()
+    {
+        AssetInfo info;
+        const auto face = [](const char *id, const char *person, const char *name, bool hidden = false) {
+            return elea::bridge::Face{text(id), text(person), text(name), hidden};
+        };
+        rust::Vec<elea::bridge::Face> faces;
+        faces.push_back(face("f1", "ada", "Ada"));
+        faces.push_back(face("f2", "", ""));
+        faces.push_back(face("f3", "unnamed", ""));
+        faces.push_back(face("f4", "carl", "Carl", true));
+        // A mirror shows her twice.
+        faces.push_back(face("f5", "ada", "Ada"));
+        info.setFaces(faces);
+        QCOMPARE(info.people(),
+                 QVariantList({QVariantMap{{u"id"_s, u"ada"_s}, {u"name"_s, u"Ada"_s}, {u"face"_s, u"f1"_s}}}));
+    }
+
     void followsTheLocale()
     {
         QLocale::setDefault(QLocale(QLocale::German, QLocale::Germany));

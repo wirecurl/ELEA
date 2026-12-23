@@ -591,8 +591,8 @@
         </translation>
     </message>
     <message>
-        <source>%1 does not recognise people yet.</source>
-        <translation>Personen erkennt %1 noch nicht.</translation>
+        <source>Here you find the people the server recognises in your photos.</source>
+        <translation>Hier findest du die Personen, die der Server auf deinen Fotos erkennt.</translation>
     </message>
     <message>
         <source>Name people in Immich to find them here.</source>
@@ -601,6 +601,24 @@
     <message>
         <source>Unnamed</source>
         <translation>Ohne Namen</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s)</source>
+        <translation>
+            <numerusform>%Ln Foto</numerusform>
+            <numerusform>%Ln Fotos</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Leave out hidden people</source>
+        <translation>Ausgeblendete Personen weglassen</translation>
+    </message>
+    <message numerus="yes">
+        <source>Show %Ln hidden people</source>
+        <translation>
+            <numerusform>%Ln ausgeblendete Person zeigen</numerusform>
+            <numerusform>%Ln ausgeblendete Personen zeigen</numerusform>
+        </translation>
     </message>
     <message>
         <source>Hide unnamed people</source>

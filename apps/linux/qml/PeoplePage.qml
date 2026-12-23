@@ -3,41 +3,59 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Elea
 
-// The people Immich recognised; those without a name only on request.
+// The people of the library: those with a name first and, of an Elea library, the others after them and the hidden ones
+// on request. Of an Immich library the others are on request too.
 CollectionPage {
     id: root
 
+    property bool onElea: Library.backend === Library.Backend.Elea
+    property var people: Library.people
     property bool showUnnamed: false
-    readonly property var named: Library.people.filter(person => person.name !== "")
-    readonly property int unnamedCount: Library.people.length - named.length
+    property bool showHidden: false
+    readonly property var named: root.people.filter(person => person.name !== "" && !person.hidden)
+    readonly property var unnamed: root.people.filter(person => person.name === "" && !person.hidden)
+    readonly property var hidden: root.people.filter(person => person.hidden)
+    readonly property int askedFor: root.onElea ? root.hidden.length : root.unnamed.length
 
     title: qsTr("People")
-    subtitle: qsTr("%Ln person(s)", "", named.length)
+    subtitle: qsTr("%Ln person(s)", "", root.named.length)
     minimumCardWidth: 150
-    model: showUnnamed ? Library.people : named
-    emptyText: Library.backend === Library.Backend.Elea ? qsTr("%1 does not recognise people yet.").arg(Application.displayName)
-                                                        : qsTr("Name people in Immich to find them here.")
+    model: root.named.concat(root.onElea || root.showUnnamed ? root.unnamed : [], root.showHidden ? root.hidden : [])
+    emptyText: root.onElea ? qsTr("Here you find the people the server recognises in your photos.")
+                           : qsTr("Name people in Immich to find them here.")
+
+    tools: LibraryFilterButton { visible: Library.hasSharedLibrary }
 
     delegate: Card {
         id: person
         required property var modelData
         width: GridView.view.cellWidth
         round: true
-        source: "image://asset/face/" + person.modelData.id
+        source: person.modelData.cover !== "" ? "image://asset/face/" + person.modelData.cover : ""
         caption: person.modelData.name !== "" ? person.modelData.name : qsTr("Unnamed")
+        detail: root.onElea ? qsTr("%Ln photo(s)", "", person.modelData.count) : ""
+        opacity: person.modelData.hidden ? 0.5 : 1
         onClicked: root.opened(Assets.Person, person.modelData.id, caption)
     }
 
     footer: Item {
         width: GridView.view.width
-        height: root.unnamedCount > 0 ? 72 : 0
-        visible: root.unnamedCount > 0
+        height: root.askedFor > 0 ? 72 : 0
+        visible: root.askedFor > 0
 
         Button {
             anchors.centerIn: parent
-            text: root.showUnnamed ? qsTr("Hide unnamed people") : qsTr("Show %Ln unnamed people", "", root.unnamedCount)
+            text: root.onElea ? (root.showHidden ? qsTr("Leave out hidden people")
+                                                 : qsTr("Show %Ln hidden people", "", root.hidden.length))
+                              : root.showUnnamed ? qsTr("Hide unnamed people")
+                                                 : qsTr("Show %Ln unnamed people", "", root.unnamed.length)
             flat: true
-            onClicked: root.showUnnamed = !root.showUnnamed
+            onClicked: {
+                if (root.onElea)
+                    root.showHidden = !root.showHidden
+                else
+                    root.showUnnamed = !root.showUnnamed
+            }
         }
     }
 }

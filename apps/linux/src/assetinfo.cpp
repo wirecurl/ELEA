@@ -7,6 +7,7 @@
 #include <QThreadPool>
 #include <QUrlQuery>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <utility>
@@ -80,7 +81,7 @@ void AssetInfo::setLibrary(PhotoLibrary *library)
             if (m_key >= 0) {
                 ++m_generation;
                 m_delay.start();
-                readOrigin();
+                readLocal();
             }
         });
     }
@@ -107,24 +108,32 @@ void AssetInfo::setKey(qint64 key)
         return;
     }
     clear(Status::Loading);
-    readOrigin();
+    readLocal();
     m_delay.start();
 }
 
 // Read from the local library, so it shows while the details are still on their way.
-void AssetInfo::readOrigin()
+void AssetInfo::readLocal()
 {
     try {
         setOrigin(m_library->bridge().origin(m_key));
+        setFaces(m_library->bridge().faces(m_key));
     } catch (const rust::Error &) {
         // The asset went away; the next change clears the key.
         setOrigin({});
+        setFaces({});
     }
 }
 
 void AssetInfo::setOrigin(const elea::bridge::Origin &origin)
 {
     m_origin = origin;
+    emit changed();
+}
+
+void AssetInfo::setFaces(const rust::Vec<elea::bridge::Face> &faces)
+{
+    m_faces = faces;
     emit changed();
 }
 
@@ -161,6 +170,7 @@ void AssetInfo::clear(Status status)
 {
     m_details = {};
     m_origin = {};
+    m_faces = {};
     m_problem = PhotoLibrary::Problem::None;
     m_status = status;
     emit changed();
@@ -299,10 +309,16 @@ QUrl AssetInfo::mapUrl() const
 QVariantList AssetInfo::people() const
 {
     QVariantList people;
-    for (const elea::bridge::PersonRef &person : m_details.people) {
-        const QString name = toQString(person.name);
-        if (!name.isEmpty())
-            people.append(QVariantMap{{u"id"_s, toQString(person.id)}, {u"name"_s, name}});
+    const auto add = [&people](const QString &id, const QString &name, const QString &face) {
+        const auto known = [&id](const QVariant &person) { return person.toMap().value(u"id"_s) == id; };
+        if (!name.isEmpty() && std::ranges::none_of(people, known))
+            people.append(QVariantMap{{u"id"_s, id}, {u"name"_s, name}, {u"face"_s, face}});
+    };
+    for (const elea::bridge::PersonRef &person : m_details.people)
+        add(toQString(person.id), toQString(person.name), toQString(person.id));
+    for (const elea::bridge::Face &face : m_faces) {
+        if (!face.hidden)
+            add(toQString(face.person_id), toQString(face.name), toQString(face.id));
     }
     return people;
 }

@@ -275,6 +275,12 @@ impl Client {
         Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
     }
 
+    /// A face cut out of its photo, as JPEG.
+    pub async fn face(&self, id: Uuid) -> Result<Vec<u8>> {
+        let response = self.send(self.request(Method::GET, &format!("faces/{id}/thumbnail"))).await?;
+        Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
+    }
+
     /// A file of an asset as it was uploaded.
     pub async fn original(&self, asset: Uuid, resource: Uuid) -> Result<Response> {
         self.send(self.request(Method::GET, &format!("assets/{asset}/resources/{resource}/original"))).await

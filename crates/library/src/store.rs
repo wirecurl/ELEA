@@ -11,12 +11,13 @@ use uuid::Uuid;
 use crate::changes::{Change, Undo};
 use crate::error::{Error, Result};
 use crate::model::{
-    AlbumSummary, AssetOrigin, AssetRow, LibraryFilter, Member, MemoryKind, MemorySummary, Moved, PersonSummary,
-    PlaceSummary, Scope, SharedLibrary, Whereabouts, flags,
+    AlbumSummary, AssetOrigin, AssetRow, LibraryFilter, Member, MemoryKind, MemorySummary, Moved, PlaceSummary, Scope,
+    SharedLibrary, Whereabouts, flags,
 };
 
 mod memories;
 mod mirror;
+mod people;
 mod stacks;
 
 use stacks::STACK_COLUMNS;
@@ -276,6 +277,36 @@ const MIGRATIONS: &[&str] = &[
     ON CONFLICT (collection, asset_id) DO UPDATE SET on_server = excluded.on_server;
 
     -- What changed elsewhere may have been lost under a change of the user's, so the next sync brings everything again.
+    DELETE FROM resync_seen;
+    UPDATE sync_state SET cursor = NULL, resyncing = 1;
+",
+    r"
+    -- The people of an Elea account: the library each belongs to, none for one of Immich, and the face to show.
+    ALTER TABLE people ADD COLUMN library_id TEXT;
+    ALTER TABLE people ADD COLUMN cover_face_id TEXT;
+    -- What the server has, while the columns without the prefix show it with the queued changes on top, which may also
+    -- have made the person. Of Immich, which takes no changes, only those without the prefix count.
+    ALTER TABLE people ADD COLUMN server_name TEXT NOT NULL DEFAULT '';
+    ALTER TABLE people ADD COLUMN server_is_hidden INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE people ADD COLUMN server_cover_face_id TEXT;
+    ALTER TABLE people ADD COLUMN on_server INTEGER NOT NULL DEFAULT 1;
+
+    -- The box is in fractions of the asset's width and height.
+    CREATE TABLE faces (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        person_id TEXT,
+        server_person_id TEXT,
+        left REAL NOT NULL,
+        top REAL NOT NULL,
+        width REAL NOT NULL,
+        height REAL NOT NULL
+    ) STRICT;
+    CREATE INDEX faces_by_asset ON faces (asset_id);
+    CREATE INDEX faces_by_person ON faces (person_id);
+    CREATE INDEX faces_changed_here ON faces (id) WHERE person_id IS NOT server_person_id;
+
+    -- The sync left them out until now, so the next one brings everything again.
     DELETE FROM resync_seen;
     UPDATE sync_state SET cursor = NULL, resyncing = 1;
 ",
@@ -622,7 +653,7 @@ impl Store {
         connection.execute_batch(
             "UPDATE first_key SET key = max(key, (SELECT IFNULL(MAX(key), 0) + 1 FROM assets));
              DELETE FROM changes; DELETE FROM search_results; DELETE FROM memory_assets; DELETE FROM memories;
-             DELETE FROM members; DELETE FROM people; DELETE FROM albums; DELETE FROM assets;
+             DELETE FROM members; DELETE FROM faces; DELETE FROM people; DELETE FROM albums; DELETE FROM assets;
              DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users;
              DELETE FROM resync_seen; UPDATE sync_state SET cursor = NULL, resyncing = 0;",
         )?;
@@ -640,19 +671,13 @@ impl Store {
             Scope::Trash => {
                 (format!("SELECT {COLUMNS} FROM assets a WHERE a.is_trashed = 1 {libraries} {BY_TIME}"), None)
             }
-            Scope::Album(id) | Scope::Person(id) => {
-                let collection = match scope {
-                    Scope::Album(_) => Collection::Album(id),
-                    _ => Collection::Person(id),
-                };
-                (
-                    format!(
-                        "SELECT {COLUMNS} FROM assets a JOIN members m ON m.asset_id = a.id
-                         WHERE m.collection = ?1 AND m.is_shown = 1 AND a.is_trashed = 0 {BY_TIME}"
-                    ),
-                    Some(collection.key()),
-                )
-            }
+            Scope::Album(id) => (
+                format!(
+                    "SELECT {COLUMNS} FROM assets a JOIN members m ON m.asset_id = a.id
+                     WHERE m.collection = ?1 AND m.is_shown = 1 AND a.is_trashed = 0 {BY_TIME}"
+                ),
+                Some(Collection::Album(id).key()),
+            ),
             Scope::Memory(id) => (
                 format!(
                     "SELECT {COLUMNS} FROM assets a JOIN memory_assets m ON m.asset_id = a.id
@@ -678,8 +703,8 @@ impl Store {
     fn view(&self, scope: &Scope, condition: &str) -> Result<Vec<AssetRow>> {
         let connection = lock(&self.reader);
         let mut statement = connection.prepare_cached(&view_sql(scope, condition))?;
-        let mut rows = match stacks::place_of(scope) {
-            Some(place) => statement.query(&[(":place", place)])?,
+        let mut rows = match stacks::parameter(scope) {
+            Some(parameter) => statement.query(&[parameter])?,
             None => statement.query([])?,
         };
         Ok(stacks::once_each(&mut rows, |_| Ok(()))?.into_iter().map(|(asset, ())| asset).collect())
@@ -789,18 +814,6 @@ impl Store {
                 shared: row.get(6)?,
             })
         })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    /// People who are not hidden: favourites first, then named ones, each in the server's order.
-    pub fn people(&self) -> Result<Vec<PersonSummary>> {
-        let connection = lock(&self.reader);
-        let mut statement = connection.prepare_cached(
-            "SELECT id, name, is_favorite FROM people WHERE is_hidden = 0
-             ORDER BY is_favorite DESC, name = '', position",
-        )?;
-        let rows = statement
-            .query_map([], |row| Ok(PersonSummary { id: row.get(0)?, name: row.get(1)?, favorite: row.get(2)? }))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -986,6 +999,7 @@ fn drop_changes(transaction: &Transaction<'_>, condition: &str, parameter: i64) 
     )?;
     transaction.execute("DELETE FROM members WHERE on_server = 0", [])?;
     transaction.execute("UPDATE members SET is_shown = 1 WHERE is_shown = 0", [])?;
+    people::show_as_on_the_server(transaction)?;
     transaction.execute(&format!("DELETE FROM changes WHERE {condition}"), [parameter])?;
     Ok(())
 }
@@ -1493,7 +1507,8 @@ mod tests {
         );
         assert_eq!(albums[1].count, 7);
 
-        let people: Vec<String> = store.people().expect("people").into_iter().map(|person| person.id).collect();
+        let people: Vec<String> =
+            store.people(LibraryFilter::All).expect("people").into_iter().map(|person| person.id).collect();
         assert_eq!(people, ["anna", "bea", "carl", "unnamed"]);
 
         let places = store.places(LibraryFilter::All).expect("places");
@@ -1617,7 +1632,7 @@ mod tests {
                     .expect("person");
             }
             let store = Store::open(&path).expect("migrate");
-            assert_eq!(store.people().expect("people").len(), 1, "from version {earlier}");
+            assert_eq!(store.people(LibraryFilter::All).expect("people").len(), 1, "from version {earlier}");
             assert_eq!(store.pending_changes().expect("queue"), 0);
             let version: i64 =
                 lock(&store.reader).query_row("PRAGMA user_version", [], |row| row.get(0)).expect("version");
@@ -1627,7 +1642,7 @@ mod tests {
 
     #[test]
     fn syncs_from_the_start_again_after_learning_more_of_the_assets() {
-        for version in [5_u8, 8, 9, 10, 11] {
+        for version in [5_u8, 8, 9, 10, 11, 12] {
             let directory = tempfile::tempdir().expect("temp dir");
             let path = directory.path().join("library.sqlite3");
             {
