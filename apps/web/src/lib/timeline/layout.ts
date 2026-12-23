@@ -21,6 +21,12 @@ export function metricsFor(width: number): Metrics {
   return { width, rowHeight: 224, gap: 4 }
 }
 
+/** Larger tiles, for photos that are to be judged, not only found. */
+export function largeMetricsFor(width: number): Metrics {
+  const metrics = metricsFor(width)
+  return { ...metrics, rowHeight: Math.round(metrics.rowHeight * 1.5) }
+}
+
 /** What a grid needs of an asset to lay out and draw its tile. */
 export interface GridAsset {
   id: string
@@ -34,6 +40,8 @@ export interface GridAsset {
   livePhoto: boolean
   raw: boolean
   stack?: TimelineStack | null
+  /** Set while it has no picture: one that is on its way, or none that will come. */
+  picture?: 'awaited' | 'missing'
 }
 
 export interface Tile<A extends GridAsset = TimelineAsset> {
@@ -107,6 +115,8 @@ export interface Item<A extends GridAsset = TimelineAsset> {
   key: string
   row: Row<A>
   size: number
+  /** The first row of a section has this much room above it, which is part of its size. */
+  above?: number
 }
 
 /** Where an asset's tile is: the index of its row and of the tile in that row. */
@@ -120,14 +130,35 @@ export interface Layout<A extends GridAsset = TimelineAsset> {
   positions: Map<string, Position>
 }
 
+/** Parts of a grid that each begin a row, with room above it for a header. */
+export interface Sections<A extends GridAsset> {
+  /** The section of an asset; those of one section follow each other. */
+  of: (asset: A) => string
+  /** The height of a header. */
+  height: number
+}
+
 /** The rows of a grid without months, in order. */
-export function flatLayout<A extends GridAsset>(assets: readonly A[], metrics: Metrics): Layout<A> {
+export function flatLayout<A extends GridAsset>(
+  assets: readonly A[],
+  metrics: Metrics,
+  sections?: Sections<A>,
+): Layout<A> {
   const items: Item<A>[] = []
   const positions = new Map<string, Position>()
-  justify(assets, metrics).forEach((row, index) => {
-    row.tiles.forEach((tile, tileIndex) => positions.set(tile.asset.id, { item: items.length, tile: tileIndex }))
-    items.push({ key: `row:${index}`, row, size: row.height + metrics.gap })
-  })
+  let start = 0
+  while (start < assets.length) {
+    const first = assets[start]
+    const section = sections && first && sections.of(first)
+    const after = sections ? assets.findIndex((asset, index) => index > start && sections.of(asset) !== section) : -1
+    const end = after === -1 ? assets.length : after
+    justify(assets.slice(start, end), metrics).forEach((row, index) => {
+      row.tiles.forEach((tile, tileIndex) => positions.set(tile.asset.id, { item: items.length, tile: tileIndex }))
+      const above = index === 0 ? sections?.height : undefined
+      items.push({ key: `row:${items.length}`, row, size: (above ?? 0) + row.height + metrics.gap, above })
+    })
+    start = end
+  }
   return { items, positions }
 }
 

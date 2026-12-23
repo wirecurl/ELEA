@@ -19,6 +19,7 @@ import { Route as AppAdminRouteImport } from './routes/_app/admin'
 import { Route as AppArchiveRouteImport } from './routes/_app/archive'
 import { Route as AppDuplicatesRouteImport } from './routes/_app/duplicates'
 import { Route as AppFavouritesRouteImport } from './routes/_app/favourites'
+import { Route as AppGuestPhotosRouteImport } from './routes/_app/guest-photos'
 import { Route as AppImportRouteImport } from './routes/_app/import'
 import { Route as AppSearchRouteImport } from './routes/_app/search'
 import { Route as AppTrashRouteImport } from './routes/_app/trash'
@@ -28,6 +29,7 @@ import { Route as AppPhotosIndexRouteImport } from './routes/_app/_photos/index'
 import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
 import { Route as AppAdminBackupsRouteImport } from './routes/_app/admin/backups'
 import { Route as AppAdminFacesRouteImport } from './routes/_app/admin/faces'
+import { Route as AppAdminGuestsRouteImport } from './routes/_app/admin/guests'
 import { Route as AppAdminImmichRouteImport } from './routes/_app/admin/immich'
 import { Route as AppAdminIntegrityRouteImport } from './routes/_app/admin/integrity'
 import { Route as AppAdminSettingsRouteImport } from './routes/_app/admin/settings'
@@ -43,6 +45,7 @@ import { Route as AppArchiveIndexRouteImport } from './routes/_app/archive/index
 import { Route as AppArchiveAssetIdRouteImport } from './routes/_app/archive/$assetId'
 import { Route as AppFavouritesIndexRouteImport } from './routes/_app/favourites/index'
 import { Route as AppFavouritesAssetIdRouteImport } from './routes/_app/favourites/$assetId'
+import { Route as AppGuestPhotosFileIdRouteImport } from './routes/_app/guest-photos/$fileId'
 import { Route as AppPeopleIndexRouteImport } from './routes/_app/people/index'
 import { Route as AppPeoplePersonIdRouteImport } from './routes/_app/people/$personId'
 import { Route as AppPeopleReviewRouteImport } from './routes/_app/people/review'
@@ -106,6 +109,11 @@ const AppFavouritesRoute = AppFavouritesRouteImport.update({
   path: '/favourites',
   getParentRoute: () => AppRoute,
 } as any)
+const AppGuestPhotosRoute = AppGuestPhotosRouteImport.update({
+  id: '/guest-photos',
+  path: '/guest-photos',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppImportRoute = AppImportRouteImport.update({
   id: '/import',
   path: '/import',
@@ -149,6 +157,11 @@ const AppAdminBackupsRoute = AppAdminBackupsRouteImport.update({
 const AppAdminFacesRoute = AppAdminFacesRouteImport.update({
   id: '/faces',
   path: '/faces',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminGuestsRoute = AppAdminGuestsRouteImport.update({
+  id: '/guests',
+  path: '/guests',
   getParentRoute: () => AppAdminRoute,
 } as any)
 const AppAdminImmichRoute = AppAdminImmichRouteImport.update({
@@ -225,6 +238,11 @@ const AppFavouritesAssetIdRoute = AppFavouritesAssetIdRouteImport.update({
   id: '/$assetId',
   path: '/$assetId',
   getParentRoute: () => AppFavouritesRoute,
+} as any)
+const AppGuestPhotosFileIdRoute = AppGuestPhotosFileIdRouteImport.update({
+  id: '/$fileId',
+  path: '/$fileId',
+  getParentRoute: () => AppGuestPhotosRoute,
 } as any)
 const AppPeopleIndexRoute = AppPeopleIndexRouteImport.update({
   id: '/people/',
@@ -309,6 +327,7 @@ export interface FileRoutesByFullPath {
   '/archive': typeof AppArchiveRouteWithChildren
   '/duplicates': typeof AppDuplicatesRoute
   '/favourites': typeof AppFavouritesRouteWithChildren
+  '/guest-photos': typeof AppGuestPhotosRouteWithChildren
   '/import': typeof AppImportRoute
   '/search': typeof AppSearchRouteWithChildren
   '/trash': typeof AppTrashRoute
@@ -316,6 +335,7 @@ export interface FileRoutesByFullPath {
   '/s/$token': typeof STokenRouteWithChildren
   '/admin/backups': typeof AppAdminBackupsRoute
   '/admin/faces': typeof AppAdminFacesRoute
+  '/admin/guests': typeof AppAdminGuestsRoute
   '/admin/immich': typeof AppAdminImmichRoute
   '/admin/integrity': typeof AppAdminIntegrityRoute
   '/admin/settings': typeof AppAdminSettingsRoute
@@ -328,6 +348,7 @@ export interface FileRoutesByFullPath {
   '/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
   '/archive/$assetId': typeof AppArchiveAssetIdRoute
   '/favourites/$assetId': typeof AppFavouritesAssetIdRoute
+  '/guest-photos/$fileId': typeof AppGuestPhotosFileIdRoute
   '/people/$personId': typeof AppPeoplePersonIdRouteWithChildren
   '/people/review': typeof AppPeopleReviewRoute
   '/places/$placeId': typeof AppPlacesPlaceIdRouteWithChildren
@@ -354,12 +375,14 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/account': typeof AppAccountRoute
   '/duplicates': typeof AppDuplicatesRoute
+  '/guest-photos': typeof AppGuestPhotosRouteWithChildren
   '/import': typeof AppImportRoute
   '/trash': typeof AppTrashRoute
   '/invite/$token': typeof InviteTokenRoute
   '/s/$token': typeof STokenRouteWithChildren
   '/admin/backups': typeof AppAdminBackupsRoute
   '/admin/faces': typeof AppAdminFacesRoute
+  '/admin/guests': typeof AppAdminGuestsRoute
   '/admin/immich': typeof AppAdminImmichRoute
   '/admin/integrity': typeof AppAdminIntegrityRoute
   '/admin/settings': typeof AppAdminSettingsRoute
@@ -372,6 +395,7 @@ export interface FileRoutesByTo {
   '/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
   '/archive/$assetId': typeof AppArchiveAssetIdRoute
   '/favourites/$assetId': typeof AppFavouritesAssetIdRoute
+  '/guest-photos/$fileId': typeof AppGuestPhotosFileIdRoute
   '/people/$personId': typeof AppPeoplePersonIdRouteWithChildren
   '/people/review': typeof AppPeopleReviewRoute
   '/places/$placeId': typeof AppPlacesPlaceIdRouteWithChildren
@@ -403,6 +427,7 @@ export interface FileRoutesById {
   '/_app/archive': typeof AppArchiveRouteWithChildren
   '/_app/duplicates': typeof AppDuplicatesRoute
   '/_app/favourites': typeof AppFavouritesRouteWithChildren
+  '/_app/guest-photos': typeof AppGuestPhotosRouteWithChildren
   '/_app/import': typeof AppImportRoute
   '/_app/search': typeof AppSearchRouteWithChildren
   '/_app/trash': typeof AppTrashRoute
@@ -410,6 +435,7 @@ export interface FileRoutesById {
   '/s/$token': typeof STokenRouteWithChildren
   '/_app/admin/backups': typeof AppAdminBackupsRoute
   '/_app/admin/faces': typeof AppAdminFacesRoute
+  '/_app/admin/guests': typeof AppAdminGuestsRoute
   '/_app/admin/immich': typeof AppAdminImmichRoute
   '/_app/admin/integrity': typeof AppAdminIntegrityRoute
   '/_app/admin/settings': typeof AppAdminSettingsRoute
@@ -422,6 +448,7 @@ export interface FileRoutesById {
   '/_app/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
   '/_app/archive/$assetId': typeof AppArchiveAssetIdRoute
   '/_app/favourites/$assetId': typeof AppFavouritesAssetIdRoute
+  '/_app/guest-photos/$fileId': typeof AppGuestPhotosFileIdRoute
   '/_app/people/$personId': typeof AppPeoplePersonIdRouteWithChildren
   '/_app/people/review': typeof AppPeopleReviewRoute
   '/_app/places/$placeId': typeof AppPlacesPlaceIdRouteWithChildren
@@ -454,6 +481,7 @@ export interface FileRouteTypes {
     | '/archive'
     | '/duplicates'
     | '/favourites'
+    | '/guest-photos'
     | '/import'
     | '/search'
     | '/trash'
@@ -461,6 +489,7 @@ export interface FileRouteTypes {
     | '/s/$token'
     | '/admin/backups'
     | '/admin/faces'
+    | '/admin/guests'
     | '/admin/immich'
     | '/admin/integrity'
     | '/admin/settings'
@@ -473,6 +502,7 @@ export interface FileRouteTypes {
     | '/albums/$albumId'
     | '/archive/$assetId'
     | '/favourites/$assetId'
+    | '/guest-photos/$fileId'
     | '/people/$personId'
     | '/people/review'
     | '/places/$placeId'
@@ -499,12 +529,14 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/account'
     | '/duplicates'
+    | '/guest-photos'
     | '/import'
     | '/trash'
     | '/invite/$token'
     | '/s/$token'
     | '/admin/backups'
     | '/admin/faces'
+    | '/admin/guests'
     | '/admin/immich'
     | '/admin/integrity'
     | '/admin/settings'
@@ -517,6 +549,7 @@ export interface FileRouteTypes {
     | '/albums/$albumId'
     | '/archive/$assetId'
     | '/favourites/$assetId'
+    | '/guest-photos/$fileId'
     | '/people/$personId'
     | '/people/review'
     | '/places/$placeId'
@@ -547,6 +580,7 @@ export interface FileRouteTypes {
     | '/_app/archive'
     | '/_app/duplicates'
     | '/_app/favourites'
+    | '/_app/guest-photos'
     | '/_app/import'
     | '/_app/search'
     | '/_app/trash'
@@ -554,6 +588,7 @@ export interface FileRouteTypes {
     | '/s/$token'
     | '/_app/admin/backups'
     | '/_app/admin/faces'
+    | '/_app/admin/guests'
     | '/_app/admin/immich'
     | '/_app/admin/integrity'
     | '/_app/admin/settings'
@@ -566,6 +601,7 @@ export interface FileRouteTypes {
     | '/_app/albums/$albumId'
     | '/_app/archive/$assetId'
     | '/_app/favourites/$assetId'
+    | '/_app/guest-photos/$fileId'
     | '/_app/people/$personId'
     | '/_app/people/review'
     | '/_app/places/$placeId'
@@ -668,6 +704,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppFavouritesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/guest-photos': {
+      id: '/_app/guest-photos'
+      path: '/guest-photos'
+      fullPath: '/guest-photos'
+      preLoaderRoute: typeof AppGuestPhotosRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/import': {
       id: '/_app/import'
       path: '/import'
@@ -729,6 +772,13 @@ declare module '@tanstack/react-router' {
       path: '/faces'
       fullPath: '/admin/faces'
       preLoaderRoute: typeof AppAdminFacesRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/guests': {
+      id: '/_app/admin/guests'
+      path: '/guests'
+      fullPath: '/admin/guests'
+      preLoaderRoute: typeof AppAdminGuestsRouteImport
       parentRoute: typeof AppAdminRoute
     }
     '/_app/admin/immich': {
@@ -835,6 +885,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/favourites/$assetId'
       preLoaderRoute: typeof AppFavouritesAssetIdRouteImport
       parentRoute: typeof AppFavouritesRoute
+    }
+    '/_app/guest-photos/$fileId': {
+      id: '/_app/guest-photos/$fileId'
+      path: '/$fileId'
+      fullPath: '/guest-photos/$fileId'
+      preLoaderRoute: typeof AppGuestPhotosFileIdRouteImport
+      parentRoute: typeof AppGuestPhotosRoute
     }
     '/_app/people/': {
       id: '/_app/people/'
@@ -954,6 +1011,7 @@ const AppPhotosRouteWithChildren = AppPhotosRoute._addFileChildren(
 interface AppAdminRouteChildren {
   AppAdminBackupsRoute: typeof AppAdminBackupsRoute
   AppAdminFacesRoute: typeof AppAdminFacesRoute
+  AppAdminGuestsRoute: typeof AppAdminGuestsRoute
   AppAdminImmichRoute: typeof AppAdminImmichRoute
   AppAdminIntegrityRoute: typeof AppAdminIntegrityRoute
   AppAdminSettingsRoute: typeof AppAdminSettingsRoute
@@ -969,6 +1027,7 @@ interface AppAdminRouteChildren {
 const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminBackupsRoute: AppAdminBackupsRoute,
   AppAdminFacesRoute: AppAdminFacesRoute,
+  AppAdminGuestsRoute: AppAdminGuestsRoute,
   AppAdminImmichRoute: AppAdminImmichRoute,
   AppAdminIntegrityRoute: AppAdminIntegrityRoute,
   AppAdminSettingsRoute: AppAdminSettingsRoute,
@@ -1011,6 +1070,18 @@ const AppFavouritesRouteChildren: AppFavouritesRouteChildren = {
 
 const AppFavouritesRouteWithChildren = AppFavouritesRoute._addFileChildren(
   AppFavouritesRouteChildren,
+)
+
+interface AppGuestPhotosRouteChildren {
+  AppGuestPhotosFileIdRoute: typeof AppGuestPhotosFileIdRoute
+}
+
+const AppGuestPhotosRouteChildren: AppGuestPhotosRouteChildren = {
+  AppGuestPhotosFileIdRoute: AppGuestPhotosFileIdRoute,
+}
+
+const AppGuestPhotosRouteWithChildren = AppGuestPhotosRoute._addFileChildren(
+  AppGuestPhotosRouteChildren,
 )
 
 interface AppSearchRouteChildren {
@@ -1078,6 +1149,7 @@ interface AppRouteChildren {
   AppArchiveRoute: typeof AppArchiveRouteWithChildren
   AppDuplicatesRoute: typeof AppDuplicatesRoute
   AppFavouritesRoute: typeof AppFavouritesRouteWithChildren
+  AppGuestPhotosRoute: typeof AppGuestPhotosRouteWithChildren
   AppImportRoute: typeof AppImportRoute
   AppSearchRoute: typeof AppSearchRouteWithChildren
   AppTrashRoute: typeof AppTrashRoute
@@ -1098,6 +1170,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppArchiveRoute: AppArchiveRouteWithChildren,
   AppDuplicatesRoute: AppDuplicatesRoute,
   AppFavouritesRoute: AppFavouritesRouteWithChildren,
+  AppGuestPhotosRoute: AppGuestPhotosRouteWithChildren,
   AppImportRoute: AppImportRoute,
   AppSearchRoute: AppSearchRouteWithChildren,
   AppTrashRoute: AppTrashRoute,

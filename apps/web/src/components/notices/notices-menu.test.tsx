@@ -1,11 +1,11 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { AlbumNotice, Alert, AlertSubject, NoticePage, TrashNotice } from '@/lib/api/schema.gen'
+import type { AlbumNotice, Alert, AlertSubject, GuestNotice, NoticePage, TrashNotice } from '@/lib/api/schema.gen'
 import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, applied, commandsIn, empty, json, mockApi } from '@/test/api'
-import { me, renderApp, shellApi } from '@/test/app'
+import { me, noGuests, renderApp, shellApi } from '@/test/app'
 import { FakeEventSource } from '@/test/event-source'
 import { ben, entry, personal, shared, summary } from '@/test/timeline'
 
@@ -321,6 +321,48 @@ describe('notices', () => {
 
     await user.click(within(shared).getByRole('button', { name: m.notices_album_open() }))
     await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${album.albumId}`))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('tells what guests sent, by whom, and when it is about to be deleted, and leads to it', async () => {
+    const sent: GuestNotice = {
+      id: 'g1',
+      guestName: '<b>Lena</b>',
+      others: false,
+      album: 'Wedding',
+      count: 3,
+      expiresAt: null,
+      updatedAt: '2026-12-20T10:00:00Z',
+      seenAt: null,
+    }
+    const guests: GuestNotice[] = [
+      sent,
+      { ...sent, id: 'g2', others: true, count: 1, album: null },
+      { ...sent, id: 'g3', expiresAt: '2026-12-30T10:00:00Z', seenAt: '2026-12-23T10:00:00Z' },
+    ]
+    noticesApi(() => json(200, { ...page([], 0), guests }), {
+      'GET /api/guest-files': () => json(200, { ...noGuests, enabled: true }),
+    })
+    const { router, user } = renderApp('/trash')
+    await waitFor(async () =>
+      expect((await bell()).getAttribute('aria-label')).toBe(m.notices_label_unseen({ shown: '2' })),
+    )
+    const menu = await openMenu(user)
+
+    const name = m.guest_named({ name: '<b>Lena</b>' })
+    expect(within(menu).getByText(m.notices_guests({ name, count: 3, shown: '3' }))).toBeTruthy()
+    expect(within(menu).getByText(m.notices_guests_others({ name, count: 1, shown: '1' }))).toBeTruthy()
+    expect(
+      within(menu).getByText(
+        m.notices_guests_expire({ count: 3, shown: '3', date: formatDate('2026-12-30T10:00:00Z') }),
+      ),
+    ).toBeTruthy()
+    expect(within(menu).getAllByText(new RegExp(m.guests_for_album({ album: 'Wedding' })))).toHaveLength(2)
+
+    const [look] = within(menu).getAllByRole('button', { name: m.notices_guests_open() })
+    if (!look) throw new Error('a way to them')
+    await user.click(look)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/guest-photos'))
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 

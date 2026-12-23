@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { TimelineAsset } from '@/lib/api/schema.gen'
 
-import { flatLayout, justifiedRows, justify, type Metrics, metricsFor, neighbour } from './layout'
+import { flatLayout, justifiedRows, justify, largeMetricsFor, type Metrics, metricsFor, neighbour } from './layout'
 
 const metrics: Metrics = { width: 1000, rowHeight: 200, gap: 4 }
 
@@ -126,6 +126,32 @@ describe('flatLayout', () => {
 
   it('has nothing to show for no assets', () => {
     expect(flatLayout([], metrics).items).toEqual([])
+    expect(flatLayout([], metrics, { of: () => 'one', height: 90 }).items).toEqual([])
+  })
+
+  it('begins each section on a row of its own with room above it, and walks across them', () => {
+    const assets = ['a1', 'a2', 'a3', 'a4', 'a5', 'b1', 'c1'].map((id) => asset(id))
+    const grid = flatLayout(assets, fours, { of: ({ id }) => id.charAt(0), height: 90 })
+    const plain = flatLayout(assets, fours)
+
+    expect(grid.items.map((item) => item.row.tiles.map((tile) => tile.asset.id))).toEqual([
+      ['a1', 'a2', 'a3', 'a4'],
+      ['a5'],
+      ['b1'],
+      ['c1'],
+    ])
+    expect(grid.items.map((item) => item.above)).toEqual([90, undefined, 90, 90])
+    expect(grid.items[0]?.size).toBe((plain.items[0]?.size ?? 0) + 90)
+    expect(new Set(grid.items.map((item) => item.key)).size).toBe(4)
+    expect(grid.positions.get('c1')).toEqual({ item: 3, tile: 0 })
+    expect(neighbour(grid, 'a5', 'right')).toBe('b1')
+    expect(neighbour(grid, 'c1', 'up')).toBe('b1')
+  })
+
+  it('draws larger tiles at every width', () => {
+    for (const width of [390, 900, 1600]) {
+      expect(largeMetricsFor(width).rowHeight).toBeGreaterThan(metricsFor(width).rowHeight)
+    }
   })
 })
 

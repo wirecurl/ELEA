@@ -1,10 +1,10 @@
 import { type RefObject, useEffect, useRef } from 'react'
 
 import { useHeaderSlots } from '@/components/header-slots'
-import type { TileOpen } from '@/components/timeline/tile'
 import { isShortcut, ownsKeys } from '@/lib/shortcuts'
 import { SLIDESHOW_KEY } from '@/lib/slideshow'
 
+import type { SlideshowOf } from './slides'
 import { useSlideshow } from './use-slideshow'
 
 /**
@@ -16,7 +16,7 @@ export function GridSlideshow({
   grid,
   enabled,
 }: {
-  of: TileOpen
+  of: SlideshowOf
   grid: RefObject<HTMLElement | null>
   enabled: boolean
 }) {

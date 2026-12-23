@@ -46,5 +46,13 @@ export function tileLink(open: TileOpen, assetId: string) {
       ...opened,
     })
   }
+  if ('guests' in open) {
+    return linkOptions({
+      to: '/guest-photos/$fileId',
+      params: { fileId: assetId },
+      search: open.guests === 'refused' ? { show: open.guests } : {},
+      ...opened,
+    })
+  }
   return linkOptions({ ...timelineAssetLink(open.timeline, assetId), ...opened })
 }

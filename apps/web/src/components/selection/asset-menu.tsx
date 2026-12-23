@@ -1,8 +1,8 @@
 import { useMenuKeys } from '@/components/grid/menu-keys'
 import type { MenuTarget } from '@/components/grid/tile-context-menu'
 import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
+import type { SlideshowOf } from '@/components/slideshow/slides'
 import { useSlideshow } from '@/components/slideshow/use-slideshow'
-import type { TileOpen } from '@/components/timeline/tile'
 import { ContextMenuContent, ContextMenuGroup, ContextMenuLabel } from '@/components/ui/context-menu'
 import { type ActionEntry, runShortcut } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
@@ -31,7 +31,7 @@ export function AssetMenu({
   /** The timeline whose stacks the assets stand for. */
   stacks?: TimelineOf
   /** Where the grid's tiles open, whose photos and videos a slideshow goes through. */
-  place: TileOpen
+  place: SlideshowOf
   onOpen: () => void
   onClear: () => void
   /** What only this grid offers, such as removing from an album. */

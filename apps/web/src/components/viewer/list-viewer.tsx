@@ -3,7 +3,7 @@ import { useLocation, useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
 import type { AssetPages } from '@/components/grid/timeline-asset-grid'
-import type { TileOpen } from '@/components/timeline/tile'
+import type { SlideshowOf } from '@/components/slideshow/slides'
 import { assetQuery } from '@/lib/api/endpoints'
 import type { TimelineAsset } from '@/lib/api/schema.gen'
 import type { TimelineOf } from '@/lib/timeline/views'
@@ -30,7 +30,7 @@ export function ListViewer({
   /** What was searched for, to mark it in the text of the photos. */
   find?: string
   /** Where the grid's tiles open. */
-  place: TileOpen
+  place: SlideshowOf
   /** Goes to another asset, with the state its address keeps. */
   onShow: (id: string, state: { fromTimeline: boolean }) => void
   /** Goes to the grid when the viewer was not opened from it. */

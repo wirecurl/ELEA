@@ -1521,7 +1521,7 @@
   "notices_title": "Benachrichtigungen",
   "notices_label_unseen": "Benachrichtigungen, {shown} neue",
   "notices_empty": "Keine Benachrichtigungen",
-  "notices_empty_description": "Hier erfährst du, wenn ein Handy nicht mehr sichert, jemand ein Album mit dir teilt oder ein Foto, das du geteilt hast, in den Papierkorb legt.",
+  "notices_empty_description": "Hier erfährst du, wenn ein Handy nicht mehr sichert, jemand ein Album mit dir teilt, ein Gast Fotos schickt oder jemand ein Foto, das du geteilt hast, in den Papierkorb legt.",
   "notices_trashed": [
     {
       "declarations": [
@@ -2916,5 +2916,135 @@
   "error_invalid_album_rule": "Diese Kriterien passen nicht zusammen. Prüfe sie und versuch es noch einmal.",
   "error_criteria_gone": "Eine Person, einen Ort oder ein Album unter den Kriterien gibt es nicht mehr. Entferne es und versuch es noch einmal.",
   "error_future_photos_not_accepted": "Andere sehen dieses Album, auch was später passt. Bestätige das zuerst.",
-  "error_album_not_shareable": "Ein Album, das Personen oder Orte ausschließt, lässt sich nicht teilen."
+  "error_album_not_shareable": "Ein Album, das Personen oder Orte ausschließt, lässt sich nicht teilen.",
+  "guest_named": "{name} (Gast)",
+  "nav_guests": "Von Gästen",
+  "nav_admin_guests": "Gäste",
+  "nav_waiting": "{shown} offen",
+  "guests_show": "Anzeigen",
+  "guests_waiting": "Offen",
+  "guests_refused_tab": "Abgelehnt",
+  "guests_note": "Nur du siehst, was hier wartet. Übernimm, was ins Album soll, und lehne den Rest ab. Was offen bleibt, wird am angegebenen Tag gelöscht; eine Woche vorher wirst du erinnert.",
+  "guests_refused_note": "Was du abgelehnt hast, wird am angegebenen Tag gelöscht. Bis dahin kannst du es zurückholen.",
+  "guests_empty_title": "Nichts wartet auf dich",
+  "guests_empty_description": "Teile einen Link zu einem deiner Alben, über den Gäste Fotos hinzufügen können. Was sie schicken, erscheint hier, und nur du siehst es.",
+  "guests_refused_empty_title": "Nichts abgelehnt",
+  "guests_refused_empty_description": "Was du ablehnst, bleibt noch ein paar Tage hier, damit du es zurückholen kannst.",
+  "guests_disabled": "Gäste können auf diesem Server keine Fotos hinzufügen. Jemand aus der Verwaltung kann es erlauben.",
+  "guests_enable_open": "Zur Einstellung",
+  "guests_accept": "Übernehmen",
+  "guests_refuse": "Ablehnen",
+  "guests_restore": "Zurückholen",
+  "guests_accept_checking": "Wird noch geprüft. Gleich kannst du es übernehmen.",
+  "guests_accept_unreadable": "Der Server kann diese Datei nicht lesen, deshalb lässt sie sich nur ablehnen.",
+  "guests_accepted": [
+    {
+      "declarations": ["input count", "input shown", "input album", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt zu {album} hinzugefügt.",
+        "category=*": "{shown} Objekte zu {album} hinzugefügt."
+      }
+    }
+  ],
+  "guests_accepted_library": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt in deine Mediathek übernommen.",
+        "category=*": "{shown} Objekte in deine Mediathek übernommen."
+      }
+    }
+  ],
+  "guests_refused": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt abgelehnt.",
+        "category=*": "{shown} Objekte abgelehnt."
+      }
+    }
+  ],
+  "guests_restored": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt zurückgeholt.",
+        "category=*": "{shown} Objekte zurückgeholt."
+      }
+    }
+  ],
+  "guests_deleted": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt endgültig gelöscht.",
+        "category=*": "{shown} Objekte endgültig gelöscht."
+      }
+    }
+  ],
+  "guests_delete_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt endgültig löschen?",
+        "category=*": "{shown} Objekte endgültig löschen?"
+      }
+    }
+  ],
+  "guests_delete_description": "Das lässt sich nicht rückgängig machen. Was der Gast geschickt hat, wird vom Server entfernt.",
+  "guests_checking": "Wird geprüft",
+  "guests_unreadable": "Nicht lesbar",
+  "guests_deleted_on": "Wird am {date} gelöscht",
+  "guests_duplicate": "Hast du schon",
+  "guests_similar": "Du hast ein ähnliches",
+  "guests_duplicate_trashed": "Schon in deinem Papierkorb",
+  "guests_similar_trashed": "Ein ähnliches ist in deinem Papierkorb",
+  "guests_duplicate_show": "Deins zeigen",
+  "guests_for_album": "Für {album}",
+  "guests_album_gone": "Das Album gibt es nicht mehr",
+  "guests_through": "über „{link}“",
+  "guests_pick_all": "Alle auswählen",
+  "guests_pick_all_label": "Alle auswählen: {name}",
+  "guests_video_unplayable": "Dieser Browser kann das Video nicht abspielen. Wenn du es übernimmst, macht der Server eine Fassung, die überall läuft.",
+  "notices_guests": [
+    {
+      "declarations": ["input count", "input shown", "input name", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{name} hat ein Foto oder Video geschickt",
+        "category=*": "{name} hat {shown} Fotos und Videos geschickt"
+      }
+    }
+  ],
+  "notices_guests_others": [
+    {
+      "declarations": ["input count", "input shown", "input name", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{name} und andere haben ein Foto oder Video geschickt",
+        "category=*": "{name} und andere haben {shown} Fotos und Videos geschickt"
+      }
+    }
+  ],
+  "notices_guests_expire": [
+    {
+      "declarations": ["input count", "input shown", "input date", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Ein Foto oder Video von Gästen wird am {date} gelöscht, wenn du nicht entscheidest",
+        "category=*": "{shown} Fotos und Videos von Gästen werden am {date} gelöscht, wenn du nicht entscheidest"
+      }
+    }
+  ],
+  "notices_guests_open": "Durchsehen",
+  "info_guest": "Geschickt von {name} (Gast)",
+  "guests_admin_description": "Menschen ohne Konto können über Links zu Alben, die es erlauben, Fotos und Videos schicken. Die Person, der das Album gehört, entscheidet, was hineinkommt.",
+  "guests_enabled": "Gäste dürfen über Links Fotos hinzufügen",
+  "guests_enabled_description": "Der Server öffnet dann Dateien von Fremden mit seinen Foto- und Videowerkzeugen. Deren Zeit und Speicher sind begrenzt, doch vom Rest des Servers sind sie nicht abgeschottet: Eine Lücke darin könnte ausnutzen, wer einen solchen Link hat."
 }

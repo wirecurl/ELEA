@@ -21,6 +21,7 @@ const LIVE_QUERIES = [
   ['users'],
   ['duplicates'],
   ['notices'],
+  ['guests'],
 ]
 
 const numberIn = (value: object, key: string): number | undefined => {

@@ -53,6 +53,11 @@ describe('the info', () => {
     ])
   })
 
+  it('names the guest who sent the photo, as a guest', async () => {
+    const { info } = await openInfo(null, {}, { guestName: '<i>Lena</i>' })
+    expect(within(info).getByText(m.info_guest({ name: '<i>Lena</i>' }))).toBeTruthy()
+  })
+
   it('folds up more than two files', async () => {
     const resources = [
       resource({ id: 'r1', size: 1_000_000, originalFilename: 'IMG_1.HEIC' }),

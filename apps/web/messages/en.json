@@ -1521,7 +1521,7 @@
   "notices_title": "Notifications",
   "notices_label_unseen": "Notifications, {shown} new",
   "notices_empty": "No notifications",
-  "notices_empty_description": "You'll hear here when a phone stops backing up, someone shares an album with you, or a photo you shared goes to the trash.",
+  "notices_empty_description": "You'll hear here when a phone stops backing up, someone shares an album with you, a guest sends photos, or a photo you shared goes to the trash.",
   "notices_trashed": [
     {
       "declarations": ["input count", "input shown", "input names", "local category = count: plural"],
@@ -2901,5 +2901,135 @@
   "error_invalid_album_rule": "These criteria don't work together. Check them and try again.",
   "error_criteria_gone": "A person, place or album among the criteria no longer exists. Take it out and try again.",
   "error_future_photos_not_accepted": "Others see this album, also what matches later. Confirm that first.",
-  "error_album_not_shareable": "An album that leaves people or places out can't be shared."
+  "error_album_not_shareable": "An album that leaves people or places out can't be shared.",
+  "guest_named": "{name} (guest)",
+  "nav_guests": "From guests",
+  "nav_admin_guests": "Guests",
+  "nav_waiting": "{shown} waiting",
+  "guests_show": "Show",
+  "guests_waiting": "Waiting",
+  "guests_refused_tab": "Declined",
+  "guests_note": "Only you see what waits here. Accept what should go into the album and decline the rest. What stays undecided is deleted on the day given; you're reminded a week before.",
+  "guests_refused_note": "What you declined is deleted on the day given. Until then you can put it back.",
+  "guests_empty_title": "Nothing waits for you",
+  "guests_empty_description": "Share a link to one of your albums that lets guests add photos. What they send shows up here, and only you see it.",
+  "guests_refused_empty_title": "Nothing declined",
+  "guests_refused_empty_description": "What you decline stays here for a few days, so you can put it back.",
+  "guests_disabled": "Guests can't add photos on this server. An administrator can allow it.",
+  "guests_enable_open": "Open the setting",
+  "guests_accept": "Accept",
+  "guests_refuse": "Decline",
+  "guests_restore": "Put back",
+  "guests_accept_checking": "Still being checked. You can accept it in a moment.",
+  "guests_accept_unreadable": "The server can't read this file, so it can only be declined.",
+  "guests_accepted": [
+    {
+      "declarations": ["input count", "input shown", "input album", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item added to {album}.",
+        "category=*": "{shown} items added to {album}."
+      }
+    }
+  ],
+  "guests_accepted_library": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item added to your library.",
+        "category=*": "{shown} items added to your library."
+      }
+    }
+  ],
+  "guests_refused": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item declined.",
+        "category=*": "{shown} items declined."
+      }
+    }
+  ],
+  "guests_restored": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item put back.",
+        "category=*": "{shown} items put back."
+      }
+    }
+  ],
+  "guests_deleted": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item deleted permanently.",
+        "category=*": "{shown} items deleted permanently."
+      }
+    }
+  ],
+  "guests_delete_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Delete {shown} item permanently?",
+        "category=*": "Delete {shown} items permanently?"
+      }
+    }
+  ],
+  "guests_delete_description": "This can't be undone. The files the guest sent are removed from the server.",
+  "guests_checking": "Being checked",
+  "guests_unreadable": "Can't be read",
+  "guests_deleted_on": "Will be deleted on {date}",
+  "guests_duplicate": "You already have this",
+  "guests_similar": "You have a similar one",
+  "guests_duplicate_trashed": "Already in your trash",
+  "guests_similar_trashed": "A similar one is in your trash",
+  "guests_duplicate_show": "Show yours",
+  "guests_for_album": "For {album}",
+  "guests_album_gone": "The album no longer exists",
+  "guests_through": "through “{link}”",
+  "guests_pick_all": "Select all",
+  "guests_pick_all_label": "Select all: {name}",
+  "guests_video_unplayable": "This browser can't play the video. Once you accept it, the server makes a version that plays everywhere.",
+  "notices_guests": [
+    {
+      "declarations": ["input count", "input shown", "input name", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{name} sent a photo or video",
+        "category=*": "{name} sent {shown} photos and videos"
+      }
+    }
+  ],
+  "notices_guests_others": [
+    {
+      "declarations": ["input count", "input shown", "input name", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{name} and others sent a photo or video",
+        "category=*": "{name} and others sent {shown} photos and videos"
+      }
+    }
+  ],
+  "notices_guests_expire": [
+    {
+      "declarations": ["input count", "input shown", "input date", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "A photo or video from guests is deleted on {date} unless you decide",
+        "category=*": "{shown} photos and videos from guests are deleted on {date} unless you decide"
+      }
+    }
+  ],
+  "notices_guests_open": "Look through",
+  "info_guest": "Sent by {name} (guest)",
+  "guests_admin_description": "People without an account can send photos and videos through links to albums that allow it. Whoever owns the album decides what goes into it.",
+  "guests_enabled": "Guests may add photos through links",
+  "guests_enabled_description": "The server then opens files of strangers with its photo and video tools. Their time and memory are limited, but nothing seals them off from the rest of the server, so a flaw in them could be used by anyone who has such a link."
 }

@@ -1,10 +1,19 @@
 import { Link } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { CheckIcon, CircleDotDashedIcon, HeartIcon, Layers2Icon, UsersIcon } from 'lucide-react'
+import {
+  CheckIcon,
+  CircleDotDashedIcon,
+  HeartIcon,
+  HourglassIcon,
+  ImageOffIcon,
+  Layers2Icon,
+  UsersIcon,
+} from 'lucide-react'
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
 
 import { MediaBadge } from '@/components/media-badge'
 import { formatDuration } from '@/lib/format'
+import type { GuestFileFilter } from '@/lib/api/schema.gen'
 import type { MemoryOf } from '@/lib/memories'
 import type { SearchOf } from '@/lib/search'
 import { thumbhashUrl } from '@/lib/thumbhash'
@@ -31,9 +40,14 @@ export interface TilePick {
 /** A line at the foot of a tile: a text, or how it is `shown` and what it says to who cannot see it. */
 export type TileNote = string | { label: string; shown: ReactNode }
 
-/** Where a tile opens its asset: the viewer over a timeline, an album, a link, a search or a memory. */
+/** Where a tile opens its asset: the viewer over a timeline, an album, a link, a search, a memory or guests' files. */
 export type TileOpen =
-  { timeline: TimelineOf } | { albumId: string } | { linkToken: string } | { search: SearchOf } | { memory: MemoryOf }
+  | { timeline: TimelineOf }
+  | { albumId: string }
+  | { linkToken: string }
+  | { search: SearchOf }
+  | { memory: MemoryOf }
+  | { guests: GuestFileFilter }
 
 export function Tile({
   asset,
@@ -81,7 +95,13 @@ export function Tile({
   }
   const content = (
     <>
-      <Thumbnail id={asset.id} version={asset.thumbhash} />
+      {asset.picture === undefined ? (
+        <Thumbnail id={asset.id} version={asset.thumbhash} />
+      ) : (
+        <span className="absolute inset-0 flex items-center justify-center text-muted-foreground">
+          {asset.picture === 'awaited' ? <HourglassIcon aria-hidden /> : <ImageOffIcon aria-hidden />}
+        </span>
+      )}
       <TileMarks asset={asset} note={note} />
       {selected && (
         <span

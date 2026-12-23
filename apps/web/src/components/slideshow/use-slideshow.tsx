@@ -2,10 +2,9 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { type ReactNode, useCallback, useContext, useRef, useState } from 'react'
 
 import { RevealContext } from '@/components/timeline/reveal'
-import type { TileOpen } from '@/components/timeline/tile'
 
 import { Player } from './player'
-import { type Shown, SlidesOf } from './slides'
+import { type Shown, type SlideshowOf, SlidesOf } from './slides'
 import { useFullScreen } from './use-full-screen'
 
 /**
@@ -14,7 +13,7 @@ import { useFullScreen } from './use-full-screen'
  * slideshow is over brings that one into view.
  */
 export function useSlideshow(
-  of: TileOpen,
+  of: SlideshowOf,
   onEnd?: (id: string) => void,
 ): { start: (shown?: Shown) => void; dialog: ReactNode } {
   const reveal = useContext(RevealContext)

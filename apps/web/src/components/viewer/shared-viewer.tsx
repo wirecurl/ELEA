@@ -2,8 +2,8 @@ import { cn } from 'cn'
 import { DownloadIcon, PlayIcon } from 'lucide-react'
 
 import { useMediaUrls } from '@/components/media-urls'
+import type { SlideshowOf } from '@/components/slideshow/slides'
 import { useSlideshow } from '@/components/slideshow/use-slideshow'
-import type { TileOpen } from '@/components/timeline/tile'
 import { buttonVariants } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { PublicAsset } from '@/lib/api/schema.gen'
@@ -38,7 +38,7 @@ export function SharedViewer({
 }: {
   assetId: string
   /** The place the viewer steps through, as a slideshow does from the asset on. */
-  place: TileOpen
+  place: SlideshowOf
   /** Absent while the album loads, and once the asset has left it. */
   asset: PublicAsset | undefined
   previous?: Neighbour

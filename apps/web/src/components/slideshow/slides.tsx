@@ -23,6 +23,9 @@ import type { SearchOf } from '@/lib/search'
 import type { Slide } from '@/lib/slideshow'
 import type { TimelineOf } from '@/lib/timeline/views'
 
+/** The places a slideshow can run in; what guests sent is looked through by hand. */
+export type SlideshowOf = Exclude<TileOpen, { guests: unknown }>
+
 /** Which photos and videos of a place to show: all from one on, or only some. */
 export interface Shown {
   from?: string
@@ -44,7 +47,7 @@ export interface Slides {
 type Render = (slides: Slides) => ReactNode
 
 /** Gives `children` what `shown` names of a place, in its order, from the same queries as its grid. */
-export function SlidesOf({ of, shown, children }: { of: TileOpen; shown: Shown; children: Render }) {
+export function SlidesOf({ of, shown, children }: { of: SlideshowOf; shown: Shown; children: Render }) {
   if ('timeline' in of) {
     return (
       <TimelineSlides of={of.timeline} shown={shown}>

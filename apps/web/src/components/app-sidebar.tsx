@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { Link, type LinkProps, useMatchRoute } from '@tanstack/react-router'
 import { cn } from 'cn'
 import {
@@ -10,6 +11,7 @@ import {
   HeartIcon,
   ImagesIcon,
   ImportIcon,
+  InboxIcon,
   KeyRoundIcon,
   type LucideIcon,
   MapPinIcon,
@@ -20,6 +22,7 @@ import {
   ShieldCheckIcon,
   SquareLibraryIcon,
   Trash2Icon,
+  UserPlusIcon,
   UsersIcon,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -36,6 +39,7 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
@@ -43,7 +47,9 @@ import {
 } from '@/components/ui/sidebar'
 import { useUploadPickers } from '@/components/upload/use-upload-pickers'
 import { useEmptyTrash } from '@/components/use-empty-trash'
+import { guestSummaryQuery } from '@/lib/api/endpoints'
 import type { EntryGroups } from '@/lib/entries'
+import { formatCount } from '@/lib/format'
 import { PRODUCT_NAME } from '@/lib/product'
 import { m } from '@/paraglide/messages'
 
@@ -53,6 +59,8 @@ interface Destination {
   icon: LucideIcon
   /** What can be done there without going there, in its context menu. */
   menu?: EntryGroups
+  /** How much waits there for the user. */
+  waiting?: number
 }
 
 interface DestinationGroup {
@@ -68,6 +76,7 @@ const LIBRARY: Destination[] = [
   { to: '/favourites', label: m.nav_favourites, icon: HeartIcon },
   { to: '/archive', label: m.nav_archive, icon: ArchiveIcon },
   { to: '/duplicates', label: m.nav_duplicates, icon: CopyIcon },
+  { to: '/guest-photos', label: m.nav_guests, icon: InboxIcon },
   { to: '/trash', label: m.nav_trash, icon: Trash2Icon },
 ]
 
@@ -77,6 +86,7 @@ const ADMIN: DestinationGroup[] = [
     destinations: [
       { to: '/admin/users', label: m.nav_users, icon: UsersIcon },
       { to: '/admin/sign-in', label: m.nav_sign_in, icon: KeyRoundIcon },
+      { to: '/admin/guests', label: m.nav_admin_guests, icon: UserPlusIcon },
     ],
   },
   {
@@ -94,7 +104,7 @@ const ADMIN: DestinationGroup[] = [
   },
 ]
 
-function NavItem({ to, label, icon: Icon, menu = [] }: Destination) {
+function NavItem({ to, label, icon: Icon, menu = [], waiting = 0 }: Destination) {
   const { isMobile, setOpenMobile } = useSidebar()
   const matchRoute = useMatchRoute()
   const text = label()
@@ -107,7 +117,9 @@ function NavItem({ to, label, icon: Icon, menu = [] }: Destination) {
       >
         <Icon />
         <span>{text}</span>
+        {waiting > 0 && <span className="sr-only">{m.nav_waiting({ shown: formatCount(waiting) })}</span>}
       </SidebarMenuButton>
+      {waiting > 0 && <SidebarMenuBadge aria-hidden>{formatCount(waiting)}</SidebarMenuBadge>}
     </EntryContextMenu>
   )
 }
@@ -137,7 +149,14 @@ function LibraryNavigation({ isAdmin }: { isAdmin: boolean }) {
     '/albums': [[newAlbum.byHand, newAlbum.smart]],
     '/trash': [[emptying.entry]],
   }
-  const destinations = LIBRARY.map((destination) => ({ ...destination, menu: menus[destination.to ?? ''] }))
+  const guests = useQuery(guestSummaryQuery).data
+  // Most households never let guests add anything.
+  const hasGuests = guests !== undefined && (guests.enabled || guests.waiting + guests.refused > 0)
+  const destinations = LIBRARY.filter(({ to }) => to !== '/guest-photos' || hasGuests).map((destination) => ({
+    ...destination,
+    menu: menus[destination.to ?? ''],
+    waiting: destination.to === '/guest-photos' ? guests?.waiting : undefined,
+  }))
   return (
     <>
       <SidebarHeader>

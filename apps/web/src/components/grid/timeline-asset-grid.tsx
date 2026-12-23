@@ -4,8 +4,9 @@ import { useCallback } from 'react'
 
 import { AssetMenu } from '@/components/selection/asset-menu'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
+import type { SlideshowOf } from '@/components/slideshow/slides'
 import type { RevealRequest } from '@/components/timeline/reveal'
-import type { TileNote, TileOpen } from '@/components/timeline/tile'
+import type { TileNote } from '@/components/timeline/tile'
 import { tileLink } from '@/components/timeline/tile-link'
 import type { TimelineAsset } from '@/lib/api/schema.gen'
 import type { TimelineOf } from '@/lib/timeline/views'
@@ -26,7 +27,7 @@ export function TimelineAssetGrid({
 }: {
   assets: readonly TimelineAsset[]
   pages: AssetPages
-  open: TileOpen
+  open: SlideshowOf
   /** The timeline whose stacks the assets stand for. */
   timeline: TimelineOf
   /** A line at the foot of a tile. */

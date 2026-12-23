@@ -14,6 +14,7 @@ import type {
   DownloadRequest,
   ExportCreate,
   FaceRecognitionUpdate,
+  GuestFileFilter,
   ImmichSourceCreate,
   ImmichSourceUpdate,
   ImportCreate,
@@ -689,6 +690,43 @@ export const linkMediaUrls = (token: string) => mediaUrls((id) => linkAssetPath(
 
 /** The original of a link's asset, as a download; only when the link allows downloads. */
 export const linkOriginalUrl = (token: string, id: string) => `${linkAssetPath(token, id)}/original`
+
+/** How much guests sent, and whether links may take anything at all. */
+export const guestSummaryQuery = queryOptions({
+  queryKey: ['guests', 'summary'],
+  queryFn: ({ signal }) => request('get', '/api/guest-files', { query: { limit: 1 }, signal }),
+  select: ({ enabled, waiting, refused }) => ({ enabled, waiting, refused }),
+})
+
+/** What guests sent through links to the user's albums, by batch, the latest first. */
+export const guestFilesQuery = (show: GuestFileFilter) =>
+  infiniteQueryOptions({
+    queryKey: ['guests', 'files', show],
+    queryFn: ({ pageParam, signal }) =>
+      request('get', '/api/guest-files', { query: { show, offset: pageParam, limit: PAGE_SIZE }, signal }),
+    initialPageParam: 0,
+    getNextPageParam: nextOffset,
+  })
+
+export const guestMediaUrls = mediaUrls((id) => `/api/guest-files/${encodeURIComponent(id)}`)
+
+export const acceptGuestFiles = (fileIds: string[]) => request('post', '/api/guest-files/accept', { body: { fileIds } })
+
+export const refuseGuestFiles = (fileIds: string[]) => request('post', '/api/guest-files/refuse', { body: { fileIds } })
+
+export const restoreGuestFiles = (fileIds: string[]) =>
+  request('post', '/api/guest-files/restore', { body: { fileIds } })
+
+export const deleteGuestFiles = (fileIds: string[]) => request('post', '/api/guest-files/delete', { body: { fileIds } })
+
+/** Whether links may let guests add photos, for admins. */
+export const guestAccessQuery = queryOptions({
+  queryKey: ['admin', 'guests'],
+  queryFn: ({ signal }) => request('get', '/api/admin/guest-uploads', { signal }),
+})
+
+export const updateGuestAccess = (enabled: boolean) =>
+  request('patch', '/api/admin/guest-uploads', { body: { enabled } })
 
 /** The trash of the user's libraries, most recently trashed first; with a notice, only what it names. */
 export const trashQuery = (notice?: string) =>

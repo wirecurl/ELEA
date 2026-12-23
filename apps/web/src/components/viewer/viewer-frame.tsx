@@ -12,8 +12,8 @@ import { ActionButton } from '@/components/selection/action-button'
 import { EntryButton, MoreButton } from '@/components/selection/entry-buttons'
 import { slideshowEntry, useAssetEntries } from '@/components/selection/use-asset-entries'
 import { ShortcutsDialog } from '@/components/shortcuts'
+import type { SlideshowOf } from '@/components/slideshow/slides'
 import { useSlideshow } from '@/components/slideshow/use-slideshow'
-import type { TileOpen } from '@/components/timeline/tile'
 import { Badge } from '@/components/ui/badge'
 import { isApiError } from '@/lib/api/client'
 import { assetQuery } from '@/lib/api/endpoints'
@@ -78,7 +78,7 @@ export function ViewerFrame({
   /** The asset the grid shows for it: itself, or the one its stack is shown as. */
   gridId?: string
   /** The place the viewer steps through, as a slideshow does from the asset on. */
-  place: TileOpen
+  place: SlideshowOf
   /** The asset as the grid lists it, shown until the asset itself has loaded. */
   current?: TimelineAsset
   /** The stack it is in, as the grid's view shows it, to step through its assets. */

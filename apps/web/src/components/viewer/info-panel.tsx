@@ -254,6 +254,7 @@ function Details({
           <Entry icon={SquareLibraryIcon} term={m.info_library()}>
             <span>{libraryName}</span>
             {library?.kind === 'shared' && <Detail>{m.info_contributor({ name: asset.contributor.name })}</Detail>}
+            {asset.guestName != null && <Detail>{m.info_guest({ name: asset.guestName })}</Detail>}
           </Entry>
         )}
         <Entry icon={FileIcon} term={m.info_files()}>

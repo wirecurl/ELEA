@@ -5,9 +5,9 @@ import { GridSlideshow } from '@/components/slideshow/grid-slideshow'
 import type { RevealRequest } from '@/components/timeline/reveal'
 import { Tile, type TileNote, type TileOpen } from '@/components/timeline/tile'
 import { useSelection } from '@/hooks/use-selection'
-import { useShortcutsOf } from '@/hooks/use-shortcuts'
+import { type ShortcutsOf, useShortcutsOf } from '@/hooks/use-shortcuts'
 import { inDrawnShape, useDrawnEdits } from '@/lib/drawn-edits'
-import { flatLayout, type GridAsset, metricsFor } from '@/lib/timeline/layout'
+import { flatLayout, type GridAsset, largeMetricsFor, metricsFor, type Sections } from '@/lib/timeline/layout'
 
 import { assetGridShortcuts, tileShortcuts } from './grid-shortcuts'
 import { type MenuTarget, TileContextMenu } from './tile-context-menu'
@@ -18,7 +18,8 @@ import { useGridKeys } from './use-grid-keys'
  * A list of assets, such as an album or the trash, in justified rows without months. It asks for more once its end
  * comes into view while `hasMore`. Picked assets get the bar `selectionBar` makes for their ids, in grid order;
  * without it nothing can be picked. `menu` makes the context menu of a tile, given a way to clear the selection.
- * `draggable` lets tiles be dragged onto albums, all of them or those it says.
+ * `draggable` lets tiles be dragged onto albums, all of them or those it says. `sections` breaks the list into parts,
+ * each under the `header` made for its first asset, which is given a way to pick assets, or to put them back.
  */
 export function AssetGrid<A extends GridAsset>({
   assets: listed,
@@ -30,6 +31,10 @@ export function AssetGrid<A extends GridAsset>({
   menu,
   draggable = false,
   reveal,
+  large = false,
+  sections,
+  header,
+  shortcuts = open ? assetGridShortcuts : tileShortcuts,
 }: {
   assets: readonly A[]
   /** Without it, a click picks a tile. */
@@ -42,9 +47,15 @@ export function AssetGrid<A extends GridAsset>({
   menu?: (target: MenuTarget, clear: () => void) => ReactNode
   draggable?: boolean | ((id: string) => boolean)
   reveal?: RevealRequest
+  /** Shows larger tiles. */
+  large?: boolean
+  sections?: Sections<A>
+  header?: (first: A, pickAll: (ids: readonly string[]) => void) => ReactNode
+  /** What the keys do here, for their overview. */
+  shortcuts?: ShortcutsOf
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
-  useShortcutsOf(open ? assetGridShortcuts : tileShortcuts)
+  useShortcutsOf(shortcuts)
   const [geometry, setGeometry] = useState({ width: 0, top: 0 })
   useLayoutEffect(() => {
     const container = containerRef.current
@@ -61,10 +72,16 @@ export function AssetGrid<A extends GridAsset>({
 
   const drawn = useDrawnEdits()
   const assets = useMemo(() => inDrawnShape(listed, drawn), [listed, drawn])
-  const metrics = useMemo(() => metricsFor(geometry.width), [geometry.width])
-  const grid = useMemo(() => flatLayout(geometry.width > 0 ? assets : [], metrics), [assets, metrics, geometry.width])
+  const metrics = useMemo(
+    () => (large ? largeMetricsFor(geometry.width) : metricsFor(geometry.width)),
+    [geometry.width, large],
+  )
+  const grid = useMemo(
+    () => flatLayout(geometry.width > 0 ? assets : [], metrics, sections),
+    [assets, metrics, geometry.width, sections],
+  )
   const order = useMemo(() => assets.map((asset) => asset.id), [assets])
-  const { selection, pick, clear } = useSelection(order)
+  const { selection, pick, pickAll, clear } = useSelection(order)
 
   // The app does not use the React Compiler, and the virtualizer is read afresh on every render.
   // oxlint-disable-next-line react/incompatible-library
@@ -99,37 +116,42 @@ export function AssetGrid<A extends GridAsset>({
       onDragStart={draggable ? drag.onDragStart : undefined}
     >
       {selectionBar && picked.length > 0 && selectionBar(picked, clear)}
-      {open && <GridSlideshow of={open} grid={containerRef} enabled={picked.length === 0} />}
+      {open && !('guests' in open) && <GridSlideshow of={open} grid={containerRef} enabled={picked.length === 0} />}
       {virtualItems.map((virtualItem) => {
         const item = grid.items[virtualItem.index]
         if (!item) return null
+        const { above = 0, row } = item
+        const first = row.tiles[0]?.asset
         return (
           <div
             key={virtualItem.key}
             className="absolute top-0 left-0 w-full"
-            style={{ height: item.row.height, transform: `translateY(${virtualItem.start - geometry.top}px)` }}
+            style={{ height: above + row.height, transform: `translateY(${virtualItem.start - geometry.top}px)` }}
           >
-            {item.row.tiles.map((tile) => (
-              <Tile
-                key={tile.asset.id}
-                asset={tile.asset}
-                x={tile.x}
-                width={tile.width}
-                height={item.row.height}
-                open={open}
-                pick={
-                  selectionBar && {
-                    selected: selection.ids.has(tile.asset.id),
-                    active: selection.ids.size > 0,
-                    onPick: (range) => pick(tile.asset.id, range),
+            {above > 0 && first && <div style={{ height: above }}>{header?.(first, pickAll)}</div>}
+            <div className="relative" style={{ height: row.height }}>
+              {row.tiles.map((tile) => (
+                <Tile
+                  key={tile.asset.id}
+                  asset={tile.asset}
+                  x={tile.x}
+                  width={tile.width}
+                  height={row.height}
+                  open={open}
+                  pick={
+                    selectionBar && {
+                      selected: selection.ids.has(tile.asset.id),
+                      active: selection.ids.size > 0,
+                      onPick: (range) => pick(tile.asset.id, range),
+                    }
                   }
-                }
-                focusable={tile.asset.id === keys.tabbable}
-                onFocus={keys.onFocus(tile.asset.id)}
-                onKeyDown={keys.onKeyDown(tile.asset.id)}
-                note={note?.(tile.asset)}
-              />
-            ))}
+                  focusable={tile.asset.id === keys.tabbable}
+                  onFocus={keys.onFocus(tile.asset.id)}
+                  onKeyDown={keys.onKeyDown(tile.asset.id)}
+                  note={note?.(tile.asset)}
+                />
+              ))}
+            </div>
           </div>
         )
       })}

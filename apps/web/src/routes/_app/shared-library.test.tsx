@@ -163,8 +163,16 @@ describe('an invitation into the shared library', () => {
 })
 
 describe('the invitation notice', () => {
-  const { 'GET /api/albums': albums, 'GET /api/me/notices?offset=0&limit=20': notices } = shellApi()
-  const shell = { 'GET /api/albums': albums, 'GET /api/me/notices?offset=0&limit=20': notices }
+  const {
+    'GET /api/albums': albums,
+    'GET /api/me/notices?offset=0&limit=20': notices,
+    'GET /api/guest-files?limit=1': guests,
+  } = shellApi()
+  const shell = {
+    'GET /api/albums': albums,
+    'GET /api/me/notices?offset=0&limit=20': notices,
+    'GET /api/guest-files?limit=1': guests,
+  }
 
   it('shows on every page and leads to the account', async () => {
     mockApi({

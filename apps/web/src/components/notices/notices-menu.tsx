@@ -12,9 +12,9 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/compone
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { noticesQuery, thumbnailUrl } from '@/lib/api/endpoints'
-import type { AlbumNotice, AssetSummary, TrashNotice } from '@/lib/api/schema.gen'
+import type { AlbumNotice, AssetSummary, GuestNotice, TrashNotice } from '@/lib/api/schema.gen'
 import { useCommand } from '@/lib/commands/use-command'
-import { formatCount, formatDateTime, formatList } from '@/lib/format'
+import { formatCount, formatDate, formatDateTime, formatList } from '@/lib/format'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import { m } from '@/paraglide/messages'
 
@@ -23,8 +23,8 @@ import { Entry } from './entry'
 
 /**
  * The bell in the header: what needs the user's attention, such as a full disk or a phone that stopped backing up,
- * albums others shared with them, and what others put in the trash of what the user contributed to the shared library,
- * with how many of it are not seen yet.
+ * albums others shared with them, photos guests sent through links, and what others put in the trash of what the user
+ * contributed to the shared library, with how many of it are not seen yet.
  */
 export function NoticesMenu() {
   const notices = useInfiniteQuery(noticesQuery)
@@ -34,14 +34,15 @@ export function NoticesMenu() {
   const latest = notices.data?.pages[0]
   const alerts = latest?.alerts ?? []
   const albums = latest?.albums ?? []
-  const unseen = (latest?.unseen ?? 0) + [...alerts, ...albums].filter((entry) => !entry.seenAt).length
+  const guests = latest?.guests ?? []
+  const unseen = (latest?.unseen ?? 0) + [...alerts, ...albums, ...guests].filter((entry) => !entry.seenAt).length
   const entries = notices.data?.pages.flatMap((page) => page.notices) ?? []
   let content
   if (notices.isError) {
     content = <LoadError error={notices.error} onRetry={() => void notices.refetch()} />
   } else if (!notices.data) {
     content = <Skeleton role="status" aria-label={m.ui_loading()} className="h-24" />
-  } else if (alerts.length + albums.length + entries.length === 0) {
+  } else if (alerts.length + albums.length + guests.length + entries.length === 0) {
     content = (
       <div className="flex flex-col gap-1 py-6 text-center">
         <p className="font-medium">{m.notices_empty()}</p>
@@ -54,6 +55,9 @@ export function NoticesMenu() {
         <ItemGroup className="gap-1 px-2">
           {alerts.map((alert) => (
             <AlertEntry key={alert.id} alert={alert} onLeave={() => setOpen(false)} />
+          ))}
+          {guests.map((notice) => (
+            <GuestEntry key={notice.id} notice={notice} onLeave={() => setOpen(false)} />
           ))}
           {albums.map((notice) => (
             <AlbumEntry key={notice.id} notice={notice} onLeave={() => setOpen(false)} />
@@ -129,6 +133,32 @@ function AlbumEntry({ notice, onLeave }: { notice: AlbumNotice; onLeave: () => v
           onClick={onLeave}
         >
           {m.notices_album_open()}
+        </Button>
+      }
+    />
+  )
+}
+
+function GuestEntry({ notice, onLeave }: { notice: GuestNotice; onLeave: () => void }) {
+  const { count, album, expiresAt } = notice
+  const name = m.guest_named({ name: notice.guestName })
+  const text = { name, count, shown: formatCount(count) }
+  const title = expiresAt
+    ? m.notices_guests_expire({ count, shown: text.shown, date: formatDate(expiresAt) })
+    : notice.others
+      ? m.notices_guests_others(text)
+      : m.notices_guests(text)
+  return (
+    <Entry
+      id={notice.id}
+      seenAt={notice.seenAt}
+      title={title}
+      description={[formatDateTime(notice.updatedAt), album != null && m.guests_for_album({ album })]
+        .filter(Boolean)
+        .join(' · ')}
+      actions={
+        <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/guest-photos" />} onClick={onLeave}>
+          {m.notices_guests_open()}
         </Button>
       }
     />
