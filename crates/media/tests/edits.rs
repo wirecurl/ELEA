@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
+use elea_color::{Develop, Space};
 use elea_media::{EditedFiles, EditedPicture, Error, Limits, Media, Renditions, Tool, Tools};
-use elea_protocol::{CropArea, PhotoEdit};
+use elea_protocol::{Adjustments, CropArea, PhotoEdit};
 use serde::Deserialize;
 use tempfile::TempDir;
 use tokio::task::JoinSet;
@@ -130,7 +131,7 @@ impl Out {
     async fn draw(&self, media: &Media, photo: &Path, edit: &PhotoEdit) -> Result<EditedPicture, Error> {
         let metadata = media.read(photo).await.expect("metadata");
         let renditions = Renditions { thumbnail: &self.thumbnail, preview: &self.preview };
-        media.render_edit(photo, &metadata, edit, EditedFiles { full: &self.full, renditions }).await
+        media.render_edit(photo, &metadata, edit, None, EditedFiles { full: &self.full, renditions }).await
     }
 
     fn files(&self) -> usize {
@@ -198,7 +199,7 @@ async fn the_full_picture_keeps_the_colour_profile_and_nothing_else() {
     );
     let (media, out) = (media(), Out::new());
 
-    out.draw(&media, &wide, &PhotoEdit { mirrored: true, ..PhotoEdit::NONE }).await.expect("drawn");
+    out.draw(&media, &wide, &PhotoEdit { mirrored: true, ..PhotoEdit::none() }).await.expect("drawn");
 
     let full = media.read(&out.full).await.expect("readable");
     assert!(full.raw.keys().any(|key| key.starts_with("ICC_Profile:")), "{:?}", full.raw.keys());
@@ -217,7 +218,7 @@ async fn transparency_becomes_white() {
     let edit = PhotoEdit {
         straighten: 5.0,
         crop: CropArea { left: 0.2, top: 0.2, width: 0.6, height: 0.6 },
-        ..PhotoEdit::NONE
+        ..PhotoEdit::none()
     };
     out.draw(&media, &clear, &edit).await.expect("drawn");
 
@@ -234,8 +235,123 @@ async fn a_photo_that_ends_early_is_not_drawn_and_leaves_nothing_behind() {
     std::fs::write(&jpeg, &bytes[..bytes.len() * 2 / 3]).expect("writable");
     let (media, out) = (media(), Out::new());
 
-    let result = out.draw(&media, &jpeg, &PhotoEdit::NONE.turned_by(1)).await;
+    let result = out.draw(&media, &jpeg, &PhotoEdit::none().turned_by(1)).await;
 
     assert!(matches!(result, Err(Error::Failed { tool: Tool::Vips, .. })), "{result:?}");
+    assert_eq!(out.files(), 0);
+}
+
+/// Fields of 32 x 32 pixels, each of one colour, as a PNG with 8 bits per channel.
+fn fields(dir: &Path) -> (PathBuf, Vec<[u8; 3]>) {
+    let levels = [16, 90, 170, 240];
+    let colors: Vec<[u8; 3]> =
+        levels.into_iter().flat_map(|red| levels.map(|green| [red, green, 220 - (red / 4 + green / 4)])).collect();
+    let mut ppm = b"P6\n512 32\n255\n".to_vec();
+    for _ in 0..32 {
+        ppm.extend(colors.iter().flat_map(|color| [*color; 32]).flatten());
+    }
+    let (source, png) = (dir.join("fields.ppm"), dir.join("fields.png"));
+    std::fs::write(&source, ppm).expect("writable");
+    tool("vips", [OsStr::new("copy"), source.as_os_str(), png.as_os_str()]);
+    (png, colors)
+}
+
+fn adjusted() -> PhotoEdit {
+    let adjustments = serde_json::from_value(serde_json::json!({
+        "exposure": 0.4, "contrast": 20, "temperature": 15, "vibrance": 25,
+        "ranges": {"blue": {"luminance": -20}},
+    }));
+    PhotoEdit { adjustments: adjustments.expect("adjustments"), ..PhotoEdit::none() }
+}
+
+/// The middle of each field and what it should be, in the numbers of the file. JPEG keeps blue the least precisely.
+fn assert_fields(picture: &Path, colors: &[[u8; 3]], edit: &Adjustments, space: Space) {
+    let develop = Develop::new(edit, None).expect("a known look");
+    let expected = develop.in_space(space);
+    let pixels = Pixels::read(picture);
+    for (field, color) in (0..).zip(colors) {
+        let drawn = pixels.at((field * 32 + 16, 16)).map(f64::from);
+        let expected = expected(color.map(|channel| f64::from(channel) / 255.0)).map(|channel| channel * 255.0);
+        let apart = drawn.iter().zip(expected).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+        assert!(apart < 5.0, "{color:?} is {drawn:?} instead of {expected:?}");
+    }
+}
+
+#[tokio::test]
+async fn light_and_colour_are_those_of_the_settings_whatever_the_file_holds() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (png, colors) = fields(dir.path());
+    let path = |name: &str| dir.path().join(name);
+    let vips = |operation: &str, input: &Path, output: &Path, rest: &[&str]| {
+        tool(
+            "vips",
+            [OsStr::new(operation), input.as_os_str(), output.as_os_str()]
+                .into_iter()
+                .chain(rest.iter().map(OsStr::new)),
+        );
+    };
+    let (alpha, deep, wide) = (path("alpha.png"), path("deep.tif"), path("wide.png"));
+    vips("addalpha", &png, &alpha, &[]);
+    vips("linear", &png, &path("deep.v"), &["257", "0"]);
+    vips("cast", &path("deep.v"), &deep, &["ushort"]);
+    // The same numbers, meant as Display P3.
+    vips("icc_transform", &png, &path("profile.png"), &["p3", "--input-profile=srgb"]);
+    std::fs::copy(&png, &wide).expect("a copy");
+    let mut profile = std::ffi::OsString::from("-ICC_Profile<=");
+    tool(
+        "sh",
+        ["-c", "exiftool -b -ICC_Profile \"$1\" > \"$2\"", "sh"]
+            .map(OsStr::new)
+            .into_iter()
+            .chain([path("profile.png").as_os_str(), path("p3.icc").as_os_str()]),
+    );
+    profile.push(path("p3.icc"));
+    tool("exiftool", [OsStr::new("-q"), OsStr::new("-overwrite_original"), &profile, wide.as_os_str()]);
+    let (media, out, edit) = (media(), Out::new(), adjusted());
+
+    for (photo, space) in [(&png, Space::Srgb), (&alpha, Space::Srgb), (&deep, Space::Srgb), (&wide, Space::DisplayP3)]
+    {
+        out.draw(&media, photo, &edit).await.expect("drawn");
+        assert_fields(&out.full, &colors, &edit.adjustments, space);
+        let profile = media.read(&out.full).await.expect("readable").raw.keys().any(|key| key.starts_with("ICC_"));
+        assert_eq!(profile, space == Space::DisplayP3, "the file keeps the profile it had");
+    }
+}
+
+#[tokio::test]
+async fn photos_in_other_spaces_are_brought_into_one_that_holds_them() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (png, _) = fields(dir.path());
+    let path = |name: &str| dir.path().join(name);
+    tool("vips", [OsStr::new("colourspace"), png.as_os_str(), path("grey.png").as_os_str(), OsStr::new("b-w")]);
+    tool(
+        "vips",
+        [OsStr::new("icc_transform"), png.as_os_str(), path("print.tif").as_os_str(), OsStr::new("cmyk")]
+            .into_iter()
+            .chain([OsStr::new("--input-profile=srgb")]),
+    );
+    let (media, out) = (media(), Out::new());
+    let edit =
+        PhotoEdit { straighten: 2.0, crop: CropArea { left: 0.2, top: 0.2, width: 0.6, height: 0.6 }, ..adjusted() };
+    for name in ["grey.png", "print.tif"] {
+        let drawn = out.draw(&media, &path(name), &edit).await.expect("drawn");
+        assert_eq!((drawn.width, drawn.height), (307, 19), "{name}");
+        let [red, green, blue] = Pixels::read(&out.full).at((20, 9));
+        assert!(red > blue, "warmer, {name}: {red} {green} {blue}");
+        assert_eq!(out.files(), 4, "the pictures and the pixels just read");
+    }
+}
+
+#[tokio::test]
+async fn a_look_that_is_not_there_is_not_drawn_without_it() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (png, _) = fields(dir.path());
+    let look = serde_json::json!({"look": {"name": "Gone", "lut": "0".repeat(64), "strength": 100}});
+    let edit = PhotoEdit { adjustments: serde_json::from_value(look).expect("a look"), ..PhotoEdit::none() };
+    let out = Out::new();
+
+    let result = out.draw(&media(), &png, &edit).await;
+
+    assert!(matches!(result, Err(Error::UnknownLook(_))), "{result:?}");
     assert_eq!(out.files(), 0);
 }

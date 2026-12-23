@@ -129,6 +129,7 @@ fn kind(command: &Command) -> &'static str {
         Command::UndoCorrection(_) => "undoCorrection",
         Command::SetPhotoEdit(_) => "setPhotoEdit",
         Command::TurnPhotos(_) => "turnPhotos",
+        Command::AdjustPhotos(_) => "adjustPhotos",
         Command::ResetPhotoEdit(_) => "resetPhotoEdit",
         Command::UndoPhotoEdit(_) => "undoPhotoEdit",
     }
@@ -215,6 +216,13 @@ fn normalize(command: Command) -> Result<Command, Error> {
                 return Err(Error::bad_request("invalid_edit", "photos are turned by 1 to 3 quarters"));
             }
             Command::TurnPhotos(PhotoTurn { asset_ids: asset_ids_of(asset_ids)?, quarter_turns })
+        }
+        Command::AdjustPhotos(mut change) => {
+            if !change.adjustments.is_valid() || !(0.0..=100.0).contains(&change.strength) {
+                return Err(Error::bad_request("invalid_edit", "a setting is out of range"));
+            }
+            change.asset_ids = asset_ids_of(change.asset_ids)?;
+            Command::AdjustPhotos(change)
         }
         Command::ResetPhotoEdit(AssetSelection { asset_ids }) => {
             Command::ResetPhotoEdit(AssetSelection { asset_ids: asset_ids_of(asset_ids)? })
@@ -482,10 +490,15 @@ fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i
                 return find_places(tx);
             }
         }
-        Command::SetPhotoEdit(PhotoEditChange { asset_id, edit }) => {
+        Command::SetPhotoEdit(change) => {
+            let PhotoEditChange { asset_id, edit } = change.as_ref();
             db::assets::check_editable(tx, user, &[*asset_id])?;
-            let changed = db::edits::set(tx, id, *asset_id, *edit)?;
+            let changed = db::edits::set(tx, id, *asset_id, edit.clone())?;
             return draw_edits(tx, changed.then_some(*asset_id));
+        }
+        Command::AdjustPhotos(change) => {
+            db::assets::check_editable(tx, user, &change.asset_ids)?;
+            return draw_edits(tx, db::edits::adjust(tx, id, change)?);
         }
         Command::TurnPhotos(PhotoTurn { asset_ids, quarter_turns }) => {
             db::assets::check_editable(tx, user, asset_ids)?;

@@ -1,21 +1,22 @@
 //! Edited photos, drawn from the original as [`PhotoEdit`] defines them.
 
 use std::ffi::OsString;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use elea_color::{Cube, Develop, Lut, Space};
 use elea_protocol::{PhotoEdit, PixelArea};
-use tokio::io::AsyncReadExt;
 
 use crate::Media;
-use crate::error::{Error, Tool};
+use crate::error::Error;
 use crate::files::{persist, regular_file, temp_beside, vips_input, work_dir_beside};
 use crate::metadata::Metadata;
+use crate::raster::{Depth, Kind, Profile, Raster};
 use crate::render::{Renditions, VIPS_TIMEOUT, strings};
 
 /// The full-size JPEG is what an edited photo is downloaded as: colour in full resolution and no loss one can see.
 const FULL_QUALITY: u8 = 92;
-/// The first bytes of vips' own format, which holds numbers as the machine that writes it does.
-const VIPS_MAGIC: [[u8; 4]; 2] = [[0x08, 0xf2, 0xa6, 0xb6], [0xb6, 0xa6, 0xf2, 0x08]];
 
 /// Where the pictures of an edited photo go, under the rules of [`Renditions`].
 #[derive(Debug, Clone, Copy)]
@@ -41,20 +42,29 @@ impl Media {
     ///
     /// Each step is a run of vips that leaves its picture in a file, uncompressed: vips maps such a file and needs
     /// little memory of its own, however large the photo is.
+    ///
+    /// `imported` is the table of the look of `edit` when that is an imported one.
     pub async fn render_edit(
         &self,
         source: &Path,
         metadata: &Metadata,
         edit: &PhotoEdit,
+        imported: Option<Arc<Cube>>,
         out: EditedFiles<'_>,
     ) -> Result<EditedPicture, Error> {
+        let develop =
+            (!edit.adjustments.is_neutral()).then(|| Develop::new(&edit.adjustments, imported)).transpose()?;
         let source = regular_file(source).await?;
         let work = work_dir_beside(out.full)?;
         let input =
             if metadata.parsed.camera_raw { self.raw_input(&source, metadata, work.path()).await? } else { source };
         let mut steps = Steps { media: self, dir: work.path(), picture: input, count: 0 };
         steps.run("autorot", &[]).await?;
-        let (source_width, source_height) = size_of(&steps.picture).await?;
+        let Raster { width: source_width, height: source_height, .. } = raster_of(&steps.picture).await?;
+        let develop = match develop {
+            Some(develop) => Some((develop, steps.bring_into_known_space().await?)),
+            None => None,
+        };
         if edit.mirrored {
             steps.run("flip", &["horizontal"]).await?;
         }
@@ -74,7 +84,13 @@ impl Media {
             steps.run("embed", &[&margin, &margin, &size[0], &size[1], "--extend=copy"]).await?;
         }
         let (step, args) = cut(edit, crop, turned_width, turned_height, margin);
-        steps.save(step, &args, &full).await?;
+        if let Some((develop, space)) = develop {
+            steps.run(step, &args.iter().map(String::as_str).collect::<Vec<_>>()).await?;
+            steps.develop(develop, space).await?;
+            steps.save("copy", &[], &full).await?;
+        } else {
+            steps.save(step, &args, &full).await?;
+        }
         let rendered = self.render_from(&full, out.renditions).await?;
         persist(full, out.full).await?;
         Ok(EditedPicture {
@@ -147,6 +163,48 @@ impl Steps<'_> {
         Ok(())
     }
 
+    /// Makes the picture one of three channels in a space that light and colour are defined in. A photo in another one
+    /// goes to Display P3, which holds nearly all that cameras write.
+    async fn bring_into_known_space(&mut self) -> Result<Space, Error> {
+        let mut raster = raster_of(&self.picture).await?;
+        if matches!((raster.kind, raster.channels), (Kind::Grey, 2) | (Kind::Rgb, 4)) {
+            self.run("flatten", &["--background=255"]).await?;
+            raster = raster_of(&self.picture).await?;
+        }
+        let picture = self.picture.clone();
+        let profile = blocking(move || raster.profile(&picture)).await?;
+        let plain = raster.kind == Kind::Rgb && raster.channels == 3 && raster.depth.is_some();
+        match profile {
+            Some(Profile::Known(space)) if plain => Ok(space),
+            None if plain => Ok(Space::Srgb),
+            None if raster.kind != Kind::Cmyk => {
+                self.run("colourspace", &["srgb"]).await?;
+                Ok(Space::Srgb)
+            }
+            _ => {
+                let (output, space) = if matches!(raster.kind, Kind::Grey | Kind::Cmyk) {
+                    ("srgb", Space::Srgb)
+                } else {
+                    ("p3", Space::DisplayP3)
+                };
+                let depth = if raster.depth == Some(Depth::Sixteen) { "--depth=16" } else { "--depth=8" };
+                self.run("icc_transform", &[output, "--embedded", "--input-profile=cmyk", depth]).await?;
+                Ok(space)
+            }
+        }
+    }
+
+    /// Changes light and colour of the picture, which is a file of the steps' own.
+    async fn develop(&self, develop: Develop, space: Space) -> Result<(), Error> {
+        let picture = self.picture.clone();
+        let threads = self.media.limits.threads_per_job.get();
+        blocking(move || {
+            let lut = Lut::new(&develop, space, Lut::SIZE);
+            Raster::read(&picture)?.change(&picture, &lut, threads)
+        })
+        .await
+    }
+
     async fn save(&self, operation: &str, args: &[String], output: &Path) -> Result<(), Error> {
         let mut target = output.as_os_str().to_owned();
         // Without `optimize_coding`, for which libjpeg holds the whole picture in memory.
@@ -172,13 +230,11 @@ impl Steps<'_> {
     }
 }
 
-/// The size of a picture in vips' own format, from its header.
-async fn size_of(picture: &Path) -> Result<(u32, u32), Error> {
-    let mut header = [0; 12];
-    tokio::fs::File::open(picture).await?.read_exact(&mut header).await?;
-    let [m0, m1, m2, m3, w0, w1, w2, w3, h0, h1, h2, h3] = header;
-    if !VIPS_MAGIC.contains(&[m0, m1, m2, m3]) {
-        return Err(Error::Output { tool: Tool::Vips, message: "not a picture in vips' format".into() });
-    }
-    Ok((u32::from_ne_bytes([w0, w1, w2, w3]), u32::from_ne_bytes([h0, h1, h2, h3])))
+async fn raster_of(picture: &Path) -> Result<Raster, Error> {
+    let picture = picture.to_owned();
+    blocking(move || Raster::read(&picture)).await
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
+    tokio::task::spawn_blocking(work).await.map_err(io::Error::other)?
 }

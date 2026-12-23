@@ -665,3 +665,95 @@ async fn moves_keep_the_edit_and_copies_get_it_drawn_from_their_own_file() {
     applied(&app, &ben, &json!({ "type": "resetPhotoEdit", "assetIds": [copy] })).await;
     assert_eq!(shown(&app, &anna, asset).await["edit"]["state"], "ready", "the two are edited apart");
 }
+
+fn adjust(assets: &[Uuid], adjustments: &Value, mode: &str) -> Value {
+    json!({
+        "type": "adjustPhotos", "assetIds": assets, "adjustments": adjustments, "strength": 100, "mode": mode,
+    })
+}
+
+/// The light and colour of a photo's edit.
+async fn adjusted(app: &TestApp, session: &Session, asset: Uuid) -> Value {
+    shown(app, session, asset).await["edit"]["settings"]["adjustments"].clone()
+}
+
+#[tokio::test]
+async fn light_and_colour_are_drawn_and_kept_apart_from_turning_and_cropping() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let (one, two) = (photo(&app, &anna, 0).await, photo(&app, &anna, 1).await);
+    applied(&app, &anna, &set(one, &edit(0, (0.0, 0.0, 0.5, 1.0)))).await;
+    let grey = json!({ "saturation": -100.0, "exposure": -1.0 });
+
+    let id = applied(&app, &anna, &adjust(&[one, two], &grey, "replace")).await;
+
+    assert_eq!(shown(&app, &anna, one).await["edit"]["settings"]["crop"]["width"], json!(0.5));
+    assert_eq!((adjusted(&app, &anna, one).await, adjusted(&app, &anna, two).await), (grey.clone(), grey.clone()));
+    draw(&app, two).await;
+    let response = get(&app, &anna, &format!("/api/assets/{two}/thumbnail")).await;
+    let picture = image::load_from_memory(&response.body).expect("a picture").to_rgb8();
+    let [red, green, blue] = picture.get_pixel(40, 30).0.map(i16::from);
+    assert!((red - green).abs() < 4 && (green - blue).abs() < 4 && red < 150, "{red} {green} {blue}");
+
+    applied(&app, &anna, &json!({ "type": "turnPhotos", "assetIds": [one, two], "quarterTurns": 1 })).await;
+    assert_eq!(adjusted(&app, &anna, one).await, grey);
+    assert_eq!(undo(&app, &anna, id).await.status, StatusCode::OK);
+    assert_eq!(adjusted(&app, &anna, one).await, grey, "turned since, which a later undo leads back from");
+    applied(&app, &anna, &json!({ "type": "resetPhotoEdit", "assetIds": [one] })).await;
+    assert_eq!(shown(&app, &anna, one).await["edit"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_style_keeps_the_exposure_and_a_copy_does_not() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    applied(&app, &anna, &adjust(&[asset], &json!({ "exposure": 1.0, "contrast": 30.0 }), "replace")).await;
+
+    let mut style = adjust(&[asset], &json!({ "saturation": 40.0 }), "style");
+    style["strength"] = json!(50);
+    let styled = applied(&app, &anna, &style).await;
+    assert_eq!(adjusted(&app, &anna, asset).await, json!({ "exposure": 1.0, "saturation": 20.0 }));
+    let look = json!({ "look": { "name": "ember", "strength": 60.0 } });
+    applied(&app, &anna, &adjust(&[asset], &look, "style")).await;
+    assert_eq!(adjusted(&app, &anna, asset).await["exposure"], json!(1.0));
+    applied(&app, &anna, &adjust(&[asset], &json!({ "tint": 5.0 }), "replace")).await;
+    assert_eq!(adjusted(&app, &anna, asset).await, json!({ "tint": 5.0 }));
+
+    assert_eq!(undo(&app, &anna, styled).await.status, StatusCode::OK);
+    assert_eq!(adjusted(&app, &anna, asset).await, json!({ "tint": 5.0 }), "a later change stays");
+    applied(&app, &anna, &adjust(&[asset], &json!({}), "replace")).await;
+    assert_eq!(shown(&app, &anna, asset).await["edit"], Value::Null, "an edit that changes nothing is none");
+}
+
+#[tokio::test]
+async fn light_and_colour_out_of_range_or_unknown_are_refused() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ben = app.sign_up("ben", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    let refused = async |change: Value| error(&command(&app, &anna, &change).await);
+    let bad = |code: &str| (StatusCode::BAD_REQUEST, code.to_owned());
+
+    assert_eq!(refused(adjust(&[asset], &json!({ "exposure": 6 }), "replace")).await, bad("invalid_edit"));
+    let mut strength = adjust(&[asset], &json!({ "exposure": 1 }), "replace");
+    strength["strength"] = json!(101);
+    assert_eq!(refused(strength).await, bad("invalid_edit"));
+    let mut whole = turned(1);
+    whole["adjustments"] = json!({ "contrast": -101 });
+    assert_eq!(refused(set(asset, &whole)).await, bad("invalid_edit"));
+    whole["adjustments"] = json!({ "clarity": 10 });
+    assert_eq!(refused(set(asset, &whole)).await, bad("invalid_request"));
+    assert_eq!(refused(adjust(&[asset], &json!({ "clarity": 10 }), "style")).await, bad("invalid_request"));
+    assert_eq!(refused(adjust(&[], &json!({ "contrast": 10 }), "style")).await, bad("invalid_request"));
+    for look in
+        [json!({ "name": "none", "strength": 50 }), json!({ "name": "x", "lut": "0".repeat(64), "strength": 50 })]
+    {
+        assert_eq!(refused(adjust(&[asset], &json!({ "look": look }), "style")).await, bad("unknown_look"));
+        whole["adjustments"] = json!({ "look": look });
+        assert_eq!(refused(set(asset, &whole)).await, bad("unknown_look"));
+    }
+    let foreign = command(&app, &ben, &adjust(&[asset], &json!({ "contrast": 10 }), "style")).await;
+    assert_eq!(error(&foreign), (StatusCode::NOT_FOUND, "assets_not_found".to_owned()));
+    assert_eq!(shown(&app, &anna, asset).await["edit"], Value::Null);
+}

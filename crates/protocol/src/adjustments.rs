@@ -353,6 +353,140 @@ impl Adjustments {
     }
 }
 
+/// The same types refusing fields they do not know, which responses may have.
+pub(crate) mod strict {
+    use serde::{Deserialize, Deserializer};
+
+    use super::{Adjustments, ColorRange, ColorRanges, CurvePoint, Curves, DEFAULT_BLENDING, Grading, Look, Tone};
+
+    pub fn adjustments<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Adjustments, D::Error> {
+        StrictAdjustments::deserialize(deserializer)
+    }
+
+    fn look<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Look>, D::Error> {
+        StrictLook::deserialize(deserializer).map(Some)
+    }
+
+    #[derive(Deserialize)]
+    #[serde(remote = "Adjustments", rename_all = "camelCase", deny_unknown_fields)]
+    struct StrictAdjustments {
+        #[serde(default)]
+        exposure: f64,
+        #[serde(default)]
+        contrast: f64,
+        #[serde(default)]
+        highlights: f64,
+        #[serde(default)]
+        shadows: f64,
+        #[serde(default)]
+        whites: f64,
+        #[serde(default)]
+        blacks: f64,
+        #[serde(default)]
+        temperature: f64,
+        #[serde(default)]
+        tint: f64,
+        #[serde(default)]
+        vibrance: f64,
+        #[serde(default)]
+        saturation: f64,
+        #[serde(default, with = "StrictCurves")]
+        curves: Curves,
+        #[serde(default, with = "StrictRanges")]
+        ranges: ColorRanges,
+        #[serde(default, with = "StrictGrading")]
+        grading: Grading,
+        #[serde(default, deserialize_with = "look")]
+        look: Option<Look>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(remote = "Curves", rename_all = "camelCase", deny_unknown_fields)]
+    struct StrictCurves {
+        #[serde(default)]
+        master: Vec<CurvePoint>,
+        #[serde(default)]
+        red: Vec<CurvePoint>,
+        #[serde(default)]
+        green: Vec<CurvePoint>,
+        #[serde(default)]
+        blue: Vec<CurvePoint>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(remote = "ColorRanges", rename_all = "camelCase", deny_unknown_fields)]
+    struct StrictRanges {
+        #[serde(default, with = "StrictRange")]
+        red: ColorRange,
+        #[serde(default, with = "StrictRange")]
+        orange: ColorRange,
+        #[serde(default, with = "StrictRange")]
+        yellow: ColorRange,
+        #[serde(default, with = "StrictRange")]
+        green: ColorRange,
+        #[serde(default, with = "StrictRange")]
+        aqua: ColorRange,
+        #[serde(default, with = "StrictRange")]
+        blue: ColorRange,
+        #[serde(default, with = "StrictRange")]
+        purple: ColorRange,
+        #[serde(default, with = "StrictRange")]
+        magenta: ColorRange,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(remote = "ColorRange", rename_all = "camelCase", deny_unknown_fields)]
+    struct StrictRange {
+        #[serde(default)]
+        hue: f64,
+        #[serde(default)]
+        saturation: f64,
+        #[serde(default)]
+        luminance: f64,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(remote = "Grading", rename_all = "camelCase", deny_unknown_fields)]
+    struct StrictGrading {
+        #[serde(default, with = "StrictTone")]
+        shadows: Tone,
+        #[serde(default, with = "StrictTone")]
+        midtones: Tone,
+        #[serde(default, with = "StrictTone")]
+        highlights: Tone,
+        #[serde(default, with = "StrictTone")]
+        global: Tone,
+        #[serde(default)]
+        balance: f64,
+        #[serde(default = "default_blending")]
+        blending: f64,
+    }
+
+    fn default_blending() -> f64 {
+        DEFAULT_BLENDING
+    }
+
+    #[derive(Deserialize)]
+    #[serde(remote = "Tone", rename_all = "camelCase", deny_unknown_fields)]
+    struct StrictTone {
+        #[serde(default)]
+        hue: f64,
+        #[serde(default)]
+        saturation: f64,
+        #[serde(default)]
+        luminance: f64,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(remote = "Look", rename_all = "camelCase", deny_unknown_fields)]
+    struct StrictLook {
+        name: String,
+        #[serde(default)]
+        lut: Option<String>,
+        strength: f64,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -389,9 +523,24 @@ mod tests {
         let all = adjustments(everything());
         assert!(all.is_valid());
         assert_eq!(serde_json::to_value(&all).expect("JSON"), everything());
+        assert_eq!(strict::adjustments(everything()).expect("known fields only"), all);
         assert_eq!(serde_json::to_string(&Adjustments::default()).expect("JSON"), "{}");
         let zeros = json!({"exposure": 0.0, "contrast": -0.0, "curves": {"red": []}, "grading": {"blending": 50}});
         assert!(adjustments(zeros).is_neutral());
+    }
+
+    #[test]
+    fn unknown_fields_are_refused_only_where_that_is_asked() {
+        for path in
+            ["", "/curves", "/curves/red/0", "/ranges", "/ranges/aqua", "/grading", "/grading/midtones", "/look"]
+        {
+            let mut value = everything();
+            let place = value.pointer_mut(path).and_then(serde_json::Value::as_object_mut).expect("an object");
+            place.insert("clarity".into(), json!(10));
+            assert!(strict::adjustments(value.clone()).is_err(), "{path}");
+            // A point has nothing to add; everything else may grow.
+            assert_eq!(serde_json::from_value::<Adjustments>(value).is_ok(), path != "/curves/red/0", "{path}");
+        }
     }
 
     #[test]

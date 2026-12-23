@@ -16,6 +16,7 @@ mod motion;
 mod netpbm;
 mod phash;
 mod process;
+mod raster;
 mod render;
 mod video;
 

@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::adjustments::{Adjustments, strict};
+
 /// The furthest a photo is straightened either way, in degrees.
 pub const MAX_STRAIGHTEN: f64 = 45.0;
 /// The fewest pixels a crop keeps per side, or all of a side that is shorter.
@@ -30,12 +32,14 @@ const TOLERANCE: f64 = 0.002;
 /// up. Without `straighten` the pixels are copied as they are. With it, each is sampled at its centre with a bicubic
 /// filter, and where rounding reaches over the edge of the photo, its outermost pixels are repeated.
 ///
+/// `adjustments` then change each pixel on its own, as the crate `elea-color` defines.
+///
 /// `edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's
 /// drawing against.
 ///
 /// Later versions add further settings. A client that finds one it does not know cannot draw the photo itself and
 /// shows the server's rendering.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PhotoEdit {
     pub mirrored: bool,
@@ -46,6 +50,10 @@ pub struct PhotoEdit {
     pub straighten: f64,
     /// Lies within the photo as turned and straightened, corners included, and keeps at least 64 pixels per side.
     pub crop: CropArea,
+    /// Light and colour, left out when they are as in the file.
+    #[serde(default, skip_serializing_if = "Adjustments::is_neutral")]
+    #[schema(required = false)]
+    pub adjustments: Adjustments,
 }
 
 /// A part of a picture in fractions of its width and height, 0 to 1.
@@ -113,6 +121,8 @@ pub(crate) struct StrictEdit {
     straighten: f64,
     #[serde(with = "StrictCrop")]
     crop: CropArea,
+    #[serde(default, skip_serializing_if = "Adjustments::is_neutral", deserialize_with = "strict::adjustments")]
+    adjustments: Adjustments,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -130,7 +140,16 @@ impl CropArea {
 
 impl PhotoEdit {
     /// Shows the file as it is.
-    pub const NONE: Self = Self { mirrored: false, quarter_turns: 0, straighten: 0.0, crop: CropArea::WHOLE };
+    #[must_use]
+    pub fn none() -> Self {
+        Self {
+            mirrored: false,
+            quarter_turns: 0,
+            straighten: 0.0,
+            crop: CropArea::WHOLE,
+            adjustments: Adjustments::default(),
+        }
+    }
 
     /// Whether the numbers are in their ranges and the crop fits a photo of `width` x `height` pixels as displayed.
     #[must_use]
@@ -138,7 +157,8 @@ impl PhotoEdit {
         let CropArea { left, top, width: crop_width, height: crop_height } = self.crop;
         let within = |start: f64, length: f64| start >= 0.0 && length > 0.0 && start + length <= 1.0 + f64::EPSILON;
         // Comparisons with NaN are false, so none gets past these.
-        if self.quarter_turns > 3
+        if !self.adjustments.is_valid()
+            || self.quarter_turns > 3
             || !(-MAX_STRAIGHTEN..=MAX_STRAIGHTEN).contains(&self.straighten)
             || !within(left, crop_width)
             || !within(top, crop_height)
@@ -258,7 +278,7 @@ mod tests {
     use super::*;
 
     fn cropped(left: f64, top: f64, width: f64, height: f64) -> PhotoEdit {
-        PhotoEdit { crop: CropArea { left, top, width, height }, ..PhotoEdit::NONE }
+        PhotoEdit { crop: CropArea { left, top, width, height }, ..PhotoEdit::none() }
     }
 
     fn assert_near(actual: CropArea, expected: CropArea) {
@@ -269,7 +289,7 @@ mod tests {
 
     #[test]
     fn only_finite_numbers_in_their_ranges_are_valid() {
-        assert!(PhotoEdit::NONE.is_valid(4000, 3000));
+        assert!(PhotoEdit::none().is_valid(4000, 3000));
         assert!(cropped(0.1, 0.2, 0.9, 0.8).is_valid(4000, 3000), "0.1 + 0.9 may be a hair above 1");
         for number in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             for edit in [
@@ -277,7 +297,7 @@ mod tests {
                 cropped(0.0, number, 0.5, 0.5),
                 cropped(0.0, 0.0, number, 0.5),
                 cropped(0.0, 0.0, 0.5, number),
-                PhotoEdit { straighten: number, ..PhotoEdit::NONE },
+                PhotoEdit { straighten: number, ..PhotoEdit::none() },
             ] {
                 assert!(!edit.is_valid(4000, 3000), "{edit:?}");
             }
@@ -288,7 +308,7 @@ mod tests {
             cropped(0.0, 0.6, 0.5, 0.5),
             cropped(0.0, 0.0, 0.0, 0.5),
             cropped(0.5, 0.5, -0.5, 0.5),
-            PhotoEdit { quarter_turns: 4, ..PhotoEdit::NONE },
+            PhotoEdit { quarter_turns: 4, ..PhotoEdit::none() },
             PhotoEdit { straighten: 45.1, ..cropped(0.45, 0.45, 0.1, 0.1) },
         ] {
             assert!(!edit.is_valid(4000, 3000), "{edit:?}");
@@ -310,8 +330,8 @@ mod tests {
     #[test]
     fn a_straightened_crop_stays_clear_of_the_corners_that_turned_away() {
         let straightened = |straighten, crop: PhotoEdit| PhotoEdit { straighten, ..crop };
-        assert!(!straightened(5.0, PhotoEdit::NONE).is_valid(4000, 3000));
-        assert!(!straightened(-5.0, PhotoEdit::NONE).is_valid(4000, 3000));
+        assert!(!straightened(5.0, PhotoEdit::none()).is_valid(4000, 3000));
+        assert!(!straightened(-5.0, PhotoEdit::none()).is_valid(4000, 3000));
         // The largest crop of the same ratio: 1 / (cos 5 + 4/3 sin 5).
         let largest = 0.89;
         let start = (1.0 - largest) / 2.0;
@@ -326,7 +346,7 @@ mod tests {
     #[test]
     fn crops_round_to_whole_pixels_inside_the_picture() {
         let area = |left, top, width, height| PixelArea { left, top, width, height };
-        assert_eq!(PhotoEdit::NONE.crop_of(5, 3), area(0, 0, 5, 3));
+        assert_eq!(PhotoEdit::none().crop_of(5, 3), area(0, 0, 5, 3));
         assert_eq!(cropped(0.5, 0.5, 0.5, 0.5).crop_of(5, 3), area(2, 1, 3, 2), "halves round up and stay inside");
         assert_eq!(cropped(0.1, 0.1, 0.001, 0.001).crop_of(5, 3), area(1, 0, 1, 1));
         assert_eq!(cropped(0.99, 0.99, 0.01, 0.01).crop_of(5, 3), area(4, 2, 1, 1));
@@ -336,22 +356,22 @@ mod tests {
     #[test]
     fn four_quarters_lead_back_to_the_same_edit() {
         let mut edit = PhotoEdit { mirrored: true, straighten: 3.0, ..cropped(0.125, 0.25, 0.5, 0.25) };
-        let start = edit;
+        let start = edit.clone();
         edit = edit.turned_by(1);
         assert_eq!(edit.quarter_turns, 1);
         assert_eq!(edit.crop, CropArea { left: 0.5, top: 0.125, width: 0.25, height: 0.5 });
         assert_eq!(edit.turned_by(3), start);
-        assert_eq!(start.turned_by(4), start);
-        assert_eq!(PhotoEdit::NONE.turned_by(1).turned_by(3), PhotoEdit::NONE);
+        assert_eq!(start.clone().turned_by(4), start);
+        assert_eq!(PhotoEdit::none().turned_by(1).turned_by(3), PhotoEdit::none());
     }
 
     #[test]
     fn a_part_of_the_photo_is_found_in_the_edited_one() {
         let part = CropArea { left: 0.1, top: 0.2, width: 0.2, height: 0.4 };
-        assert_near(PhotoEdit::NONE.place_of(part, 400, 300), part);
-        let mirrored = PhotoEdit { mirrored: true, ..PhotoEdit::NONE };
+        assert_near(PhotoEdit::none().place_of(part, 400, 300), part);
+        let mirrored = PhotoEdit { mirrored: true, ..PhotoEdit::none() };
         assert_near(mirrored.place_of(part, 400, 300), CropArea { left: 0.7, ..part });
-        let turned = PhotoEdit::NONE.turned_by(1);
+        let turned = PhotoEdit::none().turned_by(1);
         assert_near(turned.place_of(part, 400, 300), CropArea { left: 0.4, top: 0.1, width: 0.4, height: 0.2 });
         let both = PhotoEdit { mirrored: true, ..turned };
         assert_near(both.place_of(part, 400, 300), CropArea { left: 0.4, top: 0.7, width: 0.4, height: 0.2 });
@@ -365,7 +385,7 @@ mod tests {
 
     #[test]
     fn straightening_moves_a_part_around_the_centre() {
-        let edit = PhotoEdit { straighten: 45.0, ..PhotoEdit::NONE };
+        let edit = PhotoEdit { straighten: 45.0, ..PhotoEdit::none() };
         let above = CropArea { left: 0.45, top: 0.2, width: 0.1, height: 0.1 };
         let placed = edit.place_of(above, 1000, 1000);
         // 250 pixels above the centre goes to the upper right, 45 degrees clockwise.
@@ -391,7 +411,7 @@ mod tests {
                     (-3.0, CropArea { left: 0.1, top: 0.1, width: 0.8, height: 0.8 }),
                     (45.0, CropArea { left: 0.4, top: 0.4, width: 0.2, height: 0.1 }),
                 ] {
-                    let edit = PhotoEdit { mirrored, quarter_turns, straighten, crop };
+                    let edit = PhotoEdit { mirrored, quarter_turns, straighten, crop, ..PhotoEdit::none() };
                     for part in parts {
                         for (width, height) in [(400, 300), (300, 400), (4000, 500)] {
                             let place = edit.place_of(part, width, height);
@@ -407,10 +427,10 @@ mod tests {
     #[test]
     fn a_response_may_hold_settings_of_a_later_version_and_a_command_may_not() {
         let later = json!({
-            "mirrored": false, "quarterTurns": 1, "straighten": 0.0, "exposure": 0.5,
+            "mirrored": false, "quarterTurns": 1, "straighten": 0.0, "blur": 0.5,
             "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 },
         });
-        assert_eq!(serde_json::from_value::<PhotoEdit>(later.clone()).ok(), Some(PhotoEdit::NONE.turned_by(1)));
+        assert_eq!(serde_json::from_value::<PhotoEdit>(later.clone()).ok(), Some(PhotoEdit::none().turned_by(1)));
         assert!(StrictEdit::deserialize(later).is_err());
         let bent = json!({
             "mirrored": false, "quarterTurns": 1, "straighten": 0.0,

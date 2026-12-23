@@ -58,12 +58,12 @@ async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<
     if tokio::task::spawn_blocking(move || Storage::hash_file(&stored)).await?? != expected {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "the stored original is damaged").into());
     }
-    let drawn = state.media().render_edit(&original, &Metadata { raw, parsed }, settings, files).await?;
+    let drawn = state.media().render_edit(&original, &Metadata { raw, parsed }, settings, None, files).await?;
     let size = tokio::fs::metadata(&full).await?.len();
     let sha256 = tokio::task::spawn_blocking(move || Storage::hash_file(&full)).await??;
     Ok(Rendering {
         id,
-        settings: *settings,
+        settings: settings.clone(),
         source: source.sha256,
         source_width: drawn.source_width,
         source_height: drawn.source_height,
@@ -145,7 +145,7 @@ mod tests {
         assert!(state.derived().has_edited(asset, second).await.expect("read"), "those of others stay");
 
         record(state, asset, late.clone(), again_picture).await.expect("recorded");
-        assert_eq!(shown().await, Some((third, PhotoEdit::NONE.turned_by(2))));
+        assert_eq!(shown().await, Some((third, PhotoEdit::none().turned_by(2))));
         record(state, asset, late, late_picture).await.expect("recorded");
         assert_eq!(shown().await.map(|(id, _)| id), Some(third));
         assert!(state.derived().has_edited(asset, third).await.expect("read"));

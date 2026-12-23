@@ -52,5 +52,7 @@ pub enum Error {
     #[error("the path cannot be passed to the media tools: {}", path.display())]
     UnsafePath { path: PathBuf },
     #[error(transparent)]
+    UnknownLook(#[from] elea_color::UnknownLook),
+    #[error(transparent)]
     Io(#[from] io::Error),
 }

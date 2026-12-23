@@ -118,6 +118,7 @@ function affected(command: Command): QueryKey[] {
       return [['timeline'], ['albums'], ['duplicates'], ...command.assetIds.map((id) => ['assets', id])]
     case 'setPhotoEdit':
       return [['timeline'], ['albums'], ['duplicates'], ['assets', command.assetId]]
+    case 'adjustPhotos':
     case 'turnPhotos':
     case 'resetPhotoEdit':
       return [['timeline'], ['albums'], ['duplicates'], ...command.assetIds.map((id) => ['assets', id])]

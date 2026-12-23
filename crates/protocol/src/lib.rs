@@ -2356,9 +2356,11 @@ pub enum Command {
     UndoCorrection(CorrectionUndo),
     /// Edit a photo, instead of any edit it has. The file stays as it is, and an edit that changes nothing is none.
     /// The photo shows what it did until the server has drawn the edit. Videos are refused with `not_a_photo`.
-    SetPhotoEdit(PhotoEditChange),
+    SetPhotoEdit(Box<PhotoEditChange>),
     /// Turn photos as they are shown, on top of the edits they have.
     TurnPhotos(PhotoTurn),
+    /// Change light and colour of photos and keep how they are turned and cropped.
+    AdjustPhotos(Box<PhotosAdjustment>),
     /// Show photos as their files are again.
     ResetPhotoEdit(AssetSelection),
     /// Undo one of the user's edits of photos while its command is kept, for 30 days. A photo edited again since keeps
@@ -2599,6 +2601,28 @@ pub struct PhotoTurn {
     /// 1 to 3, clockwise.
     #[schema(minimum = 1, maximum = 3)]
     pub quarter_turns: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PhotosAdjustment {
+    pub asset_ids: Vec<Uuid>,
+    #[serde(deserialize_with = "adjustments::strict::adjustments")]
+    pub adjustments: Adjustments,
+    /// How much of them, 0 to 100 percent.
+    pub strength: f64,
+    pub mode: AdjustmentMode,
+}
+
+/// What of a photo's own light and colour gives way to new ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum AdjustmentMode {
+    /// All of it: the photos look like the one the settings are from.
+    Replace,
+    /// All but what is right for that one photo: exposure and white balance stay where the new settings have none, and
+    /// settings that are nothing but a look replace only the look.
+    Style,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

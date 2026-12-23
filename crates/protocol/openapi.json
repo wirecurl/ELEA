@@ -9993,6 +9993,89 @@
   },
   "components": {
     "schemas": {
+      "AdjustmentMode": {
+        "type": "string",
+        "description": "What of a photo's own light and colour gives way to new ones.",
+        "enum": [
+          "replace",
+          "style"
+        ]
+      },
+      "Adjustments": {
+        "type": "object",
+        "description": "Light and colour of a photo, applied to each pixel on its own. Everything is neutral at 0 and left out then, and\nall amounts go from -100 to 100 unless they say otherwise.",
+        "properties": {
+          "blacks": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "contrast": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "curves": {
+            "$ref": "#/components/schemas/Curves",
+            "default": {}
+          },
+          "exposure": {
+            "type": "number",
+            "format": "double",
+            "description": "In stops, -5 to 5.",
+            "default": 0.0
+          },
+          "grading": {
+            "$ref": "#/components/schemas/Grading",
+            "default": {}
+          },
+          "highlights": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "look": {
+            "$ref": "#/components/schemas/Look",
+            "default": null
+          },
+          "ranges": {
+            "$ref": "#/components/schemas/ColorRanges",
+            "default": {}
+          },
+          "saturation": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "shadows": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "temperature": {
+            "type": "number",
+            "format": "double",
+            "description": "From blue to yellow.",
+            "default": 0.0
+          },
+          "tint": {
+            "type": "number",
+            "format": "double",
+            "description": "From green to magenta.",
+            "default": 0.0
+          },
+          "vibrance": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "whites": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          }
+        }
+      },
       "Album": {
         "type": "object",
         "description": "One of the user's albums. Assets in the trash and assets the user no longer sees are left out.",
@@ -11419,6 +11502,65 @@
           }
         }
       },
+      "ColorRange": {
+        "type": "object",
+        "properties": {
+          "hue": {
+            "type": "number",
+            "format": "double",
+            "description": "Towards the hue before or after it.",
+            "default": 0.0
+          },
+          "luminance": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "saturation": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          }
+        }
+      },
+      "ColorRanges": {
+        "type": "object",
+        "description": "Changes to the colours around eight hues.",
+        "properties": {
+          "aqua": {
+            "$ref": "#/components/schemas/ColorRange",
+            "default": {}
+          },
+          "blue": {
+            "$ref": "#/components/schemas/ColorRange",
+            "default": {}
+          },
+          "green": {
+            "$ref": "#/components/schemas/ColorRange",
+            "default": {}
+          },
+          "magenta": {
+            "$ref": "#/components/schemas/ColorRange",
+            "default": {}
+          },
+          "orange": {
+            "$ref": "#/components/schemas/ColorRange",
+            "default": {}
+          },
+          "purple": {
+            "$ref": "#/components/schemas/ColorRange",
+            "default": {}
+          },
+          "red": {
+            "$ref": "#/components/schemas/ColorRange",
+            "default": {}
+          },
+          "yellow": {
+            "$ref": "#/components/schemas/ColorRange",
+            "default": {}
+          }
+        }
+      },
       "Command": {
         "oneOf": [
           {
@@ -12248,6 +12390,29 @@
           {
             "allOf": [
               {
+                "$ref": "#/components/schemas/PhotosAdjustment",
+                "description": "Change light and colour of photos and keep how they are turned and cropped."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "adjustPhotos"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Change light and colour of photos and keep how they are turned and cropped."
+          },
+          {
+            "allOf": [
+              {
                 "$ref": "#/components/schemas/AssetSelection",
                 "description": "Show photos as their files are again."
               },
@@ -12434,6 +12599,63 @@
           "width": {
             "type": "number",
             "format": "double"
+          }
+        }
+      },
+      "CurvePoint": {
+        "type": "object",
+        "description": "A point a tone curve goes through, both 0 to 255. The points of a curve are at least two and their `x` rises by 1\nor more from each to the next.",
+        "required": [
+          "x",
+          "y"
+        ],
+        "properties": {
+          "x": {
+            "type": "number",
+            "format": "double"
+          },
+          "y": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Curves": {
+        "type": "object",
+        "description": "Tone curves: one for all three channels, and one for each that follows it. One without points changes nothing.",
+        "properties": {
+          "blue": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurvePoint"
+            },
+            "default": [],
+            "maxItems": 32
+          },
+          "green": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurvePoint"
+            },
+            "default": [],
+            "maxItems": 32
+          },
+          "master": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurvePoint"
+            },
+            "default": [],
+            "maxItems": 32
+          },
+          "red": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurvePoint"
+            },
+            "default": [],
+            "maxItems": 32
           }
         }
       },
@@ -13579,6 +13801,40 @@
           }
         }
       },
+      "Grading": {
+        "type": "object",
+        "description": "Colour laid over the dark, middle and light tones and over all of them.",
+        "properties": {
+          "balance": {
+            "type": "number",
+            "format": "double",
+            "description": "Above 0 more tones count as light, below 0 more as dark.",
+            "default": 0.0
+          },
+          "blending": {
+            "type": "number",
+            "format": "double",
+            "description": "How far the tones run into each other, 0 to 100; 50 when it is left out.",
+            "default": 50.0
+          },
+          "global": {
+            "$ref": "#/components/schemas/Tone",
+            "default": {}
+          },
+          "highlights": {
+            "$ref": "#/components/schemas/Tone",
+            "default": {}
+          },
+          "midtones": {
+            "$ref": "#/components/schemas/Tone",
+            "default": {}
+          },
+          "shadows": {
+            "$ref": "#/components/schemas/Tone",
+            "default": {}
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "description": "The answer of the health check.",
@@ -14083,6 +14339,32 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "Look": {
+        "type": "object",
+        "description": "A look over the photo as the other settings leave it.",
+        "required": [
+          "name",
+          "strength"
+        ],
+        "properties": {
+          "lut": {
+            "type": "string",
+            "description": "The SHA-256 of an imported look's table. A look without one is built in.",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "name": {
+            "type": "string",
+            "description": "The key of a built-in look, or the title of an imported one.",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "strength": {
+            "type": "number",
+            "format": "double",
+            "description": "0 to 100."
           }
         }
       },
@@ -15360,7 +15642,7 @@
       },
       "PhotoEdit": {
         "type": "object",
-        "description": "How a photo is shown instead of the file it is made from. The file never changes.\n\nThe picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels. These steps follow, in\nthis order:\n\n1. `mirrored` flips it left to right.\n2. `quarterTurns` turns it clockwise by that many quarters. It is now `w` x `h` pixels: `H` x `W` after an odd\n   number of quarters, `W` x `H` otherwise.\n3. `straighten` turns it clockwise by that many degrees around its centre, inside a frame that stays `w` x `h`: with\n   `t` the angle, the point `(x, y)` of the result shows the point `(w/2 + X cos t + Y sin t, h/2 - X sin t + Y cos t)`\n   of the picture before, where `X = x - w/2`, `Y = y - h/2`, `x` goes right and `y` down.\n4. `crop` cuts out a part, in fractions of `w` and `h`.\n\nThe result is `max(1, round(crop.width w))` x `max(1, round(crop.height h))` pixels and starts at the pixel\n`round(crop.left w)`, `round(crop.top h)`, moved left or up as far as it would end outside the frame; halves round\nup. Without `straighten` the pixels are copied as they are. With it, each is sampled at its centre with a bicubic\nfilter, and where rounding reaches over the edge of the photo, its outermost pixels are repeated.\n\n`edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's\ndrawing against.\n\nLater versions add further settings. A client that finds one it does not know cannot draw the photo itself and\nshows the server's rendering.",
+        "description": "How a photo is shown instead of the file it is made from. The file never changes.\n\nThe picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels. These steps follow, in\nthis order:\n\n1. `mirrored` flips it left to right.\n2. `quarterTurns` turns it clockwise by that many quarters. It is now `w` x `h` pixels: `H` x `W` after an odd\n   number of quarters, `W` x `H` otherwise.\n3. `straighten` turns it clockwise by that many degrees around its centre, inside a frame that stays `w` x `h`: with\n   `t` the angle, the point `(x, y)` of the result shows the point `(w/2 + X cos t + Y sin t, h/2 - X sin t + Y cos t)`\n   of the picture before, where `X = x - w/2`, `Y = y - h/2`, `x` goes right and `y` down.\n4. `crop` cuts out a part, in fractions of `w` and `h`.\n\nThe result is `max(1, round(crop.width w))` x `max(1, round(crop.height h))` pixels and starts at the pixel\n`round(crop.left w)`, `round(crop.top h)`, moved left or up as far as it would end outside the frame; halves round\nup. Without `straighten` the pixels are copied as they are. With it, each is sampled at its centre with a bicubic\nfilter, and where rounding reaches over the edge of the photo, its outermost pixels are repeated.\n\n`adjustments` then change each pixel on its own, as the crate `elea-color` defines.\n\n`edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's\ndrawing against.\n\nLater versions add further settings. A client that finds one it does not know cannot draw the photo itself and\nshows the server's rendering.",
         "required": [
           "mirrored",
           "quarterTurns",
@@ -15368,6 +15650,10 @@
           "crop"
         ],
         "properties": {
+          "adjustments": {
+            "$ref": "#/components/schemas/Adjustments",
+            "description": "Light and colour, left out when they are as in the file."
+          },
           "crop": {
             "$ref": "#/components/schemas/CropArea",
             "description": "Lies within the photo as turned and straightened, corners included, and keeps at least 64 pixels per side."
@@ -15440,6 +15726,36 @@
             "description": "1 to 3, clockwise.",
             "maximum": 3,
             "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhotosAdjustment": {
+        "type": "object",
+        "required": [
+          "assetIds",
+          "adjustments",
+          "strength",
+          "mode"
+        ],
+        "properties": {
+          "adjustments": {
+            "$ref": "#/components/schemas/Adjustments"
+          },
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AdjustmentMode"
+          },
+          "strength": {
+            "type": "number",
+            "format": "double",
+            "description": "How much of them, 0 to 100 percent."
           }
         },
         "additionalProperties": false
@@ -17055,6 +17371,28 @@
           }
         ],
         "description": "Something that disappeared for the user."
+      },
+      "Tone": {
+        "type": "object",
+        "properties": {
+          "hue": {
+            "type": "number",
+            "format": "double",
+            "description": "On the colour wheel, 0 to 360 degrees: 0 is red, 120 green, 240 blue.",
+            "default": 0.0
+          },
+          "luminance": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "saturation": {
+            "type": "number",
+            "format": "double",
+            "description": "0 to 100.",
+            "default": 0.0
+          }
+        }
       },
       "TrashNotice": {
         "type": "object",

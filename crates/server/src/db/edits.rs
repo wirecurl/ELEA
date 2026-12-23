@@ -5,7 +5,10 @@
 //! Each edit remembers what it replaced under its command, until the command is pruned.
 
 use axum::http::StatusCode;
-use elea_protocol::{AssetEdit, AssetResource, CropArea, EditRendering, EditState, PhotoEdit, ResourceRole};
+use elea_protocol::{
+    AdjustmentMode, Adjustments, AssetEdit, AssetResource, CropArea, EditRendering, EditState, PhotoEdit,
+    PhotosAdjustment, ResourceRole,
+};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
@@ -52,8 +55,40 @@ pub fn set(conn: &Connection, command: Uuid, asset: Uuid, edit: PhotoEdit) -> Re
     if !valid {
         return Err(Error::bad_request("invalid_edit", "the edit does not fit the photo"));
     }
+    check_look(&edit.adjustments)?;
     let seq = remember(conn, command, &[asset])?;
     Ok(store(conn, asset, Some(edit), seq)?)
+}
+
+/// Changes light and colour of photos and returns those it changed.
+pub fn adjust(conn: &Connection, command: Uuid, change: &PhotosAdjustment) -> Result<Vec<Uuid>, Error> {
+    let PhotosAdjustment { asset_ids, adjustments, strength, mode } = change;
+    check_photos(conn, asset_ids)?;
+    check_look(adjustments)?;
+    let adjustments = adjustments.clone().at_strength(*strength);
+    let seq = remember(conn, command, asset_ids)?;
+    let mut changed = Vec::new();
+    for &asset in asset_ids {
+        let mut edit = settings(conn, asset)?.unwrap_or_else(PhotoEdit::none);
+        edit.adjustments = match mode {
+            AdjustmentMode::Replace => adjustments.clone(),
+            AdjustmentMode::Style => adjustments.clone().styled(&edit.adjustments),
+        };
+        if store(conn, asset, Some(edit), seq)? {
+            changed.push(asset);
+        }
+    }
+    Ok(changed)
+}
+
+/// Refuses with `unknown_look` when the look cannot be drawn.
+fn check_look(adjustments: &Adjustments) -> Result<(), Error> {
+    match &adjustments.look {
+        Some(look) if look.lut.is_some() || !elea_color::built_in_looks().contains_key(&look.name) => {
+            Err(Error::bad_request("unknown_look", "the server does not have this look"))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Turns photos as they are shown clockwise by quarters, on top of their edits, and returns those it changed.
@@ -62,7 +97,7 @@ pub fn turn(conn: &Connection, command: Uuid, assets: &[Uuid], quarters: u8) -> 
     let seq = remember(conn, command, assets)?;
     let mut changed = Vec::new();
     for &asset in assets {
-        let edit = settings(conn, asset)?.unwrap_or(PhotoEdit::NONE).turned_by(quarters);
+        let edit = settings(conn, asset)?.unwrap_or(PhotoEdit::none()).turned_by(quarters);
         if store(conn, asset, Some(edit), seq)? {
             changed.push(asset);
         }
@@ -192,7 +227,7 @@ fn remember(conn: &Connection, command: Uuid, assets: &[Uuid]) -> rusqlite::Resu
 /// edit is drawn; without one it shows its file at once.
 fn store(conn: &Connection, asset: Uuid, edit: Option<PhotoEdit>, seq: i64) -> rusqlite::Result<bool> {
     let id = asset.to_string();
-    let changed = if let Some(edit) = edit.filter(|edit| *edit != PhotoEdit::NONE) {
+    let changed = if let Some(edit) = edit.filter(|edit| *edit != PhotoEdit::none()) {
         conn.execute(
             "INSERT INTO edits (asset_id, settings, state) VALUES (?1, ?2, 'pending') \
              ON CONFLICT (asset_id) DO UPDATE SET settings = excluded.settings, \

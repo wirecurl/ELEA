@@ -661,7 +661,7 @@ async fn square(app: &TestApp, session: &Session, dir: &Path) -> Uuid {
 }
 
 /// Shows the photo with `edit` and returns the id of its picture.
-async fn edited(app: &TestApp, session: &Session, asset: Uuid, edit: PhotoEdit) -> Uuid {
+async fn edited(app: &TestApp, session: &Session, asset: Uuid, edit: &PhotoEdit) -> Uuid {
     run(app, session, &json!({ "type": "setPhotoEdit", "assetId": asset, "edit": edit })).await;
     run_now(app.state(), Job::DrawEdit(DrawEdit { asset })).await.expect("drawn");
     id_in(&shown(app, session, asset).await["edit"]["rendering"]["id"])
@@ -685,16 +685,22 @@ async fn a_frame_in_an_edited_photo_is_around_the_same_part_of_its_file() {
     let asset = square(&app, &anna, dir.path()).await;
     let crop = |left, top, width, height| CropArea { left, top, width, height };
     let edits = [
-        PhotoEdit { mirrored: true, ..PhotoEdit::NONE },
-        PhotoEdit { quarter_turns: 1, ..PhotoEdit::NONE },
-        PhotoEdit { quarter_turns: 2, ..PhotoEdit::NONE },
-        PhotoEdit { mirrored: true, quarter_turns: 3, ..PhotoEdit::NONE },
-        PhotoEdit { crop: crop(0.0, 0.1, 0.4, 0.8), ..PhotoEdit::NONE },
-        PhotoEdit { straighten: 3.0, crop: crop(0.03, 0.1, 0.9, 0.8), ..PhotoEdit::NONE },
-        PhotoEdit { mirrored: true, quarter_turns: 1, straighten: -4.0, crop: crop(0.25, 0.55, 0.6, 0.4) },
+        PhotoEdit { mirrored: true, ..PhotoEdit::none() },
+        PhotoEdit { quarter_turns: 1, ..PhotoEdit::none() },
+        PhotoEdit { quarter_turns: 2, ..PhotoEdit::none() },
+        PhotoEdit { mirrored: true, quarter_turns: 3, ..PhotoEdit::none() },
+        PhotoEdit { crop: crop(0.0, 0.1, 0.4, 0.8), ..PhotoEdit::none() },
+        PhotoEdit { straighten: 3.0, crop: crop(0.03, 0.1, 0.9, 0.8), ..PhotoEdit::none() },
+        PhotoEdit {
+            mirrored: true,
+            quarter_turns: 1,
+            straighten: -4.0,
+            crop: crop(0.25, 0.55, 0.6, 0.4),
+            ..PhotoEdit::none()
+        },
     ];
     for edit in edits {
-        let rendering = edited(&app, &anna, asset, edit).await;
+        let rendering = edited(&app, &anna, asset, &edit).await;
         let at = sides(edit.place_of(RED, PLAIN.0, PLAIN.1));
         let face = Uuid::now_v7();
 
@@ -734,8 +740,8 @@ async fn a_place_in_another_picture_than_the_photo_shows_is_refused() {
     };
     refused(Some(Uuid::now_v7())).await;
 
-    let turned = PhotoEdit { quarter_turns: 1, ..PhotoEdit::NONE };
-    let first = edited(&app, &ben, asset, turned).await;
+    let turned = PhotoEdit { quarter_turns: 1, ..PhotoEdit::none() };
+    let first = edited(&app, &ben, asset, &turned).await;
     refused(None).await;
     run(&app, &ben, &json!({ "type": "turnPhotos", "assetIds": [asset], "quarterTurns": 1 })).await;
     let at = [0.2, 0.1, 0.3, 0.1];
@@ -761,8 +767,8 @@ async fn a_frame_the_crop_cut_keeps_what_is_behind_the_edges_that_stay() {
     let whole = [0.2, 0.3, 0.2, 0.4];
     let (face, _) = add(&app, &anna, asset, whole).await;
     // The left half of the frame is behind the left edge of the picture.
-    let edit = PhotoEdit { crop: area([0.3, 0.0, 0.5, 1.0]), ..PhotoEdit::NONE };
-    let rendering = edited(&app, &anna, asset, edit).await;
+    let edit = PhotoEdit { crop: area([0.3, 0.0, 0.5, 1.0]), ..PhotoEdit::none() };
+    let rendering = edited(&app, &anna, asset, &edit).await;
     let in_file = async || sides(edit.part_at(area(place_of(&app, &anna, asset, face).await), PLAIN.0, PLAIN.1));
     let stored = async || {
         let part = "SELECT \"left\" || ' ' || top || ' ' || width || ' ' || height FROM faces";
@@ -785,8 +791,8 @@ async fn a_frame_the_crop_cut_keeps_what_is_behind_the_edges_that_stay() {
     assert_near(in_file().await, stored().await, "and none of it is cut");
 
     // Away from the picture there is no edge to keep.
-    let elsewhere = PhotoEdit { crop: area([0.6, 0.0, 0.4, 1.0]), ..PhotoEdit::NONE };
-    let rendering = edited(&app, &anna, asset, elsewhere).await;
+    let elsewhere = PhotoEdit { crop: area([0.6, 0.0, 0.4, 1.0]), ..PhotoEdit::none() };
+    let rendering = edited(&app, &anna, asset, &elsewhere).await;
     assert_near(place_of(&app, &anna, asset, face).await, [0.0, 0.5, 0.0, 0.4], "it is cut away");
     run(&app, &anna, &on(rendering, moving(face, [0.0, 0.1, 0.5, 0.2]))).await;
     assert_near(stored().await, [0.6, 0.1, 0.2, 0.2], "a new place is as it was drawn");
@@ -799,8 +805,8 @@ async fn a_frame_in_the_corner_of_a_straightened_photo_ends_where_the_photo_does
     let dir = tempfile::tempdir().expect("directory");
     let asset = square(&app, &anna, dir.path()).await;
     // The crop touches the upper and the lower side of the photo with its corners.
-    let edit = PhotoEdit { straighten: 45.0, crop: area([0.375, 0.13, 0.25, 0.74]), ..PhotoEdit::NONE };
-    let rendering = edited(&app, &anna, asset, edit).await;
+    let edit = PhotoEdit { straighten: 45.0, crop: area([0.375, 0.13, 0.25, 0.74]), ..PhotoEdit::none() };
+    let rendering = edited(&app, &anna, asset, &edit).await;
     let corner = [0.9, 0.0, 0.1, 0.4];
     let raw = edit.part_at(area(corner), PLAIN.0, PLAIN.1);
     assert!(raw.top < 0.0, "{raw:?}");
@@ -836,8 +842,8 @@ async fn a_cut_out_follows_its_frame_and_the_turns_of_its_photo() {
     assert_eq!(again(&before).await.status, StatusCode::NOT_MODIFIED);
 
     // Within the same second, so its time says nothing.
-    let edit = PhotoEdit { mirrored: true, ..PhotoEdit::NONE };
-    let rendering = edited(&app, &anna, asset, edit).await;
+    let edit = PhotoEdit { mirrored: true, ..PhotoEdit::none() };
+    let rendering = edited(&app, &anna, asset, &edit).await;
     let mirrored = again(&before).await;
     assert_eq!((mirrored.status, files()), (StatusCode::OK, 1));
     assert_ne!(mirrored.body, before.body);

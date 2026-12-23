@@ -1784,6 +1784,78 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description What of a photo's own light and colour gives way to new ones.
+         * @enum {string}
+         */
+        AdjustmentMode: "replace" | "style";
+        /**
+         * @description Light and colour of a photo, applied to each pixel on its own. Everything is neutral at 0 and left out then, and
+         *     all amounts go from -100 to 100 unless they say otherwise.
+         */
+        Adjustments: {
+            /**
+             * Format: double
+             * @default 0
+             */
+            blacks: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            contrast: number;
+            /** @default {} */
+            curves: components["schemas"]["Curves"];
+            /**
+             * Format: double
+             * @description In stops, -5 to 5.
+             * @default 0
+             */
+            exposure: number;
+            /** @default {} */
+            grading: components["schemas"]["Grading"];
+            /**
+             * Format: double
+             * @default 0
+             */
+            highlights: number;
+            /** @default null */
+            look: components["schemas"]["Look"];
+            /** @default {} */
+            ranges: components["schemas"]["ColorRanges"];
+            /**
+             * Format: double
+             * @default 0
+             */
+            saturation: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            shadows: number;
+            /**
+             * Format: double
+             * @description From blue to yellow.
+             * @default 0
+             */
+            temperature: number;
+            /**
+             * Format: double
+             * @description From green to magenta.
+             * @default 0
+             */
+            tint: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            vibrance: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            whites: number;
+        };
         /** @description One of the user's albums. Assets in the trash and assets the user no longer sees are left out. */
         Album: {
             /** Format: int32 */
@@ -2284,6 +2356,43 @@ export interface components {
              */
             seq: number;
         };
+        ColorRange: {
+            /**
+             * Format: double
+             * @description Towards the hue before or after it.
+             * @default 0
+             */
+            hue: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            luminance: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            saturation: number;
+        };
+        /** @description Changes to the colours around eight hues. */
+        ColorRanges: {
+            /** @default {} */
+            aqua: components["schemas"]["ColorRange"];
+            /** @default {} */
+            blue: components["schemas"]["ColorRange"];
+            /** @default {} */
+            green: components["schemas"]["ColorRange"];
+            /** @default {} */
+            magenta: components["schemas"]["ColorRange"];
+            /** @default {} */
+            orange: components["schemas"]["ColorRange"];
+            /** @default {} */
+            purple: components["schemas"]["ColorRange"];
+            /** @default {} */
+            red: components["schemas"]["ColorRange"];
+            /** @default {} */
+            yellow: components["schemas"]["ColorRange"];
+        };
         /**
          * @description What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all
          *     of them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:
@@ -2397,6 +2506,9 @@ export interface components {
         }) | (components["schemas"]["PhotoTurn"] & {
             /** @enum {string} */
             type: "turnPhotos";
+        }) | (components["schemas"]["PhotosAdjustment"] & {
+            /** @enum {string} */
+            type: "adjustPhotos";
         }) | (components["schemas"]["AssetSelection"] & {
             /** @enum {string} */
             type: "resetPhotoEdit";
@@ -2465,6 +2577,27 @@ export interface components {
             top: number;
             /** Format: double */
             width: number;
+        };
+        /**
+         * @description A point a tone curve goes through, both 0 to 255. The points of a curve are at least two and their `x` rises by 1
+         *     or more from each to the next.
+         */
+        CurvePoint: {
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+        };
+        /** @description Tone curves: one for all three channels, and one for each that follows it. One without points changes nothing. */
+        Curves: {
+            /** @default [] */
+            blue: components["schemas"]["CurvePoint"][];
+            /** @default [] */
+            green: components["schemas"]["CurvePoint"][];
+            /** @default [] */
+            master: components["schemas"]["CurvePoint"][];
+            /** @default [] */
+            red: components["schemas"]["CurvePoint"][];
         };
         /** @description The files the user deleted for good, which their devices do not back up again. */
         DeletedFiles: {
@@ -2910,6 +3043,29 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        /** @description Colour laid over the dark, middle and light tones and over all of them. */
+        Grading: {
+            /**
+             * Format: double
+             * @description Above 0 more tones count as light, below 0 more as dark.
+             * @default 0
+             */
+            balance: number;
+            /**
+             * Format: double
+             * @description How far the tones run into each other, 0 to 100; 50 when it is left out.
+             * @default 50
+             */
+            blending: number;
+            /** @default {} */
+            global: components["schemas"]["Tone"];
+            /** @default {} */
+            highlights: components["schemas"]["Tone"];
+            /** @default {} */
+            midtones: components["schemas"]["Tone"];
+            /** @default {} */
+            shadows: components["schemas"]["Tone"];
+        };
         /** @description The answer of the health check. */
         Health: {
             status: string;
@@ -3133,6 +3289,18 @@ export interface components {
         /** @description What a corrected location replaces. */
         LocationCorrection: {
             original?: components["schemas"]["Coordinates"] | null;
+        };
+        /** @description A look over the photo as the other settings leave it. */
+        Look: {
+            /** @description The SHA-256 of an imported look's table. A look without one is built in. */
+            lut?: string;
+            /** @description The key of a built-in look, or the title of an imported one. */
+            name: string;
+            /**
+             * Format: double
+             * @description 0 to 100.
+             */
+            strength: number;
         };
         /** @description The signed-in user. */
         Me: {
@@ -3617,6 +3785,8 @@ export interface components {
          *     up. Without `straighten` the pixels are copied as they are. With it, each is sampled at its centre with a bicubic
          *     filter, and where rounding reaches over the edge of the photo, its outermost pixels are repeated.
          *
+         *     `adjustments` then change each pixel on its own, as the crate `elea-color` defines.
+         *
          *     `edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's
          *     drawing against.
          *
@@ -3624,6 +3794,8 @@ export interface components {
          *     shows the server's rendering.
          */
         PhotoEdit: {
+            /** @description Light and colour, left out when they are as in the file. */
+            adjustments?: components["schemas"]["Adjustments"];
             /** @description Lies within the photo as turned and straightened, corners included, and keeps at least 64 pixels per side. */
             crop: components["schemas"]["CropArea"];
             mirrored: boolean;
@@ -3657,6 +3829,16 @@ export interface components {
              * @description 1 to 3, clockwise.
              */
             quarterTurns: number;
+        };
+        PhotosAdjustment: {
+            adjustments: components["schemas"]["Adjustments"];
+            assetIds: string[];
+            mode: components["schemas"]["AdjustmentMode"];
+            /**
+             * Format: double
+             * @description How much of them, 0 to 100 percent.
+             */
+            strength: number;
         };
         /** @description The populated place nearest to where an asset was taken, as the server's offline extract of GeoNames names it. */
         Place: {
@@ -4284,6 +4466,25 @@ export interface components {
             /** @enum {string} */
             kind: "libraryFaces";
         });
+        Tone: {
+            /**
+             * Format: double
+             * @description On the colour wheel, 0 to 360 degrees: 0 is red, 120 green, 240 blue.
+             * @default 0
+             */
+            hue: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            luminance: number;
+            /**
+             * Format: double
+             * @description 0 to 100.
+             * @default 0
+             */
+            saturation: number;
+        };
         /**
          * @description Other members put assets the user contributed to the shared library in the trash.
          *
@@ -4442,6 +4643,8 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type AdjustmentMode = components['schemas']['AdjustmentMode'];
+export type Adjustments = components['schemas']['Adjustments'];
 export type Album = components['schemas']['Album'];
 export type AlbumAssets = components['schemas']['AlbumAssets'];
 export type AlbumEntry = components['schemas']['AlbumEntry'];
@@ -4485,6 +4688,8 @@ export type CaptureSource = components['schemas']['CaptureSource'];
 export type CaptureTimeChange = components['schemas']['CaptureTimeChange'];
 export type CaptureTimeShift = components['schemas']['CaptureTimeShift'];
 export type ChangeEvent = components['schemas']['ChangeEvent'];
+export type ColorRange = components['schemas']['ColorRange'];
+export type ColorRanges = components['schemas']['ColorRanges'];
 export type Command = components['schemas']['Command'];
 export type CommandRequest = components['schemas']['CommandRequest'];
 export type CommandResult = components['schemas']['CommandResult'];
@@ -4493,6 +4698,8 @@ export type ContributionRules = components['schemas']['ContributionRules'];
 export type Coordinates = components['schemas']['Coordinates'];
 export type CorrectionUndo = components['schemas']['CorrectionUndo'];
 export type CropArea = components['schemas']['CropArea'];
+export type CurvePoint = components['schemas']['CurvePoint'];
+export type Curves = components['schemas']['Curves'];
 export type DeletedFiles = components['schemas']['DeletedFiles'];
 export type Device = components['schemas']['Device'];
 export type DeviceBackup = components['schemas']['DeviceBackup'];
@@ -4530,6 +4737,7 @@ export type FaceSelection = components['schemas']['FaceSelection'];
 export type FacesOfPerson = components['schemas']['FacesOfPerson'];
 export type FavouriteChange = components['schemas']['FavouriteChange'];
 export type Gone = components['schemas']['Gone'];
+export type Grading = components['schemas']['Grading'];
 export type Health = components['schemas']['Health'];
 export type ImmichImport = components['schemas']['ImmichImport'];
 export type ImmichImportState = components['schemas']['ImmichImportState'];
@@ -4551,6 +4759,7 @@ export type LibraryMember = components['schemas']['LibraryMember'];
 export type LinkUnlock = components['schemas']['LinkUnlock'];
 export type LocationChange = components['schemas']['LocationChange'];
 export type LocationCorrection = components['schemas']['LocationCorrection'];
+export type Look = components['schemas']['Look'];
 export type Me = components['schemas']['Me'];
 export type Memory = components['schemas']['Memory'];
 export type MemoryAssets = components['schemas']['MemoryAssets'];
@@ -4611,6 +4820,7 @@ export type PhotoEdit = components['schemas']['PhotoEdit'];
 export type PhotoEditChange = components['schemas']['PhotoEditChange'];
 export type PhotoEditUndo = components['schemas']['PhotoEditUndo'];
 export type PhotoTurn = components['schemas']['PhotoTurn'];
+export type PhotosAdjustment = components['schemas']['PhotosAdjustment'];
 export type Place = components['schemas']['Place'];
 export type PlaceSummary = components['schemas']['PlaceSummary'];
 export type PublicAlbum = components['schemas']['PublicAlbum'];
@@ -4656,6 +4866,7 @@ export type TimelineScope = components['schemas']['TimelineScope'];
 export type TimelineStack = components['schemas']['TimelineStack'];
 export type TimelineView = components['schemas']['TimelineView'];
 export type Tombstone = components['schemas']['Tombstone'];
+export type Tone = components['schemas']['Tone'];
 export type TrashNotice = components['schemas']['TrashNotice'];
 export type TrashPage = components['schemas']['TrashPage'];
 export type TrashedAsset = components['schemas']['TrashedAsset'];

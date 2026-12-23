@@ -202,7 +202,7 @@ mod tests {
         };
         app.sql(
             "INSERT INTO edits (asset_id, settings, state) VALUES (?1, ?2, 'pending')",
-            (asset.to_string(), serde_json::to_string(&PhotoEdit::NONE.turned_by(1)).expect("settings")),
+            (asset.to_string(), serde_json::to_string(&PhotoEdit::none().turned_by(1)).expect("settings")),
         )
         .await;
         let original = ("IMG_0001.HEIC".to_owned(), b"heic original".to_vec());

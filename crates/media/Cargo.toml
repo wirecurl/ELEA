@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64ct.workspace = true
+elea-color.workspace = true
 elea-protocol.workspace = true
 jiff.workspace = true
 serde.workspace = true

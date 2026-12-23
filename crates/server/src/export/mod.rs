@@ -749,7 +749,7 @@ struct Sidecar<'a> {
     location: Option<&'a Coordinates>,
     camera: Option<&'a Camera>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    edit: Option<PhotoEdit>,
+    edit: Option<&'a PhotoEdit>,
     /// Whether a user corrected what the file says about the time and the place.
     capture_corrected: bool,
     location_corrected: bool,
@@ -807,7 +807,7 @@ fn sidecar(asset: &Asset, files: &[String]) -> io::Result<String> {
         albums: &asset.albums,
         location: asset.location.as_ref(),
         camera: asset.camera.as_ref(),
-        edit: asset.edit,
+        edit: asset.edit.as_ref(),
         capture_corrected: asset.capture_corrected,
         location_corrected: asset.location_corrected,
         people: &asset.people,

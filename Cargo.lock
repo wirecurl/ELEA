@@ -1094,6 +1094,8 @@ dependencies = [
 name = "elea-media"
 version = "0.1.0"
 dependencies = [
+ "base64ct",
+ "elea-color",
  "elea-protocol",
  "jiff 1.1.1",
  "serde",
@@ -1146,6 +1148,7 @@ dependencies = [
  "base64ct",
  "chacha20poly1305",
  "crc32fast",
+ "elea-color",
  "elea-immich",
  "elea-media",
  "elea-ml-protocol",
