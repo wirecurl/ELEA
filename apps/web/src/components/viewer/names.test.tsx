@@ -175,7 +175,10 @@ describe('names on a photo', () => {
 
     await user.click(tags().getByRole('button', { name: m.people_is_this({ name: 'Ben' }) }))
     await user.click(await screen.findByRole('menuitem', { name: m.face_yes({ name: 'Ben' }) }))
-    await user.click(await screen.findByRole('button', { name: m.action_undo() }))
+    // The message before may still be there, on its way out.
+    const assigned = (await screen.findByText(m.face_assigned({ name: 'Ben' }))).closest('li')
+    if (!assigned) throw new Error('no message')
+    await user.click(within(assigned).getByRole('button', { name: m.action_undo() }))
     await waitFor(() => expect(sent(calls)).toHaveLength(3))
     expect(sent(calls)).toEqual([
       { type: 'dismissFace', faceId: faceId(1) },
