@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QUrl>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QThreadPool>
 #include <QtQml/qqmlregistration.h>
 
@@ -96,6 +97,8 @@ public:
         Tls,
         AssetTrashed,
         NotContributor,
+        Unmovable,
+        NotMember,
         Unsupported,
         Cancelled,
         TimedOut,
@@ -188,6 +191,11 @@ public:
     Q_INVOKABLE void addToAlbum(const QString &albumId, const QList<qint64> &keys);
     Q_INVOKABLE void removeFromAlbum(const QString &albumId, const QList<qint64> &keys);
     Q_INVOKABLE void setDescription(qint64 key, const QString &description);
+    // Into the shared library, or back into the user's personal one: all of them, which moved() reports, or none.
+    Q_INVOKABLE void moveToLibrary(const QList<qint64> &keys, bool shared);
+    // {personal, shared, others}: whether some of the assets are in either library, and whether someone else added
+    // some of the shared ones, which only they can move back.
+    Q_INVOKABLE QVariantMap whereabouts(const QList<qint64> &keys) const;
     // On the server, in the background; a failure ends in changeFailed.
     Q_INVOKABLE void markNoticeSeen(const QString &id);
     Q_INVOKABLE void setTrashNotices(bool on);
@@ -209,6 +217,8 @@ signals:
     void queueChanged();
     // A change was refused, or undone because the server rejected it: why, and the details.
     void changeFailed(PhotoLibrary::Problem problem, const QString &details);
+    // keys are the assets that were not there already, as qint64; reversible when the user can move all of them back.
+    void moved(const QVariantList &keys, bool shared, bool reversible);
     void noticesChanged();
     void savingNoticesChanged();
 

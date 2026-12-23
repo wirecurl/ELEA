@@ -33,13 +33,13 @@ pub use elea::browser::BrowserPages;
 pub use elea_immich::AssetDetails;
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
-    Account, AlbumSummary, AssetOrigin, AssetRow, Image, ImageSize, LibraryFilter, MemoryKind, MemorySummary, Notice,
-    Notices, PersonSummary, PlaceSummary, Queue, Rendition, Scope, ServerKind, flags,
+    Account, AlbumSummary, AssetOrigin, AssetRow, Image, ImageSize, LibraryFilter, MemoryKind, MemorySummary, Moved,
+    Notice, Notices, PersonSummary, PlaceSummary, Queue, Rendition, Scope, ServerKind, Whereabouts, flags,
 };
 
 use account::AccountFile;
 use backend::{Backend, Download, elea_id};
-use changes::Change;
+use changes::{Change, Request};
 use media::{MediaCache, MediaKind};
 use runtime::Runtime;
 use store::{Collection, Store};
@@ -626,6 +626,26 @@ impl Library {
         self.enqueue(Change::Describe { id, description: description.to_owned() })
     }
 
+    /// Moves assets into the shared library, or back into the user's personal one: all of them or, when one cannot be
+    /// moved, none. Those there already stay as they are.
+    pub fn move_to_library(&self, keys: &[i64], shared: bool) -> Result<Moved> {
+        let session = self.session().ok_or(Error::SignedOut)?;
+        if session.file.kind != ServerKind::Elea {
+            return Err(Error::Unsupported);
+        }
+        let moved = self.inner.store.enqueue_move(keys, shared, &session.file.user_id, MAX_COMMAND_ASSETS)?;
+        if !moved.keys.is_empty() {
+            self.queued();
+        }
+        Ok(moved)
+    }
+
+    /// Which libraries the assets are in; none on Immich, which has no libraries.
+    pub fn whereabouts(&self, keys: &[i64]) -> Result<Whereabouts> {
+        let session = self.session().ok_or(Error::SignedOut)?;
+        self.inner.store.whereabouts(keys, &session.file.user_id)
+    }
+
     /// Assets that left the library since the keys were read are left out.
     fn change_assets(&self, keys: &[i64], change: impl FnOnce(Vec<String>) -> Change) -> Result<()> {
         self.enqueue(change(self.inner.store.asset_ids(keys)?))
@@ -646,10 +666,15 @@ impl Library {
             ServerKind::Elea => change.split(MAX_COMMAND_ASSETS),
         };
         self.inner.store.enqueue(&changes)?;
+        self.queued();
+        Ok(())
+    }
+
+    /// Shows what was queued and has it sent.
+    fn queued(&self) {
         self.inner.events.send(Event::Changed);
         self.inner.events.send(Event::QueueChanged);
         self.inner.wake.notify_one();
-        Ok(())
     }
 
     /// Saves the original file of an asset in `directory` under its original name, numbered when
@@ -989,10 +1014,11 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
         }
     };
     let sent = match &session.backend {
-        Backend::Immich(client) => change.send(client).await.map_err(Error::from),
+        Backend::Immich(client) => change.send(client).await,
         Backend::Elea(client) => match inner.store.command_id(id) {
-            Ok(command_id) => match change.command(command_id) {
-                Some(command) => inner.noting(client, client.command(&command).await.map(drop)),
+            Ok(command_id) => match change.request(command_id) {
+                Some(Request::Command(command)) => inner.noting(client, client.command(&command).await.map(drop)),
+                Some(Request::Move(assets)) => inner.noting(client, client.move_assets(&assets).await),
                 None => Err(Error::UnknownAsset),
             },
             Err(error) => return sending.wait(inner, &error),

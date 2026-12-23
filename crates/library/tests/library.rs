@@ -634,3 +634,17 @@ fn details_show_a_description_on_its_way_to_the_server() {
     library.set_description(key, " ").expect("clear");
     assert_eq!(library.details(key).expect("details").description, None);
 }
+
+#[test]
+fn an_immich_account_has_no_library_to_move_to() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let server = runtime.block_on(server());
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, _events) = signed_in(&server, &directory, false);
+    let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
+
+    let refused = library.move_to_library(&[key], true).expect_err("no libraries");
+    assert_eq!(refused.kind(), elea_library::ErrorKind::Unsupported);
+    assert_eq!(library.whereabouts(&[key]).expect("whereabouts"), elea_library::Whereabouts::default());
+    assert_eq!(library.queue().expect("queue").pending, 0);
+}

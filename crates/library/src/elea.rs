@@ -4,9 +4,9 @@
 use std::time::Duration;
 
 use elea_protocol::{
-    AppSignInStart, AppSignInStarted, Asset, CommandRequest, CommandResult, DeviceCodeExchange, DeviceCreate,
-    DeviceCreated, DevicePlatform, ErrorBody, Me, NoticePage, NoticeSettings, NoticesSeen, SearchQuery, SearchResults,
-    SyncPage, TimelineScope,
+    AppSignInStart, AppSignInStarted, Asset, AssetMove, CommandRequest, CommandResult, DeviceCodeExchange,
+    DeviceCreate, DeviceCreated, DevicePlatform, ErrorBody, Me, NoticePage, NoticeSettings, NoticesSeen, SearchQuery,
+    SearchResults, SyncPage, TimelineScope,
 };
 use reqwest::header::{AUTHORIZATION, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
@@ -29,6 +29,9 @@ pub(crate) mod code {
     pub const RESYNC_REQUIRED: &str = "resync_required";
     pub const ASSET_TRASHED: &str = "asset_trashed";
     pub const DELETE_FORBIDDEN: &str = "delete_forbidden";
+    pub const MOVE_FORBIDDEN: &str = "move_forbidden";
+    pub const NOT_A_MEMBER: &str = "not_a_member";
+    pub const SHARED_LIBRARY_NOT_FOUND: &str = "shared_library_not_found";
     pub const SEARCH_DISABLED: &str = "search_disabled";
     pub const SEARCH_NOT_READY: &str = "search_not_ready";
     pub const SEARCH_UNAVAILABLE: &str = "search_unavailable";
@@ -153,6 +156,11 @@ impl Client {
 
     pub async fn command(&self, request: &CommandRequest) -> Result<CommandResult> {
         json(self.send(self.request(Method::POST, "commands").json(request)).await?).await
+    }
+
+    /// Moves all the assets or, when it refuses one, none.
+    pub async fn move_assets(&self, assets: &AssetMove) -> Result<()> {
+        self.send(self.request(Method::POST, "assets/move").json(assets)).await.map(drop)
     }
 
     /// A page of the user's notices, newest first.

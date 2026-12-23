@@ -770,3 +770,107 @@ fn reports_smart_search_unavailable_while_the_server_has_no_model() {
     assert_eq!(failed.kind(), ErrorKind::SearchUnavailable);
     assert_eq!(shown(&library, &Scope::Search(query.to_owned())), HashSet::new());
 }
+
+/// What of the user's timeline is in the shared library, or in their personal one.
+fn within(library: &Library, filter: LibraryFilter) -> HashSet<String> {
+    let before = library.library_filter();
+    library.set_library_filter(filter);
+    let shown = shown(library, &Scope::Library);
+    library.set_library_filter(before);
+    shown
+}
+
+#[test]
+fn a_move_made_offline_reaches_the_server_after_a_restart() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let bob = server.add_user("bob");
+    let shared = server.share(&anna, &[&bob]).id;
+    let mine = server.upload(&anna, 1);
+    let ours = contributed(&server, &anna, 2..3)[0];
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 2);
+    let keys = [mine, ours].map(|id| key_of(&library, &Scope::Library, id));
+
+    server.stop();
+    assert_eq!(library.move_to_library(&keys, true).expect("move").keys, keys[..1]);
+    assert_eq!(library.move_to_library(&keys[1..], false).expect("move back").keys, keys[1..]);
+    assert_eq!(within(&library, LibraryFilter::Shared), set(&[mine]), "shown at once");
+    wait_until(&events, || queue(&library).held_up.is_some_and(|(kind, _)| kind == ErrorKind::Offline));
+    drop(library);
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    assert_eq!(within(&library, LibraryFilter::Shared), set(&[mine]), "kept over a restart");
+    assert_eq!(queue(&library).pending, 2);
+    server.restart();
+    library.refresh();
+    while queue(&library).pending > 0 {
+        let event = wait_for(&events, |_| true);
+        assert!(!matches!(event, Event::ChangeFailed(..)), "{event:?}");
+    }
+
+    assert_eq!(server.asset(&bob, mine).expect("bob sees it").library_id, shared);
+    assert!(server.asset(&bob, ours).is_none(), "bob does not see it any more");
+    settle(&events);
+    assert_eq!(within(&library, LibraryFilter::Shared), set(&[mine]));
+    assert_eq!(within(&library, LibraryFilter::Personal), set(&[ours]));
+    assert_eq!([mine, ours].map(|id| key_of(&library, &Scope::Library, id)), keys, "the same assets as before");
+}
+
+#[test]
+fn a_move_the_server_refuses_is_undone_as_a_whole() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let bob = server.add_user("bob");
+    server.share(&anna, &[&bob]);
+    let annas = contributed(&server, &anna, 1..3);
+    let bobs = contributed(&server, &bob, 3..4)[0];
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 3);
+    let keys = [annas[0], annas[1], bobs].map(|id| key_of(&library, &Scope::Library, id));
+    let place = library.whereabouts(&keys).expect("whereabouts");
+    assert_eq!((place.personal, place.shared, place.others), (false, true, true));
+    let refused = library.move_to_library(&keys, false).expect_err("one is bob's");
+    assert_eq!((refused.kind(), queue(&library).pending), (ErrorKind::Unmovable, 0));
+
+    // Bob puts one in the trash before the move arrives.
+    drop((library, events));
+    trash(&server, &bob, &annas[..1]);
+    server.stop();
+    let (library, events) = open(&paths(&directory), &secrets);
+    library.move_to_library(&keys[..2], false).expect("move");
+    assert_eq!(within(&library, LibraryFilter::Personal), set(&annas));
+    server.restart();
+    library.refresh();
+
+    let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    assert!(matches!(failed, Event::ChangeFailed(ErrorKind::Unmovable, _)), "{failed:?}");
+    settle(&events);
+    assert_eq!(within(&library, LibraryFilter::Personal), HashSet::new());
+    assert_eq!(within(&library, LibraryFilter::Shared), set(&[annas[1], bobs]));
+    assert_eq!(shown(&library, &Scope::Trash), set(&annas[..1]));
+}
+
+#[test]
+fn a_move_into_a_library_the_user_left_is_undone() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let bob = server.add_user("bob");
+    server.share(&anna, &[&bob]);
+    let mine = server.upload(&bob, 1);
+    let (library, events, directory, secrets) = signed_in(&server, &bob, 1);
+    let key = key_of(&library, &Scope::Library, mine);
+    drop((library, events));
+    server.leave(&bob, LeaveKeep::Mine);
+    server.stop();
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    library.move_to_library(&[key], true).expect("move");
+    server.restart();
+    library.refresh();
+
+    let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    assert!(matches!(failed, Event::ChangeFailed(ErrorKind::NotMember, _)), "{failed:?}");
+    settle(&events);
+    assert_eq!(within(&library, LibraryFilter::Personal), set(&[mine]));
+    let refused = library.move_to_library(&[key], true).expect_err("no shared library");
+    assert_eq!(refused.kind(), ErrorKind::NotMember);
+}

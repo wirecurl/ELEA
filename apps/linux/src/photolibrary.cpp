@@ -12,7 +12,6 @@
 #include <QPointer>
 #include <QSysInfo>
 #include <QTimeZone>
-#include <QVariantMap>
 
 #include <cstdint>
 #include <cstring>
@@ -38,6 +37,15 @@ std::vector<std::int64_t> toKeys(const QList<qint64> &keys)
 rust::Slice<const std::int64_t> toRust(const std::vector<std::int64_t> &keys)
 {
     return {keys.data(), keys.size()};
+}
+
+QVariantList toList(const rust::Vec<std::int64_t> &keys)
+{
+    QVariantList list;
+    list.reserve(qsizetype(keys.size()));
+    for (const std::int64_t key : keys)
+        list.append(qint64(key));
+    return list;
 }
 
 // The day the photos of a memory were taken: the day it is shown, in the memory's year.
@@ -131,6 +139,10 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::AssetTrashed;
     case ErrorKind::NotContributor:
         return PhotoLibrary::Problem::NotContributor;
+    case ErrorKind::Unmovable:
+        return PhotoLibrary::Problem::Unmovable;
+    case ErrorKind::NotMember:
+        return PhotoLibrary::Problem::NotMember;
     case ErrorKind::Unsupported:
         return PhotoLibrary::Problem::Unsupported;
     case elea::bridge::ErrorKind::Cancelled:
@@ -544,6 +556,26 @@ void PhotoLibrary::setDescription(qint64 key, const QString &description)
     report(m_bridge->set_description(key, toRust(description.toUtf8())));
 }
 
+void PhotoLibrary::moveToLibrary(const QList<qint64> &keys, bool shared)
+{
+    const auto result = m_bridge->move_to_library(toRust(toKeys(keys)), shared);
+    if (result.error != elea::bridge::ErrorKind::None)
+        emit changeFailed(toProblem(result.error), toQString(result.message));
+    else if (!result.keys.empty())
+        emit moved(toList(result.keys), shared, result.reversible);
+}
+
+QVariantMap PhotoLibrary::whereabouts(const QList<qint64> &keys) const
+{
+    elea::bridge::Whereabouts place{};
+    try {
+        place = m_bridge->whereabouts(toRust(toKeys(keys)));
+    } catch (const rust::Error &) {
+        // The store is unreadable or nobody is signed in; there is nothing to move.
+    }
+    return {{u"personal"_s, place.personal}, {u"shared"_s, place.shared}, {u"others"_s, place.others}};
+}
+
 void PhotoLibrary::markNoticeSeen(const QString &id)
 {
     saveNotices([this, id = id.toUtf8()] { return m_bridge->mark_notice_seen(toRust(id)); });
@@ -578,12 +610,6 @@ void PhotoLibrary::readNotices()
     try {
         const auto read = m_bridge->notices();
         const QLocale locale;
-        const auto keys = [](const rust::Vec<std::int64_t> &keys) {
-            QVariantList list;
-            for (const std::int64_t key : keys)
-                list.append(qint64(key));
-            return list;
-        };
         for (const auto &notice : read.entries) {
             QStringList names;
             for (const auto &name : notice.trashed_by)
@@ -595,8 +621,8 @@ void PhotoLibrary::readNotices()
                                        {u"seen"_s, notice.seen},
                                        {u"count"_s, notice.count},
                                        {u"deleted"_s, notice.deleted},
-                                       {u"keys"_s, keys(notice.trashed)},
-                                       {u"previews"_s, keys(notice.previews)}});
+                                       {u"keys"_s, toList(notice.trashed)},
+                                       {u"previews"_s, toList(notice.previews)}});
         }
         unseen = int(read.unseen);
         known = read.settings_known;
@@ -762,6 +788,10 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("Someone moved the photo to the trash in the meantime.");
     case Problem::NotContributor:
         return tr("Only who added a photo to the shared library can delete it permanently.");
+    case Problem::Unmovable:
+        return tr("Nothing was moved: some of it is in the trash, gone, or was added to the shared library by someone else.");
+    case Problem::NotMember:
+        return tr("You are not in the shared library any more.");
     case Problem::Unsupported:
         return tr("This server doesn’t offer that.");
     case Problem::Cancelled:

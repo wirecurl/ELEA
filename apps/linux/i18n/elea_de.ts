@@ -431,6 +431,14 @@
         <translation>Nur wer ein Foto in die geteilte Mediathek gebracht hat, kann es endgültig löschen.</translation>
     </message>
     <message>
+        <source>Nothing was moved: some of it is in the trash, gone, or was added to the shared library by someone else.</source>
+        <translation>Nichts wurde verschoben: Manches liegt im Papierkorb, gibt es nicht mehr oder hat jemand anderes zur geteilten Mediathek beigetragen.</translation>
+    </message>
+    <message>
+        <source>You are not in the shared library any more.</source>
+        <translation>Du bist nicht mehr in der geteilten Mediathek.</translation>
+    </message>
+    <message>
         <source>This server doesn’t offer that.</source>
         <translation>Dieser Server bietet das nicht an.</translation>
     </message>

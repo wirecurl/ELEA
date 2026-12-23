@@ -3,13 +3,15 @@
 
 use elea_immich::{AssetChanges, Client, Visibility};
 use elea_protocol::{
-    AlbumAssets, ArchiveChange, AssetSelection, CaptionChange, Command, CommandRequest, FavouriteChange,
+    AlbumAssets, ArchiveChange, AssetMove, AssetSelection, CaptionChange, Command, CommandRequest, FavouriteChange,
+    LibraryKind,
 };
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{CachedStatement, OptionalExtension, ToSql, Transaction, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::error::Error;
 use crate::store::Collection;
 
 /// One change to the library, naming assets by their server id.
@@ -46,6 +48,19 @@ pub(crate) enum Change {
         id: String,
         description: String,
     },
+    /// Into the shared library, or back into the user's personal one.
+    Move {
+        ids: Vec<String>,
+        shared: bool,
+    },
+}
+
+/// What a change asks an Elea server for.
+#[derive(Debug)]
+pub(crate) enum Request {
+    Command(CommandRequest),
+    /// No command: what is in the library already stays, so sending it twice does no harm.
+    Move(AssetMove),
 }
 
 /// What applying a change replaced in the store, so it can be undone.
@@ -85,11 +100,13 @@ struct StoredAsset {
     stack_id: Option<String>,
     #[serde(default)]
     primary_resource_id: Option<String>,
+    #[serde(default)]
+    server_library_id: Option<String>,
 }
 
 const ASSET_COLUMNS: &str = "key, id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
     duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude, library_id,
-    stack_id, primary_resource_id";
+    stack_id, primary_resource_id, server_library_id";
 
 impl Change {
     /// Whether the change names no asset, so there is nothing to do.
@@ -101,7 +118,8 @@ impl Change {
             | Self::Restore { ids }
             | Self::Delete { ids }
             | Self::AddToAlbum { ids, .. }
-            | Self::RemoveFromAlbum { ids, .. } => ids.is_empty(),
+            | Self::RemoveFromAlbum { ids, .. }
+            | Self::Move { ids, .. } => ids.is_empty(),
             Self::Describe { .. } => false,
         }
     }
@@ -124,13 +142,14 @@ impl Change {
             Self::RemoveFromAlbum { album, ids } => {
                 parts(ids, &|ids| Self::RemoveFromAlbum { album: album.clone(), ids })
             }
+            Self::Move { ids, shared } => parts(ids, &|ids| Self::Move { ids, shared }),
             describe @ Self::Describe { .. } => vec![describe],
         }
     }
 
-    /// The change as a command to an Elea server under the given id; `None` when it names something that is no Elea
-    /// id, which no Elea server can know.
-    pub fn command(&self, id: Uuid) -> Option<CommandRequest> {
+    /// What to send an Elea server for the change, a command under the given id; `None` when it names something that is
+    /// no Elea id, which no Elea server can know.
+    pub fn request(&self, id: Uuid) -> Option<Request> {
         let assets = |ids: &[String]| ids.iter().map(|id| Uuid::parse_str(id).ok()).collect::<Option<Vec<_>>>();
         let command = match self {
             Self::Favorite { ids, favorite } => {
@@ -153,13 +172,17 @@ impl Change {
                 asset_id: Uuid::parse_str(id).ok()?,
                 caption: Some(description.trim()).filter(|text| !text.is_empty()).map(str::to_owned),
             }),
+            Self::Move { ids, shared } => {
+                let target = if *shared { LibraryKind::Shared } else { LibraryKind::Personal };
+                return Some(Request::Move(AssetMove { asset_ids: assets(ids)?, target }));
+            }
         };
-        Some(CommandRequest { id, command })
+        Some(Request::Command(CommandRequest { id, command }))
     }
 
     /// Sends the change to an Immich server.
-    pub async fn send(&self, client: &Client) -> Result<(), elea_immich::Error> {
-        match self {
+    pub async fn send(&self, client: &Client) -> Result<(), Error> {
+        let sent = match self {
             Self::Favorite { ids, favorite } => {
                 client
                     .update_assets(ids, &AssetChanges { is_favorite: Some(*favorite), ..AssetChanges::default() })
@@ -180,7 +203,10 @@ impl Change {
                 let changes = AssetChanges { description: Some(description.clone()), ..AssetChanges::default() };
                 client.update_assets(std::slice::from_ref(id), &changes).await
             }
-        }
+            // Immich has one library per user.
+            Self::Move { .. } => return Err(Error::Unsupported),
+        };
+        Ok(sent?)
     }
 
     /// Applies the change to the store and returns what it replaced. Applying it again changes
@@ -228,6 +254,18 @@ impl Change {
             }
             // The description lives on the server; details show the pending one meanwhile.
             Self::Describe { .. } => {}
+            Self::Move { ids, shared } => {
+                let kind = if *shared { "shared" } else { "personal" };
+                let library: Option<String> = transaction
+                    .prepare_cached("SELECT id FROM libraries WHERE kind = ?1")?
+                    .query_row([kind], |row| row.get(0))
+                    .optional()?;
+                // Without the library the assets show where the server has them.
+                if let Some(library) = library {
+                    let sql = "UPDATE assets SET library_id = ?2 WHERE id = ?1 AND library_id != ?2";
+                    undo.changed = changed(transaction, sql, ids, |run, id| run.execute([id, &library]))?;
+                }
+            }
         }
         Ok(undo)
     }
@@ -259,7 +297,7 @@ impl Change {
                 let mut insert = transaction.prepare_cached(&format!(
                     "INSERT OR IGNORE INTO assets ({ASSET_COLUMNS})
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-                        ?20, ?21, ?22)"
+                        ?20, ?21, ?22, ?23)"
                 ))?;
                 for row in &undo.removed {
                     insert.execute(params![
@@ -285,6 +323,8 @@ impl Change {
                         row.library_id,
                         row.stack_id,
                         row.primary_resource_id,
+                        // Queued before the store knew the difference.
+                        row.server_library_id.as_ref().or(row.library_id.as_ref()),
                     ])?;
                 }
             }
@@ -299,6 +339,10 @@ impl Change {
                 changed(transaction, sql, ids, |run, id| run.execute([id, &collection]))?;
             }
             Self::Describe { .. } => {}
+            Self::Move { ids, .. } => {
+                let sql = "UPDATE assets SET library_id = server_library_id WHERE id = ?1";
+                changed(transaction, sql, ids, |run, id| run.execute([id]))?;
+            }
         }
         Ok(())
     }
@@ -350,6 +394,7 @@ fn read_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredAsset> {
         library_id: row.get(19)?,
         stack_id: row.get(20)?,
         primary_resource_id: row.get(21)?,
+        server_library_id: row.get(22)?,
     })
 }
 

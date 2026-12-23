@@ -17,6 +17,10 @@ pub enum Error {
     Keyring(String),
     #[error("the asset is not in the library")]
     UnknownAsset,
+    #[error("some of the assets cannot be moved there")]
+    Unmovable,
+    #[error("the user is not in a shared library")]
+    NotMember,
     #[error("the notice is not there any more")]
     UnknownNotice,
     #[error("the user has no profile picture")]
@@ -53,6 +57,10 @@ pub enum ErrorKind {
     AssetTrashed,
     /// Only who added an asset to the shared library may delete it for good.
     NotContributor,
+    /// Some assets cannot move to the other library: they are in the trash, gone, or someone else added them.
+    Unmovable,
+    /// The user is not in a shared library, or not any more.
+    NotMember,
     /// The server does not offer this.
     Unsupported,
     /// The sign-in through the browser was cancelled there or in the app.
@@ -83,6 +91,8 @@ impl Error {
                 Some(code::TOO_MANY_ATTEMPTS) => ErrorKind::TooManyAttempts,
                 Some(code::ASSET_TRASHED) => ErrorKind::AssetTrashed,
                 Some(code::DELETE_FORBIDDEN) => ErrorKind::NotContributor,
+                Some(code::MOVE_FORBIDDEN) => ErrorKind::Unmovable,
+                Some(code::NOT_A_MEMBER | code::SHARED_LIBRARY_NOT_FOUND) => ErrorKind::NotMember,
                 Some(code::SEARCH_DISABLED | code::SEARCH_NOT_READY | code::SEARCH_UNAVAILABLE) => {
                     ErrorKind::SearchUnavailable
                 }
@@ -90,6 +100,8 @@ impl Error {
                 _ => ErrorKind::Other,
             },
             Self::Keyring(_) => ErrorKind::Keyring,
+            Self::Unmovable => ErrorKind::Unmovable,
+            Self::NotMember => ErrorKind::NotMember,
             Self::Unsupported => ErrorKind::Unsupported,
             Self::SignInCancelled => ErrorKind::Cancelled,
             Self::SignInTimedOut => ErrorKind::TimedOut,
@@ -135,6 +147,8 @@ mod tests {
         );
         assert_eq!(Error::Keyring("locked".into()).kind(), ErrorKind::Keyring);
         assert_eq!(Error::SignedOut.kind(), ErrorKind::Other);
+        assert_eq!(Error::Unmovable.kind(), ErrorKind::Unmovable);
+        assert_eq!(Error::NotMember.kind(), ErrorKind::NotMember);
         assert_eq!(Error::SignInCancelled.kind(), ErrorKind::Cancelled);
         assert_eq!(Error::SignInTimedOut.kind(), ErrorKind::TimedOut);
     }
@@ -148,6 +162,9 @@ mod tests {
         assert_eq!(api(429, code::TOO_MANY_ATTEMPTS).kind(), ErrorKind::TooManyAttempts);
         assert_eq!(api(409, code::ASSET_TRASHED).kind(), ErrorKind::AssetTrashed);
         assert_eq!(api(403, code::DELETE_FORBIDDEN).kind(), ErrorKind::NotContributor);
+        assert_eq!(api(403, code::MOVE_FORBIDDEN).kind(), ErrorKind::Unmovable);
+        assert_eq!(api(403, code::NOT_A_MEMBER).kind(), ErrorKind::NotMember);
+        assert_eq!(api(404, code::SHARED_LIBRARY_NOT_FOUND).kind(), ErrorKind::NotMember);
         assert_eq!(api(409, code::SEARCH_DISABLED).kind(), ErrorKind::SearchUnavailable);
         assert_eq!(api(409, code::SEARCH_NOT_READY).kind(), ErrorKind::SearchUnavailable);
         // Not offline: the server is there, its model is not.

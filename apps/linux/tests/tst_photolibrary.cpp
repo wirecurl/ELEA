@@ -44,6 +44,21 @@ private slots:
         QCOMPARE(failed.count(), 2);
     }
 
+    void movesNothingWithoutAnAccount()
+    {
+        QTemporaryDir directory;
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        QSignalSpy failed(&library, &PhotoLibrary::changeFailed);
+        QSignalSpy moved(&library, &PhotoLibrary::moved);
+
+        library.moveToLibrary({1, 2}, true);
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(failed.first().last().toString().contains(u"signed in"_s));
+        QCOMPARE(moved.count(), 0);
+        QCOMPARE(library.whereabouts({1, 2}),
+                 (QVariantMap{{u"personal"_s, false}, {u"shared"_s, false}, {u"others"_s, false}}));
+    }
+
     void choosesWhichLibrariesTimelinesShow()
     {
         QTemporaryDir directory;

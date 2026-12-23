@@ -96,8 +96,8 @@ The store holds assets with their metadata, albums and their assets, people, mem
 
 ## Changes
 
-- Every change (favourite, archive, trash, restore, delete for good, album edits, description) is written to a persistent queue
-  and applied to the store optimistically in the same transaction. The queue is sent in order with retries; a
+- Every change (favourite, archive, trash, restore, delete for good, album edits, description, moves between the
+  libraries) is written to a persistent queue and applied to the store optimistically in the same transaction. The queue is sent in order with retries; a
   permanent failure reverts the local change and shows an error. A refresh applies the changes the server did
   not have when it began again on top, so the store never jumps back.
 - **Elea commands.** A change goes to `POST /api/commands` under a UUIDv7 that is stored with the queued change
@@ -105,6 +105,11 @@ The store holds assets with their metadata, albums and their assets, people, mem
   assets is queued as several commands. The server applies a command to all its assets or none: a refusal
   (`409 asset_trashed`, `403 delete_forbidden`, `409 command_conflict` and the like) undoes the change locally and
   says why; it is not sent again. Offline, `5xx` and `429` keep it waiting.
+- **Moves.** A move is queued as the kind of library to go to and sent to `POST /api/assets/move`, which has no id
+  of its own: sent twice it changes nothing. The app refuses one as a whole that the server would (something in the
+  trash, or added to the shared library by someone else). Each asset keeps the library the server has it in next to
+  the one shown, so a refused move goes back there even when a sync came in between. Assets that change the library
+  arrive as a tombstone and a new row; they keep their key in the store, and with it their place on screen.
 - "Empty Trash" deletes the assets the user saw in the trash, not what lands there before the change is sent. On
   Elea that is what the user may delete: their own, and in the shared library what they added.
 - Nothing is deleted permanently except through "Empty Trash" or "Delete Permanently", confirmed by the user. A

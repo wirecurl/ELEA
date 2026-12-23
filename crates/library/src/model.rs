@@ -89,6 +89,26 @@ pub struct AssetOrigin {
     pub contributor: Option<String>,
 }
 
+/// Which libraries some assets are in, as the store shows them.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Whereabouts {
+    /// Some are in the user's personal library.
+    pub personal: bool,
+    /// Some are in the shared library.
+    pub shared: bool,
+    /// Someone else added some of those in the shared library, so only they move them back.
+    pub others: bool,
+}
+
+/// What a move to the other library did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    /// The assets that were not there already.
+    pub keys: Vec<i64>,
+    /// Whether the user can move all of them back.
+    pub reversible: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlbumSummary {
     pub id: String,

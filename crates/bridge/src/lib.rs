@@ -68,6 +68,13 @@ mod ffi {
         contributor: String,
     }
 
+    /// Which libraries some assets are in, and whether someone else added some of the shared ones.
+    struct Whereabouts {
+        personal: bool,
+        shared: bool,
+        others: bool,
+    }
+
     enum ScopeKind {
         Library,
         Favorites,
@@ -187,6 +194,8 @@ mod ffi {
         Tls,
         AssetTrashed,
         NotContributor,
+        Unmovable,
+        NotMember,
         Unsupported,
         Cancelled,
         TimedOut,
@@ -255,6 +264,15 @@ mod ffi {
         message: String,
     }
 
+    /// `keys` are the assets that were not in the library already; the rest is meaningful only when `error` is `None`.
+    struct MoveResult {
+        error: ErrorKind,
+        message: String,
+        keys: Vec<i64>,
+        /// The user can move all of them back.
+        reversible: bool,
+    }
+
     /// Changes on their way to the server; `held_up` is `None` while nothing holds them up.
     struct Queue {
         pending: u32,
@@ -320,6 +338,7 @@ mod ffi {
         fn set_library_filter(self: &Library, filter: LibraryFilter);
         fn has_shared_library(self: &Library) -> Result<bool>;
         fn origin(self: &Library, key: i64) -> Result<Origin>;
+        fn whereabouts(self: &Library, keys: &[i64]) -> Result<Whereabouts>;
         /// The codecs the app's player decodes, comma-separated: `h264`, `hevc`, `vp9`, `av1`, `aac`, `mp3`, `opus`.
         fn set_video_codecs(self: &Library, codecs: &str);
         fn albums(self: &Library) -> Result<Vec<AlbumSummary>>;
@@ -360,6 +379,8 @@ mod ffi {
         fn add_to_album(self: &Library, album_id: &str, keys: &[i64]) -> Outcome;
         fn remove_from_album(self: &Library, album_id: &str, keys: &[i64]) -> Outcome;
         fn set_description(self: &Library, key: i64, description: &str) -> Outcome;
+        /// Into the shared library, or back into the personal one; all of them or none.
+        fn move_to_library(self: &Library, keys: &[i64], shared: bool) -> MoveResult;
         /// Empty when the city is unknown.
         fn place(self: &Library, key: i64) -> Result<String>;
         /// Empty when the asset has no thumbhash.
@@ -488,6 +509,11 @@ impl Library {
             },
             None => ffi::Origin::default(),
         })
+    }
+
+    fn whereabouts(&self, keys: &[i64]) -> elea_library::Result<ffi::Whereabouts> {
+        let place = self.0.whereabouts(keys)?;
+        Ok(ffi::Whereabouts { personal: place.personal, shared: place.shared, others: place.others })
     }
 
     fn set_video_codecs(&self, codecs: &str) {
@@ -667,6 +693,23 @@ impl Library {
         outcome(self.0.set_description(key, description))
     }
 
+    fn move_to_library(&self, keys: &[i64], shared: bool) -> ffi::MoveResult {
+        match self.0.move_to_library(keys, shared) {
+            Ok(moved) => ffi::MoveResult {
+                error: ffi::ErrorKind::None,
+                message: String::new(),
+                keys: moved.keys,
+                reversible: moved.reversible,
+            },
+            Err(error) => ffi::MoveResult {
+                error: error_kind(error.kind()),
+                message: error.to_string(),
+                keys: Vec::new(),
+                reversible: false,
+            },
+        }
+    }
+
     fn video_url(&self, key: i64) -> elea_library::Result<String> {
         self.0.video_url(key)
     }
@@ -821,6 +864,8 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::Tls => ffi::ErrorKind::Tls,
         elea_library::ErrorKind::AssetTrashed => ffi::ErrorKind::AssetTrashed,
         elea_library::ErrorKind::NotContributor => ffi::ErrorKind::NotContributor,
+        elea_library::ErrorKind::Unmovable => ffi::ErrorKind::Unmovable,
+        elea_library::ErrorKind::NotMember => ffi::ErrorKind::NotMember,
         elea_library::ErrorKind::Unsupported => ffi::ErrorKind::Unsupported,
         elea_library::ErrorKind::Cancelled => ffi::ErrorKind::Cancelled,
         elea_library::ErrorKind::TimedOut => ffi::ErrorKind::TimedOut,

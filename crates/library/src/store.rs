@@ -9,10 +9,10 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use crate::changes::{Change, Undo};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::model::{
-    AlbumSummary, AssetOrigin, AssetRow, LibraryFilter, MemoryKind, MemorySummary, PersonSummary, PlaceSummary, Scope,
-    flags,
+    AlbumSummary, AssetOrigin, AssetRow, LibraryFilter, MemoryKind, MemorySummary, Moved, PersonSummary, PlaceSummary,
+    Scope, Whereabouts, flags,
 };
 
 mod mirror;
@@ -189,6 +189,12 @@ const MIGRATIONS: &[&str] = &[
     DELETE FROM resync_seen;
     UPDATE sync_state SET cursor = NULL, resyncing = 1;
 ",
+    r"
+    -- The library the server has an asset in, while library_id shows it where a queued change moves it.
+    ALTER TABLE assets ADD COLUMN server_library_id TEXT;
+    UPDATE assets SET server_library_id = library_id;
+    CREATE INDEX assets_by_server_library ON assets (server_library_id);
+",
 ];
 
 /// Queries whose results are kept, so going back to an earlier search needs no new one.
@@ -283,12 +289,65 @@ impl Store {
     pub fn enqueue(&self, changes: &[Change]) -> Result<()> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
-        for change in changes {
-            let undo = change.apply(&transaction)?;
-            transaction.execute("INSERT INTO changes (change, undo) VALUES (?1, ?2)", params![change, undo])?;
-        }
+        insert_changes(&transaction, changes)?;
         transaction.commit()?;
         Ok(())
+    }
+
+    /// Queues the move of the assets with `keys` into the shared library, or back into the personal one of `user`, in
+    /// parts of at most `most`. Refused as a whole when the server would refuse one: without a shared library, from the
+    /// trash, or back when someone else added it. Those there already are left out of what moved.
+    pub fn enqueue_move(&self, keys: &[i64], shared: bool, user: &str, most: usize) -> Result<Moved> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        if !shared_library_exists(&transaction)? {
+            return Err(Error::NotMember);
+        }
+        let mut moved = Moved { keys: Vec::new(), reversible: true };
+        let mut ids = Vec::new();
+        {
+            let mut select = transaction.prepare_cached(
+                "SELECT a.id, l.kind = 'shared', a.is_trashed, a.owner_id = ?2 FROM assets a
+                 JOIN libraries l ON l.id = a.library_id WHERE a.key = ?1",
+            )?;
+            for &key in keys {
+                let row = select
+                    .query_row(params![key, user], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
+                    .optional()?;
+                let Some((id, is_shared, is_trashed, is_own)): Option<(String, bool, bool, bool)> = row else {
+                    continue;
+                };
+                if is_shared == shared {
+                    continue;
+                }
+                if is_trashed || !(shared || is_own) {
+                    return Err(Error::Unmovable);
+                }
+                moved.reversible &= !shared || is_own;
+                moved.keys.push(key);
+                ids.push(id);
+            }
+        }
+        if !ids.is_empty() {
+            insert_changes(&transaction, &Change::Move { ids, shared }.split(most))?;
+        }
+        transaction.commit()?;
+        Ok(moved)
+    }
+
+    /// Which libraries the assets with `keys` are in, and whether `user` may take the shared ones back.
+    pub fn whereabouts(&self, keys: &[i64], user: &str) -> Result<Whereabouts> {
+        let connection = lock(&self.reader);
+        let keys = serde_json::Value::from(keys).to_string();
+        Ok(connection
+            .prepare_cached(
+                "SELECT IFNULL(MAX(l.kind = 'personal'), 0), IFNULL(MAX(l.kind = 'shared'), 0),
+                    IFNULL(MAX(l.kind = 'shared' AND a.owner_id != ?2), 0)
+                 FROM json_each(?1) k JOIN assets a ON a.key = k.value JOIN libraries l ON l.id = a.library_id",
+            )?
+            .query_row([&keys, user], |row| {
+                Ok(Whereabouts { personal: row.get(0)?, shared: row.get(1)?, others: row.get(2)? })
+            })?)
     }
 
     /// The id a queued change is sent to an Elea server under. Made and kept before it is first sent, so every retry,
@@ -394,9 +453,7 @@ impl Store {
     /// Whether the user is a member of a shared library.
     pub fn has_shared_library(&self) -> Result<bool> {
         let connection = lock(&self.reader);
-        Ok(connection
-            .prepare_cached("SELECT EXISTS (SELECT 1 FROM libraries WHERE kind = 'shared')")?
-            .query_row([], |row| row.get(0))?)
+        shared_library_exists(&connection)
     }
 
     /// Which library an asset is in and who added it; `None` for an Immich asset.
@@ -771,6 +828,20 @@ fn migrate(connection: &mut Connection) -> Result<()> {
         transaction.execute_batch(migration)?;
         transaction.pragma_update(None, "user_version", version)?;
         transaction.commit()?;
+    }
+    Ok(())
+}
+
+fn shared_library_exists(connection: &Connection) -> Result<bool> {
+    Ok(connection
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM libraries WHERE kind = 'shared')")?
+        .query_row([], |row| row.get(0))?)
+}
+
+fn insert_changes(transaction: &Transaction<'_>, changes: &[Change]) -> Result<()> {
+    for change in changes {
+        let undo = change.apply(transaction)?;
+        transaction.execute("INSERT INTO changes (change, undo) VALUES (?1, ?2)", params![change, undo])?;
     }
     Ok(())
 }
@@ -1366,11 +1437,10 @@ mod tests {
         let path = directory.path().join("library.sqlite3");
         {
             let connection = Connection::open(&path).expect("open");
-            for migration in &MIGRATIONS[..MIGRATIONS.len() - 1] {
+            for migration in &MIGRATIONS[..5] {
                 connection.execute_batch(migration).expect("earlier version");
             }
-            let version = i64::try_from(MIGRATIONS.len() - 1).expect("small");
-            connection.pragma_update(None, "user_version", version).expect("version");
+            connection.pragma_update(None, "user_version", 5).expect("version");
             connection.execute("UPDATE sync_state SET cursor = '42'", []).expect("cursor");
             connection.execute("INSERT INTO resync_seen (kind, id) VALUES ('asset', 'a')", []).expect("seen");
         }
@@ -1379,6 +1449,58 @@ mod tests {
         let seen: i64 =
             lock(&store.reader).query_row("SELECT count(*) FROM resync_seen", [], |row| row.get(0)).expect("seen");
         assert_eq!(seen, 0);
+    }
+
+    #[test]
+    fn learns_which_library_the_server_has_the_assets_of_an_earlier_store_in() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("library.sqlite3");
+        {
+            let connection = Connection::open(&path).expect("open");
+            for migration in &MIGRATIONS[..6] {
+                connection.execute_batch(migration).expect("earlier version");
+            }
+            connection.pragma_update(None, "user_version", 6).expect("version");
+            connection
+                .execute_batch(
+                    r#"
+                    INSERT INTO libraries (id, kind, name) VALUES ('p', 'personal', NULL), ('s', 'shared', 'Family');
+                    INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, color, is_video,
+                        is_favorite, visibility, is_trashed, library_id)
+                    VALUES ('mine', 'me', 3, 0, 0, 1, 0, 0, 0, 'timeline', 0, 'p'),
+                        ('ours', 'me', 2, 0, 0, 1, 0, 0, 0, 'timeline', 0, 's'),
+                        ('immich', 'me', 1, 0, 0, 1, 0, 0, 0, 'timeline', 0, NULL);
+                    INSERT INTO changes (change, undo) VALUES ('{"kind":"delete","ids":["gone"]}',
+                        '{"changed":[],"removed":[{"key":9,"id":"gone","owner_id":"me","taken_at":0,"utc_offset":0,
+                        "uploaded_at":0,"ratio":1.0,"thumbhash":null,"color":0,"is_video":false,"duration_ms":null,
+                        "is_favorite":false,"visibility":"timeline","is_trashed":false,"live_video_id":null,
+                        "city":null,"country":null,"latitude":null,"longitude":null,"library_id":"s"}]}');
+                    "#,
+                )
+                .expect("data");
+        }
+        let store = Store::open(&path).expect("migrate");
+        let key = |id: &str| -> i64 {
+            let sql = "SELECT key FROM assets WHERE id = ?1";
+            lock(&store.reader).query_row(sql, [id], |row| row.get(0)).expect("the asset")
+        };
+        assert_eq!(ids(&store, &Scope::Library), ["mine", "ours", "immich"]);
+        store.enqueue_move(&[key("mine")], true, "me", 10).expect("move");
+        store.enqueue_move(&[key("ours")], false, "me", 10).expect("move back");
+        let shown = |filter| -> Vec<i64> {
+            store.timeline(&Scope::Library, filter, 0).expect("timeline").iter().map(|row| row.key).collect()
+        };
+        assert_eq!(shown(LibraryFilter::Shared), [key("mine")]);
+
+        // The deletion an earlier version queued comes back with the library it had.
+        for _ in 0..3 {
+            store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");
+        }
+        assert_eq!(shown(LibraryFilter::Personal), [key("mine")]);
+        assert_eq!(shown(LibraryFilter::Shared), [key("ours"), key("gone")]);
+        store.enqueue_move(&[key("gone")], false, "me", 10).expect("move");
+        store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");
+        assert_eq!(shown(LibraryFilter::Shared), [key("ours"), key("gone")]);
     }
 
     /// Everything a change can touch, to compare before and after.

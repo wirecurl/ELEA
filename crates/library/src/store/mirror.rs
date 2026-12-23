@@ -128,6 +128,7 @@ impl Store {
                 remove_unseen(&transaction)?;
             }
             transaction.execute("DELETE FROM departed", [])?;
+            settle_moves(&transaction, epoch)?;
             transaction.execute("DELETE FROM changes WHERE sent_epoch <= ?1", [epoch])?;
         }
         replay(&transaction)?;
@@ -141,14 +142,16 @@ fn bury(transaction: &Transaction<'_>, tombstone: &Tombstone) -> rusqlite::Resul
         Tombstone::Library(gone) => {
             let id = gone.id.to_string();
             transaction.execute(
-                "DELETE FROM members WHERE asset_id IN (SELECT id FROM assets WHERE library_id = ?1)",
+                "DELETE FROM members WHERE asset_id IN (SELECT id FROM assets WHERE server_library_id = ?1)",
                 [&id],
             )?;
             transaction.execute(
-                "DELETE FROM resources WHERE asset_id IN (SELECT id FROM assets WHERE library_id = ?1)",
+                "DELETE FROM resources WHERE asset_id IN (SELECT id FROM assets WHERE server_library_id = ?1)",
                 [&id],
             )?;
-            transaction.execute("DELETE FROM assets WHERE library_id = ?1", [&id])?;
+            transaction.execute("DELETE FROM assets WHERE server_library_id = ?1", [&id])?;
+            // Those a queued change showed there already.
+            transaction.execute("UPDATE assets SET library_id = server_library_id WHERE library_id = ?1", [&id])?;
             transaction.execute("DELETE FROM stacks WHERE library_id = ?1", [&id])?;
             transaction.execute("DELETE FROM libraries WHERE id = ?1", [&id])?;
         }
@@ -177,6 +180,18 @@ fn bury(transaction: &Transaction<'_>, tombstone: &Tombstone) -> rusqlite::Resul
             )?;
         }
     }
+    Ok(())
+}
+
+/// Shows the assets of moves the server had when the refresh of `epoch` began where it has them now: it may have moved
+/// them on since.
+fn settle_moves(transaction: &Transaction<'_>, epoch: i64) -> rusqlite::Result<()> {
+    transaction.execute(
+        "UPDATE assets SET library_id = server_library_id WHERE id IN (
+            SELECT i.value FROM changes c, json_each(c.change, '$.ids') i
+            WHERE c.sent_epoch <= ?1 AND c.change ->> '$.kind' = 'move')",
+        [epoch],
+    )?;
     Ok(())
 }
 
@@ -241,15 +256,16 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
         .prepare_cached(
             "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
                 duration_ms, is_favorite, visibility, is_trashed, live_video_id, library_id, stack_id,
-                primary_resource_id, city, country_code, latitude, longitude, key)
+                primary_resource_id, city, country_code, latitude, longitude, server_library_id, key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
-                (SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)))
+                ?15, (SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)))
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
                 thumbhash = excluded.thumbhash, color = excluded.color, is_video = excluded.is_video,
                 duration_ms = excluded.duration_ms, is_favorite = excluded.is_favorite,
                 visibility = excluded.visibility, is_trashed = excluded.is_trashed,
                 live_video_id = excluded.live_video_id, library_id = excluded.library_id,
+                server_library_id = excluded.server_library_id,
                 stack_id = excluded.stack_id, primary_resource_id = excluded.primary_resource_id,
                 city = excluded.city, country_code = excluded.country_code, latitude = excluded.latitude,
                 longitude = excluded.longitude",
@@ -309,6 +325,7 @@ fn remove_unseen(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
          DELETE FROM libraries WHERE id NOT IN (SELECT id FROM resync_seen WHERE kind = 'library');
          DELETE FROM stacks WHERE id NOT IN (SELECT id FROM resync_seen WHERE kind = 'stack');
          DELETE FROM assets WHERE id NOT IN (SELECT id FROM resync_seen WHERE kind = 'asset');
+         UPDATE assets SET library_id = server_library_id WHERE library_id NOT IN (SELECT id FROM libraries);
          DELETE FROM resources WHERE asset_id NOT IN (SELECT id FROM assets);
          DELETE FROM albums WHERE id NOT IN (SELECT id FROM resync_seen WHERE kind = 'album');
          DELETE FROM members WHERE NOT EXISTS (
@@ -321,4 +338,243 @@ fn remove_unseen(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
 
 fn album_collection(album_id: &str) -> String {
     crate::store::Collection::Album(album_id).key()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::changes::Change;
+    use crate::error::Error;
+    use crate::model::{LibraryFilter, Moved, Scope, Whereabouts};
+
+    /// A store of `anna`, who shares a library with `ben`.
+    struct Household {
+        store: Store,
+        _directory: tempfile::TempDir,
+        anna: Uuid,
+        ben: Uuid,
+        personal: Uuid,
+        shared: Uuid,
+    }
+
+    impl Household {
+        fn new() -> Self {
+            let directory = tempfile::tempdir().expect("temp dir");
+            let store = Store::open(&directory.path().join("library.sqlite3")).expect("store");
+            let [anna, ben, personal, shared] = std::array::from_fn(|_| Uuid::now_v7());
+            let household = Self { store, _directory: directory, anna, ben, personal, shared };
+            household.sync(&json!({ "libraries": [
+                { "id": personal, "kind": "personal", "name": null, "members": [{ "id": anna, "name": "Anna" }] },
+                { "id": shared, "kind": "shared", "name": "Family", "members": [
+                    { "id": anna, "name": "Anna" }, { "id": ben, "name": "Ben" },
+                ] },
+            ] }));
+            household
+        }
+
+        /// Syncs one page holding `rows` and nothing else.
+        fn sync(&self, rows: &Value) {
+            let epoch = self.store.begin_refresh();
+            self.sync_since(epoch, rows);
+        }
+
+        fn sync_since(&self, epoch: i64, rows: &Value) {
+            let mut page = json!({
+                "users": [], "libraries": [], "stacks": [], "assets": [], "albums": [], "albumAssets": [],
+                "tombstones": [], "cursor": "1", "hasMore": false, "trashDays": 30,
+            });
+            for (name, value) in rows.as_object().expect("rows by kind") {
+                page[name] = value.clone();
+            }
+            self.store.apply_page(&serde_json::from_value(page).expect("a page"), epoch).expect("apply");
+        }
+
+        /// An asset as the server sends it.
+        fn asset(&self, id: Uuid, shared: bool, contributor: Uuid) -> Value {
+            let resource = Uuid::now_v7();
+            json!({
+                "id": id, "libraryId": if shared { self.shared } else { self.personal }, "contributorId": contributor,
+                "kind": "image", "capture": null, "place": null, "width": 4, "height": 3, "durationMs": null,
+                "cameraPhoto": true, "favourite": false, "archived": false, "caption": null, "trashedAt": null,
+                "trashedBy": null, "display": "processed", "primaryResourceId": resource, "stackId": null,
+                "thumbhash": null, "createdAt": "2026-12-20T10:00:00Z", "resources": [],
+            })
+        }
+
+        /// Syncs a new asset and returns its id and key.
+        fn add(&self, shared: bool, contributor: Uuid) -> (Uuid, i64) {
+            let id = Uuid::now_v7();
+            self.sync(&json!({ "assets": [self.asset(id, shared, contributor)] }));
+            (id, self.key(id))
+        }
+
+        fn key(&self, id: Uuid) -> i64 {
+            let sql = "SELECT key FROM assets WHERE id = ?1";
+            lock(&self.store.reader).query_row(sql, [id.to_string()], |row| row.get(0)).expect("the asset")
+        }
+
+        fn move_to(&self, shared: bool, keys: &[i64]) -> Result<Moved> {
+            self.store.enqueue_move(keys, shared, &self.anna.to_string(), 1000)
+        }
+
+        /// The keys the timeline shows from the shared library, or the personal one.
+        fn shown(&self, shared: bool) -> Vec<i64> {
+            let filter = if shared { LibraryFilter::Shared } else { LibraryFilter::Personal };
+            let rows = self.store.timeline(&Scope::Library, filter, 0).expect("timeline");
+            let mut keys: Vec<i64> = rows.iter().map(|row| row.key).collect();
+            keys.sort_unstable();
+            keys
+        }
+
+        /// The next change to send, which the server is taken to have.
+        fn send(&self) -> i64 {
+            let (id, _) = self.store.next_change().expect("next").expect("queued");
+            self.store.complete(id).expect("complete");
+            id
+        }
+    }
+
+    #[test]
+    fn a_move_shows_at_once_and_leaves_out_what_is_there_already() {
+        let home = Household::new();
+        let (first, second) = (home.add(false, home.anna), home.add(true, home.ben));
+
+        let moved = home.move_to(true, &[first.1, second.1, 4711]).expect("move");
+
+        assert_eq!(moved, Moved { keys: vec![first.1], reversible: true });
+        assert_eq!((home.shown(false), home.shown(true)), (vec![], vec![first.1, second.1]));
+        assert!(home.store.origin(first.1).expect("origin").expect("an origin").shared);
+        let (_, change) = home.store.next_change().expect("next").expect("queued");
+        assert_eq!(change, Change::Move { ids: vec![first.0.to_string()], shared: true });
+
+        assert_eq!(home.move_to(true, &[first.1]).expect("again").keys, Vec::<i64>::new());
+        assert_eq!(home.store.pending_changes().expect("pending"), 1, "nothing to move, nothing queued");
+        assert_eq!(home.move_to(false, &[first.1]).expect("back").keys, [first.1]);
+        assert_eq!(home.shown(false), [first.1]);
+    }
+
+    #[test]
+    fn a_move_is_queued_in_parts_the_server_takes() {
+        let home = Household::new();
+        let keys: Vec<i64> = (0..5).map(|_| home.add(false, home.anna).1).collect();
+        let moved = home.store.enqueue_move(&keys, true, &home.anna.to_string(), 2).expect("move");
+        assert_eq!(moved.keys, keys);
+        assert_eq!(home.store.pending_changes().expect("pending"), 3);
+        assert_eq!(home.shown(true), keys);
+    }
+
+    #[test]
+    fn nothing_moves_when_one_asset_cannot() {
+        let home = Household::new();
+        let (mine, bens) = (home.add(true, home.anna), home.add(true, home.ben));
+        let (personal, trashed) = (home.add(false, home.anna), home.add(false, home.anna));
+        home.store.enqueue(&[Change::Trash { ids: vec![trashed.0.to_string()] }]).expect("trash");
+
+        assert!(matches!(home.move_to(false, &[mine.1, bens.1]), Err(Error::Unmovable)), "ben added one");
+        assert!(matches!(home.move_to(true, &[personal.1, trashed.1]), Err(Error::Unmovable)), "one is in the trash");
+
+        assert_eq!((home.shown(false), home.shown(true)), (vec![personal.1], vec![mine.1, bens.1]));
+        assert_eq!(home.store.pending_changes().expect("pending"), 1, "only the trashing");
+    }
+
+    #[test]
+    fn an_asset_someone_else_brought_moves_into_the_shared_library_for_good() {
+        let home = Household::new();
+        // As after the user dissolved a shared library as its last member.
+        let (mine, bens) = (home.add(false, home.anna), home.add(false, home.ben));
+        assert!(!home.move_to(true, &[mine.1, bens.1]).expect("move").reversible);
+        assert!(matches!(home.move_to(false, &[bens.1]), Err(Error::Unmovable)));
+        assert!(home.move_to(false, &[mine.1]).expect("back").reversible);
+    }
+
+    #[test]
+    fn without_a_shared_library_there_is_nowhere_to_move() {
+        let home = Household::new();
+        let (_, key) = home.add(false, home.anna);
+        home.sync(&json!({ "tombstones": [{ "kind": "library", "id": home.shared }] }));
+        assert!(matches!(home.move_to(true, &[key]), Err(Error::NotMember)));
+        assert_eq!(home.store.pending_changes().expect("pending"), 0);
+    }
+
+    #[test]
+    fn tells_where_assets_are_and_whose() {
+        let home = Household::new();
+        let ((_, personal), (_, mine), (_, bens)) =
+            (home.add(false, home.anna), home.add(true, home.anna), home.add(true, home.ben));
+        let tell = |keys: &[i64]| home.store.whereabouts(keys, &home.anna.to_string()).expect("whereabouts");
+        assert_eq!(tell(&[]), Whereabouts::default());
+        assert_eq!(tell(&[personal]), Whereabouts { personal: true, shared: false, others: false });
+        assert_eq!(tell(&[personal, mine]), Whereabouts { personal: true, shared: true, others: false });
+        assert_eq!(tell(&[mine, bens]), Whereabouts { personal: false, shared: true, others: true });
+    }
+
+    #[test]
+    fn a_rejected_move_goes_back_to_where_the_server_has_the_asset() {
+        let home = Household::new();
+        let (id, key) = home.add(false, home.anna);
+        home.move_to(true, &[key]).expect("move");
+        home.move_to(false, &[key]).expect("back");
+        let (first, _) = home.store.next_change().expect("next").expect("queued");
+        home.store.reject(first).expect("reject");
+        assert_eq!(home.shown(false), [key]);
+
+        // Another client moved it while the way back was queued.
+        home.sync(&json!({ "assets": [home.asset(id, true, home.anna)] }));
+        assert_eq!(home.shown(false), [key], "still queued");
+        let (second, _) = home.store.next_change().expect("next").expect("queued");
+        home.store.reject(second).expect("reject");
+        assert_eq!(home.shown(true), [key]);
+    }
+
+    #[test]
+    fn a_queued_move_stays_on_top_of_what_the_server_sends_until_it_has_it() {
+        let home = Household::new();
+        let (id, key) = home.add(false, home.anna);
+        home.move_to(true, &[key]).expect("move");
+        home.sync(&json!({ "assets": [home.asset(id, false, home.anna)] }));
+        assert_eq!(home.shown(true), [key]);
+
+        // A sync that began before the server had the move does not take it back.
+        let epoch = home.store.begin_refresh();
+        home.send();
+        home.sync_since(epoch, &json!({ "assets": [home.asset(id, false, home.anna)] }));
+        assert_eq!(home.shown(true), [key]);
+
+        // Another client took it back since: the server's word counts, also when a page before the last brought it.
+        let epoch = home.store.begin_refresh();
+        home.sync_since(epoch, &json!({ "assets": [home.asset(id, false, home.anna)], "hasMore": true }));
+        home.sync_since(epoch, &json!({}));
+        assert_eq!(home.shown(false), [key]);
+    }
+
+    #[test]
+    fn the_library_goes_with_what_the_server_has_in_it() {
+        let home = Household::new();
+        let ((_, coming), (_, leaving), (_, staying)) =
+            (home.add(false, home.anna), home.add(true, home.anna), home.add(true, home.ben));
+        home.move_to(true, &[coming]).expect("into it");
+        home.move_to(false, &[leaving]).expect("out of it");
+        assert_eq!(home.shown(true), [coming, staying]);
+
+        home.sync(&json!({ "tombstones": [{ "kind": "library", "id": home.shared }] }));
+
+        assert_eq!(home.shown(false), [coming], "the server never had it anywhere else");
+        assert_eq!(home.shown(true), Vec::<i64>::new());
+        assert_eq!(home.store.timeline(&Scope::Library, LibraryFilter::All, 0).expect("timeline").len(), 1);
+    }
+
+    #[test]
+    fn a_resync_without_the_library_shows_queued_moves_where_they_were() {
+        let home = Household::new();
+        let (id, key) = home.add(false, home.anna);
+        home.move_to(true, &[key]).expect("move");
+        assert!(home.store.begin_resync(home.store.begin_refresh()).expect("resync"));
+        let personal = json!({ "id": home.personal, "kind": "personal", "name": null, "members": [] });
+        home.sync(&json!({ "libraries": [personal], "assets": [home.asset(id, false, home.anna)] }));
+        assert_eq!(home.shown(false), [key]);
+        assert!(!home.store.has_shared_library().expect("libraries"));
+    }
 }
