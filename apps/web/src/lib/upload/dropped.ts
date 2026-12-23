@@ -27,14 +27,14 @@ export const ACCEPTED_FILES = ['image/*', 'video/*', ...MEDIA_EXTENSIONS.map((ex
 
 const mediaExtensions = new Set(MEDIA_EXTENSIONS)
 
-function isMedia(file: File): boolean {
+export function isMedia(file: File): boolean {
   if (file.type.startsWith('image/') || file.type.startsWith('video/')) return true
   const dot = file.name.lastIndexOf('.')
   return dot > 0 && mediaExtensions.has(file.name.slice(dot + 1).toLowerCase())
 }
 
 /** Files and folders whose name starts with a dot are the system's (`.DS_Store`, `._IMG_0001.JPG`, `.thumbnails`). */
-const isHidden = (path: string) => path.split('/').some((part) => part.startsWith('.'))
+export const isHidden = (path: string) => path.split('/').some((part) => part.startsWith('.'))
 
 export interface FolderFiles {
   files: File[]
@@ -120,8 +120,8 @@ async function entriesOf(folder: FolderEntry): Promise<Entry[]> {
   }
 }
 
-/** The photos and videos in dropped folders and all their subfolders. */
-export async function readFolders(folders: readonly FolderEntry[]): Promise<FolderFiles> {
+/** The files in dropped folders and all their subfolders, but for hidden ones. */
+export async function filesIn(folders: readonly FolderEntry[]): Promise<FoundFile[]> {
   const found: FoundFile[] = []
   const walk = async (folder: FolderEntry): Promise<void> => {
     const entries = (await entriesOf(folder)).filter((entry) => !entry.name.startsWith('.'))
@@ -130,10 +130,14 @@ export async function readFolders(folders: readonly FolderEntry[]): Promise<Fold
         if (isFolder(entry)) return walk(entry)
         if (!isFile(entry)) return
         const file = await new Promise<File>((resolve, reject) => entry.file(resolve, reject))
-        found.push({ file, path: entry.fullPath })
+        found.push({ file, path: entry.fullPath.replace(/^\//, '') })
       }),
     )
   }
   await Promise.all(folders.map(walk))
-  return mediaOf(found)
+  return found
 }
+
+/** The photos and videos in dropped folders and all their subfolders. */
+export const readFolders = async (folders: readonly FolderEntry[]): Promise<FolderFiles> =>
+  mediaOf(await filesIn(folders))

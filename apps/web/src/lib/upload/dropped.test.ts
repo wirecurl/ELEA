@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { type Entry, type FileEntry, type FolderEntry, dropped, mediaOf, readFolders } from './dropped'
+import { type Entry, type FileEntry, type FolderEntry, dropped, filesIn, mediaOf, readFolders } from './dropped'
 
 const file = (name: string, type = '') => new File([new Uint8Array(4)], name, { type })
 
@@ -73,6 +73,20 @@ describe('mediaOf', () => {
         { file: file('b.jpg', 'image/jpeg'), path: 'trip/.thumbnails/b.jpg' },
       ]),
     ).toEqual({ files: [photo], skipped: 2 })
+  })
+})
+
+describe('filesIn', () => {
+  it('names each file by its path from the dropped folder', async () => {
+    const [a, json] = [file('a.jpg', 'image/jpeg'), file('a.jpg.json')]
+    const trip = folderEntry('/trip', [
+      folderEntry('/trip/day 1', [fileEntry('/trip/day 1/a.jpg', a), fileEntry('/trip/day 1/a.jpg.json', json)]),
+      fileEntry('/trip/.DS_Store', file('.DS_Store')),
+    ])
+    expect(await filesIn([trip])).toEqual([
+      { file: a, path: 'trip/day 1/a.jpg' },
+      { file: json, path: 'trip/day 1/a.jpg.json' },
+    ])
   })
 })
 

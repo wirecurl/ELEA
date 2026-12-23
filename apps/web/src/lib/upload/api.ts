@@ -15,15 +15,17 @@ export function roleOf(file: File): ResourceRole {
   return VIDEO_EXTENSIONS.has(extension) ? 'video' : 'photo'
 }
 
+/** When the file was last changed; nothing when the browser does not know, for which 0 stands. */
+export const createdHeader = (file: File): Record<string, string> =>
+  file.lastModified > 0 ? { 'Elea-Created': new Date(file.lastModified).toISOString() } : {}
+
 /** The `Elea-*` headers both upload paths take. */
 export function factHeaders(file: File): Record<string, string> {
-  const headers: Record<string, string> = {
+  return {
     'Elea-Resource-Role': roleOf(file),
     'Elea-Filename': encodeURIComponent(file.name),
+    ...createdHeader(file),
   }
-  // 0 stands for a time the browser does not know.
-  if (file.lastModified > 0) headers['Elea-Created'] = new Date(file.lastModified).toISOString()
-  return headers
 }
 
 /** The SHA-256 in lowercase hex; `undefined` outside a secure context, where browsers offer no digest. */
@@ -75,14 +77,23 @@ export async function uploadPlain(file: File, onProgress: (sent: number) => void
   return uploaded(UPLOADS, response)
 }
 
-function resumableServer(file: File): ResumableServer {
+/**
+ * The server's resumable uploads below `url`: one of `size` bytes with `facts` as its headers, whose last answer is
+ * read by `answer`.
+ */
+export function resumableServer<T>(
+  url: string,
+  facts: Record<string, string>,
+  size: number,
+  answer: (url: string, response: HttpResponse) => T,
+): ResumableServer<T> {
   return {
     create: async (signal) => {
-      const headers = { ...factHeaders(file), 'Upload-Complete': '?0', 'Upload-Length': String(file.size) }
-      const response = await send({ method: 'POST', url: UPLOADS, headers, signal })
+      const headers = { ...facts, 'Upload-Complete': '?0', 'Upload-Length': String(size) }
+      const response = await send({ method: 'POST', url, headers, signal })
       const location = response.header('Location')
-      if (!location?.startsWith(`${UPLOADS}/`)) {
-        throw new ApiError(response.status, INVALID_RESPONSE, `${UPLOADS}: no Location in the answer`)
+      if (!location?.startsWith(`${url}/`)) {
+        throw new ApiError(response.status, INVALID_RESPONSE, `${url}: no Location in the answer`)
       }
       return location
     },
@@ -94,7 +105,7 @@ function resumableServer(file: File): ResumableServer {
       }
       const response = await send({ method: 'PATCH', url: location, headers, body: part, onProgress, signal })
       if (response.status === 204) return { offset: integerHeader(location, response, 'Upload-Offset') }
-      return { uploaded: uploaded(location, response) }
+      return { uploaded: answer(location, response) }
     },
     offset: async (location, signal) => {
       const response = await send({ method: 'HEAD', url: location, headers: {}, signal })
@@ -114,7 +125,7 @@ export interface ResumableCallbacks {
 
 /** Uploads the file in parts that survive a dropped connection. */
 export const uploadInParts = (file: File, callbacks: ResumableCallbacks) =>
-  uploadResumable(file, resumableServer(file), callbacks)
+  uploadResumable(file, resumableServer(UPLOADS, factHeaders(file), file.size, uploaded), callbacks)
 
 /** Cancels an unfinished resumable upload, so the server drops its bytes. */
 export async function cancelUpload(location: string): Promise<void> {

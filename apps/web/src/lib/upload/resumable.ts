@@ -1,16 +1,15 @@
 import { ApiError, INSUFFICIENT_STORAGE, NETWORK_ERROR } from '@/lib/api/client'
-import type { Uploaded } from '@/lib/api/schema.gen'
 
 /** Bytes per append: few requests, and small enough for the body limits of common reverse proxies. */
 export const CHUNK_BYTES = 16 * 1024 * 1024
 /** Waits before asking the server again after a failure; about two minutes in all. */
 export const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 30_000, 30_000]
 
-/** The server side of a resumable upload (see `docs/uploads.md`). */
-export interface ResumableServer {
+/** The server side of a resumable upload (see `docs/uploads.md`), which answers the last part with a `T`. */
+export interface ResumableServer<T> {
   /** Creates the upload and answers with its address. */
   create: (signal: AbortSignal) => Promise<string>
-  /** Appends `part` at `offset`: the new offset, or the import's answer after the last part. */
+  /** Appends `part` at `offset`: the new offset, or the server's answer after the last part. */
   append: (
     location: string,
     offset: number,
@@ -18,7 +17,7 @@ export interface ResumableServer {
     last: boolean,
     onProgress: (sent: number) => void,
     signal: AbortSignal,
-  ) => Promise<{ offset: number } | { uploaded: Uploaded }>
+  ) => Promise<{ offset: number } | { uploaded: T }>
   /** How many bytes the server holds. */
   offset: (location: string, signal: AbortSignal) => Promise<number>
 }
@@ -73,7 +72,11 @@ export function sleep(ms: number, signal: AbortSignal): Promise<void> {
  * Uploads `file` in parts. After a failure it asks the server for its offset and goes on from there, so a dropped
  * connection costs at most the part in flight; it gives up after the last of the retry delays.
  */
-export async function uploadResumable(file: Blob, server: ResumableServer, options: ResumableOptions) {
+export async function uploadResumable<T>(
+  file: Blob,
+  server: ResumableServer<T>,
+  options: ResumableOptions,
+): Promise<T> {
   const { signal, onProgress } = options
   const wait = options.sleep ?? sleep
   const location = options.location ?? (await server.create(signal))

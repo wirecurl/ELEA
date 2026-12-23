@@ -27,9 +27,9 @@ function fakeServer() {
     breakAppend: undefined as
       ((call: number, size: number) => { keep: number; error: unknown } | undefined) | undefined,
   }
-  const server: ResumableServer = {
-    create: vi.fn<ResumableServer['create']>(async () => LOCATION),
-    append: vi.fn<ResumableServer['append']>(async (location, offset, part, last, onProgress) => {
+  const server: ResumableServer<Uploaded> = {
+    create: vi.fn<ResumableServer<Uploaded>['create']>(async () => LOCATION),
+    append: vi.fn<ResumableServer<Uploaded>['append']>(async (location, offset, part, last, onProgress) => {
       expect(location).toBe(LOCATION)
       state.appends.push({ offset, size: part.size, last })
       if (state.finished && offset === state.received) return { uploaded: ANSWER }
@@ -46,7 +46,7 @@ function fakeServer() {
       state.finished = true
       return { uploaded: ANSWER }
     }),
-    offset: vi.fn<ResumableServer['offset']>(async () => {
+    offset: vi.fn<ResumableServer<Uploaded>['offset']>(async () => {
       state.heads += 1
       return state.received
     }),
