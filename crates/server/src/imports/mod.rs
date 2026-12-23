@@ -1,15 +1,119 @@
 //! Imports of Google Takeouts, folders and archives, apart from HTTP.
 //!
 //! Uploaded files wait in a directory of their import, which only the server reads. It goes once the import is over
-//! or was left alone for too long.
+//! or was left alone for too long. [`scan`] looks through them and [`matching`] brings together what it found, which
+//! the user sees as a preview.
 
 use std::io;
+use std::sync::{Mutex, PoisonError};
 
+use elea_protocol::ImportState;
 use uuid::Uuid;
 
 use crate::db;
 use crate::error::Error;
+use crate::jobs::{self, Job, JobError, Priority};
 use crate::state::AppState;
+
+mod archive;
+mod folders;
+mod matching;
+pub mod names;
+mod place;
+mod scan;
+pub mod sidecar;
+mod sniff;
+mod tar;
+#[cfg(test)]
+pub mod tests;
+
+/// The largest photo or video an import takes.
+const MAX_ORIGINAL: u64 = 64 << 30;
+/// How long an import waits before it asks again whether it is its turn, in seconds.
+const TURN: i64 = 15;
+
+/// The import at work: one at a time on the whole server, since each keeps the disk and processors busy.
+#[derive(Debug, Default)]
+pub struct Turn(Mutex<Option<Uuid>>);
+
+/// Ends the turn when it is dropped.
+#[derive(Debug)]
+struct Working<'a>(&'a Turn);
+
+impl Turn {
+    /// Whether another import than this one is at work.
+    pub fn is_taken_from(&self, import: Uuid) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).is_some_and(|working| working != import)
+    }
+
+    fn take(&self, import: Uuid) -> Option<Working<'_>> {
+        let mut working = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if working.is_some() {
+            return None;
+        }
+        *working = Some(import);
+        Some(Working(self))
+    }
+}
+
+impl Drop for Working<'_> {
+    fn drop(&mut self) {
+        *self.0.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
+/// Why the work on an import ended early.
+#[derive(Debug)]
+enum Stop {
+    /// Its user stopped or deleted it.
+    Asked,
+    Failed(Error),
+}
+
+impl From<Error> for Stop {
+    fn from(error: Error) -> Self {
+        Self::Failed(error)
+    }
+}
+
+/// Does what the import's state asks for. A failure is kept with the import, for its user to see and try again.
+pub async fn work(state: &AppState, import: Uuid) -> Result<(), JobError> {
+    let Some(_working) = state.imports().take(import) else {
+        let later = db::now() + TURN;
+        state
+            .store()
+            .write(move |tx| jobs::enqueue_at(tx, &Job::Import(jobs::Import { import }), Priority::Upload, later))
+            .await?;
+        state.jobs_queued();
+        return Ok(());
+    };
+    let current = state.store().read(move |conn| Ok::<_, Error>(db::imports::current(conn, import)?)).await?;
+    let worked = match current {
+        Some((user, ImportState::Scanning)) => look_through(state, import, user).await,
+        _ => return Ok(()),
+    };
+    let error = match worked {
+        Ok(()) | Err(Stop::Asked) => return Ok(()),
+        Err(Stop::Failed(error)) => error,
+    };
+    let problem = match &error {
+        Error::Client { code, .. } | Error::Assets { code, .. } => code,
+        Error::InsufficientStorage => "insufficient_storage",
+        Error::TooManyAttempts { .. } | Error::Internal(_) => "internal",
+    };
+    tracing::error!(%import, %error, "an import could not go on");
+    let now = db::now();
+    state.store().write(move |tx| Ok::<_, Error>(db::imports::fail(tx, import, problem, now)?)).await?;
+    Ok(())
+}
+
+async fn look_through(state: &AppState, import: Uuid, user: Uuid) -> Result<(), Stop> {
+    scan::run(state, import).await?;
+    let preview = matching::run(state, import, user).await?;
+    let now = db::now();
+    state.store().write(move |tx| db::imports::preview(tx, import, &preview, now)).await?;
+    Ok(())
+}
 
 /// Removes an uploaded file and its bytes; the caller holds it.
 pub async fn discard_file(state: &AppState, import: Uuid, file: Uuid) -> Result<(), Error> {

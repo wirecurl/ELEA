@@ -18,6 +18,7 @@ elea-immich.workspace = true
 elea-media.workspace = true
 elea-ml-protocol.workspace = true
 elea-protocol.workspace = true
+flate2.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
 half.workspace = true
@@ -48,7 +49,8 @@ utoipa-axum.workspace = true
 uuid.workspace = true
 webauthn-rs.workspace = true
 webauthn-rs-proto.workspace = true
-zip.workspace = true
+# Windows packs files beyond 2 GB with Deflate64.
+zip = { workspace = true, features = ["deflate64"] }
 
 [dev-dependencies]
 aws-lc-rs.workspace = true

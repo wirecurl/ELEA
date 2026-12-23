@@ -80,6 +80,8 @@ pub enum Job {
     DrawEdit(DrawEdit),
     /// Import what is new or changed in the Immich account of a source.
     ImmichImport(ImmichImport),
+    /// Go on with an import of files a user brought.
+    Import(Import),
     /// Remove a resumable upload once it expired, or look again when it was used meanwhile.
     ExpireUpload(ExpireUpload),
     /// Transcode the video an asset plays to H.264 and AAC, unless that transcode exists.
@@ -134,6 +136,12 @@ pub struct ImmichImport {
     pub source: Uuid,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Import {
+    pub import: Uuid,
+}
+
 /// The payload of jobs without parameters.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -170,6 +178,7 @@ impl Job {
             Self::Derive(_) => "derive",
             Self::DrawEdit(_) => "draw_edit",
             Self::ImmichImport(_) => "immich_import",
+            Self::Import(_) => "import",
             Self::ExpireUpload(_) => "expire_upload",
             Self::Transcode(_) => "transcode",
             Self::Prune => "prune",
@@ -195,6 +204,7 @@ impl Job {
             Self::Derive(payload) => serde_json::to_string(payload),
             Self::DrawEdit(payload) => serde_json::to_string(payload),
             Self::ImmichImport(payload) => serde_json::to_string(payload),
+            Self::Import(payload) => serde_json::to_string(payload),
             Self::ExpireUpload(payload) => serde_json::to_string(payload),
             Self::Transcode(payload) => serde_json::to_string(payload),
             Self::Prune
@@ -221,6 +231,7 @@ impl Job {
             "derive" => Ok(Self::Derive(serde_json::from_str(payload)?)),
             "draw_edit" => Ok(Self::DrawEdit(serde_json::from_str(payload)?)),
             "immich_import" => Ok(Self::ImmichImport(serde_json::from_str(payload)?)),
+            "import" => Ok(Self::Import(serde_json::from_str(payload)?)),
             "expire_upload" => Ok(Self::ExpireUpload(serde_json::from_str(payload)?)),
             "transcode" => Ok(Self::Transcode(serde_json::from_str(payload)?)),
             "prune" => unit(Self::Prune),
@@ -327,6 +338,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::Derive(Derive { asset }) => derive::run(&state, asset).await,
         Job::DrawEdit(DrawEdit { asset }) => edit::run(&state, asset).await,
         Job::ImmichImport(ImmichImport { source }) => crate::immich::import::run(&state, source).await,
+        Job::Import(Import { import }) => crate::imports::work(&state, import).await,
         Job::ExpireUpload(ExpireUpload { upload }) => expire_upload::run(&state, upload).await,
         Job::Transcode(Transcode { asset }) => transcode::run(&state, asset).await,
         Job::Prune => prune::run(&state).await,
@@ -532,7 +544,7 @@ mod tests {
     use tokio::sync::{Semaphore, mpsc, oneshot};
     use uuid::Uuid;
 
-    use super::{Derive, DrawEdit, Job, JobError, Priority, Runner, enqueue, handle};
+    use super::{Derive, DrawEdit, Import, Job, JobError, Priority, Runner, enqueue, handle};
     use crate::error::Error;
     use crate::state::AppState;
     use crate::testing::TestApp;
@@ -586,6 +598,7 @@ mod tests {
         match job {
             Job::Derive(Derive { asset }) | Job::DrawEdit(DrawEdit { asset }) => *asset,
             Job::ImmichImport(_)
+            | Job::Import(_)
             | Job::ExpireUpload(_)
             | Job::Transcode(_)
             | Job::Prune
@@ -612,6 +625,7 @@ mod tests {
     fn jobs_parse_back_from_their_kind_and_payload() {
         for job in [
             derive(Uuid::now_v7()),
+            Job::Import(Import { import: Uuid::now_v7() }),
             Job::Prune,
             Job::TidyImports,
             Job::PurgeTrash,

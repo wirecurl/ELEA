@@ -265,7 +265,7 @@ pub(in crate::api) async fn delete(
 fn take_files(conn: &Connection, user: Uuid, import: Uuid, now: i64) -> Result<(), Error> {
     let state = db::imports::state_of(conn, user, import)?;
     if !super::takes_files(state, db::imports::started(conn, import)?) {
-        return Err(Error::conflict("import_busy", "the import does not take this step now"));
+        return Err(super::busy());
     }
     db::imports::collect(conn, import, now)?;
     Ok(())
@@ -330,7 +330,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{FileKind, checked_name, kind_of};
-    use crate::api::imports::tests::{import, show};
+    use crate::imports::tests::{import, show};
     use crate::testing::{Session, TestApp, TestResponse, request};
 
     fn header(response: &TestResponse, name: &str) -> String {

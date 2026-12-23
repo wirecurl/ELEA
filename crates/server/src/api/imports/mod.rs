@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::auth::Auth;
 use crate::error::Error;
 use crate::extract::Path;
+use crate::jobs::{self, Job, Priority};
 use crate::state::AppState;
 use crate::{db, imports};
 
@@ -26,6 +27,7 @@ pub(super) mod files;
 )]
 pub(super) async fn list(State(state): State<AppState>, auth: Auth) -> Result<axum::Json<Imports>, Error> {
     let imports = state.store().read(move |conn| Ok::<_, Error>(db::imports::list(conn, auth.user)?)).await?;
+    let imports = imports.into_iter().map(|import| shown(&state, import)).collect();
     Ok(axum::Json(Imports { imports, folder_available: false }))
 }
 
@@ -83,7 +85,7 @@ pub(super) async fn show(
             Ok::<_, Error>(db::imports::get(conn, id)?)
         })
         .await?;
-    Ok(axum::Json(import))
+    Ok(axum::Json(shown(&state, import)))
 }
 
 #[utoipa::path(
@@ -118,29 +120,67 @@ pub(super) async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    operation_id = "scan_import",
+    path = "/api/imports/{id}/scan",
+    tag = "imports",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The import")),
+    responses(
+        (status = OK, description = "The import, whose files are looked through; the preview is there once it is `ready`", body = Import),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`import_not_found`", body = ErrorBody),
+        (status = CONFLICT, description = "`import_files_missing` when it has no files or some are still arriving, or `import_busy` when it is past this step", body = ErrorBody),
+    )
+)]
+pub(super) async fn scan(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+) -> Result<axum::Json<Import>, Error> {
+    let now = db::now();
+    let import = state
+        .store()
+        .write(move |tx| {
+            let current = db::imports::state_of(tx, auth.user, id)?;
+            if !takes_files(current, db::imports::started(tx, id)?) {
+                return Err(busy());
+            }
+            db::imports::scan(tx, id, now)?;
+            jobs::enqueue(tx, &Job::Import(jobs::Import { import: id }), Priority::Upload)?;
+            Ok::<_, Error>(db::imports::get(tx, id)?)
+        })
+        .await?;
+    state.jobs_queued();
+    Ok(axum::Json(shown(&state, import)))
+}
+
+fn busy() -> Error {
+    Error::conflict("import_busy", "the import does not take this step now")
+}
+
+/// The import with whether it waits for its turn.
+fn shown(state: &AppState, import: Import) -> Import {
+    let works = matches!(import.state, ImportState::Scanning);
+    Import { waiting: works && state.imports().is_taken_from(import.id), ..import }
+}
+
 /// Whether files are added to and taken from an import in this state.
 fn takes_files(state: ImportState, started: bool) -> bool {
     !started && matches!(state, ImportState::Collecting | ImportState::Ready | ImportState::Failed)
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use axum::http::{Method, StatusCode};
 
     use crate::db;
     use crate::db::imports::{KEPT, LIFETIME};
-    use crate::testing::{Session, TestApp, TestResponse, request};
-
-    /// Starts an import of uploaded files and returns its id.
-    pub async fn import(app: &TestApp, session: &Session) -> String {
-        let created = app.send(request(Method::POST, "/api/imports").session(session).empty()).await;
-        assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.body);
-        created.json()["id"].as_str().expect("id").to_owned()
-    }
-
-    pub async fn show(app: &TestApp, session: &Session, import: &str) -> TestResponse {
-        app.send(request(Method::GET, &format!("/api/imports/{import}")).session(session).empty()).await
-    }
+    use crate::imports::tests::{import, show};
+    use crate::testing::{TestApp, request};
 
     #[tokio::test]
     async fn a_user_has_one_open_import_and_can_drop_it() {

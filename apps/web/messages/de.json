@@ -2245,5 +2245,6 @@
   "error_import_busy": "Der Import ist gerade mit etwas anderem beschäftigt. Versuch es gleich noch einmal.",
   "error_import_file_exists": "Der Import enthält schon eine Datei mit diesem Namen.",
   "error_import_file_not_found": "Diese Datei gehört nicht mehr zum Import.",
-  "error_import_too_many_files": "Das sind zu viele Dateien für einen Import. Packe sie in ein ZIP-Archiv oder importiere sie in mehreren Schritten."
+  "error_import_too_many_files": "Das sind zu viele Dateien für einen Import. Packe sie in ein ZIP-Archiv oder importiere sie in mehreren Schritten.",
+  "error_import_files_missing": "Es sind noch keine Dateien da, oder einige werden noch hochgeladen."
 }

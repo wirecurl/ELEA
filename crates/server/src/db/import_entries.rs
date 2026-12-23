@@ -1,0 +1,411 @@
+//! The files an import found in its archives and folders: what each is, what it belongs to and what became of it.
+
+use elea_protocol::{ImportPreview, ImportReason};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::Serialize;
+use uuid::Uuid;
+
+use super::imports::size;
+use super::unsigned;
+use crate::imports::names::Part;
+use crate::imports::sidecar::Facts;
+use crate::storage::Sha256;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryKind {
+    Photo,
+    Video,
+    /// What Google says about a photo or video.
+    Sidecar,
+    /// What Google says about the album its folder is.
+    Album,
+    Other,
+}
+
+impl EntryKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Photo => "photo",
+            Self::Video => "video",
+            Self::Sidecar => "sidecar",
+            Self::Album => "album",
+            Self::Other => "other",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Skipped,
+    Failed,
+}
+
+impl Outcome {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Skipped => "skipped",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// A file as the scan found it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewEntry {
+    pub position: i64,
+    pub path: String,
+    pub directory: String,
+    pub name: String,
+    pub kind: EntryKind,
+    pub size: u64,
+    pub modified_at: Option<i64>,
+    pub sha256: Option<Sha256>,
+    pub facts: Option<Facts>,
+    /// Whether a photo or video says itself when it was taken.
+    pub dated: Option<bool>,
+    /// What keeps it out already.
+    pub end: Option<(Outcome, ImportReason)>,
+}
+
+/// A value as the API writes it.
+fn text(value: impl Serialize) -> rusqlite::Result<String> {
+    let error = |error: serde_json::Error| rusqlite::Error::ToSqlConversionFailure(error.into());
+    match serde_json::to_value(value).map_err(error)? {
+        serde_json::Value::String(text) => Ok(text),
+        other => Ok(other.to_string()),
+    }
+}
+
+fn facts(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Facts>> {
+    let facts: Option<String> = row.get(index)?;
+    facts
+        .map(|facts| serde_json::from_str(&facts))
+        .transpose()
+        .map_err(|error| rusqlite::Error::FromSqlConversionFailure(index, rusqlite::types::Type::Text, error.into()))
+}
+
+/// Forgets what was found in the file, before it is looked through again.
+pub fn clear(conn: &Connection, file: Uuid) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM import_entries WHERE file_id = ?1", [file.to_string()])?;
+    Ok(())
+}
+
+pub fn count(conn: &Connection, import: Uuid) -> rusqlite::Result<u64> {
+    conn.query_row("SELECT count(*) FROM import_entries WHERE import_id = ?1", [import.to_string()], |row| {
+        unsigned(0, row.get(0)?)
+    })
+}
+
+pub fn insert(conn: &Connection, import: Uuid, entries: &[(Uuid, NewEntry)]) -> rusqlite::Result<()> {
+    let mut statement = conn.prepare(
+        "INSERT INTO import_entries (import_id, file_id, position, path, directory, name, kind, size, modified_at, \
+           sha256, facts, dated, outcome, reason) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+    )?;
+    for (file, entry) in entries {
+        statement.execute(params![
+            import.to_string(),
+            file.to_string(),
+            entry.position,
+            entry.path,
+            entry.directory,
+            entry.name,
+            entry.kind.name(),
+            size(entry.size)?,
+            entry.modified_at,
+            entry.sha256.map(|sha256| sha256.to_string()),
+            entry.facts.as_ref().map(text).transpose()?,
+            entry.dated,
+            entry.end.map(|(outcome, _)| outcome.name()),
+            entry.end.map(|(_, reason)| text(reason)).transpose()?,
+        ])?;
+    }
+    Ok(())
+}
+
+/// Takes back what matching concluded, so that it starts over with the files that are there now.
+pub fn unmatch(conn: &Connection, import: Uuid) -> rusqlite::Result<()> {
+    let id = import.to_string();
+    conn.execute(
+        "UPDATE import_entries SET facts = NULL, known = NULL, same_as = NULL, part_of = NULL, part_role = NULL \
+         WHERE import_id = ?1 AND kind IN ('photo', 'video')",
+        [&id],
+    )?;
+    conn.execute(
+        "UPDATE import_entries SET outcome = NULL, reason = NULL \
+         WHERE import_id = ?1 AND kind IN ('photo', 'video') AND outcome = 'skipped' AND sha256 IS NOT NULL",
+        [&id],
+    )?;
+    conn.execute("DELETE FROM import_albums WHERE import_id = ?1", [&id])?;
+    Ok(())
+}
+
+/// A folder of the import.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Folder {
+    pub directory: String,
+    /// The photos and videos in it, and Google's descriptions of some.
+    pub media: u64,
+    pub sidecars: u64,
+    /// The title of the album it is, which may be empty.
+    pub title: Option<String>,
+}
+
+pub fn folders(conn: &Connection, import: Uuid) -> rusqlite::Result<Vec<Folder>> {
+    let mut statement = conn.prepare(
+        "SELECT directory, sum(kind IN ('photo', 'video')), sum(kind = 'sidecar'), \
+           max(iif(kind = 'album', coalesce(json_extract(facts, '$.title'), ''), NULL)) \
+         FROM import_entries WHERE import_id = ?1 GROUP BY directory",
+    )?;
+    statement
+        .query_map([import.to_string()], |row| {
+            Ok(Folder {
+                directory: row.get(0)?,
+                media: unsigned(1, row.get(1)?)?,
+                sidecars: unsigned(2, row.get(2)?)?,
+                title: row.get(3)?,
+            })
+        })?
+        .collect()
+}
+
+/// A photo, a video or a description of one in a folder.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found {
+    pub id: i64,
+    pub name: String,
+    pub video: bool,
+    pub facts: Option<Facts>,
+}
+
+/// The photos and videos that can be read, and the descriptions, of a folder.
+pub fn folder(conn: &Connection, import: Uuid, directory: &str) -> rusqlite::Result<(Vec<Found>, Vec<Found>)> {
+    let mut statement = conn.prepare(
+        "SELECT id, name, kind, facts FROM import_entries WHERE import_id = ?1 AND directory = ?2 \
+         AND (kind = 'sidecar' OR kind IN ('photo', 'video')) ORDER BY id",
+    )?;
+    let (mut media, mut sidecars) = (Vec::new(), Vec::new());
+    let mut rows = statement.query((import.to_string(), directory))?;
+    while let Some(row) = rows.next()? {
+        let kind: String = row.get(2)?;
+        let found = Found { id: row.get(0)?, name: row.get(1)?, video: kind == "video", facts: facts(row, 3)? };
+        if kind == "sidecar" { sidecars.push(found) } else { media.push(found) }
+    }
+    Ok((media, sidecars))
+}
+
+/// What matching found out about a photo or video.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Match {
+    pub id: i64,
+    pub facts: Option<Facts>,
+    pub part_of: Option<(i64, Part)>,
+}
+
+pub fn record_matches(conn: &Connection, matches: &[Match]) -> rusqlite::Result<()> {
+    let mut statement =
+        conn.prepare("UPDATE import_entries SET facts = ?2, part_of = ?3, part_role = ?4 WHERE id = ?1")?;
+    for found in matches {
+        let (part_of, role) = found.part_of.unzip();
+        let role = role.map(|role| match role {
+            Part::Edited => "edited",
+            Part::Motion => "motion",
+        });
+        statement.execute((found.id, found.facts.as_ref().map(text).transpose()?, part_of, role))?;
+    }
+    Ok(())
+}
+
+/// Leaves out every photo and video of a folder that can be read.
+pub fn skip_folder(conn: &Connection, import: Uuid, directory: &str, reason: ImportReason) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE import_entries SET outcome = 'skipped', reason = ?3 \
+         WHERE import_id = ?1 AND directory = ?2 AND kind IN ('photo', 'video') AND outcome IS NULL",
+        (import.to_string(), directory, text(reason)?),
+    )?;
+    Ok(())
+}
+
+/// The hashes after `after` that several photos or videos share, in order.
+pub fn repeated(conn: &Connection, import: Uuid, after: &str, limit: u32) -> rusqlite::Result<Vec<String>> {
+    let mut statement = conn.prepare(
+        "SELECT sha256 FROM import_entries WHERE import_id = ?1 AND sha256 > ?2 \
+           AND kind IN ('photo', 'video') AND outcome IS NULL \
+         GROUP BY sha256 HAVING count(*) > 1 ORDER BY sha256 LIMIT ?3",
+    )?;
+    statement.query_map((import.to_string(), after, limit), |row| row.get(0))?.collect()
+}
+
+/// Lets one of the files with these bytes stand for the others, and joins what is said about them.
+pub fn unite(conn: &Connection, import: Uuid, sha256: &str) -> rusqlite::Result<()> {
+    let mut statement = conn.prepare(
+        "SELECT id, facts FROM import_entries WHERE import_id = ?1 AND sha256 = ?2 \
+           AND kind IN ('photo', 'video') AND outcome IS NULL \
+         ORDER BY facts IS NULL, part_of IS NULL, id",
+    )?;
+    let copies = statement
+        .query_map((import.to_string(), sha256), |row| Ok((row.get::<_, i64>(0)?, facts(row, 1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let Some(((leader, first), others)) = copies.split_first() else {
+        return Ok(());
+    };
+    let mut joined = first.clone();
+    for (_, facts) in others {
+        if let (Some(joined), Some(facts)) = (&mut joined, facts) {
+            joined.join(facts);
+        }
+    }
+    if joined != *first {
+        conn.execute(
+            "UPDATE import_entries SET facts = ?2 WHERE id = ?1",
+            (leader, joined.as_ref().map(text).transpose()?),
+        )?;
+    }
+    let mut follow = conn.prepare("UPDATE import_entries SET same_as = ?2 WHERE id = ?1")?;
+    for (copy, _) in others {
+        follow.execute((copy, leader))?;
+    }
+    Ok(())
+}
+
+/// Leaves out what Google has in its trash or locked folder.
+pub fn skip_hidden(conn: &Connection, import: Uuid) -> rusqlite::Result<()> {
+    for (fact, reason) in [("trashed", ImportReason::GoogleTrash), ("locked", ImportReason::GoogleLocked)] {
+        conn.execute(
+            &format!(
+                "UPDATE import_entries SET outcome = 'skipped', reason = ?2 WHERE import_id = ?1 \
+                 AND kind IN ('photo', 'video') AND outcome IS NULL AND same_as IS NULL \
+                 AND json_extract(facts, '$.{fact}') = 1"
+            ),
+            (import.to_string(), text(reason)?),
+        )?;
+    }
+    conn.execute(
+        "UPDATE import_entries SET outcome = 'skipped', reason = l.reason FROM import_entries l \
+         WHERE import_entries.import_id = ?1 AND import_entries.outcome IS NULL AND l.id = import_entries.same_as \
+           AND l.outcome = 'skipped'",
+        [import.to_string()],
+    )?;
+    Ok(())
+}
+
+/// What Elea knows about bytes an import brings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Known {
+    Present,
+    /// The user deleted them for good.
+    Deleted,
+    Trashed,
+}
+
+/// The photos and videos after `after` that stand for themselves, with their hashes.
+fn leaders(conn: &Connection, import: Uuid, after: i64, limit: u32) -> rusqlite::Result<Vec<(i64, String)>> {
+    let mut statement = conn.prepare(
+        "SELECT id, sha256 FROM import_entries WHERE import_id = ?1 AND outcome IS NULL AND id > ?2 \
+           AND kind IN ('photo', 'video') AND same_as IS NULL AND sha256 IS NOT NULL ORDER BY id LIMIT ?3",
+    )?;
+    statement.query_map((import.to_string(), after, limit), |row| Ok((row.get(0)?, row.get(1)?)))?.collect()
+}
+
+/// Marks which of the next photos and videos after `after` `user` has in Elea or deleted there; returns the last one
+/// looked at.
+pub fn recognise(conn: &Connection, import: Uuid, user: Uuid, after: i64, limit: u32) -> rusqlite::Result<Option<i64>> {
+    let mut mark = conn.prepare("UPDATE import_entries SET known = ?2 WHERE id = ?1")?;
+    let leaders = leaders(conn, import, after, limit)?;
+    for (id, sha256) in &leaders {
+        if let Some(known) = known(conn, user, sha256)? {
+            let known = match known {
+                Known::Present => "present",
+                Known::Deleted => "deleted",
+                Known::Trashed => "trashed",
+            };
+            mark.execute((id, known))?;
+        }
+    }
+    Ok(leaders.last().map(|(id, _)| *id))
+}
+
+fn known(conn: &Connection, user: Uuid, sha256: &str) -> rusqlite::Result<Option<Known>> {
+    let trashed: Option<bool> = conn
+        .prepare(
+            "SELECT a.trashed_at IS NOT NULL FROM resources r JOIN assets a ON a.id = r.asset_id \
+             JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
+             WHERE r.blob_sha256 = ?2 ORDER BY a.trashed_at IS NOT NULL LIMIT 1",
+        )?
+        .query_row((user.to_string(), sha256), |row| row.get(0))
+        .optional()?;
+    match trashed {
+        Some(true) => Ok(Some(Known::Trashed)),
+        Some(false) => Ok(Some(Known::Present)),
+        None => Ok(conn
+            .prepare("SELECT EXISTS (SELECT 1 FROM deleted_files WHERE user_id = ?1 AND sha256 = ?2)")?
+            .query_row((user.to_string(), sha256), |row| row.get::<_, bool>(0))?
+            .then_some(Known::Deleted)),
+    }
+}
+
+/// Records the albums of the import: the directory of each and its title.
+pub fn record_albums(conn: &Connection, import: Uuid, albums: &[(String, String)]) -> rusqlite::Result<()> {
+    let mut statement = conn.prepare("INSERT INTO import_albums (import_id, directory, title) VALUES (?1, ?2, ?3)")?;
+    for (directory, title) in albums {
+        statement.execute((import.to_string(), directory, title))?;
+    }
+    Ok(())
+}
+
+/// What the preview counts in the entries; the rest of it stays empty.
+pub fn preview(conn: &Connection, import: Uuid, takeout: bool) -> rusqlite::Result<ImportPreview> {
+    let id = import.to_string();
+    let counted = conn.query_row(
+        "SELECT \
+           coalesce(sum(own AND kind = 'photo'), 0), coalesce(sum(own AND kind = 'video'), 0), \
+           coalesce(sum(own AND known = 'present'), 0), coalesce(sum(own AND known IN ('deleted', 'trashed')), 0), \
+           coalesce(sum(own AND known IS NULL AND dated = 0 AND json_extract(facts, '$.takenAt') IS NULL), 0), \
+           coalesce(sum(own AND known IS NULL AND json_extract(facts, '$.others') IS 1), 0), \
+           coalesce(sum(own AND known IS NULL AND json_extract(facts, '$.archived') IS 1), 0), \
+           coalesce(sum(own AND facts IS NULL), 0), \
+           coalesce(sum(iif(outcome IS NULL AND known IS NULL, size, 0)), 0) \
+         FROM (SELECT *, outcome IS NULL AND part_of IS NULL AS own FROM import_entries \
+               WHERE import_id = ?1 AND kind IN ('photo', 'video') AND same_as IS NULL)",
+        [&id],
+        |row| {
+            let number = |index| unsigned(index, row.get(index)?);
+            Ok(ImportPreview {
+                takeout,
+                photos: number(0)?,
+                videos: number(1)?,
+                already_there: number(2)?,
+                deleted_before: number(3)?,
+                without_date: number(4)?,
+                from_others: number(5)?,
+                archived: number(6)?,
+                without_data: if takeout { number(7)? } else { 0 },
+                new_bytes: number(8)?,
+                ..ImportPreview::default()
+            })
+        },
+    )?;
+    let ended = |condition: &str| {
+        conn.query_row(
+            &format!("SELECT count(*) FROM import_entries WHERE import_id = ?1 AND {condition}"),
+            [&id],
+            |row| unsigned(0, row.get(0)?),
+        )
+    };
+    let hidden = |reason: ImportReason| {
+        Ok::<_, rusqlite::Error>(format!("same_as IS NULL AND part_of IS NULL AND reason = '{}'", text(reason)?))
+    };
+    Ok(ImportPreview {
+        trashed: ended(&hidden(ImportReason::GoogleTrash)?)?,
+        locked: ended(&hidden(ImportReason::GoogleLocked)?)?,
+        unreadable: ended("outcome = 'failed'")?,
+        other_files: ended(&format!(
+            "(kind = 'other' OR reason = '{}') AND outcome = 'skipped'",
+            text(ImportReason::OtherService)?
+        ))?,
+        albums: conn.query_row("SELECT count(*) FROM import_albums WHERE import_id = ?1", [&id], |row| {
+            unsigned(0, row.get(0)?)
+        })?,
+        ..counted
+    })
+}

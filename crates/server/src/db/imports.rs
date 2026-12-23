@@ -1,6 +1,8 @@
 //! Imports of Google Takeouts, folders and archives: what they read, what was found and what became of it.
 
-use elea_protocol::{Import, ImportFile, ImportFiles, ImportOptions, ImportProgress, ImportState, LibraryKind};
+use elea_protocol::{
+    Import, ImportFile, ImportFiles, ImportOptions, ImportPreview, ImportProgress, ImportState, LibraryKind,
+};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde::de::DeserializeOwned;
@@ -42,13 +44,22 @@ pub struct NewFile<'a> {
     pub modified_at: Option<i64>,
 }
 
+/// A file to look through.
+#[derive(Debug)]
+pub struct Source {
+    pub id: Uuid,
+    pub kind: FileKind,
+    pub name: String,
+    pub modified_at: Option<i64>,
+}
+
 /// A value stored the way the API writes it.
-fn parsed<T: DeserializeOwned>(row: &Row<'_>, index: usize) -> rusqlite::Result<T> {
+pub(super) fn parsed<T: DeserializeOwned>(row: &Row<'_>, index: usize) -> rusqlite::Result<T> {
     serde_json::from_value(serde_json::Value::String(row.get(index)?))
         .map_err(|error| rusqlite::Error::FromSqlConversionFailure(index, Type::Text, error.into()))
 }
 
-fn size(value: u64) -> rusqlite::Result<i64> {
+pub(super) fn size(value: u64) -> rusqlite::Result<i64> {
     i64::try_from(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
 }
 
@@ -95,6 +106,104 @@ pub fn collect(conn: &Connection, id: Uuid, now: i64) -> rusqlite::Result<()> {
     conn.execute(
         "UPDATE imports SET state = 'collecting', problem = NULL, preview = NULL, changed_at = ?2 WHERE id = ?1",
         (id.to_string(), now),
+    )?;
+    Ok(())
+}
+
+/// Whether the import is there and in this state.
+pub fn is(conn: &Connection, id: Uuid, state: ImportState) -> rusqlite::Result<bool> {
+    Ok(current(conn, id)?.is_some_and(|(_, current)| current == state))
+}
+
+/// Whose the import is and its state; `None` once it is gone.
+pub fn current(conn: &Connection, id: Uuid) -> rusqlite::Result<Option<(Uuid, ImportState)>> {
+    conn.prepare("SELECT user_id, state FROM imports WHERE id = ?1")?
+        .query_row([id.to_string()], |row| Ok((uuid(row, 0)?, parsed(row, 1)?)))
+        .optional()
+}
+
+/// Has the import looked through, once it has files and all of them arrived.
+pub fn scan(conn: &Connection, id: Uuid, now: i64) -> Result<(), Error> {
+    let ready: bool = conn.query_row(
+        "SELECT count(*) > 0 AND coalesce(sum(state = 'arriving'), 0) = 0 FROM import_files WHERE import_id = ?1",
+        [id.to_string()],
+        |row| row.get(0),
+    )?;
+    if !ready {
+        return Err(Error::conflict("import_files_missing", "the import has no files, or some are still arriving"));
+    }
+    conn.execute(
+        "UPDATE imports SET state = 'scanning', problem = NULL, preview = NULL, changed_at = ?2 WHERE id = ?1",
+        (id.to_string(), now),
+    )?;
+    Ok(())
+}
+
+/// Up to `limit` single files that were not looked through yet, or one archive once there are none.
+pub fn unscanned(conn: &Connection, import: Uuid, limit: u32) -> rusqlite::Result<Vec<Source>> {
+    let mut statement = conn.prepare(
+        "SELECT id, kind, name, modified_at FROM import_files WHERE import_id = ?1 AND state = 'complete' \
+         ORDER BY kind = 'archive', id LIMIT ?2",
+    )?;
+    let mut sources = statement
+        .query_map((import.to_string(), limit), |row| {
+            let kind = match row.get_ref(1)?.as_str()? {
+                "archive" => FileKind::Archive,
+                _ => FileKind::File,
+            };
+            Ok(Source { id: uuid(row, 0)?, kind, name: row.get(2)?, modified_at: row.get(3)? })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let singles = sources.iter().take_while(|source| source.kind == FileKind::File).count();
+    sources.truncate(singles.max(1));
+    Ok(sources)
+}
+
+/// Marks files as looked through, each with what kept it from being read to its end.
+pub fn record_scanned(
+    conn: &Connection,
+    import: Uuid,
+    files: &[(Uuid, Option<&'static str>)],
+    now: i64,
+) -> rusqlite::Result<()> {
+    let mut statement = conn.prepare("UPDATE import_files SET state = 'scanned', problem = ?2 WHERE id = ?1")?;
+    for (file, problem) in files {
+        statement.execute((file.to_string(), problem))?;
+    }
+    touch(conn, import, now)
+}
+
+/// The names of all archives, and of those that cannot be read to their end.
+pub fn archives(conn: &Connection, import: Uuid) -> rusqlite::Result<(Vec<String>, Vec<String>)> {
+    let mut statement = conn.prepare(
+        "SELECT name, problem IS NOT NULL FROM import_files WHERE import_id = ?1 AND kind = 'archive' ORDER BY name",
+    )?;
+    let (mut names, mut broken) = (Vec::new(), Vec::new());
+    let mut rows = statement.query([import.to_string()])?;
+    while let Some(row) = rows.next()? {
+        let name: String = row.get(0)?;
+        if row.get(1)? {
+            broken.push(name.clone());
+        }
+        names.push(name);
+    }
+    Ok((names, broken))
+}
+
+/// Shows the user what was found, unless they stopped the import meanwhile.
+pub fn preview(conn: &Connection, id: Uuid, preview: &ImportPreview, now: i64) -> Result<(), Error> {
+    conn.execute(
+        "UPDATE imports SET state = 'ready', preview = ?2, changed_at = ?3 WHERE id = ?1 AND state = 'scanning'",
+        (id.to_string(), serde_json::to_string(preview).map_err(Error::internal)?, now),
+    )?;
+    Ok(())
+}
+
+/// Ends the work on the import with an error code; the user may have it tried again.
+pub fn fail(conn: &Connection, id: Uuid, problem: &str, now: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE imports SET state = 'failed', problem = ?2, changed_at = ?3 WHERE id = ?1 AND state = 'scanning'",
+        (id.to_string(), problem, now),
     )?;
     Ok(())
 }

@@ -19,6 +19,7 @@ use crate::downloads::Downloads;
 use crate::error::Error;
 use crate::export::parts::Exports;
 use crate::faces::Faces;
+use crate::imports::Turn;
 use crate::oidc::Oidc;
 use crate::restore::Restores;
 use crate::search::Search;
@@ -62,6 +63,7 @@ struct Inner {
     exports: Exports,
     tiles: Tiles,
     probes: Probes,
+    imports: Turn,
     jobs_queued: Notify,
     changes: watch::Sender<i64>,
     sign_outs: watch::Sender<u64>,
@@ -114,6 +116,7 @@ impl AppState {
                 exports: Exports::default(),
                 tiles,
                 probes: Probes::default(),
+                imports: Turn::default(),
                 jobs_queued: Notify::new(),
                 changes: watch::Sender::new(0),
                 sign_outs: watch::Sender::new(0),
@@ -273,6 +276,11 @@ impl AppState {
 
     pub(crate) fn probes(&self) -> &Probes {
         &self.inner.probes
+    }
+
+    /// Which import is at work.
+    pub(crate) fn imports(&self) -> &Turn {
+        &self.inner.imports
     }
 
     pub(crate) fn streams(&self) -> &Streams {
