@@ -5011,6 +5011,886 @@
         }
       }
     },
+    "/api/imports": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "operationId": "list_imports",
+        "responses": {
+          "200": {
+            "description": "The user's imports, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Imports"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "operationId": "create_import",
+        "responses": {
+          "201": {
+            "description": "The import, which takes files at `/api/imports/{id}/files`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`import_open`: another import of the user is not over yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/imports/{id}": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "operationId": "show_import",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The import",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The import",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`import_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "imports"
+        ],
+        "operationId": "delete_import",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The import",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The import and its uploaded files are gone; it changed nothing"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`import_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`import_started`: it brought something already, so it is cancelled instead",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/imports/{id}/files": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "operationId": "list_import_files",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The import",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many items to skip; none when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 500; 100 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The uploaded files in the order they were added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportFilePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`import_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "operationId": "add_import_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The import",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Elea-Filename",
+            "in": "header",
+            "description": "The path below what the user picked, `/` between its parts, percent-encoded UTF-8",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Elea-Created",
+            "in": "header",
+            "description": "When the file was last changed, RFC 3339",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "Upload-Complete",
+            "in": "header",
+            "description": "`?1` when the body is the whole file, `?0` when the rest is appended",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Upload-Length",
+            "in": "header",
+            "description": "The whole file's size; needed with `Upload-Complete: ?0`",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The file, or its first part, usually none",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "With `Upload-Complete: ?1`: the file. Otherwise an empty answer: `Location` is the file to append to, `Upload-Offset` how many bytes it holds. An import that was looked through takes files again and is looked through anew",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportFile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_upload_header`, `upload_length_mismatch` (a problem body), or `invalid_request` when the body ended early",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`import_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`import_file_exists`, `import_too_many_files`, or `import_busy` when the import takes no files now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`: the file is larger than the server accepts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type` for a `Content-Encoding`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/imports/{id}/files/{file}": {
+      "delete": {
+        "tags": [
+          "imports"
+        ],
+        "operationId": "delete_import_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The import",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The file is gone from the import, which is looked through anew if it was before; a request still writing to it is stopped"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`import_not_found` or `import_file_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`import_busy` when the files of the import are in use, or `upload_superseded`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "head": {
+        "tags": [
+          "imports"
+        ],
+        "operationId": "import_file_offset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The import",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Where the upload stands",
+            "headers": {
+              "Upload-Complete": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`?1` once the file is whole"
+              },
+              "Upload-Length": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "The file's size"
+              },
+              "Upload-Limit": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`max-size` in bytes and `max-age`, the seconds until the import expires"
+              },
+              "Upload-Offset": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "How many bytes arrived; the next append starts here"
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`import_not_found` or `import_file_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`upload_superseded`: a newer request for the file came in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "imports"
+        ],
+        "operationId": "append_import_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The import",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Upload-Offset",
+            "in": "header",
+            "description": "Where these bytes start; must be the file's offset",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "Upload-Complete",
+            "in": "header",
+            "description": "`?1` when these are the file's last bytes, else `?0`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Upload-Length",
+            "in": "header",
+            "description": "The whole file's size",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The next bytes of the file",
+          "content": {
+            "application/partial-upload": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "With `Upload-Complete: ?1`: the file, which arrived whole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportFile"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The bytes are stored; `Upload-Offset` says how many there are now"
+          },
+          "400": {
+            "description": "`invalid_upload_header`; `upload_length_mismatch` (a problem body) when lengths disagree; `invalid_request` when the body ended early, which keeps the bytes that arrived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`import_not_found` or `import_file_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`upload_offset_mismatch` (a problem body with `expected-offset`) or `upload_superseded`: a newer request for the file came in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadProblem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type` without `Content-Type: application/partial-upload` or with a `Content-Encoding`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/invitations/{token}": {
       "get": {
         "tags": [
@@ -14715,6 +15595,450 @@
         },
         "additionalProperties": false
       },
+      "Import": {
+        "type": "object",
+        "description": "Photos, videos and albums a user brings from elsewhere: a Google Takeout, or folders and ZIP archives of files.\nIts files are collected, looked through and shown as a preview; nothing changes before the user starts it.",
+        "required": [
+          "id",
+          "state",
+          "waiting",
+          "createdAt",
+          "files",
+          "options",
+          "progress",
+          "freedBytes",
+          "undoable"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the server drops it with its uploaded files, unless something happens with it before; empty while it works\nand once it is over."
+          },
+          "files": {
+            "$ref": "#/components/schemas/ImportFiles"
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder below the server's import folder it reads, `/` between its parts and empty for all of it; missing\nfor an import of uploaded files."
+          },
+          "freedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The bytes of uploaded files the server removed because everything in them is through.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "options": {
+            "$ref": "#/components/schemas/ImportOptions",
+            "description": "What the user chose when they started it."
+          },
+          "preview": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImportPreview",
+                "description": "What the files hold, once they were looked through."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it paused by itself or failed, as an error code."
+          },
+          "progress": {
+            "$ref": "#/components/schemas/ImportProgress"
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the user started it; empty before."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ImportState"
+          },
+          "undoable": {
+            "type": "boolean",
+            "description": "Whether the user can still take back what it brought."
+          },
+          "waiting": {
+            "type": "boolean",
+            "description": "Whether it waits for the import of somebody else to end."
+          }
+        }
+      },
+      "ImportFile": {
+        "type": "object",
+        "description": "An uploaded file of an import.",
+        "required": [
+          "id",
+          "name",
+          "bytes",
+          "receivedBytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its path below what the user picked."
+          },
+          "receivedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many bytes arrived; the rest is appended at `/api/imports/{id}/files/{file}`.",
+            "minimum": 0
+          }
+        }
+      },
+      "ImportFilePage": {
+        "type": "object",
+        "required": [
+          "files",
+          "hasMore"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportFile"
+            }
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ImportFiles": {
+        "type": "object",
+        "description": "The files an import reads, uploaded or in the folder on the server.",
+        "required": [
+          "count",
+          "complete",
+          "scanned",
+          "bytes",
+          "receivedBytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The size of all of them, and how much of it arrived.",
+            "minimum": 0
+          },
+          "complete": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of them arrived whole.",
+            "minimum": 0
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "receivedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "scanned": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of them were looked through.",
+            "minimum": 0
+          }
+        }
+      },
+      "ImportOptions": {
+        "type": "object",
+        "description": "What of the files comes in.",
+        "required": [
+          "albums",
+          "archived",
+          "others"
+        ],
+        "properties": {
+          "albums": {
+            "type": "boolean",
+            "description": "Whether the albums, or folders, become albums."
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "Whether archived photos come along; they stay archived."
+          },
+          "library": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LibraryKind",
+                "description": "Where new photos go; the user's contribution rules decide without it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "others": {
+            "type": "boolean",
+            "description": "Whether photos of other people come along, from partner sharing and shared albums."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImportPreview": {
+        "type": "object",
+        "description": "What an import would bring, counted in photos and videos: files with the same bytes count once.",
+        "required": [
+          "takeout",
+          "photos",
+          "videos",
+          "albums",
+          "newBytes",
+          "alreadyThere",
+          "deletedBefore",
+          "withoutDate",
+          "fromOthers",
+          "archived",
+          "trashed",
+          "locked",
+          "unreadable",
+          "otherFiles",
+          "withoutData",
+          "withoutFile",
+          "missingParts",
+          "brokenArchives"
+        ],
+        "properties": {
+          "albums": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The albums of a Takeout, or the folders that hold photos.",
+            "minimum": 0
+          },
+          "alreadyThere": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "archived": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "brokenArchives": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The archives that cannot be read, or not to their end."
+          },
+          "deletedBefore": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those the user deleted for good in Elea or has in the trash; they stay out.",
+            "minimum": 0
+          },
+          "fromOthers": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "locked": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "missingParts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of parts of the Takeout that are missing between those that are there."
+          },
+          "newBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The size of the photos and videos that are not in Elea yet.",
+            "minimum": 0
+          },
+          "otherFiles": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files that are neither photos nor videos.",
+            "minimum": 0
+          },
+          "photos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "takeout": {
+            "type": "boolean",
+            "description": "Whether it is a Google Takeout."
+          },
+          "trashed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those in Google's trash and in its locked folder; they stay out.",
+            "minimum": 0
+          },
+          "unreadable": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "videos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "withoutData": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Photos and videos of a Takeout that Google's data is missing for.",
+            "minimum": 0
+          },
+          "withoutDate": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those without a capture time, neither in the file nor from Google.",
+            "minimum": 0
+          },
+          "withoutFile": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Google's data for photos that are in none of the files, which hints at a missing part.",
+            "minimum": 0
+          }
+        }
+      },
+      "ImportProgress": {
+        "type": "object",
+        "description": "How far the running or finished import came, counted in files.",
+        "required": [
+          "total",
+          "created",
+          "extended",
+          "present",
+          "skipped",
+          "failed",
+          "undone"
+        ],
+        "properties": {
+          "created": {
+            "type": "integer",
+            "format": "int64",
+            "description": "New photos and videos.",
+            "minimum": 0
+          },
+          "extended": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files that joined a photo, such as its edited version or the video of a Live Photo.",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "present": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those that were there already, or are in the import more than once.",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those left out on purpose; the report says why.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The photos and videos found.",
+            "minimum": 0
+          },
+          "undone": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those taken back.",
+            "minimum": 0
+          }
+        }
+      },
+      "ImportState": {
+        "type": "string",
+        "enum": [
+          "collecting",
+          "scanning",
+          "ready",
+          "running",
+          "paused",
+          "failed",
+          "done",
+          "cancelled",
+          "undoing",
+          "undone"
+        ]
+      },
+      "Imports": {
+        "type": "object",
+        "description": "The user's imports and what they can start.",
+        "required": [
+          "imports",
+          "folderAvailable"
+        ],
+        "properties": {
+          "folderAvailable": {
+            "type": "boolean",
+            "description": "Whether the user may import from the server's import folder."
+          },
+          "imports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Import"
+            },
+            "description": "Newest first."
+          }
+        }
+      },
       "Integrity": {
         "type": "object",
         "description": "How the stored originals stand, as the scrub last read them.",
@@ -17722,7 +19046,7 @@
           "uploads": {
             "type": "integer",
             "format": "int64",
-            "description": "Uploads that are not finished.",
+            "description": "Uploads that are not finished, and the files of imports that are not over.",
             "minimum": 0
           }
         }

@@ -166,6 +166,13 @@ const messages = new Map<string, () => string>([
   ['search_unavailable', m.error_search_unavailable],
   ['invalid_search_text', m.error_invalid_search_text],
   ['invalid_date_range', m.error_invalid_date_range],
+  ['import_open', m.error_import_open],
+  ['import_not_found', m.error_import_not_found],
+  ['import_started', m.error_import_started],
+  ['import_busy', m.error_import_busy],
+  ['import_file_exists', m.error_import_file_exists],
+  ['import_file_not_found', m.error_import_file_not_found],
+  ['import_too_many_files', m.error_import_too_many_files],
 ])
 
 /** The translated text for an error; the one place that maps API error codes to words. */

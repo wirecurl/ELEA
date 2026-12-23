@@ -32,6 +32,7 @@ mod downloads;
 mod duplicates;
 mod events;
 mod exports;
+mod imports;
 mod invitations;
 mod libraries;
 mod log;
@@ -110,6 +111,14 @@ impl Modify for Security {
             ))),
         );
     }
+}
+
+fn import_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(imports::list, imports::create))
+        .routes(routes!(imports::show, imports::delete))
+        .routes(routes!(imports::files::list, imports::files::add))
+        .routes(routes!(imports::files::offset, imports::files::append_to, imports::files::delete))
 }
 
 #[expect(clippy::too_many_lines, reason = "a line for each route")]
@@ -199,6 +208,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(map::tile))
         .routes(routes!(search::search))
         .routes(routes!(video::video))
+        .merge(import_routes())
         .routes(routes!(uploads::upload, uploads::resumable::options))
         .routes(routes!(uploads::resumable::offset, uploads::resumable::append_to, uploads::resumable::cancel))
         .routes(routes!(uploads::check::check))

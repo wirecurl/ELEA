@@ -3,6 +3,7 @@
 //! Bytes are staged in `<data>/tmp/`, hashed while they stream in, `fsync`ed and then renamed into place. The rename
 //! never replaces an existing file, so an original, once stored, is never overwritten or modified. Resumable uploads
 //! collect their bytes in `<data>/uploads/<id>`, which survives a restart, and are staged from there once complete.
+//! The files of an import wait in `<data>/imports/<import>/<file>` until the import is through with them.
 
 use std::fmt;
 use std::fs::File;
@@ -20,6 +21,7 @@ use crate::space::{self, Space};
 const ORIGINALS: &str = "originals";
 const TMP: &str = "tmp";
 const UPLOADS: &str = "uploads";
+const IMPORTS: &str = "imports";
 const CHUNK: usize = 256 * 1024;
 
 /// The SHA-256 of a file's bytes, shown and stored as lower-case hex.
@@ -92,6 +94,7 @@ pub struct Storage {
     originals: PathBuf,
     tmp: PathBuf,
     uploads: PathBuf,
+    imports: PathBuf,
     /// Asked while files are staged; missing for commands that only read.
     space: Option<Space>,
 }
@@ -198,6 +201,7 @@ impl Storage {
         std::fs::create_dir_all(data_dir.join(ORIGINALS))?;
         std::fs::create_dir_all(data_dir.join(TMP))?;
         std::fs::create_dir_all(data_dir.join(UPLOADS))?;
+        std::fs::create_dir_all(data_dir.join(IMPORTS))?;
         // The media tools need absolute paths.
         let data_dir = data_dir.canonicalize()?;
         for entry in std::fs::read_dir(data_dir.join(TMP))? {
@@ -218,6 +222,7 @@ impl Storage {
             originals: data_dir.join(ORIGINALS),
             tmp: data_dir.join(TMP),
             uploads: data_dir.join(UPLOADS),
+            imports: data_dir.join(IMPORTS),
             space: None,
         }
     }
@@ -256,10 +261,22 @@ impl Storage {
         hash(&mut File::open(path)?)
     }
 
-    /// The directories of files that are still arriving.
+    /// The directories of files that are not in the library yet.
     #[must_use]
-    pub fn unfinished_dirs(&self) -> [&Path; 2] {
-        [&self.uploads, &self.tmp]
+    pub fn unfinished_dirs(&self) -> [&Path; 3] {
+        [&self.uploads, &self.imports, &self.tmp]
+    }
+
+    /// The directories of the files each import collected, named by its id.
+    #[must_use]
+    pub fn imports_dir(&self) -> &Path {
+        &self.imports
+    }
+
+    /// Where the bytes of a file of an import collect.
+    #[must_use]
+    pub fn import_path(&self, import: Uuid, file: Uuid) -> PathBuf {
+        self.imports.join(import.to_string()).join(file.to_string())
     }
 
     /// Where the bytes of a resumable upload collect.

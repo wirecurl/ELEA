@@ -14,7 +14,7 @@ use crate::ingest::ClientFacts;
 pub(super) const ROLE: &str = "elea-resource-role";
 pub(super) const LOCAL_ID: &str = "elea-local-id";
 pub(super) const CLOUD_ID: &str = "elea-cloud-id";
-pub(super) const FILENAME: &str = "elea-filename";
+pub(in crate::api) const FILENAME: &str = "elea-filename";
 pub(super) const CREATED: &str = "elea-created";
 pub(super) const CAMERA_PHOTO: &str = "elea-camera-photo";
 pub(super) const LIBRARY: &str = "elea-library";
@@ -24,9 +24,7 @@ pub(super) fn read(headers: &HeaderMap) -> Result<ClientFacts, Error> {
     let role = single(headers, ROLE)?.ok_or_else(|| invalid(ROLE, "is required"))?;
     let role = ResourceRole::deserialize(IntoDeserializer::<ValueError>::into_deserializer(role))
         .map_err(|_: ValueError| invalid(ROLE, "is not a resource role"))?;
-    let created_at = single(headers, CREATED)?
-        .map(|value| OffsetDateTime::parse(value, &Rfc3339).map_err(|_| invalid(CREATED, "is not an RFC 3339 time")))
-        .transpose()?;
+    let created_at = created(headers)?;
     let camera_photo = single(headers, CAMERA_PHOTO)?.map(|value| boolean(CAMERA_PHOTO, value)).transpose()?;
     let library = single(headers, LIBRARY)?
         .map(|value| LibraryKind::deserialize(IntoDeserializer::<ValueError>::into_deserializer(value)))
@@ -48,6 +46,12 @@ pub(super) fn read(headers: &HeaderMap) -> Result<ClientFacts, Error> {
 /// The name of a file, which the request must give.
 pub fn filename(headers: &HeaderMap) -> Result<String, Error> {
     percent_decoded(FILENAME, single(headers, FILENAME)?.ok_or_else(|| invalid(FILENAME, "is required"))?)
+}
+
+pub(in crate::api) fn created(headers: &HeaderMap) -> Result<Option<OffsetDateTime>, Error> {
+    single(headers, CREATED)?
+        .map(|value| OffsetDateTime::parse(value, &Rfc3339).map_err(|_| invalid(CREATED, "is not an RFC 3339 time")))
+        .transpose()
 }
 
 /// The value of a header that may appear once, as visible ASCII.
@@ -91,7 +95,7 @@ fn percent_decoded(name: &'static str, value: &str) -> Result<String, Error> {
     String::from_utf8(decoded).map_err(|_| invalid(name, "is not percent-encoded UTF-8"))
 }
 
-pub(super) fn invalid(name: &'static str, problem: &str) -> Error {
+pub(in crate::api) fn invalid(name: &'static str, problem: &str) -> Error {
     Error::bad_request("invalid_upload_header", format!("the header {name} {problem}"))
 }
 

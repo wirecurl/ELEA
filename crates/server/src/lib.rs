@@ -17,6 +17,7 @@ mod extract;
 mod faces;
 mod geocoding;
 mod immich;
+mod imports;
 mod ingest;
 mod jobs;
 mod lock;

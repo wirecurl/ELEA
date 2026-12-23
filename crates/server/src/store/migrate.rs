@@ -53,6 +53,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0027_edits"),
     migration!("0028_drawn_faces"),
     migration!("0029_edit_history"),
+    migration!("0030_imports"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.

@@ -14,7 +14,7 @@ is a copy of that directory, taken after the nightly database snapshot.
 | `snapshots/` | yes | Consistent copies of the database, `elea-<UTC time>.sqlite`; the last 14 are kept. One made before going back is called `elea-<UTC time>-before-restore.sqlite`. |
 | `secret.key` | yes | Opens the stored Immich API keys and secrets of sign-in providers; there is none before the first is stored. If `ELEA_SECRET_KEY_FILE` points elsewhere, back that file up separately. |
 | `elea.sqlite`, `elea.sqlite-wal`, `elea.sqlite-shm` | no | The live database. A copy taken while the server writes may be inconsistent; restores use the snapshots. |
-| `elea.lock`, `tmp/`, `uploads/` | no | The running server's lock and uploads in progress; a client resumes or repeats an upload whose part is lost. |
+| `elea.lock`, `tmp/`, `uploads/`, `imports/` | no | The running server's lock, uploads in progress and the archives of imports that are not over; a client resumes or repeats an upload whose part is lost. |
 
 The derived directory (`ELEA_DERIVED_DIR`) holds thumbnails, previews and transcodes. They are rebuilt from the
 originals, so they need no backup.
@@ -48,7 +48,7 @@ keeps running; stopped in the middle, it has either the old state or the new one
   albums, people and the trash. The time until photos in the trash are deleted starts again.
 - **The shared library** has the members it had: somebody who left since is in it again and sees its photos, somebody
   who joined since is out. The dialog names them.
-- **As now:** accounts, passwords, sessions, devices, invitations, settings, Immich imports and uploads in progress.
+- **As now:** accounts, passwords, sessions, devices, invitations, settings, imports and uploads in progress.
 - **Photos that arrived since stay**, and whoever added them finds them in a new album. Names given to people in them
   have to be given again. Photos that were already deleted when the snapshot was made go to the trash.
 - **No original is deleted.** Photos whose files were deleted for good since cannot come back from here; the dialog
@@ -71,7 +71,7 @@ today=$(date +%F)
 mkdir -p "$backups"
 rsync -a --delete --link-dest="$backups/latest" \
   --exclude=/elea.sqlite --exclude=/elea.sqlite-wal --exclude=/elea.sqlite-shm \
-  --exclude=/elea.lock --exclude=/tmp/ --exclude=/uploads/ \
+  --exclude=/elea.lock --exclude=/tmp/ --exclude=/uploads/ --exclude=/imports/ \
   "$data/" "$backups/$today/"
 ln -sfn "$today" "$backups/latest"
 ```
@@ -85,7 +85,7 @@ The same files, with versions and retention handled by restic:
 ```sh
 restic -r /backup/elea-restic backup /srv/elea/data \
   --exclude='/srv/elea/data/elea.sqlite*' --exclude=/srv/elea/data/elea.lock --exclude=/srv/elea/data/tmp \
-  --exclude=/srv/elea/data/uploads
+  --exclude=/srv/elea/data/uploads --exclude=/srv/elea/data/imports
 restic -r /backup/elea-restic forget --keep-daily 14 --keep-weekly 8 --prune
 ```
 

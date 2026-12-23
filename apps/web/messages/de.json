@@ -2238,5 +2238,12 @@
   "info_edit_failed": "Der Server konnte die Bearbeitung nicht berechnen, darum erscheint das Foto wie zuvor. Speichere sie erneut, um es noch einmal zu versuchen.",
   "info_edit_reset": "Zurück zum Original",
   "duplicates_edited": "Bearbeitet, hier als Original gezeigt",
-  "links_edited": "Bearbeitete Fotos erscheinen bearbeitet. Ihre Originale sind über einen Link nicht zu erreichen."
+  "links_edited": "Bearbeitete Fotos erscheinen bearbeitet. Ihre Originale sind über einen Link nicht zu erreichen.",
+  "error_import_open": "Du hast schon einen Import, der noch nicht abgeschlossen ist. Beende ihn zuerst.",
+  "error_import_not_found": "Diesen Import gibt es nicht mehr.",
+  "error_import_started": "Dieser Import hat schon begonnen. Brich ihn stattdessen ab.",
+  "error_import_busy": "Der Import ist gerade mit etwas anderem beschäftigt. Versuch es gleich noch einmal.",
+  "error_import_file_exists": "Der Import enthält schon eine Datei mit diesem Namen.",
+  "error_import_file_not_found": "Diese Datei gehört nicht mehr zum Import.",
+  "error_import_too_many_files": "Das sind zu viele Dateien für einen Import. Packe sie in ein ZIP-Archiv oder importiere sie in mehreren Schritten."
 }

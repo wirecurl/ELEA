@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use axum::http::{Method, StatusCode};
 use elea_protocol::ResourceRole;
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -125,6 +125,34 @@ async fn a_restored_snapshot_serves_the_same_assets() {
             .await;
         assert_eq!((served.status, served.body.as_ref()), (StatusCode::OK, bytes.as_slice()));
     }
+}
+
+#[tokio::test]
+async fn imports_of_uploaded_files_end_and_those_from_a_folder_go_on() {
+    let source = source().await;
+    for (name, folder, state, started) in [
+        ("arriving", None, "collecting", None),
+        ("half", None, "running", Some(1)),
+        ("over", None, "done", Some(1)),
+        ("disk", Some("disk"), "paused", Some(1)),
+    ] {
+        let user = source.app.sign_up(name, false).await.id;
+        let import = params![name, user, folder, state, started];
+        let sql = "INSERT INTO imports (id, user_id, folder, state, created_at, changed_at, started_at) \
+                   VALUES (?1, ?2, ?3, ?4, 1, 1, ?5)";
+        source.app.store().exclusively(|conn| conn.execute(sql, import)).expect("an import");
+    }
+    let snapshot = crate::snapshots::make(source.app.state()).await.expect("snapshot");
+    let snapshot = source.app.state().config().data_dir.join("snapshots").join(snapshot.name);
+    let (_root, data) = target(&source);
+
+    run(&snapshot, &data).expect("restore");
+
+    let conn = Connection::open(data.join(DATABASE_FILE)).expect("open");
+    let imports: String = conn
+        .query_row("SELECT group_concat(id || ' ' || state, ', ' ORDER BY id) FROM imports", [], |row| row.get(0))
+        .expect("imports");
+    assert_eq!(imports, "disk paused, half cancelled, over done");
 }
 
 #[tokio::test]

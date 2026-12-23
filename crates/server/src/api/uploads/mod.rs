@@ -18,12 +18,13 @@ use crate::state::AppState;
 use crate::storage::{StageError, StagedFile};
 use body::BodyReader;
 pub(super) use facts::filename;
-use resumable::Failure;
+use receive::Failure;
 
 mod body;
 pub(super) mod check;
 pub(super) mod confirm;
-mod facts;
+pub(super) mod facts;
+pub(super) mod receive;
 pub(super) mod resumable;
 
 #[utoipa::path(
@@ -57,7 +58,7 @@ pub(super) mod resumable;
     )
 )]
 pub(super) async fn upload(State(state): State<AppState>, auth: Auth, headers: HeaderMap, body: Body) -> Response {
-    match resumable::complete(&headers) {
+    match receive::complete(&headers) {
         Err(error) => Failure::Request(error).into_response(),
         Ok(None) => plain(&state, auth, &headers, body).await.into_response(),
         Ok(Some(true)) => resumable::whole(&state, auth, &headers, body).await.into_response(),
@@ -117,7 +118,7 @@ fn status(outcome: UploadOutcome) -> StatusCode {
 }
 
 /// Encoded bodies are refused: the server stores the bytes it receives, and those must be the file's.
-fn reject_content_encoding(headers: &HeaderMap) -> Result<(), Error> {
+pub(super) fn reject_content_encoding(headers: &HeaderMap) -> Result<(), Error> {
     let identity = headers
         .get_all(header::CONTENT_ENCODING)
         .iter()

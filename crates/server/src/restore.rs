@@ -338,7 +338,7 @@ impl Copy {
     }
 
     /// Ends what a backup of unknown age must not bring back to life, since it may have ended after it: sessions,
-    /// devices, invitations and album links. Everybody signs in again with what the backup knows; a phone that does
+    /// devices, invitations and album links. Imports of uploaded files end too, as a backup leaves those out. Everybody signs in again with what the backup knows; a phone that does
     /// so asks about each of its photos anew, so it sends those that arrived after the backup. Every cursor of a sync
     /// ends too, and the time in the trash starts anew. Records what the check of the originals found. Blocks.
     fn start_over(&self, damaged: &[Damaged]) -> Result<(), RestoreError> {
@@ -349,7 +349,14 @@ impl Copy {
         let seconds = now.unix_timestamp();
         tx.execute_batch(
             "DELETE FROM sessions; DELETE FROM invitations WHERE used_at IS NULL; DELETE FROM library_invitations; \
-             DELETE FROM album_links;",
+             DELETE FROM album_links; \
+             DELETE FROM imports WHERE folder IS NULL AND state IN ('collecting', 'scanning', 'ready', 'failed') \
+               AND started_at IS NULL;",
+        )?;
+        tx.execute(
+            "UPDATE imports SET state = 'cancelled', problem = NULL, changed_at = ?1, finished_at = ?1 \
+             WHERE folder IS NULL AND state IN ('running', 'paused', 'failed')",
+            [seconds],
         )?;
         tx.execute("UPDATE devices SET revoked_at = ?1 WHERE revoked_at IS NULL", [seconds])?;
         tx.execute("UPDATE assets SET trashed_at = ?1 WHERE trashed_at IS NOT NULL", [seconds])?;

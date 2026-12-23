@@ -1057,6 +1057,72 @@ async fn an_import_from_immich_fetches_lost_photos_again() {
     assert_eq!(app.query_text("SELECT group_concat(asset_id) FROM immich_applied").await, kept.to_string());
 }
 
+#[tokio::test]
+async fn an_import_goes_on_with_the_albums_there_are() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let then = app.upload(&anna, "photo", &camera.shoot()).await;
+    let album = |id: &'static str, asset: Uuid| {
+        let (app, anna) = (&app, anna.id.clone());
+        async move {
+            app.sql(
+                "INSERT INTO albums (id, user_id, name, created_at, seq) VALUES (?1, ?2, ?1, 0, 1)",
+                [id.to_owned(), anna.clone()],
+            )
+            .await;
+            app.sql(
+                "INSERT INTO imported_albums (user_id, directory, title, album_id) VALUES (?1, ?2, ?2, ?2)",
+                [anna, id.to_owned()],
+            )
+            .await;
+            for table in ["album_assets (added_at, seq, ", "imported_album_assets ("] {
+                let first = if table.starts_with("album") { "0, 1, " } else { "" };
+                let sql = format!("INSERT INTO {table}album_id, asset_id) VALUES ({first}?1, ?2)");
+                app.sql(sql.leak(), [id.to_owned(), asset.to_string()]).await;
+            }
+        }
+    };
+    album("before", then).await;
+    app.sql("INSERT INTO imported_fields (asset_id, field) VALUES (?1, 'caption')", [then.to_string()]).await;
+    let before = snapshot(&app).await;
+    let since = app.upload(&anna, "photo", &camera.shoot()).await;
+    album("since", since).await;
+    app.sql("INSERT INTO imported_album_assets (album_id, asset_id) VALUES ('before', ?1)", [since.to_string()]).await;
+    for asset in [then, since] {
+        app.sql("INSERT INTO imported_fields (asset_id, field) VALUES (?1, 'location')", [asset.to_string()]).await;
+    }
+    app.sql(
+        "INSERT INTO imports (id, user_id, state, created_at, changed_at, started_at) VALUES ('i', ?1, 'paused', 0, 0, 0)",
+        [anna.id.clone()],
+    )
+    .await;
+    app.sql(
+        "INSERT INTO import_albums (import_id, directory, title, album_id, created) \
+         VALUES ('i', 'a', 'before', 'before', 0), ('i', 'b', 'since', 'since', 1), ('i', 'c', 'gone', 'gone', 1)",
+        [],
+    )
+    .await;
+
+    go_back(&app, &anna, &before).await;
+
+    let albums =
+        "SELECT group_concat(title || ' ' || coalesce(album_id, '-') || ' ' || created, ', ') FROM import_albums";
+    // One the user had deleted themselves is not made again.
+    assert_eq!(app.query_text(albums).await, "before before 0, since - 0, gone gone 1");
+    assert_eq!(app.query_text("SELECT state FROM imports").await, "paused");
+    assert_eq!(app.query_text("SELECT group_concat(album_id) FROM imported_albums").await, "before");
+    let taken = "SELECT count(*) FROM imported_album_assets WHERE album_id = 'before'";
+    assert_eq!(app.query_i64(taken, []).await, 2);
+    let filled = "SELECT group_concat(field, ' ') FROM imported_fields WHERE asset_id = ?1";
+    let filled = |asset: Uuid| {
+        app.store().exclusively(|conn| {
+            conn.query_row(filled, [asset.to_string()], |row| row.get::<_, String>(0)).expect("fields")
+        })
+    };
+    assert_eq!((filled(then), filled(since)), ("caption".to_owned(), "location".to_owned()));
+}
+
 /// The files of the database as a power cut leaves them.
 fn power_cut(database: &Path) -> (TempDir, Store) {
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -1107,6 +1173,7 @@ async fn a_power_cut_leaves_the_old_state_or_the_new_one() {
 
 /// Going back has to say for every table whose word counts. Whoever adds one decides that here and in the module.
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "one line for each table")]
 async fn every_table_is_decided_about() {
     /// Rows come from the snapshot, some with exceptions the module explains.
     const FROM_THE_SNAPSHOT: &[&str] = &[
@@ -1131,6 +1198,9 @@ async fn every_table_is_decided_about() {
         "immich_albums",
         "immich_applied",
         "immich_assets",
+        "imported_album_assets",
+        "imported_albums",
+        "imported_fields",
         "libraries",
         "library_members",
         "luts",
@@ -1158,6 +1228,10 @@ async fn every_table_is_decided_about() {
         "devices",
         "file_removals",
         "immich_sources",
+        "import_albums",
+        "import_entries",
+        "import_files",
+        "imports",
         "invitations",
         "jobs",
         "library_invitations",

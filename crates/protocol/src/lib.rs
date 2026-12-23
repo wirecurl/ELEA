@@ -909,7 +909,7 @@ pub struct StorageUsage {
     pub measured_at: OffsetDateTime,
     /// Those of every library, each file once.
     pub originals: u64,
-    /// Uploads that are not finished.
+    /// Uploads that are not finished, and the files of imports that are not over.
     pub uploads: u64,
     pub database: u64,
     pub snapshots: u64,
@@ -1494,6 +1494,277 @@ pub enum ImmichImportState {
     Running,
     /// An admin asked the run to stop; it ends after the asset it is on.
     Stopping,
+}
+
+/// Photos, videos and albums a user brings from elsewhere: a Google Takeout, or folders and ZIP archives of files.
+/// Its files are collected, looked through and shown as a preview; nothing changes before the user starts it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Import {
+    pub id: Uuid,
+    /// The folder below the server's import folder it reads, `/` between its parts and empty for all of it; missing
+    /// for an import of uploaded files.
+    pub folder: Option<String>,
+    pub state: ImportState,
+    /// Whether it waits for the import of somebody else to end.
+    pub waiting: bool,
+    /// Why it paused by itself or failed, as an error code.
+    pub problem: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// When the user started it; empty before.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub started_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub finished_at: Option<OffsetDateTime>,
+    /// When the server drops it with its uploaded files, unless something happens with it before; empty while it works
+    /// and once it is over.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub expires_at: Option<OffsetDateTime>,
+    pub files: ImportFiles,
+    /// What the user chose when they started it.
+    pub options: ImportOptions,
+    /// What the files hold, once they were looked through.
+    pub preview: Option<ImportPreview>,
+    pub progress: ImportProgress,
+    /// The bytes of uploaded files the server removed because everything in them is through.
+    pub freed_bytes: u64,
+    /// Whether the user can still take back what it brought.
+    pub undoable: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ImportState {
+    /// Its files are being uploaded.
+    Collecting,
+    /// The server looks through its files.
+    Scanning,
+    /// The preview is there; it waits for the user to start it.
+    Ready,
+    Running,
+    Paused,
+    /// It could not go on, and can be tried again.
+    Failed,
+    Done,
+    /// The user ended it, or it was left alone for too long; what it brought until then stays.
+    Cancelled,
+    /// What it brought is on its way to the trash.
+    Undoing,
+    Undone,
+}
+
+/// The files an import reads, uploaded or in the folder on the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportFiles {
+    pub count: u64,
+    /// How many of them arrived whole.
+    pub complete: u64,
+    /// How many of them were looked through.
+    pub scanned: u64,
+    /// The size of all of them, and how much of it arrived.
+    pub bytes: u64,
+    pub received_bytes: u64,
+}
+
+/// What of the files comes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ImportOptions {
+    /// Whether the albums, or folders, become albums.
+    pub albums: bool,
+    /// Whether archived photos come along; they stay archived.
+    pub archived: bool,
+    /// Whether photos of other people come along, from partner sharing and shared albums.
+    pub others: bool,
+    /// Where new photos go; the user's contribution rules decide without it.
+    pub library: Option<LibraryKind>,
+}
+
+/// What an import would bring, counted in photos and videos: files with the same bytes count once.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportPreview {
+    /// Whether it is a Google Takeout.
+    pub takeout: bool,
+    pub photos: u64,
+    pub videos: u64,
+    /// The albums of a Takeout, or the folders that hold photos.
+    pub albums: u64,
+    /// The size of the photos and videos that are not in Elea yet.
+    pub new_bytes: u64,
+    pub already_there: u64,
+    /// Those the user deleted for good in Elea or has in the trash; they stay out.
+    pub deleted_before: u64,
+    /// Those without a capture time, neither in the file nor from Google.
+    pub without_date: u64,
+    pub from_others: u64,
+    pub archived: u64,
+    /// Those in Google's trash and in its locked folder; they stay out.
+    pub trashed: u64,
+    pub locked: u64,
+    pub unreadable: u64,
+    /// Files that are neither photos nor videos.
+    pub other_files: u64,
+    /// Photos and videos of a Takeout that Google's data is missing for.
+    pub without_data: u64,
+    /// Google's data for photos that are in none of the files, which hints at a missing part.
+    pub without_file: u64,
+    /// The names of parts of the Takeout that are missing between those that are there.
+    pub missing_parts: Vec<String>,
+    /// The archives that cannot be read, or not to their end.
+    pub broken_archives: Vec<String>,
+}
+
+/// How far the running or finished import came, counted in files.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportProgress {
+    /// The photos and videos found.
+    pub total: u64,
+    /// New photos and videos.
+    pub created: u64,
+    /// Files that joined a photo, such as its edited version or the video of a Live Photo.
+    pub extended: u64,
+    /// Those that were there already, or are in the import more than once.
+    pub present: u64,
+    /// Those left out on purpose; the report says why.
+    pub skipped: u64,
+    pub failed: u64,
+    /// Those taken back.
+    pub undone: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ImportCreate {
+    /// The folder below the server's import folder to read; without it the files are uploaded.
+    pub folder: Option<String>,
+}
+
+/// An uploaded file of an import.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportFile {
+    pub id: Uuid,
+    /// Its path below what the user picked.
+    pub name: String,
+    pub bytes: u64,
+    /// How many bytes arrived; the rest is appended at `/api/imports/{id}/files/{file}`.
+    pub received_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportFilePage {
+    pub files: Vec<ImportFile>,
+    pub has_more: bool,
+}
+
+/// The user's imports and what they can start.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Imports {
+    /// Newest first.
+    pub imports: Vec<Import>,
+    /// Whether the user may import from the server's import folder.
+    pub folder_available: bool,
+}
+
+/// The folders in a folder of the server's import folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportFolders {
+    /// Names, sorted.
+    pub folders: Vec<String>,
+    /// How many files are in the folder itself.
+    pub files: u64,
+}
+
+/// A file that did not come in, or came in with something to know about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportRemark {
+    /// The file or archive it was in, by name.
+    pub file: String,
+    pub path: String,
+    pub outcome: ImportOutcome,
+    pub reason: ImportReason,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportReport {
+    pub remarks: Vec<ImportRemark>,
+    /// Where the next page starts; empty after the last.
+    pub next: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ImportOutcome {
+    /// It is in Elea.
+    Imported,
+    /// It was left out on purpose.
+    Skipped,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ImportReason {
+    /// Neither a photo nor a video.
+    NotMedia,
+    /// An archive inside a folder or another archive, which is not opened.
+    ArchiveInside,
+    /// It belongs to another Google service than Google Photos.
+    OtherService,
+    Empty,
+    /// Its bytes are damaged or missing.
+    Broken,
+    Encrypted,
+    /// It is packed in a way Elea cannot read.
+    UnsupportedCompression,
+    /// Its name points outside the archive.
+    UnsafePath,
+    /// It is a link to another file.
+    Link,
+    TooLarge,
+    /// Elea cannot read this kind of photo or video.
+    UnsupportedMedia,
+    GoogleTrash,
+    GoogleLocked,
+    ArchivedLeftOut,
+    OthersLeftOut,
+    /// The user deleted it for good in Elea.
+    DeletedBefore,
+    /// It is in Elea's trash.
+    InTrash,
+    /// The photo has its moving part already.
+    MotionIncluded,
+    /// The server failed; trying again may help.
+    Internal,
+    /// It came in, but Google has another date for it than the file, which counts.
+    DateDiffers,
+    /// It came in with the beginning of its caption, which is longer than Elea takes.
+    CaptionCut,
+}
+
+/// The server's import folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportFolder {
+    /// Whether the operator named one.
+    pub configured: bool,
+    /// Whether every user may import from it, and so see what is in it; admins always may.
+    pub open: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ImportFolderUpdate {
+    pub open: bool,
 }
 
 /// An OIDC provider people sign in with, as admins see it. The client secret is never returned.

@@ -2229,5 +2229,12 @@
   "info_edit_failed": "The server could not draw the edit, so the photo shows as before. Save the edit again to retry.",
   "info_edit_reset": "Back to the original",
   "duplicates_edited": "Edited, shown here as the original",
-  "links_edited": "Edited photos show as edited. Their originals cannot be reached through a link."
+  "links_edited": "Edited photos show as edited. Their originals cannot be reached through a link.",
+  "error_import_open": "You already have an import that is not finished. End that one first.",
+  "error_import_not_found": "This import is no longer there.",
+  "error_import_started": "This import has already started. Cancel it instead.",
+  "error_import_busy": "The import is doing something else right now. Try again in a moment.",
+  "error_import_file_exists": "The import already has a file with this name.",
+  "error_import_file_not_found": "This file is no longer part of the import.",
+  "error_import_too_many_files": "That is too many files for one import. Pack them into a ZIP archive, or import them in several steps."
 }

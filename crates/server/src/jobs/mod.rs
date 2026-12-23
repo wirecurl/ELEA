@@ -86,6 +86,8 @@ pub enum Job {
     Transcode(Transcode),
     /// Forget old applied commands, tombstones and notices.
     Prune,
+    /// Forget imports that expired and remove the files they left.
+    TidyImports,
     /// Purge the assets whose time in the trash ran out.
     PurgeTrash,
     /// Remove the files of purged assets.
@@ -138,8 +140,9 @@ pub struct ImmichImport {
 struct Empty {}
 
 /// Maintenance that runs regularly, at backlog priority.
-const MAINTENANCE: [Job; 8] = [
+const MAINTENANCE: [Job; 9] = [
     Job::Prune,
+    Job::TidyImports,
     Job::PurgeTrash,
     Job::RemoveFiles,
     Job::FindDuplicates,
@@ -170,6 +173,7 @@ impl Job {
             Self::ExpireUpload(_) => "expire_upload",
             Self::Transcode(_) => "transcode",
             Self::Prune => "prune",
+            Self::TidyImports => "tidy_imports",
             Self::PurgeTrash => "purge_trash",
             Self::RemoveFiles => "remove_files",
             Self::Snapshot => "snapshot",
@@ -194,6 +198,7 @@ impl Job {
             Self::ExpireUpload(payload) => serde_json::to_string(payload),
             Self::Transcode(payload) => serde_json::to_string(payload),
             Self::Prune
+            | Self::TidyImports
             | Self::PurgeTrash
             | Self::RemoveFiles
             | Self::Snapshot
@@ -219,6 +224,7 @@ impl Job {
             "expire_upload" => Ok(Self::ExpireUpload(serde_json::from_str(payload)?)),
             "transcode" => Ok(Self::Transcode(serde_json::from_str(payload)?)),
             "prune" => unit(Self::Prune),
+            "tidy_imports" => unit(Self::TidyImports),
             "purge_trash" => unit(Self::PurgeTrash),
             "remove_files" => unit(Self::RemoveFiles),
             "snapshot" => unit(Self::Snapshot),
@@ -324,6 +330,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::ExpireUpload(ExpireUpload { upload }) => expire_upload::run(&state, upload).await,
         Job::Transcode(Transcode { asset }) => transcode::run(&state, asset).await,
         Job::Prune => prune::run(&state).await,
+        Job::TidyImports => Ok(crate::imports::tidy(&state).await?),
         Job::PurgeTrash => trash::purge(&state).await,
         Job::RemoveFiles => trash::remove_files(&state).await,
         Job::Snapshot => snapshot(&state).await,
@@ -582,6 +589,7 @@ mod tests {
             | Job::ExpireUpload(_)
             | Job::Transcode(_)
             | Job::Prune
+            | Job::TidyImports
             | Job::PurgeTrash
             | Job::RemoveFiles
             | Job::Snapshot
@@ -605,6 +613,7 @@ mod tests {
         for job in [
             derive(Uuid::now_v7()),
             Job::Prune,
+            Job::TidyImports,
             Job::PurgeTrash,
             Job::RemoveFiles,
             Job::FindDuplicates,

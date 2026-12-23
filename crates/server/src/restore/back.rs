@@ -3,7 +3,7 @@
 //! The snapshot decides about the library: which assets there are and in which library, their captions, favourites,
 //! corrections, edits with their history, presets, stacks, albums and people, the shared library with its members, and the trash. The present decides
 //! about everything that lets somebody in or belongs to the running server: accounts, passwords, sessions, devices,
-//! invitations, sign-in providers, settings, import sources, uploads in progress and jobs. So going back never lets
+//! invitations, sign-in providers, settings, import sources, imports, uploads in progress and jobs. So going back never lets
 //! anybody in who was locked out since.
 //!
 //! No original is deleted. Assets that arrived after the snapshot stay; those the snapshot lists whose files were
@@ -375,6 +375,8 @@ fn assets(conn: &Connection, now: i64) -> rusqlite::Result<()> {
          DELETE FROM main.album_assets WHERE asset_id NOT IN (SELECT id FROM back_since); \
          DELETE FROM main.asset_keys WHERE asset_id IN (SELECT id FROM back_dropped); \
          DELETE FROM main.immich_applied WHERE asset_id NOT IN (SELECT id FROM back_since); \
+         DELETE FROM main.imported_fields WHERE asset_id NOT IN (SELECT id FROM back_since); \
+         DELETE FROM main.imported_album_assets WHERE asset_id NOT IN (SELECT id FROM back_since); \
          DELETE FROM main.embeddings WHERE asset_id IN (SELECT id FROM back_dropped); \
          DELETE FROM main.resources WHERE asset_id IN (SELECT id FROM back_dropped); \
          DELETE FROM main.assets WHERE id IN (SELECT id FROM back_dropped);",
@@ -481,6 +483,8 @@ fn albums(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
         "DELETE FROM main.album_links WHERE id IN (SELECT id FROM back_links); \
          DELETE FROM main.immich_album_assets; DELETE FROM main.immich_albums; \
+         UPDATE main.import_albums SET album_id = NULL, created = 0 WHERE album_id IN (SELECT id FROM main.albums) \
+           AND album_id NOT IN (SELECT id FROM snapshot.albums); \
          DELETE FROM main.album_assets WHERE album_id NOT IN (SELECT id FROM snapshot.albums); \
          DELETE FROM main.albums WHERE id NOT IN (SELECT id FROM snapshot.albums);",
     )?;
@@ -496,7 +500,8 @@ fn albums(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// What the import took from Immich. What it took of assets that are lost is forgotten, so it takes them again.
+/// What the imports took from Immich and elsewhere. What came from Immich of assets that are lost is forgotten, so it is
+/// taken again. An import that goes on afterwards makes the albums anew that it lost.
 fn imports(conn: &Connection) -> rusqlite::Result<()> {
     let source = "s.source_id IN (SELECT id FROM main.immich_sources)";
     copy(conn, "immich_assets", source)?;
@@ -507,7 +512,11 @@ fn imports(conn: &Connection) -> rusqlite::Result<()> {
     )?;
     copy(conn, "immich_applied", &format!("{source} AND s.asset_id IN (SELECT id FROM main.assets)"))?;
     copy(conn, "immich_albums", source)?;
-    copy(conn, "immich_album_assets", source)
+    copy(conn, "immich_album_assets", source)?;
+    let asset = "s.asset_id IN (SELECT id FROM main.assets)";
+    copy(conn, "imported_albums", "s.album_id IN (SELECT id FROM main.albums)")?;
+    copy(conn, "imported_album_assets", asset)?;
+    copy(conn, "imported_fields", asset)
 }
 
 /// Faces of assets that arrived since are looked for again: the people they were given to may not exist any more. What

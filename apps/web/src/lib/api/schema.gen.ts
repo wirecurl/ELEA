@@ -932,6 +932,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_imports"];
+        put?: never;
+        post: operations["create_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_import"];
+        put?: never;
+        post?: never;
+        delete: operations["delete_import"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_import_files"];
+        put?: never;
+        post: operations["add_import_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{id}/files/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["delete_import_file"];
+        options?: never;
+        head: operations["import_file_offset"];
+        patch: operations["append_import_file"];
+        trace?: never;
+    };
     "/api/invitations/{token}": {
         parameters: {
             query?: never;
@@ -3309,6 +3373,208 @@ export interface components {
             apiKey?: string | null;
             baseUrl?: string | null;
         };
+        /**
+         * @description Photos, videos and albums a user brings from elsewhere: a Google Takeout, or folders and ZIP archives of files.
+         *     Its files are collected, looked through and shown as a preview; nothing changes before the user starts it.
+         */
+        Import: {
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the server drops it with its uploaded files, unless something happens with it before; empty while it works
+             *     and once it is over.
+             */
+            expiresAt?: string | null;
+            files: components["schemas"]["ImportFiles"];
+            /** Format: date-time */
+            finishedAt?: string | null;
+            /**
+             * @description The folder below the server's import folder it reads, `/` between its parts and empty for all of it; missing
+             *     for an import of uploaded files.
+             */
+            folder?: string | null;
+            /**
+             * Format: int64
+             * @description The bytes of uploaded files the server removed because everything in them is through.
+             */
+            freedBytes: number;
+            /** Format: uuid */
+            id: string;
+            /** @description What the user chose when they started it. */
+            options: components["schemas"]["ImportOptions"];
+            preview?: components["schemas"]["ImportPreview"] | null;
+            /** @description Why it paused by itself or failed, as an error code. */
+            problem?: string | null;
+            progress: components["schemas"]["ImportProgress"];
+            /**
+             * Format: date-time
+             * @description When the user started it; empty before.
+             */
+            startedAt?: string | null;
+            state: components["schemas"]["ImportState"];
+            /** @description Whether the user can still take back what it brought. */
+            undoable: boolean;
+            /** @description Whether it waits for the import of somebody else to end. */
+            waiting: boolean;
+        };
+        /** @description An uploaded file of an import. */
+        ImportFile: {
+            /** Format: int64 */
+            bytes: number;
+            /** Format: uuid */
+            id: string;
+            /** @description Its path below what the user picked. */
+            name: string;
+            /**
+             * Format: int64
+             * @description How many bytes arrived; the rest is appended at `/api/imports/{id}/files/{file}`.
+             */
+            receivedBytes: number;
+        };
+        ImportFilePage: {
+            files: components["schemas"]["ImportFile"][];
+            hasMore: boolean;
+        };
+        /** @description The files an import reads, uploaded or in the folder on the server. */
+        ImportFiles: {
+            /**
+             * Format: int64
+             * @description The size of all of them, and how much of it arrived.
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description How many of them arrived whole.
+             */
+            complete: number;
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            receivedBytes: number;
+            /**
+             * Format: int64
+             * @description How many of them were looked through.
+             */
+            scanned: number;
+        };
+        /** @description What of the files comes in. */
+        ImportOptions: {
+            /** @description Whether the albums, or folders, become albums. */
+            albums: boolean;
+            /** @description Whether archived photos come along; they stay archived. */
+            archived: boolean;
+            library?: components["schemas"]["LibraryKind"] | null;
+            /** @description Whether photos of other people come along, from partner sharing and shared albums. */
+            others: boolean;
+        };
+        /** @description What an import would bring, counted in photos and videos: files with the same bytes count once. */
+        ImportPreview: {
+            /**
+             * Format: int64
+             * @description The albums of a Takeout, or the folders that hold photos.
+             */
+            albums: number;
+            /** Format: int64 */
+            alreadyThere: number;
+            /** Format: int64 */
+            archived: number;
+            /** @description The archives that cannot be read, or not to their end. */
+            brokenArchives: string[];
+            /**
+             * Format: int64
+             * @description Those the user deleted for good in Elea or has in the trash; they stay out.
+             */
+            deletedBefore: number;
+            /** Format: int64 */
+            fromOthers: number;
+            /** Format: int64 */
+            locked: number;
+            /** @description The names of parts of the Takeout that are missing between those that are there. */
+            missingParts: string[];
+            /**
+             * Format: int64
+             * @description The size of the photos and videos that are not in Elea yet.
+             */
+            newBytes: number;
+            /**
+             * Format: int64
+             * @description Files that are neither photos nor videos.
+             */
+            otherFiles: number;
+            /** Format: int64 */
+            photos: number;
+            /** @description Whether it is a Google Takeout. */
+            takeout: boolean;
+            /**
+             * Format: int64
+             * @description Those in Google's trash and in its locked folder; they stay out.
+             */
+            trashed: number;
+            /** Format: int64 */
+            unreadable: number;
+            /** Format: int64 */
+            videos: number;
+            /**
+             * Format: int64
+             * @description Photos and videos of a Takeout that Google's data is missing for.
+             */
+            withoutData: number;
+            /**
+             * Format: int64
+             * @description Those without a capture time, neither in the file nor from Google.
+             */
+            withoutDate: number;
+            /**
+             * Format: int64
+             * @description Google's data for photos that are in none of the files, which hints at a missing part.
+             */
+            withoutFile: number;
+        };
+        /** @description How far the running or finished import came, counted in files. */
+        ImportProgress: {
+            /**
+             * Format: int64
+             * @description New photos and videos.
+             */
+            created: number;
+            /**
+             * Format: int64
+             * @description Files that joined a photo, such as its edited version or the video of a Live Photo.
+             */
+            extended: number;
+            /** Format: int64 */
+            failed: number;
+            /**
+             * Format: int64
+             * @description Those that were there already, or are in the import more than once.
+             */
+            present: number;
+            /**
+             * Format: int64
+             * @description Those left out on purpose; the report says why.
+             */
+            skipped: number;
+            /**
+             * Format: int64
+             * @description The photos and videos found.
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Those taken back.
+             */
+            undone: number;
+        };
+        /** @enum {string} */
+        ImportState: "collecting" | "scanning" | "ready" | "running" | "paused" | "failed" | "done" | "cancelled" | "undoing" | "undone";
+        /** @description The user's imports and what they can start. */
+        Imports: {
+            /** @description Whether the user may import from the server's import folder. */
+            folderAvailable: boolean;
+            /** @description Newest first. */
+            imports: components["schemas"]["Import"][];
+        };
         /** @description How the stored originals stand, as the scrub last read them. */
         Integrity: {
             /**
@@ -4486,7 +4752,7 @@ export interface components {
             transcodes: number;
             /**
              * Format: int64
-             * @description Uploads that are not finished.
+             * @description Uploads that are not finished, and the files of imports that are not over.
              */
             uploads: number;
         };
@@ -4979,6 +5245,15 @@ export type ImmichImportState = components['schemas']['ImmichImportState'];
 export type ImmichSource = components['schemas']['ImmichSource'];
 export type ImmichSourceCreate = components['schemas']['ImmichSourceCreate'];
 export type ImmichSourceUpdate = components['schemas']['ImmichSourceUpdate'];
+export type Import = components['schemas']['Import'];
+export type ImportFile = components['schemas']['ImportFile'];
+export type ImportFilePage = components['schemas']['ImportFilePage'];
+export type ImportFiles = components['schemas']['ImportFiles'];
+export type ImportOptions = components['schemas']['ImportOptions'];
+export type ImportPreview = components['schemas']['ImportPreview'];
+export type ImportProgress = components['schemas']['ImportProgress'];
+export type ImportState = components['schemas']['ImportState'];
+export type Imports = components['schemas']['Imports'];
 export type Integrity = components['schemas']['Integrity'];
 export type IntegrityProblem = components['schemas']['IntegrityProblem'];
 export type Invitation = components['schemas']['Invitation'];
@@ -8981,6 +9256,604 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    list_imports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user's imports, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Imports"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import, which takes files at `/api/imports/{id}/files` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Import"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `import_open`: another import of the user is not over yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The import */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Import"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `import_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The import */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import and its uploaded files are gone; it changed nothing */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `import_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `import_started`: it brought something already, so it is cancelled instead */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_import_files: {
+        parameters: {
+            query?: {
+                /** @description How many items to skip; none when left out. */
+                offset?: number;
+                /** @description 1 to 500; 100 when left out. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The import */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The uploaded files in the order they were added */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportFilePage"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `import_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add_import_file: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The path below what the user picked, `/` between its parts, percent-encoded UTF-8 */
+                "Elea-Filename": string;
+                /** @description When the file was last changed, RFC 3339 */
+                "Elea-Created"?: string | null;
+                /** @description `?1` when the body is the whole file, `?0` when the rest is appended */
+                "Upload-Complete": string;
+                /** @description The whole file's size; needed with `Upload-Complete: ?0` */
+                "Upload-Length"?: number | null;
+            };
+            path: {
+                /** @description The import */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The file, or its first part, usually none */
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description With `Upload-Complete: ?1`: the file. Otherwise an empty answer: `Location` is the file to append to, `Upload-Offset` how many bytes it holds. An import that was looked through takes files again and is looked through anew */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportFile"];
+                };
+            };
+            /** @description `invalid_upload_header`, `upload_length_mismatch` (a problem body), or `invalid_request` when the body ended early */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `import_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `import_file_exists`, `import_too_many_files`, or `import_busy` when the import takes no files now */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `payload_too_large`: the file is larger than the server accepts */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unsupported_media_type` for a `Content-Encoding` */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_import_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The import */
+                id: string;
+                /** @description The file */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file is gone from the import, which is looked through anew if it was before; a request still writing to it is stopped */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `import_not_found` or `import_file_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `import_busy` when the files of the import are in use, or `upload_superseded` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    import_file_offset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The import */
+                id: string;
+                /** @description The file */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the upload stands */
+            204: {
+                headers: {
+                    /** @description `?1` once the file is whole */
+                    "Upload-Complete"?: string;
+                    /** @description The file's size */
+                    "Upload-Length"?: number;
+                    /** @description `max-size` in bytes and `max-age`, the seconds until the import expires */
+                    "Upload-Limit"?: string;
+                    /** @description How many bytes arrived; the next append starts here */
+                    "Upload-Offset"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `import_not_found` or `import_file_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `upload_superseded`: a newer request for the file came in */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    append_import_file: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Where these bytes start; must be the file's offset */
+                "Upload-Offset": number;
+                /** @description `?1` when these are the file's last bytes, else `?0` */
+                "Upload-Complete": string;
+                /** @description The whole file's size */
+                "Upload-Length"?: number | null;
+            };
+            path: {
+                /** @description The import */
+                id: string;
+                /** @description The file */
+                file: string;
+            };
+            cookie?: never;
+        };
+        /** @description The next bytes of the file */
+        requestBody: {
+            content: {
+                "application/partial-upload": string;
+            };
+        };
+        responses: {
+            /** @description With `Upload-Complete: ?1`: the file, which arrived whole */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportFile"];
+                };
+            };
+            /** @description The bytes are stored; `Upload-Offset` says how many there are now */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_upload_header`; `upload_length_mismatch` (a problem body) when lengths disagree; `invalid_request` when the body ended early, which keeps the bytes that arrived */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `import_not_found` or `import_file_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `upload_offset_mismatch` (a problem body with `expected-offset`) or `upload_superseded`: a newer request for the file came in */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadProblem"];
+                };
+            };
+            /** @description `unsupported_media_type` without `Content-Type: application/partial-upload` or with a `Content-Encoding` */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
