@@ -19,7 +19,7 @@ internal fun Person.label(): String = label(LocalResources.current)
 private val Marks = Regex("\\p{Mn}+")
 
 /** A name without what readers overlook: case, accents and the space around it. */
-private fun plain(name: CharSequence): String =
+internal fun plain(name: CharSequence): String =
     Normalizer
         .normalize(name, Normalizer.Form.NFD)
         .replace(Marks, "")

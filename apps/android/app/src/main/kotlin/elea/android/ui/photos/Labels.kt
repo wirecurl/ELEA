@@ -15,13 +15,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import elea.android.R
+import elea.android.ui.corrections.formatOffset
 import elea.store.Expiry
+import elea.store.Moment
 import elea.store.Month
 import elea.store.Place
 import elea.store.Timeline
 import java.text.Collator
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -41,7 +44,7 @@ internal class Labels(
     private val spans = DateIntervalFormat.getInstance("yMMM", locale).apply { timeZone = TimeZone.GMT_ZONE }
     private val daySpans = DateIntervalFormat.getInstance("yMMMMd", locale).apply { timeZone = TimeZone.GMT_ZONE }
     private val moments = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.SHORT).withLocale(locale)
-
+    private val exact = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.MEDIUM).withLocale(locale)
     private val days = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)
     private val shortDays = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
     private val times = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
@@ -52,6 +55,10 @@ internal class Labels(
 
     /** A wall clock in milliseconds as if it were UTC, as the timeline has it. */
     fun moment(at: Long): String = moments.format(clock(at))
+
+    /** To the second, with the offset from UTC if it is known. */
+    fun exactly(moment: Moment): String =
+        listOfNotNull(exact.format(clock(moment.local)), moment.offsetSeconds?.let(::formatOffset)).joinToString(" · ")
 
     fun day(at: Long): String = days.format(clock(at))
 
@@ -64,6 +71,11 @@ internal class Labels(
     fun dayHere(instant: Long): String = days.format(Instant.ofEpochMilli(instant).atZone(ZoneId.systemDefault()))
 
     fun time(at: Long): String = times.format(clock(at))
+
+    fun time(time: LocalTime): String = times.format(time)
+
+    /** Whether the user counts the hours of a day to 24. */
+    val is24Hours: Boolean get() = DateFormat.is24HourFormat(context)
 
     private fun clock(at: Long) = Instant.ofEpochMilli(at).atOffset(ZoneOffset.UTC)
 

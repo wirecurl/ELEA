@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_correct_time">Datum und Uhrzeit anpassen</string>
+    <string name="action_correct_location">Ort anpassen</string>
+    <string name="correct_not_backed_up">Nur was gesichert ist, lässt sich anpassen.</string>
+    <string name="correct_waits">Angepasst. Wartet auf den Server.</string>
+    <string name="correct_before_after">Vorher und nachher</string>
+    <string name="correct_becomes">%1$s wird zu %2$s</string>
+    <string name="correct_reset">Wert der Datei verwenden</string>
+    <string name="correct_needs_server">Was in den Dateien steht, weiß nur dein Server, und der ist nicht erreichbar.</string>
+    <string name="correct_failed">Der Server konnte das nicht tun. Versuche es später erneut.</string>
+    <string name="correct_time_description">Lege fest, wann das aufgenommen wurde, nach der Uhr vor Ort. Die Datei selbst bleibt, wie sie ist.</string>
+    <string name="correct_time_shift">Verschieben</string>
+    <string name="correct_time_shift_hint">Für eine Kamera, deren Uhr falsch ging. Die Abstände zwischen den Objekten bleiben gleich.</string>
+    <string name="correct_time_set">Eine Zeit festlegen</string>
+    <string name="correct_time_set_hint">Alle Objekte bekommen sie; ihre Reihenfolge geht dabei verloren.</string>
+    <string name="correct_time_offset">Zeitzone ändern</string>
+    <string name="correct_time_offset_hint">Für eine Kamera, die im Ausland war. Die Uhrzeiten bleiben.</string>
+    <string name="correct_time_later">Später</string>
+    <string name="correct_time_earlier">Früher</string>
+    <string name="correct_time_days">Tage</string>
+    <string name="correct_time_hours">Stunden</string>
+    <string name="correct_time_minutes">Minuten</string>
+    <string name="correct_time_seconds">Sekunden</string>
+    <string name="correct_time_at_most">0 bis %1$s</string>
+    <string name="correct_time_day">Datum</string>
+    <string name="correct_time_day_missing">Datum wählen</string>
+    <string name="correct_time_time">Uhrzeit</string>
+    <string name="correct_time_dial">Zifferblatt verwenden</string>
+    <string name="correct_time_type">Uhrzeit eintippen</string>
+    <string name="correct_time_zone">Zeitzone</string>
+    <string name="correct_time_zone_choose">Zeitzone wählen</string>
+    <string name="correct_time_zone_unknown">Unbekannt</string>
+    <string name="correct_time_zone_lacking">Zeitzone unbekannt</string>
+    <string name="correct_time_zone_search">Zeitzone oder Abstand, etwa +2</string>
+    <string name="correct_time_zone_empty">Keine Zeitzone gefunden</string>
+    <string name="correct_time_none">Keine Aufnahmezeit</string>
+    <string name="correct_time_first">Erstes: %1$s</string>
+    <string name="correct_time_last">Letztes: %1$s</string>
+    <string name="correct_time_refused">Wähle eine Zeit zwischen 1800 und morgen.</string>
+    <string name="correct_time_corrected">Korrigiert. In der Datei: %1$s</string>
+    <string name="correct_time_corrected_none">Korrigiert. Die Datei hat keine Aufnahmezeit.</string>
+    <string name="correct_time_reset_many">Zeiten der Dateien verwenden</string>
+    <string name="correct_time_reset_done">Es gilt wieder die Zeit der Datei.</string>
+    <string name="correct_location_description">Suche einen Ort oder tippe auf die Karte. Die Datei selbst bleibt, wie sie ist.</string>
+    <string name="correct_location_search">Ort suchen</string>
+    <string name="correct_location_offline">Der Server ist nicht erreichbar, deshalb werden nur Orte aus deiner Mediathek gefunden.</string>
+    <string name="correct_location_search_failed">Der Server kann gerade nicht suchen, deshalb werden nur Orte aus deiner Mediathek gefunden.</string>
+    <string name="correct_location_empty">Kein Ort gefunden</string>
+    <string name="correct_location_known">In deiner Mediathek</string>
+    <string name="correct_location_map">Karte für die Nadel. Tippe auf den Aufnahmeort oder suche den Ort nach seinem Namen.</string>
+    <string name="correct_location_pin">Nadel. Ziehe sie auf den Aufnahmeort.</string>
+    <string name="correct_location_centre">Nadel in die Mitte der Karte setzen</string>
+    <string name="correct_location_none">Kein Ort</string>
+    <string name="correct_location_unknown">Kein benannter Ort</string>
+    <string name="correct_location_mixed">Wie bisher</string>
+    <string name="correct_location_unnamed">Den Namen des Orts ergänzt der Server, sobald er das hat.</string>
+    <string name="correct_location_corrected">Korrigiert. In der Datei: %1$s</string>
+    <string name="correct_location_corrected_none">Korrigiert. Die Datei hat keinen Ort.</string>
+    <string name="correct_location_remove">Ort entfernen</string>
+    <string name="correct_location_remove_many">Orte entfernen</string>
+    <string name="correct_location_reset_many">Orte der Dateien verwenden</string>
+    <string name="correct_location_reset_done">Es gilt wieder der Ort der Datei.</string>
+    <string name="refused_no_capture_time">Nicht geändert: Manches davon hat keine Aufnahmezeit mehr.</string>
+    <string name="refused_capture_time">Nicht geändert: Eine Aufnahmezeit liegt zwischen 1800 und morgen.</string>
+    <string name="refused_correction_undo">Diese Änderung lässt sich nicht mehr rückgängig machen.</string>
+    <plurals name="correct_time_description_many">
+        <item quantity="one">Ändere, wann %1$s Objekt aufgenommen wurde. Die Datei selbst bleibt, wie sie ist.</item>
+        <item quantity="other">Ändere, wann %1$s Objekte aufgenommen wurden. Die Dateien selbst bleiben, wie sie sind.</item>
+    </plurals>
+    <plurals name="correct_time_undated">
+        <item quantity="one">%1$s Objekt ohne Aufnahmezeit bleibt außen vor. Du kannst ihm eine festlegen.</item>
+        <item quantity="other">%1$s Objekte ohne Aufnahmezeit bleiben außen vor. Du kannst ihnen eine festlegen.</item>
+    </plurals>
+    <plurals name="correct_time_done">
+        <item quantity="one">Zeit von %1$s Objekt geändert.</item>
+        <item quantity="other">Zeit von %1$s Objekten geändert.</item>
+    </plurals>
+    <plurals name="correct_location_description_many">
+        <item quantity="one">Lege fest, wo %1$s Objekt aufgenommen wurde. Die Datei selbst bleibt, wie sie ist.</item>
+        <item quantity="other">Lege fest, wo %1$s Objekte aufgenommen wurden. Die Dateien selbst bleiben, wie sie sind.</item>
+    </plurals>
+    <plurals name="correct_location_done">
+        <item quantity="one">Ort von %1$s Objekt geändert.</item>
+        <item quantity="other">Ort von %1$s Objekten geändert.</item>
+    </plurals>
+    <plurals name="correct_location_removed">
+        <item quantity="one">Ort von %1$s Objekt entfernt.</item>
+        <item quantity="other">Ort von %1$s Objekten entfernt.</item>
+    </plurals>
+    <plurals name="correct_reset_partly">
+        <item quantity="one">Nur %1$s Objekt hat wieder den Wert seiner Datei; den Rest hat der Server nicht geändert.</item>
+        <item quantity="other">Nur %1$s Objekte haben wieder den Wert ihrer Dateien; den Rest hat der Server nicht geändert.</item>
+    </plurals>
+</resources>

@@ -72,6 +72,9 @@ private fun RefusedChange.text(
             "person_not_found" -> R.string.refused_person_gone
             "face_not_found", "faces_not_found" -> R.string.refused_face_gone
             "another_library" -> R.string.refused_other_library
+            "no_capture_time" -> R.string.refused_no_capture_time
+            "invalid_capture_time" -> R.string.refused_capture_time
+            "correction_not_found" -> R.string.refused_correction_undo
             "edit_not_found" -> R.string.refused_undo
             "shared_library_not_found", "not_a_member" -> R.string.refused_no_shared_library
             else -> R.string.refused_other

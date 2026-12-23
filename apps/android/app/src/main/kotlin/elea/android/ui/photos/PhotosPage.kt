@@ -71,6 +71,9 @@ import elea.android.ui.albums.AddToAlbum
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
 import elea.android.ui.components.pageBarBottom
+import elea.android.ui.corrections.CorrectionOutcomes
+import elea.android.ui.corrections.CorrectionQuestions
+import elea.android.ui.corrections.rememberCorrectionEdits
 import elea.android.ui.household.InvitationRow
 import elea.android.ui.household.rememberReceived
 import elea.android.ui.people.PeopleEdits
@@ -416,6 +419,7 @@ internal fun PhotosPage(
     var adds by rememberSaveable { mutableStateOf(false) }
     val sharing = rememberSharing(library)
     val deletion = rememberPhoneDeletion(library)
+    val corrections = rememberCorrectionEdits(library)
 
     // The timeline that outlasted a rotation is there in the first frame.
     if (grid.timeline == null) photos.timeline?.let { grid.place(it) }
@@ -498,6 +502,7 @@ internal fun PhotosPage(
                 labels,
                 messages,
                 edits,
+                corrections,
                 online = status.problem == null,
                 onAction = { action, key, shown -> act(action, longArrayOf(key), shown) },
                 onChange = { change, key, done ->
@@ -526,6 +531,8 @@ internal fun PhotosPage(
         }
         PersonQuestions(library, edits, onInstead = state.selection::clear)
         PeopleOutcomes(edits, messages)
+        CorrectionQuestions(library, corrections, labels)
+        CorrectionOutcomes(corrections, messages, labels, onDone = state.selection::clear)
         val bars = with(LocalDensity.current) { if (state.views) state.viewer.barsHeight.toDp() else 0.dp }
         Messages(
             library,

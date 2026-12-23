@@ -50,6 +50,7 @@ import elea.android.R
 import elea.android.ui.backup.LocalBackup
 import elea.android.ui.backup.unsavedText
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.corrections.CorrectionEdits
 import elea.android.ui.people.PeopleEdits
 import elea.android.ui.photos.Action
 import elea.android.ui.photos.ActionButtons
@@ -67,6 +68,7 @@ import elea.store.Change
 import elea.store.Library
 import elea.store.PhoneFile
 import elea.store.Timeline
+import elea.store.TimelineView
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
@@ -109,6 +111,7 @@ internal fun BoxScope.ViewerBars(
     labels: Labels,
     messages: SnackbarHostState,
     edits: PeopleEdits,
+    corrections: CorrectionEdits,
     playback: Playback?,
     live: LivePhoto?,
     onAction: (Action) -> Unit,
@@ -199,7 +202,13 @@ internal fun BoxScope.ViewerBars(
             onDismiss = { trashes = false },
         )
     }
-    if (informs) subject?.let { InfoSheet(it, library, labels, messages, edits, onDismiss = { informs = false }) }
+    // What it asks for a correction takes its place.
+    if (informs && corrections.question == null) {
+        subject?.let {
+            val canCorrect = photos.view != TimelineView.TRASH
+            InfoSheet(it, library, labels, messages, edits, corrections.takeIf { canCorrect }) { informs = false }
+        }
+    }
 }
 
 @Composable

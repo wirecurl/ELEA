@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_correct_time">Adjust date and time</string>
+    <string name="action_correct_location">Adjust location</string>
+    <string name="correct_not_backed_up">Only what is backed up can be adjusted.</string>
+    <string name="correct_waits">Adjusted. Waits for the server.</string>
+    <string name="correct_before_after">Before and after</string>
+    <string name="correct_becomes">%1$s becomes %2$s</string>
+    <string name="correct_reset">Use the file’s value</string>
+    <string name="correct_needs_server">Only your server knows what the files say, and it can’t be reached.</string>
+    <string name="correct_failed">The server could not do that. Try again later.</string>
+    <string name="correct_time_description">Set when this was taken, as the clock read there. The file itself stays as it is.</string>
+    <string name="correct_time_shift">Shift</string>
+    <string name="correct_time_shift_hint">For a camera whose clock was wrong. The time between the items stays the same.</string>
+    <string name="correct_time_set">Set one time</string>
+    <string name="correct_time_set_hint">All items get it, so nothing tells their order any more.</string>
+    <string name="correct_time_offset">Change the time zone</string>
+    <string name="correct_time_offset_hint">For a camera that was abroad. The clock times stay.</string>
+    <string name="correct_time_later">Later</string>
+    <string name="correct_time_earlier">Earlier</string>
+    <string name="correct_time_days">Days</string>
+    <string name="correct_time_hours">Hours</string>
+    <string name="correct_time_minutes">Minutes</string>
+    <string name="correct_time_seconds">Seconds</string>
+    <string name="correct_time_at_most">0 to %1$s</string>
+    <string name="correct_time_day">Date</string>
+    <string name="correct_time_day_missing">Choose a date</string>
+    <string name="correct_time_time">Time</string>
+    <string name="correct_time_dial">Use the clock face</string>
+    <string name="correct_time_type">Type the time</string>
+    <string name="correct_time_zone">Time zone</string>
+    <string name="correct_time_zone_choose">Choose a time zone</string>
+    <string name="correct_time_zone_unknown">Unknown</string>
+    <string name="correct_time_zone_lacking">Time zone unknown</string>
+    <string name="correct_time_zone_search">Time zone or offset such as +2</string>
+    <string name="correct_time_zone_empty">No time zone found</string>
+    <string name="correct_time_none">No capture time</string>
+    <string name="correct_time_first">First: %1$s</string>
+    <string name="correct_time_last">Last: %1$s</string>
+    <string name="correct_time_refused">Choose a time between 1800 and tomorrow.</string>
+    <string name="correct_time_corrected">Corrected. In the file: %1$s</string>
+    <string name="correct_time_corrected_none">Corrected. The file has no capture time.</string>
+    <string name="correct_time_reset_many">Use the times in the files</string>
+    <string name="correct_time_reset_done">Back to the time in the file.</string>
+    <string name="correct_location_description">Search for a place or tap the map. The file itself stays as it is.</string>
+    <string name="correct_location_search">Search for a place</string>
+    <string name="correct_location_offline">The server can’t be reached, so only places in your library are found.</string>
+    <string name="correct_location_search_failed">The server can’t search right now, so only places in your library are found.</string>
+    <string name="correct_location_empty">No place found</string>
+    <string name="correct_location_known">In your library</string>
+    <string name="correct_location_map">Map for the pin. Tap where it was taken, or search for the place by its name.</string>
+    <string name="correct_location_pin">Pin. Drag it to where it was taken.</string>
+    <string name="correct_location_centre">Put the pin in the middle of the map</string>
+    <string name="correct_location_none">No location</string>
+    <string name="correct_location_unknown">No named place</string>
+    <string name="correct_location_mixed">As it is now</string>
+    <string name="correct_location_unnamed">The server names the place once it has this.</string>
+    <string name="correct_location_corrected">Corrected. In the file: %1$s</string>
+    <string name="correct_location_corrected_none">Corrected. The file has no location.</string>
+    <string name="correct_location_remove">Remove location</string>
+    <string name="correct_location_remove_many">Remove locations</string>
+    <string name="correct_location_reset_many">Use the locations in the files</string>
+    <string name="correct_location_reset_done">Back to the location in the file.</string>
+    <string name="refused_no_capture_time">Not changed: some of it has no capture time any more.</string>
+    <string name="refused_capture_time">Not changed: a capture time is between 1800 and tomorrow.</string>
+    <string name="refused_correction_undo">This change can no longer be undone.</string>
+    <plurals name="correct_time_description_many">
+        <item quantity="one">Change when %1$s item was taken. The file itself stays as it is.</item>
+        <item quantity="other">Change when %1$s items were taken. The files themselves stay as they are.</item>
+    </plurals>
+    <plurals name="correct_time_undated">
+        <item quantity="one">%1$s item without a capture time is left out. You can set one for it.</item>
+        <item quantity="other">%1$s items without a capture time are left out. You can set one for them.</item>
+    </plurals>
+    <plurals name="correct_time_done">
+        <item quantity="one">Time of %1$s item changed.</item>
+        <item quantity="other">Time of %1$s items changed.</item>
+    </plurals>
+    <plurals name="correct_location_description_many">
+        <item quantity="one">Set where %1$s item was taken. The file itself stays as it is.</item>
+        <item quantity="other">Set where %1$s items were taken. The files themselves stay as they are.</item>
+    </plurals>
+    <plurals name="correct_location_done">
+        <item quantity="one">Location of %1$s item changed.</item>
+        <item quantity="other">Location of %1$s items changed.</item>
+    </plurals>
+    <plurals name="correct_location_removed">
+        <item quantity="one">Location of %1$s item removed.</item>
+        <item quantity="other">Location of %1$s items removed.</item>
+    </plurals>
+    <plurals name="correct_reset_partly">
+        <item quantity="one">Only %1$s item is back to what its file says; the server did not do the rest.</item>
+        <item quantity="other">Only %1$s items are back to what their files say; the server did not do the rest.</item>
+    </plurals>
+</resources>

@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -15,6 +17,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -28,11 +31,19 @@ import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.backup.LocalBackup
 import elea.android.ui.backup.unsavedText
+import elea.android.ui.corrections.CorrectionEdits
+import elea.android.ui.corrections.CorrectionQuestion
+import elea.android.ui.corrections.formatOffset
+import elea.android.ui.corrections.locationInFile
+import elea.android.ui.corrections.noLocation
+import elea.android.ui.corrections.positionOf
+import elea.android.ui.corrections.rememberMetadata
+import elea.android.ui.corrections.timeInFile
 import elea.android.ui.people.PeopleEdits
 import elea.android.ui.people.PeopleInPhoto
+import elea.android.ui.photos.BarButton
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.formatDuration
-import elea.core.ApiException
 import elea.media.MediaKind
 import elea.media.MediaStoreIndex
 import elea.media.PhotoDetails
@@ -43,11 +54,10 @@ import elea.store.Coordinates
 import elea.store.Library
 import elea.store.Metadata
 import elea.store.PhoneFile
-import elea.store.Place
 import elea.store.Resource
 import elea.store.Role
 
-/** What is known of the photo or video shown. */
+/** What is known of the photo or video shown. With [corrections] the user can change when and where it was taken. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun InfoSheet(
@@ -56,6 +66,7 @@ internal fun InfoSheet(
     labels: Labels,
     messages: SnackbarHostState,
     edits: PeopleEdits,
+    corrections: CorrectionEdits?,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
@@ -70,7 +81,7 @@ internal fun InfoSheet(
                     style = MaterialTheme.typography.titleLarge,
                 )
                 when (subject) {
-                    is Subject.OnServer -> AssetInfo(subject.asset, library, labels, edits)
+                    is Subject.OnServer -> AssetInfo(subject.asset, library, labels, edits, corrections)
                     is Subject.OnPhone -> FileInfo(subject.file, labels)
                 }
             }
@@ -87,22 +98,24 @@ private fun AssetInfo(
     library: Library,
     labels: Labels,
     edits: PeopleEdits,
+    corrections: CorrectionEdits?,
 ) {
-    // Only the server knows these; without it the rest is there all the same.
-    val metadata by produceState<Metadata?>(null, library, asset.key) {
-        value =
-            try {
-                library.metadata(asset.key)
-            } catch (_: ApiException) {
-                null
-            }
-    }
+    val metadata by rememberMetadata(
+        library,
+        asset.key,
+        asset.takenAt,
+        asset.offsetSeconds,
+        asset.isTimeQueued,
+        asset.place,
+        asset.queuedLocation,
+        corrections?.said,
+    )
     Caption(asset, library, labels)
     PeopleInPhoto(asset, library, metadata?.faces.orEmpty(), edits)
-    Taken(asset, labels)
+    Taken(asset, metadata, labels, corrections)
     metadata?.camera?.let { CameraEntry(it) }
     Dimensions(asset.width, asset.height)
-    Location(asset.place, metadata?.location, labels)
+    Location(asset, metadata, labels, corrections)
     LibraryEntry(asset)
     Entry(R.string.info_files) { asset.resources.forEach { File(it, labels) } }
 }
@@ -118,11 +131,16 @@ private fun FileInfo(
         if (file.kind == MediaKind.PHOTO) value = MediaStoreIndex(context).details(file.media)
     }
     Text(unsavedText(LocalBackup.current, file.media), style = MaterialTheme.typography.bodyLarge)
-    Entry(R.string.info_taken) { Text(labels.moment(file.takenAt)) }
+    Entry(R.string.info_taken) {
+        Text(labels.moment(file.takenAt))
+        Detail(stringResource(R.string.correct_not_backed_up))
+    }
     details?.let { CameraEntry(Camera(it.make, it.model, it.lens)) }
     Dimensions(file.width, file.height)
     file.durationMs?.let { Entry(R.string.info_duration) { Text(formatDuration(it)) } }
-    Location(place = null, details?.coordinates, labels)
+    details?.coordinates?.let {
+        Entry(R.string.info_location) { Text(labels.coordinates(it.latitude, it.longitude)) }
+    }
     Entry(R.string.info_file) {
         Text(file.name)
         Detail(listOf(file.folder.trimEnd('/'), labels.bytes(file.size)).joinToString(" · "))
@@ -138,24 +156,54 @@ private val PhotoDetails.coordinates: Coordinates?
 @Composable
 private fun Taken(
     asset: Asset,
+    metadata: Metadata?,
     labels: Labels,
+    corrections: CorrectionEdits?,
+) = Correctable(
+    R.string.action_correct_time,
+    corrections?.let { { it.ask(CorrectionQuestion.Time(longArrayOf(asset.key))) } },
 ) {
+    val correction = metadata?.captureCorrection
+    // Only the server knows whether it is what the file says.
+    val isOfFile = metadata != null && correction == null && !asset.isTimeQueued
     Entry(R.string.info_taken) {
         val source =
             when (asset.source) {
-                CaptureSource.OFFSET -> R.string.capture_source_offset
-                CaptureSource.GPS -> R.string.capture_source_gps
-                CaptureSource.LOCAL -> R.string.capture_source_local
-                CaptureSource.CLIENT -> R.string.capture_source_client
-                null -> null
+                CaptureSource.OFFSET -> {
+                    R.string.capture_source_offset.takeIf { isOfFile }
+                }
+
+                CaptureSource.LOCAL -> {
+                    if (isOfFile) R.string.capture_source_local else R.string.correct_time_zone_lacking
+                }
+
+                CaptureSource.GPS -> {
+                    R.string.capture_source_gps
+                }
+
+                CaptureSource.CLIENT -> {
+                    R.string.capture_source_client
+                }
+
+                null -> {
+                    null
+                }
             }
-        if (source == null) {
+        if (asset.source == null) {
             Text(stringResource(R.string.info_no_capture_time))
             Detail(stringResource(R.string.info_added, labels.moment(asset.takenAt)))
         } else {
             Text(labels.moment(asset.takenAt))
-            Detail(listOfNotNull(asset.offsetSeconds?.let(::formatOffset), stringResource(source)).joinToString(" · "))
+            val about = listOfNotNull(asset.offsetSeconds?.let(::formatOffset), source?.let { stringResource(it) })
+            if (about.isNotEmpty()) Detail(about.joinToString(" · "))
         }
+        when {
+            asset.isTimeQueued -> Detail(stringResource(R.string.correct_waits))
+            correction != null -> Detail(timeInFile(correction.original?.moment, labels))
+        }
+    }
+    if (corrections != null && correction != null && !asset.isTimeQueued) {
+        ResetButton(corrections) { corrections.resetTime(longArrayOf(asset.key)) }
     }
 }
 
@@ -180,16 +228,62 @@ private fun Dimensions(
 
 @Composable
 private fun Location(
-    place: Place?,
-    position: Coordinates?,
+    asset: Asset,
+    metadata: Metadata?,
     labels: Labels,
+    corrections: CorrectionEdits?,
+) = Correctable(
+    R.string.action_correct_location,
+    corrections?.let { { it.ask(CorrectionQuestion.Location(longArrayOf(asset.key))) } },
 ) {
-    val coordinates = position?.let { labels.coordinates(it.latitude, it.longitude) }
-    if (place == null && coordinates == null) return
+    val correction = metadata?.locationCorrection
+    val isQueued = asset.queuedLocation != null
+    val position = positionOf(asset, metadata)
     Entry(R.string.info_location) {
-        place?.let { Text(labels.place(it)) }
-        coordinates?.let { Detail(it) }
+        val coordinates = position?.let { labels.coordinates(it.latitude, it.longitude) }
+        val place = asset.place?.let(labels::place)
+        Text(place ?: coordinates ?: noLocation(asset, metadata))
+        if (place != null && coordinates != null) Detail(coordinates)
+        when {
+            isQueued && asset.place == null && position != null -> {
+                Detail(
+                    listOf(R.string.correct_waits, R.string.correct_location_unnamed)
+                        .map { stringResource(it) }
+                        .joinToString(" "),
+                )
+            }
+
+            isQueued -> {
+                Detail(stringResource(R.string.correct_waits))
+            }
+
+            correction != null -> {
+                Detail(locationInFile(correction.original, labels))
+            }
+        }
     }
+    if (corrections != null && correction != null && !isQueued) {
+        ResetButton(corrections) { corrections.resetLocation(longArrayOf(asset.key)) }
+    }
+}
+
+/** An entry with a button, called [label], that opens what corrects it; without one as long as [onCorrect] is null. */
+@Composable
+private fun Correctable(
+    @StringRes label: Int,
+    onCorrect: (() -> Unit)?,
+    entry: @Composable ColumnScope.() -> Unit,
+) = Row {
+    Column(Modifier.weight(1f), content = entry)
+    if (onCorrect != null) BarButton(R.drawable.lucide_pencil, stringResource(label), onCorrect)
+}
+
+@Composable
+private fun ResetButton(
+    corrections: CorrectionEdits,
+    onClick: () -> Unit,
+) = TextButton(onClick, enabled = !corrections.busy, contentPadding = PaddingValues(horizontal = 0.dp)) {
+    Text(stringResource(R.string.correct_reset))
 }
 
 @Composable
@@ -279,10 +373,3 @@ internal fun cameraName(
         model.startsWith(make, ignoreCase = true) -> model
         else -> "$make $model"
     }
-
-/** An offset from UTC such as "UTC+02:00" or "UTC−05:30". */
-internal fun formatOffset(seconds: Int): String {
-    val minutes = (kotlin.math.abs(seconds) + 30) / 60
-    val sign = if (seconds < 0) '−' else '+'
-    return "UTC$sign${(minutes / 60).toString().padStart(2, '0')}:${(minutes % 60).toString().padStart(2, '0')}"
-}

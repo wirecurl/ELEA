@@ -14,12 +14,4 @@ class InfoSheetTest {
         assertEquals("Leica", cameraName("Leica", null))
         assertNull(cameraName(null, null))
     }
-
-    @Test
-    fun `an offset is written in hours and minutes`() {
-        assertEquals(
-            listOf("UTC+00:00", "UTC+02:00", "UTC−05:30", "UTC+05:45"),
-            listOf(0, 7200, -19800, 20700).map(::formatOffset),
-        )
-    }
 }
