@@ -9,6 +9,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -17,6 +21,7 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Before
@@ -199,6 +204,158 @@ class LibraryPeopleTest {
                 assertEquals("only now", 3, timelines.receive())
                 following.forEach { it.cancel() }
             }
+        }
+
+    private val commands = CopyOnWriteArrayList<JsonObject>()
+
+    /** Takes commands as a server does; [refused] answers those it does not take. */
+    private fun takeCommands(refused: (JsonObject) -> MockResponse? = { null }) {
+        answers = { request ->
+            if (request.url.encodedPath == "/api/commands") {
+                val request = Json.parseToJsonElement(request.body?.utf8().orEmpty()).jsonObject
+                commands += request
+                refused(request.getValue("command").jsonObject) ?: answer("{}")
+            } else {
+                refusal(404, "not_found")
+            }
+        }
+    }
+
+    private fun types() =
+        commands.map {
+            it
+                .getValue("command")
+                .jsonObject
+                .getValue("type")
+                .jsonPrimitive.content
+        }
+
+    private suspend fun Library.nameOf(person: Int) = person(id(person)).first()?.person?.name
+
+    @Test
+    fun `what is said offline waits and goes out in order once the server is back`() =
+        test { library ->
+            library.sync(withFaces)
+            answers = { refusal(503, "unavailable") }
+            val unknown = library.faceIn(0)
+            val eve = PersonChange.Create(Faces.Of(longArrayOf(unknown.key)), "Eve")
+            assertNotNull(library.change(eve))
+            assertNotNull(library.change(PersonChange.Rename(id(20), "Ida")))
+            val undo = checkNotNull(library.change(PersonChange.Hide(eve.person, hidden = true)))
+            library.undo(undo)
+            assertNull("nothing to change", library.change(PersonChange.Rename(id(20), "Ida")))
+            assertEquals(4, library.status.value.waiting)
+            assertEquals("Ida", library.nameOf(20))
+            assertEquals(
+                1,
+                library.timeline(TimelineView.LIBRARY, subject = Subject(people = listOf(eve.person))).first().size,
+            )
+
+            takeCommands()
+            sync = { page(people = listOf(person(20, name = "Ida"))) }
+            library.refresh()
+            library.status.first { it.waiting == 0 }
+            assertEquals(listOf("createPerson", "renamePerson", "setPersonHidden", "setPersonHidden"), types())
+            assertEquals(4, commands.map { it.getValue("id") }.toSet().size)
+        }
+
+    @Test
+    fun `a refused change is told and what the server has shows again`() =
+        test { library ->
+            library.sync(withFaces)
+            takeCommands { refusal(404, "person_not_found") }
+            library.change(PersonChange.Rename(id(20), "Ida"))
+            assertEquals("person_not_found", library.refused.first().code)
+            assertEquals("Ada", library.nameOf(20))
+        }
+
+    @Test
+    fun `making two people one waits for what was said before, and can be undone`() =
+        test { library ->
+            library.sync(withFaces)
+            takeCommands()
+            library.change(PersonChange.Rename(id(20), "Ida"))
+            sync = { page(tombstones = listOf(gone("person", id(20)))) }
+            val undo = library.merge(kept = id(21), others = listOf(id(20)))
+            assertEquals(listOf("renamePerson", "mergePeople"), types())
+            assertEquals(
+                """{"type":"mergePeople","personId":"${id(21)}","otherIds":["${id(20)}"]}""",
+                commands.last().getValue("command").toString(),
+            )
+            assertNull("the answer brought what came of it", library.person(id(20)).first())
+
+            library.undo(undo)
+            library.status.first { it.waiting == 0 }
+            val merge = commands[1].getValue("id")
+            assertEquals(
+                """{"type":"undoPeopleEdit","commandId":$merge}""",
+                commands.last().getValue("command").toString(),
+            )
+        }
+
+    @Test
+    fun `making two people one needs the server`() =
+        test { library ->
+            library.sync(withFaces)
+            takeCommands { refusal(409, "another_library") }
+            val refused =
+                assertThrows(ApiException.Refused::class.java) {
+                    runBlocking { library.merge(id(20), listOf(id(21))) }
+                }
+            assertEquals("another_library", refused.code)
+
+            server.close()
+            assertThrows(ApiException.Unreachable::class.java) { runBlocking { library.keepApart(id(20), id(21)) } }
+            library.change(PersonChange.Rename(id(20), "Ida"))
+            assertThrows(ApiException.Unreachable::class.java) { runBlocking { library.merge(id(20), listOf(id(21))) } }
+            assertEquals("what can wait does", 1, library.status.value.waiting)
+            assertEquals("Ida", library.nameOf(20))
+        }
+
+    @Test
+    fun `suggestions leave out what is not here or was answered already`() =
+        test { library ->
+            library.sync(
+                page(
+                    libraries = listOf(library()),
+                    assets = (1..4).map { asset(it) },
+                    people = listOf(person(20, name = "Ada"), person(21), person(22, name = "Cy", hidden = true)),
+                    faces =
+                        listOf(face(30, asset = 1, person = 20), face(34, asset = 4, person = 21)) +
+                            (1..3).map { face(30 + it, asset = it) },
+                ),
+            )
+            answers = { request ->
+                if (request.url.encodedPath == "/api/people/suggestions") {
+                    answer(
+                        """
+                        {"people":[],"alike":[{"personId":"${id(20)}","otherId":"${id(21)}"},
+                          {"personId":"${id(20)}","otherId":"${id(22)}"},{"personId":"${id(29)}","otherId":"${id(20)}"}],
+                         "faces":[{"personId":"${id(20)}","count":9,"faces":[${listOf(33, 31, 32, 39).joinToString {
+                            """{"id":"${id(it)}","assetId":"${id(1)}"}"""
+                        }}]},{"personId":"${id(22)}","count":1,"faces":[{"id":"${id(33)}","assetId":"${id(3)}"}]}]}
+                        """,
+                    )
+                } else {
+                    refusal(503, "unavailable")
+                }
+            }
+            val first = library.suggestions(Scope.ALL)
+            assertEquals(listOf(id(20) to id(21)), first.alike.map { (one, other) -> one.person.id to other.person.id })
+            val asked = first.faces.single()
+            assertEquals("Ada", asked.person.person.name)
+            assertEquals(3 to 8, asked.faces.size to asked.count)
+
+            library.change(PersonChange.Reject(id(20), Faces.Of(longArrayOf(asked.faces[0].key))))
+            library.change(PersonChange.Assign(id(20), Faces.Of(longArrayOf(asked.faces[1].key))))
+            assertEquals(
+                asked.faces.drop(2),
+                library
+                    .suggestions(Scope.ALL)
+                    .faces
+                    .single()
+                    .faces,
+            )
         }
 
     @Test

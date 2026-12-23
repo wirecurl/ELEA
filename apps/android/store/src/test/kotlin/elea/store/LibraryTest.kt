@@ -511,6 +511,13 @@ class LibraryTest {
             val key = library.with(asset(1))
             media = { answer("""{"id":"x","camera":{"make":"Canon"},"location":{"latitude":1.5,"longitude":-2}}""") }
             assertEquals(Metadata(Camera(make = "Canon"), Coordinates(1.5, -2.0)), library.metadata(key))
+            media = {
+                answer(
+                    """{"faces":[{"id":"a","left":0,"suggestion":{"id":"b","name":"Ada","hidden":false}},{"id":"c"}]}""",
+                )
+            }
+            val guessed = listOf(GuessedFace("a", Guess("b", "Ada")), GuessedFace("c"))
+            assertEquals(Metadata(faces = guessed), library.metadata(key))
 
             media = { refusal(404, "asset_not_found") }
             assertNull(library.metadata(key))

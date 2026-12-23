@@ -603,13 +603,82 @@ public class Library private constructor(
     /** Changes albums, all or none, as [change] does assets. */
     public suspend fun change(albumChanges: List<AlbumChange>): Boolean = enqueue { changes.enqueue(albumChanges) }
 
+    /**
+     * Changes people, as [change] does assets. Says what takes it back; null when it changed nothing, or was not
+     * possible, about which [refused] tells.
+     */
+    public suspend fun change(change: PersonChange): PeopleUndo? {
+        var undo: PeopleUndo? = null
+        enqueue(ofPeople = true) {
+            undo = changes.enqueue(change)
+            undo != null
+        }
+        return undo
+    }
+
+    /** Takes a change of people back, as far as nobody changed it since, also after the server took it. */
+    public suspend fun undo(undo: PeopleUndo): Boolean = enqueue(ofPeople = true) { changes.enqueue(undo) }
+
+    /**
+     * Makes the people with the ids [others] one with [kept], who takes the first of their names without one of their
+     * own. That is up to the server: it knows best what each of them is by now, and one it refused later would have to
+     * be taken apart again with all that was said about them since. Fails with an [ApiException] when it cannot be
+     * asked or refuses.
+     */
+    public suspend fun merge(
+        kept: String,
+        others: List<String>,
+    ): PeopleUndo = PeopleUndo(PeopleUndo.Means.Commands(listOf(PeopleUndo.Done(command(mergeCommand(kept, others))))))
+
+    /** Says that two people are not the same, about which only the server asks. Fails as [merge] does. */
+    public suspend fun keepApart(
+        person: String,
+        other: String,
+    ): PeopleUndo = PeopleUndo(PeopleUndo.Means.Commands(listOf(PeopleUndo.Done(command(apartCommand(person, other))))))
+
+    /** Has the server do [command] now and brings what came of it; answers with the id of the command. */
+    private suspend fun command(command: JsonObject): String =
+        scope
+            .async {
+                answered {
+                    deliver()
+                    val id = newId()
+                    api.send<JsonObject, JsonObject>("POST", "api/commands", requestOf(id, command))
+                    refresh()
+                    id
+                }
+            }.await()
+
+    /** Waits until the server has the queued changes, which what comes now may build on. */
+    private suspend fun deliver() {
+        if (status.value.waiting == 0) return
+        // Fails at once without a connection, and otherwise ends the pause after the last failure.
+        refresh()
+        if (status.value.problem == null) {
+            withTimeoutOrNull(DELIVERY) { status.first { it.waiting == 0 } }?.let { return }
+        }
+        throw ApiException.Unreachable(IOException("changes still wait for the server"))
+    }
+
+    /**
+     * What the server is not sure about the people of [scope]. Fails with an [ApiException] when it cannot be asked.
+     * What this phone does not know, or the user has said something about meanwhile, is left out.
+     */
+    public suspend fun suggestions(scope: Scope): Suggestions {
+        val answer = answered { api.get<SuggestionsAnswer>("api/people/suggestions", mapOf("scope" to scope.key)) }
+        return withContext(Dispatchers.IO) { database.look { readSuggestions(it, answer) } }
+    }
+
     /** Runs [change], which says whether it changed anything, to its end, also when whoever asked for it is gone. */
-    private suspend fun enqueue(change: () -> Boolean): Boolean =
+    private suspend fun enqueue(
+        ofPeople: Boolean = false,
+        change: () -> Boolean,
+    ): Boolean =
         scope
             .async {
                 try {
                     if (change()) {
-                        changed()
+                        changed(ofPeople)
                         outbox.trySend(Unit)
                     }
                     true
@@ -622,9 +691,9 @@ public class Library private constructor(
                 }
             }.await()
 
-    private fun changed() {
+    private fun changed(ofPeople: Boolean) {
         mutableStatus.update { it.copy(waiting = changes.waiting()) }
-        revision.update { it + 1 }
+        (if (ofPeople) peopleRevision else revision).update { it + 1 }
     }
 
     /** Sends queued changes one at a time. One that cannot get through now holds up those after it. */
@@ -646,25 +715,28 @@ public class Library private constructor(
         }
     }
 
+    private fun requestOf(
+        id: String,
+        command: JsonObject,
+    ) = buildJsonObject {
+        put("id", id)
+        put("command", command)
+    }
+
     /** Sends a change; throws when it cannot get through now. */
     private suspend fun send(next: QueuedChange) {
         try {
             if (next.field == Field.SHARED) {
                 api.tell("POST", "api/assets/move", next.move())
             } else {
-                val request =
-                    buildJsonObject {
-                        put("id", next.commandId)
-                        put("command", next.command())
-                    }
-                api.send<JsonObject, JsonObject>("POST", "api/commands", request)
+                api.send<JsonObject, JsonObject>("POST", "api/commands", requestOf(next.commandId, next.command()))
             }
             changes.sent(next.id)
             mutableStatus.update { it.copy(waiting = changes.waiting()) }
         } catch (e: ApiException) {
             if (e !is ApiException.Refused || e.passes()) throw e
             val refused = changes.refused(next, e.code, e.assetIds)
-            changed()
+            changed(next.field.isOfPeople)
             refused?.let { refusals.send(it) }
         }
         // Brings what the server made of it, after which the change is no longer needed.
@@ -810,6 +882,9 @@ public class Library private constructor(
 
         /** A stream that stayed open this long worked, so the next try waits no longer than after the first failure. */
         private val HEALTHY = 60.seconds
+
+        /** How long to wait for queued changes to reach a server that can be reached. */
+        private val DELIVERY = 15.seconds
         private val LONGEST_TRANSCODE = 10.minutes
 
         /**

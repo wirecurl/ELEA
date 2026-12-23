@@ -16,7 +16,7 @@ package elea.store
  *
  * People are only what the server said, as albums are. Faces have both, `server_person_id` and `person_id`, and a key of
  * the store's own; like the entry of an album, one may arrive before its asset. A person belongs to a library, and to
- * their photos count only those in it. `change_faces` has who each face is after a change; `photos_of` is the person
+ * their photos count only those in it. `change_faces` has whose each face is after a change; `photos_of` is the person
  * whose faces in its assets a change is about, null when it names the faces. `finds_faces` says whether the server looks
  * for faces, null before it has told.
  */

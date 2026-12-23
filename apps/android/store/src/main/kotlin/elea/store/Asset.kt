@@ -99,11 +99,26 @@ public data class Asset(
             }
 }
 
-/** What only the server knows of an asset, from the metadata of its file. */
+/** What only the server knows of an asset, most of it from the metadata of its file. */
 @Serializable
 public data class Metadata(
     val camera: Camera? = null,
     val location: Coordinates? = null,
+    val faces: List<GuessedFace> = emptyList(),
+)
+
+/** The face with this [id] and who it may be; null when it is known, or nobody comes close. */
+@Serializable
+public data class GuessedFace(
+    val id: String,
+    val suggestion: Guess? = null,
+)
+
+/** Somebody with a name, by the [id] of the person. */
+@Serializable
+public data class Guess(
+    val id: String,
+    val name: String,
 )
 
 @Serializable

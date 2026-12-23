@@ -50,13 +50,14 @@ internal class Mirror(
             connection.run("UPDATE sync_state SET cursor = ?, trash_days = ?", page.cursor, page.trashDays)
             val removed = !page.hasMore && finish(connection)
             if (removed || page.tombstones.isNotEmpty()) findAssets(connection)
-            val settled = !page.hasMore && forgetSent(connection, sync)
+            val settled = if (page.hasMore) emptyList() else forgetSent(connection, sync)
             if (removed || page.libraries.isNotEmpty() || page.tombstones.any { it.kind == "library" }) {
                 applyMoves(connection)
             }
             Changed(
-                library = page.changesLibrary || removed || settled || page.trashDays != trashDays,
-                people = page.changesPeople,
+                library =
+                    page.changesLibrary || removed || settled.any { !it.isOfPeople } || page.trashDays != trashDays,
+                people = page.changesPeople || settled.any { it.isOfPeople },
                 removedFaces = page.removesFaces || removed,
             )
         }
@@ -187,7 +188,7 @@ private class Rows(
         connection.prepare(
             """
             INSERT INTO faces (id, asset_id, server_person_id, person_id, "left", top, width, height, generation)
-            VALUES (?1, ?2, ?3, ?3, ?, ?, ?, ?, ?)
+            VALUES (?1, ?2, ?3, ${personOfFace("?1", "?3")}, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET asset_id = excluded.asset_id, server_person_id = excluded.server_person_id,
                 person_id = excluded.person_id, "left" = excluded."left", top = excluded.top, width = excluded.width,
                 height = excluded.height, generation = excluded.generation

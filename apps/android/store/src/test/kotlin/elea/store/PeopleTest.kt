@@ -223,7 +223,7 @@ class PeopleTest {
                 ),
         )
         val faces = database.look { readFaces(it, keyOf(1)) }
-        assertEquals(listOf(32, 31, 30, 33), faces.map { faceNumber(it.face) })
+        assertEquals(listOf(32, 31, 30, 33), faces.map { number(it.id) })
         assertEquals(listOf("Ada", null, null, null), faces.map { it.person?.name })
         assertEquals(
             "whom the store does not know is nobody",

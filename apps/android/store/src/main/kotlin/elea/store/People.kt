@@ -34,6 +34,8 @@ public data class Face(
 /** A [face] in a photo, and whose it is. */
 public data class SeenFace(
     val face: Face,
+    /** The id the server has for it. */
+    val id: String,
     /** Null while nobody knows whose it is. */
     val person: Person?,
 )
@@ -48,8 +50,35 @@ public data class People(
     val findsFaces: Boolean?,
 )
 
-/** The people as `id`, `library_id`, `name`, `hidden` and `cover_face_id`. */
-internal const val PEOPLE = "SELECT id, library_id, name, hidden, cover_face_id FROM people"
+/** The last queued change of a [field] of the person `p`, as [column] has it; null without one. */
+private fun queuedOf(
+    field: Field,
+    column: String,
+) =
+    "(SELECT c.$column FROM changes c WHERE c.person_id = p.id AND c.field = '${field.text}' ORDER BY c.id DESC LIMIT 1)"
+
+/**
+ * The people as `id`, `library_id`, `name`, `hidden` and `cover_face_id`: those the server has and those queued changes
+ * make, who are of the library of their faces, with the queued changes on top and without those who are taken back.
+ */
+internal val PEOPLE =
+    """
+    SELECT p.id, p.library_id, iif(n.id IS NULL, p.name, n.name) AS name,
+        ifnull(${queuedOf(Field.PERSON_HIDDEN, "value")}, p.hidden) AS hidden,
+        ifnull(${queuedOf(Field.PERSON_COVER, "name")}, p.cover_face_id) AS cover_face_id
+    FROM (
+        SELECT id, library_id, name, hidden, cover_face_id FROM people
+        UNION ALL
+        SELECT c.person_id, a.library_id, NULL, 0, NULL
+        FROM changes c JOIN change_faces i ON i.change_id = c.id JOIN faces f ON f.id = i.face_id
+            JOIN assets a ON a.id = f.asset_id
+        WHERE c.field = '${Field.PERSON.text}' AND c.person_id NOT IN (SELECT id FROM people) GROUP BY c.person_id
+    ) p LEFT JOIN changes n ON n.id = (
+        SELECT max(c.id) FROM changes c
+        WHERE c.person_id = p.id AND c.field IN ('${Field.PERSON.text}', '${Field.PERSON_NAME.text}'))
+    WHERE p.id NOT IN (
+        SELECT person_id FROM changes WHERE field = '${Field.PEOPLE_UNDO.text}' AND person_id IS NOT NULL)
+    """
 
 /** What [faceOf] reads of a face `f` in an asset `a`. */
 private const val FACE_COLUMNS = """f.key, f."left", f.top, f.width, f.height, a.thumbhash"""
@@ -59,7 +88,7 @@ private const val FACE_COLUMNS = """f.key, f."left", f.top, f.width, f.height, a
  * stands for them as long as it is theirs, else their largest. Beside max(), SQLite takes the other columns from the
  * row that has it.
  */
-private const val SUMMARIES =
+private val SUMMARIES =
     """
     SELECT p.id, p.name, p.hidden, p.library_id IS ?1,
         count(DISTINCT iif(a.archived = 0, ifnull(a.stack_id, a.id), NULL)) AS photos,
@@ -136,14 +165,14 @@ internal fun readFaces(
 ): List<SeenFace> =
     connection.query(
         """
-        SELECT $FACE_COLUMNS, p.id, p.name, p.hidden, p.library_id IS ?1
+        SELECT $FACE_COLUMNS, f.id, p.id, p.name, p.hidden, p.library_id IS ?1
         FROM assets a JOIN faces f ON f.asset_id = a.id
             LEFT JOIN ($PEOPLE) p ON p.id = f.person_id AND p.library_id = a.library_id
         WHERE a.key = ?2 ORDER BY p.name IS NULL, f."left", f.id
         """,
         sharedLibrary(connection),
         key,
-    ) { SeenFace(faceOf(it, 0), if (it.isNull(6)) null else personOf(it, 6)) }
+    ) { SeenFace(faceOf(it, 0), it.getText(6), if (it.isNull(7)) null else personOf(it, 7)) }
 
 /** The id the server has for the face with this [key], and its version now; null when the store has no such face. */
 internal fun readFace(
@@ -172,3 +201,69 @@ internal fun keepFindsFaces(
     connection
         .query("UPDATE sync_state SET finds_faces = ? WHERE finds_faces IS NOT ?1 RETURNING 1", finds) {}
         .isNotEmpty()
+
+/** What the server is not sure about, for the user to answer. */
+public class Suggestions(
+    /** Pairs who may be one person, the most likely first. */
+    public val alike: List<Pair<PersonSummary, PersonSummary>>,
+    public val faces: List<SuggestedFaces>,
+)
+
+/** Some of the [faces] that may be the [person], the best looking first, of [count] in all. */
+public class SuggestedFaces(
+    public val person: PersonSummary,
+    public val faces: List<Face>,
+    public val count: Int,
+)
+
+/** What `GET /api/people/suggestions` says. The people in it are as the store has them. */
+@Serializable
+internal class SuggestionsAnswer(
+    val faces: List<OfPerson>,
+    val alike: List<Pair>,
+) {
+    @Serializable
+    class OfPerson(
+        val personId: String,
+        val faces: List<FaceRef>,
+        val count: Int,
+    )
+
+    @Serializable
+    class FaceRef(
+        val id: String,
+    )
+
+    @Serializable
+    class Pair(
+        val personId: String,
+        val otherId: String,
+    )
+}
+
+internal fun readSuggestions(
+    connection: SQLiteConnection,
+    answer: SuggestionsAnswer,
+): Suggestions {
+    val people = HashMap<String, PersonSummary?>()
+
+    fun person(id: String) = people.getOrPut(id) { readPerson(connection, id)?.takeIf { !it.person.isHidden } }
+    val open =
+        """
+        SELECT $FACE_COLUMNS FROM faces f JOIN assets a ON a.id = f.asset_id
+        WHERE f.id = ? AND f.person_id IS NULL AND a.trashed = 0
+            AND NOT EXISTS (SELECT 1 FROM change_faces WHERE face_id = f.id)
+        """
+    return Suggestions(
+        alike =
+            answer.alike.mapNotNull { pair ->
+                person(pair.personId)?.let { one -> person(pair.otherId)?.let { other -> one to other } }
+            },
+        faces =
+            answer.faces.mapNotNull { suggested ->
+                val faces = suggested.faces.flatMap { face -> connection.query(open, face.id) { faceOf(it, 0) } }
+                val count = suggested.count - (suggested.faces.size - faces.size)
+                person(suggested.personId)?.takeIf { faces.isNotEmpty() }?.let { SuggestedFaces(it, faces, count) }
+            },
+    )
+}

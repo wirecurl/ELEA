@@ -11,7 +11,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-/** What a change sets: something of assets, of an album, or whether assets are in an album. */
+/** What a change sets: something of assets, of an album or of a person, or what assets and faces belong to. */
 internal enum class Field(
     val text: String,
     /** What an asset shows of it, in SQL. */
@@ -44,6 +44,24 @@ internal enum class Field(
     ALBUM("album"),
     ALBUM_NAME("album_name"),
     ALBUM_ENTRY("album_entry"),
+
+    /** Whether there is a person at all, whom some faces are given to. */
+    PERSON("person"),
+    PERSON_NAME("person_name"),
+    PERSON_HIDDEN("person_hidden"),
+
+    /** Whether a face stands for the person, whose id is the change's name. */
+    PERSON_COVER("person_cover"),
+
+    /** Whether faces are the person's. */
+    PERSON_FACES("person_faces"),
+
+    /** Whether the command still holds whose id is the change's name. */
+    PEOPLE_UNDO("people_undo"),
+    ;
+
+    val isOfPeople: Boolean
+        get() = this in setOf(PERSON, PERSON_NAME, PERSON_HIDDEN, PERSON_COVER, PERSON_FACES, PEOPLE_UNDO)
 }
 
 /** What the last queued change of a [field] sets for the asset of the table `assets`; null without one. */
@@ -122,7 +140,7 @@ public sealed class AlbumChange(
 }
 
 @OptIn(ExperimentalUuidApi::class)
-private fun newId() = Uuid.generateV7().toString()
+internal fun newId() = Uuid.generateV7().toString()
 
 /** A change the server refused for good, or the phone could not keep. Its effect is undone. */
 public class RefusedChange(
@@ -152,6 +170,10 @@ internal class QueuedChange(
     val album: String?,
     val name: String?,
     val assetIds: List<String>,
+    val person: String? = null,
+    /** The person whose faces in the assets it is about; null when it is about [faceIds]. */
+    val photosOf: String? = null,
+    val faceIds: List<String> = emptyList(),
 ) {
     /** The change as `POST /api/assets/move` takes it. It has no id, since what is there already just stays. */
     fun move(): JsonObject =
@@ -161,7 +183,9 @@ internal class QueuedChange(
         }
 
     /** Any other change as the command `POST /api/commands` takes. */
-    fun command(): JsonObject =
+    fun command(): JsonObject = if (field.isOfPeople) peopleCommand() else assetCommand()
+
+    private fun assetCommand() =
         buildJsonObject {
             put("type", type)
             if (field == Field.FAVOURITE || field == Field.ARCHIVED) put(field.text, value)
@@ -187,7 +211,7 @@ internal class QueuedChange(
                 Field.DISPLAY -> "setDisplay"
                 Field.STACK_KEY -> "setStackKey"
                 Field.CAPTION -> "setCaption"
-                Field.SHARED -> error("a move is not a command")
+                else -> error("not a command about assets or albums")
             }
 }
 
@@ -288,7 +312,7 @@ internal class Changes(
         fun insert(
             name: String? = null,
             ids: List<String> = emptyList(),
-        ) = insert(connection, change.field, change.value, change.album, name, ids)
+        ) = insert(connection, change.field, change.value, name, ids, change.album)
 
         when (change) {
             is AlbumChange.Create -> {
@@ -328,28 +352,11 @@ internal class Changes(
         }
     }
 
-    private fun insert(
-        connection: SQLiteConnection,
-        field: Field,
-        value: Boolean,
-        album: String? = null,
-        name: String? = null,
-        assetIds: List<String>,
-    ) {
-        connection.run(
-            "INSERT INTO changes (command_id, field, value, album_id, name, made_at) VALUES (?, ?, ?, ?, ?, ?)",
-            newId(),
-            field.text,
-            value,
-            album,
-            name,
-            System.currentTimeMillis(),
-        )
-        val queued = connection.query("SELECT last_insert_rowid()") { it.getLong(0) }.single()
-        connection.prepare("INSERT INTO change_assets (asset_id, change_id) VALUES (?, ?)").use { insert ->
-            assetIds.forEach { insert.again(it, queued) }
-        }
-    }
+    /** Shows [change] of people and queues it for the server; null when it changes nothing, else what takes it back. */
+    fun enqueue(change: PersonChange): PeopleUndo? = database.write { enqueue(it, change) }
+
+    /** Takes a change of people back; says whether that changed anything. */
+    fun enqueue(undo: PeopleUndo): Boolean = database.write { undo(it, undo) }
 
     /** The oldest change the server does not have. */
     fun next(): QueuedChange? =
@@ -357,20 +364,22 @@ internal class Changes(
             connection
                 .query(
                     """
-                    SELECT id, command_id, field, value, album_id, name FROM changes
+                    SELECT id, command_id, field, value, album_id, name, person_id, photos_of FROM changes
                     WHERE sent_before_sync IS NULL ORDER BY id LIMIT 1
                     """,
                 ) { row ->
                     val id = row.getLong(0)
-                    val field = row.getText(2)
                     QueuedChange(
                         id = id,
                         commandId = row.getText(1),
-                        field = Field.entries.first { it.text == field },
+                        field = fieldOf(row.getText(2)),
                         value = row.getLong(3) == 1L,
                         album = row.textOrNull(4),
                         name = row.textOrNull(5),
                         assetIds = assetsOf(connection, id),
+                        person = row.textOrNull(6),
+                        photosOf = row.textOrNull(7),
+                        faceIds = facesOf(connection, id),
                     )
                 }.firstOrNull()
         }
@@ -393,7 +402,7 @@ internal class Changes(
 
     /**
      * Undoes a [change] the server refused with [code], and says what to tell the user, if anything. The changes after
-     * it keep their effect, except those to an album that is gone. Of assets on their way into an album only the
+     * it keep their effect, except those to an album or a person that is gone. Of assets on their way into an album only the
      * [refused] ones are left out, and the change goes again without them.
      */
     fun refused(
@@ -408,8 +417,8 @@ internal class Changes(
         return database.write { connection ->
             val left = change.assetIds - refused.toSet()
             val leavesOut = change.field == Field.ALBUM_ENTRY && left.isNotEmpty() && left.size < change.assetIds.size
-            // What became of an album the user deleted since no longer matters.
-            val told = change.album == null || !isDeletedAfter(connection, change)
+            // What became of an album the user deleted since, or of what they have taken back, no longer matters.
+            val told = !isDeletedAfter(connection, change) && undosOf(connection, listOf(change.id)).isEmpty()
             val name = change.album?.let { readAlbumName(connection, it) }
             when {
                 change.album != null && change.takesAllWith(code) -> {
@@ -419,6 +428,11 @@ internal class Changes(
                     )
                 }
 
+                change.person != null && change.takesPersonWith(code) -> {
+                    val sql = "SELECT id FROM changes WHERE person_id = ?1 OR photos_of = ?1"
+                    dropRefused(connection, connection.query(sql, change.person) { it.getLong(0) })
+                }
+
                 leavesOut -> {
                     connection.prepare("DELETE FROM change_assets WHERE change_id = ? AND asset_id = ?").use { leave ->
                         refused.forEach { leave.again(change.id, it) }
@@ -426,7 +440,7 @@ internal class Changes(
                 }
 
                 else -> {
-                    drop(connection, listOf(change.id))
+                    dropRefused(connection, listOf(change.id))
                 }
             }
             val leftOut = if (leavesOut && name != null) LeftOut(name, change.assetIds.size - left.size) else null
@@ -438,49 +452,127 @@ internal class Changes(
         connection: SQLiteConnection,
         change: QueuedChange,
     ): Boolean =
-        connection
-            .query(
-                "SELECT 1 FROM changes WHERE album_id = ? AND field = ? AND value = 0 AND id > ?",
-                change.album,
-                Field.ALBUM.text,
-                change.id,
-            ) { }
-            .isNotEmpty()
+        change.album != null &&
+            connection
+                .query(
+                    "SELECT 1 FROM changes WHERE album_id = ? AND field = ? AND value = 0 AND id > ?",
+                    change.album,
+                    Field.ALBUM.text,
+                    change.id,
+                ) { }
+                .isNotEmpty()
 }
 
 /** Whether no change to the album can succeed any more: there is none, or it could not be made. */
 private fun QueuedChange.takesAllWith(code: String) = code == "album_not_found" || (field == Field.ALBUM && value)
 
+/** Whether no change to the person can succeed any more. In photos it may be the other person who is gone. */
+private fun QueuedChange.takesPersonWith(code: String) =
+    field == Field.PERSON || (code == "person_not_found" && photosOf == null)
+
 /**
- * Whether the server refuses because it is so already: someone else deleted the album too, or it made the album when the
- * command first arrived and has forgotten that since.
+ * Whether the server refuses because it is so already: someone else deleted the album too, it made the album or person
+ * when the command first arrived and has forgotten that since, or none of the photos shows the person any more.
  */
 private fun QueuedChange.isDoneAccordingTo(code: String) =
-    field == Field.ALBUM && code == if (value) "album_exists" else "album_not_found"
+    when (field) {
+        Field.ALBUM -> code == if (value) "album_exists" else "album_not_found"
+        Field.PERSON -> code == "person_exists"
+        Field.PERSON_FACES -> !value && photosOf != null && code == "faces_not_found"
+        else -> false
+    }
+
+/** Queues a change and answers with the id of its command. The [faces] each come with the person they are after it. */
+internal fun insert(
+    connection: SQLiteConnection,
+    field: Field,
+    value: Boolean,
+    name: String? = null,
+    assetIds: List<String> = emptyList(),
+    album: String? = null,
+    person: String? = null,
+    photosOf: String? = null,
+    faces: List<Pair<String, String?>> = emptyList(),
+): String {
+    val command = newId()
+    connection.run(
+        """
+        INSERT INTO changes (command_id, field, value, album_id, name, made_at, person_id, photos_of)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        command,
+        field.text,
+        value,
+        album,
+        name,
+        System.currentTimeMillis(),
+        person,
+        photosOf,
+    )
+    val queued = connection.query("SELECT last_insert_rowid()") { it.getLong(0) }.single()
+    connection.prepare("INSERT INTO change_assets (asset_id, change_id) VALUES (?, ?)").use { insert ->
+        assetIds.forEach { insert.again(it, queued) }
+    }
+    connection.prepare("INSERT INTO change_faces (face_id, change_id, person_id) VALUES (?, ?, ?)").use { insert ->
+        faces.forEach { (face, whose) -> insert.again(face, queued, whose) }
+    }
+    return command
+}
 
 private fun assetsOf(
     connection: SQLiteConnection,
     change: Long,
 ) = connection.query("SELECT asset_id FROM change_assets WHERE change_id = ?", change) { it.getText(0) }
 
+private fun facesOf(
+    connection: SQLiteConnection,
+    change: Long,
+) = connection.query("SELECT face_id FROM change_faces WHERE change_id = ?", change) { it.getText(0) }
+
+/** The queued changes that take the [changes] back. */
+private fun undosOf(
+    connection: SQLiteConnection,
+    changes: List<Long>,
+) = connection.query(
+    """
+    SELECT u.id FROM changes u JOIN changes c ON c.command_id = u.name
+    WHERE u.field = ? AND c.id IN (SELECT value FROM json_each(?))
+    """,
+    Field.PEOPLE_UNDO.text,
+    jsonOf(changes),
+) { it.getLong(0) }
+
 private fun drop(
     connection: SQLiteConnection,
     changes: List<Long>,
 ) {
     val assets = changes.flatMapTo(HashSet()) { assetsOf(connection, it) }
+    val faces = changes.flatMapTo(HashSet()) { facesOf(connection, it) }
     changes.forEach { connection.run("DELETE FROM changes WHERE id = ?", it) }
     apply(connection, assets)
+    applyToFaces(connection, faces)
 }
 
-/** Drops the changes that sync number [sync] has brought; says whether there were any. */
+/** Drops [changes] the server refused, and what takes them back: there is nothing to undo. */
+private fun dropRefused(
+    connection: SQLiteConnection,
+    changes: List<Long>,
+) = drop(connection, changes + undosOf(connection, changes))
+
+/** Drops the changes that sync number [sync] has brought; says what they set. */
 internal fun forgetSent(
     connection: SQLiteConnection,
     sync: Long,
-): Boolean {
-    val brought = connection.query("SELECT id FROM changes WHERE sent_before_sync <= ?", sync) { it.getLong(0) }
-    drop(connection, brought)
-    return brought.isNotEmpty()
+): List<Field> {
+    val brought =
+        connection.query("SELECT id, field FROM changes WHERE sent_before_sync <= ?", sync) {
+            it.getLong(0) to fieldOf(it.getText(1))
+        }
+    drop(connection, brought.map { it.first })
+    return brought.map { it.second }
 }
+
+private fun fieldOf(text: String) = Field.entries.first { it.text == text }
 
 /** Shows the assets on their way to another library where they belong now that the user's libraries changed. */
 internal fun applyMoves(connection: SQLiteConnection) =
