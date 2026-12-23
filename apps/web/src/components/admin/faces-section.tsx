@@ -39,8 +39,9 @@ const SCANNING_POLL_MS = 5_000
 function pollInterval(data: FaceRecognition | undefined): number | false {
   if (!data?.enabled) return false
   if (data.model.state === 'downloading') return DOWNLOAD_POLL_MS
-  if (data.model.state === 'ready' && (data.scanned < data.total || data.waiting > 0)) return SCANNING_POLL_MS
-  return false
+  // The server tries a failed download again by itself.
+  if (data.model.state !== 'ready') return SCANNING_POLL_MS
+  return data.scanned < data.total || data.waiting > 0 ? SCANNING_POLL_MS : false
 }
 
 /** Whether the server looks for faces, the licence of the models, how far it has come, and forgetting all of it. */

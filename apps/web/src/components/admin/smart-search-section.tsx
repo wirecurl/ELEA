@@ -24,8 +24,9 @@ const INDEXING_POLL_MS = 5_000
 function pollInterval(data: SmartSearch | undefined): number | false {
   if (!data?.enabled) return false
   if (data.model.state === 'downloading') return DOWNLOAD_POLL_MS
-  if (data.model.state === 'ready' && data.indexed < data.total) return INDEXING_POLL_MS
-  return false
+  // The server tries a failed download again by itself.
+  if (data.model.state !== 'ready') return INDEXING_POLL_MS
+  return data.indexed < data.total ? INDEXING_POLL_MS : false
 }
 
 /** Whether smart search is on, the state of its model and how far indexing has come. */

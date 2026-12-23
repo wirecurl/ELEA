@@ -9,6 +9,7 @@ import { me, renderApp, shellApi } from '@/test/app'
 import { personal } from '@/test/timeline'
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -79,6 +80,19 @@ describe('face recognition', () => {
     await waitFor(async () => expect((await enabled()).getAttribute('aria-checked')).toBe('true'))
     expect(sent(calls, 'PATCH')).toEqual([{ enabled: true, acceptLicence: true }])
     expect(await screen.findByText(m.faces_licence_accepted({ date: formatDateTime(accepted) }))).toBeTruthy()
+  })
+
+  it('notices when the server got the models on another try', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let model: FaceRecognition['model'] = { state: 'failed', reason: 'the connection broke off' }
+    openFaces(running, { 'GET /api/admin/faces': () => json(200, { ...running, model }) })
+
+    expect(await screen.findByText('the connection broke off')).toBeTruthy()
+    model = { state: 'ready' }
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    expect(await screen.findByText(m.model_ready())).toBeTruthy()
+    expect(screen.queryByText(m.model_failed())).toBeNull()
   })
 
   it('stays off and says why when it cannot be turned on', async () => {
