@@ -377,15 +377,15 @@ export function TimelineGrid({
     return (id: string) => href.replace(placeholder, encodeURIComponent(id))
   }, [router, of.place, of.view, of.scope])
   const open = (id: string) => {
-    const search = searchOf(of.scope)
+    // The page stays where it is under the viewer, or closing it would not lead back to the same spot.
+    const options = { search: searchOf(of.scope), state: { fromTimeline: true }, resetScroll: false }
     if (of.place === undefined) {
-      void navigate({ to: VIEW_ROUTES[of.view].asset, params: { assetId: id }, search, state: { fromTimeline: true } })
+      void navigate({ to: VIEW_ROUTES[of.view].asset, params: { assetId: id }, ...options })
     } else {
       void navigate({
         to: '/places/$placeId/$assetId',
         params: { placeId: String(of.place), assetId: id },
-        search,
-        state: { fromTimeline: true },
+        ...options,
       })
     }
   }

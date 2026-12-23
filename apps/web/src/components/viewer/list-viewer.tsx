@@ -7,6 +7,7 @@ import { assetQuery } from '@/lib/api/endpoints'
 import type { TimelineAsset } from '@/lib/api/schema.gen'
 import type { TimelineOf } from '@/lib/timeline/views'
 
+import { backToGrid } from './back-to-grid'
 import { ViewerFrame } from './viewer-frame'
 
 /** The viewer over a `TimelineAssetGrid`, stepping through its assets in their order and loading more at their end. */
@@ -54,7 +55,7 @@ export function ListViewer({
       leaveAfter={timeline.scope === 'all' ? ['trashed', 'archived'] : ['trashed', 'archived', 'moved']}
       onShow={(id) => onShow(id, { fromTimeline })}
       onClose={() => {
-        if (fromTimeline) router.history.back()
+        if (fromTimeline) backToGrid(router)
         else onLeave()
       }}
     />

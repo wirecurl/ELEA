@@ -6,6 +6,7 @@ import type { StackAssets, TimelineAsset } from '@/lib/api/schema.gen'
 import { monthOf, neighbours } from '@/lib/timeline/neighbours'
 import { searchOf, type TimelineOf, VIEW_ROUTES } from '@/lib/timeline/views'
 
+import { backToGrid } from './back-to-grid'
 import { ViewerFrame } from './viewer-frame'
 
 /** The month query, waiting while the month is not known. */
@@ -13,25 +14,6 @@ const monthQuery = (of: TimelineOf, month: string | undefined) => ({
   ...timelineMonthQuery(of, month ?? ''),
   enabled: month !== undefined,
 })
-
-/**
- * Goes back to the grid the viewer was opened from, which stays where the viewer brought its last asset into view.
- * There, the router puts the page at its top once it has rendered, and the browser a moment later where it was when
- * the viewer opened; the page is taken back each time as it scrolls, which comes before it is painted.
- */
-function backToGrid(router: ReturnType<typeof useRouter>) {
-  const kept = window.scrollY
-  const hold = () => {
-    if (Math.abs(window.scrollY - kept) >= 1) window.scrollTo({ top: kept })
-  }
-  window.addEventListener('scroll', hold)
-  const unsubscribe = router.subscribe('onRendered', () => {
-    unsubscribe()
-    hold()
-    requestAnimationFrame(() => requestAnimationFrame(() => window.removeEventListener('scroll', hold)))
-  })
-  router.history.back()
-}
 
 /** The viewer over a timeline, stepping through it in the timeline's order across months. */
 export function Viewer({ of, assetId }: { of: TimelineOf; assetId: string }) {

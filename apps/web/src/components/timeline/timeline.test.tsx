@@ -186,6 +186,20 @@ describe('timeline', () => {
     }
   })
 
+  it('stays where it is under the viewer as an asset opens', async () => {
+    timelineApi({ 'GET /api/assets/b': () => json(200, detail(june[1] ?? entry('b', '2024-06'))) })
+    const { router, user } = renderApp('/')
+    await waitFor(() => expect(tile('b')).toBeTruthy())
+    window.scrollTo(0, 1)
+
+    await user.click(tile('b') ?? document.body)
+    await screen.findByRole('dialog')
+    await waitFor(() => expect(router.state.status).toBe('idle'))
+    expect(router.state.location.pathname).toBe('/photos/b')
+    expect(window.scrollY).toBe(1)
+    window.scrollTo(0, 0)
+  })
+
   it('leaves the header without a month at the top of the page when its height has a fraction', async () => {
     // Browsers round offsetHeight; the grid's top below a header of 63.5 pixels is not.
     const rounded = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
